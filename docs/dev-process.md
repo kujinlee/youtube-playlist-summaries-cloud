@@ -161,6 +161,7 @@ copy that drifts. One line per row; each row's measurements and history are in
 | `scripts/check-arch-findings.py` | ratchet on architecture-review findings |
 | `scripts/check-ask-store.py` | every file in `docs/asks/` is a readable ask that only grows, and the old store stays frozen |
 | `scripts/check-plan-code.py` | `--mutate .`: every mutation in `scripts/mutations/*.json` goes red via the case it names. On a PR CI runs only the manifests the diff selects (unplaceable → MORE, harness → a ~20% sample keyed by the head SHA, plus the manifests the diff names); master pushes run NO sweep; the nightly schedule (08:30 UTC) runs the FULL sweep, a red one opens a `sweep-red` issue — up to ~38 h after the merge, naming a night's merges, not one (bisect by hand); `session-state.py` flags no completed sweep in 36 h. Locally PARTIAL (`--only <script>`) — open a DRAFT PR at slice start |
+| `scripts/check-sweep-growth.py` | a PR may not raise the mutation sweep's predicted cost past the seconds it appends to `scripts/sweep-growth.jsonl` (PR-only; backlog #755) |
 | `scripts/check-plan-file-tags.py` | no document under `docs/` embeds code through a retired plan-mode tag |
 | `.github/workflows/ci.yml` | `tsc --noEmit`, unit suite, `service_role` confinement, on Node 22 |
 | `.github/workflows/schema-gates.yml` | the schema gates in CI on every PR (no path filter, so it can be required — land the workflow BEFORE the required-check setting); `prod-drift` is the scheduled gate |

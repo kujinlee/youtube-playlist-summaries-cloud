@@ -1,0 +1,250 @@
+[
+  {
+    "name": "growth is never compared with the allowance",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    return growth_ms <= allow_s * 1000",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "growth with no row fails",
+      "growth above the row fails"
+    ]
+  },
+  {
+    "name": "the base side is priced at the base's own cost table, so a re-price trips the ratchet",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        base_total, base_per, bp = predicted(pc, bs, costs)",
+        "        base_total, base_per, bp = predicted(pc, bs, pc.load_sweep_costs(bs)[0])"
+      ]
+    ],
+    "expect": [
+      "a pure re-price with unchanged manifests passes"
+    ]
+  },
+  {
+    "name": "an edited base row is not refused",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if missing:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "editing a base row is refused"
+    ]
+  },
+  {
+    "name": "rows already on the base count as allowance",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    new = h - b\n",
+        "    new = h\n"
+      ]
+    ],
+    "expect": [
+      "rows already on the base are not allowance"
+    ]
+  },
+  {
+    "name": "the ledger is compared in order, so a merge that reorders it reads as an edit",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    b = collections.Counter(_key(r) for r in base_rows)",
+        "    b = collections.Counter(f\"{i}:{_key(r)}\" for i, r in enumerate(base_rows))"
+      ]
+    ],
+    "expect": [
+      "a reordered ledger is not an edit; only the added row counts"
+    ]
+  },
+  {
+    "name": "an empty reason is accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if not (isinstance(why, str) and why.strip() and not why.strip().startswith(\"<\")):",
+        "    if not (isinstance(why, str) and not why.strip().startswith(\"<\")):"
+      ]
+    ],
+    "expect": [
+      "a row with an empty reason is refused"
+    ]
+  },
+  {
+    "name": "the placeholder reason is accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        " and not why.strip().startswith(\"<\")):",
+        "):"
+      ]
+    ],
+    "expect": [
+      "a row still carrying the placeholder reason is refused"
+    ]
+  },
+  {
+    "name": "non-positive seconds are accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "and not isinstance(s, bool) and s > 0):",
+        "and not isinstance(s, bool)):"
+      ]
+    ],
+    "expect": [
+      "a row with non-positive seconds is refused"
+    ]
+  },
+  {
+    "name": "a bool is accepted as seconds",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if not (isinstance(s, int) and not isinstance(s, bool) and s > 0):",
+        "    if not (isinstance(s, int) and s > 0):"
+      ]
+    ],
+    "expect": [
+      "row_problem: a bool is not a number of seconds"
+    ]
+  },
+  {
+    "name": "an impossible date is accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "bool(DATE_RE.fullmatch(d)) and bool(datetime.date.fromisoformat(d))",
+        "bool(DATE_RE.fullmatch(d))"
+      ]
+    ],
+    "expect": [
+      "row_problem: an impossible date is refused"
+    ]
+  },
+  {
+    "name": "a malformed head row is skipped instead of refusing",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    allow_s, added, ap = allowance(base_rows, head_rows) if not problems else (0, [], [])\n    problems += ap",
+        "    allow_s, added, ap = allowance(base_rows, head_rows)\n    problems = ap"
+      ]
+    ],
+    "expect": [
+      "a ledger line that is not JSON is refused"
+    ]
+  },
+  {
+    "name": "a base that does not name a commit exits 0",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "            return cannot(f\"the base is unreadable: {why}\")",
+        "            return {**cannot(f\"the base is unreadable: {why}\"), \"rc\": 0}"
+      ]
+    ],
+    "expect": [
+      "a missing base is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "a manifest that does not load is priced as zero instead of CANNOT RUN",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if hp or bp:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "a manifest that does not parse is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "a base ledger that does not parse is read as empty",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if lp:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "a base ledger that does not parse is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "the suggested row asks for the whole growth, not the shortfall",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    short = math.ceil((growth - allow_s * 1000) / 1000)",
+        "    short = math.ceil(growth / 1000)"
+      ]
+    ],
+    "expect": [
+      "the suggested row covers only the shortfall"
+    ]
+  },
+  {
+    "name": "the suggested row rounds the shortfall down",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "math.ceil((growth - allow_s * 1000) / 1000)",
+        "math.floor((growth - allow_s * 1000) / 1000)"
+      ]
+    ],
+    "expect": [
+      "a fractional shortfall rounds up, never down to zero"
+    ]
+  },
+  {
+    "name": "top contributors are ordered smallest first",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "key=lambda td: (-td[1], td[0])",
+        "key=lambda td: (td[1], td[0])"
+      ]
+    ],
+    "expect": [
+      "top contributors are ordered largest first"
+    ]
+  },
+  {
+    "name": "a new manifest's target is left out of the contributors",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "for t in set(base_per) | set(head_per)}",
+        "for t in set(base_per)}"
+      ]
+    ],
+    "expect": [
+      "top contributors are ordered largest first"
+    ]
+  },
+  {
+    "name": "growth is the branch's cost alone, not a delta",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    growth = head_total - base_total\n",
+        "    growth = head_total\n"
+      ]
+    ],
+    "expect": [
+      "growth is derived from the manifests, at two distinct inputs"
+    ]
+  }
+]

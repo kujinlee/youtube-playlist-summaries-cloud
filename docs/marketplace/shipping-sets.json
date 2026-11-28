@@ -98,6 +98,7 @@
       "scripts/mutations/check-storage-grant-pin.json",
       "scripts/mutations/check-storage-independence.json",
       "scripts/mutations/check-surface-recall.json",
+      "scripts/mutations/check-sweep-growth.json",
       "scripts/mutations/check-test-counts.json",
       "scripts/mutations/check-theme-token-coverage.json",
       "scripts/mutations/check-transcript-references.json",
@@ -134,7 +135,7 @@
       "scripts/mutations/sweep-costs.json",
       "scripts/mutations/sweep-red-alert.json"
      ],
-     "expected_count": 108
+     "expected_count": 109
     },
     "mutation-sweep-job": {
      "files": [
