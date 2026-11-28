@@ -3,7 +3,7 @@
  "sources": [
   "46048742954@4e247843",
   "hand-timed:scripts/explainer-serve.py@PR #651 CI shard 30 (job 140943010037: control 52 s, 29 mutations in 1586 s = 54.7 s each, twice out of its time budget; the self-test grew 301 -> 343 cases, 29 s -> 80 s locally, its #631 cases starting real servers; re-priced 8.4 -> 55 s, the nightly that priced it predates them)",
-  "hand-timed:scripts/check-sweep-growth.py@branch sweep-ratchet-755 (new target, no CI cost before it merges: self-test 7.5 / 8.9 / 10.9 s locally, median 8.9 s, x1.44 for PR CI being up to 44% slower than the nightly = 13 s for control, re-control and each of its 19 mutations, every mutant running the whole suite)"
+  "hand-timed:scripts/check-sweep-growth.py@branch sweep-ratchet-755 (new target, no CI cost before it merges: after the r1 fold its 46-case self-test runs 12.77 / 12.88 / 12.94 s locally, median 12.9 s, x1.44 for PR CI being up to 44% slower than the nightly = 18.6, rounded up to 19 s for control, re-control and each of its 40 mutations, every mutant running the whole suite; was 13 s for 28 cases and 19 mutations)"
  ],
  "defaults": {
   "mutation": 11.656,
@@ -522,11 +522,11 @@
    "mutations": 21
   },
   "scripts/check-sweep-growth.py": {
-   "control": 13.0,
-   "recontrol": 13.0,
-   "mutation": 13.0,
+   "control": 19.0,
+   "recontrol": 19.0,
+   "mutation": 19.0,
    "samples": 1,
-   "mutations": 19
+   "mutations": 40
   },
   "scripts/check-test-counts.py": {
    "control": 0.045,
