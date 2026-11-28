@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE bounded reader for the untrusted input five guards read — data, or CANNOT RUN with a reason.
 
-    python3 scripts/bounded_read.py --self-test  # 56 cases
+    python3 scripts/bounded_read.py --self-test  # 65 cases
     python3 scripts/bounded_read.py --stdin      # stdin to stdout, bounded; rc 2 = CANNOT RUN (the Stop hook's read)
 
 ⛔ WHY THIS EXISTS (PR #440 round 2, the redesign). Five guards read input they do not control — the Stop hook's
@@ -576,26 +576,42 @@ def _self_test_body() -> int:
             (fake / "scripts" / "bounded_read.py").write_bytes(Path(__file__).resolve().read_bytes())
             readers = ("check-banner-armed.py", "check-transcript-references.py", "check-closing-table.py",
                        "check-ci-watched.py")
+            # ⟳ backlog #756: each stub exits with the code (and writes the stderr) named in its `.rc` control
+            # file, so the hook's exit arithmetic can be driven through every outcome; no control file = rc 0.
+            exit_as = ("import pathlib, sys\nc = pathlib.Path(__file__ + '.rc')\nif c.exists():\n"
+                       "    rc, _, msg = c.read_text().partition('\\n')\n    sys.stderr.write(msg)\n"
+                       "    sys.exit(int(rc))\n")
             for name in readers:
                 (fake / "scripts" / name).write_text(
-                    "import sys\nopen(__file__ + '.in', 'wb').write(sys.stdin.buffer.read())\n")
-            (fake / "scripts" / "check-plan-progress.py").write_text("import sys\nsys.exit(0)\n")
+                    "import sys\nopen(__file__ + '.in', 'wb').write(sys.stdin.buffer.read())\n" + exit_as)
+            (fake / "scripts" / "check-plan-progress.py").write_text(exit_as + "sys.exit(0)\n")
+            stubs = readers + ("check-plan-progress.py",)
+
+            def outcome(**codes):
+                """Arm the stubs: `outcome(TABLE=(1, "msg"))`; every stub not named exits 0 silently."""
+                short = dict(zip(("BANNER", "TRANSCRIPT", "TABLE", "CI", "PROGRESS"), stubs))
+                for name in stubs:
+                    (fake / "scripts" / (name + ".rc")).unlink(missing_ok=True)
+                for key, (rc, msg) in codes.items():
+                    (fake / "scripts" / (short[key] + ".rc")).write_text(f"{rc}\n{msg}")
 
             def through_hook(data: bytes, close: bool, secs: float = 15.0):
-                """-> (rc, stderr) of the hook with `data` on stdin, held OPEN unless `close`; "HUNG" past `secs`."""
+                """-> (rc, stderr, stdout) of the hook with `data` on stdin, held OPEN unless `close`; "HUNG" past
+                `secs`. (stdout is only collected when `close`.)"""
+                out = b""
                 for name in readers:
                     (fake / "scripts" / (name + ".in")).unlink(missing_ok=True)
                 h = subprocess.Popen(["bash", str(fake / ".claude" / "hooks" / hook.name)], cwd=fake,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
                     if close:
-                        _, err = h.communicate(data, timeout=secs)
+                        out, err = h.communicate(data, timeout=secs)
                     else:
                         h.stdin.write(data)
                         h.stdin.flush()
                         h.wait(timeout=secs)          # stdin still OPEN: nothing has closed it
                         err = h.stderr.read()
-                    return h.returncode, err
+                    return h.returncode, err, out
                 except subprocess.TimeoutExpired:
                     h.kill()
                     h.wait()
@@ -623,6 +639,64 @@ def _self_test_body() -> int:
                  "nothing on", got if got == "HUNG" else (got[0], b"byte bound" in got[1],
                                                           seen()),
                  (1, True, [b""] * len(readers)))
+
+            # ── backlog #756: a WARNING is not a failure — the channel the hook picks per outcome ───────────
+            def system_message(stdout: bytes):
+                """The `systemMessage` of stdout parsed as ONE JSON object, or a string naming why it is not."""
+                try:
+                    obj = json.loads(stdout.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError) as exc:
+                    return f"NOT JSON: {exc}"
+                return obj.get("systemMessage") if isinstance(obj, dict) else "NOT AN OBJECT"
+            # Quotes, a backslash and a newline: a printf-escaped builder would emit invalid JSON here.
+            warn_text = 'CLOSING TABLE MISSING — "quoted" \\ back\nsecond line'
+            outcome(TABLE=(1, warn_text))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("⭐ #756: a WARN-only outcome exits 0 and stdout is ONE JSON object whose systemMessage is non-empty, "
+                 "says WARNING (not a failure), and carries the warning byte for byte",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and msg.startswith(
+                     "Stop hook WARNING (not a failure):"), isinstance(msg, str) and warn_text in msg, got[1]),
+                 (0, True, True, b""))
+            outcome(TABLE=(1, "table warning"), PROGRESS=(3, "paused plan moved"))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("#756: two WARNs — an observer's 1 and the blocking check's 3 — are one systemMessage, exit 0",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and "table warning" in msg
+                                            and "paused plan moved" in msg),
+                 (0, True))
+            outcome(PROGRESS=(3, "paused plan moved"))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("#756: the blocking check's WARN (3) ALONE is a warning too — exit 0, systemMessage carries it",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and "paused plan moved" in msg), (0, True))
+            outcome(TABLE=(1, "table warning"))
+            got = through_hook(payload, False)
+            case("⭐ #756: a LOST payload beside an observer's WARN stays exit 1 — the lost payload is a failure",
+                 got if got == "HUNG" else (got[0], b"did not close" in got[1]), (1, True))
+            outcome(TABLE=(1, "table warning"), CI=(2, "CANNOT RUN: no gh"))
+            got = through_hook(payload, True)
+            case("⭐ #756: a CANNOT RUN beside a WARN stays exit 1 ('failed'), stdout empty, BOTH messages on stderr",
+                 got if got == "HUNG" else (got[0], got[2], b"CANNOT RUN: no gh" in got[1],
+                                            b"table warning" in got[1]),
+                 (1, b"", True, True))
+            outcome(TABLE=(1, "Traceback (most recent call last):\n  File x\nKeyError: 'k'"))
+            got = through_hook(payload, True)
+            case("⭐ #756: rc 1 that is a TRACEBACK is not a warning — exit 1, stdout empty",
+                 got if got == "HUNG" else (got[0], got[2], b"KeyError" in got[1]), (1, b"", True))
+            outcome(TABLE=(1, "table warning"), PROGRESS=(5, "BLOCKED: 2 steps unticked"))
+            got = through_hook(payload, True)
+            case("⭐ #756: the blocking check still BLOCKS — exit 2, its reason on stderr, stdout empty",
+                 got if got == "HUNG" else (got[0], got[2], b"BLOCKED: 2 steps unticked" in got[1]),
+                 (2, b"", True))
+            outcome(BANNER=(4, "thread has no plan"))
+            got = through_hook(payload, True)
+            case("#756: the banner thread block (rc 4) still exits 2",
+                 got if got == "HUNG" else (got[0], got[2]), (2, b""))
+            outcome()
+            got = through_hook(payload, True)
+            case("#756: every check quiet — exit 0, stdout and stderr EMPTY",
+                 got if got == "HUNG" else got, (0, b"", b""))
 
     failed = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failed}/{len(cases)} self-test cases passed")

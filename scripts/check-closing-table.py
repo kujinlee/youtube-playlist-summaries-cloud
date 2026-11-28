@@ -19,7 +19,9 @@ WARN-ONLY, AND LOGGED
 Like `check-banner-armed.py`, this reports and never blocks — a blocking gate on a formatting miss
 is the kind this repo has measured getting switched off (backlog #56). Warn-only is a real risk
 here, so every firing is APPENDED TO A LOG, and the log is what can later answer *does it
-false-alarm?* Nothing parses that file; it exists to be counted by a human.
+false-alarm?* ⟳ backlog #757: the guard itself now READS that file too — a repeat warning about an
+act no later than the newest logged warning for the same session + turn is QUIET (see
+`repeat_of_logged_warning`); a log it cannot read makes it warn, never go quiet.
 
 THE RULE, stated so its false alarms are predictable
 -----------------------------------------------------
@@ -117,7 +119,7 @@ Exit codes for --decide:  0 = nothing to say   1 = WARN (non-blocking)   2 = CAN
 
 Usage:
     python3 scripts/check-closing-table.py --decide      # reads the Stop-hook payload on stdin
-    python3 scripts/check-closing-table.py --self-test   # 160 cases
+    python3 scripts/check-closing-table.py --self-test   # 167 cases
 """
 from __future__ import annotations
 
@@ -691,12 +693,16 @@ def paired_outputs(records: list[dict]) -> dict[str, str]:
     return out
 
 
-def closing_acts_of(records: list[dict]) -> list[str]:
+def closing_acts_of(records: list[dict], within: "set[str] | None" = None) -> list[str]:
     """PURE. Labels of the job-closing acts this turn actually completed. Deduped, ordered.
 
     Only `Bash` tool_use blocks are read. An act named in prose — including the assistant merely
     SAYING it will push — is not an act, which is the distinction backlog #48 was discarded for
     failing to make.
+
+    `within` (backlog #757) narrows the CALLS counted to those tool_use ids, while the veto and the
+    error pairing still read the whole window — so "did THIS record carry an act?" is the same rule,
+    asked of one record, never a second copy of it.
     """
     errored = _errored_tool_ids(records)
     outputs = paired_outputs(records)
@@ -706,6 +712,8 @@ def closing_acts_of(records: list[dict]) -> list[str]:
             if block.get("type") != "tool_use" or block.get("name") != "Bash":
                 continue
             tid = block.get("id")
+            if within is not None and tid not in within:
+                continue
             if tid in errored:
                 continue
             command = (block.get("input") or {}).get("command")
@@ -860,11 +868,10 @@ def log_line(acts: list[str], when: str, session: str, turn: str) -> str:
     to collapse that, and every rate computed from the log is inflated by an unknown factor.
     With it: `cut -f4 <log> | sort -u | wc -l`.
 
-    ⚠ THIS DOES NOT STOP THE REPEAT WARNING REACHING THE READER — it only makes the record
-    countable. Suppressing the duplicate stderr print needs a journal (backlog #149 Tier 2), which
-    is deliberately NOT done here: every repeat figure above comes from REPLAYING history, and the
-    live log has recorded zero firings since the guard merged. Spending a design change on a nag
-    nobody has experienced is the wrong order.
+    ⟳ backlog #757 (2026-11-28): the repeat DID reach the reader once the live log filled — the
+    owner saw turn `c654d93e…` warn at 13:44, 13:50 and 13:56 for one merge. This log is now the
+    journal that stops it: `repeat_of_logged_warning` reads the `when` and turn columns written
+    here, so a change to this record's shape is a change to that reader too.
     """
     return observer_log.record(session, "+".join(acts), turn, when=when)
 
@@ -877,6 +884,90 @@ def _append_log(line: str) -> bool:
     its own write — there was nothing here to lose by sharing it.
     """
     return observer_log.append(WARN_LOG, line)
+
+
+# ── Warn once per close (backlog #757) ─────────────────────────────────────────────────────────
+# The judged window is the opener's turn with every notification/teammate fragment folded back in
+# (`coalesce_injected`). With the owner away that window GROWS FOR HOURS, so one merge early in it
+# re-warned at EVERY Stop: measured 2026-11-28 in the main checkout's log, turn `c654d93e…` warned
+# at 13:44, 13:50 and 13:56 for the same act. The fix is NOT a dedupe by turn id — a NEW merge later
+# in the same growing window, closed in prose, must still warn. So a repeat is suppressed only when
+# the window's NEWEST counted act is no later than the newest warning already logged for the same
+# session + turn. Everything this cannot establish warns: no session, a `-` turn, an act record with
+# no readable timestamp, or a log that cannot be read (fail loud, never quiet).
+
+
+def _parse_ts(value: object) -> "_dt.datetime | None":
+    """PURE. An ISO-8601 time WITH an offset, or None. A naive time cannot be compared, so it is None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
+def newest_act_at(records: list[dict]) -> "_dt.datetime | None":
+    """PURE. The timestamp of the LAST record in the window that carries a counted act, or None.
+
+    Walks from the end and stops at the first record whose own Bash calls count under
+    `closing_acts_of(..., within=...)`. None when that record has no readable timestamp — the caller
+    then cannot prove the act is old, so it warns.
+    """
+    for rec in reversed(records):
+        ids = set()
+        for block in _content_blocks(rec):
+            if block.get("type") == "tool_use" and block.get("name") == "Bash":
+                tid = block.get("id")
+                if isinstance(tid, str):
+                    ids.add(tid)
+        if ids and closing_acts_of(records, within=ids):
+            return _parse_ts(rec.get("timestamp"))
+    return None
+
+
+def newest_logged_warning(session: str, turn: str) -> "_dt.datetime | None":
+    """The newest `when` logged for this session + turn, or None when there is none.
+
+    A MISSING log is None (nothing was ever warned). Any other failure to read it RAISES — OSError
+    or UnicodeDecodeError — so the caller can warn loudly instead of going quiet.
+    """
+    try:
+        text = WARN_LOG.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    sess = observer_log.col(session) or observer_log.EMPTY
+    tid = observer_log.col(turn) or observer_log.EMPTY
+    newest = None
+    for line in text.split("\n"):
+        cells = line.split(observer_log.SEP)
+        if len(cells) < 5 or cells[0] != observer_log.VERSION or cells[2] != sess or cells[4] != tid:
+            continue
+        when = _parse_ts(cells[1])
+        if when is not None and (newest is None or when > newest):
+            newest = when
+    return newest
+
+
+def repeat_of_logged_warning(records: list[dict], session: str, turn: str) -> tuple[bool, str]:
+    """-> (is_repeat, note). A repeat is suppressed; the note is appended to a warning that is NOT.
+
+    ⛔ "LATER THAN", not "the turn was warned before": an act newer than the logged warning warns.
+    """
+    if not observer_log.col(session) or turn == observer_log.EMPTY:
+        return False, ""
+    act_at = newest_act_at(records)
+    if act_at is None:
+        return False, ""
+    try:
+        logged = newest_logged_warning(session, turn)
+    except (OSError, UnicodeDecodeError) as exc:
+        return False, (f"\n  ⚠ THE WARNINGS LOG COULD NOT BE READ ({exc}), so this may repeat an earlier "
+                       f"warning about the same act.")
+    if logged is None:
+        return False, ""
+    return act_at <= logged, ""
 
 
 def final_text_of(texts: list[str]) -> str | None:
@@ -928,6 +1019,11 @@ def run_decide(payload: "str | bytes") -> int:
     code, message = decide(final_text_of(banner.texts_of(judged.body)), acts)
 
     if code == WARN:
+        # ⛔ backlog #757: a repeat about an act already warned for is QUIET — and is NOT logged again.
+        repeat, note = repeat_of_logged_warning(judged.body, session_id, turn_id_of(judged))
+        if repeat:
+            return QUIET
+        message += note
         # ⟳ 2026-09-23, backlog #166 (review finding F14): this was the ONLY producer using
         # `strftime("…%z")` -> `-0700`, while the other three used `.isoformat()` -> `-07:00`. Both
         # are valid ISO 8601 and `fromisoformat` accepts either on >=3.11, so nothing was broken —
@@ -1120,6 +1216,11 @@ def _self_test_body() -> int:
     check("acts: two distinct, in order",
           closing_acts_of([bash("git commit -m x", "a"), bash("git push", "b")]),
           ["a commit", "a push"])
+    # backlog #757: `within` narrows the calls counted to the ids it names, and nothing else.
+    check("acts: within narrows to the named call",
+          closing_acts_of([bash("git commit -m x", "a"), bash("git push", "b")], within={"b"}), ["a push"])
+    check("acts: within an empty set counts no call",
+          closing_acts_of([bash("git commit -m x", "a"), bash("git push", "b")], within=set()), [])
     # ⚠ An attempt is not work: a push the hook refused did not close anything.
     check("acts: errored tool_use ignored",
           closing_acts_of([bash("git push", "a"), result("a", error=True)]), [])
@@ -1697,6 +1798,52 @@ def _self_test_body() -> int:
             live_only = write("live.jsonl", [user("do it"), bash("git push"), say("All done.")])
             check("run: only one turn -> QUIET (no subject yet)",
                   run_decide(json.dumps({"transcript_path": str(live_only)})), QUIET)
+
+            # ---- backlog #757: warn ONCE per close, never once per turn id ---------------------
+            # The log fixture is written BY HAND with a known `when`, so the comparison is
+            # deterministic: an act at 01-01 is older than the 06-01 warning, one at 07-01 is newer.
+            def at(rec, when):
+                return dict(rec, timestamp=when)
+
+            def seed_log(path, session, opener, stamp="2026-06-01T00:00:00+00:00"):
+                path.write_text(observer_log.record(session, "a push", opener, when=stamp) + "\n")
+
+            def run_757(transcript, session):
+                import contextlib as _c, io as _i
+                err = _i.StringIO()
+                with _c.redirect_stderr(err):
+                    code = run_decide(json.dumps({"transcript_path": str(transcript), "session_id": session}))
+                return code, err.getvalue()
+
+            old_act = write("r757_old.jsonl", [
+                user("do it", "OPENER-757"), at(bash("git push", "a1"), "2026-01-01T00:00:00Z"),
+                say("All done, pushed it."), user("next", "LIVE-757"), say("working"),
+            ])
+            new_act = write("r757_new.jsonl", [
+                user("do it", "OPENER-757"), at(bash("git push", "a1"), "2026-01-01T00:00:00Z"),
+                say("pushed"), at(bash("gh pr merge 7 --squash", "a2"), "2026-07-01T00:00:00Z"),
+                say("All done, merged it."), user("next", "LIVE-757"), say("working"),
+            ])
+            log757 = tmp / "warnings-757.log"
+            globals()["WARN_LOG"] = log757
+            seed_log(log757, "s757", "OPENER-757")
+            before = log757.read_text()
+            check("⭐ #757: a repeat whose newest act is NOT later than the logged warning -> QUIET",
+                  _safe(lambda: run_757(old_act, "s757")[0]), QUIET)
+            check("#757: a suppressed repeat is not logged again", log757.read_text(), before)
+            check("⭐ #757: a NEW act later in the same window than the logged warning -> WARN",
+                  _safe(lambda: run_757(new_act, "s757")[0]), WARN)
+            seed_log(log757, "s757", "OTHER-TURN")
+            check("#757: a warning logged for ANOTHER turn does not suppress this one -> WARN",
+                  _safe(lambda: run_757(old_act, "s757")[0]), WARN)
+            unreadable = tmp / "log-is-a-directory"
+            unreadable.mkdir()
+            globals()["WARN_LOG"] = unreadable
+            _unr = _safe(lambda: run_757(old_act, "s757"))
+            check("⭐ #757: an UNREADABLE warnings log -> WARN, and says the log could not be read",
+                  (_unr[0], "COULD NOT BE READ" in _unr[1]) if isinstance(_unr, tuple) else _unr,
+                  (WARN, True))
+            globals()["WARN_LOG"] = tmp / "warnings.log"
         finally:
             globals()["WARN_LOG"] = real_log
 

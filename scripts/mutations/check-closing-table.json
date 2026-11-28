@@ -578,5 +578,83 @@
     "expect": [
       "⭐ r3 C4: a transcript_path that is not a regular file — a FIFO, a directory, /dev/zero — is refused through --decide BY NAME, never read as empty and refused for something else"
     ]
+  },
+  {
+    "name": "#757: the repeat suppression is never applied — every Stop re-warns about one merge",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        if repeat:\n            return QUIET",
+        "        if False:\n            return QUIET"
+      ]
+    ],
+    "expect": [
+      "⭐ #757: a repeat whose newest act is NOT later than the logged warning -> QUIET"
+    ]
+  },
+  {
+    "name": "#757: a dedupe by turn id — ANY logged warning for the turn suppresses, so a NEW merge later in the window goes quiet",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    return act_at <= logged, \"\"",
+        "    return True, \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ #757: a NEW act later in the same window than the logged warning -> WARN"
+    ]
+  },
+  {
+    "name": "#757: the window's FIRST act is compared, not its newest — a later merge hides behind an old push",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    for rec in reversed(records):\n        ids = set()",
+        "    for rec in records:\n        ids = set()"
+      ]
+    ],
+    "expect": [
+      "⭐ #757: a NEW act later in the same window than the logged warning -> WARN"
+    ]
+  },
+  {
+    "name": "#757: the turn column is not matched — a warning for another turn of the session suppresses this one",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        " or cells[2] != sess or cells[4] != tid:",
+        " or cells[2] != sess:"
+      ]
+    ],
+    "expect": [
+      "#757: a warning logged for ANOTHER turn does not suppress this one -> WARN"
+    ]
+  },
+  {
+    "name": "#757: an unreadable log goes QUIET — fail-open, the shape this repo refuses",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        return False, (f\"\\n  ⚠ THE WARNINGS LOG COULD NOT BE READ",
+        "        return True, (f\"\\n  ⚠ THE WARNINGS LOG COULD NOT BE READ"
+      ]
+    ],
+    "expect": [
+      "⭐ #757: an UNREADABLE warnings log -> WARN, and says the log could not be read"
+    ]
+  },
+  {
+    "name": "#757: an unreadable log warns but drops the note — the reader is not told a repeat may follow",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        message += note\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #757: an UNREADABLE warnings log -> WARN, and says the log could not be read"
+    ]
   }
 ]

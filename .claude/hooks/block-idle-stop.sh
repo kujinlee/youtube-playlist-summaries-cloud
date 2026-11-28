@@ -24,22 +24,26 @@
 # externally: check-plan-progress.py is pinned in check-selftest-counts.POPULATION. Do not restate
 # the number here — a second copy is what drifted, and citing the source is the whole fix.
 #
-# Contract, all THREE codes this wrapper can produce:
-#   exit 2 — blocks the stop and feeds stderr back to Claude. Only the blocking check causes this.
-#   exit 1 — allows the stop, shows stderr, does not block. Produced by EITHER observer warning or
-#            reporting CANNOT RUN. This is the path the banner/CI observers added, and the header
-#            omitted it entirely until 2026-09-05 (code review r2, Low).
-#            ⟳ 2026-09-06 (backlog #99): the BLOCKING check can now reach this path too, by
-#            returning 3. It is the only case where the blocking check declines to block and
-#            still has something to say.
-#            ⟳⟳ 2026-09-22 — WHICH paused state reaches it NARROWED, and this comment is a second
-#            copy of a rule it does not own, so it drifted the moment the rule moved. It used to
-#            read "a paused plan with steps outstanding"; that state is now exit 0, SILENT, in the
-#            common case. Exit 3 fires only on a paused plan whose OUTSTANDING COUNT HAS FALLEN
-#            since the pause (work resumed without `--resume`), or on a paused plan with no count
-#            recorded at all (a hand edit — cannot tell). `scripts/check-plan-progress.py`'s
-#            module docstring is the owner; do not restate its table here, cite it.
-#   exit 0 — allows the stop silently.
+# Contract, the FOUR outcomes this wrapper can produce:
+#   exit 2 — blocks the stop and feeds stderr back to Claude. Only the blocking check (and the
+#            owner-switched banner thread block, rc 4) causes this.
+#   exit 1 — allows the stop, shows stderr, does not block — and Claude Code LABELS IT "Stop hook
+#            failed". ⟳ 2026-11-28 (backlog #756): this is now reserved for a FAILURE: a lost
+#            payload (bounded_read rc 2), an observer's CANNOT RUN (rc 2), an uncaught traceback,
+#            any rc no observer documents, or a warning the JSON below could not be built for.
+#   exit 0 + one JSON object on stdout, `{"systemMessage": "Stop hook WARNING (not a failure): …"}`
+#          — allows the stop and shows the message to the HUMAN as a warning. ⟳ backlog #756: this
+#            is the WARN-ONLY outcome, which used to share exit 1 and so read as "failed" although
+#            nothing had failed (owner, 2026-11-28). It fires only when EVERY non-zero code is a
+#            documented WARN: rc 1 from an observer with no traceback in its output, or rc 3 from
+#            the blocking check (backlog #99 — a paused plan whose outstanding count FELL, or a
+#            paused plan with no recorded count; `scripts/check-plan-progress.py`'s module
+#            docstring owns that table, do not restate it here).
+#            ⚠ `systemMessage` is Claude Code's field, VERIFIED in the 2.1.332 binary's hook
+#            schema (`"systemMessage": "Warning shown to user in UI"`, and "`systemMessage` —
+#            Display a message to the user (all hooks)"). Stdout at exit 0 is read ONLY as JSON,
+#            so it is built by `json.dumps` and refused when empty — never printf-escaped.
+#   exit 0, stdout empty — allows the stop silently: every check was quiet.
 #
 # stop_hook_active tells us this turn is ALREADY a continuation caused by this hook. It is passed
 # through rather than obeyed: the script blocks again only if the unticked count FELL since the last
@@ -76,12 +80,22 @@ ARGS=(--decide)
 #
 # WHO READS THIS depends on the exit code, and all three states are intended:
 #   * a blocked stop exits 2 and CLAUDE reads it — the actor, when the next banner is due;
-#   * an ordinary unblocked stop exits 1 and the HUMAN reads it — the auditor, when there is
-#     nothing left to correct;
-#   * or it exits 1 because the ANTI-NAG let a no-progress stop through, in which case the human
-#     sees a message addressed to the assistant. The message hedges for exactly that reason.
-printf '%s' "$INPUT" | python3 "$REPO_ROOT/scripts/check-banner-armed.py" --decide
+#   * an ordinary unblocked stop shows it to the HUMAN — the auditor, when there is nothing left to
+#     correct — as a `systemMessage` warning (exit 0), or under "failed" (exit 1) if anything
+#     alongside it could not run;
+#   * or the ANTI-NAG let a no-progress stop through, in which case the human sees a message
+#     addressed to the assistant. The message hedges for exactly that reason.
+# ⟳ backlog #756: every observer's output is CAPTURED (`2>&1`) rather than streamed, so the exit
+# arithmetic at the bottom can choose its channel; `emit_collected` (the EXIT trap) re-prints it on
+# stderr for every path except the warning-only JSON one.
+COLLECTED=""
+EMIT_ON_EXIT=1
+collect() { [[ -n "$1" ]] && COLLECTED="${COLLECTED}${1}"$'\n'; return 0; }
+emit_collected() { [[ "$EMIT_ON_EXIT" == "1" && -n "$COLLECTED" ]] && printf '%s' "$COLLECTED" >&2; return 0; }
+trap emit_collected EXIT
+BANNER_OUT=$(printf '%s' "$INPUT" | python3 "$REPO_ROOT/scripts/check-banner-armed.py" --decide 2>&1)
 BANNER_RC=$?
+collect "$BANNER_OUT"
 
 # ── Bare `#N` shown to the reader, added 2026-10-20 (owner decision) ────────────────────────
 # `check-reference-namespace.py` covers 14 reader-facing FILES; the transcript was excluded by
@@ -109,12 +123,16 @@ BANNER_RC=$?
 # fail and forced `exit 1`; on the first real run that was `BANNER_RC=2`, which is plausibly why
 # it looked like it worked while being written.
 #
-# ⛔ THE CHANNEL IS NOW DESCRIBED AS THE ONE THAT EXISTS: stderr, surfaced by `exit 1`, read by
-# the HUMAN. No claim is made that hook stdout reaches the assistant — that claim is what failed
-# here, and replacing it with a second unverified one would repeat the defect in better prose.
-# See `a-gates-channel-can-be-weaker-than-the-gate`, which this guard's docstring cited as answered.
-printf '%s' "$INPUT" | python3 "$REPO_ROOT/scripts/check-transcript-references.py" --decide
+# ⛔ THE CHANNEL IS DESCRIBED AS THE ONE THAT EXISTS, and is read by the HUMAN. ⟳ backlog #756: a
+# warning now reaches them as the `systemMessage` of the JSON this wrapper prints at exit 0 (see the
+# contract header), and stderr under exit 1 when anything failed alongside it. That is NOT the
+# stranded-on-stderr-at-exit-0 shape measured above: there the warning went to stderr, which exit 0
+# does not show; here it is the JSON field Claude Code documents for showing a message to the user,
+# and a WARN whose JSON cannot be built falls back to exit 1. No claim is made that either reaches
+# the ASSISTANT. See `a-gates-channel-can-be-weaker-than-the-gate`.
+TRANSCRIPT_OUT=$(printf '%s' "$INPUT" | python3 "$REPO_ROOT/scripts/check-transcript-references.py" --decide 2>&1)
 TRANSCRIPT_RC=$?
+collect "$TRANSCRIPT_OUT"
 
 # ── Fourth question, added 2026-09-20 (user decision) ───────────────────────────────────────
 # Did the previous turn CLOSE A JOB — commit, push, merge, tick — and then report it in prose
@@ -123,8 +141,9 @@ TRANSCRIPT_RC=$?
 # ⟳ MOVED AHEAD OF THE BLOCKING CHECK, r1 Codex (Medium), and the first placement was wrong for a
 # reason worth keeping. It sat after the blocking check, justified as "a blocked stop is an
 # unfinished turn, so no closing table is owed". That argument describes the LIVE turn — and this
-# guard judges the PREVIOUS completed one. Because it holds no journal, a verdict it does not emit
-# is not deferred, it is LOST: the next unblocked stop judges a different turn. So a blocked stop
+# guard judges the PREVIOUS completed one. Its log only suppresses REPEATS (backlog #757); it holds
+# no queue of pending verdicts, so a verdict it does not emit is not deferred, it is LOST: the next
+# unblocked stop judges a different turn. So a blocked stop
 # silently swallowed exactly the warnings a mid-plan session most needs.
 #
 # Ordering is free here — unlike the banner observer it reads only the transcript and samples no
@@ -133,8 +152,9 @@ TRANSCRIPT_RC=$?
 # The rule it enforces was written on 2026-09-04 and then went unfollowed for sixteen days,
 # including by the assistant that had just read it. That is the selection-card shape exactly:
 # a rule recalled rather than read. Warn-only, logged, one turn of latency.
-printf '%s' "$INPUT" | python3 "$REPO_ROOT/scripts/check-closing-table.py" --decide
+TABLE_OUT=$(printf '%s' "$INPUT" | python3 "$REPO_ROOT/scripts/check-closing-table.py" --decide 2>&1)
 TABLE_RC=$?
+collect "$TABLE_OUT"
 
 # ⚠ THIS COMMENT DESCRIBES THE BLOCKING CHECK BELOW, not the observer above. The 2026-09-05
 # reorder moved the observer in between and orphaned it; re-attached deliberately.
@@ -174,8 +194,9 @@ TABLE_RC=$?
 # path below. Had WARN reused 1, a broken interpreter would have become a polite non-blocking
 # warning — turning the one check that must fail closed into a fail-open one, which is the exact
 # class of defect the comment above this block was written about.
-python3 "$REPO_ROOT/scripts/check-plan-progress.py" "${ARGS[@]}"
+PROGRESS_OUT=$(python3 "$REPO_ROOT/scripts/check-plan-progress.py" "${ARGS[@]}" 2>&1)
 PROGRESS_RC=$?
+collect "$PROGRESS_OUT"
 if [[ "$PROGRESS_RC" != "0" && "$PROGRESS_RC" != "3" ]]; then
     exit 2
 fi
@@ -187,11 +208,22 @@ fi
 #
 # Its sentinel is SHA-scoped, so a new push un-arms it by design — "armed once, covered forever"
 # is the bug, not the fix. Warn-only; it costs no network call on the default branch.
-printf '%s' "$INPUT" | python3 "$REPO_ROOT/scripts/check-ci-watched.py" --decide
+CI_OUT=$(printf '%s' "$INPUT" | python3 "$REPO_ROOT/scripts/check-ci-watched.py" --decide 2>&1)
 CI_RC=$?
+collect "$CI_OUT"
 
-# Any non-zero from EITHER observer surfaces as exit 1 — Claude Code's non-blocking error, which
-# shows stderr to the human and lets the stop proceed.
+# ⟳ backlog #756: a non-zero from an observer surfaces as a WARNING (exit 0 + JSON systemMessage)
+# when every non-zero is a documented WARN, and as exit 1 — Claude Code's non-blocking error,
+# "failed" — otherwise. Both let the stop proceed. The codes, VERIFIED per script on 2026-11-28:
+#   check-banner-armed.py            0 quiet · 1 WARN · 2 CANNOT RUN (also argparse) · 4 thread block
+#   check-transcript-references.py   0 quiet · 1 WARN · 2 CANNOT RUN (also argparse)
+#   check-closing-table.py           0 quiet · 1 WARN · 2 CANNOT RUN
+#   check-ci-watched.py              0 quiet · 1 WARN · 2 CANNOT RUN
+#   check-plan-progress.py           0 allow · 3 WARN · anything else blocks (exit 2 above)
+#   bounded_read.py --stdin          0 read  · 2 CANNOT RUN (the payload was lost)
+# ⚠ AN UNCAUGHT PYTHON TRACEBACK ALSO EXITS 1 — the four observers' WARN code. So rc 1 counts as a
+# WARN only when its captured output carries no `Traceback (most recent call last):`. Forging that
+# line can only make the outcome LOUDER (failed), never quieter, so the rule fails safe.
 #
 # ⚠ BOTH observers CAN return 2 — it is their CANNOT-RUN code (their CANNOT-RUN codes; r2 M1
 # measured the check-banner-armed line reference as already pointing at unrelated prose, so it is
@@ -203,16 +235,42 @@ CI_RC=$?
 # rc never reached here, which made every one of its outcomes `exit 0` — silent. It is listed with
 # the others and not specially, because it warns exactly as they do; its CANNOT-RUN 2 surfaces as
 # `exit 1` under the same guarantee stated above (the hook never surfaces a 2 on an observer's
-# behalf). FALSIFIER: stub the three siblings to 0, feed a transcript carrying a bare `#N`, and the
-# wrapper must exit 1 with the warning on stderr — it exited 0 with stdout empty before this line.
+# behalf). FALSIFIER, ⟳ backlog #756: stub the siblings to 0 and the observer to WARN, and the
+# wrapper must exit 0 with stdout a JSON object whose `systemMessage` carries the warning — it
+# exited 0 with stdout EMPTY before this line. `bounded_read.py --self-test` runs exactly that.
 # ⛔ 2026-10-22 — THE ONE OBSERVER CODE THAT BLOCKS, AND ONLY WHEN THE OWNER TURNS IT ON.
 # check-banner-armed.py returns 4 (THREAD_BLOCK_RC) for a thread with no plan file, and ONLY
 # while its `THREAD_BLOCK` switch is True — default False, so today this line is unreachable and
-# the thread class warns through `exit 1` below like every other observer. It sits AFTER every
-# observer has run, so turning it on cannot cost a sibling its verdict. 2 and 1 are unchanged:
-# an observer's CANNOT RUN still never wedges a turn.
+# the thread class warns below like every other observer. It sits AFTER every observer has run, so
+# turning it on cannot cost a sibling its verdict. 2 and 1 are unchanged: an observer's CANNOT RUN
+# still never wedges a turn.
 if [[ "$BANNER_RC" == "4" ]]; then
     exit 2
+fi
+# rc 1 without a traceback is a WARN (see the table above); any other non-zero is NOT one.
+is_warn() { [[ "$1" == "1" && "$2" != *"Traceback (most recent call last):"* ]]; }
+ANY_WARN=0
+NOT_WARN=0
+for PAIR in "BANNER" "TRANSCRIPT" "TABLE" "CI"; do
+    RC_VAR="${PAIR}_RC"; OUT_VAR="${PAIR}_OUT"
+    [[ "${!RC_VAR}" == "0" ]] && continue
+    if is_warn "${!RC_VAR}" "${!OUT_VAR}"; then ANY_WARN=1; else NOT_WARN=1; fi
+done
+[[ "$PROGRESS_RC" == "3" ]] && ANY_WARN=1
+if [[ "$INPUT_RC" == "0" && "$NOT_WARN" == "0" && "$ANY_WARN" == "1" ]]; then
+    # ⛔ json.dumps, never printf escaping; an empty warning or a failed build is exit 1, not silence.
+    WARNING_JSON=$(printf '%s' "$COLLECTED" | python3 -c '
+import json, sys
+text = sys.stdin.read().strip()
+if not text:
+    sys.exit(1)
+print(json.dumps({"systemMessage": "Stop hook WARNING (not a failure):\n" + text}))
+')
+    if [[ $? == 0 && -n "$WARNING_JSON" ]]; then
+        EMIT_ON_EXIT=0
+        printf '%s\n' "$WARNING_JSON"
+        exit 0
+    fi
 fi
 if [[ "$INPUT_RC" != "0" || "$BANNER_RC" != "0" || "$CI_RC" != "0"|| "$TABLE_RC" != "0" || "$TRANSCRIPT_RC" != "0" || "$PROGRESS_RC" == "3" ]]; then
     exit 1

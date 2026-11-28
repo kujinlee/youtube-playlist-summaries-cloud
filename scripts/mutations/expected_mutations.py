@@ -264,7 +264,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 49 -> 51 (backlog #331(a) / #357, PR #440 r1): the CANNOT RUN refusals for a corrupt, undecodable or
     # non-object input. PR #440 r2: both retargeted onto `bounded_read`, the count unchanged.
     # ⟳ 51 -> 52 (PR #440 r3 C4): the CANNOT RUN message must carry the reader's reason.
-    "scripts/check-closing-table.py": 52,
+    "scripts/check-closing-table.py": 58,
     # ⟳ 2026-11-26, dashboard-retire S3 Task 15: `scripts/gen-dashboard.py` (72) DELETED with its manifest —
     # the page retired, and an entry whose subject is gone is deleted, never kept as a pin of nothing.
     # ⟳ 2026-09-12. gen-goals-page.py was the last PAGE-PRODUCING generator with no
