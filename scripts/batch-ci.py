@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 184 cases
+    python3 scripts/batch-ci.py --self-test              # 185 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -92,7 +92,8 @@ BRANCH_PREFIX = "batch/"
 # PROPOSE. Whether a merged union file is right is decided by `postcondition` over the WHOLE file, on every merge
 # step, clean or conflicted (git itself can misplace a line with no conflict: R3-F1-CLEAN); a violation ejects.
 # ⟳ batch-ci r1 (C4, R1-F2): a per-LINE dedupe fused two same-day dashboard entries — both carry `## <date>` and
-# `<!--tech-->`, so the second lost its heading and its marker. Lines are records only in the decision log.
+# `<!--tech-->`, so the second lost its heading and its marker. Lines are records only in the decision log
+# and the sweep-growth ledger (`scripts/sweep-growth.jsonl`, backlog #755).
 # `docs/goal-threads.md` is `## GOAL` blocks holding one thread per `- ` line: two PRs appending different
 # threads to one goal keep both; the same thread line added by both is one identical block and lands once.
 #   tree    — `docs/features.md` (goal node tree S3 Task 16, Phase 6 review 2026-11-24-batch-ci-tree): resolved
@@ -105,6 +106,10 @@ UNION_FILES = {
     "docs/reviews/decision-scheme/decision-log.jsonl": "records",
     "docs/goal-threads.md": "blocks",
     "docs/features.md": "tree",
+    # ⟳ 2026-11-28, backlog #755 (r1, Claude m3): the sweep-growth ledger is append-only JSON lines, and every PR
+    # that grows the mutation sweep appends a row at its end, so two such PRs in one batch conflict there.
+    # ⚠ r3 (Claude R3-3): the SAME row appended by two PRs is not fused — `postcondition` P1 ejects the second (PC10b).
+    "scripts/sweep-growth.jsonl": "records",
 }
 
 # ⟳ batch-ci r1 (R1-F6): EVERY workflow a `batch/**` push runs. `land` needs the LATEST run of each, at the tip,
@@ -1550,6 +1555,12 @@ def _self_test_body() -> int:
     _gb = "## G\n- a\n"
     case("PC10 (§6 bound 3): the SAME line added on both sides and landed once -> P1 (an identical addition ejects)",
          clauses(pc(_gb, _gb + "- b\n", _gb + "- b\n", _gb + "- b\n")), ["P1"])
+    # ⟳ backlog #755 r3 (Claude R3-3): two PRs appending the SAME sweep-growth ledger row must not land as one row
+    # (the merged ledger would record half the growth both were approved for). `resolve_hunk` proposes one copy;
+    # P1 rejects it, so the second PR EJECTS — the same bound as PC10, pinned for the `records` policy.
+    _lg = '{"date": "2026-11-28", "subject": "s", "seconds": 5, "reason": "r"}\n'
+    case("PC10b: the same ledger row added on both sides and landed once -> P1 under `records` (it ejects)",
+         clauses(pc("", _lg, _lg, _lg, "records")), ["P1"])
     case("PC11: theirs' two additions landed in REVERSE order -> P1",
          clauses(guarded(lambda: postcondition(_gb, _gb + "- o\n", _gb + "- t1\n- t2\n", _gb + "- o\n- t2\n- t1\n",
                                                "blocks"))), ["P1"])
@@ -1574,7 +1585,8 @@ def _self_test_body() -> int:
     case("the policies: rows for the backlog, blocks for the entries and goal threads, records for the decision log",
          sorted(UNION_FILES.items()),
          [("docs/backlog.md", "rows"), ("docs/dashboard-entries.md", "blocks"), ("docs/features.md", "tree"),
-          ("docs/goal-threads.md", "blocks"), ("docs/reviews/decision-scheme/decision-log.jsonl", "records")])
+          ("docs/goal-threads.md", "blocks"), ("docs/reviews/decision-scheme/decision-log.jsonl", "records"),
+          ("scripts/sweep-growth.jsonl", "records")])
     # ── goal node tree S3 Task 16: docs/features.md is a `tree` — resolved as `blocks`, judged by P8 through the
     # tree's own parser. Every conflict is MADE by `git merge-file --diff3` and resolved through `resolve_text` with
     # the path, the way `merge` reaches the policy; every verdict is `postcondition(…, "tree")` with the real parser ──

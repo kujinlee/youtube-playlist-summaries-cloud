@@ -2724,6 +2724,9 @@ def _self_test_body() -> int:
         # `diff`) against e316f96e's `git archive`, which reproduces 361 / 6e70bc13894e54c2. Gained: `session-state.py`
         # -> `check-features.py` (G5, `--goal` checked against the tree) and `batch-ci.py` -> `check-features.py` (P8,
         # the `tree` policy judged by the tree's own parser), each by load. Lost: 0.
+        # ⟳ 2026-11-28 backlog #755 (the sweep-growth ratchet, a NEW file): 363 + 2 = 365 / 4bdebcb00e80f426. Gained:
+        # `check-sweep-growth.py` -> `check-plan-code.py` (`shard_estimate`, `load_manifests`, `load_sweep_costs`, by
+        # load) and `check-sweep-growth.py` -> `fixture_git.py` (its self-test's isolation). Lost: 0 — no other file changed edges.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2735,7 +2738,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (363, "afc6586ecae9fac2", []))
+             (365, "4bdebcb00e80f426", []))
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 1 if fail else 0

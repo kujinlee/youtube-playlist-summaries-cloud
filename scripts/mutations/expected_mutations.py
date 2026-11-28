@@ -2304,6 +2304,11 @@ EXPECTED_MUTATIONS = {
     # ⚠ FOUR OF THE 11 ARE RELOCATED, NOT NEW — they came from `check-rc-contract`'s manifest with
     # the rule, retargeted onto the code that now owns it. Its 20 -> 14 and this 0 -> 11 are ONE
     # move, and the declared sum rises 1158 -> 1163 net of two retirements whose subject is gone.
+    # ⟳ 2026-11-28, backlog #755: the sweep-growth ratchet (`check-sweep-growth.py`), pinned in the commit that
+    # creates it — the brake on the sweep's own growth, and its own growth is the first row it records.
+    # 19 -> 40 in the r1 fold: per-target asymmetric pricing, the merge base and each CANNOT RUN branch get a mutant.
+    # 40 -> 44 in the r3 fold: the kept mutations' price rise and fixed-cost rise, each clamp and the count factor.
+    "scripts/check-sweep-growth.py": 44,
     "scripts/check-surface-recall.py": 21,
     # ⟳⟳ 2026-09-30, round 3 H1: 91 -> 94. `unanswerable_if_armed` and its two boundaries —
     # `prepared_prompt` and `do_arm` — because #202 fixed the conjunction on `--fire` and left it

@@ -884,6 +884,11 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     # REAL hook IN THE REAL REPO through one ARGV seam, so round 7 B2 (an arm branching
     # on `.claude/settings.json` rendering a dangling `Detail:` while the guard said clean) cannot
     # exist. DERIVED by running this module's own `analyse()` on the delivered source.
+    # ⟳ 2026-11-28, backlog #755: the sweep-growth ratchet, pinned in the commit that creates it. Its four
+    # `run_check` parameters were flagged never-varied; a direct-call case was added rather than an exemption.
+    "check-sweep-growth.py": (
+        'main.argv', 'main.root', 'row_problem.row', 'run_check.base', 'run_check.root', 'run_check.subject',
+        'run_check.today', 'within.allow_s', 'within.growth_ms'),
     "check-surface-recall.py": (
         'coverage.declared', 'coverage.defined', 'render.hook',
         'render.out', 'render.rc', 'undeclared_render.declared',
