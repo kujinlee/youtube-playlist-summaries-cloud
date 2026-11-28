@@ -1111,9 +1111,10 @@ jobs:
         run: python3 scripts/check-doc-citations.py --self-test
 
       # backlog #755 (owner 11-28, option A): the BRAKE on the mutation sweep's growth. A pull request may
-      # not raise the sweep's PREDICTED cost (its manifests at the branch's cost table, minus the base's
-      # manifests at the SAME table, so a re-price never trips it) past the seconds it records in
-      # `scripts/sweep-growth.jsonl`. PR-only for the reason its neighbours are: its subject is what this
+      # not raise the sweep's PREDICTED cost past the seconds it records in `scripts/sweep-growth.jsonl`.
+      # Measured per target from the merge base under BOTH cost tables — additions at the higher price,
+      # removals at the lowest and the defaults, a price RISE on kept mutations charged, a cut never
+      # credited; the script's docstring is the authority. PR-only for the reason its neighbours are: its subject is what this
       # branch ADDED, so it needs a base ref (fetch-depth: 0 above provides origin/master).
       - name: sweep growth ratchet
         if: github.event_name == 'pull_request'

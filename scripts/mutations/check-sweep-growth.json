@@ -519,5 +519,58 @@
     "expect": [
       "growth is derived from the manifests, at two distinct inputs"
     ]
+  },
+  {
+    "name": "a kept target's price CUT is credited, so a re-price buys allowance",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "min(nb, nh) * max(0, ph - pb)",
+        "min(nb, nh) * (ph - pb)"
+      ]
+    ],
+    "expect": [
+      "a pure price cut with unchanged manifests gives 0"
+    ]
+  },
+  {
+    "name": "a kept target's fixed-cost CUT is credited",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "ms += max(0, fh - fb)",
+        "ms += fh - fb"
+      ]
+    ],
+    "expect": [
+      "a pure price cut with unchanged manifests gives 0"
+    ]
+  },
+  {
+    "name": "a price rise is charged once per target, not once per kept mutation",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "ms += min(nb, nh) * max(0, ph - pb)",
+        "ms += max(0, ph - pb)"
+      ]
+    ],
+    "expect": [
+      "a pure price rise is exactly the rise, refused without a row",
+      "a suite that grows its own price is charged the full predicted rise (PR #651's shape)"
+    ]
+  },
+  {
+    "name": "a kept target's fixed-cost rise is charged nothing",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        ms += max(0, fh - fb)",
+        "        ms += 0"
+      ]
+    ],
+    "expect": [
+      "a fixed-cost rise on a kept target is growth"
+    ]
   }
 ]

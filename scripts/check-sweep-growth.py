@@ -20,8 +20,10 @@ own `_item_cost` (a target a table does not price is priced at that table's defa
 
     Δn > 0 (added)    Δn × the HIGHER of the two per-mutation prices
     Δn < 0 (removed)  Δn × the LOWEST of the two prices and the two tables' DEFAULT price
+    kept              min(nb, nh) × max(0, branch price − base price)   — a price RISE, never a cut
     fixed term        a target that newly appears is charged the HIGHER control + re-control;
-                      one that disappears is credited the LOWEST of the two and the two defaults
+                      one that disappears is credited the LOWEST of the two and the two defaults;
+                      one on both sides is charged max(0, branch fixed − base fixed)
     growth = the sum over targets.
 
 ⟳ r1 (Codex MAJOR 1 / Claude M1): pricing both sides with the branch's table let one PR add mutations
@@ -31,9 +33,18 @@ removal is credited. ⟳ r1 (Claude m1): a CREDIT is also capped at the defaults
 keyed by target path: renaming an expensive suite (55 s a mutation) to an unpriced name credited the
 old price and charged the defaults, and the gap covered real growth elsewhere. Capped, a rename nets
 to no credit. ⚠ BOUND, stated: pruning a suite dearer than the defaults earns credit only at the
-defaults — conservative, never permissive. A pure re-price with unchanged manifests is Δn = 0
-everywhere, so it never moves the figure. Both revisions are read from the OBJECT STORE (committed
-blobs), never the working tree, so an uncommitted edit is not seen — commit, then run.
+defaults — conservative, never permissive.
+
+⟳ r3 (Claude R3-1, absorbing Codex r2 X5): a target's price is a property of its SUITE, and a branch
+edits the suite. PR #651 grew `explainer-serve.py`'s self-test (8.4 → 55 s a mutation) and its 127
+KEPT mutations' rise, ~5,918 s, was charged nothing. So the kept mutations' price RISE is growth now,
+and a pure price CUT is still never credited. Consequence, intended: a pure re-price is no longer
+always 0. A cost-table refresh PR (hand-run `scripts/sweep-costs.py`, e.g. PR #653) that raises rows
+records its own ledger row for the drift it discovers. ⚠ BOUND, stated: a branch that slows a suite
+WITHOUT re-pricing it is invisible here — its slowdown is charged to the later refresh PR, not to it.
+
+Both revisions are read from the OBJECT STORE (committed blobs), never the working tree, so an
+uncommitted edit is not seen — commit, then run.
 
 THE ALLOWANCE — `scripts/sweep-growth.jsonl`, APPEND-ONLY
 ---------------------------------------------------------
@@ -187,14 +198,19 @@ def counted(pc, snap: Path, costs: dict) -> "tuple[dict, int, list]":
 def priced_delta(nb: int, nh: int, base_cost: tuple, head_cost: tuple, floor: tuple) -> int:
     """PURE. One target's growth in ms. `base_cost` / `head_cost` are `_item_cost`'s `(per-mutation, fixed)`
     under each table; `floor` is the lower of the two tables' DEFAULT `(per-mutation, fixed)`. An addition is
-    charged the HIGHER price, a removal credited the LOWEST price or default — so no price edit buys allowance."""
+    charged the HIGHER price, a removal credited the LOWEST price or default — so no price edit buys allowance.
+    ⟳ r3 (Claude R3-1): the mutations a target KEEPS are charged the head table's price RISE, and a target on
+    both sides its fixed-cost rise; a price CUT is never credited."""
     (pb, fb), (ph, fh), (dm, df) = base_cost, head_cost, floor
     d = nh - nb
     ms = d * max(pb, ph) if d > 0 else d * min(pb, ph, dm)
+    ms += min(nb, nh) * max(0, ph - pb)
     if nb == 0 and nh > 0:
         ms += max(fb, fh)
     elif nb > 0 and nh == 0:
         ms -= min(fb, fh, df)
+    elif nb > 0:
+        ms += max(0, fh - fb)
     return ms
 
 
@@ -342,7 +358,8 @@ def _measure(pc, root: Path, base: str, today: str, subject: str) -> dict:
     lines = [f"sweep growth vs the fork point with {base} ({fork[:12]}), committed blobs only:",
              f"  base predicted   {_s(base_total)}  (base manifests, base {COSTS})",
              f"  branch predicted {_s(head_total)}  (branch manifests, branch {COSTS})",
-             f"  growth           {_s(growth)}  (per target: additions at the higher price, removals at the lowest)",
+             f"  growth           {_s(growth)}  (per target: additions at the higher price, removals at the lowest, "
+             f"a price rise on kept mutations charged, a cut never credited)",
              f"  allowance        {allow_s} s from {len(added)} row(s) this branch adds to {LEDGER}"]
     if problems:
         return {"rc": 1, "lines": lines + ["REFUSED — the allowance ledger is not valid:"]
@@ -494,8 +511,23 @@ def _self_test_body() -> int:
     case("a fractional shortfall rounds up, never down to zero",
          (r["rc"], r["growth_ms"], '"seconds": 1,' in text(r)), (1, 4500, True))
 
+    # ⟳ r3 (Claude R3-1): a pure price CUT is 0 (never credited); a pure RISE is exactly the rise.
+    r = run(BASE, {COSTS: tbl({"a": (0.5, 0.5, 1)})})
+    case("a pure price cut with unchanged manifests gives 0", (r["rc"], r["growth_ms"]), (0, 0))
+    # a×3 kept, 2 s → 9 s: 3 × 7 s = 21 s; refused without a row, covered by one.
     r = run(BASE, {COSTS: table(9)})
-    case("a pure re-price with unchanged manifests passes", (r["rc"], r["growth_ms"]), (0, 0))
+    r2 = run(BASE, {COSTS: table(9), LEDGER: row(21) + "\n"})
+    case("a pure price rise is exactly the rise, refused without a row",
+         (r["rc"], r["growth_ms"], r2["rc"]), (1, 21000, 0))
+    # a×3 kept, fixed 2 s → 10 s, per-mutation unchanged: the fixed rise alone, 8 s.
+    r = run(BASE, {COSTS: tbl({"a": (5, 5, 2)})})
+    case("a fixed-cost rise on a kept target is growth", (r["rc"], r["growth_ms"]), (1, 8000))
+    # PR #651's shape (measured): a×127 at 8.4 s grows to a×146 at 55 s. Charged 19 × 55 s for the
+    # additions plus 127 × 46.6 s for the kept mutations' rise — the full predicted rise, 6,963.2 s.
+    r = run({"scripts/mutations/a.json": manifest("a", 127), COSTS: tbl({"a": (1, 1, 8.4)})},
+            {"scripts/mutations/a.json": manifest("a", 146), COSTS: tbl({"a": (1, 1, 55)})})
+    case("a suite that grows its own price is charged the full predicted rise (PR #651's shape)",
+         (r["rc"], r["growth_ms"]), (1, 19 * 55000 + 127 * 46600))
 
     # a×3 → a×1: 2 removed, credited at the lowest of 2 s, 2 s and the 1 s default.
     r = run(BASE, {"scripts/mutations/a.json": manifest("a", 1)})
@@ -521,9 +553,11 @@ def _self_test_body() -> int:
     case("a new target hand-priced cheap is charged at least the base's defaults", (r["rc"], r["growth_ms"]),
          (1, 100 * 1000 + 2000))
     # a×5 → a×3 while the branch RAISES a's price 2 s → 9 s; defaults 10 s / 20 s, so the 2 s base price is lowest.
+    # Credit 2 × 2 s = −4 s; ⟳ r3 the 3 kept mutations' rise, 3 × 7 s = +21 s, is charged: 17 s. (At the
+    # higher price the credit would be −18 s, giving 3 s.)
     r = run({"scripts/mutations/a.json": manifest("a", 5), COSTS: tbl({"a": (1, 1, 2)}, 10, 20)},
             {"scripts/mutations/a.json": manifest("a", 3), COSTS: tbl({"a": (1, 1, 9)}, 10, 20)})
-    case("a removal is credited at the lower price, never the higher", (r["rc"], r["growth_ms"]), (0, -4000))
+    case("a removal is credited at the lower price, never the higher", (r["rc"], r["growth_ms"]), (1, 17000))
     # b retired whole while the branch cuts b's fixed cost 10 s → 1 s: credited 2 × 1 s + the lower fixed, 1 s.
     r = run({**BASE, "scripts/mutations/b.json": manifest("b", 2), COSTS: tbl({"a": (1, 1, 2), "b": (5, 5, 1)}, 10, 20)},
             {"scripts/mutations/b.json": None, COSTS: tbl({"a": (1, 1, 2), "b": (0.5, 0.5, 1)}, 10, 20)})
@@ -539,6 +573,10 @@ def _self_test_body() -> int:
          (priced_delta(3, 5, (2000, 2000), (1000, 500), (1000, 2000)),
           priced_delta(0, 2, (1000, 2000), (3000, 100), (1000, 2000)),
           priced_delta(4, 0, (5000, 9000), (3000, 8000), (4000, 7000))), (4000, 8000, -19000))
+    # ⟳ r3: kept mutations at a rise (6 × 1 s), a fixed rise (3 s), and a cut on both (0).
+    case("priced_delta: a kept target's per-mutation and fixed RISE is charged, a cut is not",
+         (priced_delta(6, 6, (1000, 2000), (2000, 5000), (1000, 2000)),
+          priced_delta(6, 4, (3000, 9000), (1000, 1000), (500, 2000))), (6000 + 3000, -1000))
 
     # ── r1 (Claude m2 / Codex MINOR 1): the base is the FORK POINT, not the ref ──
     # Master moved on after the fork: it retired b×6 and appended its own ledger row. The branch, forked

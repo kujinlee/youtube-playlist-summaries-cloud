@@ -24,6 +24,8 @@ usage:
           below). `gh run list --workflow CI --event schedule --branch master --status success`. A `batch/**`
           push sweeps in full at one seed and is read too.
   --predict N   print each shard's estimate under the NEW table for the CURRENT tree's manifest.
+  A REFRESH PR that RAISES rows is growth to `scripts/check-sweep-growth.py` (backlog #755, r3): it
+          appends its own `scripts/sweep-growth.jsonl` row for the drift it discovers (see that docstring).
 
 ⛔ ATTRIBUTION IS THE RUN'S OWN. Which mutations a shard held is decided by the partition function of
 the tree that ran it — `sweep_shard` with that tree's own table where it exists, else `shard_slice`
