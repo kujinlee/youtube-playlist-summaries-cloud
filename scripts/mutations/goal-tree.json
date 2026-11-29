@@ -1638,8 +1638,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen)",
-        "render_tree_html(newest, ids=True, qa=qa, seen=seen)"
+        "render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes)",
+        "render_tree_html(newest, ids=True, qa=qa, seen=seen, nodes=nodes)"
       ]
     ],
     "expect": [
@@ -1690,8 +1690,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    return f\"GOAL {n} · {slug}\"",
-        "    return f\"GOAL {slug}\""
+        "    return f\"NODE · {slug}\" if n is None else f\"GOAL {n} · {slug}\"",
+        "    return f\"NODE · {slug}\" if n is None else f\"GOAL {slug}\""
       ]
     ],
     "expect": [
@@ -1703,8 +1703,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    anchor = f' id=\"goal-{html.escape(slug, quote=True)}\"' if seen is not None else \"\"",
-        "    anchor = f' id=\"goal-{html.escape(slug, quote=True)}\"'"
+        "    anchor = f' id=\"{html.escape(page_markup.node_id(slug), quote=True)}\"' if seen is not None else \"\"",
+        "    anchor = f' id=\"{html.escape(page_markup.node_id(slug), quote=True)}\"'"
       ]
     ],
     "expect": [
@@ -1716,8 +1716,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        return (f'<section class=\"goal\"{anchor}><details class=\"fold goal\"><summary>{head}'",
-        "        return (f'<section class=\"goal\"{anchor}><details class=\"fold goal\"><summary>'"
+        "        return (f'<section class=\"goal\"{anchor}>{sids}<details class=\"fold goal\"><summary>{head}'",
+        "        return (f'<section class=\"goal\"{anchor}>{sids}<details class=\"fold goal\"><summary>'"
       ]
     ],
     "expect": [
@@ -1824,8 +1824,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "goal-{html.escape(slug, quote=True)}\"' if seen",
-        "goal-{n}\"' if seen"
+        "id=\"{html.escape(page_markup.node_id(slug), quote=True)}\"' if seen",
+        "id=\"goal-{n}\"' if seen"
       ]
     ],
     "expect": [
@@ -2422,8 +2422,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "return f'<section class=\"agenda\"><h2 class=\"warn\">{html.escape(lines[0])}</h2></section>'",
-        "return f'<section class=\"agenda\"><h2>{html.escape(lines[0])}</h2></section>'"
+        "return f'<section class=\"agenda\">{lead}<h2 class=\"warn\">{html.escape(lines[0])}</h2></section>'",
+        "return f'<section class=\"agenda\">{lead}<h2>{html.escape(lines[0])}</h2></section>'"
       ]
     ],
     "expect": [
@@ -7406,6 +7406,71 @@
     ],
     "expect": [
       "⛔ a tree that cannot be read is CANNOT RUN, and logs nothing"
+    ]
+  },
+  {
+    "name": "node tree S4 Task 20: a thread shared in through `also` is added to that node's count",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        meta = {\"totals\": goal_totals(g, [by_slug[s] for s in below.get(g[\"slug\"], ()) if s in by_slug]),",
+        "        meta = {\"totals\": goal_totals(dict(g, threads=g[\"threads\"] + [sh[\"thread\"] for sh in shared.get(g[\"slug\"], ())]),\n                                      [by_slug[s] for s in below.get(g[\"slug\"], ()) if s in by_slug]),"
+      ]
+    ],
+    "expect": [
+      "also: adds nothing to that node's counts"
+    ]
+  },
+  {
+    "name": "node tree S4 Task 20: items count every ref on every line, not the distinct set",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return {\"items\": len({(k, n) for t in threads for k, n in t[\"refs\"]}), \"lines\": len(threads)}",
+        "    return {\"items\": len([(k, n) for t in threads for k, n in t[\"refs\"]]), \"lines\": len(threads)}"
+      ]
+    ],
+    "expect": [
+      "G7: a ref on two lines counts once"
+    ]
+  },
+  {
+    "name": "node tree S4 Task 20: `then:` is said on every heading, logged under a former slug or not",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return f\" · then: `{then}`\" if then else \"\"",
+        "    return f\" · then: `{then}`\" if True else \"\""
+      ]
+    ],
+    "expect": [
+      "history: then: the old name, once"
+    ]
+  },
+  {
+    "name": "node tree S4 Task 20: the agenda text drops the PRIORITY line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return ([priority_line(snap[\"priority\"])] if snap.get(\"priority\") else []) + [",
+        "    return [] + ["
+      ]
+    ],
+    "expect": [
+      "agenda: PRIORITY leads, same words in print and page"
+    ]
+  },
+  {
+    "name": "node tree S4 Task 20: a done node is flagged with ANY thread under it, landed or not",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if g[\"slug\"] in done and any(t[\"state\"] not in LANDED for t in g[\"threads\"])]",
+        "            if g[\"slug\"] in done and any(True for t in g[\"threads\"])]"
+      ]
+    ],
+    "expect": [
+      "agenda: a done node with an open thread is flagged"
     ]
   }
 ]

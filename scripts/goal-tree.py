@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 639 cases
+    python3 scripts/goal-tree.py --self-test                 # 650 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1253,7 +1253,28 @@ def derive(goals: list[dict], src: dict, now: str) -> dict:
             "needs_not_read": [f"{k}: {src['errors'][k]}" for k in NEEDS_SOURCES if src["errors"].get(k)],
             "ledger_problems": list(src.get("ledger_problems") or []) + thread_problems + ref_problems,
             "plans": list(src.get("plans") or []), "plan_notes": list(src.get("plan_notes") or []),
-            "cannot": [f"{k}: {v}" for k, v in sorted(src["errors"].items()) if v]}
+            "cannot": [f"{k}: {v}" for k, v in sorted(src["errors"].items()) if v]} | _priority_fact(src) \
+        | _done_open_fact(out_goals, src.get("nodes"))
+
+
+def _priority_fact(src: dict) -> dict:
+    """The owner's PRIORITY line (spec §3.4), read by `check-features.priority_order`, as a snapshot fact — so
+    `--print` and the page render it from the SAME data. The key is set only when the line exists: a threads file
+    without one fingerprints as before and logs no snapshot."""
+    pr = src.get("priority")
+    if not pr:
+        return {}
+    date, words, order = pr
+    return {"priority": {"date": date, "words": words, "order": list(order)}}
+
+
+def _done_open_fact(goals: list[dict], nodes) -> dict:
+    """Spec §6 Q9: a node the owner marked `done:` that still has a thread not LANDED is SHOWN, and flagged on the
+    agenda — never refused, never hidden. The key is set only when one exists."""
+    done = {n.slug: n.done[0] for n in nodes or () if n.done}
+    hits = [{"slug": g["slug"], "done": done[g["slug"]]} for g in goals
+            if g["slug"] in done and any(t["state"] not in LANDED for t in g["threads"])]
+    return {"done_open": hits} if hits else {}
 
 
 def fingerprint(snap: dict) -> str:
@@ -2380,8 +2401,30 @@ def agenda_context(snap: dict, ag: dict) -> list[tuple[str, str]]:
     return out
 
 
+def priority_line(p: dict) -> str:
+    """PURE. The PRIORITY line as the owner's file spells it — ONE spelling for `--print` and the page."""
+    return f'PRIORITY {p["date"]} "{p["words"]}" · ' + " > ".join(p["order"])
+
+
+def done_open_line(d: dict) -> str:
+    """PURE. The agenda's flag for a node marked done that has an open thread (spec §6 Q9)."""
+    return f"⚠ {d['slug']} was marked done {d['done']}, and a thread under it is open"
+
+
+def agenda_head_lines(snap: dict) -> list[str]:
+    """PURE. What leads the agenda whatever its kind: the PRIORITY line, then each done-and-open flag. Empty when
+    the snapshot carries neither — the agenda is then exactly as before (no empty line)."""
+    return ([priority_line(snap["priority"])] if snap.get("priority") else []) + [
+        done_open_line(d) for d in snap.get("done_open") or []]
+
+
 def agenda_lines(snap: dict) -> list[str]:
-    """PURE. The current agenda as text, grouped by when. Empty when none is recorded, or none was captured."""
+    """PURE. The current agenda as text, grouped by when, led by `agenda_head_lines`. Empty when none is recorded,
+    or none was captured, and nothing leads it."""
+    return agenda_head_lines(snap) + _agenda_body_lines(snap)
+
+
+def _agenda_body_lines(snap: dict) -> list[str]:
     kind, ag = snap_agenda(snap)
     if kind in ("absent", "none"):
         return []
@@ -2469,9 +2512,53 @@ def _leaf(t: dict, b: str, rel: bool = False) -> str:
             + f'{t["key"].split(" · ", 1)[1]} · {t["what"]} — {t["detail"]}')
 
 
-def goal_head(n: int, slug: str) -> str:
-    """PURE. A goal's numbered title, `GOAL 3 · slug` — ONE spelling for --print, the page heading and its anchor."""
-    return f"GOAL {n} · {slug}"
+def goal_head(n, slug: str) -> str:
+    """PURE. A goal's numbered title, `GOAL 3 · slug` — ONE spelling for --print, the page heading and its anchor.
+    A node with no declared goal that only `also` threads reach (spec §3.3) has no number: `NODE · slug`."""
+    return f"NODE · {slug}" if n is None else f"GOAL {n} · {slug}"
+
+
+def then_text(then) -> str:
+    """PURE. A goal logged under a former slug, ` · then: `old`` — said ONCE, on its heading (spec §3.3)."""
+    return f" · then: `{then}`" if then else ""
+
+
+def shared_refs(goals: list[dict]) -> dict[str, list[dict]]:
+    """PURE. Spec §2.3/§3.3: each `also` slug -> the threads that name it, each with its PRIMARY goal's slug. The
+    thread is drawn whole under its primary; under each `also` node it is ONE reference line, counted nowhere."""
+    out: dict[str, list[dict]] = {}
+    for g in goals:
+        for t in g["threads"]:
+            for a in t.get("also") or []:
+                if a != g["slug"]:
+                    out.setdefault(a, []).append({"thread": t, "primary": g["slug"]})
+    return out
+
+
+def goal_totals(goal: dict, below=()) -> dict:
+    """PURE. Spec §2.3, counting by ITEM: `items` is the number of DISTINCT refs (`kind #n`) over the goal's own
+    threads and those of the goals `below` it (its subtree); `lines` the threads. One ref on two lines is ONE item
+    (G7). A thread shared IN through `also` is not passed here — it counts where it is primary."""
+    threads = [t for g in (goal, *below) for t in g["threads"]]
+    return {"items": len({(k, n) for t in threads for k, n in t["refs"]}), "lines": len(threads)}
+
+
+def shared_line(sh: dict) -> str:
+    """PURE. The one reference line a shared thread gets under an `also` node."""
+    t = sh["thread"]
+    return f'↔ shared · [{t["relation"]}] {t["key"].split(" · ", 1)[1]} · {t["what"]} — primary: {sh["primary"]}'
+
+
+def _subtree(nodes) -> dict[str, list[str]]:
+    """PURE. Each node's slug -> the slugs strictly below it (`Node.parent`), in tree order."""
+    parent = {n.slug: n.parent for n in nodes}
+    out: dict[str, list[str]] = {n.slug: [] for n in nodes}
+    for n in nodes:
+        p = parent.get(n.slug)
+        while p:
+            out.setdefault(p, []).append(n.slug)
+            p = parent.get(p)
+    return out
 
 
 def goal_numbers(goals: list[dict]) -> list[int]:
@@ -2490,8 +2577,10 @@ def goal_numbers(goals: list[dict]) -> list[int]:
     return [rank[i] for i in range(len(goals))]
 
 
-def _goal_blocks(g: dict, at, n: int, tags: list[int] = ()) -> list:
-    """PURE. Goal number `n` as ONE `("goal", n, slug, first_request, counts, tags, blocks)` block (see `tree_blocks`).
+def _goal_blocks(g: dict, at, n, tags: list[int] = (), meta=None, shared=()) -> list:
+    """PURE. Goal number `n` as ONE `("goal", n, slug, first_request, counts, tags, meta, blocks)` block (see
+    `tree_blocks`). `meta` is `{"totals", "then", "was"}`; `shared` the `shared_refs` entries naming this node, drawn
+    as ONE `("shared", lines)` block after its own.
     The visible buckets keep the relation branches; `older` and `later` become one FOLD each, a last sibling whose
     text line counts what the page folds away. `counts` is set only when NOTHING is current: the page then folds
     the whole goal under its heading."""
@@ -2520,7 +2609,7 @@ def _goal_blocks(g: dict, at, n: int, tags: list[int] = ()) -> list:
                       f"… {len(later)} later (collapsed on the page)", later, "later"))
     rels = [r for r in RELATIONS if any(t["relation"] == r for t, _ in shown)]
     placed = g.get("placed") or []
-    if not g["threads"] and not placed:
+    if not g["threads"] and not placed and not shared:
         lines.append("└─ (no thread declared)")
     n_items = len(rels) + bool(placed) + len(folds)
     for ri, rel in enumerate(rels):
@@ -2546,7 +2635,11 @@ def _goal_blocks(g: dict, at, n: int, tags: list[int] = ()) -> list:
     if g["threads"] and not shown and not placed:
         # Nothing current: the WHOLE goal folds on the page, its counts beside its heading; the text is unchanged.
         counts = "nothing current (" + ", ".join(f"{len(f[3])} {f[0]}" for f in folds) + ")"
-    return [("goal", n, g["slug"], g["requests"][0] if g["requests"] else None, counts, list(tags), blocks), ("pre", [""])]
+    if shared:
+        blocks.append(("shared", [shared_line(sh) for sh in shared], [sh["primary"] for sh in shared]))
+    meta = dict({"totals": goal_totals(g), "then": g.get("then"), "was": []}, **(meta or {}))
+    return [("goal", n, g["slug"], g["requests"][0] if g["requests"] else None, counts, list(tags), meta, blocks),
+            ("pre", [""])]
 
 
 def _undeclared_goal_flag(u: dict) -> str:
@@ -2554,18 +2647,37 @@ def _undeclared_goal_flag(u: dict) -> str:
     return f" · ⚠ its goal {u['goal_undeclared']!r} is not declared in {THREADS_REL}" if u.get("goal_undeclared") else ""
 
 
-def tree_blocks(snap: dict, at=None) -> list:
+def tree_blocks(snap: dict, at=None, nodes=None) -> list:
     """PURE. The tree as blocks: `("pre", lines)` or `("fold", cls, summary, text, blocks)`. The page draws a fold
     as a collapsed `<details>`; the text prints its `text` line instead of its contents, or — when `text` is None
     (a whole folded goal) — its contents. ONE structure, so --print and the page cannot disagree (backlog #363).
-    `at` is the moment the tree is drawn (default: the snapshot's own time), and decides only the buckets."""
+    `at` is the moment the tree is drawn (default: the snapshot's own time), and decides only the buckets.
+    `nodes` (the tree, `check-features`) adds what only the tree knows: a parent's totals over its subtree, each
+    node's former slugs (`was`, its second ids), and the QUIET line — every node the snapshot shows nothing for."""
     at = snap["at"] if at is None else at
     blocks: list = []
+    nodes = list(nodes or ())
+    below, was = _subtree(nodes), {n.slug: list(n.was) for n in nodes}
+    by_slug = {g["slug"]: g for g in snap["goals"]}
+    shared = shared_refs(snap["goals"])
     # ⭐ The owner, 2026-11-04 01:14: goals are NUMBERED so they can be found. The number is never a goal's place
     # among the shown ones, so it is stable whatever folds — and (review r1 X3) it is `goal_numbers`, by TIME.
     numbers = goal_numbers(snap["goals"])
     for i, g in enumerate(snap["goals"]):
-        blocks += _goal_blocks(g, at, numbers[i], goal_agenda_steps(g, snap.get("agenda")))
+        meta = {"totals": goal_totals(g, [by_slug[s] for s in below.get(g["slug"], ()) if s in by_slug]),
+                "was": was.get(g["slug"], [])}
+        blocks += _goal_blocks(g, at, numbers[i], goal_agenda_steps(g, snap.get("agenda")), meta,
+                               shared.get(g["slug"], ()))
+    # spec §3.3: a node only `also` threads reach has its own section, unnumbered, in tree order (else by slug)
+    order = {n.slug: k for k, n in enumerate(nodes)}
+    for slug in sorted((s for s in shared if s not in by_slug), key=lambda s: (order.get(s, len(order)), s)):
+        blocks += _goal_blocks({"slug": slug, "requests": [], "threads": []}, at, None, (),
+                               {"was": was.get(slug, [])}, shared[slug])
+    quiet = [n.slug for n in nodes if n.slug not in by_slug and n.slug not in shared]
+    if quiet:
+        # the view table: a node with no thread, no ledger entry and no request is listed by NAME only
+        blocks += [("quiet", "QUIET — no thread, ledger entry or request: " + " · ".join(quiet),
+                    [(q, was[q]) for q in quiet]), ("pre", [""])]
     lines: list[str] = []
     if snap["undeclared"]:
         lines.append("UNDECLARED — open PRs no goal names (shown, never folded in)")
@@ -2624,9 +2736,13 @@ def _flat(blocks: list) -> list[str]:
         if b[0] == "pre":
             out += b[1]
         elif b[0] == "goal":
-            _, n, slug, first, _counts, tags, inner = b
-            out += [goal_head(n, slug) + (f' ({first["when"]}) "{first["quote"]}"' if first else "")
+            _, n, slug, first, _counts, tags, meta, inner = b
+            out += [goal_head(n, slug) + then_text(meta["then"]) + (f' ({first["when"]}) "{first["quote"]}"' if first else "")
                     + tag_text(tags)] + _flat(inner)
+        elif b[0] == "shared":
+            out += b[1]
+        elif b[0] == "quiet":
+            out.append(b[1])
         else:
             out += [b[3]] if b[3] is not None else _flat(b[4])
     return out
@@ -2637,9 +2753,9 @@ def tag_text(tags: list[int]) -> str:
     return f" · agenda step {', '.join(map(str, tags))}" if tags else ""
 
 
-def tree_lines(snap: dict, at=None) -> list[str]:
+def tree_lines(snap: dict, at=None, nodes=None) -> list[str]:
     """PURE. The box-drawing tree, one string per line, refs left as text (`render_*` link them)."""
-    return _flat(tree_blocks(snap, at))
+    return _flat(tree_blocks(snap, at, nodes))
 
 
 def needs_state(snap: dict) -> str:
@@ -2929,22 +3045,23 @@ def agenda_html(snap: dict, now=None) -> str:
     collapsed line (its `history_line`), newest first, expanding to its steps in their frozen states. `now` is the
     clock the page is BUILT at, which judges every declared worktree (PR #606 r1 Codex MAJOR 1)."""
     (kind, ag), repo = snap_agenda(snap), snap.get("repo")
+    lead = agenda_head_html(snap)
     if kind == "absent":
         # ⛔ a snapshot taken before agendas were recorded CANNOT say there was none (slice 2, r1 Codex M3), nor
         # promise the next one will carry one (r2 Codex L3)
-        return ('<section class="agenda none"><h2>AGENDA — not captured in this snapshot</h2><p class="lede">It '
+        return (f'<section class="agenda none">{lead}<h2>AGENDA — not captured in this snapshot</h2><p class="lede">It '
                 'was taken before agendas were recorded.</p></section>')
     if kind == "none":
-        return ('<section class="agenda none"><h2>AGENDA — none recorded</h2><p class="lede">Recorded with '
+        return (f'<section class="agenda none">{lead}<h2>AGENDA — none recorded</h2><p class="lede">Recorded with '
                 '<code>python3 scripts/goal-tree.py --record-agenda FILE</code> each time a plan is stated.</p>'
                 '</section>')
-    lines = agenda_lines({"agenda": snap["agenda"]})
+    lines = _agenda_body_lines({"agenda": snap["agenda"]})
     if kind == "malformed":
-        return f'<section class="agenda"><h2 class="warn">{html.escape(lines[0])}</h2></section>'
+        return f'<section class="agenda">{lead}<h2 class="warn">{html.escape(lines[0])}</h2></section>'
     # owner 11-05 14:37: the heading in the goals' accent style; the plan's when and window on a meta line beneath
     d = agenda_digest(snap, ag, now)
     age = f" ({d['mins'] // 60} h {d['mins'] % 60:02d} m before this snapshot)" if d["mins"] is not None else ""
-    parts = ['<section class="agenda">', '<h2 class="agenda-h">Agenda</h2>',
+    parts = ['<section class="agenda">', lead, '<h2 class="agenda-h">Agenda</h2>',
              f'<p class="meta">the current plan · set {html.escape(ag["at"])}{age} · {html.escape(ag["window"])}</p>']
     if ag.get("change_if"):
         parts.append(f'<p class="meta">changes if: {html.escape(ag.get("change_if") or "")}</p>')
@@ -2997,9 +3114,23 @@ def agenda_html(snap: dict, now=None) -> str:
     return "".join(parts)
 
 
-def render_text(snap: dict, at=None) -> str:
+def agenda_head_html(snap: dict) -> str:
+    """The page form of `agenda_head_lines`: the SAME text (`priority_line`, `done_open_line`), with each slug of the
+    order a link to its node on this page. "" when the snapshot carries neither."""
+    out = []
+    p = snap.get("priority")
+    if p:
+        order = " &gt; ".join(f'<a href="{html.escape(page_markup.key_link("node", s, view="goal-tree") or "", quote=True)}">'
+                              f'{html.escape(s)}</a>' if page_markup.key_link("node", s, view="goal-tree")
+                              else html.escape(s) for s in p["order"])
+        out.append(f'<p class="priority">{html.escape(priority_line(dict(p, order=[])).rstrip())} {order}</p>')
+    out += [f'<p class="warn done-open">{html.escape(done_open_line(d))}</p>' for d in snap.get("done_open") or []]
+    return "".join(out)
+
+
+def render_text(snap: dict, at=None, nodes=None) -> str:
     ag = agenda_lines(snap)
-    return "\n".join(needs_lines(snap) + [""] + (ag + [""] if ag else []) + tree_lines(snap, at))
+    return "\n".join(needs_lines(snap) + [""] + (ag + [""] if ag else []) + tree_lines(snap, at, nodes=nodes))
 
 
 def _id_attr(t: str, ids: set | None) -> str:
@@ -3117,25 +3248,33 @@ def _hoisted(hoist: list) -> str:
 def _goal_html(b: tuple, repo, seen, qa=None, hoist=None) -> str:
     """One goal as its own bordered `<section>`, headed `GOAL n · slug` in the heading colour (owner, 2026-11-04
     01:14). A goal with nothing current keeps that heading as the summary of a CLOSED `<details>`."""
-    _, n, slug, first, counts, tags, inner = b
-    anchor = f' id="goal-{html.escape(slug, quote=True)}"' if seen is not None else ""   # by SLUG: a number can move
+    _, n, slug, first, counts, tags, meta, inner = b
+    # by SLUG: a number can move. spec §3.5: `node_id`, the id every view gives a node, and one more per former slug
+    anchor = f' id="{html.escape(page_markup.node_id(slug), quote=True)}"' if seen is not None else ""
+    sids = "".join(f'<span class="sid" id="{html.escape(i, quote=True)}"></span>'
+                   for i in page_markup.second_ids("goal-tree", slug, meta["was"])) if seen is not None else ""
     asked = ""
     if seen is not None and f"goal:{slug}" not in seen:
         seen.add(f"goal:{slug}")
         asked = qa_html((qa or {}).get(f"goal:{slug}", []))
-    head = (f'<h3 class="goal-h"><span class="goal-n">GOAL {n} ·</span> '
-            f'<span class="goal-slug">{html.escape(slug)}</span></h3>'
+    tot = meta["totals"]
+    head = (f'<h3 class="goal-h"><span class="goal-n">{html.escape(goal_head(n, "").rstrip())}</span> '
+            f'<span class="goal-slug">{html.escape(slug)}</span>'
+            + (f'<span class="goal-then">{html.escape(then_text(meta["then"]))}</span>' if meta["then"] else "")
+            + '</h3>'
             + (f'<span class="goal-agenda">{html.escape(tag_text(tags)[3:])}</span>' if tags else ""))
     quote = (f'<p class="goal-q"><time>{html.escape(first["when"])}</time> '
              f'{_html_line(chr(34) + first["quote"] + chr(34), repo)}</p>') if first else ""
+    # spec §2.3: the node's count is its DISTINCT items over its subtree (G7), never the lines drawn
+    quote += (f'<p class="goal-items">{tot["items"]} item(s) on {tot["lines"]} line(s)</p>' if tot["lines"] else "")
     if counts is not None:   # the markers sit OUTSIDE the fold, so a folded goal still shows it has answers —
         mine = [] if hoist is None else hoist   # its own, and its threads' (r1 C)
         body = _blocks_html(inner, repo, seen, qa, mine)
-        return (f'<section class="goal"{anchor}><details class="fold goal"><summary>{head}'
+        return (f'<section class="goal"{anchor}>{sids}<details class="fold goal"><summary>{head}'
                 f'<span class="goal-counts"> — {html.escape(counts)}</span></summary>{quote}{body}</details>'
                 f'{asked}{_hoisted(mine) if hoist is None else ""}</section>')
     body = _blocks_html(inner, repo, seen, qa, hoist)
-    return f'<section class="goal"{anchor}>{head}{asked}{quote}{body}</section>'
+    return f'<section class="goal"{anchor}>{sids}{head}{asked}{quote}{body}</section>'
 
 
 def _blocks_html(blocks: list, repo, seen, qa=None, hoist=None) -> str:
@@ -3150,6 +3289,11 @@ def _blocks_html(blocks: list, repo, seen, qa=None, hoist=None) -> str:
                            + "</pre>")
         elif b[0] == "goal":
             out.append(_goal_html(b, repo, seen, qa, hoist))
+        elif b[0] == "shared":
+            out.append('<pre class="tree shared">' + "\n".join(_shared_html(ln, p, repo) for ln, p in zip(b[1], b[2]))
+                       + "</pre>")
+        elif b[0] == "quiet":
+            out.append(_quiet_html(b, seen is not None))
         else:
             mine = [] if hoist is None else hoist
             out.append(f'<details class="fold {b[1]}"><summary>{_html_line(b[2], repo)}</summary>'
@@ -3158,20 +3302,42 @@ def _blocks_html(blocks: list, repo, seen, qa=None, hoist=None) -> str:
     return "".join(out)
 
 
+def _shared_html(line: str, primary: str, repo) -> str:
+    """A shared thread's reference line: its refs linked as text links (NO ids — the thread's `t-` id stays on its
+    PRIMARY's full line), and the primary a link to that node's section (spec §3.3)."""
+    tail = f" — primary: {primary}"
+    href = page_markup.key_link("node", primary, view="goal-tree")
+    return (_html_line(line[:-len(tail)], repo) + " — primary: "
+            + (f'<a href="{html.escape(href, quote=True)}">{html.escape(primary)}</a>' if href else html.escape(primary)))
+
+
+def _quiet_html(b: tuple, ids: bool) -> str:
+    """The QUIET line: each node by name, carrying `node_id` and its former slugs' ids on the live tree only, so a
+    `/goal-tree#goal-<slug>` link to a quiet node still lands (spec §3.5)."""
+    head = b[1].split(": ", 1)[0] + ": "
+    def one(slug, was):
+        if not ids:
+            return html.escape(slug)
+        return (f'<span id="{html.escape(page_markup.node_id(slug), quote=True)}">{html.escape(slug)}</span>'
+                + "".join(f'<span class="sid" id="{html.escape(i, quote=True)}"></span>'
+                          for i in page_markup.second_ids("goal-tree", slug, was)))
+    return f'<p class="quiet">{html.escape(head)}' + " · ".join(one(q, w) for q, w in b[2]) + "</p>"
+
+
 def render_tree_html(snap: dict, ids: bool = False, at=None, qa: dict | None = None,
-                     seen: set | None = None) -> str:
+                     seen: set | None = None, nodes=None) -> str:
     """The tree as one `<div class="tree">` of `<pre>` runs and collapsed folds (`tree_blocks`). `ids=True` for
     the LIVE tree only: the timeline's past trees sit on the same page, so their ids would collide with it
     (backlog #470)."""
     seen = (set() if seen is None else seen) if ids else None
-    return '<div class="tree">' + _blocks_html(tree_blocks(snap, at), snap.get("repo"), seen, qa) + "</div>"
+    return '<div class="tree">' + _blocks_html(tree_blocks(snap, at, nodes), snap.get("repo"), seen, qa) + "</div>"
 
 
 TIMELINE_SHOWN = 6   # newest timeline entries shown open; the rest fold (owner 2026-11-05 17:28)
 
 
 def render_page(log: list[dict], built: str, live: dict | None = None, answers: list[dict] = (),
-                answers_error: str = "", judge: str | None = None) -> str:
+                answers_error: str = "", judge: str | None = None, nodes=None) -> str:
     """PURE. The page body: the newest snapshot as the current tree, then the timeline newest first.
 
     `live` is this run's derivation when it could not be logged (its `cannot` is non-empty), so the
@@ -3207,7 +3373,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
     parts.insert(7, agenda_html(newest, built if judge is None else judge))   # PR #606 r1 Codex MAJOR 1: the BUILD's clock
     # backlog #497: the current tree is bucketed at the BUILD time, as --print is at its run, so the two agree.
     qa, seen = answers_by_key(list(answers)), set()
-    parts += ['<h2>Now</h2>', render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen)]
+    parts += ['<h2>Now</h2>', render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes)]
     if answers_error:
         parts.append(f'<p class="warn">⚠ Answers to questions asked here are NOT shown: {html.escape(answers_error)}</p>')
     parts += ['<h2>Timeline</h2>',
@@ -3276,6 +3442,10 @@ details.qa .qa-key{margin:.6rem 0 0;font-family:var(--mono);font-size:.72rem;col
 .goal-q time{font-family:var(--mono);font-size:.75rem;color:var(--ink-soft)}
 details.fold.goal>summary{white-space:normal;font-family:var(--ui);font-size:.9rem}
 .goal-counts{color:var(--ink-soft)}
+.goal-then{margin-left:.4rem;font-family:var(--mono);font-size:.75rem;color:var(--ink-soft)}
+.goal-items{margin:0 0 .4rem;font-size:.8rem;color:var(--ink-soft)}
+.priority{font-weight:600}
+.quiet{color:var(--ink-soft);font-size:.85rem}
 pre.tree{margin:0;font-family:var(--mono);font-size:.78rem;line-height:1.55;white-space:pre}
 details.fold summary{cursor:pointer;font-family:var(--mono);font-size:.78rem;color:var(--ink-soft);
          white-space:pre}
@@ -3337,7 +3507,7 @@ COMPOSE_TIMEOUT = 30
 
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
-               composer: list[str] | None = None, judge: str | None = None) -> str:
+               composer: list[str] | None = None, judge: str | None = None, nodes=None) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
@@ -3353,7 +3523,7 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     if answers_error:
         print(f"⚠  goal tree: answers NOT shown — {answers_error}", file=sys.stderr)
     # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
-    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge), log[-1].get("repo"))
+    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes), log[-1].get("repo"))
     fragment = (f"<title>{PAGE_TITLE}</title>"
                 f"<style>{CSS}\n{page_chrome.chrome_css()}</style>{body}"
                 f"<script>{page_chrome.chrome_script()}</script>")
@@ -3494,6 +3664,8 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                 return 2
             goals = parse_threads(threads.read_text(), tree())   # before any fetch: a bad heading writes nothing
             src = collect(root, run, nodes=tree())
+            # spec §3.4: the owner's PRIORITY line, read by check-features' ONE reader — never a second grammar
+            src["priority"] = _CHECK_FEATURES.priority_order(threads.read_text())
             now, judge = read_clock()   # PR #606 r1 Codex MAJOR 2: after the fetch and the measure
             live = derive(goals, src, now)
             # ⛔ a malformed agenda log is SAID on the agenda block and in the exit code, and never takes the
@@ -3533,13 +3705,13 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         warn = _sibling("gen-backlog-page").publish_rows(root)
         if warn:
             print(warn)
-        print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge))))
+        print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge, nodes=tree()))))
     if a.print_:
         shown = live if live is not None else (log[-1] if log else None)
         if shown is None:
             print(f"CANNOT RUN — no snapshot to print ({LOG_REL} is empty).")
             return 2
-        print(render_text(shown, now))
+        print(render_text(shown, now, nodes=tree()))
     return rc
 
 
@@ -4583,6 +4755,145 @@ def _self_test_cases(*, outside: dict) -> int:
     def every_line(blocks):
         """Every line of a tree's blocks, the CONTENTS of each fold included (what the page holds, open or not)."""
         return [ln for bk in blocks for ln in (bk[1] if bk[0] == "pre" else every_line(bk[-1]))]
+
+    # ── goal node tree Task 20 (spec §2.3, §3.3, §3.4, §3.5, §6 Q9) ───────────────────────────────────────────
+    def _t20(f):
+        """A case's value, or the exception it raised — a raise is that case's [FAIL], never the end of the run."""
+        try:
+            return f()
+        except Exception as exc:  # noqa: BLE001 — reported as the case's got, so it cannot pass
+            return f"raised {type(exc).__name__}: {exc}"
+    _t20n = _CHECK_FEATURES.parse_features(
+        "# F\n## PRODUCT\n### dev-speed\nfor: D.\nwas: dev-speed-first\n#### fast-ci\nfor: C.\n"
+        "### token-usage\nfor: T.\nwas: token-usage-first\n### memory-recall\nfor: M.\n"
+        "### quiet-one\nfor: Q.\nwas: hush\n### quiet-two\nfor: R.\n")[0]
+    _lt = lambda rel, n, also=(), state="open": dict(
+        {"key": f"{rel} · PR #{n}", "relation": rel, "refs": [["PR", n]], "state": state, "what": f"w{n}",
+         "detail": f"PR #{n} {state}"}, **({"also": list(also)} if also else {}))
+    _tg = lambda slug, *ts, **kw: dict({"slug": slug, "requests": [], "threads": list(ts)}, **kw)
+    _ts = lambda *gs, **kw: dict({"at": "2026-11-28 10:00", "goals": list(gs), "undeclared": [], "inflight_loose": [],
+                                  "cannot": [], "repo": "o/r"}, **kw)
+    _sh1 = _ts(_tg("dev-speed", _lt("fix", 5, ("token-usage", "memory-recall"))), _tg("token-usage", _lt("side", 6)))
+    _sh2 = _ts(_tg("dev-speed", _lt("fix", 5, ("memory-recall",))), _tg("token-usage", _lt("side", 6)))
+    _heads = lambda s, nodes=None: [ln for ln in tree_lines(s, nodes=nodes)
+                                    if ln.startswith(("GOAL ", "NODE ")) or "↔ shared" in ln or "PR #5 ·" in ln]
+    case("also: one reference line under each other node",
+         _t20(lambda: (_heads(_sh1), _heads(_sh2, _t20n), shared_refs(_sh1["goals"]),
+          'href="/goal-tree#goal-dev-speed">dev-speed</a>' in render_tree_html(_sh1, ids=True),
+          # a thread naming its OWN goal in `also` is not shared there; a second primary is named as itself
+          shared_refs([_tg("g", _lt("fix", 1, ("g", "h"))), _tg("k", _lt("side", 2, ("h",)))]),
+          [shared_line({"thread": _lt("side", 2), "primary": "k"}),
+           shared_line({"thread": _lt("fix", 9, state="merged"), "primary": "g"})])),
+         (["GOAL 1 · dev-speed", "   └─ ⏳ PR #5 · w5 — PR #5 open", "GOAL 2 · token-usage",
+           "↔ shared · [fix] PR #5 · w5 — primary: dev-speed", "NODE · memory-recall",
+           "↔ shared · [fix] PR #5 · w5 — primary: dev-speed"],
+          ["GOAL 1 · dev-speed", "   └─ ⏳ PR #5 · w5 — PR #5 open", "GOAL 2 · token-usage", "NODE · memory-recall",
+           "↔ shared · [fix] PR #5 · w5 — primary: dev-speed"],
+          {"token-usage": [{"primary": "dev-speed", "thread": _sh1["goals"][0]["threads"][0]}],
+           "memory-recall": [{"primary": "dev-speed", "thread": _sh1["goals"][0]["threads"][0]}]}, True,
+          {"h": [{"thread": _lt("fix", 1, ("g", "h")), "primary": "g"}, {"thread": _lt("side", 2, ("h",)), "primary": "k"}]},
+          ["↔ shared · [side] PR #2 · w2 — primary: k", "↔ shared · [fix] PR #9 · w9 — primary: g"]))
+    _tot = lambda s, slug, nodes=None: next(b[6]["totals"] for b in tree_blocks(s, nodes=nodes)
+                                            if b[0] == "goal" and b[2] == slug)
+    case("also: adds nothing to that node's counts",
+         _t20(lambda: (_tot(_sh1, "token-usage"), _tot(_sh2, "token-usage"), _tot(_ts(_tg("token-usage", _lt("side", 6))), "token-usage"),
+          _tot(_sh1, "memory-recall"), _tot(_sh1, "dev-speed"))),
+         ({"items": 1, "lines": 1}, {"items": 1, "lines": 1}, {"items": 1, "lines": 1}, {"items": 0, "lines": 0},
+          {"items": 1, "lines": 1}))
+    _two = _tg("g", _lt("fix", 5), _lt("side", 5), dict(_lt("fix", 7), refs=[["PR", 7], ["backlog", 7]]))
+    _sub = _ts(_tg("dev-speed", _lt("fix", 5)), _tg("fast-ci", _lt("side", 5), _lt("fix", 8)))
+    case("G7: a ref on two lines counts once",
+         _t20(lambda: (goal_totals(_two), goal_totals(_tg("h", _lt("fix", 5), _lt("fix", 6))), _tot(_sub, "dev-speed", _t20n),
+          _tot(_sub, "fast-ci", _t20n), _tot(_sub, "dev-speed"),
+          goal_totals(_tg("a", _lt("fix", 5)), [_tg("b", _lt("side", 5)), _tg("c", _lt("fix", 8))]),
+          goal_totals(_tg("a", _lt("fix", 5)), [_two]))),
+         ({"items": 3, "lines": 3}, {"items": 2, "lines": 2}, {"items": 2, "lines": 3}, {"items": 2, "lines": 2},
+          {"items": 1, "lines": 1}, {"items": 2, "lines": 3}, {"items": 3, "lines": 4}))
+    _hold = _ts(_tg("dev-speed-first", _lt("fix", 3), _lt("side", 4)), _tg("token-usage", _lt("fix", 9)))
+    _then = lambda s: [ln for ln in tree_lines(resolve_snapshot(s, _t20n)) if "then:" in ln]
+    case("history: then: the old name, once",
+         _t20(lambda: (_then(_hold), _then(_ts(_tg("dev-speed", _lt("fix", 3)), _tg("token-usage-first", _lt("fix", 9)))),
+          _then(_ts(_tg("dev-speed", _lt("fix", 3)))),
+          render_tree_html(resolve_snapshot(_hold, _t20n)).count("then:"))),
+         (["GOAL 1 · dev-speed · then: `dev-speed-first`"], ["GOAL 2 · token-usage · then: `token-usage-first`"], [], 1))
+    _quiet = lambda s, nodes=_t20n: [ln for ln in tree_lines(s, nodes=nodes) if ln.startswith("QUIET")]
+    def _wq(nodes):
+        """The QUIET paragraph `write_page` writes, given `nodes` — the page's own call site, not the renderer's."""
+        with tempfile.TemporaryDirectory() as d:
+            out = pathlib.Path(d) / "q.html"
+            write_page(out, [_sh1], "2026-11-28 10:05", composer=[sys.executable, "-c", "pass"], nodes=nodes)
+            page = out.read_text()
+        return re.sub(r"<[^>]+>", "", page.split('<p class="quiet">', 1)[1].split("</p>", 1)[0]) \
+            if '<p class="quiet">' in page else None
+    _rq = lambda nodes: [ln for ln in render_text(_sh1, nodes=nodes).split("\n") if ln.startswith("QUIET")]
+    _pq = lambda nodes: '<p class="quiet">' in render_page([_sh1], "2026-11-28 10:05", nodes=nodes)
+    case("a quiet node is listed by name",
+         _t20(lambda: (_quiet(_sh1), _quiet(_ts(_tg("quiet-one", _lt("fix", 2)), _tg("fast-ci"))), _quiet(_sh1, None),
+                       _rq(_t20n), _rq(None), _pq(_t20n), _pq(None), _wq(_t20n), _wq(None))),
+         (["QUIET — no thread, ledger entry or request: fast-ci · quiet-one · quiet-two"],
+          ["QUIET — no thread, ledger entry or request: dev-speed · token-usage · memory-recall · quiet-two"], [],
+          ["QUIET — no thread, ledger entry or request: fast-ci · quiet-one · quiet-two"], [], True, False,
+          "QUIET — no thread, ledger entry or request: fast-ci · quiet-one · quiet-two", None))
+    _secs = lambda s, nodes=_t20n: re.findall(r'<section class="goal" id="([^"]+)">',
+                                              render_tree_html(s, ids=True, nodes=nodes))
+    case("ids: the section id is node_id",
+         _t20(lambda: (_secs(_sh1), _secs(_ts(_tg("quiet-two", _lt("fix", 2)))), _secs(_sh1, None))),
+         ([page_markup.node_id(x) for x in ("dev-speed", "token-usage", "memory-recall")], [page_markup.node_id("quiet-two")],
+          [page_markup.node_id(x) for x in ("dev-speed", "token-usage", "memory-recall")]))
+
+    def _home(page, i):
+        """The section id whose `<section>` holds the element with id `i`, or None."""
+        for chunk in page.split('<section class="goal" id="')[1:]:
+            chunk = chunk.split("</section>", 1)[0]
+            if f'id="{i}"' in chunk or chunk.startswith(f'{i}"'):
+                return chunk.split('"', 1)[0]
+        return None
+    _p1 = lambda: render_tree_html(_sh1, ids=True, nodes=_t20n)
+    case("ids: a former slug lands on its node",
+         _t20(lambda: (_home(_p1(), "goal-dev-speed-first"), _home(_p1(), "goal-token-usage-first"),
+          _p1().count('id="goal-dev-speed-first"'), 'id="goal-dev-speed-first"' in render_tree_html(_sh1, nodes=_t20n))),
+         ("goal-dev-speed", "goal-token-usage", 1, False))
+    _qids = lambda page: re.findall(r'id="([^"]+)"', page.split('<p class="quiet">', 1)[1].split("</p>", 1)[0]) \
+        if '<p class="quiet">' in page else []
+    case("ids: a quiet node has its id",
+         _t20(lambda: (_qids(_p1()), _qids(render_tree_html(_ts(_tg("quiet-one", _lt("fix", 2))), ids=True, nodes=_t20n)),
+          _home(render_tree_html(_ts(_tg("quiet-one", _lt("fix", 2))), ids=True, nodes=_t20n), "goal-hush"))),
+         (["goal-fast-ci", "goal-quiet-one", "goal-hush", "goal-quiet-two"],
+          ["goal-dev-speed", "goal-dev-speed-first", "goal-fast-ci", "goal-token-usage", "goal-token-usage-first",
+           "goal-memory-recall", "goal-quiet-two"], "goal-quiet-one"))
+    _pr = ("2026-11-12", 'fixture order: alpha, then beta, then the rest', ["dev-speed", "token-usage"])
+    _prd = derive(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #21 · a\n'), src(priority=_pr),
+                  "2026-11-28 10:00")
+    _prd2 = dict(_prd, priority={"date": "2026-11-13", "words": "only memory", "order": ["memory-recall"]})
+    _pline = lambda page: html.unescape(re.sub(r"<[^>]+>", "", page.split('<p class="priority">', 1)[1]
+                                               .split("</p>", 1)[0])) if '<p class="priority">' in page else None
+    _plinks = lambda page: re.findall(r'href="([^"]+)"', page.split('<p class="priority">', 1)[1].split("</p>", 1)[0])
+    case("agenda: PRIORITY leads, same words in print and page",
+         _t20(lambda: (_prd["priority"], agenda_lines(_prd)[:1], agenda_lines(_prd2)[:1],
+          _pline(render_page([_prd], "2026-11-28 10:05")) == agenda_lines(_prd)[0],
+          _pline(agenda_html(dict(_prd2, agenda=None))) == agenda_lines(_prd2)[0],
+          render_text(_prd).split("\n").count(agenda_lines(_prd)[0]), _plinks(agenda_html(_prd)))),
+         ({"date": "2026-11-12", "words": "fixture order: alpha, then beta, then the rest",
+           "order": ["dev-speed", "token-usage"]},
+          ['PRIORITY 2026-11-12 "fixture order: alpha, then beta, then the rest" · dev-speed > token-usage'],
+          ['PRIORITY 2026-11-13 "only memory" · memory-recall'], True, True, 1,
+          ["/goal-tree#goal-dev-speed", "/goal-tree#goal-token-usage"]))
+    _nop = derive(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #21 · a\n'), src(), "2026-11-28 10:00")
+    case("agenda: no PRIORITY, no line",
+         _t20(lambda: ("priority" in _nop, agenda_lines(_nop), agenda_lines(dict(_nop, agenda=None)), "PRIORITY" in render_text(_nop),
+          '<p class="priority">' in agenda_html(dict(_nop, agenda=None)),
+          render_text(_nop) == "\n".join(needs_lines(_nop) + [""] + tree_lines(_nop)))),
+         (False, [], [], False, False, True))
+    _dn = _CHECK_FEATURES.parse_features('# F\n## PRODUCT\n### g\nfor: G.\ndone: 2026-11-20 12:00 "finished"\n'
+                                         '### h\nfor: H.\ndone: 2026-11-21 08:00 "also finished"\n')[0]
+    _dd = derive(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #21 · a\n'
+                               '## GOAL h\n- fix · PR #20 · b\n'), src(nodes=_dn), "2026-11-28 10:00")
+    case("agenda: a done node with an open thread is flagged",
+         _t20(lambda: (_dd.get("done_open"), agenda_lines(_dd), [g["slug"] for g in _dd["goals"]],
+          "⚠ g was marked done 2026-11-20 12:00, and a thread under it is open" in agenda_html(dict(_dd, agenda=None)),
+          "done_open" in derive(parse_threads('## GOAL h\n- fix · PR #20 · b\n'), src(nodes=_dn), "2026-11-28 10:00"))),
+         ([{"slug": "g", "done": "2026-11-20 12:00"}],
+          ["⚠ g was marked done 2026-11-20 12:00, and a thread under it is open"], ["g", "h"], True, False))
 
     def one(t, s):
         return derive_thread(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n' + t)[0]["threads"][0], s)
@@ -6563,7 +6874,7 @@ def _self_test_cases(*, outside: dict) -> int:
         _x4 = lambda ths: [b[2:4] for b in _goal_blocks(
             {"slug": "g", "requests": [{"when": "2026-11-01 00:00", "quote": "q"}],
              "threads": [dict(th, key=f"fix · backlog #{i} · w", relation="fix", what="w") for i, th in enumerate(ths)]},
-            "2026-11-20 10:00", 1)[0][6] if b[0] == "fold"]
+            "2026-11-20 10:00", 1)[0][-1] if b[0] == "fold"]
         case("⭐ backlog #689 r2 X4: a fold of ✅-by-cell leaves only says the Status cell with no merge age; a fold of real "
              "merges keeps its wording; a MIXED fold claims the age for the merges only",
              [_x4([_l689[0]]), _x4([_x4old]), _x4([_x4old, _l689[0], _l689[3]])],
