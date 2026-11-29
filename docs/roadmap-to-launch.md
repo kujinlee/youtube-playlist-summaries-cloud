@@ -1435,6 +1435,19 @@ corrections slice above.
       which ran once and answered rc 0) leave `check-ask-store.py`; backlog #739 is closed as moot. The history
       above stands as recorded. **FAILS IF** after S3 a merged PR still needs a dashboard entry.
 
+- [x] **Goal node tree — goals, features and anchors are ONE tree of named nodes (ADR-0016).** Spec
+      `docs/superpowers/specs/2026-11-23-goal-node-tree-design.md` (PR #625), plan
+      `docs/superpowers/plans/2026-11-24-goal-node-tree.md` (PR #630), five slices. **S1 merged** (PR #631,
+      `b02f0a25`): the grammar takes depths 2–6, stateless nodes, `done:`/`was:`/`adrs:`, G6 and G9. **S2 merged**
+      (PR #637, `e96c4775`): goals, documents and the goal-status guard read one tree; `docs/anchors.md` deleted.
+      **S3 merged** (PR #648, `53d83cb7`): goals become nodes; the goal threads, the goal tree, `session-state.py`
+      and `batch-ci.py` read `docs/features.md`. **S4 merged** (PR #659, `2f5cb23a`): one node id `goal-<slug>`, one
+      link kind, two-way links. **S5 (vocabulary, plan Task 22, branch `node-tree-s5-vocabulary`):** `CONTEXT.md`
+      defines *node* and the `Anchor:` header keyword; the comprehensibility-suite spec's §4 goal-facet registry is
+      re-pointed by a dated note; backlog #644 closed and backlog #472 annotated as dissolved; backlog #761 filed for
+      spec §6 Q5 (area tags for `token-usage` and `memory-recall`, not built here). **FAILS IF** a document's
+      `Anchor:` names no current node (`check-anchors.py`).
+
 - [x] **Plan rounds 1–4 — dual adversarial.** All four folded in (v2→v6). Round 1's halves overlapped
       on only 2 of ~26 findings, which is why **both** always run. Every half executed the plan's
       Python rather than reading it, and found what three prose rounds on the spec had not.
