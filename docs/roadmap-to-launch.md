@@ -2445,6 +2445,7 @@ retraction is kept beside the reasoning it replaces.
       are derived here by reading the files rather than retyped, and that is the only protection
       this bullet has; ⚠ **4 were RETARGETED rather than retired**, because their anchors broke while the
       rules they measure survived, and retiring those would have dropped live coverage silently.
+- [x] **The D1 checkpoint (marketplace plan Task 21, human step H4) is ANSWERED — owner 2026-11-23 21:31.** The bar is "my next project", except that a component within 1 h of its public bar pays the public bar; the seven-wave queue is the phase-1 order (waves 1–4 first, 13.25 h argued, re-priced after waves 1–2); soft-edge cuts A–D are wave-1 work before anything is published; the goal tree ships as-is with its conventions documented. Recorded in the plan's H4 row. **Next:** explain-plugin wave 1, after node-tree S5 (owner 11-28). Nothing is published (H6 stays human).
 - [ ] **The owner's own item, unchanged:** the C5 content review of effort (1)'s 157 memory files,
       now **deliverable 11**; until it lands the corpus cannot be graded `SHIP`.
 - [ ] **NOT CONVERGED. One review round is DEFERRED, by the owner's decision of 2026-10-17** —
