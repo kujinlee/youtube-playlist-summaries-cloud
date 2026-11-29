@@ -568,7 +568,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-24, goal node tree S1 review r3: 58 -> 59 — the plain `continue` orphan mutant is
     # back (Claude F1): it crashed the suite on a `str.index` before the orphan case ran; read through
     # `index_shape`, the case now FAILS and the mutant is attributed. The narrow r2 entry stays.
-    "scripts/gen-features-page.py": 61,
+    "scripts/gen-features-page.py": 68,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could

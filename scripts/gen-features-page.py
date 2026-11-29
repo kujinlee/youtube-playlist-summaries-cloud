@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 54 cases
+    python3 scripts/gen-features-page.py --self-test  # 64 cases
 
 WHY THIS EXISTS
 ---------------
@@ -258,8 +258,13 @@ def split_closed(entries: list) -> tuple[list, list]:
 
 
 def open_gaps(fragment: dict) -> list:
-    """One node's OPEN backlog rows — exactly the rows its card lists as Known gaps. PURE."""
-    return split_closed(list(fragment.get("backlog") or []))[0]
+    """One node's OPEN, PRIMARY backlog rows — the rows its counts count. PURE.
+
+    ⛔ G7 (spec §2.3): a row SHARED here (primary under another node, `"shared": <that slug>`) is
+    listed in the band, marked, and adds NOTHING to this count — so the primary counts over all nodes
+    sum to the distinct open rows, which `g7_refusal` holds the built page to."""
+    return [e for e in split_closed(list(fragment.get("backlog") or []))[0]
+            if not (isinstance(e, dict) and e.get("shared"))]
 
 
 def gap_label(gaps: list, order: list[str]) -> str:
@@ -296,9 +301,10 @@ NO_AREA = "claims no area — gaps not counted"
 
 def gaps_html(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[str, Node]) -> str:
     """The open-gap count. ⛔ A node that claims no area and inherits none says so (spec §3.2): no
-    backlog row can land under it, so "0 gaps" would read as "nothing open" — the misreading the
-    count was added to end."""
-    if not n.areas and not inherits_area(n, nodes_by_slug):
+    backlog row can land under it by tag, so "0 gaps" would read as "nothing open" — the misreading
+    the count was added to end. (An `epic:` can still place a row there; such a node shows its count.)"""
+    if not n.areas and not inherits_area(n, nodes_by_slug) \
+            and not (fragments.get(n.slug) or {}).get("backlog"):
         return f'<span class="gaps none">{esc(NO_AREA)}</span>'
     gaps = open_gaps(fragments.get(n.slug) or {})
     return f'<span class="gaps{" open" if gaps else ""}">{esc(gap_label(gaps, order))}</span>'
@@ -314,24 +320,84 @@ def frag_id(name: str) -> str:
     becomes `_<hex>_`, so the map is injective, and the result is made only of characters a browser
     does not percent-encode: `location.hash` equals the link's href exactly, and the handler needs
     no decoding (which threw on a malformed escape — review r1, Codex M1 / Claude m3). The result
-    carries `page_markup.feature_id`'s reserved prefix, which no chrome id does, so a node named
-    `chrome-theme` cannot share the chrome button's id (review r2, Codex R2-1).
+    carries `page_markup.node_id`'s `goal-` prefix — the SAME id the node has on every view (node-tree
+    Task 18, spec §3.5) — which no chrome id does, so a node named `chrome-theme` cannot share the
+    chrome button's id (review r2, Codex R2-1). The page's OLD ids are `card_second_ids`'.
     """
-    return page_markup.feature_id("".join(c if c in _ID_SAFE else f"_{ord(c):x}_" for c in name))
+    return page_markup.node_id("".join(c if c in _ID_SAFE else f"_{ord(c):x}_" for c in name))
+
+
+def card_second_ids(n: Node) -> list[str]:
+    """The card's OLD ids (`page_markup.second_ids` on `/features`: the bare slug, `f-<slug>`, and
+    `goal-<former slug>`), each carried by an empty element in the card's `<summary>` so an old link
+    or bookmark still lands (spec §3.5). A heading that is not a slug had none of those ids."""
+    if not page_markup.SLUG.fullmatch(n.slug):
+        return []
+    return page_markup.second_ids("features", n.slug, tuple(w for w in n.was if page_markup.SLUG.fullmatch(w)))
+
+
+def _descendants(node: Node, by_slug: dict[str, Node]) -> list[Node]:
+    """Every node whose parent chain reaches `node`. PURE; a repeated slug stops a walk."""
+    out = []
+    for n in by_slug.values():
+        seen: set[str] = set()
+        p = by_slug.get(n.parent) if n.parent else None
+        while p is not None and p.slug not in seen:
+            if p.slug == node.slug:
+                out.append(n)
+                break
+            seen.add(p.slug)
+            p = by_slug.get(p.parent) if p.parent else None
+    return out
+
+
+def _row_key(r) -> object:
+    """A row's identity: its number, or — for a band entry built without one — its link."""
+    return r["num"] if "num" in r else r.get("href")
+
+
+def subtree_open(node: Node, matched: dict, by_slug: dict[str, Node]) -> int:
+    """The DISTINCT open rows under `node`: its own and every descendant's, primary AND shared. PURE.
+
+    ⛔ G7's first clause (spec §2.3): a row primary under one child and shared under another is ONE
+    ref under their parent, so it counts once — a sum over the subtree would count it twice.
+    `matched` is `match_rows`' shape ({slug: {"primary": [...], "shared": [...]}})."""
+    under = [node] + _descendants(node, by_slug)
+    return len({_row_key(r) for u in under for half in ("primary", "shared")
+                for r in (matched.get(u.slug) or {}).get(half) or []
+                if isinstance(r, dict) and not r.get("closed")})
+
+
+def _matched_of(fragments: dict) -> dict:
+    """`match_rows`' shape, read back from the rendered bands — what `subtree_open` counts on a page."""
+    return {slug: {"primary": [e for e in (f.get("backlog") or []) if isinstance(e, dict) and not e.get("shared")],
+                   "shared": [e for e in (f.get("backlog") or []) if isinstance(e, dict) and e.get("shared")]}
+            for slug, f in fragments.items()}
+
+
+def subtree_html(n: Node, fragments: dict, nodes_by_slug: dict[str, Node]) -> str:
+    """`N open in its subtree` beside a node WITH children (spec §3.2: a parent's count is the distinct
+    set under it); "" for a leaf, whose own count already is its subtree."""
+    if not any(k.parent == n.slug for k in nodes_by_slug.values()):
+        return ""
+    return (f'<span class="subtree">{subtree_open(n, _matched_of(fragments), nodes_by_slug)} '
+            "open in its subtree</span>")
 
 
 def render_index(nodes: list[Node], fragments: dict, order: list[str]) -> str:
     """The tree index: group -> `###` -> `####`, in file order, one linked line per node. PURE.
 
-    ⚠ EACH LINE COUNTS ITS OWN NODE'S GAPS ONLY — no subtotal over a parent's children. A row
-    carrying two tags lands under BOTH nodes (backlog #381), so summing a subtree's lines would count
-    such a row twice; a de-duplicated subtotal is a second counting rule, and this page keeps one.
+    ⛔ EACH LINE'S GAP COUNT IS ITS OWN NODE'S PRIMARY ROWS (G7, node-tree Task 18). A row carrying
+    two tags is primary under its first tag's claimant (or its `epic:`) and SHARED under the others,
+    where it adds nothing, so the lines sum to the distinct open rows. A node with children also
+    shows `subtree_open` — the distinct rows under it, a shared one counted once.
     """
     slugs = by_slug(nodes)
 
     def line(n: Node) -> str:
         return " ".join(p for p in (f'<a href="#{esc(frag_id(n.slug))}">{esc(n.slug)}</a>', state_html(n),
-                                    gaps_html(n, fragments, order, slugs)) if p)
+                                    gaps_html(n, fragments, order, slugs),
+                                    subtree_html(n, fragments, slugs)) if p)
 
     def nest(entries: list) -> str:
         # One nested list on ONE line — exactly today's `####` markup, recursed.
@@ -341,10 +407,11 @@ def render_index(nodes: list[Node], fragments: dict, order: list[str]) -> str:
         if tnode is None:
             return esc(name)
         return " ".join(p for p in (f'<a href="#{esc(frag_id(tnode.slug))}">{esc(name)}</a>',
-                                    state_html(tnode), gaps_html(tnode, fragments, order, slugs)) if p)
+                                    state_html(tnode), gaps_html(tnode, fragments, order, slugs),
+                                    subtree_html(tnode, fragments, slugs)) if p)
 
     out = ['<nav class="tindex" aria-label="Feature tree">',
-           '<p class="ilab">Feature tree · each line counts its own node’s open gaps · '
+           '<p class="ilab">Feature tree · each line counts the open gaps its node is primary for · '
            'select a line to open its card</p>']
     for trunk, tnode, entries in group_tree(nodes):
         out.append(f'<div class="igroup"><span class="iname">{trunk_name(trunk, tnode)}</span><ul>')
@@ -378,12 +445,16 @@ def index_shape(index_html: str) -> list[tuple[int, str]]:
 # opens it, so without this an index link lands on a one-line summary. Runs on load (a shared link)
 # and on hashchange (an index click); re-clicking the CURRENT hash fires no hashchange, so index
 # clicks are handled directly too. Ids come from `frag_id`, so a hash is compared and looked up
-# verbatim — nothing is decoded, and a malformed escape simply names no card.
+# verbatim — nothing is decoded, and a malformed escape simply names no card. A second id
+# (`card_second_ids`) is an empty element whose `data-card` names the card it stands for.
 OPEN_HASH_JS = """
 (function () {
   function openFrom(hash) {
     var id = (hash || "").replace(/^#/, "");
     var el = id && document.getElementById(id);
+    // An OLD id (bare slug, f-<slug>, a former slug) is an empty element naming its card.
+    var card = el && el.tagName !== "DETAILS" && el.getAttribute && el.getAttribute("data-card");
+    if (card) el = document.getElementById(card);
     if (!el || el.tagName !== "DETAILS") return;
     el.open = true;
     el.scrollIntoView({block: "start"});
@@ -422,7 +493,7 @@ def scripts_parse(page: str) -> list[str]:
 # The self-test's DOM stand-in for OPEN_HASH_JS (review r1: Claude M1, Codex M3). The script is RUN,
 # under `node` in a fresh `vm` context per scenario, against a stub window/document/location whose
 # listeners are captured and fired — so a case observes what the script DOES, not which tokens it
-# contains. Each scenario: `hash` at load, `els` [[id, tagName]], `steps` applied in order
+# contains. Each scenario: `hash` at load, `els` [[id, tagName, data-card?]], `steps` applied in order
 # ({"fold": id} | {"hash": h, "fire": "hashchange"} | {"fire": "click", "href": h}).
 _HASH_DRIVER = r"""
 const fs = require("fs"), vm = require("vm");
@@ -431,9 +502,10 @@ const out = {};
 for (const s of JSON.parse(fs.readFileSync(process.argv[3], "utf8"))) {
   const els = {}, on = {window: {}, document: {}};
   // `els` is in document order and the FIRST element with an id wins, as `getElementById`'s does.
-  for (const [id, tag] of s.els)
+  for (const [id, tag, card] of s.els)
     if (!Object.prototype.hasOwnProperty.call(els, id))
-      els[id] = {tagName: tag, open: false, scrolled: 0, scrollIntoView() { this.scrolled++; }};
+      els[id] = {tagName: tag, open: false, scrolled: 0, scrollIntoView() { this.scrolled++; },
+                 getAttribute: (n) => (n === "data-card" && card ? card : null)};
   const add = (where) => (t, f) => { (on[where][t] = on[where][t] || []).push(f); };
   const location = {hash: s.hash};
   const ctx = {location, window: {addEventListener: add("window")},
@@ -506,7 +578,11 @@ def rendered_gap_counts(page: str, order: list[str]) -> dict[str, dict]:
         cid = re.match(r'[^"]*" id="([^"]*)"', chunk).group(1)
         head = re.search(r'<summary class="nhead">.*?<span class="gaps[^"]*">([^<]*)</span>', chunk, re.S)
         band = re.search(r'<span class="blab">Known gaps</span>(.*?)(?:<div class="band">|$)', chunk, re.S)
-        rows = re.findall(r'<div class="frag( closed)?">(.*?)</div>', band.group(1), re.S) if band else []
+        # A SHARED row (`frag shared`) is listed under this node and counted under its primary, so it
+        # is neither an open row here nor a closed one.
+        rows = [(cls, r) for cls, r in (re.findall(r'<div class="frag((?: closed| shared)*)">(.*?)</div>',
+                                                   band.group(1), re.S) if band else [])
+                if "shared" not in cls]
         line = re.search(rf'<a href="#{re.escape(cid)}">[^<]*</a>.*?<span class="gaps[^"]*">([^<]*)</span>',
                          page, re.S)
         out[html_lib.unescape(cid)] = {
@@ -515,6 +591,28 @@ def rendered_gap_counts(page: str, order: list[str]) -> dict[str, dict]:
             "rows": [glyph_of(r) for closed, r in rows if not closed],
             "closed": [glyph_of(r) for closed, r in rows if closed]}
     return out
+
+
+def g7_refusal(page: str, rows: list[dict]) -> str | None:
+    """None when the page's PRIMARY open counts — every card heading's, read back from the markup —
+    sum to the distinct open rows in `rows`; else the REFUSED line `main` prints (G7's second clause,
+    spec §2.3: it catches two siblings counting one row, which no per-node check can see). PURE.
+
+    It reads the HEADINGS only. No severity order is passed: that order classifies a band row's
+    glyph, which this sum never reads, so an order here would be a parameter nothing could vary."""
+    total, unread = 0, []
+    for cid, c in rendered_gap_counts(page, []).items():
+        h = c["heading"]
+        if not isinstance(h, dict) or not all(isinstance(v, int) for v in h.values()):
+            unread.append(cid)
+        else:
+            total += sum(h.values())
+    want = len({r["num"] for r in rows if not r.get("closed")})
+    if not unread and total == want:
+        return None
+    return (f"REFUSED — G7: the cards' primary open-gap counts sum to {total}, but the backlog has "
+            f"{want} distinct open rows" + (f"; unreadable counts on {unread}" if unread else "")
+            + ". A row is counted under ONE node (its primary); the others show it as shared.")
 
 
 def row_disagreements(page: str, order: list[str], expected: dict[str, dict]) -> list[str]:
@@ -603,25 +701,78 @@ def backlog_rows() -> list[dict]:
     return backlog_page().parse((DOCS / "backlog.md").read_text().split("\n"))
 
 
-def match_rows(nodes: list[Node], rows: list[dict]) -> dict[str, list[dict]]:
-    """PURE over the backlog page's tag rule. Each node's backlog rows, by slug.
-
-    A row lands under the node that `nearest_claim`s EACH tag its cell writes, so a row tagged
-    `(tooling) (comprehensibility)` appears under both nodes — the point of backlog #381 — and once
-    under a node that claims two of its tags. A tag no node claims lands nowhere here;
-    `check-features` is what refuses that, and it reads the same two functions."""
+def _claims(nodes: list[Node]) -> dict[str, str]:
+    """normalised area tag -> the slug of the FIRST node claiming it (the backlog page's tag rule)."""
     bp = backlog_page()
     claims: dict[str, str] = {}
     for n in nodes:
         for a in n.areas:
             claims.setdefault(bp.normalise_tag(a), n.slug)
-    out: dict[str, list[dict]] = {n.slug: [] for n in nodes}
-    for r in rows:
-        for leaf in bp.cell_tags(r["bundle"])[0]:
-            area = bp.nearest_claim(leaf, claims)
-            if area is not None and r not in out[claims[area]]:
-                out[claims[area]].append(r)
+    return claims
+
+
+def _claimants(row: dict, claims: dict[str, str]) -> list[str]:
+    """The slugs that `nearest_claim` each tag the row's cell writes, in CELL ORDER, once each."""
+    bp = backlog_page()
+    out: list[str] = []
+    for leaf in bp.cell_tags(row["bundle"])[0]:
+        area = bp.nearest_claim(leaf, claims)
+        if area is not None and claims[area] not in out:
+            out.append(claims[area])
     return out
+
+
+def primary_node(row: dict, nodes: list[Node], claims: dict[str, str] | None = None) -> str | None:
+    """The ONE node a backlog row is counted under (spec §6 Q12, decided 11-23). PURE.
+
+    Its `epic: <slug>` parent when that names a node (backlog #394), whatever its tags; else the node
+    claiming its FIRST tag (nearest claim); None when no tag is claimed (`check-features` refuses
+    that row). `claims` is `_claims(nodes)`, passed by a caller placing many rows."""
+    slugs = {n.slug for n in nodes}
+    for kind, value in row.get("parents") or []:
+        if kind == "epic" and value in slugs:
+            return value
+    claimants = _claimants(row, _claims(nodes) if claims is None else claims)
+    return claimants[0] if claimants else None
+
+
+def match_rows(nodes: list[Node], rows: list[dict]) -> dict[str, dict[str, list[dict]]]:
+    """PURE over the backlog page's tag rule. Each node's backlog rows, by slug, in two halves.
+
+    `"primary"`: the rows `primary_node` counts here. `"shared"`: the rows a tag of theirs places
+    here while they are primary elsewhere — shown, marked shared, and counted nowhere here (G7). So a
+    row tagged `(tooling) (comprehensibility)` still appears under both nodes (backlog #381), once
+    each, and is counted once. A tag no node claims lands nowhere; `check-features` is what refuses
+    that, and it reads the same two functions."""
+    claims = _claims(nodes)
+    out: dict[str, dict[str, list[dict]]] = {n.slug: {"primary": [], "shared": []} for n in nodes}
+    for r in rows:
+        primary = primary_node(r, nodes, claims)
+        if primary is not None:
+            out[primary]["primary"].append(r)
+        for slug in _claimants(r, claims):
+            if slug != primary:
+                out[slug]["shared"].append((r, primary))
+    for half in out.values():
+        half["shared"] = [dict(r, shared=p) for r, p in half["shared"]]
+    return out
+
+
+def backlog_band(placed: dict[str, list[dict]], glyphs: dict[str, str]) -> list[dict]:
+    """One node's Known-gaps entries from its `match_rows` halves, open first then by number. A
+    shared entry carries `"shared": <its primary's slug>`, so the band marks it and `open_gaps`
+    leaves it out of the count. PURE."""
+    rows = list(placed.get("primary") or []) + list(placed.get("shared") or [])
+    return [{
+        "label": f"#{r['num']} {glyphs.get(r['sev'], '·')}"
+                 + (f" (was {r['was']})" if r["was"] else "")
+                 + f" {r['title']}",
+        "href": page_markup.key_link("backlog", r["num"]),
+        "num": r["num"],
+        "sev": glyphs.get(r["sev"], "·"),
+        "closed": r["closed"],
+        **({"shared": r["shared"]} if r.get("shared") else {}),
+    } for r in sorted(rows, key=lambda r: (r["closed"], r["num"]))]
 
 
 def collect(nodes: list[Node]) -> tuple[dict[str, dict], dict]:
@@ -643,15 +794,7 @@ def collect(nodes: list[Node]) -> tuple[dict[str, dict], dict]:
     for n in nodes:
         f: dict[str, list] = {k: [] for k, _ in SECTIONS}
 
-        mine = sorted(matched[n.slug], key=lambda r: (r["closed"], r["num"]))
-        f["backlog"] = [{
-            "label": f"#{r['num']} {glyphs.get(r['sev'], '·')}"
-                     + (f" (was {r['was']})" if r["was"] else "")
-                     + f" {r['title']}",
-            "href": page_markup.key_link("backlog", r["num"]),
-            "sev": glyphs.get(r["sev"], "·"),
-            "closed": r["closed"],
-        } for r in mine]
+        f["backlog"] = backlog_band(matched[n.slug], glyphs)
 
         # A number with no file is `check-features`' refusal (`adr_problems`), not this page's.
         for num in n.adrs:
@@ -726,6 +869,10 @@ CSS = """
   .gaps{font-family:var(--ui);font-size:.8rem;color:var(--ink-faint);white-space:nowrap;
         font-variant-numeric:tabular-nums;letter-spacing:.14em}
   .gaps.open{color:var(--pending)}
+  .subtree{font-family:var(--ui);font-size:.74rem;color:var(--ink-faint);white-space:nowrap;
+           margin-left:.5rem;font-variant-numeric:tabular-nums}
+  .frag.shared{opacity:.78}
+  .shared-of{font-family:var(--ui);font-size:.74rem;color:var(--ink-faint);white-space:nowrap}
   details.node > summary{cursor:pointer;list-style:none}
   details.node > summary::-webkit-details-marker{display:none}
   /* The fold marker hangs off the SLUG, not the wrapping summary, so it wraps with the slug
@@ -774,6 +921,22 @@ CSS = """
 """
 
 
+def _frag_div(e, cls: str) -> str:
+    """One band line. A SHARED row (G7) is marked `frag shared` and names its primary with a link of
+    its own BESIDE the row's link — never inside it, which would nest an `<a>` in an `<a>`."""
+    text, href = fragment_parts(e)
+    # The row text sits INSIDE the row's link, so a key in it stays text (`inline_unlinked`),
+    # or the page carries an `<a>` in an `<a>` — 29 rows did (backlog #470 review round 1).
+    body = f'<a href="{esc(href)}">{inline_unlinked(text)}</a>' if href else inline_md(text)
+    primary = e.get("shared") if isinstance(e, dict) else None
+    if primary:
+        to = page_markup.key_link("node", primary, view="features")
+        name = f'<a href="{esc(to)}">{esc(primary)}</a>' if to else esc(primary)
+        body += f' <span class="shared-of">shared · counted under {name}</span>'
+        cls += " shared"
+    return f'<div class="{cls}">{body}</div>'
+
+
 def render_fragments(f: dict) -> list[str]:
     """Every band of one node's fragments. An EMPTY band is omitted; a capped one says so."""
     parts: list[str] = []
@@ -790,11 +953,7 @@ def render_fragments(f: dict) -> list[str]:
             continue
         parts.append(f'<div class="band"><span class="blab">{label}</span>')
         for e in shown:
-            text, href = fragment_parts(e)
-            # The row text sits INSIDE the row's link, so a key in it stays text (`inline_unlinked`),
-            # or the page carries an `<a>` in an `<a>` — 29 rows did (backlog #470 review round 1).
-            body = f'<a href="{esc(href)}">{inline_unlinked(text)}</a>' if href else inline_md(text)
-            parts.append(f'<div class="frag">{body}</div>')
+            parts.append(_frag_div(e, "frag"))
         if extra or closed:
             bits = []
             if extra:
@@ -805,9 +964,7 @@ def render_fragments(f: dict) -> list[str]:
             # A closed row is MARKED as closed, so the markup alone says which listed rows are
             # gaps — the self-test reads the counts back from it (`rendered_gap_counts`).
             for e, cls in [(e, "frag") for e in extra] + [(e, "frag closed") for e in closed]:
-                text, href = fragment_parts(e)
-                body = f'<a href="{esc(href)}">{inline_unlinked(text)}</a>' if href else inline_md(text)
-                parts.append(f'<div class="{cls}">{body}</div>')
+                parts.append(_frag_div(e, cls))
             parts.append("</details>")
         parts.append("</div>")
     return parts
@@ -819,11 +976,17 @@ def render_node(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[
     absent = n.state == "absent"
     f = fragments.get(n.slug) or {}
     n_frag = sum(len(f.get(k) or []) for k, _ in SECTIONS)
-    parts = [f'<details class="node{" absent" if absent else ""}" id="{esc(frag_id(n.slug))}">',
-             '<summary class="nhead">',
+    cid = frag_id(n.slug)
+    # ⛔ THE OLD IDS (spec §3.5): each an EMPTY element in the summary — visible on a folded card —
+    # naming its card in `data-card`, which OPEN_HASH_JS follows to open it.
+    sids = "".join(f'<span class="sid" id="{esc(i)}" data-card="{esc(cid)}"></span>'
+                   for i in card_second_ids(n))
+    parts = [f'<details class="node{" absent" if absent else ""}" id="{esc(cid)}">',
+             f'<summary class="nhead">{sids}',
              f'<span class="slug">{esc(n.slug)}</span>',
              state_html(n),
              gaps_html(n, fragments, order, nodes_by_slug),
+             subtree_html(n, fragments, nodes_by_slug),
              f'<span class="meta">{n_frag} fragment(s)</span>',
              "</summary>",
              f'<p class="purpose">{inline_md(n.purpose)}</p>']
@@ -1008,7 +1171,7 @@ def _self_test_body() -> int:
     deep = render(nested, {}, built_at="2001-01-01T00:00", notes={"git": False, "prs_read": 0},
                   problems=["features.md:1: a problem"], generated_at="2001-01-01 00:00 · abc1234")
     check("no node is rendered twice",
-          (html.count("id=\"f-wake-on-visit\""), deep.count("id=\"f-wake-on-visit\"")), (1, 1))
+          (html.count("id=\"goal-wake-on-visit\""), deep.count("id=\"goal-wake-on-visit\"")), (1, 1))
     # ⛔ S1 r1 (Codex High 1 = Claude F1): a trunk's DISPLAY text is not its identity — its slug is
     # (spec §2.2). Two `## ` sections sharing a heading, both slugged, and slugless-then-slugged: every
     # node gets exactly one card and one index line, and each slugged trunk heads its own group.
@@ -1076,8 +1239,13 @@ def _self_test_body() -> int:
     _r = lambda num, bundle: {"num": num, "bundle": bundle, "closed": False}
     got = match_rows(tagged, [_r(1, "(tooling) (comprehensibility)"), _r(2, "(cloud / money)"),
                               _r(3, "(cloud/money)"), _r(4, "(Cloud/new), (tooling)"),
-                              _r(5, "(tooling) (process)")])
-    nums = {k: [r["num"] for r in v] for k, v in got.items()}
+                              _r(5, "(tooling) (process)"),
+                              # ⟳ Task 18: two tags of ONE node on a row primary ELSEWHERE — the
+                              # shared half must list it once too, not only the primary half.
+                              _r(9, "(cloud) (tooling) (process)")])
+    # ⟳ node-tree Task 18: a node's rows are its primary AND its shared half — both are SHOWN there.
+    _shown = lambda v: sorted(r["num"] for r in v["primary"] + v["shared"])
+    nums = {k: _shown(v) for k, v in got.items()}
     # ⛔ THE FAILS-IF, features half: a two-tag row under BOTH matching features.
     check("a two-tag row appears under BOTH nodes that claim its tags",
           (1 in nums["harness"], 1 in nums["status-pages"]), (True, True))
@@ -1086,7 +1254,7 @@ def _self_test_body() -> int:
     check("hierarchy and several tags together: an unclaimed leaf falls to its family's node",
           (4 in nums["cloud"], 4 in nums["harness"]), (True, True))
     check("a row is listed ONCE under a node however many of its tags that node claims",
-          nums["harness"].count(5), 1)
+          (nums["harness"].count(5), nums["harness"].count(9)), (1, 1))
     # ⛔ THE FAILS-IF, agreement half, over the REAL files. Every real row lands under a node for
     # each tag it writes, and every tag it is filed under on /features is one the backlog page's
     # filter lists for it — so the two pages cannot disagree about any row's tags.
@@ -1097,9 +1265,11 @@ def _self_test_body() -> int:
     _areas = {_bp.normalise_tag(a): n.slug for n in _real_nodes for a in n.areas}
     def _row_disagrees(r: dict) -> bool:
         claim = [_bp.nearest_claim(t, _areas) for t in _bp.cell_tags(r["bundle"])[0]]
-        filed = {slug for slug, v in _placed.items() if r in v}
+        filed = {slug for slug, v in _placed.items() if r["num"] in _shown(v)}
         return (None in claim                                    # a tag /features cannot show
-                or filed != {_areas[a] for a in claim}           # filed elsewhere, or missing
+                # ⟳ node-tree Task 18: an `epic:` parent is the row's primary (spec Q12), so it is
+                # filed under its tags' claimants AND its primary — #75 is the real row that has both.
+                or filed != ({_areas[a] for a in claim} | {primary_node(r, _real_nodes)}) - {None}
                 or not set(claim) <= set(_bp.bundle_tags(r["bundle"])))  # a tag the filter lacks
     _disagree = [r["num"] for r in _real_rows if _row_disagrees(r)]
     check("every REAL tagged row lands under a node, and only under tags the backlog filter gives it",
@@ -1112,7 +1282,8 @@ def _self_test_body() -> int:
         placed = match_rows(ns, _real_rows)
         return [n.slug for n in ns
                 if sorted(e["href"] for e in frag[n.slug]["backlog"])
-                != sorted(page_markup.key_link("backlog", r["num"]) for r in placed[n.slug])]
+                != sorted(page_markup.key_link("backlog", r["num"])
+                          for r in placed[n.slug]["primary"] + placed[n.slug]["shared"])]
     check("the page's backlog band lists exactly the rows match_rows places, for every node",
           (_band_mismatch(_real_nodes, collect(_real_nodes)[0]),
            _band_mismatch(tagged, collect(tagged)[0])), ([], []))
@@ -1150,11 +1321,11 @@ def _self_test_body() -> int:
     _ix = render_index(nested + nodes, _frag, _order)
     check("the index lists every node in file order, a `####` nested one list deeper than its `###`",
           (index_shape(_ix), index_shape(render_index(nodes, _frag, _order))),
-          ([(1, "f-job-queue"), (2, "f-wake-on-visit"), (1, "f-wake-on-visit"), (1, "f-dig-job-recovery")],
-           [(1, f"f-{n.slug}") for n in nodes]))
+          ([(1, "goal-job-queue"), (2, "goal-wake-on-visit"), (1, "goal-wake-on-visit"), (1, "goal-dig-job-recovery")],
+           [(1, f"goal-{n.slug}") for n in nodes]))
     # The index reads the severity order it is GIVEN, not a constant of its own.
     check("the index line orders severities as the order it is passed says",
-          "4 gaps (1🟢 2🟡 1🟠)" in _found(re.search(r'href="#f-job-queue">(.*?)(?:</li>|<ul>)',
+          "4 gaps (1🟢 2🟡 1🟠)" in _found(re.search(r'href="#goal-job-queue">(.*?)(?:</li>|<ul>)',
                                                     render_index(nested + nodes, _frag, _order[::-1]),
                                                     re.S), 1), True)
     # ⛔ ONE COUNTING RULE: the index line and the card heading both read `open_gaps` — a node WITH
@@ -1241,14 +1412,15 @@ def _self_test_body() -> int:
     check("index: today's two levels render unchanged",
           (_two_ix, _parses(_two_ix)),
           ('<nav class="tindex" aria-label="Feature tree">\n<p class="ilab">Feature tree · each line '
-           'counts its own node’s open gaps · select a line to open its card</p>\n<div class="igroup">'
-           '<span class="iname">PLATFORM</span><ul>\n<li><a href="#f-job-queue">job-queue</a> '
-           '<span class="state built">built</span> <span class="gaps open">2 gaps (1🟠 1🟡)</span>\n'
-           '<ul><li><a href="#f-wake-on-visit">wake-on-visit</a> <span class="state notbuilt">not '
-           'built</span> <span class="gaps">0 gaps</span></li></ul>\n</li>\n<li><a href="#f-jobs-ui">'
+           'counts the open gaps its node is primary for · select a line to open its card</p>\n'
+           '<div class="igroup"><span class="iname">PLATFORM</span><ul>\n<li><a href="#goal-job-queue">'
+           'job-queue</a> <span class="state built">built</span> <span class="gaps open">2 gaps (1🟠 1🟡)'
+           '</span> <span class="subtree">2 open in its subtree</span>\n'
+           '<ul><li><a href="#goal-wake-on-visit">wake-on-visit</a> <span class="state notbuilt">not '
+           'built</span> <span class="gaps">0 gaps</span></li></ul>\n</li>\n<li><a href="#goal-jobs-ui">'
            'jobs-ui</a> <span class="state built">built</span> <span class="gaps">0 gaps</span>\n'
            '</li>\n</ul></div>\n<div class="igroup"><span class="iname">DEV</span><ul>\n<li><a href='
-           '"#f-harness">harness</a> <span class="state built">built</span> <span class="gaps open">'
+           '"#goal-harness">harness</a> <span class="state built">built</span> <span class="gaps open">'
            '1 gap (1🟢)</span>\n</li>\n</ul></div>\n</nav>', True))
 
     _five, _ = parse_features(
@@ -1258,26 +1430,26 @@ def _self_test_body() -> int:
         "#### m4\nstate: built\nfor: Back up.\n### n3\nstate: built\nfor: Sibling.\nareas: (ui)\n")
     _five_ix, _five_page = render_index(_five, {}, _order), render(_five, {})
     check("index: five levels nest in file order",
-          (index_shape(_five_ix), [_five_page.count(f'id="f-{s}"') for s in ("l3", "l4", "l5", "l6", "m4")],
+          (index_shape(_five_ix), [_five_page.count(f'id="goal-{s}"') for s in ("l3", "l4", "l5", "l6", "m4")],
            _parses(_five_ix), _parses(_five_page)),
-          ([(0, "f-deep"), (1, "f-l3"), (2, "f-l4"), (3, "f-l5"), (4, "f-l6"), (2, "f-m4"), (1, "f-n3")],
+          ([(0, "goal-deep"), (1, "goal-l3"), (2, "goal-l4"), (3, "goal-l5"), (4, "goal-l6"), (2, "goal-m4"), (1, "goal-n3")],
            [1, 1, 1, 1, 1], True, True))
 
     _orph, _ = parse_features("## LOOSE\n#### orphan\nstate: built\nfor: First, and deep.\n"
                               "areas: (worker)\n### after\nstate: built\nfor: After.\nareas: (ui)\n")
     _orph_ix, _orph_page = render_index(_orph, {}, _order), render(_orph, {})
     check("index: an orphan level is kept",
-          (index_shape(_orph_ix), _orph_page.count('id="f-orphan"'), _parses(_orph_ix), _parses(_orph_page)),
-          ([(1, "f-orphan"), (1, "f-after")], 1, True, True))
+          (index_shape(_orph_ix), _orph_page.count('id="goal-orphan"'), _parses(_orph_ix), _parses(_orph_page)),
+          ([(1, "goal-orphan"), (1, "goal-after")], 1, True, True))
 
     _trk, _ = parse_features("## PRODUCT\nslug: product\nfor: What the product does.\nareas: (ui)\n"
                              "### viewer\nstate: built\nfor: Shows a summary.\n")
     _trk_ix, _trk_page = render_index(_trk, {}, _order), render(_trk, {})
     check("index: a trunk node is linked and carded",
-          ('<span class="iname"><a href="#f-product">PRODUCT</a>' in _trk_ix,
-           _trk_page.count('id="f-product"'),
-           -1 < _trk_page.find('<h2 class="tname">PRODUCT</h2>') < _trk_page.find('id="f-product"')
-           < _trk_page.find('id="f-viewer"'),
+          ('<span class="iname"><a href="#goal-product">PRODUCT</a>' in _trk_ix,
+           _trk_page.count('id="goal-product"'),
+           -1 < _trk_page.find('<h2 class="tname">PRODUCT</h2>') < _trk_page.find('id="goal-product"')
+           < _trk_page.find('id="goal-viewer"'),
            _parses(_trk_ix), _parses(_trk_page)),
           (True, 1, True, True, True))
 
@@ -1286,7 +1458,7 @@ def _self_test_body() -> int:
                             "### quiet\nfor: Nothing under it yet.\nareas: (ui)\n")
     _sl_frag = {"speed": {"backlog": [_g(7, "🟢")]}}
     _sl_ix, _sl_page = render_index(_sl, _sl_frag, _order), render(_sl, _sl_frag)
-    _sl_head = _found(re.search(r'id="f-speed"[^>]*>\s*<summary.*?</summary>', _sl_page, re.S), 0)
+    _sl_head = _found(re.search(r'id="goal-speed"[^>]*>\s*<summary.*?</summary>', _sl_page, re.S), 0)
     check("index: a stateless node shows no badge",
           ('class="state' in _sl_ix, "1 gap (1🟢)" in _sl_ix, 'class="state' in _sl_head,
            "1 gap (1🟢)" in _sl_head, "Built, but" in _sl_page, _parses(_sl_ix), _parses(_sl_page)),
@@ -1295,7 +1467,7 @@ def _self_test_body() -> int:
     _na, _ = parse_features("## GOALS\n### recall\nstate: built\nfor: Finds the right memory.\n"
                             "adrs: 0003\n")
     _na_ix, _na_page = render_index(_na, {}, _order), render(_na, {})
-    _na_head = _found(re.search(r'id="f-recall"[^>]*>\s*<summary.*?</summary>', _na_page, re.S), 0)
+    _na_head = _found(re.search(r'id="goal-recall"[^>]*>\s*<summary.*?</summary>', _na_page, re.S), 0)
     check("index: a node claiming and inheriting no area says so",
           ("claims no area — gaps not counted" in _na_ix, "0 gaps" in _na_ix,
            "claims no area — gaps not counted" in _na_head, "0 gaps" in _na_head,
@@ -1392,12 +1564,12 @@ def _self_test_body() -> int:
           ([], len(_cn_names), [True] * len(_cn_names), []))
     # ...and the reservation itself: no id a card-less page carries (chrome, every one of them) starts
     # with the card prefix, and a feature key's cross-page link (`key_link`) names the card's own id.
-    check("no chrome id carries the card-id prefix, and key_link('feature') targets the card's id",
+    check("no chrome id carries the card-id prefix, and key_link('node') targets the card's id",
           (_caught(lambda: [i for i, _ in _ids_of(render([], {}))
-                            if i.startswith(page_markup.FEATURE_ID_PREFIX)]),
+                            if i.startswith(page_markup.NODE_ID_PREFIX)]),
            len(_ids_of(render([], {}))) > 0,
            [n.slug for n in _real_nodes
-            if page_markup.key_link("feature", n.slug) != f"/features#{frag_id(n.slug)}"]),
+            if page_markup.key_link("node", n.slug, view="features") != f"/features#{frag_id(n.slug)}"]),
           ([], True, []))
 
     # ⛔ THE COUNTS AGAINST THE RENDERED BAND (review r1, Codex M2): a card's heading and its index
@@ -1418,13 +1590,13 @@ def _self_test_body() -> int:
     _many_nodes = nested + [n for n in nodes if n.slug != "wake-on-visit"]   # one card per id
     _many_page = render(_many_nodes, _many)
     _expected_rows = {
-        "f-job-queue": {"open": [("#10", "🔴"), ("#11", "🟠"), ("#12", "🟡"), ("#13", "🟢"),
+        "goal-job-queue": {"open": [("#10", "🔴"), ("#11", "🟠"), ("#12", "🟡"), ("#13", "🟢"),
                                  ("#14", "🟠"), ("#15", "🟡"), ("#16", "🟡"), ("#17", "🔴"),
                                  ("#18", "🟢"), ("#19", "🟠"), ("#20", "🟡"), ("#21", "🟢"),
                                  ("#22", "🔴"), ("#90", "·"), ("#100", "🟠")],
                         "closed": [("#91", "🔴"), ("#92", "🟢")]},
-        "f-wake-on-visit": {"open": [("#100", "🟠"), ("#93", "🟡")], "closed": [("#94", "🟠")]},
-        "f-dig-job-recovery": {"open": [], "closed": []}}
+        "goal-wake-on-visit": {"open": [("#100", "🟠"), ("#93", "🟡")], "closed": [("#94", "🟠")]},
+        "goal-dig-job-recovery": {"open": [], "closed": []}}
     # Controls: ONE row's id swapped (#11 -> #999, same severity — the totals still agree, which is
     # exactly what the old comparator could not see), and ONE closed row rendered open.
     _swapped = {**_many, "job-queue": {"backlog": [_g(999, "🟠") if isinstance(e, dict) and
@@ -1439,13 +1611,13 @@ def _self_test_body() -> int:
            # a card the expectation does not name, or names but the page lacks, disagrees too
            _caught(lambda: row_disagreements(_many_page, _order,
                                              {k: v for k, v in _expected_rows.items()
-                                              if k != "f-dig-job-recovery"} | {"f-gone": {"open": [], "closed": []}})),
+                                              if k != "goal-dig-job-recovery"} | {"goal-gone": {"open": [], "closed": []}})),
            # ...and an id two cards share (the nested fixture renders wake-on-visit twice, alike)
            _caught(lambda: row_disagreements(render(nested + nodes, _many), _order, _expected_rows)),
            # the order is READ: under 🟠 alone, every other glyph reads `·`, so two cards disagree
            _caught(lambda: row_disagreements(_many_page, _order[1:2], _expected_rows))),
-          ([], ["f-job-queue"], [], ["f-wake-on-visit"], ["f-dig-job-recovery", "f-gone"],
-           ["f-wake-on-visit"], ["f-job-queue", "f-wake-on-visit"]))
+          ([], ["goal-job-queue"], [], ["goal-wake-on-visit"], ["goal-dig-job-recovery", "goal-gone"],
+           ["goal-wake-on-visit"], ["goal-job-queue", "goal-wake-on-visit"]))
     check("every card's heading and index line count exactly the open rows its rendered band lists",
           (gap_disagreements(_many_page, _order),
            gap_disagreements(render(_real_nodes, _rfrag), _order),
@@ -1453,10 +1625,10 @@ def _self_test_body() -> int:
            gap_disagreements(_many_page, []),
            # the reader itself, on a second page and a second order: a glyph outside it reads `·`
            # (read with `.get`, S1 r3 class search after Claude F1: a dropped card FAILS, never raises)
-           rendered_gap_counts(_tree, _order).get("f-job-queue", {}).get("rows"),
-           rendered_gap_counts(_tree, _order[1:2]).get("f-job-queue", {}).get("rows"),
-           rendered_gap_counts(_many_page, _order).get("f-wake-on-visit", {}).get("closed")),
-          ([], [], ["f-job-queue", "f-wake-on-visit"],
+           rendered_gap_counts(_tree, _order).get("goal-job-queue", {}).get("rows"),
+           rendered_gap_counts(_tree, _order[1:2]).get("goal-job-queue", {}).get("rows"),
+           rendered_gap_counts(_many_page, _order).get("goal-wake-on-visit", {}).get("closed")),
+          ([], [], ["goal-job-queue", "goal-wake-on-visit"],
            [("#1", "🟡"), ("#2", "🟢"), ("#3", "🟠"), ("#4", "🟡")],
            [("#1", "·"), ("#2", "·"), ("#3", "🟠"), ("#4", "·")], [("#94", "🟠")]))
     # ⛔ THE EMITTED ARTIFACT PARSES — the HTML is in the supported subset, the script is a program.
@@ -1545,6 +1717,155 @@ def _self_test_body() -> int:
            [{"label": "2026-01-01-probe-b.md", "href": "/src/docs/superpowers/plans/2026-01-01-probe-b.md"}],
            []])
 
+    # ── PRIMARY, SHARED, COUNTED ONCE; THE SHARED ID (node-tree Task 18; spec §2.3, §3.5, §6 Q12, G7) ──
+    # One tree, five tag-claiming nodes under a trunk, so a row can be primary under a child and shared
+    # under its sibling (behaviour 4), and an `epic:` can name a node none of the row's tags reach.
+    _pt, _ = parse_features(
+        "## DEV\nslug: dev\nfor: D.\n"
+        "### alpha\nstate: built\nfor: A.\nareas: (tooling)\n"
+        "#### kid\nstate: built\nfor: K.\nareas: (worker)\n"
+        "#### kid2\nstate: built\nfor: K2.\nareas: (ui)\n"
+        "### beta\nstate: built\nfor: B.\nareas: (process)\n"
+        "### gamma\nstate: built\nfor: C.\nareas: (cloud)\n")
+    _pby = by_slug(_pt)
+    _pr = lambda num, bundle, parents=(), closed=False: {
+        "num": num, "bundle": bundle, "parents": list(parents), "closed": closed,
+        "sev": "", "title": f"row {num}", "was": ""}
+    _pn = lambda row: _caught(lambda: primary_node(row, _pt))
+    # The `claims` a caller passes decide: alpha's tag handed to gamma moves the row to gamma.
+    _moved = {k: ("gamma" if v == "alpha" else v) for k, v in _claims(_pt).items()}
+    check("primary: one tag",
+          (_pn(_pr(1, "(tooling)")), _pn(_pr(7, "(worker)")),
+           _caught(lambda: primary_node(_pr(1, "(tooling)"), _pt, _moved))), ("alpha", "kid", "gamma"))
+    check("primary: the first tag's claimant",
+          (_pn(_pr(2, "(tooling) (process)")), _pn(_pr(3, "(process), (tooling)"))), ("alpha", "beta"))
+    # A `part of: backlog #N` parent is not an epic: the tags still decide.
+    check("primary: epic wins over tags",
+          (_pn(_pr(4, "(tooling)", [("epic", "gamma")])), _pn(_pr(5, "(cloud)", [("epic", "beta")])),
+           _pn(_pr(9, "(tooling)", [("backlog", 1)]))), ("gamma", "beta", "alpha"))
+
+    def _m(rows):
+        return _caught(lambda: match_rows(_pt, rows))
+
+    def _nums(m, slug, half):
+        return _caught(lambda: [r["num"] for r in m[slug][half]])
+
+    def _frags(rows):
+        m = match_rows(_pt, rows)
+        return {n.slug: {"backlog": backlog_band(m[n.slug], {"": "🟡", "none": "·"})} for n in _pt}
+
+    def _heads(page):
+        # The PRIMARY open count each card's heading prints, read back from the markup alone.
+        return {cid: sum(c["heading"].values()) if isinstance(c["heading"], dict)
+                and all(isinstance(v, int) for v in c["heading"].values()) else c["heading"]
+                for cid, c in rendered_gap_counts(page, _order).items()}
+
+    _sh_rows = [_pr(1, "(tooling)"), _pr(2, "(tooling) (process)")]
+    _sh_m = _m(_sh_rows)
+    _sh_page = _caught(lambda: render(_pt, _frags(_sh_rows)))
+    _beta = _found(re.search(rf'id="{frag_id("beta")}".*?</details>', str(_sh_page), re.S), 0)
+    check("G7: a shared row adds nothing to its second node",
+          (_nums(_sh_m, "alpha", "primary"), _nums(_sh_m, "beta", "primary"), _nums(_sh_m, "beta", "shared"),
+           _caught(lambda: len(open_gaps(_frags(_sh_rows)["beta"]))),
+           _caught(lambda: _heads(_sh_page).get(frag_id("beta"))),
+           'class="frag shared"' in _beta, 'href="/features#goal-alpha"' in _beta,
+           # The band itself, driven directly: its glyph map and its two halves, merged by number.
+           _caught(lambda: [(e["num"], e["sev"], e.get("shared")) for e in backlog_band(
+               {"primary": [_pr(5, "(cloud)")], "shared": [dict(_pr(3, "(tooling)"), shared="alpha")]},
+               {"": "🔴", "none": "·"})])),
+          ([1, 2], [], [2], 0, 0, True, True, [(3, "🔴", "alpha"), (5, "🔴", None)]))
+
+    # Row 2 is primary under alpha and shared under beta; row 6 primary under kid, shared under kid2;
+    # row 8 is closed. A SUM over the subtree would count rows 2 and 6 twice.
+    _pa_rows = [_pr(2, "(tooling) (process)"), _pr(6, "(worker) (ui)"), _pr(7, "(worker)"),
+                _pr(8, "(worker)", closed=True)]
+    _pa_m = _m(_pa_rows)
+    _so = lambda slug: _caught(lambda: subtree_open(_pby[slug], _pa_m, _pby))
+    _pa_page = _caught(lambda: render(_pt, _frags(_pa_rows)))
+    check("G7: a parent counts distinct rows",
+          (_so("alpha"), _so("dev"), _so("kid"),
+           # Another placement, and a tree that knows only the trunk: nothing reaches it.
+           _caught(lambda: subtree_open(_pby["beta"], _sh_m, _pby)),
+           _caught(lambda: subtree_open(_pt[0], _pa_m, {_pt[0].slug: _pt[0]})),
+           '3 open in its subtree' in _found(re.search(rf'id="{frag_id("alpha")}"[^>]*>\s*<summary.*?</summary>',
+                                                         str(_pa_page), re.S), 0)),
+          (3, 3, 2, 1, 0, True))
+
+    # Two fixtures differing by ONE shared row: the primary counts on the page still sum to the
+    # distinct open rows. A shared row counted where it is shown makes the second sum 5, not 4.
+    _sum_a = [_pr(1, "(tooling)"), _pr(6, "(worker) (ui)"), _pr(7, "(worker)")]
+    _sum_b = _sum_a + [_pr(2, "(tooling) (process)")]
+    _sums = [_caught(lambda rs=rs: sum(v for v in _heads(render(_pt, _frags(rs))).values()))
+             for rs in (_sum_a, _sum_b)]
+    check("G7: primary counts sum to the distinct open rows",
+          (_sums, [_caught(lambda rs=rs: g7_refusal(render(_pt, _frags(rs)), rs))
+                   for rs in (_sum_a, _sum_b)]),
+          ([3, 4], [None, None]))
+
+    # The second clause's refusal: one row PRIMARY under two siblings — a band that forgot to mark
+    # it shared. The first clause cannot see it (each node counts it once); the sum can.
+    def _double():
+        f = _frags(_sh_rows)
+        f["beta"]["backlog"] = [dict(e, shared=None) for e in f["beta"]["backlog"]]
+        return render(_pt, f)
+    _dbl = _caught(lambda: g7_refusal(_double(), _sh_rows))
+    check("G7: a double count refuses the build",
+          (str(_dbl).startswith("REFUSED"), "3" in str(_dbl), "2" in str(_dbl),
+           _caught(lambda: g7_refusal(render(_pt, _frags(_sh_rows)), _sh_rows))),
+          (True, True, True, None))
+
+    def _elements(page):
+        # [id, TAG, data-card] in document order — what `getElementById` searches.
+        out = []
+        for tag, attrs in re.findall(r"<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>", page):
+            i = re.search(r'\bid="([^"]*)"', attrs)
+            if i:
+                c = re.search(r'\bdata-card="([^"]*)"', attrs)
+                out.append([html_lib.unescape(i.group(1)), tag.upper(), c.group(1) if c else None])
+        return out
+
+    def _lands(page, hashes):
+        els = _elements(page)
+        got = run_hash_script(OPEN_HASH_JS, [{"name": h, "hash": h, "els": els} for h in hashes])
+        return got if isinstance(got, str) else [got[h]["open"] for h in hashes]
+
+    _id_tree, _ = parse_features("## DEV\nslug: dev\nfor: D.\n"
+                                 "### dev-speed\nfor: Faster.\nareas: (tooling)\nwas: dev-speed-first, harness-speed\n"
+                                 "### job-queue\nstate: built\nfor: Q.\nareas: (worker)\n")
+    _id_page = str(_caught(lambda: render(_id_tree, {})))
+    _ide = _elements(_id_page)
+    _carry = lambda i: [(t, c) for x, t, c in _ide if x == i]
+    check("ids: goal-<slug> with the old ids kept",
+          [(_carry(f"goal-{s}"), _carry(s), _carry(f"f-{s}")) for s in ("dev-speed", "job-queue")],
+          [([("DETAILS", None)], [("SPAN", f"goal-{s}")], [("SPAN", f"goal-{s}")])
+           for s in ("dev-speed", "job-queue")])
+    check("ids: a former slug lands on its node",
+          _lands(_id_page, ["#goal-harness-speed", "#goal-dev-speed-first", "#dev-speed", "#f-dev-speed",
+                            "#goal-dev-speed", "#goal-job-queue", "#goal-nothing"]),
+          [["goal-dev-speed"]] * 5 + [["goal-job-queue"], []])
+
+    # Behaviour 9: every id two nodes can share on this page is a pair G6 refuses. Near-miss tree:
+    # nothing shared, nothing refused. Colliding tree: the page still renders, and each duplicate id
+    # is named by a G6 problem over the same nodes.
+    # Duplicates are read through the page TOKENIZER (`_ids_of`, above) — the one `check-page-links`'
+    # rule 4 reads too, and which CI runs over the built page. Not by loading that guard here: that
+    # would make this package's text reach a script no package ships (check-shipping-sets).
+    def _dup_ids(page):
+        ids = [i for i, _ in _ids_of(page)]
+        return sorted({i for i in ids if ids.count(i) > 1})
+    _near, _ = parse_features("## T\n### x\nfor: X.\n### fx\nfor: F.\n### goal-tree\nfor: G.\n"
+                              "### a\nfor: A.\nwas: y\n")
+    _coll, _ = parse_features("## T\n### x\nfor: X.\n### f-x\nfor: F.\n### a\nfor: A.\nwas: y\n"
+                              "### goal-y\nfor: G.\n")
+    _coll_page = _caught(lambda: render(_coll, {}, problems=check_features.slug_problems(_coll)))
+    _g6 = check_features.slug_problems(_coll)
+    check("ids: no two nodes share an id",
+          (_dup_ids(str(_caught(lambda: render(_near, {})))), check_features.slug_problems(_near),
+           _dup_ids(str(_coll_page)),
+           [d for d in _dup_ids(str(_coll_page)) if not any(f"`{d}`" in p for p in _g6)],
+           len(_g6), "does not validate" in str(_coll_page)),
+          ([], [], ["f-x", "goal-y"], [], 2, True))
+
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
@@ -1593,6 +1914,13 @@ def main() -> int:
     fragment = render(nodes, fragments, notes=notes, problems=problems,
                       generated_at=page_chrome.provenance(
                           _dt.datetime.now().strftime("%Y-%m-%d %H:%M"), ROOT))
+    # ⛔ G7, second clause (spec §2.3), on the BUILT page: the cards' primary open counts must sum to
+    # the distinct open rows the backlog parser reads. A double count refuses the build — a page whose
+    # counts overstate the open work is not written, under either output.
+    refusal = g7_refusal(fragment, backlog_rows())
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 1
     # Every key left as TEXT by whichever path rendered it becomes a link (backlog #470).
     fragment = page_markup.link_html(fragment, page_markup.REPO)
 
