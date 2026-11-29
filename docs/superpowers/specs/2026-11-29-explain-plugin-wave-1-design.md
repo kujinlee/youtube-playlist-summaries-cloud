@@ -3,9 +3,10 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status: DRAFT, written 2026-11-29, review round 1 folded the same day. NOT approved. Nothing here is implemented,
-and no plan exists.** This is a Phase 1 artifact. It needs the owner's approval and answers to §8 before a plan is
-written. Round 1's dispositions: `docs/reviews/coordinator/explain-wave1-spec-r1-coordinator.md`.
+**Status: DRAFT, written 2026-11-29, review rounds 1 and 2 folded the same day. NOT approved. Nothing here is
+implemented, and no plan exists.** This is a Phase 1 artifact. It needs the owner's approval and answers to §8 before
+a plan is written. Dispositions: `docs/reviews/coordinator/explain-wave1-spec-r1-coordinator.md` and
+`docs/reviews/coordinator/explain-wave1-spec-r2-coordinator.md`.
 
 ## In plain words
 
@@ -53,7 +54,10 @@ Nothing is published. Creating the published repository stays Human step H6.
 
 ## 3. Scope
 
-**The wave-1 set: 8 components**, pending §8 Q6 (which may add a ninth). The steering page listed 10. Two of them
+**The wave-1 set: 8 components**, pending three answers that may add files: §8 Q4-A (the bootstrap), §8 Q6-C (the
+serve copy) and §8 Q7-B (seeded pages). Each added file joins as a named component in `components.json`, so done
+item 1 measures against the set as those answers leave it; the 8 rows below are the set if none adds one. The
+steering page listed 10. Two of them
 (`skill-explain-diff`, `skill-explain-findings`) were removed from the repository on 2026-11-23, after the page was
 written.
 
@@ -149,32 +153,42 @@ component, not yet priced).
 **FAILS IF.** Two kinds of case, and the plan must not confuse them:
 
 - **Red before, green after** (the cut changes what the case observes; it must be shown red on today's code):
-  - A: the measured closure of `skill-explain-topic` holds any component outside §3's set (as §8 Q6 settles it).
-  - A: in a tree with `gen-goals-page.py` removed, `POST /regenerate` with `{"page": "goals"}` returns anything other than the
-    "not installed" answer naming `goals` (a crash, a hang past the request bound, a 200 that claims a rebuild, or a
-    generic error that does not name the page).
+  - A: the closure command (done item 1's instrument, §9), given `skill-explain-topic` and the declared set, does not
+    exit 0 with its component list equal to §3's set (as §8 Q4, Q6 and Q7 leave it). It exits 0 only on equality,
+    and 1 with a line naming each component outside the set otherwise; on today's graph that is 14 such lines
+    (22 components against 8).
+  - A: in a tree with `gen-goals-page.py` removed, `POST /regenerate` with `{"page": "goals"}` does not return
+    **HTTP 404** with a body whose first line is exactly `not installed: goals — NOT REBUILT.` (a crash, a hang past
+    the request bound, a 200, the 400 of an unknown key, or a 500 all fail it). The runner is not started.
   - A: in a wave-1-only tree, `GET /` does not return 200 with the page list.
-  - A: in a wave-1-only tree, `explainer-serve.py --self-test` does not print a NOT RUN line naming each skipped
-    case and a count line, or exits with any rc other than the one §8 Q8 assigns.
-  - D: `gen-features-page`'s measured closure holds `hook-regen-features-page`; or, with the hook absent, the
-    self-test does not print a NOT RUN line naming each of the three hook cases, or exits with any rc other than
-    the one §8 Q8 assigns.
+  - A: in a wave-1-only tree, `explainer-serve.py --self-test` does not print, for each skipped case, one line
+    `NOT RUN: <case name> — <absent file>`, then one line `<N> NOT RUN`, with N equal to the number of those lines,
+    or exits with any rc other than the one §8 Q8 assigns.
+  - D: the closure command, given `gen-features-page` and §5's 9-component target, does not exit 0, or lists
+    `hook-regen-features-page`; or, with the hook absent, the self-test does not print the three
+    hook cases' `NOT RUN:` lines and the line `3 NOT RUN`, or exits with any rc other than the one §8 Q8 assigns.
 - **Regression guards** (true today; each must kill a named mutation, which is how it is shown able to fail):
   - A: in this repository the rebuildable set differs from the four pages (already asserted at
-    `explainer-serve.py:3647`), or the self-test prints any NOT RUN line.
-  - A: a `/regenerate` request whose `page` is not a table key, or whose body carries a path or extra argument,
-    reaches the runner instead of the 400 that names the legal set (`explainer-serve.py:2464-2469`). Mutation: pass
-    the request's `page` through unchecked.
-  - B: `brief-compose`'s measured closure holds a component other than itself, `page-chrome` and `fixture-git`.
-    Mutation: a load of `gen-backlog-page.py` added to `brief-compose.py`.
+    `explainer-serve.py:3647`), or the self-test prints any `NOT RUN:` line or a count other than `0 NOT RUN`.
+  - A: a `/regenerate` request whose `page` is not a table key (a path among them) reaches the runner instead of the
+    400 that names the legal set (`explainer-serve.py:2465-2470`). Mutation: pass the request's `page` through
+    unchecked.
+  - A: a `/regenerate` request with a valid key and extra fields starts the runner with any argv other than exactly
+    `[python, regen-pages.py, --page, <key>]`. Extra fields are ignored, not refused, today (`:2465` reads
+    `payload.get("page")` only, `:2491` builds the argv); the guard keeps that true. Mutation: append a field of the
+    body to the argv.
+  - B: the closure command run on `brief-compose` does not exit 0 with exactly itself, `page-chrome` and
+    `fixture-git`. Mutation: a load of `gen-backlog-page.py` added to `brief-compose.py`, which must turn it rc 1.
   - D: with the hook present and broken, the self-test passes. Mutation: a hook that exits 0 without running.
 
 ## 6. Staging, and the acceptance run
 
 **The gate (done item 2).** The wave-1 set is declared so that `check-shipping-sets.py --closure` reads it as its
 own shipping set and reports a gap when one of its files loads a file outside it. The form of that declaration is
-§8 Q3. **FAILS IF**, after a load of `scripts/goal-tree.py` is added to `explainer-serve.py`, the command does not
-exit **1** with a `gap:` line naming `scripts/goal-tree.py` for the wave-1 set. rc 2 is CANNOT RUN (the command
+§8 Q3. **FAILS IF** on the unmutated tree the command does not exit **0** with the line `0 gaps` (CI runs it on every
+PR, `.github/workflows/ci.yml:958`, so master exits 0 today); or, after a load of `scripts/goal-tree.py` is added to
+`explainer-serve.py`, it does not exit **1** with a line `<wave-1 set name>: gap: scripts/goal-tree.py — in no
+component and no exclusion` (the format at `check-shipping-sets.py:885`, prefixed with the set's name at `:1295`). rc 2 is CANNOT RUN (the command
 returns it for missing inputs, and `--closure` also runs the decision-5 quote checks, which need `node_modules`):
 treat it as NOT RUN, never as the gate firing. An rc 1 whose only lines are not that `gap:` line is a failure of
 the gate, not a pass.
@@ -186,9 +200,11 @@ runs it:
 1. Copy the wave-1 files, at their repository paths, into a fresh `git init` repository inside an isolated world
    (`scripts/mkt_isolate.py`), never the owner's home and never port 7391 while the owner's server holds it.
    `~/explainers` in that world is built as §8 Q4 answers.
-2. In that repository: every wave-1 script's `--self-test` exits with the rc §8 Q8 assigns and prints exactly the
-   NOT RUN names this spec expects (§8 Q7 decides what the self-tests that read this repository's
-   `docs/explainers/` do there); `brief-compose.py` composes a page from a fragment; `explainer-serve.py` serves it
+2. In that repository: every wave-1 script's `--self-test` prints exactly its expected `NOT RUN:` lines and exits
+   with the rc §8 Q8 assigns to that count. The expected lists: `page_chrome.py`, `page_markup.py`, `fixture_git.py`
+   — **none**, so their rc is 0 and any `NOT RUN:` line fails the run; `explainer-serve.py` — the cases that need an
+   absent generator, plus its real-page cases if §8 Q7 answers A; `ask_answerer.py` and `brief-compose.py` — their
+   real-page cases if §8 Q7 answers A, none if B. The plan names each case; `brief-compose.py` composes a page from a fragment; `explainer-serve.py` serves it
    (`GET` of the page returns 200); the served page carries the Ask tray (`id="qbox"`); and every **command** the
    delivery contract runs (`python3 scripts/brief-compose.py`, `scripts/explainer-serve.py`,
    `scripts/ask_answerer.py`: the contract's executable edges, all in the set) resolves from the repository root.
@@ -243,9 +259,13 @@ from its listed runs.
   it when it is there. The gate's rule stays as it is, and the gate itself proves the cut. Cost: the server's
   allow-list is no longer a literal in its own source, and the closure measure cannot see inside a data file. So
   the table needs its own trust rule, built and tested: every key a bare page name, every value a bare script name
-  that resolves to a file in the server's own `scripts/` directory, a malformed table refused at start-up, and an
-  absent table meaning "no page is rebuildable" (every Refresh answers "not installed"). The runner it hands off
-  to is §8 Q6.
+  that resolves to a file in the server's own `scripts/` directory **and that declares itself the generator of
+  that key** (a marker in the generator's own source, such as `EXPLAINER_PAGE = "goals"`, read by the server before
+  it will run it); a table naming a script without the matching marker is refused at start-up, as is a malformed
+  table; an absent table means "no page is rebuildable" (every Refresh answers "not installed"). Name-and-directory
+  checks alone would let the table name any script in `scripts/`. The marker narrows that to scripts written as
+  page generators; whoever can edit `scripts/` can still add one, the same trust as editing the server today. The
+  runner it hands off to is §8 Q6.
 - **B — the edge stays, and is declared optional.** The table is filtered by what is on disk, and
   `components.json` gains a list of optional edges, each with a reason. Smaller change to the server. Cost: it
   reverses "NO LOAD IS OPTIONAL", a rule a review settled, and adds a list where a real dependency can hide later.
@@ -288,9 +308,12 @@ committed and be served in this repository.
   start leaves no page to copy a tray from (S2), so the plan must say how the first page gets its tray. That is
   S2's question, not necessarily its 8 h public-bar fix: a smaller next-project remedy is for the plan to price.
 - **B — shared, as today.** `~/explainers` stays this repository's directory; the next project's pages land here,
-  and the contract says so. The acceptance world reproduces the symlink, into the copy, holding one existing page
-  with a tray, copied from this repository and listed as a fixture of the run, not part of the delivered set.
-  Cost: the next project's pages are committed in the wrong repository, and the run does not exercise S2.
+  and the contract says so. Cost: **it moves the goal.** §2 requires the set to work "with nothing else from this
+  repository present"; under B the next project needs this repository's `docs/explainers/` present, so choosing B
+  amends §2 to "nothing else except a shared explainers directory". The acceptance world then reproduces the real
+  arrangement: the symlink points to a separate directory standing in for this repository (never into the copy),
+  holding one existing page with a tray, listed as a fixture of the run. The next project's pages are committed
+  in the wrong repository, and the run does not exercise S2.
 
 **Q5.** *Removed in round 1.* It asked what unit the calibration uses. `inventory.json` defines it ("agent-implemented
 work including review to convergence"), so §7 now records it directly.
@@ -306,8 +329,10 @@ copy is a feature, so cutting the edge without a replacement would make every pa
   and its cases move with it.
 - **B — the serve copy is optional.** Where `regen-pages.py` is absent, the server serves the working tree and
   labels every page as such. Target: 8 components, 4.25 h, once the load is out of the wave-1 file's text (a
-  filtered load is still an edge, as in Q1). Cost: two serving modes to test, and an install never gets the serve
-  copy.
+  filtered load is still an edge, as in Q1). Cost: **it removes a feature from an install**, which §5's rule ("a
+  cut removes no feature") forbids, so choosing B is an exception to that rule for this one load: an installed
+  server shows a tracked page's working-tree content, never its origin/master serve copy (backlog #627). Also two
+  serving modes to test.
 - **C — ship it.** `regen-pages` (or a split-out serve-copy file) joins the set with its generator edges cut.
   Target: 9 components, about 5.25 h. Cost: a larger set, and the split itself.
 
@@ -321,14 +346,16 @@ defect `:4:1`, a public-bar item.
   name otherwise. Cost: public-bar work pulled into wave 1, unpriced (the plan prices it); it is the fix an
   installed copy needs anyway.
 - **B — the acceptance repository is seeded with the exact files they read**, listed as the run's fixtures and
-  shipped with the set. Cost: the delivered set carries this repository's pages, and an install that has not
+  shipped with the set. Cost: the delivered set carries this repository's pages, so they join §3 as a named
+  component, unpriced (the plan prices it), and done item 1 measures against that set; an install that has not
   seeded them still fails its own self-test.
 
 **Q8. What rc does a self-test exit with when cases are NOT RUN because an optional part is absent?**
 *(the owner's standing rule: "Cannot run" is a FAILURE, never a pass)*
 - **A — a distinct rc (recommended).** For example rc 4: "every case that ran passed; N cases NOT RUN, named".
   rc 0 keeps meaning "every case ran and passed", so a reader of the rc alone never mistakes partial coverage for
-  full. The acceptance run (§6) requires rc 4 with exactly the expected names; this repository requires rc 0.
+  full. The acceptance run (§6) requires rc 4 of a self-test whose expected NOT RUN list is non-empty and rc 0 of
+  one whose list is empty (§6 step 2 lists which is which); this repository requires rc 0 of every self-test.
   Cost: every caller that reads a self-test's rc (the mutation harness among them) must learn rc 4.
 - **B — rc 0 only where the absence is declared.** The install carries a list of the parts it omits; an absent part
   not on the list is a failure. Cost: a second list to keep true, and rc 0 no longer means full coverage.
