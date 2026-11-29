@@ -28,9 +28,11 @@ halves:
   codex: gap-alternation
   claude: ran
 findings:
-  - {id: G1, severity: Low, aim: deliverable, fix_induced: true, component: goal-tree, disposition: deferred-to-phase-6}
-  - {id: G2, severity: Low, aim: deliverable, fix_induced: true, component: goal-tree, disposition: deferred-to-phase-6}
-  - {id: G3, severity: Low, aim: deliverable, fix_induced: false, component: goal-tree, disposition: deferred-to-phase-6}
+  - {id: G1, severity: Low, aim: deliverable, fix_induced: true, component: goal-tree, disposition: filed}
+  - {id: G2, severity: Low, aim: deliverable, fix_induced: true, component: goal-tree, disposition: filed}
+  - {id: G3, severity: Low, aim: deliverable, fix_induced: false, component: goal-tree, disposition: filed}
 ```
+
+**Phase 6 outcome** (`docs/reviews/coordinator/architecture-review-2026-11-29-s4-history-merge.md`): a redesign removes the class. Thread copies are not merged; `changes()` pairs copies by `(slug, key, n)`. Spec §2.3 already says a thread line "is never merged to dedupe a ref". Nothing has to change before the merge: the path does not run on the real log (re-measured 426 of 426), and the findings are Low. **G1, G2 and G3 are filed as backlog #760,** whose *Do* is the redesign. Do not patch `copies`.
 
 Review: `docs/reviews/claude/node-tree-s4-r3-claude.md`.
