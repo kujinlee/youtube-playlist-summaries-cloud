@@ -19,7 +19,10 @@ WARN-ONLY, AND LOGGED
 Like `check-banner-armed.py`, this reports and never blocks — a blocking gate on a formatting miss
 is the kind this repo has measured getting switched off (backlog #56). Warn-only is a real risk
 here, so every firing is APPENDED TO A LOG, and the log is what can later answer *does it
-false-alarm?* Nothing parses that file; it exists to be counted by a human.
+false-alarm?* ⟳ backlog #757: the guard itself now READS that file too — a repeat is QUIET when
+every closing act in the window has a tool_use id that an earlier logged warning for the same
+session + turn already covered (identity, never the clock — #757 r1; see
+`repeat_of_logged_warning`); a log it cannot read makes it warn, never go quiet.
 
 THE RULE, stated so its false alarms are predictable
 -----------------------------------------------------
@@ -113,20 +116,20 @@ pass. ⟳ r1 Codex (High): a judged turn with NO assistant text at all used to b
 stopped at i<N with no plan armed*; a turn that COMPLETED a close and said nothing is this rule's
 subject in its purest form, and deferring made it the one case both guards ignored. It now WARNS.
 
-Exit codes for --decide:  0 = nothing to say   1 = WARN (non-blocking)   2 = CANNOT RUN
+Exit codes for --decide:  0 = nothing to say   3 = WARN (non-blocking)   2 = CANNOT RUN   (1 = a crash, never a warning)
 
 Usage:
     python3 scripts/check-closing-table.py --decide      # reads the Stop-hook payload on stdin
-    python3 scripts/check-closing-table.py --self-test   # 160 cases
+    python3 scripts/check-closing-table.py --self-test   # 184 cases
 """
 from __future__ import annotations
 
 import argparse
-import datetime as _dt
 import importlib.util
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -136,7 +139,10 @@ import bounded_read  # noqa: E402  — the ONE reader of untrusted input (PR #44
 WARN_LOG = ROOT / ".claude/closing-table-warnings.log"
 
 QUIET = 0
-WARN = 1
+# ⛔ backlog #756 r1 (X1/F1): THE WARNING CODE IS 3, NOT 1. Python exits 1 on ANY crash — a SyntaxError, a
+# conflict marker, an ImportError, `sys.exit(1)` — so a warning on 1 could not be told from a broken observer.
+# `block-idle-stop.sh` counts ONLY 3 (with output) as a warning; every 1 is a FAILURE there.
+WARN = 3
 CANNOT_RUN = 2
 
 # ── The trigger ────────────────────────────────────────────────────────────────────────────────
@@ -691,12 +697,16 @@ def paired_outputs(records: list[dict]) -> dict[str, str]:
     return out
 
 
-def closing_acts_of(records: list[dict]) -> list[str]:
+def closing_acts_of(records: list[dict], within: "set[str] | None" = None) -> list[str]:
     """PURE. Labels of the job-closing acts this turn actually completed. Deduped, ordered.
 
     Only `Bash` tool_use blocks are read. An act named in prose — including the assistant merely
     SAYING it will push — is not an act, which is the distinction backlog #48 was discarded for
     failing to make.
+
+    `within` (backlog #757) narrows the CALLS counted to those tool_use ids, while the veto and the
+    error pairing still read the whole window — so "did THIS record carry an act?" is the same rule,
+    asked of one record, never a second copy of it.
     """
     errored = _errored_tool_ids(records)
     outputs = paired_outputs(records)
@@ -706,6 +716,8 @@ def closing_acts_of(records: list[dict]) -> list[str]:
             if block.get("type") != "tool_use" or block.get("name") != "Bash":
                 continue
             tid = block.get("id")
+            if within is not None and tid not in within:
+                continue
             if tid in errored:
                 continue
             command = (block.get("input") or {}).get("command")
@@ -841,7 +853,8 @@ def turn_id_of(window) -> str:
     return uuid if isinstance(uuid, str) and uuid else "-"
 
 
-def log_line(acts: list[str], when: str, session: str, turn: str) -> str:
+def log_line(acts: list[str], when: str, session: str, turn: str,
+             ids: "Counter[str] | set[str] | list[str]" = ()) -> str:
     """One appended record. Tab-separated so the log stays greppable and countable.
 
     ⟳ r7 F7 + #149 Tier 1 — THE `turn` COLUMN IS WHY THIS LOG CAN BE READ AT ALL.
@@ -860,13 +873,18 @@ def log_line(acts: list[str], when: str, session: str, turn: str) -> str:
     to collapse that, and every rate computed from the log is inflated by an unknown factor.
     With it: `cut -f4 <log> | sort -u | wc -l`.
 
-    ⚠ THIS DOES NOT STOP THE REPEAT WARNING REACHING THE READER — it only makes the record
-    countable. Suppressing the duplicate stderr print needs a journal (backlog #149 Tier 2), which
-    is deliberately NOT done here: every repeat figure above comes from REPLAYING history, and the
-    live log has recorded zero firings since the guard merged. Spending a design change on a nag
-    nobody has experienced is the wrong order.
+    ⟳ backlog #757 (2026-11-28): the repeat DID reach the reader once the live log filled — the
+    owner saw turn `c654d93e…` warn at 13:44, 13:50 and 13:56 for one merge. This log is now the
+    journal that stops it. ⟳ #757 r1 (X2/X3): the SIXTH column holds the tool_use ids of the acts
+    this warning COVERED, comma-joined and sorted (`-` when none); `acts_covered_by_log` reads it
+    with the session and turn columns, so a change to this record's shape is a change to that reader.
+    ⟳ #757 r2 (Y2): a `Counter` is written with its MULTIPLICITY — two counted acts sharing id `a1` log
+    `a1,a1`, never `a1` — because `sorted()` of a Counter yields each key once, and a collapsed column
+    would let one logged `a1` stand for two acts.
     """
-    return observer_log.record(session, "+".join(acts), turn, when=when)
+    if isinstance(ids, Counter):
+        ids = list(ids.elements())
+    return observer_log.record(session, "+".join(acts), turn, ",".join(sorted(ids)), when=when)
 
 
 def _append_log(line: str) -> bool:
@@ -877,6 +895,104 @@ def _append_log(line: str) -> bool:
     its own write — there was nothing here to lose by sharing it.
     """
     return observer_log.append(WARN_LOG, line)
+
+
+# ── Warn once per close (backlog #757) ─────────────────────────────────────────────────────────
+# The judged window is the opener's turn with every notification/teammate fragment folded back in
+# (`coalesce_injected`). With the owner away that window GROWS FOR HOURS, so one merge early in it
+# re-warned at EVERY Stop: measured 2026-11-28 in the main checkout's log, turn `c654d93e…` warned
+# at 13:44, 13:50 and 13:56 for the same act. The fix is NOT a dedupe by turn id — a NEW merge later
+# in the same growing window, closed in prose, must still warn.
+#
+# ⟳ #757 r1 X2 + X3: BY IDENTITY, NOT BY CLOCK. The first version compared the window's newest act
+# TIMESTAMP with the newest logged warning's `when`. Two ways that was wrong, both from Codex:
+#   X2  an act whose tool CALL predates the warning but whose result lands after it (so it was not
+#       counted when the warning fired) was suppressed as "old";
+#   X3  the log's `when` is whole seconds and transcript times are fractional, so an act in the SAME
+#       second as its own warning compared as newer and re-warned.
+# Now a warning logs the tool_use ids of every act it covered, and a later Stop is a repeat only when
+# EVERY counted act in the window has an id some earlier warning for the same session + turn
+# covered. The tool_use id is the key the parser already pairs results and errors by
+# (`_errored_tool_ids`, `paired_outputs`). Everything this cannot establish warns: no session, a `-`
+# turn, a counted act with no id, an old log line with no ids column (it covers nothing), or a log
+# that cannot be read (fail loud, never quiet).
+#
+# ⟳ #757 r2 (Y2, Codex): A MULTISET, NOT A SET. A set collapsed a duplicate tool_use id, so a logged
+# `a1` covered a SECOND act that also carried `a1` — a new merge sharing a warned push's id went quiet.
+# (`paired_outputs` already treats a duplicate id as ambiguous; this coverage did not.) Now each act is
+# counted once per occurrence, and an id covers only as many acts as a warning logged it. ACROSS log
+# lines the counts are UNIONED (the max per id), never summed: the judged window for one session + turn
+# only grows, so every warning restates the acts the earlier ones covered — summing `a1` and `a1,a1`
+# would claim three acts were covered when only two ever were. Union can only make this warn MORE.
+# Bound: a duplicate id on a NON-closing call is counted when any call with that id closes (the rule
+# is asked per id, `within={tid}`), which over-counts — it re-warns, never suppresses.
+
+
+def counted_act_ids(records: list[dict]) -> "tuple[Counter[str], bool]":
+    """PURE. -> (the tool_use ids of the Bash calls that count as closing acts, ONE PER CALL, so a
+    duplicated id counts twice; any_unidentified).
+
+    Each call is asked through `closing_acts_of(..., within={id})` — the same rule, asked of one
+    call, never a second copy of it. A counted call with no usable id cannot be matched to any
+    logged warning, so `any_unidentified` is True and the caller warns.
+    """
+    ids: Counter[str] = Counter()
+    unidentified = False
+    for rec in records:
+        for block in _content_blocks(rec):
+            if block.get("type") != "tool_use" or block.get("name") != "Bash":
+                continue
+            tid = block.get("id")
+            if not closing_acts_of(records, within={tid}):
+                continue
+            if isinstance(tid, str) and observer_log.col(tid) == tid and tid and "," not in tid:
+                ids[tid] += 1
+            else:
+                unidentified = True
+    return ids, unidentified
+
+
+def acts_covered_by_log(session: str, turn: str) -> "Counter[str]":
+    """The tool_use ids every logged warning for this session + turn covered, as a MULTISET: an id's
+    count is the most times any one such line logged it (empty when none; see the r2 note above).
+
+    A line with no sixth column — the format before #757 r1 — or a `-` there covers NOTHING, so it
+    can only ever make this warn. A MISSING log is the empty set (nothing was ever warned). Any other
+    failure to read it RAISES — OSError or UnicodeDecodeError — so the caller can warn loudly.
+    """
+    try:
+        text = WARN_LOG.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return Counter()
+    sess = observer_log.col(session) or observer_log.EMPTY
+    tid = observer_log.col(turn) or observer_log.EMPTY
+    covered: Counter[str] = Counter()
+    for line in text.split("\n"):
+        cells = line.split(observer_log.SEP)
+        if len(cells) < 6 or cells[0] != observer_log.VERSION or cells[2] != sess or cells[4] != tid:
+            continue
+        covered |= Counter(i for i in cells[5].split(",") if i and i != observer_log.EMPTY)
+    return covered
+
+
+def repeat_of_logged_warning(records: list[dict], session: str, turn: str) -> tuple[bool, str]:
+    """-> (is_repeat, note). A repeat is suppressed; the note is appended to a warning that is NOT.
+
+    ⛔ "EVERY ACT ALREADY COVERED", not "the turn was warned before": one uncovered act warns. `<=` is
+    MULTISET inclusion (Counter, Python 3.10+): two acts with id `a1` need `a1` logged twice.
+    """
+    if not observer_log.col(session) or turn == observer_log.EMPTY:
+        return False, ""
+    ids, unidentified = counted_act_ids(records)
+    if unidentified or not ids:
+        return False, ""
+    try:
+        covered = acts_covered_by_log(session, turn)
+    except (OSError, UnicodeDecodeError) as exc:
+        return False, (f"\n  ⚠ THE WARNINGS LOG COULD NOT BE READ ({exc}), so this may repeat an earlier "
+                       f"warning about the same act.")
+    # NOT `ids <= covered`: Counter rich comparison needs Python 3.10, and a 3.9 hook would crash (r3 MINOR-2).
+    return all(covered[k] >= n for k, n in ids.items()), ""
 
 
 def final_text_of(texts: list[str]) -> str | None:
@@ -917,7 +1033,7 @@ def run_decide(payload: "str | bytes") -> int:
             coalesce_injected(banner.windows(records), banner.TurnWindow))
     except Exception as exc:
         # ⛔ backlog #152: outside a try, anything the borrowed turn rule raised left as a traceback and exit 1
-        # — the code a real WARNING uses. Whatever it was, this check did not look: CANNOT RUN.
+        # — then the code a real WARNING used (it is 3 since backlog #756 r1). Whatever it was, this check did not look: CANNOT RUN.
         print(f"CANNOT RUN: the turn rule raised {type(exc).__name__}: {exc}. TREAT THIS AS NOT RUN — do "
               "not read the absence of a warning as 'no table was owed'.", file=sys.stderr)
         return CANNOT_RUN
@@ -928,6 +1044,11 @@ def run_decide(payload: "str | bytes") -> int:
     code, message = decide(final_text_of(banner.texts_of(judged.body)), acts)
 
     if code == WARN:
+        # ⛔ backlog #757: a repeat about an act already warned for is QUIET — and is NOT logged again.
+        repeat, note = repeat_of_logged_warning(judged.body, session_id, turn_id_of(judged))
+        if repeat:
+            return QUIET
+        message += note
         # ⟳ 2026-09-23, backlog #166 (review finding F14): this was the ONLY producer using
         # `strftime("…%z")` -> `-0700`, while the other three used `.isoformat()` -> `-07:00`. Both
         # are valid ISO 8601 and `fromisoformat` accepts either on >=3.11, so nothing was broken —
@@ -936,7 +1057,8 @@ def run_decide(payload: "str | bytes") -> int:
         # ⟳ r1 Codex, Low: the message used to PROMISE the warning had been logged while
         # `_append_log` could return False on OSError and nobody looked. A guard that misreports
         # its own evidence trail is the shape this repo keeps paying for, one level in.
-        if _append_log(log_line(acts, when, session_id, turn_id_of(judged))):
+        if _append_log(log_line(acts, when, session_id, turn_id_of(judged),
+                                counted_act_ids(judged.body)[0])):
             message += f"\n  Logged to {_log_display()}."
         else:
             message += (f"\n  ⚠ AND THIS WARNING COULD NOT BE LOGGED — {_log_display()} is not "
@@ -1120,6 +1242,11 @@ def _self_test_body() -> int:
     check("acts: two distinct, in order",
           closing_acts_of([bash("git commit -m x", "a"), bash("git push", "b")]),
           ["a commit", "a push"])
+    # backlog #757: `within` narrows the calls counted to the ids it names, and nothing else.
+    check("acts: within narrows to the named call",
+          closing_acts_of([bash("git commit -m x", "a"), bash("git push", "b")], within={"b"}), ["a push"])
+    check("acts: within an empty set counts no call",
+          closing_acts_of([bash("git commit -m x", "a"), bash("git push", "b")], within=set()), [])
     # ⚠ An attempt is not work: a push the hook refused did not close anything.
     check("acts: errored tool_use ignored",
           closing_acts_of([bash("git push", "a"), result("a", error=True)]), [])
@@ -1367,9 +1494,10 @@ def _self_test_body() -> int:
     # ⟳ 2026-09-23: the record gained a leading VERSION cell (backlog #170), so the assertion
     # drops it and measures the PAYLOAD — which keeps this case name literally true rather than
     # merely unchanged. The name is pinned by a mutation `expect`, so it must not be reworded.
-    check("log: the record carries a version cell plus FOUR payload fields",
+    # ⟳ #757 r1: FIVE — the covered-ids column joined, and the name moved with the count so it stays true.
+    check("log: the record carries a version cell plus FIVE payload fields",
           len(log_line(["a commit"], "2026-09-21T07:00:00-0700", "sess-a", "u")
-              .rstrip("\n").split("\t")[1:]), 4)
+              .rstrip("\n").split("\t")[1:]), 5)
     # ⟳ **r3 L4 — r2 L2 WAS FOLDED FOR THE BANNER SIBLING AND NOT FOR THIS ONE.** The case above
     # asserts that a FIFTH cell EXISTS; it says nothing about that cell being the version marker, so
     # a record that DROPPED `v1` and gained a payload field passes it. Measured — blanking `VERSION`
@@ -1410,6 +1538,12 @@ def _self_test_body() -> int:
     check("log: acts are joined with + in the fourth field",
           _safe(lambda: log_line(["a commit", "a push"], "2026-05-05T05:05:05-0700", "sess-d",
                                  "u").split("\t")[3]), "a commit+a push")
+    check("log: the covered act ids are the SIXTH field, sorted and comma-joined",
+          _safe(lambda: log_line(["a push"], "2026-08-08T08:08:08-0700", "sess-f", "u",
+                                 ["toolu_b", "toolu_a"]).rstrip("\n").split("\t")[5]), "toolu_a,toolu_b")
+    check("log: no covered ids degrade to '-' rather than an empty field",
+          _safe(lambda: log_line(["a push"], "2026-08-09T08:08:08-0700", "sess-g", "u")
+                .rstrip("\n").split("\t")[5]), "-")
     check("log: a missing turn id degrades to '-' rather than an empty field",
           _safe(lambda: log_line(["a commit"], "2026-07-07T07:07:07-0700", "sess-e", "")
                 .rstrip("\n").split("\t")[4]), "-")
@@ -1510,7 +1644,7 @@ def _self_test_body() -> int:
 
     # ---- run_decide: the boundaries ----------------------------------------------------------
     # backlog #152: the borrowed turn rule ran OUTSIDE the try, so anything it raised left the Stop hook as a
-    # traceback and exit 1 — the code a real WARNING uses. Blindness is CANNOT RUN (2).
+    # traceback and exit 1 — then the code a real WARNING used (it is 3 since backlog #756 r1). Blindness is CANNOT RUN (2).
     def _turn_rule_raises():
         import contextlib, io, tempfile
         class _B:
@@ -1697,6 +1831,141 @@ def _self_test_body() -> int:
             live_only = write("live.jsonl", [user("do it"), bash("git push"), say("All done.")])
             check("run: only one turn -> QUIET (no subject yet)",
                   run_decide(json.dumps({"transcript_path": str(live_only)})), QUIET)
+
+            # ---- backlog #757: warn ONCE per close, never once per turn id ---------------------
+            # ⟳ #757 r1 X2/X3: a repeat is decided by act IDENTITY (tool_use ids), never the clock.
+            # The log fixture is written BY HAND with a known `when` and a known covered-ids column,
+            # and several fixtures put act times on the "wrong" side of that `when` ON PURPOSE: the
+            # time must not matter, so a case that would pass under a clock rule proves nothing.
+            def at(rec, when):
+                return dict(rec, timestamp=when)
+
+            def seed_log(path, session, opener, ids="a1", stamp="2026-06-01T00:00:00+00:00",
+                         append=False, old_format=False):
+                # ⟳ F5: `record` already ends the line — no extra blank line after it.
+                fields = ("a push", opener) if old_format else ("a push", opener, ids)
+                line = observer_log.record(session, *fields, when=stamp)
+                with path.open("a" if append else "w", encoding="utf-8") as fh:
+                    fh.write(line)
+
+            def run_757(transcript, session):
+                import contextlib as _c, io as _i
+                err = _i.StringIO()
+                with _c.redirect_stderr(err):
+                    code = run_decide(json.dumps({"transcript_path": str(transcript), "session_id": session}))
+                return code, err.getvalue()
+
+            old_act = write("r757_old.jsonl", [
+                user("do it", "OPENER-757"), at(bash("git push", "a1"), "2026-07-01T00:00:00Z"),
+                say("All done, pushed it."), user("next", "LIVE-757"), say("working"),
+            ])
+            new_act = write("r757_new.jsonl", [
+                user("do it", "OPENER-757"), at(bash("git push", "a1"), "2026-01-01T00:00:00Z"),
+                say("pushed"), at(bash("gh pr merge 7 --squash", "a2"), "2026-07-01T00:00:00Z"),
+                say("All done, merged it."), user("next", "LIVE-757"), say("working"),
+            ])
+            log757 = tmp / "warnings-757.log"
+            globals()["WARN_LOG"] = log757
+            seed_log(log757, "s757", "OPENER-757")
+            check("#757 F5: seed_log writes exactly one line, with no blank line after it",
+                  log757.read_text().split("\n")[1:], [""])
+            before = log757.read_text()
+            check("⭐ #757: a repeat whose every act is already covered by a logged warning -> QUIET",
+                  _safe(lambda: run_757(old_act, "s757")[0]), QUIET)
+            check("#757: a suppressed repeat is not logged again", log757.read_text(), before)
+            check("⭐ #757: a NEW act in the same window, not covered by the logged warning -> WARN",
+                  _safe(lambda: run_757(new_act, "s757")[0]), WARN)
+            _last = log757.read_text().rstrip("\n").split("\n")[-1].split("\t")
+            check("#757: the warning's log line records every act id it covered, in the sixth column",
+                  _last[5] if len(_last) > 5 else _last, "a1,a2")
+            # X2 (Codex): a2's CALL is timestamped BEFORE the logged warning, its result lands after.
+            late = write("r757_late.jsonl", [
+                user("do it", "OPENER-757"), at(bash("git push", "a1"), "2026-01-01T00:00:00Z"),
+                at(bash("gh pr merge 7 --squash", "a2"), "2026-01-02T00:00:00Z"),
+                at(result("a2"), "2026-07-01T00:00:00Z"),
+                say("All done, merged it."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "OPENER-757")
+            check("⭐ #757 X2: an act whose call predates the logged warning but was not covered by it -> WARN",
+                  _safe(lambda: run_757(late, "s757")[0]), WARN)
+            # X3 (Codex): the log's `when` is whole seconds; the act is 0.4 s into the same second.
+            same_sec = write("r757_same.jsonl", [
+                user("do it", "OPENER-757"), at(bash("git push", "a1"), "2026-06-01T00:00:00.400Z"),
+                say("All done, pushed it."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "OPENER-757")
+            check("⭐ #757 X3: an act in the SAME SECOND as the warning that covered it -> QUIET",
+                  _safe(lambda: run_757(same_sec, "s757")[0]), QUIET)
+            seed_log(log757, "s757", "OPENER-757", old_format=True)
+            check("#757: an OLD-FORMAT log line (no ids column) covers nothing -> WARN",
+                  _safe(lambda: run_757(old_act, "s757")[0]), WARN)
+            seed_log(log757, "s757", "OPENER-757", ids="a1")
+            seed_log(log757, "s757", "OPENER-757", ids="a2", append=True)
+            check("#757: acts covered by TWO earlier logged warnings are all covered -> QUIET",
+                  _safe(lambda: run_757(new_act, "s757")[0]), QUIET)
+            # ⟳ #757 r2 (Y2): coverage is a MULTISET — a duplicated tool_use id is two acts, not one.
+            dup = write("r757_dup.jsonl", [
+                user("do it", "OPENER-757"), bash("git push", "a1"), say("pushed"),
+                bash("gh pr merge 9 --squash", "a1"),
+                say("All done, merged it."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "OPENER-757", ids="a1")
+            check("⭐ #757 r2 Y2: TWO acts sharing id a1, with a1 logged ONCE -> WARN (a duplicate id is not covered)",
+                  _safe(lambda: run_757(dup, "s757")[0]), WARN)
+            _last = log757.read_text().rstrip("\n").split("\n")[-1].split("\t")
+            check("#757 r2 Y2: that warning's sixth column records EVERY counted act id, duplicates kept",
+                  _last[5] if len(_last) > 5 else _last, "a1,a1")
+            seed_log(log757, "s757", "OPENER-757", ids="a1,a1")
+            check("#757 r2 Y2: a1 logged TWICE covers the two acts that share it -> QUIET",
+                  _safe(lambda: run_757(dup, "s757")[0]), QUIET)
+            triple = write("r757_triple.jsonl", [
+                user("do it", "OPENER-757"), bash("git push", "a1"), say("pushed"),
+                bash("gh pr merge 9 --squash", "a1"), say("merged"), bash("git push origin HEAD", "a1"),
+                say("All done, pushed again."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "OPENER-757", ids="a1")
+            seed_log(log757, "s757", "OPENER-757", ids="a1,a1", append=True)
+            check("#757 r2 Y2: log lines are UNIONED, not summed — `a1` then `a1,a1` covers two acts, so a "
+                  "THIRD a1 -> WARN",
+                  _safe(lambda: run_757(triple, "s757")[0]), WARN)
+            with_status = write("r757_status.jsonl", [
+                user("do it", "OPENER-757"), bash("git push", "a1"), bash("git status --short", "s1"),
+                say("All done, pushed it."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "OPENER-757")
+            check("#757: a Bash call that is NOT a closing act needs no coverage -> QUIET",
+                  _safe(lambda: run_757(with_status, "s757")[0]), QUIET)
+            no_id = write("r757_noid.jsonl", [
+                user("do it", "OPENER-757"), bash("git push", "a1"), bash("gh pr merge 8 --squash", None),
+                say("All done, merged it."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "OPENER-757")
+            check("#757: a counted act with NO tool_use id cannot be matched -> WARN",
+                  _safe(lambda: run_757(no_id, "s757")[0]), WARN)
+            seed_log(log757, "OTHER-SESSION", "OPENER-757")
+            check("#757 F3: a warning logged for ANOTHER session does not suppress this one -> WARN",
+                  _safe(lambda: run_757(old_act, "s757")[0]), WARN)
+            seed_log(log757, "", "OPENER-757")
+            check("#757 F3: with NO session id nothing is suppressed, even a '-' session line -> WARN",
+                  _safe(lambda: run_757(old_act, "")[0]), WARN)
+            dash_turn = write("r757_dash.jsonl", [
+                user("do it"), bash("git push", "a1"),
+                say("All done, pushed it."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "-")
+            check("#757 F3: a '-' turn (an opener with no uuid) is never suppressed -> WARN",
+                  _safe(lambda: run_757(dash_turn, "s757")[0]), WARN)
+            seed_log(log757, "s757", "OTHER-TURN")
+            check("#757: a warning logged for ANOTHER turn does not suppress this one -> WARN",
+                  _safe(lambda: run_757(old_act, "s757")[0]), WARN)
+            unreadable = tmp / "log-is-a-directory"
+            unreadable.mkdir()
+            globals()["WARN_LOG"] = unreadable
+            _unr = _safe(lambda: run_757(old_act, "s757"))
+            check("⭐ #757: an UNREADABLE warnings log -> WARN, and says the log could not be read",
+                  (_unr[0], "COULD NOT BE READ" in _unr[1]) if isinstance(_unr, tuple) else _unr,
+                  (WARN, True))
+            globals()["WARN_LOG"] = tmp / "warnings.log"
         finally:
             globals()["WARN_LOG"] = real_log
 

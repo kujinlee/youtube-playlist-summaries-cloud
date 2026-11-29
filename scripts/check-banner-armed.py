@@ -56,7 +56,8 @@ stdout of a Bash call, which is shown to the assistant and not reliably to the h
 
 WHO READS A WARNING depends on the exit code, and both readers are intended: on a BLOCKED stop the
 hook exits 2 and Claude reads it (the actor, when the next banner is due); on an unblocked stop it
-exits 1 and the human reads it (the auditor). See .claude/hooks/block-idle-stop.sh.
+shows it to the human (the auditor) — ⟳ backlog #756: as an exit-0 `systemMessage` warning, or under
+`exit 1` when something beside it failed. See .claude/hooks/block-idle-stop.sh.
 
 WHAT IT CANNOT SEE, stated rather than hidden:
   * ✅ THE BANNER THAT CLOSES ITS OWN TURN — FIXED (backlog #96). Kept here because the evidence
@@ -190,7 +191,7 @@ and "no banner found" is indistinguishable from "could not read the file" unless
 Usage (the hook calls form 1):
     python3 scripts/check-banner-armed.py --decide < <stop-hook-json>
     python3 scripts/check-banner-armed.py --self-test  # 247 cases
-Exit codes for --decide:  0 = nothing to say   1 = WARN (non-blocking)   2 = CANNOT RUN
+Exit codes for --decide:  0 = nothing to say   3 = WARN (non-blocking)   2 = CANNOT RUN   (1 = a crash)
                           4 = THREAD WITH NO PLAN FILE, BLOCKING — only while THREAD_BLOCK is True
 """
 from __future__ import annotations
@@ -220,7 +221,10 @@ WARN_LOG = ROOT / ".claude/banner-warnings.log"
 # `.gitignore` glob `.claude/banner-warnings*.log` deliberately does NOT match this name.
 FLUSH_LOG = ROOT / ".claude/banner-flush-observations.log"
 
-QUIET, WARN, CANNOT_RUN = 0, 1, 2
+# ⛔ backlog #756 r1 (X1/F1): THE WARNING CODE IS 3, NOT 1. Python exits 1 on ANY crash — a SyntaxError, a
+# conflict marker, an ImportError, `sys.exit(1)` — so a warning on 1 could not be told from a broken observer.
+# `block-idle-stop.sh` counts ONLY 3 (with output) as a warning; every 1 is a FAILURE there.
+QUIET, WARN, CANNOT_RUN = 0, 3, 2
 
 _UNSET = object()   # `steps` was not consulted. Distinct from None = "unreadable".
 
@@ -731,7 +735,7 @@ REASON_THREAD = "unknown-thread"    # the turn ENDED on a thread with no `.claud
 # option A: warn first, then block). The OWNER flips it, from the `unknown-thread` false-alarm
 # count in WARN_LOG; nobody else does. When True the class returns THREAD_BLOCK_RC, which
 # `.claude/hooks/block-idle-stop.sh` maps to `exit 2` (block the stop, stderr to Claude) — the
-# only code this guard returns that the hook does not collapse to a non-blocking `exit 1`.
+# only code this guard returns that the hook does not treat as non-blocking (a warning, or a failure at `exit 1`).
 # ⚠ What blocking MEANS here is in the module docstring (MODE): it holds the NEXT stop, once.
 THREAD_BLOCK = False
 THREAD_BLOCK_RC = 4
@@ -1334,8 +1338,8 @@ def run_decide(payload: "str | bytes") -> int:
         live = wins[-1]
         judged = judged_window(wins)
     except Exception as exc:
-        # ⛔ backlog #152 r1: unguarded, anything the turn rule raised left the Stop hook as exit 1 — the code a
-        # real WARNING uses. Whatever it was, this guard did not look.
+        # ⛔ backlog #152 r1: unguarded, anything the turn rule raised left the Stop hook as exit 1 — then the code a
+        # real WARNING used (it is 3 since backlog #756 r1). Whatever it was, this guard did not look.
         print(f"CANNOT RUN: the turn rule raised {type(exc).__name__}: {exc}. TREAT THIS AS NOT RUN — do not "
               "read the absence of a warning as 'nothing was announced'.", file=sys.stderr)
         return CANNOT_RUN
@@ -2403,8 +2407,8 @@ def _self_test_body() -> int:
             # "a permission error, undecodable bytes" — and only the second had a case. Narrowing
             # `except (OSError, UnicodeDecodeError)` to `except UnicodeDecodeError` left the suite
             # at 75/75, and a chmod-000 sentinel then escapes as an uncaught PermissionError. That
-            # traceback exits 1, which is WARN in this module's own table (:70), and the hook reads
-            # only `!= "0"` — so a CRASHED guard and a genuine warning are the same event at the
+            # traceback exits 1, which WAS WARN in this module's own table (3 since backlog #756 r1), and the
+            # hook then read only `!= "0"` — so a CRASHED guard and a genuine warning are the same event at the
             # hook. That is the exact failure _plan_steps records as measured and defends against
             # (:381-383); this sibling had the same defence held by nothing.
             # ⚠ SKIPPED AS ROOT, which can read a 000 file — the case would go vacuous, not red.
@@ -3319,8 +3323,39 @@ def _self_test_body() -> int:
     # from the exit arithmetic leaves an unblocked stop at exit 0, which discards the warning:
     # the guard would run, log, report success, and reach nobody. This slice's own failure, one
     # layer out. Structural, like F6.
-        case("F6c BANNER_RC reaches the hook's exit arithmetic, not just the invocation",
-             '"$BANNER_RC" != "0"' in _hook)
+        # ⟳ backlog #756 r2 (Y3, Codex): THE EXECUTED CODE, NOT ITS TEXT. r1 matched the literal
+        # `for PAIR in "BANNER"`, and a COMMENT carrying that text satisfied it while the real loop omitted
+        # BANNER. Now the REAL hook RUNS, in a scratch checkout whose observers are stubs: BANNER alone
+        # returns its CANNOT RUN (2) beside the closing table's WARN (3) and the hook must exit 1 — a
+        # BANNER_RC the arithmetic never reads would let the warning alone through as exit 0. The control
+        # (BANNER quiet, same warning) must exit 0, so the 1 cannot come from a broken scratch checkout.
+        import shutil as _shf6
+        import subprocess as _spf6
+        import tempfile as _tff6
+
+        def _hook_rc(banner_rc: int) -> "int | str":
+            with _tff6.TemporaryDirectory() as _d:
+                _fk = Path(_d)
+                (_fk / ".claude" / "hooks").mkdir(parents=True)
+                (_fk / "scripts").mkdir()
+                (_fk / ".claude" / "hooks" / _hook_path.name).write_text(_hook)
+                _shf6.copy(Path(bounded_read.__file__), _fk / "scripts" / "bounded_read.py")
+                _codes = {"check-banner-armed.py": (banner_rc, "CANNOT RUN: banner blind"),
+                          "check-transcript-references.py": (0, ""), "check-ci-watched.py": (0, ""),
+                          "check-closing-table.py": (3, "CLOSING TABLE MISSING"), "check-plan-progress.py": (0, "")}
+                for _n, (_rc, _msg) in _codes.items():
+                    (_fk / "scripts" / _n).write_text(
+                        f"import sys\nsys.stdin.read() if not sys.stdin.isatty() else None\n"
+                        f"sys.stderr.write({_msg!r})\nsys.exit({_rc})\n")
+                try:
+                    _r = _spf6.run(["bash", str(_fk / ".claude" / "hooks" / _hook_path.name)], cwd=_fk,
+                                   input=b'{"session_id": "f6c"}', capture_output=True, timeout=30)
+                except _spf6.TimeoutExpired:
+                    return "HUNG"
+                return _r.returncode
+        case("F6c BANNER_RC reaches the hook's EXECUTED exit arithmetic: the REAL hook with BANNER alone at "
+             "CANNOT RUN (2) beside a WARN (3) exits 1, and the control with BANNER quiet exits 0",
+             (_hook_rc(CANNOT_RUN), _hook_rc(QUIET)) == (1, 0))
         # F6d — THREAD_BLOCK is a switch only if the hook honours the code it returns. Without
         # this mapping, flipping the switch would return 4, the arithmetic below would collapse
         # it to `exit 1`, and the "blocking" mode would warn — a switch that lies. Structural,

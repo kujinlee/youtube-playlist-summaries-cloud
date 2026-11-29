@@ -421,7 +421,8 @@ def run_optional(what: str, fn, default=None):
     `begin-plan`'s arm. A second copy of "which failures are optional" is the drift this repo
     has measured most.
     ⚠ The line goes to stderr, which on the Stop path reaches NOBODY: `.claude/hooks/block-idle-stop.sh`
-    allows an rc-0 stop silently.
+    captures every observer's stdout AND stderr (`2>&1`), but shows a run's output only when its
+    exit code is non-zero (backlog #756 r1 F4) — an rc-0 stop, this one, is allowed silently.
     """
     try:
         return fn()
@@ -569,12 +570,13 @@ def run_decide(stop_hook_active: bool) -> int:
     elif unticked is not None:
         STATE.write_text(str(unticked))
 
-    # ⚠ WARN GOES TO STDERR, AND THIS LINE IS THE WHOLE OF SHAPE (c)'S DELIVERY.
-    # `.claude/hooks/block-idle-stop.sh` surfaces a hook's STDERR to the human on exit 1 and
-    # swallows its stdout. Routing the pause warning to stdout would produce a message that
-    # exists on every stop and reaches nobody — the failure CLAUDE.md records against
-    # begin-plan.py's banner, which printed correctly for a whole session into a stream the
-    # human does not see. ALLOW keeps stdout: it is the quiet, everything-is-fine channel.
+    # ⚠ THIS LINE IS THE WHOLE OF SHAPE (c)'S DELIVERY — and what carries it is the EXIT CODE.
+    # ⟳ backlog #756 r1 F4: `.claude/hooks/block-idle-stop.sh` no longer swallows stdout. It
+    # captures this script's stdout and stderr together (`2>&1`) and shows them only when the
+    # exit code is non-zero: on WARN (3) they become the Stop hook's warning, on ALLOW (0) they are
+    # dropped, so routine chatter ("✅ every step … Clearing", "… was skipped") never reaches the
+    # warning. The stream split below is kept for a human running this script by hand: the warning
+    # on stderr, the quiet everything-is-fine line on stdout.
     if message:
         print(message, file=sys.stdout if code == ALLOW else sys.stderr)
     return code

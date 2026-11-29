@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE bounded reader for the untrusted input five guards read — data, or CANNOT RUN with a reason.
 
-    python3 scripts/bounded_read.py --self-test  # 56 cases
+    python3 scripts/bounded_read.py --self-test  # 80 cases
     python3 scripts/bounded_read.py --stdin      # stdin to stdout, bounded; rc 2 = CANNOT RUN (the Stop hook's read)
 
 ⛔ WHY THIS EXISTS (PR #440 round 2, the redesign). Five guards read input they do not control — the Stop hook's
@@ -51,6 +51,7 @@ regular-file readers in this repo (`session-state._read_whole`, `compaction-stat
 """
 from __future__ import annotations
 
+import ast
 import io
 import json
 import os
@@ -337,6 +338,116 @@ def main_stdin() -> int:
     return 0
 
 
+# ── The Stop hook's warning code is RESERVED (backlog #756 r2, Y1a) ─────────────────────────────
+# `.claude/hooks/block-idle-stop.sh` shows an observer's rc 3 (with visible output) as a WARNING, not a
+# failure. That is only sound while 3 cannot mean anything else. Python itself never exits 3 (an uncaught
+# exception is 1, argparse usage is 2), so the remaining risk is the scripts' OWN code: a diagnostic
+# `sys.exit(3)`, a `return 3` that flows to `sys.exit(main())`, or a second constant equal to 3. This
+# parse makes the reservation ENFORCED: each observer must bind `WARN = 3` exactly once at module level
+# and produce 3 through no other name or literal. It reads the exit plumbing as the observers have it —
+# `sys.exit(<call or name>)` under `__main__`, `raise SystemExit(main(...))`, `return WARN` chains.
+# BOUND, stated: a 3 COMPUTED from non-constant values at run time (`x = 2; x += 1`, a dict lookup) is
+# not visible to a parse; an alias of `WARN` (`code = WARN`) is the WARN constant and is allowed.
+WARN_OBSERVERS = ("check-banner-armed.py", "check-transcript-references.py", "check-closing-table.py",
+                  "check-ci-watched.py", "check-plan-progress.py")
+_EXIT_CALLS = {"sys.exit", "exit", "quit", "os._exit", "SystemExit", "builtins.exit"}
+
+
+def _folds_to(node: ast.AST | None) -> int | None:
+    """The int a CONSTANT expression folds to (`3`, `-(-3)`, `1 + 2`, `0b11`), or None. Never raises."""
+    if isinstance(node, ast.Constant):
+        return node.value if type(node.value) is int else None
+    if isinstance(node, ast.UnaryOp):
+        v = _folds_to(node.operand)
+        if v is None:
+            return None
+        return {ast.USub: -v, ast.UAdd: v, ast.Invert: ~v}.get(type(node.op))
+    if isinstance(node, ast.BinOp):
+        a, b = _folds_to(node.left), _folds_to(node.right)
+        if a is None or b is None:
+            return None
+        try:
+            ops = {ast.Add: lambda: a + b, ast.Sub: lambda: a - b, ast.Mult: lambda: a * b,
+                   ast.FloorDiv: lambda: a // b, ast.Mod: lambda: a % b, ast.BitOr: lambda: a | b,
+                   ast.BitAnd: lambda: a & b, ast.BitXor: lambda: a ^ b,
+                   ast.LShift: lambda: a << b if 0 <= b < 64 else None, ast.RShift: lambda: a >> b}
+            fn = ops.get(type(node.op))
+            return fn() if fn else None
+        except (ZeroDivisionError, ValueError, OverflowError):
+            return None
+    return None
+
+
+def _outcomes(node: ast.AST) -> list[ast.AST]:
+    """The expressions a value can BE: through a conditional (`3 if x else 0`), a boolean (`rc or 3`) and a
+    returned tuple's elements (`return 3, msg`). Anything else is itself."""
+    if isinstance(node, ast.IfExp):
+        return _outcomes(node.body) + _outcomes(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return [x for v in node.values for x in _outcomes(v)]
+    if isinstance(node, ast.Tuple):
+        return [x for v in node.elts for x in _outcomes(v)]
+    return [node]
+
+
+def warn_code_leaks(source: str, warn: int = 3) -> list[str]:
+    """PURE. Every way `source` can produce `warn` OTHER than its one module-level `WARN` constant; [] = none.
+
+    A file that does not parse is a leak too (it cannot be read, so it is not cleared)."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError) as exc:
+        return [f"does not parse ({type(exc).__name__}: {exc}) — the reservation cannot be read"]
+    leaks: list[str] = []
+    module_level = {id(n) for n in tree.body}
+    warn_lines: list[int] = []
+
+    def pairs(target: ast.AST, value: ast.AST):
+        if (isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List))
+                and len(target.elts) == len(value.elts)
+                and not any(isinstance(e, ast.Starred) for e in target.elts + value.elts)):
+            for t, v in zip(target.elts, value.elts):
+                yield from pairs(t, v)
+        else:
+            yield target, value
+
+    for node in ast.walk(tree):
+        bound: list[tuple[ast.AST, ast.AST]] = []
+        if isinstance(node, ast.Assign):
+            for t in node.targets:
+                bound.extend(pairs(t, node.value))
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            bound.extend(pairs(node.target, node.value))
+        elif isinstance(node, ast.NamedExpr):
+            bound.append((node.target, node.value))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            a = node.args
+            positional = a.posonlyargs + a.args
+            bound.extend(zip(positional[len(positional) - len(a.defaults):], a.defaults))
+            bound.extend((k, d) for k, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None)
+        for target, value in bound:
+            name = target.arg if isinstance(target, ast.arg) else ast.unparse(target)
+            if name == "WARN" and not (isinstance(target, ast.Name) and id(node) in module_level):
+                leaks.append(f"line {node.lineno}: `WARN` is re-bound outside the module-level constant")
+            elif _folds_to(value) == warn:
+                if name == "WARN" and isinstance(target, ast.Name) and id(node) in module_level:
+                    warn_lines.append(node.lineno)
+                else:
+                    leaks.append(f"line {node.lineno}: `{name}` is bound to {warn} — a second name for the warning code")
+            elif name == "WARN" and isinstance(target, ast.Name) and id(node) in module_level:
+                leaks.append(f"line {node.lineno}: module-level `WARN` is bound to `{ast.unparse(value)}`, not {warn}")
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in _EXIT_CALLS:
+            args = list(node.args[:1]) + [k.value for k in node.keywords if k.arg == "code"]
+            if any(_folds_to(x) == warn for a in args for x in _outcomes(a)):
+                leaks.append(f"line {node.lineno}: `{ast.unparse(node)}` exits {warn} with a literal, not `WARN`")
+        if isinstance(node, ast.Return) and node.value is not None:
+            if any(_folds_to(x) == warn for x in _outcomes(node.value)):
+                leaks.append(f"line {node.lineno}: `{ast.unparse(node)}` returns a literal {warn}, not `WARN`")
+    if len(warn_lines) != 1:
+        leaks.append(f"`WARN = {warn}` must be bound exactly ONCE at module level; found it on lines {warn_lines}")
+    return leaks
+
+
 # ── --self-test ─────────────────────────────────────────────────────────────────────────────────
 
 def _self_test() -> int:
@@ -576,26 +687,42 @@ def _self_test_body() -> int:
             (fake / "scripts" / "bounded_read.py").write_bytes(Path(__file__).resolve().read_bytes())
             readers = ("check-banner-armed.py", "check-transcript-references.py", "check-closing-table.py",
                        "check-ci-watched.py")
+            # ⟳ backlog #756: each stub exits with the code (and writes the stderr) named in its `.rc` control
+            # file, so the hook's exit arithmetic can be driven through every outcome; no control file = rc 0.
+            exit_as = ("import pathlib, sys\nc = pathlib.Path(__file__ + '.rc')\nif c.exists():\n"
+                       "    rc, _, msg = c.read_text().partition('\\n')\n    sys.stderr.write(msg)\n"
+                       "    sys.exit(int(rc))\n")
             for name in readers:
                 (fake / "scripts" / name).write_text(
-                    "import sys\nopen(__file__ + '.in', 'wb').write(sys.stdin.buffer.read())\n")
-            (fake / "scripts" / "check-plan-progress.py").write_text("import sys\nsys.exit(0)\n")
+                    "import sys\nopen(__file__ + '.in', 'wb').write(sys.stdin.buffer.read())\n" + exit_as)
+            (fake / "scripts" / "check-plan-progress.py").write_text(exit_as + "sys.exit(0)\n")
+            stubs = readers + ("check-plan-progress.py",)
+
+            def outcome(**codes):
+                """Arm the stubs: `outcome(TABLE=(1, "msg"))`; every stub not named exits 0 silently."""
+                short = dict(zip(("BANNER", "TRANSCRIPT", "TABLE", "CI", "PROGRESS"), stubs))
+                for name in stubs:
+                    (fake / "scripts" / (name + ".rc")).unlink(missing_ok=True)
+                for key, (rc, msg) in codes.items():
+                    (fake / "scripts" / (short[key] + ".rc")).write_text(f"{rc}\n{msg}")
 
             def through_hook(data: bytes, close: bool, secs: float = 15.0):
-                """-> (rc, stderr) of the hook with `data` on stdin, held OPEN unless `close`; "HUNG" past `secs`."""
+                """-> (rc, stderr, stdout) of the hook with `data` on stdin, held OPEN unless `close`; "HUNG" past
+                `secs`. (stdout is only collected when `close`.)"""
+                out = b""
                 for name in readers:
                     (fake / "scripts" / (name + ".in")).unlink(missing_ok=True)
                 h = subprocess.Popen(["bash", str(fake / ".claude" / "hooks" / hook.name)], cwd=fake,
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
                     if close:
-                        _, err = h.communicate(data, timeout=secs)
+                        out, err = h.communicate(data, timeout=secs)
                     else:
                         h.stdin.write(data)
                         h.stdin.flush()
                         h.wait(timeout=secs)          # stdin still OPEN: nothing has closed it
                         err = h.stderr.read()
-                    return h.returncode, err
+                    return h.returncode, err, out
                 except subprocess.TimeoutExpired:
                     h.kill()
                     h.wait()
@@ -623,6 +750,182 @@ def _self_test_body() -> int:
                  "nothing on", got if got == "HUNG" else (got[0], b"byte bound" in got[1],
                                                           seen()),
                  (1, True, [b""] * len(readers)))
+
+            # ── backlog #756: a WARNING is not a failure — the channel the hook picks per outcome ───────────
+            def system_message(stdout: bytes):
+                """The `systemMessage` of stdout parsed as ONE JSON object, or a string naming why it is not."""
+                try:
+                    obj = json.loads(stdout.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError) as exc:
+                    return f"NOT JSON: {exc}"
+                return obj.get("systemMessage") if isinstance(obj, dict) else "NOT AN OBJECT"
+            # Quotes, a backslash and a newline: a printf-escaped builder would emit invalid JSON here.
+            warn_text = 'CLOSING TABLE MISSING — "quoted" \\ back\nsecond line'
+            outcome(TABLE=(3, warn_text))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("⭐ #756: a WARN-only outcome exits 0 and stdout is ONE JSON object whose systemMessage is non-empty, "
+                 "says WARNING (not a failure), and carries the warning byte for byte",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and msg.startswith(
+                     "Stop hook WARNING (not a failure):"), isinstance(msg, str) and warn_text in msg, got[1]),
+                 (0, True, True, b""))
+            outcome(TABLE=(3, "table warning"), PROGRESS=(3, "paused plan moved"))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("#756: two WARNs — an observer's 3 and the blocking check's 3 — are one systemMessage, exit 0",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and "table warning" in msg
+                                            and "paused plan moved" in msg),
+                 (0, True))
+            outcome(PROGRESS=(3, "paused plan moved"))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("#756: the blocking check's WARN (3) ALONE is a warning too — exit 0, systemMessage carries it",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and "paused plan moved" in msg), (0, True))
+            outcome(TABLE=(3, "table warning"))
+            got = through_hook(payload, False)
+            case("⭐ #756: a LOST payload beside an observer's WARN stays exit 1 — the lost payload is a failure",
+                 got if got == "HUNG" else (got[0], b"did not close" in got[1]), (1, True))
+            outcome(TABLE=(3, "table warning"), CI=(2, "CANNOT RUN: no gh"))
+            got = through_hook(payload, True)
+            case("⭐ #756: a CANNOT RUN beside a WARN stays exit 1 ('failed'), stdout empty, BOTH messages on stderr",
+                 got if got == "HUNG" else (got[0], got[2], b"CANNOT RUN: no gh" in got[1],
+                                            b"table warning" in got[1]),
+                 (1, b"", True, True))
+            outcome(TABLE=(1, "Traceback (most recent call last):\n  File x\nKeyError: 'k'"))
+            got = through_hook(payload, True)
+            case("⭐ #756: rc 1 that is a TRACEBACK is not a warning — exit 1, stdout empty",
+                 got if got == "HUNG" else (got[0], got[2], b"KeyError" in got[1]), (1, b"", True))
+            outcome(TABLE=(3, "table warning"), PROGRESS=(5, "BLOCKED: 2 steps unticked"))
+            got = through_hook(payload, True)
+            case("⭐ #756: the blocking check still BLOCKS — exit 2, its reason on stderr, stdout empty",
+                 got if got == "HUNG" else (got[0], got[2], b"BLOCKED: 2 steps unticked" in got[1]),
+                 (2, b"", True))
+            outcome(BANNER=(4, "thread has no plan"))
+            got = through_hook(payload, True)
+            case("#756: the banner thread block (rc 4) still exits 2",
+                 got if got == "HUNG" else (got[0], got[2]), (2, b""))
+            # ── backlog #756 r1 (X1/F1, F2, F4): a warning is POSITIVELY identified — rc 3 with output ─────
+            # A real SyntaxError: the stub is replaced by a file that does not parse, so Python prints
+            # `File …, line N` / `SyntaxError: …` with NO `Traceback` header and exits 1.
+            table_stub = fake / "scripts" / "check-closing-table.py"
+            table_src = table_stub.read_bytes()
+            outcome()
+            table_stub.write_text("<<<<<<< HEAD\ndef (:\n")
+            try:
+                got = through_hook(payload, True)
+            finally:
+                table_stub.write_bytes(table_src)
+            case("⭐ #756 r1 X1: an observer that does not PARSE (a SyntaxError, no Traceback header, rc 1) is a "
+                 "FAILURE — exit 1, stdout empty, the observer NAMED on stderr — never a warning",
+                 got if got == "HUNG" else (got[0], got[2], b"SyntaxError" in got[1],
+                                            b"check-closing-table.py exited 1" in got[1]),
+                 (1, b"", True, True))
+            outcome(TABLE=(1, "looks like a warning but is rc 1"))
+            got = through_hook(payload, True)
+            case("⭐ #756 r1 X1: rc 1 is never a warning, whatever it printed — exit 1, stdout empty",
+                 got if got == "HUNG" else (got[0], got[2], b"check-closing-table.py exited 1" in got[1]),
+                 (1, b"", True))
+            outcome(TABLE=(1, ""), CI=(3, "CI not watched"))
+            got = through_hook(payload, True)
+            case("⭐ #756 r1 X1: a SILENT rc 1 beside a real warning does not vanish — exit 1, stdout empty, the "
+                 "failed observer NAMED and the warning still shown on stderr",
+                 got if got == "HUNG" else (got[0], got[2], b"check-closing-table.py exited 1" in got[1],
+                                            b"CI not watched" in got[1]),
+                 (1, b"", True, True))
+            for key, script in (("BANNER", b"check-banner-armed.py"), ("TRANSCRIPT", b"check-transcript-references.py")):
+                outcome(**{key: (2, f"CANNOT RUN: {key} blind"), "TABLE": (3, "table warning")})
+                got = through_hook(payload, True)
+                case(f"⭐ #756 r1 F2: a CANNOT RUN from {key} beside a warning stays exit 1, stdout empty, BOTH "
+                     "shown and the blind observer named",
+                     got if got == "HUNG" else (got[0], got[2], f"CANNOT RUN: {key} blind".encode() in got[1],
+                                                b"table warning" in got[1], script + b" exited 2" in got[1]),
+                     (1, b"", True, True, True))
+            outcome(TABLE=(3, " \n\t "))
+            got = through_hook(payload, True)
+            case("⭐ #756 r1 F2: the EMPTY-message refusal — a warning code (3) with only blank output, alone, is a "
+                 "FAILURE: exit 1, stdout empty, named on stderr",
+                 got if got == "HUNG" else (got[0], got[2], b"printed NOTHING" in got[1]), (1, b"", True))
+            outcome(TABLE=(3, ""), CI=(3, "CI not watched"))
+            got = through_hook(payload, True)
+            case("#756 r1 F2: a SILENT warning code beside a real warning is a failure too — exit 1, stdout empty",
+                 got if got == "HUNG" else (got[0], got[2], b"printed NOTHING" in got[1],
+                                            b"CI not watched" in got[1]), (1, b"", True, True))
+            outcome(PROGRESS=(0, "ALLOWED: every step is ticked. Clearing .claude/executing-plan."),
+                    CI=(3, "CI not watched"))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("#756 r1 F4: a check that returned 0 contributes NOTHING to the warning — its routine chatter is "
+                 "not in the systemMessage",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and "CI not watched" in msg,
+                                            isinstance(msg, str) and "Clearing" not in msg), (0, True, True))
+            # ── backlog #756 r2 (Y1b): "visible" is tested AFTER escape and control characters are stripped ──
+            for label, junk in (("only ANSI escape sequences", "\x1b[31m\x1b[0m\x1b[2K"),
+                                ("only control characters", "\x01\x02\x7f\x1b]0;title\x07\u200b")):
+                outcome(TABLE=(3, junk))
+                got = through_hook(payload, True)
+                case(f"⭐ #756 r2 Y1b: a warning code (3) whose output is {label} is a FAILURE — exit 1, stdout "
+                     "empty, the observer NAMED on stderr",
+                     got if got == "HUNG" else (got[0], got[2], b"printed NOTHING visible" in got[1],
+                                                b"check-closing-table.py returned its warning code" in got[1]),
+                     (1, b"", True, True))
+            outcome(TABLE=(3, "\x1b[31mtable warning\x1b[0m"))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("#756 r2 Y1b control: a COLOURED warning with visible text is still a warning — exit 0, systemMessage",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and "table warning" in msg), (0, True))
+            outcome()
+            got = through_hook(payload, True)
+            case("#756: every check quiet — exit 0, stdout and stderr EMPTY",
+                 got if got == "HUNG" else got, (0, b"", b""))
+
+    # ── backlog #756 r2 (Y1a): exit code 3 is RESERVED for each observer's WARN constant — ENFORCED here ──
+    here = Path(__file__).resolve().parent
+    real = {name: (warn_code_leaks((here / name).read_text(encoding="utf-8")) if (here / name).is_file()
+                   else ["MISSING — the hook runs it, so its reservation cannot be read"])
+            for name in WARN_OBSERVERS}
+    case("⭐ #756 r2 Y1a: every observer the Stop hook runs produces exit code 3 ONLY through its `WARN` constant "
+         "(parsed with ast: no literal exit/return 3, no second name bound to 3)",
+         real, {name: [] for name in WARN_OBSERVERS})
+    shaped = ("import argparse, os, sys\nQUIET, WARN, CANNOT_RUN = 0, 3, 2\n"
+              "def decide(x):\n    return (WARN, 'msg') if x else (QUIET, '')\n"
+              "def run_decide(raw):\n    code = QUIET\n    if raw:\n        code = WARN\n    return code\n"
+              "def main(argv):\n    return run_decide(argv)\n"
+              "if __name__ == '__main__':\n    sys.exit(main(sys.argv[1:]))\n")
+    case("#756 r2 Y1a control: an observer shaped like the real ones (a tuple-bound WARN, `code = WARN`, "
+         "`sys.exit(main())`) has NO leak", warn_code_leaks(shaped), [])
+    main_tail = "if __name__ == '__main__':\n    sys.exit(main(sys.argv[1:]))\n"
+    shaped_main = shaped.replace(main_tail, "")
+    leaky = {
+        "a diagnostic sys.exit(3) under __main__": shaped_main + "if __name__ == '__main__':\n    sys.exit(3)\n",
+        "raise SystemExit(3)": shaped_main + "if __name__ == '__main__':\n    raise SystemExit(3)\n",
+        "os._exit(3)": shaped + "def die():\n    os._exit(3)\n",
+        "exit(code=3)": shaped + "def die():\n    exit(code=3)\n",
+        "a `return 3` that reaches main": shaped.replace("    return run_decide(argv)\n",
+                                                        "    if not argv:\n        return 3\n    return run_decide(argv)\n"),
+        "a `return 3, msg` tuple": shaped.replace("    return (WARN, 'msg') if x else (QUIET, '')\n",
+                                                  "    if x:\n        return 3, 'msg'\n    return QUIET, ''\n"),
+        "a conditional `return 3 if ... else ...`": shaped.replace("(WARN, 'msg')", "(3, 'msg')"),
+        "a boolean `sys.exit(rc or 3)`": shaped.replace("sys.exit(main(sys.argv[1:]))", "sys.exit(main(sys.argv[1:]) or 3)"),
+        "another constant equal to 3": shaped + "RC_DIAG = 3\n",
+        "a second name bound to 3 in a tuple": shaped + "A, B = 0, 3\n",
+        "a local bound to 3": shaped.replace("    code = QUIET\n", "    code = 3\n"),
+        "a folded constant (1 + 2)": shaped + "OOPS = 1 + 2\n",
+        "a default argument of 3": shaped + "def bail(rc=3):\n    return rc\n",
+        "an attribute bound to 3": shaped + "class S:\n    def __init__(self):\n        self.rc = 3\n",
+        "WARN bound twice": shaped + "WARN = 3\n",
+        "WARN re-bound inside a function": shaped + "def f():\n    WARN = 1\n    return WARN\n",
+        "no WARN constant": shaped.replace("QUIET, WARN, CANNOT_RUN = 0, 3, 2", "QUIET, CANNOT_RUN = 0, 2"),
+        "WARN bound to something other than 3": shaped.replace("0, 3, 2", "0, 1, 2"),
+        "a file that does not parse": "<<<<<<< HEAD\nWARN = 3\n",
+    }
+    case("⭐ #756 r2 Y1a: EVERY way to produce 3 other than `WARN` is caught — each leaky shape reports a leak",
+         {label: bool(warn_code_leaks(src)) for label, src in leaky.items()}, {label: True for label in leaky})
+    # the code is the PARAMETER, not a literal 3 baked into the scan (check-fixture-variation): at warn=4 an
+    # observer whose WARN is 4 is clean, a literal exit(4) leaks, and a literal exit(3) is no longer the warning
+    shaped4 = shaped.replace("0, 3, 2", "0, 4, 2")
+    case("#756 r2 Y1a: the scan reads its `warn` PARAMETER — at warn=4: WARN=4 clean, exit(4) leaks, exit(3) does not",
+         (warn_code_leaks(shaped4, warn=4), bool(warn_code_leaks(shaped4 + "def d():\n    sys.exit(4)\n", warn=4)),
+          warn_code_leaks(shaped4 + "def d():\n    sys.exit(3)\n", warn=4)), ([], True, []))
 
     failed = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failed}/{len(cases)} self-test cases passed")

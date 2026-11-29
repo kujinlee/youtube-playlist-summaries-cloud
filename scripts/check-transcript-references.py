@@ -63,7 +63,8 @@ reaches exactly the assistant."* Two measured refutations:
     warning stranded on stderr where nothing surfaced it.
 
 ⛔ THE HONEST STATEMENT, WHICH IS ALL THAT IS CLAIMED NOW: the channel is **stderr**, surfaced by
-the wrapper as `exit 1` (*"allows the stop, shows stderr, does not block"*), and the reader there is
+the wrapper as a warning — ⟳ backlog #756: exit 0 with a JSON `systemMessage`, or stderr under `exit 1` when
+anything beside it failed — and the reader there is
 the HUMAN — the same auditor the sibling observers reach, by the same mechanism. ⚠ NO CLAIM IS MADE
 THAT HOOK STDOUT REACHES THE ASSISTANT. It may; it is not measured here, and an unverified channel
 claim is precisely what failed above. The actor-vs-channel question this section was named for is
@@ -91,6 +92,10 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LOG = ROOT / ".claude" / "transcript-reference-warnings.log"
+# ⛔ backlog #756 r1 (X1/F1): THE WARNING CODE IS 3, NOT 1. Python exits 1 on ANY crash — a SyntaxError, a
+# conflict marker, an ImportError, `sys.exit(1)` — so a warning on 1 could not be told from a broken observer.
+# `block-idle-stop.sh` counts ONLY 3 (with output) as a warning; every 1 is a FAILURE there.
+WARN = 3
 
 
 def _owner(stem: str):
@@ -123,7 +128,7 @@ def bare_references(text: str) -> list[tuple[str, str]]:
 
 
 def judge(payload: "str | bytes") -> tuple[int, str, list[tuple[str, str]]]:
-    """-> (rc, message, findings). rc 0 quiet | 1 fired (warn-only) | 2 CANNOT RUN."""
+    """-> (rc, message, findings). rc 0 quiet | WARN (3) fired (warn-only) | 2 CANNOT RUN."""
     cba = _owner("check-banner-armed")
     # ⛔ backlog #357(1)(2), #331(a), PR #440 r1 X1/m1, r2: the payload and transcript are read ONCE, by the turn
     # rule's owner, whose reader is `bounded_read`'s. A transcript with no record, or a corrupt record anywhere but
@@ -134,7 +139,7 @@ def judge(payload: "str | bytes") -> tuple[int, str, list[tuple[str, str]]]:
     try:
         window = cba.judged_window(cba.windows(records))
     except Exception as exc:
-        # ⛔ backlog #152 r1: unguarded, anything the borrowed turn rule raised left as exit 1 — the warning code.
+        # ⛔ backlog #152 r1: unguarded, anything the borrowed turn rule raised left as exit 1 — then the warning code.
         return 2, f"CANNOT RUN — the turn rule raised {type(exc).__name__}: {exc}", []
     if window is None:
         return 0, "no completed turn to judge yet", []
@@ -144,7 +149,7 @@ def judge(payload: "str | bytes") -> tuple[int, str, list[tuple[str, str]]]:
         findings.extend(bare_references(text))
     if not findings:
         return 0, "the last completed turn qualified every reference it showed", []
-    return 1, (f"{len(findings)} bare reference(s) shown to the reader in the last turn — "
+    return WARN, (f"{len(findings)} bare reference(s) shown to the reader in the last turn — "
                f"a number alone does not say WHICH namespace"), findings
 
 
@@ -174,7 +179,7 @@ def run_decide(payload: "str | bytes", log: pathlib.Path | None = None) -> int:
                 fh.write(json.dumps({"token": token, "line": line[:200]}) + "\n")
     except OSError:
         pass                               # a log that cannot be written must not break a turn
-    return 1
+    return WARN
 
 
 def transcript_for(td: str, first: str, second: str) -> str:
@@ -210,7 +215,7 @@ def _self_test_body() -> int:
             print(f"  [FAIL] {name}: got {got!r} want {want!r}")
 
     # ── the rule is the OWNER'S, so these cases pin the COMPOSITION, not a copy of it ──
-    # backlog #152 r1 (Claude M1): the borrowed turn rule ran unguarded here too — exit 1, the warning code.
+    # backlog #152 r1 (Claude M1): the borrowed turn rule ran unguarded here too — exit 1, then the warning code.
     def _tr_rule_raises():
         class _B:
             @staticmethod
@@ -302,7 +307,7 @@ def _self_test_body() -> int:
                              [user("again"), assistant("all qualified: backlog #291")])
         rc, _, found = judge(payload)
         case("the COMPLETED turn is judged, not the live one",
-             ([t for t, _ in found], rc), (["#291"], 1))
+             ([t for t, _ in found], rc), (["#291"], WARN))
 
         clean = transcript([user("go"), assistant("see backlog #291")],
                            [user("again"), assistant("x")])
@@ -338,7 +343,7 @@ def _self_test_body() -> int:
             corrupt_rc = f"RAISED {type(exc).__name__}"
         case("⭐ r2 X1 / backlog #331(e): the judged record truncated mid-transcript, and a good record followed by "
              "three non-JSON lines, are CANNOT RUN — the control without the cut WARNS",
-             corrupt_rc, [1, 2, 2])
+             corrupt_rc, [WARN, 2, 2])
         # ⛔ PR #440 r1 m2: a torn last record cut MID-CHARACTER is skipped like one cut on ASCII, never a blinding.
         firing = transcript([user("go"), assistant("see #291")], [user("again"), assistant("x")])
         torn = pathlib.Path(td) / "torn.jsonl"
@@ -349,7 +354,7 @@ def _self_test_body() -> int:
         except Exception as exc:                   # noqa: BLE001
             torn_rc = f"RAISED {type(exc).__name__}"
         case("⭐ PR #440 r1 m2: a torn last record cut mid-character is SKIPPED — the verdict without it, never CANNOT RUN",
-             torn_rc, [1, 1])
+             torn_rc, [WARN, WARN])
         try:
             list_rc = judge("[]")[0]
         except Exception as exc:                   # noqa: BLE001
@@ -371,8 +376,8 @@ def _self_test_body() -> int:
         case("main(--decide) on a payload with no transcript is CANNOT RUN",
              main(["--decide"], stdin=io.StringIO("{}"), log=mlog), 2)
         fire = transcript_for(mtd, "see #291", "x")
-        case("main(--decide) on a firing turn returns 1 — a WARNING, never a block",
-             main(["--decide"], stdin=io.StringIO(fire), log=mlog), 1)
+        case("main(--decide) on a firing turn returns WARN (3) — a WARNING, never a block, and never 1 (a crash's code)",
+             main(["--decide"], stdin=io.StringIO(fire), log=mlog), WARN)
         case("...and the firing is APPENDED to the log, which is the durable channel",
              mlog.exists() and "#291" in mlog.read_text(), True)
         # ⛔ COUNT LINES, NOT TOKENS. The first version asserted `count("#291") == 1` and failed:

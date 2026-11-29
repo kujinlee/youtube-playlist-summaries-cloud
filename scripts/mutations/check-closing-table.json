@@ -466,11 +466,11 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "    return observer_log.record(session, \"+\".join(acts), turn, when=when)",
-        "    return observer_log.record(session, \"+\".join(acts), when=when)"
+        "    return observer_log.record(session, \"+\".join(acts), turn, \",\".join(sorted(ids)), when=when)",
+        "    return observer_log.record(session, \"+\".join(acts), \",\".join(sorted(ids)), when=when)"
       ]
     ],
-    "expect": "log: the record carries a version cell plus FOUR payload fields"
+    "expect": "log: the record carries a version cell plus FIVE payload fields"
   },
   {
     "name": "turn_id_of stops tolerating an opener-less window, turning a Stop hook into a traceback",
@@ -488,8 +488,8 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "        if _append_log(log_line(acts, when, session_id, turn_id_of(judged))):",
-        "        if _append_log(log_line(acts, when, session_id, \"-\")):"
+        "        if _append_log(log_line(acts, when, session_id, turn_id_of(judged),\n",
+        "        if _append_log(log_line(acts, when, session_id, \"-\",\n"
       ]
     ],
     "expect": "run: the logged line carries the JUDGED turn's opener id, not the live one"
@@ -499,8 +499,8 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "        if _append_log(log_line(acts, when, session_id, turn_id_of(judged))):\n",
-        "        if _append_log(log_line(acts, when, session_id, session_id)):\n"
+        "        if _append_log(log_line(acts, when, session_id, turn_id_of(judged),",
+        "        if _append_log(log_line(acts, when, session_id, session_id,"
       ]
     ],
     "expect": "run: the logged line carries the JUDGED turn's opener id, not the live one"
@@ -521,8 +521,8 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "turn, when=when)",
-        "turn, when=\"T\")"
+        "join(sorted(ids)), when=when)",
+        "join(sorted(ids)), when=\"T\")"
       ]
     ],
     "expect": "log: the timestamp is the SECOND field, after the version cell, verbatim"
@@ -577,6 +577,267 @@
     ],
     "expect": [
       "⭐ r3 C4: a transcript_path that is not a regular file — a FIFO, a directory, /dev/zero — is refused through --decide BY NAME, never read as empty and refused for something else"
+    ]
+  },
+  {
+    "name": "#757: the repeat suppression is never applied — every Stop re-warns about one merge",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        if repeat:\n            return QUIET",
+        "        if False:\n            return QUIET"
+      ]
+    ],
+    "expect": [
+      "⭐ #757: a repeat whose every act is already covered by a logged warning -> QUIET"
+    ]
+  },
+  {
+    "name": "#757: a dedupe by turn id — ANY logged warning for the turn suppresses, so a NEW or late-landing act goes quiet",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    return all(covered[k] >= n for k, n in ids.items()), \"\"",
+        "    return True, \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ #757: a NEW act in the same window, not covered by the logged warning -> WARN",
+      "⭐ #757 X2: an act whose call predates the logged warning but was not covered by it -> WARN"
+    ]
+  },
+  {
+    "name": "#757 X3: identities are never trusted — every act counts as unidentified, so a covered same-second act re-warns",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "            if isinstance(tid, str) and observer_log.col(tid) == tid and tid and \",\" not in tid:",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #757 X3: an act in the SAME SECOND as the warning that covered it -> QUIET"
+    ]
+  },
+  {
+    "name": "#757: an act with no tool_use id is let through as covered — a repeat it cannot prove goes quiet",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    if unidentified or not ids:",
+        "    if not ids:"
+      ]
+    ],
+    "expect": [
+      "#757: a counted act with NO tool_use id cannot be matched -> WARN"
+    ]
+  },
+  {
+    "name": "#757: every Bash call needs coverage, not just the closing acts — a git status re-warns a covered close",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "            if not closing_acts_of(records, within={tid}):\n                continue\n",
+        "            if not closing_acts_of(records):\n                continue\n"
+      ]
+    ],
+    "expect": [
+      "#757: a Bash call that is NOT a closing act needs no coverage -> QUIET"
+    ]
+  },
+  {
+    "name": "#757: only the LAST logged warning's ids count — acts covered by an earlier warning re-warn",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        covered |= Counter(i for i in cells[5].split(\",\")",
+        "        covered = Counter(i for i in cells[5].split(\",\")"
+      ]
+    ],
+    "expect": [
+      "#757: acts covered by TWO earlier logged warnings are all covered -> QUIET"
+    ]
+  },
+  {
+    "name": "#757: an old-format line (no ids column) is read as if it had one — the reader crashes on it",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        if len(cells) < 6 or cells[0]",
+        "        if len(cells) < 5 or cells[0]"
+      ]
+    ],
+    "expect": [
+      "#757: an OLD-FORMAT log line (no ids column) covers nothing -> WARN"
+    ]
+  },
+  {
+    "name": "#757: the warning logs no ids, so the next Stop cannot tell the act was covered",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "                                counted_act_ids(judged.body)[0])):",
+        "                                ())):"
+      ]
+    ],
+    "expect": [
+      "#757: the warning's log line records every act id it covered, in the sixth column"
+    ]
+  },
+  {
+    "name": "#757 F3: the session column is not matched — another session's warning suppresses this one",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        " or cells[2] != sess or",
+        " or"
+      ]
+    ],
+    "expect": [
+      "#757 F3: a warning logged for ANOTHER session does not suppress this one -> WARN"
+    ]
+  },
+  {
+    "name": "#757: the turn column is not matched — a warning for another turn of the session suppresses this one",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "!= sess or cells[4] != tid:",
+        "!= sess:"
+      ]
+    ],
+    "expect": [
+      "#757: a warning logged for ANOTHER turn does not suppress this one -> WARN"
+    ]
+  },
+  {
+    "name": "#757 F3: the no-session guard is dropped — a '-' session line suppresses a session-less Stop",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    if not observer_log.col(session) or turn",
+        "    if turn"
+      ]
+    ],
+    "expect": [
+      "#757 F3: with NO session id nothing is suppressed, even a '-' session line -> WARN"
+    ]
+  },
+  {
+    "name": "#757 F3: the '-' turn guard is dropped — an opener with no uuid is deduped against every other '-' turn",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        " or turn == observer_log.EMPTY:\n        return False, \"\"",
+        ":\n        return False, \"\""
+      ]
+    ],
+    "expect": [
+      "#757 F3: a '-' turn (an opener with no uuid) is never suppressed -> WARN"
+    ]
+  },
+  {
+    "name": "#757: an unreadable log goes QUIET — fail-open, the shape this repo refuses",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        return False, (f\"\\n  ⚠ THE WARNINGS LOG COULD NOT BE READ",
+        "        return True, (f\"\\n  ⚠ THE WARNINGS LOG COULD NOT BE READ"
+      ]
+    ],
+    "expect": [
+      "⭐ #757: an UNREADABLE warnings log -> WARN, and says the log could not be read"
+    ]
+  },
+  {
+    "name": "#757: an unreadable log warns but drops the note — the reader is not told a repeat may follow",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        message += note\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #757: an UNREADABLE warnings log -> WARN, and says the log could not be read"
+    ]
+  },
+  {
+    "name": "closing log_line stops sorting the covered ids, so one set logs as two spellings",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "\",\".join(sorted(ids))",
+        "\",\".join(ids)"
+      ]
+    ],
+    "expect": [
+      "log: the covered act ids are the SIXTH field, sorted and comma-joined"
+    ]
+  },
+  {
+    "name": "#757 F5: seed_log writes a blank line after the record again",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "                    fh.write(line)\n",
+        "                    fh.write(line + \"\\n\")\n"
+      ]
+    ],
+    "expect": [
+      "#757 F5: seed_log writes exactly one line, with no blank line after it"
+    ]
+  },
+  {
+    "name": "#757 r2 Y2: the act count collapses a duplicate id (Counter back to set semantics) — one logged a1 covers two acts",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "                ids[tid] += 1\n",
+        "                ids[tid] = 1\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #757 r2 Y2: TWO acts sharing id a1, with a1 logged ONCE -> WARN (a duplicate id is not covered)"
+    ]
+  },
+  {
+    "name": "#757 r2 Y2: the log reader collapses a line's duplicate ids into a set — a1,a1 covers one act",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        covered |= Counter(i for i in cells[5].split(\",\") if i and i != observer_log.EMPTY)",
+        "        covered |= Counter({i for i in cells[5].split(\",\") if i and i != observer_log.EMPTY})"
+      ]
+    ],
+    "expect": [
+      "#757 r2 Y2: a1 logged TWICE covers the two acts that share it -> QUIET"
+    ]
+  },
+  {
+    "name": "#757 r2 Y2: log lines are SUMMED, not unioned — two lines restating one act claim it was covered twice",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "covered |= Counter(i for i in cells[5]",
+        "covered += Counter(i for i in cells[5]"
+      ]
+    ],
+    "expect": [
+      "#757 r2 Y2: log lines are UNIONED, not summed — `a1` then `a1,a1` covers two acts, so a THIRD a1 -> WARN"
+    ]
+  },
+  {
+    "name": "#757 r2 Y2: log_line writes a Counter's keys once — the sixth column drops the duplicate it counted",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    if isinstance(ids, Counter):\n        ids = list(ids.elements())\n",
+        "    if isinstance(ids, Counter):\n        ids = list(ids)\n"
+      ]
+    ],
+    "expect": [
+      "#757 r2 Y2: that warning's sixth column records EVERY counted act id, duplicates kept"
     ]
   }
 ]

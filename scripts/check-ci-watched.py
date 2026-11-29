@@ -24,8 +24,9 @@ THE SENTINEL IS SHA-SCOPED, AND THAT IS THE WHOLE DESIGN
 longer matches and this warns again. An arming that silently covered every future push would
 reproduce the exact bug — "armed once, believed covered forever" is what happened above.
 
-WARN-ONLY, BY DECISION (user, 2026-09-04, option A). It never blocks. The hook maps any non-zero to
-exit 1 = Claude Code's non-blocking error: stderr reaches the human, the stop proceeds.
+WARN-ONLY, BY DECISION (user, 2026-09-04, option A). It never blocks. ⟳ backlog #756: the hook shows its WARN (3) to the human
+as an exit-0 `systemMessage` warning, and any other non-zero as exit 1, Claude Code's non-blocking error; the stop
+proceeds either way.
 
 ⚠ WHAT IT CANNOT DO, STATED RATHER THAN IMPLIED. A hook cannot create a harness background task, so
 this cannot arm the watcher for you. It converts a silent gap into a visible one. That is strictly
@@ -40,7 +41,7 @@ Usage (the hook calls form 1):
     python3 scripts/check-ci-watched.py --watching   # record that a watcher is armed for HEAD
     python3 scripts/check-ci-watched.py --clear
     python3 scripts/check-ci-watched.py --self-test  # 101 cases
-Exit codes for --decide:  0 = nothing to say   1 = WARN   2 = CANNOT RUN
+Exit codes for --decide:  0 = nothing to say   3 = WARN   2 = CANNOT RUN   (1 = a crash)
 """
 from __future__ import annotations
 
@@ -154,7 +155,10 @@ WARN_LOG = ROOT / ".claude/ci-unwatched.log"
 # expiring is one log column, never a verdict.
 PAYLOAD_WAIT = 2.0
 
-QUIET, WARN, CANNOT_RUN = 0, 1, 2
+# ⛔ backlog #756 r1 (X1/F1): THE WARNING CODE IS 3, NOT 1. Python exits 1 on ANY crash — a SyntaxError, a
+# conflict marker, an ImportError, `sys.exit(1)` — so a warning on 1 could not be told from a broken observer.
+# `block-idle-stop.sh` counts ONLY 3 (with output) as a warning; every 1 is a FAILURE there.
+QUIET, WARN, CANNOT_RUN = 0, 3, 2
 
 # States GitHub reports for a check that has not reached a verdict. Enumerated from the API's
 # documented values rather than from the two this repo happened to emit — a state we do not
@@ -915,7 +919,7 @@ def _self_test_body() -> int:
          "RUN (rc 2, no traceback); the control, a real IN_PROGRESS CheckRun, WARNS",
          safe(lambda: [_ci_cli(b'[{"name": "v", "status": ""}]'), _ci_cli(b"[" * 200000 + b"]" * 200000),
                        _ci_cli(b'[{"name": "verify", "status": "IN_PROGRESS", "state": null}]')]
-              == [(2, False), (2, False), (1, False)]))
+              == [(2, False), (2, False), (WARN, False)]))
     case("...while a COMPLETED CheckRun with a null state, the shape gh returns, is still READ (QUIET, nothing pending)",
          _decide_on(json.dumps([{"name": "v", "status": "COMPLETED", "state": None, "conclusion": "SUCCESS"}]),
                     _NoDir()) == QUIET)

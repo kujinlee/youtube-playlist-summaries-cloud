@@ -1,0 +1,30 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 695 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "cb2f4d814ecc52f65aca8e898c1ee13c1d42cd72",
+  "intrusions": [],
+  "loosening_answers": {
+    "090511c9714a": "not a loosening",
+    "1ab05a11c063": "not a loosening",
+    "2a6265d5dc10": "not a loosening",
+    "8067de0d554e": "not a loosening",
+    "8543461686cc": "not a loosening",
+    "8ed205201745": "not a loosening",
+    "a23c31d43d56": "not a loosening",
+    "d7f062465a83": "not a loosening",
+    "e5cde456d513": "not a loosening",
+    "f4060ae6108d": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/p-stopwarn-r6.md",
+  "reason": "695 chars",
+  "refused": false,
+  "review": "stop-hook-warning-label-r6-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/stop-warn"
+}
