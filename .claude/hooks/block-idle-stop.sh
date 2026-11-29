@@ -243,8 +243,9 @@ collect "$CI_RC" "$CI_OUT"
 # come from the script's own code, and code 3 is RESERVED for each observer's `WARN` constant. That
 # reservation is ENFORCED, not asserted: `bounded_read.py --self-test` parses all five observers with `ast`
 # and fails if any binds a second name to 3, or exits/returns a literal 3 (`sys.exit(3)`, `SystemExit(3)`,
-# `os._exit(3)`, `return 3`) — so a diagnostic `sys.exit(3)` cannot be added silently. Its bound: a 3
-# COMPUTED at run time from non-constant values is not visible to a parse.
+# `os._exit(3)`, `return 3`) — so a diagnostic `sys.exit(3)` cannot be added silently TO THOSE FIVE FILES.
+# Its bounds: a 3 COMPUTED at run time is not visible to a parse, and the modules the observers IMPORT
+# (`observer_log.py` and the like) are not scanned — none exits 3 today (r3 MINOR-1).
 # A 3 that printed nothing VISIBLE is a FAILURE too — blank, or only ANSI escape sequences and control
 # characters, which `has_visible` strips before it tests (r2 Y1b): a documented warning always says what
 # it warns about, and a silent one beside a real warning would otherwise vanish.

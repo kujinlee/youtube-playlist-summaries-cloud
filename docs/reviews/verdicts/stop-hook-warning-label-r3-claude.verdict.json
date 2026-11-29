@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/stop-hook-warning-label-r3-claude.md": "100644 923903308403ee3ebad2135132a4458dbe23af37"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2a5b489a8e69a031960079b619da94efbff9c9e7",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/p-stopwarn-r3.md",
+  "reason": "claude half filed: 7589 chars, names 2a5b489a8e69",
+  "refused": false,
+  "review": "stop-hook-warning-label-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/stop-warn",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

@@ -597,7 +597,7 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "    return ids <= covered, \"\"",
+        "    return all(covered[k] >= n for k, n in ids.items()), \"\"",
         "    return True, \"\""
       ]
     ],

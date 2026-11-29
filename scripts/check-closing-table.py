@@ -991,7 +991,8 @@ def repeat_of_logged_warning(records: list[dict], session: str, turn: str) -> tu
     except (OSError, UnicodeDecodeError) as exc:
         return False, (f"\n  ⚠ THE WARNINGS LOG COULD NOT BE READ ({exc}), so this may repeat an earlier "
                        f"warning about the same act.")
-    return ids <= covered, ""
+    # NOT `ids <= covered`: Counter rich comparison needs Python 3.10, and a 3.9 hook would crash (r3 MINOR-2).
+    return all(covered[k] >= n for k, n in ids.items()), ""
 
 
 def final_text_of(texts: list[str]) -> str | None:
