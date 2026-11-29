@@ -7505,5 +7505,49 @@
       ]
     ],
     "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a quiet node loses its two links to the other views (G8, r1 review C2)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                + _xview_html(slug))",
+        "                )"
+      ]
+    ],
+    "expect": "a quiet node is listed by name"
+  },
+  {
+    "name": "the PRIORITY line reaches the page unescaped, so the owner's `<` or `&` is read as markup (r1 review C3)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f'<p class=\"priority\">{html.escape(priority_line(dict(p, order=[])).rstrip())} {order}</p>'",
+        "f'<p class=\"priority\">{priority_line(dict(p, order=[])).rstrip()} {order}</p>'"
+      ]
+    ],
+    "expect": "agenda: PRIORITY leads, same words in print and page"
+  },
+  {
+    "name": "two logged goals that resolve to one slug stay two goals, so the page carries two goal-<slug> sections (r1 review M2)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if r[\"slug\"] not in at:",
+        "        if True:"
+      ]
+    ],
+    "expect": "history: two logged goals for one node merge into one section"
+  },
+  {
+    "name": "a parent whose subtree has a thread is listed QUIET (r1 review N1)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    parents = {n.slug for n in nodes if n.slug not in by_slug and any(d in busy for d in below.get(n.slug, ()))}",
+        "    parents = set()"
+      ]
+    ],
+    "expect": "a parent whose subtree has a thread is not quiet"
   }
 ]

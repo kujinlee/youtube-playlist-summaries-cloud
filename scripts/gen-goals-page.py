@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 93 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 94 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -452,12 +452,15 @@ def goal_nodes(nodes: list, anchored) -> list:
 
 def is_bare(node, anchored, requests) -> bool:
     """True when the node has no document (`anchored`: slug -> the documents whose `Anchor:` names
-    it), no ADR (`adrs:`) and no owner request (`requests`: current slug -> its requests). PURE.
+    it), no ADR (`adrs:`), no owner request (`requests`: current slug -> its requests), no `done:`
+    and no `was:`. PURE.
 
     Such a node renders as ONE line — name and purpose — so the ~30 nodes that are names only do not
     bury the cards that carry decisions (spec §3.1). Each term is its own clause: a node with only
-    one of the three is a full card."""
-    return node.slug not in anchored and not node.adrs and not requests.get(node.slug)
+    one of the five is a full card. `done:` and `was:` count because only the full card draws the
+    Done and Was lines (r1 review M1) — a bare line would drop the owner's recorded decision."""
+    return (node.slug not in anchored and not node.adrs and not requests.get(node.slug)
+            and not node.done and not node.was)
 
 
 def requests_by_node(nodes: list, text: str) -> dict[str, list[tuple[str, str]]]:
@@ -1585,7 +1588,8 @@ def _self_test_body() -> int:
     _bare_html = render_goal({**_by19.get("probe-bare", {"slug": "?"}), "fanout": {}, "head": "x"}) if _by19 else ""
     _full_html = render_goal({**_by19.get("probe-adr", {"slug": "?"}), "fanout": {}, "head": "x"}) if _by19 else ""
     try:
-        _bare_terms = [is_bare(_nb["probe-doc"], {"probe-doc": ["docs/x.md"]}, {}),     # a document only
+        # a document only — on probe-bare, which carries no `done:` (probe-doc does, and that alone keeps it full)
+        _bare_terms = [is_bare(_nb["probe-bare"], {"probe-bare": ["docs/x.md"]}, {}),
                        is_bare(_nb["probe-adr"], {}, {}),                               # an ADR only
                        is_bare(_nb["probe-bare"], {}, {"probe-bare": [("t", "w")]}),    # a request only
                        is_bare(_nb["probe-bare"], {"probe-doc": ["docs/x.md"]}, {"probe-doc": [("t", "w")]})]
@@ -1625,6 +1629,25 @@ def _self_test_body() -> int:
            [(True, True), (True, True)])
 
     _child_html = render_goal({**_by19.get("probe-child", {"slug": "?"}), "fanout": {}, "head": "x"}) if _by19 else ""
+    # r1 review M1: a node whose ONLY content is `done:` or `was:` is a full card, so its Done and Was
+    # lines are drawn. Two nodes, one per clause, each with no document, ADR or request.
+    _dw = _check_features().parse_features(
+        "# F\n## P\n### dw-done\nfor: D.\ndone: 2026-02-01 09:00 \"closed & <kept>\"\n"
+        "### dw-was\nfor: W.\nwas: dw-old\n### dw-none\nfor: N.\n")[0]
+    with tempfile.TemporaryDirectory() as td_:
+        try:
+            _dwc = {a["slug"]: a for a in collect(_world(td_, {}), "", _dw, "")}
+        except (Exception, SystemExit) as e:
+            _dwc = {"err": f"{type(e).__name__}: {e}"}
+    _dwh = {s: render_goal({**_dwc.get(s, {"slug": "?", "goal": "?"}), "fanout": {}, "head": "x"})
+            for s in ("dw-done", "dw-was", "dw-none")}
+    check_("cards: a node with done or was is a full card",
+           ([_dwc.get(s, {}).get("bare") for s in ("dw-done", "dw-was", "dw-none")],
+            'blab">Done' in _dwh["dw-done"] and esc("closed & <kept>") in _dwh["dw-done"],
+            'blab">Was' in _dwh["dw-was"] and '<span class="chip">dw-old</span>' in _dwh["dw-was"],
+            'blab">Done' in _dwh["dw-was"], 'blab">Was' in _dwh["dw-done"], 'class="goal bare"' in _dwh["dw-none"]),
+           ([False, False, True], True, True, False, False, True))
+
     check_("done and was are shown",
            ("Done" in _doc_html and "2026-01-01 10:00" in _doc_html.split("Done", 1)[-1]
             and esc("Make the <probe> & `ship` it") in _doc_html.split("Done", 1)[-1],

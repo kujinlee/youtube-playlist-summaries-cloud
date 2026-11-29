@@ -718,8 +718,8 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "    return len({_row_key(r) for u in under for half in (\"primary\", \"shared\")",
-    "    return len([_row_key(r) for u in under for half in (\"primary\", \"shared\")"
+    "    return len({_row_key(r) for u in under for half in (\"primary\",)",
+    "    return len([_row_key(r) for u in under for half in (\"primary\",)"
    ],
    [
     "                if isinstance(r, dict) and not r.get(\"closed\")})",
@@ -790,5 +790,18 @@
    ]
   ],
   "expect": "links: each heading links the other two views"
+ },
+ {
+  "name": "a parent's subtree count reads the shared half too, so a row shared in from another branch inflates it",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    return len({_row_key(r) for u in under for half in (\"primary\",)",
+    "    return len({_row_key(r) for u in under for half in (\"primary\", \"shared\")"
+   ]
+  ],
+  "expect": [
+   "G7: a row shared into a subtree adds nothing to its parent"
+  ]
  }
 ]

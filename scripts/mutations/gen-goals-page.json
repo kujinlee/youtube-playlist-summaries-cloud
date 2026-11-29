@@ -344,8 +344,8 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "return node.slug not in anchored and not node.adrs",
-        "return not node.adrs"
+        "return (node.slug not in anchored and not node.adrs",
+        "return (not node.adrs"
       ]
     ],
     "expect": [
@@ -449,5 +449,27 @@
       ]
     ],
     "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a node carrying `done:` but nothing else is bare, so its card drops the Done line",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "            and not node.done and",
+        "            and"
+      ]
+    ],
+    "expect": "cards: a node with done or was is a full card"
+  },
+  {
+    "name": "a node carrying `was:` but nothing else is bare, so its card drops the Was line",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "and not node.done and not node.was)",
+        "and not node.done)"
+      ]
+    ],
+    "expect": "cards: a node with done or was is a full card"
   }
 ]

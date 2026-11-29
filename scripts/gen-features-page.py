@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 65 cases
+    python3 scripts/gen-features-page.py --self-test  # 66 cases
 
 WHY THIS EXISTS
 ---------------
@@ -357,13 +357,16 @@ def _row_key(r) -> object:
 
 
 def subtree_open(node: Node, matched: dict, by_slug: dict[str, Node]) -> int:
-    """The DISTINCT open rows under `node`: its own and every descendant's, primary AND shared. PURE.
+    """The DISTINCT open rows PRIMARY under `node`: its own and every descendant's. PURE.
 
-    ⛔ G7's first clause (spec §2.3): a row primary under one child and shared under another is ONE
-    ref under their parent, so it counts once — a sum over the subtree would count it twice.
-    `matched` is `match_rows`' shape ({slug: {"primary": [...], "shared": [...]}})."""
+    ⛔ G7 (spec §2.3): a shared row "adds nothing to that node's counts", so it adds nothing to a
+    subtree total either. A row primary in branch A and shared into branch B counts under A's
+    ancestors only; B's parent does not see it. The SHARED half is never read here. The set keeps a
+    row listed primary under two nodes of one subtree (a band that forgot to mark it shared) to one
+    ref — `g7_refusal` is what refuses such a page. `matched` is `match_rows`' shape
+    ({slug: {"primary": [...], "shared": [...]}})."""
     under = [node] + _descendants(node, by_slug)
-    return len({_row_key(r) for u in under for half in ("primary", "shared")
+    return len({_row_key(r) for u in under for half in ("primary",)
                 for r in (matched.get(u.slug) or {}).get(half) or []
                 if isinstance(r, dict) and not r.get("closed")})
 
@@ -377,7 +380,7 @@ def _matched_of(fragments: dict) -> dict:
 
 def subtree_html(n: Node, fragments: dict, nodes_by_slug: dict[str, Node]) -> str:
     """`N open in its subtree` beside a node WITH children (spec §3.2: a parent's count is the distinct
-    set under it); "" for a leaf, whose own count already is its subtree."""
+    set PRIMARY under it, `subtree_open`); "" for a leaf, whose own count already is its subtree."""
     if not any(k.parent == n.slug for k in nodes_by_slug.values()):
         return ""
     return (f'<span class="subtree">{subtree_open(n, _matched_of(fragments), nodes_by_slug)} '
@@ -390,7 +393,7 @@ def render_index(nodes: list[Node], fragments: dict, order: list[str]) -> str:
     ⛔ EACH LINE'S GAP COUNT IS ITS OWN NODE'S PRIMARY ROWS (G7, node-tree Task 18). A row carrying
     two tags is primary under its first tag's claimant (or its `epic:`) and SHARED under the others,
     where it adds nothing, so the lines sum to the distinct open rows. A node with children also
-    shows `subtree_open` — the distinct rows under it, a shared one counted once.
+    shows `subtree_open` — the distinct rows PRIMARY under it; a shared row adds nothing there either.
     """
     slugs = by_slug(nodes)
 
@@ -1792,14 +1795,37 @@ def _self_test_body() -> int:
     _pa_m = _m(_pa_rows)
     _so = lambda slug: _caught(lambda: subtree_open(_pby[slug], _pa_m, _pby))
     _pa_page = _caught(lambda: render(_pt, _frags(_pa_rows)))
+    # A row listed PRIMARY under two nodes of one subtree (a band that forgot to mark it shared) is one
+    # ref there; `g7_refusal` is what refuses that page, but the subtree total still counts it once.
+    _twice = {"kid": {"primary": [_pr(2, "(worker)")], "shared": []},
+              "kid2": {"primary": [_pr(2, "(ui)"), _pr(3, "(ui)")], "shared": []}}
     check("G7: a parent counts distinct rows",
           (_so("alpha"), _so("dev"), _so("kid"),
-           # Another placement, and a tree that knows only the trunk: nothing reaches it.
+           # Row 2 is only SHARED under beta, so it adds nothing there; a tree that knows only the
+           # trunk: nothing reaches it.
            _caught(lambda: subtree_open(_pby["beta"], _sh_m, _pby)),
            _caught(lambda: subtree_open(_pt[0], _pa_m, {_pt[0].slug: _pt[0]})),
            '3 open in its subtree' in _found(re.search(rf'id="{frag_id("alpha")}"[^>]*>\s*<summary.*?</summary>',
-                                                         str(_pa_page), re.S), 0)),
-          (3, 3, 2, 1, 0, True))
+                                                         str(_pa_page), re.S), 0),
+           _caught(lambda: subtree_open(_pby["alpha"], _twice, _pby))),
+          (3, 3, 2, 0, 0, True, 2))
+
+    # C1 (r1 review): a row PRIMARY in one branch and SHARED into another adds nothing to the second
+    # branch's parent. Row 10 is primary under gamma, shared under kid (alpha's child); row 11 the
+    # reverse. Two inputs, so a count that reads the shared half shows alpha 1 and 2, not 0 and 1.
+    _xb1 = [_pr(10, "(cloud) (worker)")]
+    _xb2 = _xb1 + [_pr(11, "(worker) (cloud)")]
+
+    def _xb_line(rows, slug):
+        head = _found(re.search(rf'id="{frag_id(slug)}"[^>]*>\s*<summary.*?</summary>',
+                                str(_caught(lambda: render(_pt, _frags(rows)))), re.S), 0)
+        return _found(re.search(r'(\d+) open in its subtree', str(head)), 1)
+    check("G7: a row shared into a subtree adds nothing to its parent",
+          [(_caught(lambda rs=rs: subtree_open(_pby["alpha"], _m(rs), _pby)),
+            _caught(lambda rs=rs: subtree_open(_pby["dev"], _m(rs), _pby)),
+            _xb_line(rs, "alpha"),
+            _caught(lambda rs=rs: g7_refusal(render(_pt, _frags(rs)), rs))) for rs in (_xb1, _xb2)],
+          [(0, 1, "0", None), (1, 2, "1", None)])
 
     # Two fixtures differing by ONE shared row: the primary counts on the page still sum to the
     # distinct open rows. A shared row counted where it is shown makes the second sum 5, not 4.

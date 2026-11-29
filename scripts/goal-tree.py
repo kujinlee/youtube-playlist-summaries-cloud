@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 651 cases
+    python3 scripts/goal-tree.py --self-test                 # 653 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -281,15 +281,37 @@ def resolve_snapshot(snap: dict, nodes) -> dict:
     """PURE. A LOGGED snapshot with every goal slug mapped to its CURRENT slug through `resolve` (spec §2.4: history is
     read through `was:`), the slug it was logged under kept as `then` when it differs, and the node's place in the
     tree as `tree_pos` — what `goal_numbers` orders a goal quoting no request by (spec §2.2: "in tree order"; r1 Codex
-    1). Applied BEFORE any two snapshots are compared, so a rename alone moves no thread and adds or removes no goal."""
+    1). Applied BEFORE any two snapshots are compared, so a rename alone moves no thread and adds or removes no goal.
+
+    ⛔ Two logged goals that now resolve to ONE slug (a node with `was: a, b`, or a former slug logged beside the
+    current one) MERGE into one goal, at the first one's place (r1 review M2): two would give the page two
+    `id="goal-<slug>"` sections, and any by-slug map would keep only the last. Their list fields (threads, requests,
+    …) are joined in log order, requests then ordered by time (stable); `then` is the one former slug, or the list of
+    them when there are several."""
     pos = {n.slug: k for k, n in enumerate(nodes)}
-    goals = []
+    goals: list[dict] = []
+    at: dict[str, int] = {}
     for g in snap.get("goals") or []:
         now = _CHECK_FEATURES.resolve(nodes, g["slug"])
         r = dict(g, slug=now, then=g["slug"]) if now is not None and now != g["slug"] else dict(g)
         if now in pos:
             r["tree_pos"] = pos[now]
-        goals.append(r)
+        if r["slug"] not in at:
+            at[r["slug"]] = len(goals)
+            goals.append(r)
+            continue
+        m = goals[at[r["slug"]]]
+        for k, v in r.items():
+            if isinstance(v, list) and isinstance(m.get(k, []), list):
+                m[k] = list(m.get(k) or []) + v
+            elif k not in m:
+                m[k] = v
+        if isinstance(m.get("requests"), list):
+            m["requests"] = sorted(m["requests"], key=lambda q: q.get("when") or "")
+        thens = [t for x in (m.get("then"), r.get("then")) for t in (x if isinstance(x, list) else [x]) if t]
+        thens = list(dict.fromkeys(thens))
+        if thens:
+            m["then"] = thens[0] if len(thens) == 1 else thens
     return dict(snap, goals=goals)
 
 
@@ -2519,7 +2541,10 @@ def goal_head(n, slug: str) -> str:
 
 
 def then_text(then) -> str:
-    """PURE. A goal logged under a former slug, ` · then: `old`` — said ONCE, on its heading (spec §3.3)."""
+    """PURE. A goal logged under a former slug, ` · then: `old`` — said ONCE, on its heading (spec §3.3). Two
+    logged goals merged by `resolve_snapshot` name each: ` · then: `a`, `b``."""
+    if isinstance(then, list):
+        return " · then: " + ", ".join(f"`{t}`" for t in then) if then else ""
     return f" · then: `{then}`" if then else ""
 
 
@@ -2668,12 +2693,19 @@ def tree_blocks(snap: dict, at=None, nodes=None) -> list:
                 "was": was.get(g["slug"], [])}
         blocks += _goal_blocks(g, at, numbers[i], goal_agenda_steps(g, snap.get("agenda")), meta,
                                shared.get(g["slug"], ()))
-    # spec §3.3: a node only `also` threads reach has its own section, unnumbered, in tree order (else by slug)
+    # spec §3.3: a node only `also` threads reach has its own section, unnumbered, in tree order (else by slug).
+    # So does a PARENT with no goal of its own whose subtree carries a thread (r1 review N1): listing it QUIET
+    # would read "nothing here" over a subtree that has work; its section carries that subtree's totals.
     order = {n.slug: k for k, n in enumerate(nodes)}
-    for slug in sorted((s for s in shared if s not in by_slug), key=lambda s: (order.get(s, len(order)), s)):
+    busy = {s for s, g in by_slug.items() if g["threads"] or g.get("placed")} | set(shared)
+    parents = {n.slug for n in nodes if n.slug not in by_slug and any(d in busy for d in below.get(n.slug, ()))}
+    for slug in sorted((s for s in set(shared) | parents if s not in by_slug), key=lambda s: (order.get(s, len(order)), s)):
         blocks += _goal_blocks({"slug": slug, "requests": [], "threads": []}, at, None, (),
-                               {"was": was.get(slug, [])}, shared[slug])
-    quiet = [n.slug for n in nodes if n.slug not in by_slug and n.slug not in shared]
+                               {"was": was.get(slug, []),
+                                "totals": goal_totals({"threads": []},
+                                                      [by_slug[s] for s in below.get(slug, ()) if s in by_slug])},
+                               shared.get(slug, ()))
+    quiet = [n.slug for n in nodes if n.slug not in by_slug and n.slug not in shared and n.slug not in parents]
     if quiet:
         # the view table: a node with no thread, no ledger entry and no request is listed by NAME only
         blocks += [("quiet", "QUIET — no thread, ledger entry or request: " + " · ".join(quiet),
@@ -3325,14 +3357,16 @@ def _xview_html(slug: str) -> str:
 
 def _quiet_html(b: tuple, ids: bool) -> str:
     """The QUIET line: each node by name, carrying `node_id` and its former slugs' ids on the live tree only, so a
-    `/goal-tree#goal-<slug>` link to a quiet node still lands (spec §3.5)."""
+    `/goal-tree#goal-<slug>` link to a quiet node still lands (spec §3.5) — and, like a section heading, its two
+    links to the same node on the other two views (`_xview_html`, G8; r1 review C2)."""
     head = b[1].split(": ", 1)[0] + ": "
     def one(slug, was):
         if not ids:
             return html.escape(slug)
         return (f'<span id="{html.escape(page_markup.node_id(slug), quote=True)}">{html.escape(slug)}</span>'
                 + "".join(f'<span class="sid" id="{html.escape(i, quote=True)}"></span>'
-                          for i in page_markup.second_ids("goal-tree", slug, was)))
+                          for i in page_markup.second_ids("goal-tree", slug, was))
+                + _xview_html(slug))
     return f'<p class="quiet">{html.escape(head)}' + " · ".join(one(q, w) for q, w in b[2]) + "</p>"
 
 
@@ -4828,6 +4862,40 @@ def _self_test_cases(*, outside: dict) -> int:
           _then(_ts(_tg("dev-speed", _lt("fix", 3)))),
           render_tree_html(resolve_snapshot(_hold, _t20n)).count("then:"))),
          (["GOAL 1 · dev-speed · then: `dev-speed-first`"], ["GOAL 2 · token-usage · then: `token-usage-first`"], [], 1))
+    # r1 review M2: two LOGGED goals that resolve to one slug merge into ONE section. Two inputs: a node merged
+    # from two former slugs (`was: m-a, m-b`), and a former slug logged beside the current one.
+    _mn = _CHECK_FEATURES.parse_features("# F\n## PRODUCT\n### merged\nfor: M.\nwas: m-a, m-b\n### other\nfor: O.\n")[0]
+    _rq_ = lambda w, q: {"when": w, "quote": q}
+    _mg1 = _ts(_tg("m-a", _lt("fix", 31), requests=[_rq_("2026-11-02 09:00", "second")]),
+               _tg("other", _lt("fix", 33)),
+               _tg("m-b", _lt("side", 32), requests=[_rq_("2026-11-01 09:00", "first")]))
+    _mg2 = _ts(_tg("merged", _lt("fix", 41)), _tg("m-b", _lt("side", 42)))
+    _mview = lambda s: (lambda r: ([(g["slug"], [t["key"] for t in g["threads"]], [q["quote"] for q in g["requests"]],
+                                     g.get("then")) for g in r["goals"]],
+                                   render_tree_html(r, ids=True, nodes=_mn).count('id="goal-merged"'),
+                                   [ln for ln in tree_lines(r, nodes=_mn) if ln.startswith("GOAL")]))(
+        resolve_snapshot(s, _mn))
+    case("history: two logged goals for one node merge into one section",
+         _t20(lambda: (_mview(_mg1), _mview(_mg2))),
+         (([("merged", ["fix · PR #31", "side · PR #32"], ["first", "second"], ["m-a", "m-b"]),
+            ("other", ["fix · PR #33"], [], None)], 1,
+           ['GOAL 1 · merged · then: `m-a`, `m-b` (2026-11-01 09:00) "first"', "GOAL 2 · other"]),
+          ([("merged", ["fix · PR #41", "side · PR #42"], [], "m-b")], 1, ["GOAL 1 · merged · then: `m-b`"])))
+    # r1 review N1: a parent with no goal of its own whose subtree carries a thread is not QUIET — it has its own
+    # unnumbered section with the subtree's totals. Two inputs (one and two threads under its child `fast-ci`).
+    _pq1 = _ts(_tg("fast-ci", _lt("fix", 2)))
+    _pq2 = _ts(_tg("fast-ci", _lt("fix", 2), _lt("side", 3)), _tg("token-usage", _lt("fix", 4)))
+    _pview = lambda s: ([ln for ln in tree_lines(s, nodes=_t20n) if ln.startswith(("QUIET", "NODE", "GOAL"))],
+                        _tot(s, "dev-speed", _t20n),
+                        render_tree_html(s, ids=True, nodes=_t20n).count('id="goal-dev-speed"'))
+    case("a parent whose subtree has a thread is not quiet",
+         _t20(lambda: (_pview(_pq1), _pview(_pq2))),
+         ((["GOAL 1 · fast-ci", "NODE · dev-speed",
+            "QUIET — no thread, ledger entry or request: token-usage · memory-recall · quiet-one · quiet-two"],
+           {"items": 1, "lines": 1}, 1),
+          (["GOAL 1 · fast-ci", "GOAL 2 · token-usage", "NODE · dev-speed",
+            "QUIET — no thread, ledger entry or request: memory-recall · quiet-one · quiet-two"],
+           {"items": 2, "lines": 2}, 1)))
     _quiet = lambda s, nodes=_t20n: [ln for ln in tree_lines(s, nodes=nodes) if ln.startswith("QUIET")]
     def _wq(nodes):
         """The QUIET paragraph `write_page` writes, given `nodes` — the page's own call site, not the renderer's."""
@@ -4835,8 +4903,14 @@ def _self_test_cases(*, outside: dict) -> int:
             out = pathlib.Path(d) / "q.html"
             write_page(out, [_sh1], "2026-11-28 10:05", composer=[sys.executable, "-c", "pass"], nodes=nodes)
             page = out.read_text()
-        return re.sub(r"<[^>]+>", "", page.split('<p class="quiet">', 1)[1].split("</p>", 1)[0]) \
-            if '<p class="quiet">' in page else None
+        if '<p class="quiet">' not in page:
+            return None
+        q = page.split('<p class="quiet">', 1)[1].split("</p>", 1)[0]
+        # each quiet name: (its text, its id, its two cross-view links) — then the line's text without the links
+        named = [(html.unescape(m.group(2)), m.group(1),
+                  re.findall(r'href="([^"]+)"', m.group(3).split('<span id="', 1)[0]))
+                 for m in re.finditer(r'<span id="([^"]+)">([^<]*)</span>(.*?)(?=<span id="|$)', q, re.S)]
+        return re.sub(r"<[^>]+>", "", re.sub(r' <span class="xviews">.*?</span>', "", q)), named
     _rq = lambda nodes: [ln for ln in render_text(_sh1, nodes=nodes).split("\n") if ln.startswith("QUIET")]
     _pq = lambda nodes: '<p class="quiet">' in render_page([_sh1], "2026-11-28 10:05", nodes=nodes)
     case("a quiet node is listed by name",
@@ -4845,7 +4919,9 @@ def _self_test_cases(*, outside: dict) -> int:
          (["QUIET — no thread, ledger entry or request: fast-ci · quiet-one · quiet-two"],
           ["QUIET — no thread, ledger entry or request: dev-speed · token-usage · memory-recall · quiet-two"], [],
           ["QUIET — no thread, ledger entry or request: fast-ci · quiet-one · quiet-two"], [], True, False,
-          "QUIET — no thread, ledger entry or request: fast-ci · quiet-one · quiet-two", None))
+          ("QUIET — no thread, ledger entry or request: fast-ci · quiet-one · quiet-two",
+           [(q, f"goal-{q}", [f"/goals#goal-{q}", f"/features#goal-{q}"]) for q in ("fast-ci", "quiet-one", "quiet-two")]),
+          None))
     _secs = lambda s, nodes=_t20n: re.findall(r'<section class="goal" id="([^"]+)">',
                                               render_tree_html(s, ids=True, nodes=nodes))
     case("ids: the section id is node_id",
@@ -4875,7 +4951,7 @@ def _self_test_cases(*, outside: dict) -> int:
            "goal-memory-recall", "goal-quiet-two"], "goal-quiet-one"))
     # Task 21 (spec §3.5, G8): each section's heading on the LIVE tree links the node's card on the other two
     # views, by `key_link("node", …)`; at two slugs, and the tree must parse. A past tree carries no node ids, so
-    # it carries no links either; the QUIET line has no heading per node, so it keeps its plain names.
+    # it carries no links either. A QUIET node carries its two links too (r1 review C2): "a quiet node is listed by name".
     _xv = lambda h_, slug: [x for x in re.findall(r'<a [^>]*href="([^"]*)"', h_)
                             if x in (f"/goals#goal-{slug}", f"/features#goal-{slug}")]
     _h3 = lambda page: "".join(re.findall(r'<h3 class="goal-h">.*?</h3>', page, re.S))
@@ -4883,10 +4959,11 @@ def _self_test_cases(*, outside: dict) -> int:
          _t20(lambda: ([_xv(_h3(_p1()), sl) for sl in ("dev-speed", "token-usage")],
                        page_markup.subset_problems(_p1()), _xv(render_tree_html(_sh1, nodes=_t20n), "dev-speed"))),
          ([[f"/goals#goal-{sl}", f"/features#goal-{sl}"] for sl in ("dev-speed", "token-usage")], [], []))
-    _pr = ("2026-11-12", 'fixture order: alpha, then beta, then the rest', ["dev-speed", "token-usage"])
+    # r1 review C3: the fixture words carry `&`, `<` and `"`, so the page must ESCAPE them and `--print` keep them RAW.
+    _pr = ("2026-11-12", 'fixture & order: <alpha> then "beta"', ["dev-speed", "token-usage"])
     _prd = derive(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #21 · a\n'), src(priority=_pr),
                   "2026-11-28 10:00")
-    _prd2 = dict(_prd, priority={"date": "2026-11-13", "words": "only memory", "order": ["memory-recall"]})
+    _prd2 = dict(_prd, priority={"date": "2026-11-13", "words": 'only "memory" <b>&</b>', "order": ["memory-recall"]})
     _pline = lambda page: html.unescape(re.sub(r"<[^>]+>", "", page.split('<p class="priority">', 1)[1]
                                                .split("</p>", 1)[0])) if '<p class="priority">' in page else None
     _plinks = lambda page: re.findall(r'href="([^"]+)"', page.split('<p class="priority">', 1)[1].split("</p>", 1)[0])
@@ -4894,12 +4971,17 @@ def _self_test_cases(*, outside: dict) -> int:
          _t20(lambda: (_prd["priority"], agenda_lines(_prd)[:1], agenda_lines(_prd2)[:1],
           _pline(render_page([_prd], "2026-11-28 10:05")) == agenda_lines(_prd)[0],
           _pline(agenda_html(dict(_prd2, agenda=None))) == agenda_lines(_prd2)[0],
-          render_text(_prd).split("\n").count(agenda_lines(_prd)[0]), _plinks(agenda_html(_prd)))),
-         ({"date": "2026-11-12", "words": "fixture order: alpha, then beta, then the rest",
+          render_text(_prd).split("\n").count(agenda_lines(_prd)[0]), _plinks(agenda_html(_prd)),
+          # escaped on the page (raw `<alpha>` would be a tag), raw in `--print`; at two snapshots
+          [(esc_ in agenda_html(x), raw_.split(" ")[-1] in agenda_html(x), raw_ in render_text(x))
+           for x, raw_, esc_ in ((_prd, 'fixture & order: <alpha> then "beta"',
+                                  '&quot;fixture &amp; order: &lt;alpha&gt; then &quot;beta&quot;&quot;'),
+                                 (_prd2, 'only "memory" <b>&</b>', '&quot;only &quot;memory&quot; &lt;b&gt;&amp;&lt;/b&gt;&quot;'))])),
+         ({"date": "2026-11-12", "words": 'fixture & order: <alpha> then "beta"',
            "order": ["dev-speed", "token-usage"]},
-          ['PRIORITY 2026-11-12 "fixture order: alpha, then beta, then the rest" · dev-speed > token-usage'],
-          ['PRIORITY 2026-11-13 "only memory" · memory-recall'], True, True, 1,
-          ["/goal-tree#goal-dev-speed", "/goal-tree#goal-token-usage"]))
+          ['PRIORITY 2026-11-12 "fixture & order: <alpha> then "beta"" · dev-speed > token-usage'],
+          ['PRIORITY 2026-11-13 "only "memory" <b>&</b>" · memory-recall'], True, True, 1,
+          ["/goal-tree#goal-dev-speed", "/goal-tree#goal-token-usage"], [(True, False, True), (True, False, True)]))
     _nop = derive(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #21 · a\n'), src(), "2026-11-28 10:00")
     case("agenda: no PRIORITY, no line",
          _t20(lambda: ("priority" in _nop, agenda_lines(_nop), agenda_lines(dict(_nop, agenda=None)), "PRIORITY" in render_text(_nop),
