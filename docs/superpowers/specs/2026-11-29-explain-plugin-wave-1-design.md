@@ -193,7 +193,9 @@ server. Other answers to Q1 change it, and each is priced there.
   2. *Registration and runner present, the page's generator absent*: **404**, first line
      `not installed: goals — NOT REBUILT.`, and the runner is not started.
   3. *Everything present* (this repository): the set of rebuildable pages and every response is what it is today.
-- **Registration is trusted narrowly.** The file must be exactly `{"runner": "<bare script name>.py"}`; the name
+- **Registration WIDENS the server's allow-list, under a trust rule** (round 4, Codex). Today the runner and the
+  four page keys are literals in the server (`REGEN_RUNNER`, `REGENERABLE` in `explainer-serve.py`); under
+  registration any marked script in `scripts/` can be selected and can bring its own keys. The file must be exactly `{"runner": "<bare script name>.py"}`; the name
   must resolve to a file in the server's own `scripts/` directory; that file must declare itself a page runner
   (a marker in its own source) and carry a page table whose values are bare script names. Anything else refuses
   the start and says why. Whoever can edit `scripts/` can still add a runner, the same trust as editing the server
