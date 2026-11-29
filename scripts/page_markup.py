@@ -26,7 +26,7 @@ corpora carrying a `*` inside backticks survive. Widening the feature set on the
 stacked-pass implementations would have corrupted all 39.
 
 IT IS ALSO THE ONE LINK FUNCTION (backlog #470). `key_link` is the only place an href to a key's
-home page is built — a backlog row, a PR, a goal, a feature, a goal-tree thread —
+home page is built — a backlog row, a PR, a node (on any of its three views), a goal, a feature, a goal-tree thread —
 and `scan` / `link_html` render every `backlog #N` and `PR #N` they meet as that link.
 `scripts/check-page-links.py` is the guard: no such href built anywhere else in `scripts/`, no key
 left unlinked on a built page, no internal fragment without its id. Both read a page only inside the
@@ -179,21 +179,69 @@ def feature_id(name: str) -> str:
     return f"{FEATURE_ID_PREFIX}{name}"
 
 
+# The three pages a node of `docs/features.md` has a card on (goal node tree, spec §3.5). ONE node id
+# on all three, so a link names the page and the node, and never a per-page id rule.
+NODE_VIEWS = ("goals", "features", "goal-tree")
+NODE_ID_PREFIX = "goal-"
+
+
+def node_id(slug: str) -> str:
+    """A node's element id on every view. ONE rule for the id a view EMITS and the fragment
+    `key_link("node", …)` LINKS to, so the two cannot disagree."""
+    return f"{NODE_ID_PREFIX}{slug}"
+
+
+def _view(view) -> str:
+    """`view` when it names one of `NODE_VIEWS`; RAISES otherwise — an omitted view included, since
+    a node has a card on three pages and a guessed one is a link to the wrong page."""
+    if view not in NODE_VIEWS:
+        raise ValueError(f"node view must be one of {NODE_VIEWS}, got {view!r}")
+    return view
+
+
+@functools.lru_cache(maxsize=1)
+def chrome_ids() -> frozenset[str]:
+    """The element ids the page chrome emits, read from `page_chrome.chrome_bar`'s own markup with
+    every control on — derived, never a hand list, so a new chrome control is covered on arrival."""
+    import page_chrome
+    toks, _ = page_tokens(page_chrome.chrome_bar("x", "", refresh=True, textstyle=True))
+    return frozenset(v for t in toks if t.kind in ("start", "startend") for k, v in t.attrs if k == "id")
+
+
+def second_ids(view: str, slug: str, was: tuple[str, ...] = ()) -> list[str]:
+    """A node's OLD element ids on `view`, kept for one release beside `node_id` so an old link or a
+    bookmark still lands (spec §3.5): `goal_id` on `/goals`; on `/features` the bare `<slug>` the
+    spec names AND the `feature_id` the page emitted; none on `/goal-tree`; then `node_id` of each
+    former (`was:`) slug. In order, without duplicates.
+
+    The bare id is NOT returned for a slug that equals a chrome id (`chrome-theme`): the chrome comes
+    first and `getElementById` returns it, the collision `feature_id`'s prefix exists to prevent. A
+    node-to-node collision is not filtered here: G6 refuses every slug pair that would share an id."""
+    _view(view)
+    bare = [] if slug in chrome_ids() else [slug]
+    old = {"goals": [goal_id(slug)], "features": bare + [feature_id(slug)], "goal-tree": []}[view]
+    return list(dict.fromkeys(old + [node_id(w) for w in was]))
+
+
 def thread_id(key: str) -> str:
     """The goal tree's element id for a thread key (`backlog-5`, `pr-20`). ONE rule for the id the
     tree EMITS and the fragment `key_link("thread", …)` LINKS to, so the two cannot disagree."""
     return f"t-{key}"
 
 
-def key_link(kind: str, key, repo: str | None = None) -> str | None:
+def key_link(kind: str, key, repo: str | None = None, *, view: str | None = None) -> str | None:
     """THE ONE place an href to a key's home page is built (backlog #470). The href, or None when
     no honest link exists — the caller then renders the key as plain text.
 
-    kind: `backlog` (row number) · `PR` (number; needs `repo`) · `goal` / `feature` (slug) ·
+    kind: `backlog` (row number) · `PR` (number; needs `repo`) · `node` (slug; needs `view`, one of
+    `NODE_VIEWS`) · `goal` / `feature` (slug; kept until every page links by `node`) ·
     `thread` (`backlog-N` / `pr-N`). (⟳ dashboard-retire S3: the `dashboard` kind retired with its page.)
     An unknown kind RAISES: a caller with a new kind of key must add it here, not build its own.
     """
     key = str(key)
+    if kind == "node":
+        _view(view)
+        return f"/{view}#{node_id(key)}" if SLUG.fullmatch(key) else None
     if kind == "backlog":
         return f"/backlog-table#i{key}" if key.isdigit() and not missing_row(kind, key) else None
     if kind == "PR":
@@ -998,6 +1046,38 @@ def _self_test_body() -> int:
         case("key_link: an unknown kind RAISES", "returned", "raised")
     except ValueError:
         case("key_link: an unknown kind RAISES", "raised", "raised")
+
+    # ── ONE node kind with a view (goal node tree, spec §3.5). Two slugs, so a constant cannot pass.
+    case("key_link: a node on each view",
+         [key_link("node", s, view=v) for s in ("dev-speed", "x") for v in ("goals", "features", "goal-tree")],
+         ["/goals#goal-dev-speed", "/features#goal-dev-speed", "/goal-tree#goal-dev-speed",
+          "/goals#goal-x", "/features#goal-x", "/goal-tree#goal-x"])
+
+    def _raises(fn) -> str:
+        try:
+            fn()
+        except ValueError:
+            return "raised"
+        return "returned"
+    case("key_link: an unknown view raises",
+         [_raises(lambda: key_link("node", "dev-speed", view="backlog-table")),
+          _raises(lambda: key_link("node", "dev-speed", view="goals"))], ["raised", "returned"])
+    case("key_link: a node needs a view",
+         [_raises(lambda: key_link("node", "dev-speed")),
+          _raises(lambda: key_link("node", "dev-speed", view="features"))], ["raised", "returned"])
+    case("key_link: a non-slug yields no link",
+         [key_link("node", k, view="goals") for k in ("Dev Speed", 'a"b', "dev-speed")],
+         [None, None, "/goals#goal-dev-speed"])
+    case("second_ids: bare, f- and former slugs",
+         [second_ids("features", "dev-speed", ("dev-speed-first", "harness-speed")),
+          second_ids("features", "x", ("old-x", "old-x", "older-x")),
+          second_ids("goals", "x", ("old-x",)), second_ids("goal-tree", "x", ("old-x",))],
+         [["dev-speed", "f-dev-speed", "goal-dev-speed-first", "goal-harness-speed"],
+          ["x", "f-x", "goal-old-x", "goal-older-x"], ["g-x", "goal-old-x"], ["goal-old-x"]])
+    case("second_ids: no bare id on a chrome collision",
+         [second_ids("features", "chrome-theme", ("was-theme",)),
+          second_ids("features", "chrome-themes", ("was-theme",))],
+         [["f-chrome-theme", "goal-was-theme"], ["chrome-themes", "f-chrome-themes", "goal-was-theme"]])
     # ⟳ dashboard-retire S3: the dashboard page retired, so its kind is unknown — an href to it is refused.
     # The kind is named through a variable: a literal `key_link("dashboard", …)` is exactly what K8
     # (`check-retired-references.py`) refuses, and this case is the one place that call is MEANT to fail.

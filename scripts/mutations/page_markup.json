@@ -975,5 +975,60 @@
    ]
   ],
   "expect": "key_link: feature"
+ },
+ {
+  "name": "node view: the membership test is gone, so any view (or none) builds a link",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if view not in NODE_VIEWS:\n",
+    "    if False:\n"
+   ]
+  ],
+  "expect": "key_link: an unknown view raises"
+ },
+ {
+  "name": "node id: the shared goal- prefix is dropped, so a node link names a bare slug",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "NODE_ID_PREFIX = \"goal-\"",
+    "NODE_ID_PREFIX = \"\""
+   ]
+  ],
+  "expect": "key_link: a node on each view"
+ },
+ {
+  "name": "second_ids: the former-slug loop is dropped, so a was: slug gets no id",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return list(dict.fromkeys(old + [node_id(w) for w in was]))",
+    "    return list(dict.fromkeys(old))"
+   ]
+  ],
+  "expect": "second_ids: bare, f- and former slugs"
+ },
+ {
+  "name": "second_ids: the bare <slug> id on /features is dropped",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "\"features\": bare + [feature_id(slug)]",
+    "\"features\": [feature_id(slug)]"
+   ]
+  ],
+  "expect": "second_ids: bare, f- and former slugs"
+ },
+ {
+  "name": "second_ids: the chrome-collision filter is dropped, so a node can take a chrome control's id",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    bare = [] if slug in chrome_ids() else [slug]",
+    "    bare = [slug]"
+   ]
+  ],
+  "expect": "second_ids: no bare id on a chrome collision"
  }
 ]

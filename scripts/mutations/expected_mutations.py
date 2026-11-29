@@ -702,7 +702,9 @@ EXPECTED_MUTATIONS = {
     # and the button-scope list (F3, +3). The table-text anchor rebound to `x.strip(ASCII_WHITESPACE)`.
     # ⟳ 2026-11-23, PR #624 review round 2: 79 -> 80. `key_link("feature")` targets the prefixed
     # card id (`feature_id`), so a feature link names the card and never the page chrome (+1).
-    "scripts/page_markup.py": 80,
+    # ⟳ 2026-11-28, goal node tree Task 17: 80 -> 85. The `node` kind's view membership, the shared
+    # `goal-` id prefix, and `second_ids`' former-slug loop, bare id and chrome-collision filter (+5).
+    "scripts/page_markup.py": 85,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules

@@ -2733,6 +2733,9 @@ def _self_test_body() -> int:
         # load) and `check-sweep-growth.py` -> `fixture_git.py` (its self-test's isolation). Lost: 0 — no other file changed edges.
         # ⟳ 2026-11-28 merge of master (#755) into stop-hook-warning-label (#756): 366 / b6e3cddb34aa5596 = the UNION of
         # the two parents (branch 364, master 365, shared 363), each measured from its own `git archive`; 0 gained, 0 lost.
+        # ⟳ 2026-11-28 node-tree plan S4 Task 17 (one node id): 366 + 1 = 367 / 661323277717d5e4, diffed by hand (sorted,
+        # `diff`) against 737360ff's `git archive`, which reproduces 366 / b6e3cddb34aa5596. Gained: `page_markup.py` ->
+        # `page_chrome.py` (`chrome_ids` reads the chrome's own ids from `chrome_bar`, by import). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2744,7 +2747,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (366, "b6e3cddb34aa5596", []))
+             (367, "661323277717d5e4", []))
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 1 if fail else 0
