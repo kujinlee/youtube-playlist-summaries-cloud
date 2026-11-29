@@ -7549,5 +7549,49 @@
       ]
     ],
     "expect": "a parent whose subtree has a thread is not quiet"
+  },
+  {
+    "name": "a logged thread's also slug is not read through was: (r2 Codex M1)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            r[\"threads\"] = [thread_now(t) for t in r[\"threads\"]]",
+        "            r[\"threads\"] = list(r[\"threads\"])"
+      ]
+    ],
+    "expect": "history: an also slug reads through was:"
+  },
+  {
+    "name": "a logged PRIORITY order is not read through was: (r2 Codex M1, the class search)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "order=list(dict.fromkeys(now_of(o) for o in snap[\"priority\"][\"order\"]))",
+        "order=list(snap[\"priority\"][\"order\"])"
+      ]
+    ],
+    "expect": "history: priority order and done_open read through was:"
+  },
+  {
+    "name": "two copies of one key in a merged goal stay two threads (r2 Codex M2)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "goals = [dict(g, threads=_merge_threads(g[\"threads\"]))",
+        "goals = [dict(g, threads=list(g[\"threads\"]))"
+      ]
+    ],
+    "expect": "history: one key in two merged goals is ONE thread, and a change to either copy is seen"
+  },
+  {
+    "name": "changes() ignores a merged thread's copies (r2 Codex M2)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                                                                        b[k].get(\"copies\")):",
+        "                                                                        a[k].get(\"copies\")):"
+      ]
+    ],
+    "expect": "history: one key in two merged goals is ONE thread, and a change to either copy is seen"
   }
 ]

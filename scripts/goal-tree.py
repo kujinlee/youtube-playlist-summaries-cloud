@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 653 cases
+    python3 scripts/goal-tree.py --self-test                 # 656 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -287,13 +287,33 @@ def resolve_snapshot(snap: dict, nodes) -> dict:
     current one) MERGE into one goal, at the first one's place (r1 review M2): two would give the page two
     `id="goal-<slug>"` sections, and any by-slug map would keep only the last. Their list fields (threads, requests,
     …) are joined in log order, requests then ordered by time (stable); `then` is the one former slug, or the list of
-    them when there are several."""
+    them when there are several.
+
+    ⛔ EVERY slug the snapshot names is read through `was:`, not only `goals[].slug` (r2 Codex M1): a thread's `also`
+    (what `shared_refs` reads), the PRIORITY `order`, and each `done_open` slug — each deduplicated in log order, an
+    unknown slug kept as written. An `also` left at a former slug drew a `NODE · old` section, listed the current
+    node QUIET, and gave the page a second `id="goal-old"`.
+
+    ⛔ Threads with the SAME KEY in one goal (two merged goals may each hold `fix · PR #1`) become ONE thread
+    (`_merge_threads`, r2 Codex M2), so the page shows it once, its refs count once (G7), and `changes()`'s
+    `(slug, key)` index cannot keep only the last copy."""
     pos = {n.slug: k for k, n in enumerate(nodes)}
     goals: list[dict] = []
     at: dict[str, int] = {}
+
+    def now_of(slug):
+        n_ = _CHECK_FEATURES.resolve(nodes, slug) if isinstance(slug, str) else None
+        return slug if n_ is None else n_
+
+    def thread_now(t):
+        if not t.get("also"):
+            return t
+        return dict(t, also=list(dict.fromkeys(now_of(a) for a in t["also"])))
     for g in snap.get("goals") or []:
         now = _CHECK_FEATURES.resolve(nodes, g["slug"])
         r = dict(g, slug=now, then=g["slug"]) if now is not None and now != g["slug"] else dict(g)
+        if isinstance(r.get("threads"), list):
+            r["threads"] = [thread_now(t) for t in r["threads"]]
         if now in pos:
             r["tree_pos"] = pos[now]
         if r["slug"] not in at:
@@ -312,7 +332,66 @@ def resolve_snapshot(snap: dict, nodes) -> dict:
         thens = list(dict.fromkeys(thens))
         if thens:
             m["then"] = thens[0] if len(thens) == 1 else thens
-    return dict(snap, goals=goals)
+    goals = [dict(g, threads=_merge_threads(g["threads"])) if isinstance(g.get("threads"), list) else g for g in goals]
+    out = dict(snap, goals=goals)
+    if isinstance(snap.get("priority"), dict) and isinstance(snap["priority"].get("order"), list):
+        out["priority"] = dict(snap["priority"], order=list(dict.fromkeys(now_of(o) for o in snap["priority"]["order"])))
+    if isinstance(snap.get("done_open"), list):
+        seen: set = set()
+        out["done_open"] = []
+        for d in snap["done_open"]:
+            d = dict(d, slug=now_of(d.get("slug"))) if isinstance(d, dict) else d
+            k = d.get("slug") if isinstance(d, dict) else None
+            if k is not None and k in seen:
+                continue
+            seen.add(k)
+            out["done_open"].append(d)
+    return out
+
+
+def _merge_threads(threads: list) -> list:
+    """PURE. Threads sharing a `key` in ONE goal as ONE thread, at the first copy's place (r2 Codex M2). The
+    combination, in LOG ORDER:
+    - its base (every scalar field: relation, refs, merge times, `by_cell`, …) is the first copy whose state is not
+      LANDED, else the first copy — open work beats a landed reading, as the tree's cost rule says;
+    - `what` and `detail` are each copy's, distinct ones joined in log order (` / ` and ` | `);
+    - `also` and `entries` are the copies' union in log order (`entries` by id);
+    - `copies` holds each copy's `(state, by_cell, detail)` in log order — what `changes()` compares besides the
+      merged state and detail, so a change to EITHER copy is a change (and `said_through` sees it in the fingerprint).
+    A key held once is returned as it is (no `copies`)."""
+    order: list = []
+    by_key: dict = {}
+    for t in threads:
+        k = t.get("key") if isinstance(t, dict) else None
+        if k is None:
+            order.append([t])
+            continue
+        if k not in by_key:
+            by_key[k] = [t]
+            order.append(by_key[k])
+        else:
+            by_key[k].append(t)
+    out = []
+    for cs in order:
+        if len(cs) == 1:
+            out.append(cs[0])
+            continue
+        base = next((c for c in cs if c.get("state") not in LANDED), cs[0])
+        m = dict(base)
+        m["what"] = " / ".join(dict.fromkeys(str(c.get("what", "")) for c in cs))
+        m["detail"] = " | ".join(dict.fromkeys(str(c.get("detail", "")) for c in cs))
+        also = list(dict.fromkeys(a for c in cs for a in c.get("also") or []))
+        if also:
+            m["also"] = also
+        if any(c.get("entries") for c in cs):
+            firsts: dict = {}
+            for c in cs:
+                for x in c.get("entries") or []:
+                    firsts.setdefault(str(x.get("id")), x)
+            m["entries"] = list(firsts.values())
+        m["copies"] = [[c.get("state"), bool(c.get("by_cell")), c.get("detail")] for c in cs]
+        out.append(m)
+    return out
 
 
 def said_through(snap: dict, nodes) -> str:
@@ -1350,7 +1429,9 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
             out.append(f"added [{b[k]['relation']}] {k[1].split(' · ', 1)[1]}: "
                        f"{GLYPH[b[k]['state']]} " + (f"{TICKED} — " if b[k].get("by_cell") else "")
                        + b[k]["detail"])
-        elif (_said_state(a[k]), a[k]["detail"]) != (_said_state(b[k]), b[k]["detail"]):
+        elif (_said_state(a[k]), a[k]["detail"], a[k].get("copies")) != (_said_state(b[k]), b[k]["detail"],
+                                                                        b[k].get("copies")):
+            # r2 Codex M2: `copies` — a thread merged from two logged copies (`_merge_threads`) changes when EITHER does
             out.append(f"[{b[k]['relation']}] {k[1].split(' · ', 1)[1]}: {_said_state(a[k])} → "
                        f"{GLYPH[b[k]['state']]} {_said_state(b[k])} — {b[k]['detail']}")
     out += [f"removed [{a[k]['relation']}] {k[1].split(' · ', 1)[1]}" for k in a if k not in b and k not in handed]
@@ -4881,6 +4962,53 @@ def _self_test_cases(*, outside: dict) -> int:
             ("other", ["fix · PR #33"], [], None)], 1,
            ['GOAL 1 · merged · then: `m-a`, `m-b` (2026-11-01 09:00) "first"', "GOAL 2 · other"]),
           ([("merged", ["fix · PR #41", "side · PR #42"], [], "m-b")], 1, ["GOAL 1 · merged · then: `m-b`"])))
+    # r2 Codex M1: EVERY slug a logged snapshot names reads through `was:` — a thread's `also` too, not only the goal
+    # slug. Two inputs: one thread shared with the former slug `old`; and two threads, one shared with `old` beside
+    # `prim2`, one with the current `current`. Each: no `NODE · old` section, `current` not QUIET, ONE `id="goal-old"`.
+    _wn = _CHECK_FEATURES.parse_features("# F\n## PRODUCT\n### current\nfor: C.\nwas: old\n### prim\nfor: P.\n"
+                                         "### prim2\nfor: Q.\n### idle\nfor: I.\n")[0]
+    _wa1 = _ts(_tg("prim", _lt("fix", 51, ("old",))))
+    _wa2 = _ts(_tg("prim", _lt("fix", 52, ("old", "prim2")), _lt("side", 53, ("current",))))
+    _wview = lambda s: (lambda r: ([ln for ln in tree_lines(r, nodes=_wn) if ln.startswith(("NODE", "QUIET", "↔"))],
+                                   render_tree_html(r, ids=True, nodes=_wn).count('id="goal-old"'),
+                                   [t.get("also") for g in r["goals"] for t in g["threads"]]))(resolve_snapshot(s, _wn))
+    case("history: an also slug reads through was:",
+         _t20(lambda: (_wview(_wa1), _wview(_wa2))),
+         ((["NODE · current", "↔ shared · [fix] PR #51 · w51 — primary: prim",
+            "QUIET — no thread, ledger entry or request: prim2 · idle"], 1, [["current"]]),
+          (["NODE · current", "↔ shared · [fix] PR #52 · w52 — primary: prim",
+            "↔ shared · [side] PR #53 · w53 — primary: prim", "NODE · prim2",
+            "↔ shared · [fix] PR #52 · w52 — primary: prim", "QUIET — no thread, ledger entry or request: idle"], 1,
+           [["current", "prim2"], ["current"]])))
+    # ...and so do the PRIORITY order and each `done_open` slug (deduplicated in log order), at two snapshots
+    _wp = lambda order, dn: resolve_snapshot(_ts(_tg("prim", _lt("fix", 54)),
+                                                 priority={"date": "2026-11-12", "words": "w", "order": order},
+                                                 done_open=[{"slug": d, "done": "x"} for d in dn]), _wn)
+    case("history: priority order and done_open read through was:",
+         _t20(lambda: [(r["priority"]["order"], [d["slug"] for d in r["done_open"]], agenda_lines(r)[:1])
+                       for r in (_wp(["old", "prim"], ["old"]), _wp(["prim", "current", "old"], ["current", "old"]))]),
+         [(["current", "prim"], ["current"], ['PRIORITY 2026-11-12 "w" · current > prim']),
+          (["prim", "current"], ["current"], ['PRIORITY 2026-11-12 "w" · prim > current'])])
+    # r2 Codex M2: two merged goals each holding `fix · PR #61` become ONE thread, carrying BOTH copies' compared
+    # content — a change to the FIRST copy only, or to the SECOND only, is each a change (`changes`, `said_through`).
+    _dc = lambda d1, d2, s2="open": _ts(_tg("m-a", dict(_lt("fix", 61), detail=d1)),
+                                        _tg("m-b", dict(_lt("fix", 61, state=s2), detail=d2)))
+    _dpre, _dp1, _dp2 = _dc("one", "two"), _dc("one changed", "two"), _dc("one", "two changed")
+    _dr = lambda s: resolve_snapshot(s, _mn)
+    case("history: one key in two merged goals is ONE thread, and a change to either copy is seen",
+         _t20(lambda: ([(g["slug"], [t["key"] for t in g["threads"]]) for g in _dr(_dpre)["goals"]],
+                       [ln for ln in tree_lines(_dr(_dpre), nodes=_mn) if "PR #61 ·" in ln],
+                       _tot(_dr(_dpre), "merged", _mn),
+                       changes(_dr(_dpre), _dr(_dp1)), changes(_dr(_dpre), _dr(_dp2)), changes(_dr(_dpre), _dr(_dpre)),
+                       changes(_dr(_dpre), _dr(_dc("one", "two", s2="merged"))),
+                       [said_through(_dpre, _mn) == said_through(x, _mn) for x in (_dp1, _dp2, _dpre)],
+                       # the tree decides what a snapshot says: a former slug says the same as its node under `_mn`,
+                       # and not under a tree that never named it
+                       [said_through(_ts(_tg("m-a", _lt("fix", 61))), t_) == said_through(_ts(_tg("merged", _lt("fix", 61))), t_)
+                        for t_ in (_mn, _t20n)])),
+         ([("merged", ["fix · PR #61"])], ["   └─ ⏳ PR #61 · w61 — one | two"], {"items": 1, "lines": 1},
+          ["[fix] PR #61: open → ⏳ open — one changed | two"], ["[fix] PR #61: open → ⏳ open — one | two changed"],
+          [NO_READER_CHANGE], ["[fix] PR #61: open → ⏳ open — one | two"], [False, False, True], [True, False]))
     # r1 review N1: a parent with no goal of its own whose subtree carries a thread is not QUIET — it has its own
     # unnumbered section with the subtree's totals. Two inputs (one and two threads under its child `fast-ci`).
     _pq1 = _ts(_tg("fast-ci", _lt("fix", 2)))
