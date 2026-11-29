@@ -768,5 +768,27 @@
   "expect": [
    "G7: a double count refuses the build"
   ]
+ },
+ {
+  "name": "a card's heading drops its link to /goals (G8, Task 21)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    links = [(\"goals\", page_markup.key_link(\"node\", slug, view=\"goals\")),\n",
+    "    links = [\n"
+   ]
+  ],
+  "expect": "links: each heading links the other two views"
+ },
+ {
+  "name": "a card's heading drops its link to /goal-tree (G8, Task 21)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "             (\"goal-tree\", page_markup.key_link(\"node\", slug, view=\"goal-tree\"))]",
+    "             (\"goal-tree\", None)]"
+   ]
+  ],
+  "expect": "links: each heading links the other two views"
  }
 ]

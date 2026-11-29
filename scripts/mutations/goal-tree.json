@@ -7472,5 +7472,38 @@
     "expect": [
       "agenda: a done node with an open thread is flagged"
     ]
+  },
+  {
+    "name": "a section's heading drops its link to /goals (G8, Task 21)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    links = [(\"goals\", page_markup.key_link(\"node\", slug, view=\"goals\")),\n",
+        "    links = [\n"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a section's heading drops its link to /features (G8, Task 21)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "             (\"features\", page_markup.key_link(\"node\", slug, view=\"features\"))]",
+        "             (\"features\", None)]"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a PAST tree's headings link too, to node ids the past tree does not carry (G8, Task 21)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            + (_xview_html(slug) if seen is not None else \"\")",
+        "            + _xview_html(slug)"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
   }
 ]

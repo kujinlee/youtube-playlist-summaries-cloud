@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 650 cases
+    python3 scripts/goal-tree.py --self-test                 # 651 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -3260,6 +3260,7 @@ def _goal_html(b: tuple, repo, seen, qa=None, hoist=None) -> str:
     tot = meta["totals"]
     head = (f'<h3 class="goal-h"><span class="goal-n">{html.escape(goal_head(n, "").rstrip())}</span> '
             f'<span class="goal-slug">{html.escape(slug)}</span>'
+            + (_xview_html(slug) if seen is not None else "")
             + (f'<span class="goal-then">{html.escape(then_text(meta["then"]))}</span>' if meta["then"] else "")
             + '</h3>'
             + (f'<span class="goal-agenda">{html.escape(tag_text(tags)[3:])}</span>' if tags else ""))
@@ -3309,6 +3310,17 @@ def _shared_html(line: str, primary: str, repo) -> str:
     href = page_markup.key_link("node", primary, view="goal-tree")
     return (_html_line(line[:-len(tail)], repo) + " — primary: "
             + (f'<a href="{html.escape(href, quote=True)}">{html.escape(primary)}</a>' if href else html.escape(primary)))
+
+
+def _xview_html(slug: str) -> str:
+    """A node's two links to the SAME node on the other two views (spec §3.5, G8), on the LIVE tree only — each
+    built by `page_markup.key_link("node", …)`, the one place a node href is built; a slug it will not link is no
+    link. A leading space, so the name and the links never run together."""
+    links = [("goals", page_markup.key_link("node", slug, view="goals")),
+             ("features", page_markup.key_link("node", slug, view="features"))]
+    return (' <span class="xviews">'
+            + " ".join(f'<a class="xview" href="{html.escape(h, quote=True)}">{html.escape(v)}</a>'
+                       for v, h in links if h) + "</span>")
 
 
 def _quiet_html(b: tuple, ids: bool) -> str:
@@ -4861,6 +4873,16 @@ def _self_test_cases(*, outside: dict) -> int:
          (["goal-fast-ci", "goal-quiet-one", "goal-hush", "goal-quiet-two"],
           ["goal-dev-speed", "goal-dev-speed-first", "goal-fast-ci", "goal-token-usage", "goal-token-usage-first",
            "goal-memory-recall", "goal-quiet-two"], "goal-quiet-one"))
+    # Task 21 (spec §3.5, G8): each section's heading on the LIVE tree links the node's card on the other two
+    # views, by `key_link("node", …)`; at two slugs, and the tree must parse. A past tree carries no node ids, so
+    # it carries no links either; the QUIET line has no heading per node, so it keeps its plain names.
+    _xv = lambda h_, slug: [x for x in re.findall(r'<a [^>]*href="([^"]*)"', h_)
+                            if x in (f"/goals#goal-{slug}", f"/features#goal-{slug}")]
+    _h3 = lambda page: "".join(re.findall(r'<h3 class="goal-h">.*?</h3>', page, re.S))
+    case("links: each heading links the other two views",
+         _t20(lambda: ([_xv(_h3(_p1()), sl) for sl in ("dev-speed", "token-usage")],
+                       page_markup.subset_problems(_p1()), _xv(render_tree_html(_sh1, nodes=_t20n), "dev-speed"))),
+         ([[f"/goals#goal-{sl}", f"/features#goal-{sl}"] for sl in ("dev-speed", "token-usage")], [], []))
     _pr = ("2026-11-12", 'fixture order: alpha, then beta, then the rest', ["dev-speed", "token-usage"])
     _prd = derive(parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #21 · a\n'), src(priority=_pr),
                   "2026-11-28 10:00")
@@ -5566,7 +5588,8 @@ def _self_test_cases(*, outside: dict) -> int:
          [ln.split(" (", 1)[0].replace("GOAL ", "").replace(" · ", " ") for ln in _bt if ln.startswith("GOAL ")])
     case("⛔ goal blocks: a goal with nothing current keeps its NUMBERED heading as its closed fold's summary",
          re.search(r'<section class="goal" id="goal-done"><details class="fold goal"><summary><h3 class="goal-h">'
-                   r'<span class="goal-n">GOAL 2 ·</span> <span class="goal-slug">done</span></h3>'
+                   r'<span class="goal-n">GOAL 2 ·</span> <span class="goal-slug">done</span>'
+                   r' <span class="xviews">[^<]*(?:<a [^>]*>[^<]*</a>[^<]*)*</span></h3>'
                    r'<span class="goal-counts"> — nothing current \(1 older, 1 later\)</span></summary>', _live) is not None,
          True)
     _quiet = dict(_bsnap, goals=[dict(g, threads=[t for t in g["threads"]

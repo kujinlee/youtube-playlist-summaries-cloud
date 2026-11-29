@@ -2736,6 +2736,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-11-28 node-tree plan S4 Task 17 (one node id): 366 + 1 = 367 / 661323277717d5e4, diffed by hand (sorted,
         # `diff`) against 737360ff's `git archive`, which reproduces 366 / b6e3cddb34aa5596. Gained: `page_markup.py` ->
         # `page_chrome.py` (`chrome_ids` reads the chrome's own ids from `chrome_bar`, by import). Lost: 0.
+        # ⟳ 2026-11-28 node-tree plan S4 Task 21 (G8): 367 + 1 = 368 / d0c8e0dcbcb86c9b, diffed (sorted sets) against
+        # c205f679's `git archive`, which reproduces 367 / 661323277717d5e4. Gained: `check-page-links.py` ->
+        # `check-features.py` (`read_nodes` reads the tree's nodes by `parse_features`, by load — the one parser, not
+        # a second one; check-page-links ships in no package). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2747,7 +2751,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (367, "661323277717d5e4", []))
+             (368, "d0c8e0dcbcb86c9b", []))
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 1 if fail else 0

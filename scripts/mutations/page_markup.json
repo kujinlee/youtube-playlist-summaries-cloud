@@ -261,7 +261,7 @@
     "        if kind == \"comment\":\n            stack.clear()\n        if kind == \"data\":\n            out.append(Tok(\"data\""
    ]
   ],
-  "expect": "link_html: a comment inside an <a> keeps the <a> open \u2014 no <a> in an <a>"
+  "expect": "link_html: a comment inside an <a> keeps the <a> open — no <a> in an <a>"
  },
  {
   "name": "a <button> is no longer exempt, so an <a> is put inside one",
@@ -283,7 +283,7 @@
     "                pass"
    ]
   ],
-  "expect": "link_html: an exempt element closes \u2014 text after it is linked again"
+  "expect": "link_html: an exempt element closes — text after it is linked again"
  },
  {
   "name": "an element marked missing is not exempt, so its key is linked a second time",
@@ -382,7 +382,7 @@
     "    return slug"
    ]
   ],
-  "expect": "key_link: goal"
+  "expect": "second_ids: bare, f- and former slugs"
  },
  {
   "name": "render_unlinked links keys, so a key in a link's body is a second <a>",
@@ -966,15 +966,15 @@
   ]
  },
  {
-  "name": "a feature key's link drops the card-id prefix, so it names no card on /features",
+  "name": "the feature card's old id drops its prefix, so a bookmark to it can land on the page chrome (re-bound from the retired `feature` kind, Task 21)",
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "        return f\"/features#{feature_id(key)}\" if SLUG.fullmatch(key) else None",
-    "        return f\"/features#{key}\" if SLUG.fullmatch(key) else None"
+    "    return f\"{FEATURE_ID_PREFIX}{name}\"",
+    "    return name"
    ]
   ],
-  "expect": "key_link: feature"
+  "expect": "second_ids: bare, f- and former slugs"
  },
  {
   "name": "node view: the membership test is gone, so any view (or none) builds a link",
@@ -1030,5 +1030,27 @@
    ]
   ],
   "expect": "second_ids: no bare id on a chrome collision"
+ },
+ {
+  "name": "the retired `goal` kind comes back, so a second builder of node hrefs exists (G8, Task 21)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if kind == \"backlog\":",
+    "    if kind == \"goal\":\n        return f\"/goals#{goal_id(key)}\"\n    if kind == \"backlog\":"
+   ]
+  ],
+  "expect": "key_link: goal and feature are gone"
+ },
+ {
+  "name": "the retired `feature` kind comes back, so a second builder of node hrefs exists (G8, Task 21)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if kind == \"PR\":",
+    "    if kind == \"feature\":\n        return f\"/features#{feature_id(key)}\"\n    if kind == \"PR\":"
+   ]
+  ],
+  "expect": "key_link: goal and feature are gone"
  }
 ]

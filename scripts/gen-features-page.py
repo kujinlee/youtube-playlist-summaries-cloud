@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 64 cases
+    python3 scripts/gen-features-page.py --self-test  # 65 cases
 
 WHY THIS EXISTS
 ---------------
@@ -970,6 +970,15 @@ def render_fragments(f: dict) -> list[str]:
     return parts
 
 
+def xview_html(slug: str) -> str:
+    """The card heading's two links to the SAME node on the other two views (spec §3.5, G8) — each built by
+    `page_markup.key_link("node", …)`, the one place a node href is built; a slug it will not link is no link."""
+    links = [("goals", page_markup.key_link("node", slug, view="goals")),
+             ("goal-tree", page_markup.key_link("node", slug, view="goal-tree"))]
+    return ('<span class="xviews">'
+            + " ".join(f'<a class="xview" href="{esc(h)}">{esc(v)}</a>' for v, h in links if h) + "</span>")
+
+
 def render_node(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[str, Node]) -> str:
     """One card, FOLDED: the heading (slug, state, open gaps by severity) is the `<summary>`, so a
     folded card still says whether `built` means finished. The index's links open it (OPEN_HASH_JS)."""
@@ -984,6 +993,7 @@ def render_node(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[
     parts = [f'<details class="node{" absent" if absent else ""}" id="{esc(cid)}">',
              f'<summary class="nhead">{sids}',
              f'<span class="slug">{esc(n.slug)}</span>',
+             xview_html(n.slug),
              state_html(n),
              gaps_html(n, fragments, order, nodes_by_slug),
              subtree_html(n, fragments, nodes_by_slug),
@@ -1843,6 +1853,15 @@ def _self_test_body() -> int:
           _lands(_id_page, ["#goal-harness-speed", "#goal-dev-speed-first", "#dev-speed", "#f-dev-speed",
                             "#goal-dev-speed", "#goal-job-queue", "#goal-nothing"]),
           [["goal-dev-speed"]] * 5 + [["goal-job-queue"], []])
+
+    # Task 21 (spec §3.5, G8): each card's heading links the node's card on the other two views, by
+    # `key_link("node", …)`. Read per card from its `<summary>`, at two slugs, and the page must parse.
+    def _xview(page, slug):
+        m = re.search(rf'id="goal-{slug}">\n<summary class="nhead">(.*?)</summary>', page, re.S)
+        return [h for h in re.findall(r'<a [^>]*href="([^"]*)"', m.group(1) if m else "") if "#goal-" in h]
+    check("links: each heading links the other two views",
+          ([_xview(_id_page, s) for s in ("dev-speed", "job-queue")], page_markup.subset_problems(_id_page)),
+          ([[f"/goals#goal-{s}", f"/goal-tree#goal-{s}"] for s in ("dev-speed", "job-queue")], []))
 
     # Behaviour 9: every id two nodes can share on this page is a pair G6 refuses. Near-miss tree:
     # nothing shared, nothing refused. Colliding tree: the page still renders, and each duplicate id

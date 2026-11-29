@@ -5,7 +5,7 @@
     python3 scripts/check-page-links.py --build            # every rule: builds the five pages into a temp dir
     python3 scripts/check-page-links.py --build --ci       # every rule over what the CHECKOUT alone builds (CI)
     python3 scripts/check-page-links.py --dir ~/explainers # every rule, over pages already built
-    python3 scripts/check-page-links.py --self-test  # 100 cases
+    python3 scripts/check-page-links.py --self-test  # 108 cases
 
 WHY (backlog #470; spec `docs/superpowers/specs/2026-11-02-comprehensibility-suite-design.md` §3, §7).
 A key — `backlog #N`, `PR #N`, a goal, a feature, a goal-tree thread — has ONE home
@@ -96,7 +96,9 @@ BUILD_TIMEOUT = 120      # seconds per generator; the slowest measured 2026-11-0
 # ── rule 2: hrefs to a key's home page, as SOURCE literals
 # `/dash(?:board)#` is `/dashboard#`, spelled so that K8 (`check-retired-references.py`), which refuses any
 # string constant naming the retired route, does not read this refusal as a use of it (review S3 r2 G1).
-HREF_LITERAL = re.compile(r"/backlog-table#i|/goals#|/features#|/dash(?:board)#|/goal-tree#|(?<!refs)/pull/[{\"'\d]")
+# `#goal-` (G8, goal node tree Task 21): a node's FRAGMENT built by hand — same-page (`"#goal-" + slug`) as much
+# as cross-page — is a node href outside `key_link`; the page gets its fragment from `page_markup.node_id`.
+HREF_LITERAL = re.compile(r"/backlog-table#i|/goals#|/features#|/dash(?:board)#|/goal-tree#|#goal-|(?<!refs)/pull/[{\"'\d]")
 EXEMPT_SOURCES = {"page_markup.py", "check-page-links.py"}
 TEST_FUNC = re.compile(r"_?self_test\w*")
 # A file naming none of these cannot spell an href to a home page, so it is not parsed (a full AST pass
@@ -104,7 +106,7 @@ TEST_FUNC = re.compile(r"_?self_test\w*")
 # `/dashboard` stays in both although the page is retired (review S3 r2 G1): a token scan cannot see an href
 # joined from innocent pieces (`"/dash" + "board#" + slug`), and `_literal` can. Bound: the prefilter still
 # needs the file to name a home path somewhere, as on master. Joined for the reason `HREF_LITERAL`'s piece is.
-HOME_PATHS = ("/backlog-table", "/goals", "/features", "/dash" + "board", "/goal-tree", "/pull")
+HOME_PATHS = ("/backlog-table", "/goals", "/features", "/dash" + "board", "/goal-tree", "/pull", "#goal-")
 
 # ── rule 1: a bare `#N` chip
 CHIP_TEXT = re.compile(r"\s*#\d+")
@@ -404,6 +406,47 @@ def dangling(pages: dict[str, str]) -> tuple[list[str], int]:
     return sorted(set(bad)), unchecked
 
 
+def node_id_problems(pages: dict[str, str], nodes) -> list[str]:
+    """PURE. G8 (goal node tree spec §2.5): on each of `page_markup.NODE_VIEWS` that is in `pages`, every
+    node of `nodes` (each with a `.slug`) has EXACTLY ONE element whose id is `page_markup.node_id(slug)`.
+    -> one `/<view>: <slug> has N element(s) with id <id>, want 1` per miss. An element carrying only an
+    OLD id (`g-<slug>`, `f-<slug>`) is a miss: an old id is a SECOND id, never the node's own. A view not
+    in `pages` (`--ci` builds no `/goal-tree`) is not read — the caller says so."""
+    out = []
+    for view in page_markup.NODE_VIEWS:
+        if view not in pages:
+            continue
+        declared = [a.get("id") for _, a in _attrs(pages[view])]
+        for n in nodes:
+            want = page_markup.node_id(n.slug)
+            k = declared.count(want)
+            if k != 1:
+                out.append(f"/{view}: {n.slug} has {k} element(s) with id {want}, want 1")
+    return out
+
+
+FEATURES_REL = "docs/features.md"
+
+
+def read_nodes(root: pathlib.Path):
+    """The nodes of `root`'s `docs/features.md`, by `check-features.parse_features` — the ONE parser, loaded by
+    path (its name is hyphenated). -> (nodes, None), or (None, why) when the tree cannot be read or declares no
+    node: G8 is then CANNOT RUN, never a pass over no nodes."""
+    import importlib.util
+    try:
+        text = (root / FEATURES_REL).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, f"{FEATURES_REL} cannot be read ({type(exc).__name__})"
+    spec = importlib.util.spec_from_file_location("_cpl_check_features", SCRIPTS / "check-features.py")
+    if spec is None or spec.loader is None:
+        return None, "cannot load scripts/check-features.py"
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    nodes, _problems = mod.parse_features(text)     # its problems are check-features' gate, not this one's
+    return (nodes, None) if nodes else (None, f"{FEATURES_REL} declares no node")
+
+
 def check_sources(root: pathlib.Path) -> list[str]:
     out = []
     for p in sorted((root / "scripts").glob("*.py")):
@@ -427,8 +470,11 @@ def build(into: pathlib.Path, pages: dict[str, list[str]] = PAGES) -> list[str]:
     return problems
 
 
-def check_pages(d: pathlib.Path, names=tuple(PAGES), node: str | None = "node") -> tuple[int, list[str]]:
-    """Every page rule over `<name>.html` in `d`. `node` is the binary rule 5 runs (looked up on PATH)."""
+def check_pages(d: pathlib.Path, names=tuple(PAGES), node: str | None = "node",
+                nodes=None) -> tuple[int, list[str]]:
+    """Every page rule over `<name>.html` in `d`. `node` is the binary rule 5 runs (looked up on PATH).
+    `nodes` (the tree's nodes, `read_nodes`) turns on G8 over the node views among `names`; None leaves it
+    off, which only a caller with no tree does (the self-test's page fixtures) — `main` always passes it."""
     missing = [n for n in names if not (d / f"{n}.html").is_file()]
     if missing:
         return CANNOT, [f"CANNOT RUN — no {', '.join(m + '.html' for m in missing)} in {d}. "
@@ -450,6 +496,11 @@ def check_pages(d: pathlib.Path, names=tuple(PAGES), node: str | None = "node") 
                 rc = BROKEN
                 what = {"1": "key(s) that are not links", "1b": "<a> inside an <a>", "4": "duplicate id(s)"}[rule]
                 lines.append(f"[FAIL] rule {rule}: /{n} has {len(found)} {what}, e.g. " + ", ".join(found[:6]))
+    if nodes is not None:
+        g8 = node_id_problems(pages, nodes)
+        if g8:
+            rc = BROKEN
+            lines.append(f"[FAIL] G8: {len(g8)} node(s) without exactly one goal-<slug> element: " + "; ".join(g8[:12]))
     bad, unchecked = dangling(pages)
     if bad:
         rc = BROKEN
@@ -468,6 +519,9 @@ def check_pages(d: pathlib.Path, names=tuple(PAGES), node: str | None = "node") 
                  f"({', '.join(pages)}); "
                  f"{n_scripts if errs is not None else 0} inline script(s) parsed; {checked} fragment link(s) "
                  f"checked; {unchecked} point at a page not built here and were NOT checked")
+    if nodes is not None:
+        views = [v for v in page_markup.NODE_VIEWS if v in pages]
+        lines.append(f"G8 read {len(nodes)} node(s) on {len(views)} view(s) ({', '.join(views) or 'none'})")
     return rc, lines
 
 
@@ -500,8 +554,13 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT) -> int:
             d = pathlib.Path.home() / "explainers"
         if a.ci:
             print("NOT RUN — the goal-tree page: it renders from the local goal-tree log, which a "
-                  "checkout does not carry; links to it are counted unchecked below.")
-        prc, lines = check_pages(d, tuple(pages))
+                  "checkout does not carry; links to it are counted unchecked below, and G8 is not "
+                  "read on it.")
+        nodes, why = read_nodes(root)
+        if nodes is None:
+            print(f"CANNOT RUN — G8: {why}. Treat G8 as NOT RUN.")
+            return CANNOT
+        prc, lines = check_pages(d, tuple(pages), nodes=nodes)
         print("\n".join(lines))
     return max(rc, prc) if prc != CANNOT else CANNOT
 
@@ -682,6 +741,42 @@ def _self_test_body() -> int:
     case("rule 4: an id inside a script string is not a declaration",
          duplicate_ids("<p id=\"a\"></p><script>'<p id=\"a\">'</script>"), [])
 
+    # ── G8 (goal node tree spec §2.5, §3.5): ONE id per node on every view, ONE link function
+    from types import SimpleNamespace as _N
+    _g8_nodes = [_N(slug="x"), _N(slug="y")]
+
+    def _g8_pages(features: str) -> dict[str, str]:
+        return {"goals": '<article id="goal-x"></article><article id="goal-y"></article>',
+                "features": features,
+                "goal-tree": '<section id="goal-x"></section><span id="goal-y">y</span>'}
+    case("G8: a node element must carry goal-<slug>",
+         [node_id_problems(_g8_pages('<details id="g-x"></details><details id="goal-y"></details>'), _g8_nodes),
+          node_id_problems(_g8_pages('<details id="goal-x"></details><details id="goal-y"></details>'), _g8_nodes),
+          node_id_problems(_g8_pages('<details id="goal-x"></details><p id="f-y"></p>'), _g8_nodes)],
+         [["/features: x has 0 element(s) with id goal-x, want 1"], [],
+          ["/features: y has 0 element(s) with id goal-y, want 1"]])
+    case("G8: a hand-built node href is refused",
+         [len(built_hrefs("gen-x.py", src)) for src in
+          ('h = "#goal-" + slug', 'h = f"#goal-{slug}"', 'h = f"/goal-tree#goal-{s}"',
+           'h = "#" + page_markup.node_id(slug)', 'i = f"goal-{slug}"')],
+         [1, 1, 1, 0, 0])
+    _old = {"goals": '<article id="goal-x"><span id="g-x"></span><span id="goal-oldx"></span></article>',
+            "features": '<details id="goal-x"><span id="x"></span><span id="f-x"></span>'
+                        '<span id="goal-oldx"></span></details>',
+            "goal-tree": '<section id="goal-x"><span id="goal-oldx"></span>'
+                         '<a href="/goals#g-x">.</a><a href="/features#f-x">.</a><a href="/features#x">.</a>'
+                         '<a href="/features#goal-oldx">.</a><a href="/goals#goal-oldx">.</a>'
+                         '<a href="#goal-oldx">.</a><a href="/goals#goal-x">.</a></section>'}
+    case("G8: the old fragments still land",
+         (dangling(_old), node_id_problems(_old, [_N(slug="x")])), (([], 0), []))
+    _gone = dict(_old, goals=_old["goals"] + '<a href="/features#goal-gone">.</a><a href="/goal-tree#goal-x">.</a>')
+    case("G8: a dangling node fragment fails",
+         (dangling(_gone), node_id_problems(_gone, [_N(slug="x")])), ((["goals -> /features#goal-gone"], 0), []))
+    _twice = dict(_old, goals='<article id="goal-x"></article><span id="goal-x"></span>')
+    case("G8: one goal- id per slug per page",
+         [(duplicate_ids(pg["goals"]), node_id_problems(pg, [_N(slug="x")])) for pg in (_twice, _old)],
+         [(["goal-x"], ["/goals: x has 2 element(s) with id goal-x, want 1"]), ([], [])])
+
     # ── rule 5
     _js = '<script>var a = 1;</script><script type="application/json">{"x": 1}</script><script src="/x.js"></script>'
     case("rule 5: only inline JavaScript is read — not JSON, not src=",
@@ -711,12 +806,42 @@ def _self_test_body() -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             _rc = main(["--dir", t], root=ROOT)
         case("main --dir: missing pages are CANNOT RUN", _rc, CANNOT)
+        # G8 reads the LIVE tree in `main`, so each clean page carries one `goal-<slug>` element per live node.
+        _live, _ = read_nodes(ROOT)
+        _cards = "".join(f'<i id="{page_markup.node_id(x.slug)}"></i>' for x in (_live or []))
         for n in PAGES:
-            (pathlib.Path(t) / f"{n}.html").write_text('<p id="a"><a href="#a">backlog #1</a></p><script>f();</script>')
+            (pathlib.Path(t) / f"{n}.html").write_text('<p id="a"><a href="#a">backlog #1</a></p><script>f();</script>'
+                                                       + _cards)
         case("five clean pages pass", check_pages(pathlib.Path(t))[0], OK)
         with contextlib.redirect_stdout(io.StringIO()):
             _rc = main(["--dir", t], root=ROOT)
         case("main --dir: five clean pages and a clean tree pass", _rc, OK)
+        _feat = (pathlib.Path(t) / "features.html").read_text()
+        (pathlib.Path(t) / "features.html").write_text(_feat.replace(f'<i id="{page_markup.node_id(_live[0].slug)}"></i>', "")
+                                                       if _live else _feat)
+        _o = io.StringIO()
+        with contextlib.redirect_stdout(_o):
+            _rc = main(["--dir", t], root=ROOT)
+        case("G8: main reads the live tree, so a page missing one node's id FAILS, naming it",
+             (_rc, f"/features: {_live[0].slug} has 0" in _o.getvalue() if _live else None, len(_live or []) > 1),
+             (BROKEN, True, True))
+        (pathlib.Path(t) / "features.html").write_text(_feat)
+        _g = check_pages(pathlib.Path(t), ("goals", "features"), nodes=[_N(slug="nope"), _N(slug=_live[1].slug if _live else "a")])
+        case("G8: check_pages reads the nodes it is handed — each missing one named, per node view",
+             (_g[0], [ln for ln in _g[1] if ln.startswith("[FAIL] G8")][0].count("nope has 0"),
+              f": {_live[1].slug if _live else 'a'} has" in _g[1][0], _g[1][-1]),
+             (BROKEN, 2, False, "G8 read 2 node(s) on 2 view(s) (goals, features)"))
+        with tempfile.TemporaryDirectory() as t2:
+            _r = pathlib.Path(t2)
+            _none = read_nodes(_r)
+            (_r / "docs").mkdir()
+            (_r / FEATURES_REL).write_text("# F\n## PRODUCT\n### alpha\nfor: A.\n#### beta\nfor: B.\n")
+            _two = read_nodes(_r)
+            (_r / FEATURES_REL).write_text("# F\n")
+            _empty = read_nodes(_r)
+            case("G8: read_nodes reads the tree at the root it is given, and an unread or empty tree is CANNOT RUN",
+                 (_none[0], "cannot be read" in _none[1], [x.slug for x in _two[0]], _two[1], _empty),
+                 (None, True, ["alpha", "beta"], None, (None, f"{FEATURES_REL} declares no node")))
         case("no node: five clean pages are CANNOT RUN for rule 5, never a pass",
              check_pages(pathlib.Path(t), node="no-such-node-binary")[0], CANNOT)
         for body, label in (("<p>backlog #1</p>", "an unlinked key"),

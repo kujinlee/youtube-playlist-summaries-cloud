@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 92 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 93 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -801,23 +801,33 @@ def second_id_html(a: dict) -> str:
                    for i in page_markup.second_ids("goals", a["slug"], tuple(a.get("was") or ())))
 
 
+def xview_html(slug: str) -> str:
+    """The card heading's two links to the SAME node on the other two views (spec §3.5, G8) — each built by
+    `page_markup.key_link("node", …)`, the one place a node href is built; a slug it will not link is no link."""
+    links = [("features", page_markup.key_link("node", slug, view="features")),
+             ("goal-tree", page_markup.key_link("node", slug, view="goal-tree"))]
+    return ('<span class="xviews">'
+            + " ".join(f'<a class="xview" href="{esc(h)}">{esc(v)}</a>' for v, h in links if h) + "</span>")
+
+
 def render_goal(a: dict, kids: str = "") -> str:
     """One card. `kids` is the already-rendered cards of the node's children, nested INSIDE it so the
     page is laid out as the tree (spec §3.1). A bare node (`is_bare`) is ONE line: name and purpose.
 
     ⛔ NO COUNTS (spec §3: `/goals` does not show activity or open-gap counts) — no document count,
-    no last-touched date, no thread or PR tally. The links that replace them are Task 21's."""
+    no last-touched date, no thread or PR tally. The links that replace them are `xview_html`'s."""
     # `id` = `node_id(slug)`, ONE id on all three views (spec §3); the old ids are `second_id_html`'s.
     cid = esc(page_markup.node_id(a["slug"]))
     if a.get("bare"):
         return (f'<div class="goal bare" id="{cid}">{second_id_html(a)}'
-                f'<span class="slug">{esc(a["slug"])}</span> '
+                f'<span class="slug">{esc(a["slug"])}</span> {xview_html(a["slug"])} '
                 f'<span class="sentence">{inline_md(a["goal"])}</span>'
                 + (f'<div class="kids">{kids}</div>' if kids else "") + "</div>")
     quiet = "" if a["spine"] else " quiet"
     parts = [f'<article class="goal{quiet}" id="{cid}">{second_id_html(a)}',
              '<div class="ghead">',
              f'<span class="slug">{esc(a["slug"])}</span>',
+             xview_html(a["slug"]),
              "</div>",
              f'<p class="sentence">{inline_md(a["goal"])}</p>']
     if a.get("was"):
@@ -1642,6 +1652,14 @@ def _self_test_body() -> int:
            (_ids(_child_html), _ids(_bare_html)),
            (["goal-probe-child", "g-probe-child", "goal-old-child", "goal-older-child"],
             ["goal-probe-bare", "g-probe-bare"]))
+
+    # Task 21 (spec §3.5, G8): every card's heading — a bare node's one line too — links the node's card
+    # on the other two views, by `key_link("node", …)`; at two slugs, and each card must parse.
+    _xv = lambda h_: [x for x in re.findall(r'<a [^>]*href="([^"]*)"', h_) if "#goal-" in x]
+    check_("links: each heading links the other two views",
+           [(_xv(h_), page_markup.subset_problems(h_), "\n" in h_) for h_ in (_bare_html, _doc_html)],
+           [(["/features#goal-probe-bare", "/goal-tree#goal-probe-bare"], [], False),
+            (["/features#goal-probe-doc", "/goal-tree#goal-probe-doc"], [], True)])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

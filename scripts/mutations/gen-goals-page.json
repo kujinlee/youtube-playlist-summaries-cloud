@@ -416,5 +416,38 @@
     "expect": [
       "ids: goal-<slug> with g-<slug> kept"
     ]
+  },
+  {
+    "name": "a card's heading drops its link to /features (G8, Task 21)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    links = [(\"features\", page_markup.key_link(\"node\", slug, view=\"features\")),\n",
+        "    links = [\n"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a card's heading drops its link to /goal-tree (G8, Task 21)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "             (\"goal-tree\", page_markup.key_link(\"node\", slug, view=\"goal-tree\"))]",
+        "             (\"goal-tree\", None)]"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a BARE card's one line loses its links to the other two views (G8, Task 21)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "                f'<span class=\"slug\">{esc(a[\"slug\"])}</span> {xview_html(a[\"slug\"])} '",
+        "                f'<span class=\"slug\">{esc(a[\"slug\"])}</span> '"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
   }
 ]

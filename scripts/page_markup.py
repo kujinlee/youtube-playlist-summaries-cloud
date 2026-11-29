@@ -164,8 +164,8 @@ def safe_href(url: str) -> str:
 
 
 def goal_id(slug: str) -> str:
-    """The goals page's element id for a goal card. Prefixed, like `thread_id`, so a goal slug can
-    never collide with the page chrome's own ids (`tray`, `qbox`, ...)."""
+    """The goals page's OLD element id for a card, kept as a second id (`second_ids`; the card's id is
+    `node_id`). Prefixed, like `thread_id`, so a slug can never collide with the chrome's ids (`tray`, ...)."""
     return f"g-{slug}"
 
 
@@ -234,8 +234,9 @@ def key_link(kind: str, key, repo: str | None = None, *, view: str | None = None
     no honest link exists — the caller then renders the key as plain text.
 
     kind: `backlog` (row number) · `PR` (number; needs `repo`) · `node` (slug; needs `view`, one of
-    `NODE_VIEWS`) · `goal` / `feature` (slug; kept until every page links by `node`) ·
-    `thread` (`backlog-N` / `pr-N`). (⟳ dashboard-retire S3: the `dashboard` kind retired with its page.)
+    `NODE_VIEWS`) · `thread` (`backlog-N` / `pr-N`). (⟳ dashboard-retire S3: the `dashboard` kind retired
+    with its page. ⟳ goal node tree Task 21, G8: the `goal` and `feature` kinds are gone — a node is ONE
+    kind with a view, and its old ids live on only as `second_ids`.)
     An unknown kind RAISES: a caller with a new kind of key must add it here, not build its own.
     """
     key = str(key)
@@ -246,10 +247,6 @@ def key_link(kind: str, key, repo: str | None = None, *, view: str | None = None
         return f"/backlog-table#i{key}" if key.isdigit() and not missing_row(kind, key) else None
     if kind == "PR":
         return f"https://github.com/{repo}/pull/{key}" if repo and key.isdigit() else None
-    if kind == "goal":
-        return f"/goals#{goal_id(key)}" if SLUG.fullmatch(key) else None
-    if kind == "feature":
-        return f"/features#{feature_id(key)}" if SLUG.fullmatch(key) else None
     if kind == "thread":
         return f"/goal-tree#{thread_id(key)}" if re.fullmatch(r"(?:backlog|pr)-\d+", key) else None
     raise ValueError(f"key_link: unknown key kind {kind!r}")
@@ -1030,16 +1027,12 @@ def _self_test_body() -> int:
     case("key_link: backlog", key_link("backlog", 5), "/backlog-table#i5")
     case("key_link: PR with a repo", key_link("PR", 20, "o/r"), "https://github.com/o/r/pull/20")
     case("key_link: a PR with NO repo is no link, never a guessed URL", key_link("PR", 20, None), None)
-    case("key_link: goal", key_link("goal", "status-visibility"), "/goals#g-status-visibility")
-    case("key_link: feature", key_link("feature", "wake-on-visit"), "/features#f-wake-on-visit")
     case("key_link: thread", key_link("thread", "pr-20"), "/goal-tree#t-pr-20")
     case("thread_id: the id is the key, prefixed", thread_id("pr-3"), "t-pr-3")
     case("key_link: the thread link and the tree's emitted id agree",
          key_link("thread", "backlog-7").split("#", 1)[1], thread_id("backlog-7"))
     case("key_link: a non-numeric backlog key is no link", key_link("backlog", "5a"), None)
     case("key_link: a non-numeric PR key is no link", key_link("PR", "x", "o/r"), None)
-    case("key_link: a goal slug that is not a slug is no link", key_link("goal", 'a"b'), None)
-    case("key_link: a feature slug that is not a slug is no link", key_link("feature", "A B"), None)
     case("key_link: a thread key of another kind is no link", key_link("thread", "issue-3"), None)
     try:
         key_link("issue", 3)
@@ -1048,6 +1041,19 @@ def _self_test_body() -> int:
         case("key_link: an unknown kind RAISES", "raised", "raised")
 
     # ── ONE node kind with a view (goal node tree, spec §3.5). Two slugs, so a constant cannot pass.
+    # ⟳ goal node tree Task 21 (G8): the `goal` and `feature` kinds are gone — every node link is
+    # `key_link("node", …, view=…)`. Named through variables, so this case's call is not a live caller.
+    _old_kinds = ("goal", "feature")
+
+    def _kind_raises(kind) -> str:
+        try:
+            key_link(kind, "status-visibility")
+        except ValueError as exc:
+            return "raised" if "unknown key kind" in str(exc) else f"raised {exc}"
+        return "returned"
+    case("key_link: goal and feature are gone",
+         [_kind_raises(k) for k in _old_kinds] + [key_link("node", "status-visibility", view="goals")],
+         ["raised", "raised", "/goals#goal-status-visibility"])
     case("key_link: a node on each view",
          [key_link("node", s, view=v) for s in ("dev-speed", "x") for v in ("goals", "features", "goal-tree")],
          ["/goals#goal-dev-speed", "/features#goal-dev-speed", "/goal-tree#goal-dev-speed",
