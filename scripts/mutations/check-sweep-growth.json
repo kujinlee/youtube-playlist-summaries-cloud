@@ -1,0 +1,576 @@
+[
+  {
+    "name": "growth is never compared with the allowance",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    return growth_ms <= allow_s * 1000",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "growth with no row fails",
+      "growth above the row fails"
+    ]
+  },
+  {
+    "name": "the allowance boundary is strict, so growth equal to it is refused",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "growth_ms <= allow_s",
+        "growth_ms < allow_s"
+      ]
+    ],
+    "expect": [
+      "within: equal to the allowance passes, one ms over fails, retiring passes"
+    ]
+  },
+  {
+    "name": "the allowance's seconds are compared with growth's milliseconds unconverted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "allow_s * 1000\n",
+        "allow_s\n"
+      ]
+    ],
+    "expect": [
+      "growth covered by a row passes"
+    ]
+  },
+  {
+    "name": "the shortfall subtracts the allowance's seconds from milliseconds unconverted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "(growth - allow_s * 1000)",
+        "(growth - allow_s)"
+      ]
+    ],
+    "expect": [
+      "the suggested row covers only the shortfall"
+    ]
+  },
+  {
+    "name": "an addition is charged the LOWER of the two prices, so a same-PR price cut hides growth",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "d * max(pb, ph) if d > 0",
+        "d * min(pb, ph) if d > 0"
+      ]
+    ],
+    "expect": [
+      "a same-PR price cut does not hide the growth it ships"
+    ]
+  },
+  {
+    "name": "a removal is credited the HIGHER of the two prices, so a same-PR price rise inflates the credit",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "else d * min(pb, ph, dm)",
+        "else d * max(pb, ph)"
+      ]
+    ],
+    "expect": [
+      "a removal is credited at the lower price, never the higher"
+    ]
+  },
+  {
+    "name": "a removal's credit is not capped at the defaults, so a rename buys allowance",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "min(pb, ph, dm)",
+        "min(pb, ph)"
+      ]
+    ],
+    "expect": [
+      "renaming an expensive target credits no more than the defaults, so it covers no growth"
+    ]
+  },
+  {
+    "name": "a new target's fixed cost is charged at the LOWER price",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        ms += max(fb, fh)",
+        "        ms += min(fb, fh)"
+      ]
+    ],
+    "expect": [
+      "a new target hand-priced cheap is charged at least the base's defaults"
+    ]
+  },
+  {
+    "name": "a retired target's fixed cost is credited at the HIGHER price",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        ms -= min(fb, fh, df)",
+        "        ms -= max(fb, fh)"
+      ]
+    ],
+    "expect": [
+      "retiring a whole target credits its fixed cost at the lower price"
+    ]
+  },
+  {
+    "name": "a retired target's fixed credit is not capped at the defaults",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "min(fb, fh, df)",
+        "min(fb, fh)"
+      ]
+    ],
+    "expect": [
+      "renaming an expensive target credits no more than the defaults, so it covers no growth"
+    ]
+  },
+  {
+    "name": "the base is the ref itself, not the fork point",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    fork = mb.stdout.strip()",
+        "    fork = base"
+      ]
+    ],
+    "expect": [
+      "a branch behind an advanced master is measured from the fork point"
+    ]
+  },
+  {
+    "name": "no merge base exits 0",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        return _cannot(f\"HEAD and `{base}` share no merge base, so there is no fork point to measure from\")",
+        "        return {**_cannot(\"no merge base\"), \"rc\": 0}"
+      ]
+    ],
+    "expect": [
+      "a base with no merge base is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "an edited base row is not refused",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if missing:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "editing a base row is refused"
+    ]
+  },
+  {
+    "name": "rows already on the base count as allowance",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    new = h - b\n",
+        "    new = h\n"
+      ]
+    ],
+    "expect": [
+      "rows already on the base are not allowance"
+    ]
+  },
+  {
+    "name": "the ledger is compared in order, so a merge that reorders it reads as an edit",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    missing = b - h\n",
+        "    missing = (b - h) if [_key(r) for r in head_rows[:len(base_rows)]] == [_key(r) for r in base_rows] else b\n"
+      ]
+    ],
+    "expect": [
+      "a reordered ledger is not an edit; only the added row counts"
+    ]
+  },
+  {
+    "name": "an empty reason is accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if not (isinstance(why, str) and why.strip() and not why.strip().startswith(\"<\")):",
+        "    if not (isinstance(why, str) and not why.strip().startswith(\"<\")):"
+      ]
+    ],
+    "expect": [
+      "a row with an empty reason is refused"
+    ]
+  },
+  {
+    "name": "the placeholder reason is accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        " and not why.strip().startswith(\"<\")):",
+        "):"
+      ]
+    ],
+    "expect": [
+      "a row still carrying the placeholder reason is refused"
+    ]
+  },
+  {
+    "name": "non-positive seconds are accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "and not isinstance(s, bool) and s > 0):",
+        "and not isinstance(s, bool)):"
+      ]
+    ],
+    "expect": [
+      "a row with non-positive seconds is refused"
+    ]
+  },
+  {
+    "name": "a bool is accepted as seconds",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if not (isinstance(s, int) and not isinstance(s, bool) and s > 0):",
+        "    if not (isinstance(s, int) and s > 0):"
+      ]
+    ],
+    "expect": [
+      "row_problem: a bool is not a number of seconds"
+    ]
+  },
+  {
+    "name": "an impossible date is accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "bool(DATE_RE.fullmatch(d)) and bool(datetime.date.fromisoformat(d))",
+        "bool(DATE_RE.fullmatch(d))"
+      ]
+    ],
+    "expect": [
+      "row_problem: an impossible date is refused"
+    ]
+  },
+  {
+    "name": "a row's key set is not checked, so an extra key is accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if not isinstance(row, dict) or sorted(row) != sorted(ROW_KEYS):",
+        "    if not isinstance(row, dict):"
+      ]
+    ],
+    "expect": [
+      "a row with an extra key is refused"
+    ]
+  },
+  {
+    "name": "an empty subject is accepted",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if not (isinstance(row[\"subject\"], str) and row[\"subject\"].strip()):",
+        "    if not isinstance(row[\"subject\"], str):"
+      ]
+    ],
+    "expect": [
+      "a row with an empty subject is refused"
+    ]
+  },
+  {
+    "name": "a malformed head row is skipped instead of refusing",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    allow_s, added, ap = allowance(base_rows, head_rows) if not problems else (0, [], [])\n    problems += ap",
+        "    allow_s, added, ap = allowance(base_rows, head_rows)\n    problems = ap"
+      ]
+    ],
+    "expect": [
+      "a ledger line that is not JSON is refused"
+    ]
+  },
+  {
+    "name": "a base that does not name a commit exits 0",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        return _cannot(f\"`{base}` does not name a commit in this repository\")",
+        "        return {**_cannot(\"no base\"), \"rc\": 0}"
+      ]
+    ],
+    "expect": [
+      "a missing base is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "an unreadable HEAD tree is not refused at once",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        head_ledger, why = snapshot(git, \"HEAD\", hs)\n        if why:\n",
+        "        head_ledger, why = snapshot(git, \"HEAD\", hs)\n        if False:\n"
+      ]
+    ],
+    "expect": [
+      "a HEAD cost table that is not a regular file is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "an unreadable base tree is not refused at once",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        base_ledger, why = snapshot(git, fork, bs)\n        if why:\n",
+        "        base_ledger, why = snapshot(git, fork, bs)\n        if False:\n"
+      ]
+    ],
+    "expect": [
+      "a base ledger that is not a regular file is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "a branch with no cost table is not refused at once",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        if head_costs is None:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "a branch with no cost table is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "a base with no cost table is not refused at once",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        if base_costs is None:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "a base with no cost table is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "a manifest that does not load is priced as zero instead of CANNOT RUN",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if hp or bp:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "a manifest that does not parse is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "a manifest entry that is not an object reaches the loader unchecked",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    problems = entry_problems(snap)\n",
+        "    problems = []\n"
+      ]
+    ],
+    "expect": [
+      "a manifest entry that is not an object is CANNOT RUN, not a traceback"
+    ]
+  },
+  {
+    "name": "a blob that is not UTF-8 raises instead of giving a reason",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        except UnicodeDecodeError as exc:",
+        "        except ZeroDivisionError as exc:"
+      ]
+    ],
+    "expect": [
+      "a blob that is not UTF-8 is CANNOT RUN, not a traceback"
+    ]
+  },
+  {
+    "name": "an unexpected exception in the measurement escapes as a traceback",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    except Exception as exc:          # ⟳ r1 (Codex MAJOR 2 / Claude n1): never a traceback and exit 1",
+        "    except ZeroDivisionError as exc:"
+      ]
+    ],
+    "expect": [
+      "an unexpected exception in the measurement is CANNOT RUN, not a traceback"
+    ]
+  },
+  {
+    "name": "a cost model that does not load exits 0",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        return _cannot(f\"scripts/check-plan-code.py did not load ({type(exc).__name__}: {exc})\")",
+        "        return {**_cannot(\"no model\"), \"rc\": 0}"
+      ]
+    ],
+    "expect": [
+      "a cost model that does not load is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "a base ledger that does not parse is read as empty",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    if lp:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "a base ledger that does not parse is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "CANNOT RUN is printed on stdout, not stderr",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "file=sys.stderr if res[\"rc\"] == 2 else sys.stdout",
+        "file=sys.stdout"
+      ]
+    ],
+    "expect": [
+      "main() exits with the verdict over the world it is given, and a bad --base is CANNOT RUN on stderr"
+    ]
+  },
+  {
+    "name": "the suggested row asks for the whole growth, not the shortfall",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    short = math.ceil((growth - allow_s * 1000) / 1000)",
+        "    short = math.ceil(growth / 1000)"
+      ]
+    ],
+    "expect": [
+      "the suggested row covers only the shortfall"
+    ]
+  },
+  {
+    "name": "the suggested row rounds the shortfall down",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "math.ceil((growth - allow_s * 1000) / 1000)",
+        "math.floor((growth - allow_s * 1000) / 1000)"
+      ]
+    ],
+    "expect": [
+      "a fractional shortfall rounds up, never down to zero"
+    ]
+  },
+  {
+    "name": "top contributors are ordered smallest first",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "key=lambda td: (-td[1], td[0])",
+        "key=lambda td: (td[1], td[0])"
+      ]
+    ],
+    "expect": [
+      "top contributors are ordered largest first"
+    ]
+  },
+  {
+    "name": "a new manifest's target is left out of the growth",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "for t in sorted(set(base_n) | set(head_n))}",
+        "for t in sorted(set(base_n))}"
+      ]
+    ],
+    "expect": [
+      "growth is derived from the manifests, at two distinct inputs"
+    ]
+  },
+  {
+    "name": "growth counts the branch's mutations alone, not a delta",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "    d = nh - nb\n",
+        "    d = nh\n"
+      ]
+    ],
+    "expect": [
+      "growth is derived from the manifests, at two distinct inputs"
+    ]
+  },
+  {
+    "name": "a kept target's price CUT is credited, so a re-price buys allowance",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "min(nb, nh) * max(0, ph - pb)",
+        "min(nb, nh) * (ph - pb)"
+      ]
+    ],
+    "expect": [
+      "a pure price cut with unchanged manifests gives 0"
+    ]
+  },
+  {
+    "name": "a kept target's fixed-cost CUT is credited",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "ms += max(0, fh - fb)",
+        "ms += fh - fb"
+      ]
+    ],
+    "expect": [
+      "a pure price cut with unchanged manifests gives 0"
+    ]
+  },
+  {
+    "name": "a price rise is charged once per target, not once per kept mutation",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "ms += min(nb, nh) * max(0, ph - pb)",
+        "ms += max(0, ph - pb)"
+      ]
+    ],
+    "expect": [
+      "a pure price rise is exactly the rise, refused without a row",
+      "a suite that grows its own price is charged the full predicted rise (PR #651's shape)"
+    ]
+  },
+  {
+    "name": "a kept target's fixed-cost rise is charged nothing",
+    "file": "scripts/check-sweep-growth.py",
+    "edits": [
+      [
+        "        ms += max(0, fh - fb)",
+        "        ms += 0"
+      ]
+    ],
+    "expect": [
+      "a fixed-cost rise on a kept target is growth"
+    ]
+  }
+]

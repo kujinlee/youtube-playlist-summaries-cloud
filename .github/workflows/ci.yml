@@ -1110,6 +1110,21 @@ jobs:
       - name: doc-citations guard's own cases
         run: python3 scripts/check-doc-citations.py --self-test
 
+      # backlog #755 (owner 11-28, option A): the BRAKE on the mutation sweep's growth. A pull request may
+      # not raise the sweep's PREDICTED cost past the seconds it records in `scripts/sweep-growth.jsonl`.
+      # Measured per target from the merge base under BOTH cost tables — additions at the higher price,
+      # removals at the lowest and the defaults, a price RISE on kept mutations charged, a cut never
+      # credited; the script's docstring is the authority. PR-only for the reason its neighbours are: its subject is what this
+      # branch ADDED, so it needs a base ref (fetch-depth: 0 above provides origin/master).
+      - name: sweep growth ratchet
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/check-sweep-growth.py --base "origin/$GITHUB_BASE_REF"
+
+      # ⚠ Unconditional, for the same reason as the siblings above: the step over it only fires on a pull
+      # request, so without this the guard has no witness that it still works.
+      - name: sweep-growth guard's own cases
+        run: python3 scripts/check-sweep-growth.py --self-test
+
       # ⟳ dashboard-retire S2: the per-PR entry rule and its `NO-ENTRY:` waiver are retired; no step
       # reads a PR body. On a pull request: A1, F1 against the base and L1 (the old store is frozen).
       # On a push: A1 and L1. ⟳ S3: C1 (the old store holds no open ask) left with its generator. The push step runs on `batch/**`

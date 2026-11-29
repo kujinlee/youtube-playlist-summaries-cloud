@@ -5625,6 +5625,8 @@ def _self_test_body() -> int:
                                       "scripts/check-storage-grant-pin.py",
 "scripts/check-storage-independence.py",
                                       "scripts/check-surface-recall.py",
+                                      # backlog #755: the sweep-growth ratchet, with its manifest.
+                                      "scripts/check-sweep-growth.py",
                                       "scripts/check-test-counts.py",
                                       "scripts/check-theme-token-coverage.py",
                                       "scripts/check-transcript-references.py",
