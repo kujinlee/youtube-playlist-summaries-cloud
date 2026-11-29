@@ -109,6 +109,8 @@ tests — MEASURED on `e2ac6e41` by a search that spans line breaks: backlog 3 (
 
 ## 4. The tag vocabulary — four closed facets
 
+> ⟳ 2026-11-29 — **the goal facet's registry is re-pointed by `docs/superpowers/specs/2026-11-23-goal-node-tree-design.md`** (ADR-0016; goal node tree slices S1–S5): `docs/anchors.md` is deleted, and the goal facet's closed values are the node slugs of the one tree, `docs/features.md`. A goal is a node, so "the resolved anchors of a feature node" is now the node itself and its ancestors; the `anchors:` list and `anchors: none — <reason>` no longer exist. The two-way `/goals` ↔ `/features` link is the shared `goal-<slug>` id (that spec §3.5). The table and the *Goal derivation* paragraph below are not rewritten.
+
 | Facet | Closed values | Registry (the only place a value is added) | Written on a backlog row as |
 |---|---|---|---|
 | **goal** | the anchor slugs | `docs/anchors.md` | DERIVED, a set: the union of the resolved anchors of every feature node that claims any of the row's areas |
