@@ -266,7 +266,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 51 -> 52 (PR #440 r3 C4): the CANNOT RUN message must carry the reader's reason.
     # ⟳ 58 -> 68 (backlog #757 r1, X2/X3/F3/F5): the clock-based dedupe became an identity one;
     # its 6 entries are replaced by 16 — one per case of the rewrite, each killed by the case it names.
-    "scripts/check-closing-table.py": 68,
+    # ⟳ 68 -> 72 (backlog #757 r2, Y2): coverage became a multiset — the count, the reader, the union and
+    # the logged column each lose a duplicate id in one entry, killed by the r2 duplicate-id cases.
+    "scripts/check-closing-table.py": 72,
     # ⟳ 2026-11-26, dashboard-retire S3 Task 15: `scripts/gen-dashboard.py` (72) DELETED with its manifest —
     # the page retired, and an entry whose subject is gone is deleted, never kept as a pin of nothing.
     # ⟳ 2026-09-12. gen-goals-page.py was the last PAGE-PRODUCING generator with no

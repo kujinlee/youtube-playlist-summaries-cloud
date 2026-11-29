@@ -650,8 +650,8 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "        covered |= {i for i in cells[5].split(\",\")",
-        "        covered = {i for i in cells[5].split(\",\")"
+        "        covered |= Counter(i for i in cells[5].split(\",\")",
+        "        covered = Counter(i for i in cells[5].split(\",\")"
       ]
     ],
     "expect": [
@@ -786,6 +786,58 @@
     ],
     "expect": [
       "#757 F5: seed_log writes exactly one line, with no blank line after it"
+    ]
+  },
+  {
+    "name": "#757 r2 Y2: the act count collapses a duplicate id (Counter back to set semantics) — one logged a1 covers two acts",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "                ids[tid] += 1\n",
+        "                ids[tid] = 1\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #757 r2 Y2: TWO acts sharing id a1, with a1 logged ONCE -> WARN (a duplicate id is not covered)"
+    ]
+  },
+  {
+    "name": "#757 r2 Y2: the log reader collapses a line's duplicate ids into a set — a1,a1 covers one act",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        covered |= Counter(i for i in cells[5].split(\",\") if i and i != observer_log.EMPTY)",
+        "        covered |= Counter({i for i in cells[5].split(\",\") if i and i != observer_log.EMPTY})"
+      ]
+    ],
+    "expect": [
+      "#757 r2 Y2: a1 logged TWICE covers the two acts that share it -> QUIET"
+    ]
+  },
+  {
+    "name": "#757 r2 Y2: log lines are SUMMED, not unioned — two lines restating one act claim it was covered twice",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "covered |= Counter(i for i in cells[5]",
+        "covered += Counter(i for i in cells[5]"
+      ]
+    ],
+    "expect": [
+      "#757 r2 Y2: log lines are UNIONED, not summed — `a1` then `a1,a1` covers two acts, so a THIRD a1 -> WARN"
+    ]
+  },
+  {
+    "name": "#757 r2 Y2: log_line writes a Counter's keys once — the sixth column drops the duplicate it counted",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    if isinstance(ids, Counter):\n        ids = list(ids.elements())\n",
+        "    if isinstance(ids, Counter):\n        ids = list(ids)\n"
+      ]
+    ],
+    "expect": [
+      "#757 r2 Y2: that warning's sixth column records EVERY counted act id, duplicates kept"
     ]
   }
 ]

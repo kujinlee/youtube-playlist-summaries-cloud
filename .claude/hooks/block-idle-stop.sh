@@ -8,8 +8,10 @@
 # ⟳ CORRECTED 2026-09-05 (code review r2, Low). This header used to say the wrapper "only
 # translates Claude Code's stdin JSON into that script's flags", and that all of the reasoning
 # lived in the blocking script. Both were false, and had been since the observers were added:
-#   * it invokes FOUR scripts — check-banner-armed.py, check-plan-progress.py, check-ci-watched.py
-#     and, since 2026-09-20, check-closing-table.py — not one. (⟳ r2 M1: this line used to give their invocation LINE
+#   * it invokes SIX scripts, not one: `bounded_read.py --stdin` (the payload read), the five
+#     observers check-banner-armed.py, check-transcript-references.py, check-closing-table.py
+#     (since 2026-09-20) and check-ci-watched.py, and the blocking check check-plan-progress.py.
+#     (⟳ backlog #756 r2 Y4: this said FOUR and omitted check-transcript-references.py.) (⟳ r2 M1: this line used to give their invocation LINE
 #     NUMBERS. They were already wrong on `origin/master`, and backlog #99 moved them a further
 #     three lines, leaving three counter-examples 74 lines above the paragraph that declares line
 #     numbers expire. The r1 cleanup was instance-not-class; this finishes the sweep.);
@@ -36,13 +38,14 @@
 #          — allows the stop and shows the message to the HUMAN as a warning. ⟳ backlog #756: this
 #            is the WARN-ONLY outcome, which used to share exit 1 and so read as "failed" although
 #            nothing had failed (owner, 2026-11-28). It fires only when EVERY non-zero code is a
-#            POSITIVELY IDENTIFIED warning: rc 3 WITH non-blank output, from an observer or from the
+#            POSITIVELY IDENTIFIED warning: rc 3 WITH VISIBLE output, from an observer or from the
 #            blocking check (backlog #99 — a paused plan whose outstanding count FELL, or a paused
 #            plan with no recorded count; `scripts/check-plan-progress.py`'s module docstring owns
 #            that table, do not restate it here). ⟳ backlog #756 r1 (X1/F1): rc 1 is NEVER a
 #            warning — Python exits 1 on any crash, including the ones that print no traceback
 #            (a SyntaxError, conflict markers) — so every observer warns with 3, and an rc 1, or a
-#            3 that printed nothing, is a FAILURE named on stderr.
+#            3 that printed nothing visible (blank, or only ANSI escapes / control characters —
+#            backlog #756 r2 Y1b), is a FAILURE named on stderr.
 #            ⚠ `systemMessage` is Claude Code's field, VERIFIED in the 2.1.332 binary's hook
 #            schema (`"systemMessage": "Warning shown to user in UI"`, and "`systemMessage` —
 #            Display a message to the user (all hooks)"). Stdout at exit 0 is read ONLY as JSON,
@@ -234,9 +237,17 @@ collect "$CI_RC" "$CI_OUT"
 # inferred from the absence of a crash. The first version counted rc 1 as a warning unless its output
 # carried `Traceback (most recent call last):`, and Python prints no such header for a SyntaxError in
 # the script itself (conflict markers are one), nor for `sys.exit(1)` or an `os._exit(1)`: each became
-# "WARNING (not a failure)" at exit 0. No Python crash exits 3, so every observer now warns with 3, and
-# rc 1 is a FAILURE whatever it printed. A 3 that printed nothing is a FAILURE too: a documented warning
-# always says what it warns about, and a silent one beside a real warning would otherwise vanish.
+# "WARNING (not a failure)" at exit 0. So every observer now warns with 3, and rc 1 is a FAILURE whatever
+# it printed. ⟳ backlog #756 r2 (Y1a), WHAT IS TRUE ABOUT 3, exactly: Python's OWN failure codes are 1 (an
+# uncaught exception, a SyntaxError) and 2 (argparse usage) — the interpreter never chooses 3. A 3 can only
+# come from the script's own code, and code 3 is RESERVED for each observer's `WARN` constant. That
+# reservation is ENFORCED, not asserted: `bounded_read.py --self-test` parses all five observers with `ast`
+# and fails if any binds a second name to 3, or exits/returns a literal 3 (`sys.exit(3)`, `SystemExit(3)`,
+# `os._exit(3)`, `return 3`) — so a diagnostic `sys.exit(3)` cannot be added silently. Its bound: a 3
+# COMPUTED at run time from non-constant values is not visible to a parse.
+# A 3 that printed nothing VISIBLE is a FAILURE too — blank, or only ANSI escape sequences and control
+# characters, which `has_visible` strips before it tests (r2 Y1b): a documented warning always says what
+# it warns about, and a silent one beside a real warning would otherwise vanish.
 #
 # ⚠ BOTH observers CAN return 2 — it is their CANNOT-RUN code (their CANNOT-RUN codes; r2 M1
 # measured the check-banner-armed line reference as already pointing at unrelated prose, so it is
@@ -260,8 +271,19 @@ collect "$CI_RC" "$CI_OUT"
 if [[ "$BANNER_RC" == "4" ]]; then
     exit 2
 fi
-# A WARN is rc 3 WITH non-blank output (see the table above); every other non-zero is a FAILURE, and is
+# A WARN is rc 3 WITH visible output (see the table above); every other non-zero is a FAILURE, and is
 # NAMED on stderr, so that one beside a real warning can never vanish into it.
+# `has_visible` — rc 0 iff the text has a character that is neither whitespace nor a control/format
+# character once ANSI escape sequences (CSI, OSC, two-byte ESC, 8-bit CSI) are removed. Any other rc,
+# INCLUDING a crash of this helper, reads as "nothing visible": the louder outcome, never the quieter.
+has_visible() {
+    printf '%s' "$1" | python3 -c '
+import re, sys, unicodedata
+t = sys.stdin.buffer.read().decode("utf-8", "replace")
+t = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -/]*[0-~]|\x9b[0-?]*[ -/]*[@-~]", "", t)
+sys.exit(0 if any(not c.isspace() and not unicodedata.category(c).startswith("C") for c in t) else 1)
+'
+}
 BANNER_NAME=check-banner-armed.py; TRANSCRIPT_NAME=check-transcript-references.py
 TABLE_NAME=check-closing-table.py; CI_NAME=check-ci-watched.py; PROGRESS_NAME=check-plan-progress.py
 ANY_WARN=0
@@ -269,12 +291,12 @@ NOT_WARN=0
 for PAIR in "BANNER" "TRANSCRIPT" "TABLE" "CI" "PROGRESS"; do
     RC_VAR="${PAIR}_RC"; OUT_VAR="${PAIR}_OUT"; NAME_VAR="${PAIR}_NAME"
     [[ "${!RC_VAR}" == "0" ]] && continue
-    if [[ "${!RC_VAR}" == "3" && "${!OUT_VAR}" =~ [^[:space:]] ]]; then
+    if [[ "${!RC_VAR}" == "3" ]] && has_visible "${!OUT_VAR}"; then
         ANY_WARN=1
     else
         NOT_WARN=1
         if [[ "${!RC_VAR}" == "3" ]]; then
-            collect 1 "⛔ Stop hook: ${!NAME_VAR} returned its warning code (3) but printed NOTHING — a FAILURE, not a warning."
+            collect 1 "⛔ Stop hook: ${!NAME_VAR} returned its warning code (3) but printed NOTHING visible (blank, or only escape/control characters) — a FAILURE, not a warning."
         else
             collect 1 "⛔ Stop hook: ${!NAME_VAR} exited ${!RC_VAR}, which is not its warning code (3) — a FAILURE. Treat its check as NOT RUN."
         fi
@@ -282,7 +304,7 @@ for PAIR in "BANNER" "TRANSCRIPT" "TABLE" "CI" "PROGRESS"; do
 done
 if [[ "$INPUT_RC" == "0" && "$NOT_WARN" == "0" && "$ANY_WARN" == "1" ]]; then
     # ⛔ json.dumps, never printf escaping; a failed build is exit 1, not silence. (Every warning in COLLECTED
-    # is non-blank by the loop above, so the text cannot be empty here.)
+    # has visible text by the loop above, so the text cannot be empty here.)
     WARNING_JSON=$(printf '%s' "$COLLECTED" | python3 -c '
 import json, sys
 text = sys.stdin.read().strip()

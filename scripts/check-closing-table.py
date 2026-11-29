@@ -120,7 +120,7 @@ Exit codes for --decide:  0 = nothing to say   3 = WARN (non-blocking)   2 = CAN
 
 Usage:
     python3 scripts/check-closing-table.py --decide      # reads the Stop-hook payload on stdin
-    python3 scripts/check-closing-table.py --self-test   # 180 cases
+    python3 scripts/check-closing-table.py --self-test   # 184 cases
 """
 from __future__ import annotations
 
@@ -129,6 +129,7 @@ import importlib.util
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -852,7 +853,8 @@ def turn_id_of(window) -> str:
     return uuid if isinstance(uuid, str) and uuid else "-"
 
 
-def log_line(acts: list[str], when: str, session: str, turn: str, ids: "set[str] | list[str]" = ()) -> str:
+def log_line(acts: list[str], when: str, session: str, turn: str,
+             ids: "Counter[str] | set[str] | list[str]" = ()) -> str:
     """One appended record. Tab-separated so the log stays greppable and countable.
 
     ⟳ r7 F7 + #149 Tier 1 — THE `turn` COLUMN IS WHY THIS LOG CAN BE READ AT ALL.
@@ -876,7 +878,12 @@ def log_line(acts: list[str], when: str, session: str, turn: str, ids: "set[str]
     journal that stops it. ⟳ #757 r1 (X2/X3): the SIXTH column holds the tool_use ids of the acts
     this warning COVERED, comma-joined and sorted (`-` when none); `acts_covered_by_log` reads it
     with the session and turn columns, so a change to this record's shape is a change to that reader.
+    ⟳ #757 r2 (Y2): a `Counter` is written with its MULTIPLICITY — two counted acts sharing id `a1` log
+    `a1,a1`, never `a1` — because `sorted()` of a Counter yields each key once, and a collapsed column
+    would let one logged `a1` stand for two acts.
     """
+    if isinstance(ids, Counter):
+        ids = list(ids.elements())
     return observer_log.record(session, "+".join(acts), turn, ",".join(sorted(ids)), when=when)
 
 
@@ -909,16 +916,27 @@ def _append_log(line: str) -> bool:
 # (`_errored_tool_ids`, `paired_outputs`). Everything this cannot establish warns: no session, a `-`
 # turn, a counted act with no id, an old log line with no ids column (it covers nothing), or a log
 # that cannot be read (fail loud, never quiet).
+#
+# ⟳ #757 r2 (Y2, Codex): A MULTISET, NOT A SET. A set collapsed a duplicate tool_use id, so a logged
+# `a1` covered a SECOND act that also carried `a1` — a new merge sharing a warned push's id went quiet.
+# (`paired_outputs` already treats a duplicate id as ambiguous; this coverage did not.) Now each act is
+# counted once per occurrence, and an id covers only as many acts as a warning logged it. ACROSS log
+# lines the counts are UNIONED (the max per id), never summed: the judged window for one session + turn
+# only grows, so every warning restates the acts the earlier ones covered — summing `a1` and `a1,a1`
+# would claim three acts were covered when only two ever were. Union can only make this warn MORE.
+# Bound: a duplicate id on a NON-closing call is counted when any call with that id closes (the rule
+# is asked per id, `within={tid}`), which over-counts — it re-warns, never suppresses.
 
 
-def counted_act_ids(records: list[dict]) -> "tuple[set[str], bool]":
-    """PURE. -> (the tool_use ids of the Bash calls that count as closing acts, any_unidentified).
+def counted_act_ids(records: list[dict]) -> "tuple[Counter[str], bool]":
+    """PURE. -> (the tool_use ids of the Bash calls that count as closing acts, ONE PER CALL, so a
+    duplicated id counts twice; any_unidentified).
 
     Each call is asked through `closing_acts_of(..., within={id})` — the same rule, asked of one
     call, never a second copy of it. A counted call with no usable id cannot be matched to any
     logged warning, so `any_unidentified` is True and the caller warns.
     """
-    ids: set[str] = set()
+    ids: Counter[str] = Counter()
     unidentified = False
     for rec in records:
         for block in _content_blocks(rec):
@@ -928,14 +946,15 @@ def counted_act_ids(records: list[dict]) -> "tuple[set[str], bool]":
             if not closing_acts_of(records, within={tid}):
                 continue
             if isinstance(tid, str) and observer_log.col(tid) == tid and tid and "," not in tid:
-                ids.add(tid)
+                ids[tid] += 1
             else:
                 unidentified = True
     return ids, unidentified
 
 
-def acts_covered_by_log(session: str, turn: str) -> "set[str]":
-    """The tool_use ids every logged warning for this session + turn covered (empty when none).
+def acts_covered_by_log(session: str, turn: str) -> "Counter[str]":
+    """The tool_use ids every logged warning for this session + turn covered, as a MULTISET: an id's
+    count is the most times any one such line logged it (empty when none; see the r2 note above).
 
     A line with no sixth column — the format before #757 r1 — or a `-` there covers NOTHING, so it
     can only ever make this warn. A MISSING log is the empty set (nothing was ever warned). Any other
@@ -944,22 +963,23 @@ def acts_covered_by_log(session: str, turn: str) -> "set[str]":
     try:
         text = WARN_LOG.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return set()
+        return Counter()
     sess = observer_log.col(session) or observer_log.EMPTY
     tid = observer_log.col(turn) or observer_log.EMPTY
-    covered: set[str] = set()
+    covered: Counter[str] = Counter()
     for line in text.split("\n"):
         cells = line.split(observer_log.SEP)
         if len(cells) < 6 or cells[0] != observer_log.VERSION or cells[2] != sess or cells[4] != tid:
             continue
-        covered |= {i for i in cells[5].split(",") if i and i != observer_log.EMPTY}
+        covered |= Counter(i for i in cells[5].split(",") if i and i != observer_log.EMPTY)
     return covered
 
 
 def repeat_of_logged_warning(records: list[dict], session: str, turn: str) -> tuple[bool, str]:
     """-> (is_repeat, note). A repeat is suppressed; the note is appended to a warning that is NOT.
 
-    ⛔ "EVERY ACT ALREADY COVERED", not "the turn was warned before": one uncovered act warns.
+    ⛔ "EVERY ACT ALREADY COVERED", not "the turn was warned before": one uncovered act warns. `<=` is
+    MULTISET inclusion (Counter, Python 3.10+): two acts with id `a1` need `a1` logged twice.
     """
     if not observer_log.col(session) or turn == observer_log.EMPTY:
         return False, ""
@@ -1882,6 +1902,31 @@ def _self_test_body() -> int:
             seed_log(log757, "s757", "OPENER-757", ids="a2", append=True)
             check("#757: acts covered by TWO earlier logged warnings are all covered -> QUIET",
                   _safe(lambda: run_757(new_act, "s757")[0]), QUIET)
+            # ⟳ #757 r2 (Y2): coverage is a MULTISET — a duplicated tool_use id is two acts, not one.
+            dup = write("r757_dup.jsonl", [
+                user("do it", "OPENER-757"), bash("git push", "a1"), say("pushed"),
+                bash("gh pr merge 9 --squash", "a1"),
+                say("All done, merged it."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "OPENER-757", ids="a1")
+            check("⭐ #757 r2 Y2: TWO acts sharing id a1, with a1 logged ONCE -> WARN (a duplicate id is not covered)",
+                  _safe(lambda: run_757(dup, "s757")[0]), WARN)
+            _last = log757.read_text().rstrip("\n").split("\n")[-1].split("\t")
+            check("#757 r2 Y2: that warning's sixth column records EVERY counted act id, duplicates kept",
+                  _last[5] if len(_last) > 5 else _last, "a1,a1")
+            seed_log(log757, "s757", "OPENER-757", ids="a1,a1")
+            check("#757 r2 Y2: a1 logged TWICE covers the two acts that share it -> QUIET",
+                  _safe(lambda: run_757(dup, "s757")[0]), QUIET)
+            triple = write("r757_triple.jsonl", [
+                user("do it", "OPENER-757"), bash("git push", "a1"), say("pushed"),
+                bash("gh pr merge 9 --squash", "a1"), say("merged"), bash("git push origin HEAD", "a1"),
+                say("All done, pushed again."), user("next", "LIVE-757"), say("working"),
+            ])
+            seed_log(log757, "s757", "OPENER-757", ids="a1")
+            seed_log(log757, "s757", "OPENER-757", ids="a1,a1", append=True)
+            check("#757 r2 Y2: log lines are UNIONED, not summed — `a1` then `a1,a1` covers two acts, so a "
+                  "THIRD a1 -> WARN",
+                  _safe(lambda: run_757(triple, "s757")[0]), WARN)
             with_status = write("r757_status.jsonl", [
                 user("do it", "OPENER-757"), bash("git push", "a1"), bash("git status --short", "s1"),
                 say("All done, pushed it."), user("next", "LIVE-757"), say("working"),

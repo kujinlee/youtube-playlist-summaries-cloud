@@ -3323,11 +3323,39 @@ def _self_test_body() -> int:
     # from the exit arithmetic leaves an unblocked stop at exit 0, which discards the warning:
     # the guard would run, log, report success, and reach nobody. This slice's own failure, one
     # layer out. Structural, like F6.
-        # ⟳ backlog #756 r1: the arithmetic is now a loop over the observers' names; the hook's own
-        # behavioural cases (`bounded_read.py --self-test`, a BANNER CANNOT RUN beside a warning) are the
-        # stronger pin. This one only says BANNER is in that loop.
-        case("F6c BANNER_RC reaches the hook's exit arithmetic, not just the invocation",
-             'for PAIR in "BANNER"' in _hook)
+        # ⟳ backlog #756 r2 (Y3, Codex): THE EXECUTED CODE, NOT ITS TEXT. r1 matched the literal
+        # `for PAIR in "BANNER"`, and a COMMENT carrying that text satisfied it while the real loop omitted
+        # BANNER. Now the REAL hook RUNS, in a scratch checkout whose observers are stubs: BANNER alone
+        # returns its CANNOT RUN (2) beside the closing table's WARN (3) and the hook must exit 1 — a
+        # BANNER_RC the arithmetic never reads would let the warning alone through as exit 0. The control
+        # (BANNER quiet, same warning) must exit 0, so the 1 cannot come from a broken scratch checkout.
+        import shutil as _shf6
+        import subprocess as _spf6
+        import tempfile as _tff6
+
+        def _hook_rc(banner_rc: int) -> "int | str":
+            with _tff6.TemporaryDirectory() as _d:
+                _fk = Path(_d)
+                (_fk / ".claude" / "hooks").mkdir(parents=True)
+                (_fk / "scripts").mkdir()
+                (_fk / ".claude" / "hooks" / _hook_path.name).write_text(_hook)
+                _shf6.copy(Path(bounded_read.__file__), _fk / "scripts" / "bounded_read.py")
+                _codes = {"check-banner-armed.py": (banner_rc, "CANNOT RUN: banner blind"),
+                          "check-transcript-references.py": (0, ""), "check-ci-watched.py": (0, ""),
+                          "check-closing-table.py": (3, "CLOSING TABLE MISSING"), "check-plan-progress.py": (0, "")}
+                for _n, (_rc, _msg) in _codes.items():
+                    (_fk / "scripts" / _n).write_text(
+                        f"import sys\nsys.stdin.read() if not sys.stdin.isatty() else None\n"
+                        f"sys.stderr.write({_msg!r})\nsys.exit({_rc})\n")
+                try:
+                    _r = _spf6.run(["bash", str(_fk / ".claude" / "hooks" / _hook_path.name)], cwd=_fk,
+                                   input=b'{"session_id": "f6c"}', capture_output=True, timeout=30)
+                except _spf6.TimeoutExpired:
+                    return "HUNG"
+                return _r.returncode
+        case("F6c BANNER_RC reaches the hook's EXECUTED exit arithmetic: the REAL hook with BANNER alone at "
+             "CANNOT RUN (2) beside a WARN (3) exits 1, and the control with BANNER quiet exits 0",
+             (_hook_rc(CANNOT_RUN), _hook_rc(QUIET)) == (1, 0))
         # F6d — THREAD_BLOCK is a switch only if the hook honours the code it returns. Without
         # this mapping, flipping the switch would return 4, the arithmetic below would collapse
         # it to `exit 1`, and the "blocking" mode would warn — a switch that lies. Structural,
