@@ -9,7 +9,7 @@ tab-separated record and nothing shared a line of it:
     check-banner-armed.log_line    (reason, detail, when, session)   ->  .claude/banner-warnings.log
     check-banner-armed.flush_line  (before, after, when, session)    ->  .claude/banner-flush-observations.log
     check-ci-watched.log_line      (reason, detail, when, session)   ->  .claude/ci-unwatched.log
-    check-closing-table.log_line   (acts, when, session, turn)       ->  .claude/closing-table-warnings.log
+    check-closing-table.log_line   (acts, when, session, turn, ids)  ->  .claude/closing-table-warnings.log
 
 The architecture review of 2026-09-22 (`docs/reviews/architecture-review-2026-09-22-observer-family.md`)
 measured what that cost, and the expensive finding was NOT that three of the four were injectable:

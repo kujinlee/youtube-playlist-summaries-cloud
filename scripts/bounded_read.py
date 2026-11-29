@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE bounded reader for the untrusted input five guards read — data, or CANNOT RUN with a reason.
 
-    python3 scripts/bounded_read.py --self-test  # 65 cases
+    python3 scripts/bounded_read.py --self-test  # 73 cases
     python3 scripts/bounded_read.py --stdin      # stdin to stdout, bounded; rc 2 = CANNOT RUN (the Stop hook's read)
 
 ⛔ WHY THIS EXISTS (PR #440 round 2, the redesign). Five guards read input they do not control — the Stop hook's
@@ -650,7 +650,7 @@ def _self_test_body() -> int:
                 return obj.get("systemMessage") if isinstance(obj, dict) else "NOT AN OBJECT"
             # Quotes, a backslash and a newline: a printf-escaped builder would emit invalid JSON here.
             warn_text = 'CLOSING TABLE MISSING — "quoted" \\ back\nsecond line'
-            outcome(TABLE=(1, warn_text))
+            outcome(TABLE=(3, warn_text))
             got = through_hook(payload, True)
             msg = None if got == "HUNG" else system_message(got[2])
             case("⭐ #756: a WARN-only outcome exits 0 and stdout is ONE JSON object whose systemMessage is non-empty, "
@@ -658,10 +658,10 @@ def _self_test_body() -> int:
                  got if got == "HUNG" else (got[0], isinstance(msg, str) and msg.startswith(
                      "Stop hook WARNING (not a failure):"), isinstance(msg, str) and warn_text in msg, got[1]),
                  (0, True, True, b""))
-            outcome(TABLE=(1, "table warning"), PROGRESS=(3, "paused plan moved"))
+            outcome(TABLE=(3, "table warning"), PROGRESS=(3, "paused plan moved"))
             got = through_hook(payload, True)
             msg = None if got == "HUNG" else system_message(got[2])
-            case("#756: two WARNs — an observer's 1 and the blocking check's 3 — are one systemMessage, exit 0",
+            case("#756: two WARNs — an observer's 3 and the blocking check's 3 — are one systemMessage, exit 0",
                  got if got == "HUNG" else (got[0], isinstance(msg, str) and "table warning" in msg
                                             and "paused plan moved" in msg),
                  (0, True))
@@ -670,11 +670,11 @@ def _self_test_body() -> int:
             msg = None if got == "HUNG" else system_message(got[2])
             case("#756: the blocking check's WARN (3) ALONE is a warning too — exit 0, systemMessage carries it",
                  got if got == "HUNG" else (got[0], isinstance(msg, str) and "paused plan moved" in msg), (0, True))
-            outcome(TABLE=(1, "table warning"))
+            outcome(TABLE=(3, "table warning"))
             got = through_hook(payload, False)
             case("⭐ #756: a LOST payload beside an observer's WARN stays exit 1 — the lost payload is a failure",
                  got if got == "HUNG" else (got[0], b"did not close" in got[1]), (1, True))
-            outcome(TABLE=(1, "table warning"), CI=(2, "CANNOT RUN: no gh"))
+            outcome(TABLE=(3, "table warning"), CI=(2, "CANNOT RUN: no gh"))
             got = through_hook(payload, True)
             case("⭐ #756: a CANNOT RUN beside a WARN stays exit 1 ('failed'), stdout empty, BOTH messages on stderr",
                  got if got == "HUNG" else (got[0], got[2], b"CANNOT RUN: no gh" in got[1],
@@ -684,7 +684,7 @@ def _self_test_body() -> int:
             got = through_hook(payload, True)
             case("⭐ #756: rc 1 that is a TRACEBACK is not a warning — exit 1, stdout empty",
                  got if got == "HUNG" else (got[0], got[2], b"KeyError" in got[1]), (1, b"", True))
-            outcome(TABLE=(1, "table warning"), PROGRESS=(5, "BLOCKED: 2 steps unticked"))
+            outcome(TABLE=(3, "table warning"), PROGRESS=(5, "BLOCKED: 2 steps unticked"))
             got = through_hook(payload, True)
             case("⭐ #756: the blocking check still BLOCKS — exit 2, its reason on stderr, stdout empty",
                  got if got == "HUNG" else (got[0], got[2], b"BLOCKED: 2 steps unticked" in got[1]),
@@ -693,6 +693,60 @@ def _self_test_body() -> int:
             got = through_hook(payload, True)
             case("#756: the banner thread block (rc 4) still exits 2",
                  got if got == "HUNG" else (got[0], got[2]), (2, b""))
+            # ── backlog #756 r1 (X1/F1, F2, F4): a warning is POSITIVELY identified — rc 3 with output ─────
+            # A real SyntaxError: the stub is replaced by a file that does not parse, so Python prints
+            # `File …, line N` / `SyntaxError: …` with NO `Traceback` header and exits 1.
+            table_stub = fake / "scripts" / "check-closing-table.py"
+            table_src = table_stub.read_bytes()
+            outcome()
+            table_stub.write_text("<<<<<<< HEAD\ndef (:\n")
+            try:
+                got = through_hook(payload, True)
+            finally:
+                table_stub.write_bytes(table_src)
+            case("⭐ #756 r1 X1: an observer that does not PARSE (a SyntaxError, no Traceback header, rc 1) is a "
+                 "FAILURE — exit 1, stdout empty, the observer NAMED on stderr — never a warning",
+                 got if got == "HUNG" else (got[0], got[2], b"SyntaxError" in got[1],
+                                            b"check-closing-table.py exited 1" in got[1]),
+                 (1, b"", True, True))
+            outcome(TABLE=(1, "looks like a warning but is rc 1"))
+            got = through_hook(payload, True)
+            case("⭐ #756 r1 X1: rc 1 is never a warning, whatever it printed — exit 1, stdout empty",
+                 got if got == "HUNG" else (got[0], got[2], b"check-closing-table.py exited 1" in got[1]),
+                 (1, b"", True))
+            outcome(TABLE=(1, ""), CI=(3, "CI not watched"))
+            got = through_hook(payload, True)
+            case("⭐ #756 r1 X1: a SILENT rc 1 beside a real warning does not vanish — exit 1, stdout empty, the "
+                 "failed observer NAMED and the warning still shown on stderr",
+                 got if got == "HUNG" else (got[0], got[2], b"check-closing-table.py exited 1" in got[1],
+                                            b"CI not watched" in got[1]),
+                 (1, b"", True, True))
+            for key, script in (("BANNER", b"check-banner-armed.py"), ("TRANSCRIPT", b"check-transcript-references.py")):
+                outcome(**{key: (2, f"CANNOT RUN: {key} blind"), "TABLE": (3, "table warning")})
+                got = through_hook(payload, True)
+                case(f"⭐ #756 r1 F2: a CANNOT RUN from {key} beside a warning stays exit 1, stdout empty, BOTH "
+                     "shown and the blind observer named",
+                     got if got == "HUNG" else (got[0], got[2], f"CANNOT RUN: {key} blind".encode() in got[1],
+                                                b"table warning" in got[1], script + b" exited 2" in got[1]),
+                     (1, b"", True, True, True))
+            outcome(TABLE=(3, " \n\t "))
+            got = through_hook(payload, True)
+            case("⭐ #756 r1 F2: the EMPTY-message refusal — a warning code (3) with only blank output, alone, is a "
+                 "FAILURE: exit 1, stdout empty, named on stderr",
+                 got if got == "HUNG" else (got[0], got[2], b"printed NOTHING" in got[1]), (1, b"", True))
+            outcome(TABLE=(3, ""), CI=(3, "CI not watched"))
+            got = through_hook(payload, True)
+            case("#756 r1 F2: a SILENT warning code beside a real warning is a failure too — exit 1, stdout empty",
+                 got if got == "HUNG" else (got[0], got[2], b"printed NOTHING" in got[1],
+                                            b"CI not watched" in got[1]), (1, b"", True, True))
+            outcome(PROGRESS=(0, "ALLOWED: every step is ticked. Clearing .claude/executing-plan."),
+                    CI=(3, "CI not watched"))
+            got = through_hook(payload, True)
+            msg = None if got == "HUNG" else system_message(got[2])
+            case("#756 r1 F4: a check that returned 0 contributes NOTHING to the warning — its routine chatter is "
+                 "not in the systemMessage",
+                 got if got == "HUNG" else (got[0], isinstance(msg, str) and "CI not watched" in msg,
+                                            isinstance(msg, str) and "Clearing" not in msg), (0, True, True))
             outcome()
             got = through_hook(payload, True)
             case("#756: every check quiet — exit 0, stdout and stderr EMPTY",

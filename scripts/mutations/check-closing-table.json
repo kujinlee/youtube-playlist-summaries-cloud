@@ -466,11 +466,11 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "    return observer_log.record(session, \"+\".join(acts), turn, when=when)",
-        "    return observer_log.record(session, \"+\".join(acts), when=when)"
+        "    return observer_log.record(session, \"+\".join(acts), turn, \",\".join(sorted(ids)), when=when)",
+        "    return observer_log.record(session, \"+\".join(acts), \",\".join(sorted(ids)), when=when)"
       ]
     ],
-    "expect": "log: the record carries a version cell plus FOUR payload fields"
+    "expect": "log: the record carries a version cell plus FIVE payload fields"
   },
   {
     "name": "turn_id_of stops tolerating an opener-less window, turning a Stop hook into a traceback",
@@ -488,8 +488,8 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "        if _append_log(log_line(acts, when, session_id, turn_id_of(judged))):",
-        "        if _append_log(log_line(acts, when, session_id, \"-\")):"
+        "        if _append_log(log_line(acts, when, session_id, turn_id_of(judged),\n",
+        "        if _append_log(log_line(acts, when, session_id, \"-\",\n"
       ]
     ],
     "expect": "run: the logged line carries the JUDGED turn's opener id, not the live one"
@@ -499,8 +499,8 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "        if _append_log(log_line(acts, when, session_id, turn_id_of(judged))):\n",
-        "        if _append_log(log_line(acts, when, session_id, session_id)):\n"
+        "        if _append_log(log_line(acts, when, session_id, turn_id_of(judged),",
+        "        if _append_log(log_line(acts, when, session_id, session_id,"
       ]
     ],
     "expect": "run: the logged line carries the JUDGED turn's opener id, not the live one"
@@ -521,8 +521,8 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "turn, when=when)",
-        "turn, when=\"T\")"
+        "join(sorted(ids)), when=when)",
+        "join(sorted(ids)), when=\"T\")"
       ]
     ],
     "expect": "log: the timestamp is the SECOND field, after the version cell, verbatim"
@@ -589,33 +589,112 @@
       ]
     ],
     "expect": [
-      "⭐ #757: a repeat whose newest act is NOT later than the logged warning -> QUIET"
+      "⭐ #757: a repeat whose every act is already covered by a logged warning -> QUIET"
     ]
   },
   {
-    "name": "#757: a dedupe by turn id — ANY logged warning for the turn suppresses, so a NEW merge later in the window goes quiet",
+    "name": "#757: a dedupe by turn id — ANY logged warning for the turn suppresses, so a NEW or late-landing act goes quiet",
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "    return act_at <= logged, \"\"",
+        "    return ids <= covered, \"\"",
         "    return True, \"\""
       ]
     ],
     "expect": [
-      "⭐ #757: a NEW act later in the same window than the logged warning -> WARN"
+      "⭐ #757: a NEW act in the same window, not covered by the logged warning -> WARN",
+      "⭐ #757 X2: an act whose call predates the logged warning but was not covered by it -> WARN"
     ]
   },
   {
-    "name": "#757: the window's FIRST act is compared, not its newest — a later merge hides behind an old push",
+    "name": "#757 X3: identities are never trusted — every act counts as unidentified, so a covered same-second act re-warns",
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        "    for rec in reversed(records):\n        ids = set()",
-        "    for rec in records:\n        ids = set()"
+        "            if isinstance(tid, str) and observer_log.col(tid) == tid and tid and \",\" not in tid:",
+        "            if False:"
       ]
     ],
     "expect": [
-      "⭐ #757: a NEW act later in the same window than the logged warning -> WARN"
+      "⭐ #757 X3: an act in the SAME SECOND as the warning that covered it -> QUIET"
+    ]
+  },
+  {
+    "name": "#757: an act with no tool_use id is let through as covered — a repeat it cannot prove goes quiet",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    if unidentified or not ids:",
+        "    if not ids:"
+      ]
+    ],
+    "expect": [
+      "#757: a counted act with NO tool_use id cannot be matched -> WARN"
+    ]
+  },
+  {
+    "name": "#757: every Bash call needs coverage, not just the closing acts — a git status re-warns a covered close",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "            if not closing_acts_of(records, within={tid}):\n                continue\n",
+        "            if not closing_acts_of(records):\n                continue\n"
+      ]
+    ],
+    "expect": [
+      "#757: a Bash call that is NOT a closing act needs no coverage -> QUIET"
+    ]
+  },
+  {
+    "name": "#757: only the LAST logged warning's ids count — acts covered by an earlier warning re-warn",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        covered |= {i for i in cells[5].split(\",\")",
+        "        covered = {i for i in cells[5].split(\",\")"
+      ]
+    ],
+    "expect": [
+      "#757: acts covered by TWO earlier logged warnings are all covered -> QUIET"
+    ]
+  },
+  {
+    "name": "#757: an old-format line (no ids column) is read as if it had one — the reader crashes on it",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "        if len(cells) < 6 or cells[0]",
+        "        if len(cells) < 5 or cells[0]"
+      ]
+    ],
+    "expect": [
+      "#757: an OLD-FORMAT log line (no ids column) covers nothing -> WARN"
+    ]
+  },
+  {
+    "name": "#757: the warning logs no ids, so the next Stop cannot tell the act was covered",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "                                counted_act_ids(judged.body)[0])):",
+        "                                ())):"
+      ]
+    ],
+    "expect": [
+      "#757: the warning's log line records every act id it covered, in the sixth column"
+    ]
+  },
+  {
+    "name": "#757 F3: the session column is not matched — another session's warning suppresses this one",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        " or cells[2] != sess or",
+        " or"
+      ]
+    ],
+    "expect": [
+      "#757 F3: a warning logged for ANOTHER session does not suppress this one -> WARN"
     ]
   },
   {
@@ -623,12 +702,38 @@
     "file": "scripts/check-closing-table.py",
     "edits": [
       [
-        " or cells[2] != sess or cells[4] != tid:",
-        " or cells[2] != sess:"
+        "!= sess or cells[4] != tid:",
+        "!= sess:"
       ]
     ],
     "expect": [
       "#757: a warning logged for ANOTHER turn does not suppress this one -> WARN"
+    ]
+  },
+  {
+    "name": "#757 F3: the no-session guard is dropped — a '-' session line suppresses a session-less Stop",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "    if not observer_log.col(session) or turn",
+        "    if turn"
+      ]
+    ],
+    "expect": [
+      "#757 F3: with NO session id nothing is suppressed, even a '-' session line -> WARN"
+    ]
+  },
+  {
+    "name": "#757 F3: the '-' turn guard is dropped — an opener with no uuid is deduped against every other '-' turn",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        " or turn == observer_log.EMPTY:\n        return False, \"\"",
+        ":\n        return False, \"\""
+      ]
+    ],
+    "expect": [
+      "#757 F3: a '-' turn (an opener with no uuid) is never suppressed -> WARN"
     ]
   },
   {
@@ -655,6 +760,32 @@
     ],
     "expect": [
       "⭐ #757: an UNREADABLE warnings log -> WARN, and says the log could not be read"
+    ]
+  },
+  {
+    "name": "closing log_line stops sorting the covered ids, so one set logs as two spellings",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "\",\".join(sorted(ids))",
+        "\",\".join(ids)"
+      ]
+    ],
+    "expect": [
+      "log: the covered act ids are the SIXTH field, sorted and comma-joined"
+    ]
+  },
+  {
+    "name": "#757 F5: seed_log writes a blank line after the record again",
+    "file": "scripts/check-closing-table.py",
+    "edits": [
+      [
+        "                    fh.write(line)\n",
+        "                    fh.write(line + \"\\n\")\n"
+      ]
+    ],
+    "expect": [
+      "#757 F5: seed_log writes exactly one line, with no blank line after it"
     ]
   }
 ]

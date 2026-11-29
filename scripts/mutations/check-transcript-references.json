@@ -58,7 +58,7 @@
     "edits": [
       [
         "        log.parent.mkdir(parents=True, exist_ok=True)",
-        "        return 1\n        log.parent.mkdir(parents=True, exist_ok=True)"
+        "        return WARN\n        log.parent.mkdir(parents=True, exist_ok=True)"
       ]
     ],
     "expect": [
