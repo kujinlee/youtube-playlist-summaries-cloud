@@ -279,8 +279,8 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "    parts = [f'<article class=\"goal{quiet}\" id=\"{esc(page_markup.goal_id(a[\"slug\"]))}\">',",
-        "    parts = [f'<article class=\"goal{quiet}\">',"
+        "    parts = [f'<article class=\"goal{quiet}\" id=\"{cid}\">{second_id_html(a)}',",
+        "    parts = [f'<article class=\"goal{quiet}\">{second_id_html(a)}',"
       ]
     ],
     "expect": [
@@ -313,56 +313,163 @@
       "a PR in a thread links to GitHub when the repo is known"
     ]
   },
- {
-  "name": "a backlog chip naming a missing row loses its marker, so it reads as a real row",
-  "file": "scripts/gen-goals-page.py",
-  "edits": [
-   [
-    "                parts.append(f'<span class=\"chip {page_markup.MISSING_CLASS}\" title=\"no such backlog row\">'",
-    "                parts.append(f'<span class=\"chip\">'"
-   ]
-  ],
-  "expect": [
-   "a backlog chip naming a row that does not exist is marked text, never a link"
-  ]
- },
- {
-  "name": "goal_nodes drops its anchored-document term, so a node with only a spec or plan gets no card",
-  "file": "scripts/gen-goals-page.py",
-  "edits": [
-   [
-    "if n.slug in anchored or ",
-    "if "
-   ]
-  ],
-  "expect": [
-   "cards: a node with a document"
-  ]
- },
-{
-  "name": "goal_nodes drops its adrs: term, so a node decided but never written up loses its card",
-  "file": "scripts/gen-goals-page.py",
-  "edits": [
-   [
-    " or n.adrs]",
-    "]"
-   ]
-  ],
-  "expect": [
-   "cards: a node with only adrs"
-  ]
- },
-{
-  "name": "a document anchored to no current node is dropped silently instead of refusing the build",
-  "file": "scripts/gen-goals-page.py",
-  "edits": [
-   [
-    "    if unknown:\n        raise SystemExit(\"gen-goals-page: a document",
-    "    if False:\n        raise SystemExit(\"gen-goals-page: a document"
-   ]
-  ],
-  "expect": [
-   "cards: a document anchored to no node refuses the build"
-  ]
- }
+  {
+    "name": "a backlog chip naming a missing row loses its marker, so it reads as a real row",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "                parts.append(f'<span class=\"chip {page_markup.MISSING_CLASS}\" title=\"no such backlog row\">'",
+        "                parts.append(f'<span class=\"chip\">'"
+      ]
+    ],
+    "expect": [
+      "a backlog chip naming a row that does not exist is marked text, never a link"
+    ]
+  },
+  {
+    "name": "a document anchored to no current node is dropped silently instead of refusing the build",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    if unknown:\n        raise SystemExit(\"gen-goals-page: a document",
+        "    if False:\n        raise SystemExit(\"gen-goals-page: a document"
+      ]
+    ],
+    "expect": [
+      "cards: a document anchored to no node refuses the build"
+    ]
+  },
+  {
+    "name": "is_bare drops its document term, so a node with only a spec or plan shrinks to one line",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "return (node.slug not in anchored and not node.adrs",
+        "return (not node.adrs"
+      ]
+    ],
+    "expect": [
+      "cards: a bare node is one line"
+    ]
+  },
+  {
+    "name": "is_bare drops its adrs: term, so a node decided but never written up shrinks to one line",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "in anchored and not node.adrs and not requests",
+        "in anchored and not requests"
+      ]
+    ],
+    "expect": [
+      "cards: a bare node is one line"
+    ]
+  },
+  {
+    "name": "is_bare drops its request term, so a node the owner asked for shrinks to one line",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "not node.adrs and not requests.get(node.slug)\n",
+        "not node.adrs\n"
+      ]
+    ],
+    "expect": [
+      "cards: a bare node is one line"
+    ]
+  },
+  {
+    "name": "a request's heading is not resolved through was:, so a request under a former name is lost",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "        slug = cf.resolve(nodes, heading)\n",
+        "        slug = heading if heading in out else None\n"
+      ]
+    ],
+    "expect": [
+      "requests: a former heading resolves"
+    ]
+  },
+  {
+    "name": "a request heading naming no node is dropped silently instead of refusing the build",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    if lost:\n        raise SystemExit(",
+        "    if False:\n        raise SystemExit("
+      ]
+    ],
+    "expect": [
+      "requests: a former heading resolves"
+    ]
+  },
+  {
+    "name": "a card stops emitting its old ids, so /goals#g-<slug> and former-slug links dangle",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "                   for i in page_markup.second_ids(\"goals\", a[\"slug\"], tuple(a.get(\"was\") or ())))",
+        "                   for i in ())"
+      ]
+    ],
+    "expect": [
+      "ids: goal-<slug> with g-<slug> kept"
+    ]
+  },
+  {
+    "name": "a card's heading drops its link to /features (G8, Task 21)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "    links = [(\"features\", page_markup.key_link(\"node\", slug, view=\"features\")),\n",
+        "    links = [\n"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a card's heading drops its link to /goal-tree (G8, Task 21)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "             (\"goal-tree\", page_markup.key_link(\"node\", slug, view=\"goal-tree\"))]",
+        "             (\"goal-tree\", None)]"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a BARE card's one line loses its links to the other two views (G8, Task 21)",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "                f'<span class=\"slug\">{esc(a[\"slug\"])}</span> {xview_html(a[\"slug\"])} '",
+        "                f'<span class=\"slug\">{esc(a[\"slug\"])}</span> '"
+      ]
+    ],
+    "expect": "links: each heading links the other two views"
+  },
+  {
+    "name": "a node carrying `done:` but nothing else is bare, so its card drops the Done line",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "            and not node.done and",
+        "            and"
+      ]
+    ],
+    "expect": "cards: a node with done or was is a full card"
+  },
+  {
+    "name": "a node carrying `was:` but nothing else is bare, so its card drops the Was line",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "and not node.done and not node.was)",
+        "and not node.done)"
+      ]
+    ],
+    "expect": "cards: a node with done or was is a full card"
+  }
 ]

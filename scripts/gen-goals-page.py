@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 85 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 94 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -444,16 +444,52 @@ def annotate_code(prs: list[dict], show=git_show_files) -> list[dict]:
 
 
 def goal_nodes(nodes: list, anchored) -> list:
-    """The nodes that get a card IN THIS SLICE: those a document's `Anchor:` header names, or that
-    carry an `adrs:` line — in tree order (plan choice C5). PURE.
-
-    ⚠ Deliberately the retired anchor file's set by another route (measured at Task 8: the same 15, with
-    the dev-speed node under its current name, its old one in `was:`). A card per node, laid out as the tree, is Task 19."""
-    return [n for n in nodes if n.slug in anchored or n.adrs]
+    """The nodes that get a card: EVERY node of the tree, in tree order (spec §3.1, goal node tree
+    Task 19). PURE. `anchored` no longer selects; it is kept so the caller reads one signature, and
+    whether a card is FULL or one line is `is_bare`'s question, not this one's."""
+    return list(nodes)
 
 
-def collect(docs: pathlib.Path, gen_text: str, nodes: list) -> list[dict]:
-    """One record per goal node (`goal_nodes`). Reads the documents; parsing itself is pure above.
+def is_bare(node, anchored, requests) -> bool:
+    """True when the node has no document (`anchored`: slug -> the documents whose `Anchor:` names
+    it), no ADR (`adrs:`), no owner request (`requests`: current slug -> its requests), no `done:`
+    and no `was:`. PURE.
+
+    Such a node renders as ONE line — name and purpose — so the ~30 nodes that are names only do not
+    bury the cards that carry decisions (spec §3.1). Each term is its own clause: a node with only
+    one of the five is a full card. `done:` and `was:` count because only the full card draws the
+    Done and Was lines (r1 review M1) — a bare line would drop the owner's recorded decision."""
+    return (node.slug not in anchored and not node.adrs and not requests.get(node.slug)
+            and not node.done and not node.was)
+
+
+def requests_by_node(nodes: list, text: str) -> dict[str, list[tuple[str, str]]]:
+    """Every node's owner requests, read from `docs/goal-threads.md`'s text: current slug -> its
+    (when, words) pairs, in file order. A request under a FORMER heading (a `was:` slug) shows under
+    the node it became, through the tree's own `resolve` — history is read under the current name
+    (spec §2.4). A request copied under two headings shows on each (spec §2.2, accepted repetition).
+
+    ⛔ A heading that resolves to NO node REFUSES the build, naming it: its requests would otherwise
+    vanish from every card, which reads as "nobody asked for this". G2 (`check-features`) is the
+    gate; this is the page refusing to render past it, as `collect` does for a stray `Anchor:`."""
+    cf = _check_features()
+    out: dict[str, list[tuple[str, str]]] = {n.slug: [] for n in nodes}
+    lost: list[str] = []
+    for heading, reqs in cf.requests_by_goal(text).items():
+        slug = cf.resolve(nodes, heading)
+        if slug is None:
+            lost.append(heading)
+            continue
+        out[slug].extend(reqs)
+    if lost:
+        raise SystemExit("gen-goals-page: a request heading in docs/goal-threads.md names no node of "
+                         "docs/features.md — " + ", ".join(f"`## GOAL {h}` (`{h}`)" for h in lost))
+    return out
+
+
+def collect(docs: pathlib.Path, gen_text: str, nodes: list, threads_text: str) -> list[dict]:
+    """One record per node (`goal_nodes`), in tree order. Reads the documents; parsing itself is pure
+    above. `threads_text` is `docs/goal-threads.md`, the home of the owner's requests (spec §2.2).
 
     ⛔ A document whose header names NO current node REFUSES the build, naming the document: it
     would otherwise vanish from every card, which reads as "this goal has no such document".
@@ -466,10 +502,12 @@ def collect(docs: pathlib.Path, gen_text: str, nodes: list) -> list[dict]:
         raise SystemExit("gen-goals-page: a document's `Anchor:` header names no current node of "
                          "docs/features.md — " + "; ".join(
                              f"`{slug}` in {', '.join(rels)}" for slug, rels in sorted(unknown.items())))
-    goal_rows = [{"slug": n.slug, "adrs": n.adrs, "goal": n.purpose} for n in goal_nodes(nodes, anchored)]
+    requests = requests_by_node(nodes, threads_text)
+    goal_rows = [{"slug": n.slug, "adrs": n.adrs, "goal": n.purpose, "parent": n.parent,
+                  "was": n.was, "done": n.done, "requests": requests[n.slug],
+                  "bare": is_bare(n, anchored, requests)} for n in goal_nodes(nodes, anchored)]
     if not goal_rows:
-        raise SystemExit("gen-goals-page: no node of docs/features.md has a document or an ADR — "
-                         "nothing to render")
+        raise SystemExit("gen-goals-page: docs/features.md holds no node — nothing to render")
 
     adrs: dict[str, dict] = {}
     for p in sorted((docs / "adr").glob("[0-9][0-9][0-9][0-9]-*.md")):
@@ -533,9 +571,9 @@ def collect(docs: pathlib.Path, gen_text: str, nodes: list) -> list[dict]:
             "spine": spine,
             "adrs": [{"num": n, **adrs[n]} for n in r["adrs"] if n in adrs],
             "backlog": [(i, rel) for i, rel, root in depends if root == r["slug"]],
-            "touched": max((d["touched"] for d in ds if d["touched"]), default=""),
         })
-    out.sort(key=lambda a: (a["touched"], len(a["docs"])), reverse=True)
+    # ⚠ NO SORT: the records stay in TREE order, which `render_cards` nests (spec §3.1). The old
+    # most-recently-touched order was an activity ranking, and activity is `/goal-tree`'s (spec §3).
 
     # Global, so computed once across every anchor rather than per card. `hist_cache` is
     # fully populated by now — the comprehension above ran `history()` for every document.
@@ -659,6 +697,15 @@ CSS = """
   footer{border-top:1px solid var(--rule);padding-top:1.1rem;display:flex;flex-direction:column;
          gap:.6rem;font-size:.82rem;color:var(--ink-faint)}
   .legend{max-width:70ch}
+  .kids{display:flex;flex-direction:column;gap:.8rem;margin-left:1.1rem}
+  .goal.bare{display:block;padding:.45rem 1rem;border-left-color:var(--rule)}
+  .goal.bare .slug{color:var(--ink);font-size:.9rem;margin-right:.6rem}
+  .goal.bare .sentence{font-size:.88rem}
+  .goal.bare .kids{margin-top:.6rem}
+  .reqs{display:flex;flex-direction:column;gap:.3rem}
+  .req time{font-family:var(--mono);font-size:.72rem;color:var(--ink-faint);
+            font-variant-numeric:tabular-nums;margin-right:.4rem}
+  .req q{font-size:.88rem;color:var(--ink-soft)}
   a{color:var(--structure)}\n  a.n{color:var(--structure);text-decoration:underline;text-underline-offset:3px;\n      text-decoration-color:color-mix(in srgb,var(--structure) 45%,transparent)}\n  a.n:hover{text-decoration-color:var(--structure)}\n  a.chip{text-decoration:none}\n  a.chip:hover{border-color:var(--structure)}
   :focus-visible{outline:2px solid var(--structure);outline-offset:2px}
 """
@@ -702,7 +749,7 @@ def render_threads(threads: list[dict], fanout: dict[str, int]) -> str:
         elif not t["prs"]:
             flag = '<span class="absent">no pull requests</span>'
         else:
-            flag = f'<span class="t">{len(t["prs"])} PR(s)</span>'
+            flag = ""       # no count: activity counts are `/goal-tree`'s (spec §3, Task 19)
         # ⭐ THE STATE GOES IN THE SUMMARY, BEFORE THE STEM, because the summary is the only line
         # visible while the card is COLLAPSED — and the owner's complaint was that they could not
         # tell a finished thread from an abandoned one at a glance. A status inside the fold is a
@@ -750,16 +797,58 @@ def render_threads(threads: list[dict], fanout: dict[str, int]) -> str:
     return "\n".join(parts)
 
 
-def render_goal(a: dict) -> str:
+def second_id_html(a: dict) -> str:
+    """The card's OLD ids, each an EMPTY element inside it (spec §3.5): `g-<slug>`, the id this page
+    emitted before the node tree, and `goal-<w>` per former slug — so an old link or bookmark lands."""
+    return "".join(f'<span class="sid" id="{esc(i)}"></span>'
+                   for i in page_markup.second_ids("goals", a["slug"], tuple(a.get("was") or ())))
+
+
+def xview_html(slug: str) -> str:
+    """The card heading's two links to the SAME node on the other two views (spec §3.5, G8) — each built by
+    `page_markup.key_link("node", …)`, the one place a node href is built; a slug it will not link is no link."""
+    links = [("features", page_markup.key_link("node", slug, view="features")),
+             ("goal-tree", page_markup.key_link("node", slug, view="goal-tree"))]
+    return ('<span class="xviews">'
+            + " ".join(f'<a class="xview" href="{esc(h)}">{esc(v)}</a>' for v, h in links if h) + "</span>")
+
+
+def render_goal(a: dict, kids: str = "") -> str:
+    """One card. `kids` is the already-rendered cards of the node's children, nested INSIDE it so the
+    page is laid out as the tree (spec §3.1). A bare node (`is_bare`) is ONE line: name and purpose.
+
+    ⛔ NO COUNTS (spec §3: `/goals` does not show activity or open-gap counts) — no document count,
+    no last-touched date, no thread or PR tally. The links that replace them are `xview_html`'s."""
+    # `id` = `node_id(slug)`, ONE id on all three views (spec §3); the old ids are `second_id_html`'s.
+    cid = esc(page_markup.node_id(a["slug"]))
+    if a.get("bare"):
+        return (f'<div class="goal bare" id="{cid}">{second_id_html(a)}'
+                f'<span class="slug">{esc(a["slug"])}</span> {xview_html(a["slug"])} '
+                f'<span class="sentence">{inline_md(a["goal"])}</span>'
+                + (f'<div class="kids">{kids}</div>' if kids else "") + "</div>")
     quiet = "" if a["spine"] else " quiet"
-    # `id` = `goal_id(slug)`, the target of `key_link("goal", slug)` (backlog #470, spec §3).
-    parts = [f'<article class="goal{quiet}" id="{esc(page_markup.goal_id(a["slug"]))}">',
+    parts = [f'<article class="goal{quiet}" id="{cid}">{second_id_html(a)}',
              '<div class="ghead">',
              f'<span class="slug">{esc(a["slug"])}</span>',
-             f'<span class="meta">{len(a["docs"])} doc(s) · last touched '
-             f'{esc(a["touched"] or "—")}</span>',
+             xview_html(a["slug"]),
              "</div>",
              f'<p class="sentence">{inline_md(a["goal"])}</p>']
+    if a.get("was"):
+        parts.append('<div class="band"><span class="blab">Was</span><div class="chips">'
+                     + "".join(f'<span class="chip">{esc(w)}</span>' for w in a["was"])
+                     + "</div></div>")
+    if a.get("done"):
+        when, words = a["done"]
+        parts.append(f'<div class="band"><span class="blab">Done</span><div class="reqs">'
+                     f'<div class="req"><time>{esc(when)}</time> <q class="req">{esc(words)}</q></div>'
+                     f'</div></div>')
+    if a.get("requests"):
+        # ⛔ A QUOTE IS NEVER REWRITTEN (spec §2.4): the owner's words are escaped, never rendered as
+        # markup — `inline_md` would turn their backticks into code and their asterisks into emphasis.
+        parts.append('<div class="band"><span class="blab">Requests</span><div class="reqs">'
+                     + "".join(f'<div class="req"><time>{esc(when)}</time> <q class="req">{esc(words)}</q></div>'
+                               for when, words in a["requests"])
+                     + "</div></div>")
 
     parts.append('<div class="band"><span class="blab">Decisions</span><div class="chips">')
     if a["adrs"]:
@@ -821,14 +910,28 @@ def render_goal(a: dict) -> str:
     # it reprinted the goal sentence under every document, identical each time, because a
     # document's `Goal:` line is by construction the same for every document under an
     # anchor. On the status-visibility card that was 20 copies of one sentence.
-    n_pr = sum(len(t["prs"]) for t in a["threads"])
     parts.append(f'<div class="band"><span class="blab">Work</span>'
-                 f'<span class="t">{len(a["threads"])} thread(s) · {n_pr} PR(s) · '
-                 f'derived from git at {esc(a.get("head", "?")[:8])}</span>'
+                 f'<span class="t">derived from git at {esc(a.get("head", "?")[:8])}</span>'
                  f'<div class="docs">')
     parts.append(render_threads(a["threads"], a.get("fanout", {})))
-    parts.append("</div></div></article>")
+    parts.append("</div></div>")
+    if kids:
+        parts.append(f'<div class="kids">{kids}</div>')
+    parts.append("</article>")
     return "\n".join(parts)
+
+
+def render_cards(records: list[dict]) -> str:
+    """Every card, NESTED as the tree: a child's card sits inside its parent's (spec §3.1). `records`
+    are `collect`'s, in tree order; a record whose parent is not among them is a root."""
+    present = {r["slug"] for r in records}
+    kids: dict = {}
+    for r in records:
+        kids.setdefault(r.get("parent") if r.get("parent") in present else None, []).append(r)
+
+    def card(r: dict) -> str:
+        return render_goal(r, "\n".join(card(k) for k in kids.get(r["slug"], [])))
+    return "\n".join(card(r) for r in kids.get(None, []))
 
 
 def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> str:
@@ -840,18 +943,20 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
     # The rendered text names both directories instead.
     total_docs = sum(1 for sub in SUBDIRS for _ in (DOCS / sub).glob("*.md"))
     hidden = excluded_count(total_docs, docs)
-    body = "\n".join(render_goal(a) for a in anchors)
+    body = render_cards(anchors)
+    bare = sum(1 for a in anchors if a.get("bare"))
     return f"""<title>Goals — what this project is pursuing, and where each stands</title>
 <style>{CSS}
 {page_chrome.chrome_css()}</style>
 <div class="wrap">
 <header class="mast">
-  <div class="eyebrow">Generated from the anchor headers · {esc(stamp)} · {esc(sha)}</div>
+  <div class="eyebrow">Generated from the node tree · {esc(stamp)} · {esc(sha)}</div>
   <h1>Goals</h1>
   {page_chrome.chrome_bar("goals", generated_at)}
-  <p class="standfirst">One card per goal, keyed by its <strong>anchor</strong> — the name that
-    survives a rename. <strong>{len(anchors)}</strong> goals, <strong>{docs}</strong> documents,
-    <strong>{spined}</strong> with a milestone spine.
+  <p class="standfirst">One card per node of <code>docs/features.md</code>, laid out as the tree —
+    <strong>{len(anchors)}</strong> nodes, <strong>{bare}</strong> of them a name only (one line: no
+    document, ADR or request), <strong>{docs}</strong> documents, <strong>{spined}</strong> with a
+    milestone spine.
     <span class="absent">{hidden} more under docs/superpowers/specs and /plans declare no
     anchor and are not shown.</span></p>
   <p class="standfirst">Nothing here is maintained by hand. Membership comes from the
@@ -1314,13 +1419,13 @@ def _self_test_body() -> int:
     _g470 = render_goal({"spine": None, "slug": "alpha-goal", "docs": [], "touched": None, "goal": "G.",
                          "adrs": [], "backlog": [(7, "part of")], "threads": [], "head": "abc"})
     eq("a goal card carries its slug as its id, the target of /goals#<slug>",
-       '<article class="goal quiet" id="g-alpha-goal">' in _g470, True)
+       ('<article class="goal quiet" id="goal-alpha-goal">' in _g470, 'id="g-alpha-goal"' in _g470), (True, True))
     eq("a backlog chip is a QUALIFIED link to its row, never a bare #N",
        '<a class="chip" href="/backlog-table#i7">backlog #7 · part of</a>' in _g470, True)
     _g470b = render_goal({"spine": None, "slug": "beta", "docs": [], "touched": None, "goal": "H.",
                           "adrs": [], "backlog": [], "threads": [], "head": "abc"})
     eq("...and a second card carries ITS slug, with no backlog band when it has no rows",
-       ('id="g-beta"' in _g470b, "Backlog hanging off it" in _g470b), (True, False))
+       ('id="goal-beta"' in _g470b, "Backlog hanging off it" in _g470b), (True, False))
     _saved_rows = page_markup.ROWS
     try:
         page_markup.use_rows([8])
@@ -1371,7 +1476,7 @@ def _self_test_body() -> int:
         _d = _world(_td, {"superpowers/specs/2026-01-01-probe-doc-design.md": "probe-doc",
                           "superpowers/plans/2026-01-02-blobs.md": "stable-blob-addressing"})
         try:
-            _cards = {a["slug"]: a for a in collect(_d, _gen_real, _nodes)}
+            _cards = {a["slug"]: a for a in collect(_d, _gen_real, _nodes, "")}
         except (Exception, SystemExit) as e:
             _cards = {"error": {"goal": f"{type(e).__name__}: {e}", "adrs": [], "docs": [],
                                 "backlog": []}}
@@ -1385,7 +1490,6 @@ def _self_test_body() -> int:
            (_cards.get("probe-adr", {}).get("goal"), [a["num"] for a in _cards.get("probe-adr", {}).get("adrs", [])],
             _cards.get("probe-adr", {}).get("docs")),
            ("Decided, never written up.", ["0010"], []))
-    check_("cards: a bare node has none yet", sorted(_cards), ["probe-adr", "probe-doc", "stable-blob-addressing"])
     _want_band = [(i, rel) for i, rel, root in parse_roots(_gen_real)[1] if root == "stable-blob-addressing"]
     _card = _cards.get("stable-blob-addressing")
     check_("band: the ROOTS relation still renders",
@@ -1400,7 +1504,7 @@ def _self_test_body() -> int:
             _stray = _world(_td, {"superpowers/specs/2026-01-03-stray.md": _slug})
             try:
                 # A one-node tree and no ROOTS text: the refusal reads neither the band nor the rest.
-                collect(_stray, "", _nodes[:1])
+                collect(_stray, "", _nodes[:1], "")
                 _refused[_slug] = None
             except SystemExit as e:
                 _refused[_slug] = str(e)
@@ -1409,6 +1513,176 @@ def _self_test_body() -> int:
             bool(_refused["no-such-node"]) and "docs/superpowers/specs/2026-01-03-stray.md" in _refused["no-such-node"]
             and "`no-such-node`" in _refused["no-such-node"]),
            (None, True))
+
+    # ── goal node tree Task 19: a card per node, nested as the tree, with the owner's requests. A
+    # world of its own: a slugged trunk, a child two levels down, a node renamed (`was:`) whose request
+    # sits under its OLD heading, a request copied under two nodes, and a `done:` line.
+    import html as _html
+    from html.parser import HTMLParser as _HP
+    _tree19 = ("# Feature map\n## PRODUCT\nslug: product\nfor: The trunk.\n\n"
+               "### probe-doc\nstate: built\nfor: The probe a spec names.\n"
+               "done: 2026-01-01 10:00 \"Make the <probe> & `ship` it\"\n"
+               "#### probe-child\nfor: Renamed once, asked for under its old name.\nwas: old-child, older-child\n"
+               "##### probe-grand\nfor: Two levels down, nothing at all.\n"
+               "### probe-adr\nstate: built\nfor: Decided, never written up.\nadrs: 0010\n"
+               "### probe-bare\nstate: built\nfor: Neither.\nareas: (probe)\n")
+    _threads19 = ("# Goal threads\n\n> 2025-12-31 09:00 \"above every heading, under no goal\"\n"
+                  "## GOAL probe-doc\n> 2026-01-01 10:00 \"Make the <probe> & `ship` it\"\n"
+                  "- fix · PR #1 · something\n> 2026-01-03 12:30 \"a second  request, two spaces kept\"\n"
+                  "## GOAL old-child\n> 2026-01-02 11:00 \"filed under the old name\"\n"
+                  "## GOAL probe-adr\n> 2026-01-01 10:00 \"Make the <probe> & `ship` it\"\n")
+    _nodes19 = _check_features().parse_features(_tree19)[0]
+
+    def _collect19(threads: str):
+        with tempfile.TemporaryDirectory() as td_:
+            d_ = _world(td_, {"superpowers/specs/2026-01-01-probe-doc-design.md": "probe-doc"})
+            try:
+                return collect(d_, "", _nodes19, threads)
+            except (Exception, SystemExit) as e:
+                return f"{type(e).__name__}: {e}"
+
+    _c19 = _collect19(_threads19)
+    _by19 = {a["slug"]: a for a in _c19} if isinstance(_c19, list) else {}
+
+    class _Nest(_HP):
+        """(card id, the id of the card it sits inside) for every element of class `goal`."""
+        def __init__(self):
+            super().__init__(); self.stack: list = []; self.pairs: list = []
+        def handle_starttag(self, tag, attrs):
+            a_ = dict(attrs)
+            is_card = "goal" in (a_.get("class") or "").split()
+            if is_card:
+                outer = next((s for s in reversed(self.stack) if s), None)
+                self.pairs.append((a_.get("id"), outer))
+            self.stack.append(a_.get("id") if is_card else None)
+        def handle_endtag(self, tag):
+            if self.stack:
+                self.stack.pop()
+
+    def _nesting(records) -> list:
+        try:
+            p_ = _Nest(); p_.feed(render_cards([{**r, "fanout": {}, "head": "x"} for r in records])); return p_.pairs
+        except Exception as e:
+            return [f"{type(e).__name__}: {e}"]
+
+    # Two trees in ONE case, so a renderer that nests by a fixed rule cannot pass both.
+    _flat = _check_features().parse_features("# F\n## P\n### a1\nfor: A.\n### a2\nfor: B.\n")[0]
+    with tempfile.TemporaryDirectory() as td_:
+        try:
+            _c19flat = collect(_world(td_, {}), "", _flat, "")
+        except (Exception, SystemExit):
+            _c19flat = []
+    _one = {"slug": "solo", "goal": "S.", "bare": True}
+    check_("cards: every node, nested",
+           ([a["slug"] for a in _c19] if isinstance(_c19, list) else _c19,
+            _nesting(_c19) if isinstance(_c19, list) else None,
+            [a["slug"] for a in _c19flat], _nesting(_c19flat),
+            render_cards([]), render_goal(_one, '<i id="k"></i>').endswith('<div class="kids"><i id="k"></i></div></div>')),
+           (["product", "probe-doc", "probe-child", "probe-grand", "probe-adr", "probe-bare"],
+            [("goal-product", None), ("goal-probe-doc", "goal-product"),
+             ("goal-probe-child", "goal-probe-doc"), ("goal-probe-grand", "goal-probe-child"),
+             ("goal-probe-adr", "goal-product"), ("goal-probe-bare", "goal-product")],
+            ["a1", "a2"], [("goal-a1", None), ("goal-a2", None)], "", True))
+
+    _nb = {n.slug: n for n in _nodes19}
+    _bare_html = render_goal({**_by19.get("probe-bare", {"slug": "?"}), "fanout": {}, "head": "x"}) if _by19 else ""
+    _full_html = render_goal({**_by19.get("probe-adr", {"slug": "?"}), "fanout": {}, "head": "x"}) if _by19 else ""
+    try:
+        # a document only — on probe-bare, which carries no `done:` (probe-doc does, and that alone keeps it full)
+        _bare_terms = [is_bare(_nb["probe-bare"], {"probe-bare": ["docs/x.md"]}, {}),
+                       is_bare(_nb["probe-adr"], {}, {}),                               # an ADR only
+                       is_bare(_nb["probe-bare"], {}, {"probe-bare": [("t", "w")]}),    # a request only
+                       is_bare(_nb["probe-bare"], {"probe-doc": ["docs/x.md"]}, {"probe-doc": [("t", "w")]})]
+    except Exception as e:
+        _bare_terms = f"{type(e).__name__}: {e}"
+    check_("cards: a bare node is one line",
+           (_bare_terms,
+            [_by19.get(s, {}).get("bare") for s in ("probe-doc", "probe-child", "probe-grand", "probe-adr", "probe-bare")],
+            "\n" not in _bare_html, "probe-bare" in _bare_html, "Neither." in _bare_html, "Decisions" in _bare_html,
+            "\n" in _full_html, "Decisions" in _full_html),
+           ([False, False, False, True], [False, False, True, False, True],
+            True, True, True, False, True, True))
+
+    _doc_html = render_goal({**_by19.get("probe-doc", {"slug": "?"}), "fanout": {}, "head": "x"}) if _by19 else ""
+    _want_reqs = [("2026-01-01 10:00", "Make the <probe> & `ship` it"),
+                  ("2026-01-03 12:30", "a second  request, two spaces kept")]
+    _shown = [(_html.unescape(t), _html.unescape(w)) for t, w in
+              re.findall(r'<time>([^<]*)</time> <q class="req">([^<]*)</q>',
+                         _doc_html.split('<span class="blab">Requests</span>', 1)[-1] if "Requests" in _doc_html else "")]
+    check_("requests: shown verbatim under their node",
+           (_by19.get("probe-doc", {}).get("requests"), _shown,
+            _by19.get("probe-bare", {}).get("requests"), "under no goal" in _doc_html),
+           (_want_reqs, _want_reqs, [], False))
+
+    _unknown = _collect19(_threads19 + "## GOAL no-such-node\n> 2026-01-04 09:00 \"lost\"\n")
+    check_("requests: a former heading resolves",
+           (_by19.get("probe-child", {}).get("requests"),
+            isinstance(_unknown, str) and "`no-such-node`" in _unknown and "docs/goal-threads.md" in _unknown),
+           ([("2026-01-02 11:00", "filed under the old name")], True))
+
+    _copied = ("2026-01-01 10:00", "Make the <probe> & `ship` it")
+    check_("requests: a copied request shows on each node",
+           [(_copied in (_by19.get(s, {}).get("requests") or []),
+             esc(_copied[1]) in render_goal({**_by19.get(s, {"slug": "?"}), "fanout": {}, "head": "x"})
+             if _by19 else None)
+            for s in ("probe-doc", "probe-adr")],
+           [(True, True), (True, True)])
+
+    _child_html = render_goal({**_by19.get("probe-child", {"slug": "?"}), "fanout": {}, "head": "x"}) if _by19 else ""
+    # r1 review M1: a node whose ONLY content is `done:` or `was:` is a full card, so its Done and Was
+    # lines are drawn. Two nodes, one per clause, each with no document, ADR or request.
+    _dw = _check_features().parse_features(
+        "# F\n## P\n### dw-done\nfor: D.\ndone: 2026-02-01 09:00 \"closed & <kept>\"\n"
+        "### dw-was\nfor: W.\nwas: dw-old\n### dw-none\nfor: N.\n")[0]
+    with tempfile.TemporaryDirectory() as td_:
+        try:
+            _dwc = {a["slug"]: a for a in collect(_world(td_, {}), "", _dw, "")}
+        except (Exception, SystemExit) as e:
+            _dwc = {"err": f"{type(e).__name__}: {e}"}
+    _dwh = {s: render_goal({**_dwc.get(s, {"slug": "?", "goal": "?"}), "fanout": {}, "head": "x"})
+            for s in ("dw-done", "dw-was", "dw-none")}
+    check_("cards: a node with done or was is a full card",
+           ([_dwc.get(s, {}).get("bare") for s in ("dw-done", "dw-was", "dw-none")],
+            'blab">Done' in _dwh["dw-done"] and esc("closed & <kept>") in _dwh["dw-done"],
+            'blab">Was' in _dwh["dw-was"] and '<span class="chip">dw-old</span>' in _dwh["dw-was"],
+            'blab">Done' in _dwh["dw-was"], 'blab">Was' in _dwh["dw-done"], 'class="goal bare"' in _dwh["dw-none"]),
+           ([False, False, True], True, True, False, False, True))
+
+    check_("done and was are shown",
+           ("Done" in _doc_html and "2026-01-01 10:00" in _doc_html.split("Done", 1)[-1]
+            and esc("Make the <probe> & `ship` it") in _doc_html.split("Done", 1)[-1],
+            "Was" in _child_html and "old-child" in _child_html.split("Was", 1)[-1]
+            and "older-child" in _child_html.split("Was", 1)[-1],
+            "Done" in _child_html, "Was" in _doc_html),
+           (True, True, False, False))
+
+    _busy = {"spine": None, "slug": "busy", "goal": "B.", "adrs": [], "backlog": [], "head": "abc",
+             "touched": "2026-01-09", "fanout": {"5": 3},
+             "docs": [{"name": "d.md", "rel": "docs/superpowers/specs/d.md"}],
+             "threads": [{"stem": "d", "spec": {"name": "d.md", "rel": "docs/superpowers/specs/d.md"},
+                          "plan": None, "docs": [], "pr_error": False,
+                          "prs": [{"num": "5", "date": "2026-01-09", "subject": "s", "code": True}]}]}
+    _busy_html = render_goal(_busy)
+    check_("cards carry no counts",
+           [bool(re.search(p, h_)) for h_ in (_busy_html, _doc_html)
+            for p in (r"\bdoc\(s\)", r"\bthread\(s\)", r"\bPR\(s\)", r"last touched")],
+           [False] * 8)
+
+    def _ids(h_: str) -> list:
+        return re.findall(r'\bid="([^"]*)"', h_)
+
+    check_("ids: goal-<slug> with g-<slug> kept",
+           (_ids(_child_html), _ids(_bare_html)),
+           (["goal-probe-child", "g-probe-child", "goal-old-child", "goal-older-child"],
+            ["goal-probe-bare", "g-probe-bare"]))
+
+    # Task 21 (spec §3.5, G8): every card's heading — a bare node's one line too — links the node's card
+    # on the other two views, by `key_link("node", …)`; at two slugs, and each card must parse.
+    _xv = lambda h_: [x for x in re.findall(r'<a [^>]*href="([^"]*)"', h_) if "#goal-" in x]
+    check_("links: each heading links the other two views",
+           [(_xv(h_), page_markup.subset_problems(h_), "\n" in h_) for h_ in (_bare_html, _doc_html)],
+           [(["/features#goal-probe-bare", "/goal-tree#goal-probe-bare"], [], False),
+            (["/features#goal-probe-doc", "/goal-tree#goal-probe-doc"], [], True)])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
@@ -1429,8 +1703,9 @@ def main() -> int:
     page_markup.use_repo(page_markup.origin_repo(ROOT))
 
     gen = ROOT / "scripts" / "gen-backlog-page.py"
-    if not (DOCS / "features.md").is_file() or not gen.is_file():
-        print("CANNOT RUN — docs/features.md or scripts/gen-backlog-page.py is missing. "
+    threads = DOCS / "goal-threads.md"
+    if not (DOCS / "features.md").is_file() or not gen.is_file() or not threads.is_file():
+        print("CANNOT RUN — docs/features.md, docs/goal-threads.md or scripts/gen-backlog-page.py is missing. "
               "Treat this as NOT RUN.", file=sys.stderr)
         return 2
     try:
@@ -1453,7 +1728,7 @@ def main() -> int:
     if warn:
         print(warn, file=sys.stderr)
 
-    anchors = collect(DOCS, gen.read_text(), nodes)
+    anchors = collect(DOCS, gen.read_text(), nodes, threads.read_text())
     fragment = build(anchors, sha, stamp,
                      page_chrome.provenance(
                          _dt.datetime.now().strftime('%Y-%m-%d %H:%M'), ROOT))
@@ -1486,7 +1761,7 @@ def main() -> int:
         return 1
 
     spined = sum(1 for a in anchors if a["spine"])
-    print(f"wrote {args.out}  ({len(anchors)} goals, "
+    print(f"wrote {args.out}  ({len(anchors)} node cards, "
           f"{sum(len(a['docs']) for a in anchors)} docs, {spined} with a spine)")
     print("     http://127.0.0.1:7391/goals   (start: python3 scripts/explainer-serve.py)")
     return 0

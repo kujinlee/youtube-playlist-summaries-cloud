@@ -596,5 +596,82 @@
     "expect": [
       "rule 2 G1: a dashboard href joined by + is found"
     ]
+  },
+  {
+    "name": "G8's id comparison accepts a node with NO element carrying its id (Task 21)",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "            if k != 1:",
+        "            if k > 1:"
+      ]
+    ],
+    "expect": "G8: a node element must carry goal-<slug>"
+  },
+  {
+    "name": "G8's id comparison accepts a node whose id is declared twice (Task 21)",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "            k = declared.count(want)",
+        "            k = min(declared.count(want), 1)"
+      ]
+    ],
+    "expect": "G8: one goal- id per slug per page"
+  },
+  {
+    "name": "G8 reads only the first node view, so a node missing on /features passes (Task 21)",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "    for view in page_markup.NODE_VIEWS:\n        if view not in pages:",
+        "    for view in page_markup.NODE_VIEWS[:1]:\n        if view not in pages:"
+      ]
+    ],
+    "expect": "G8: a node element must carry goal-<slug>"
+  },
+  {
+    "name": "the source scan's node-fragment pattern is dropped, so a hand-built `#goal-` href passes (G8, Task 21)",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "|/goal-tree#|#goal-|(?<!refs)",
+        "|/goal-tree#|(?<!refs)"
+      ]
+    ],
+    "expect": "G8: a hand-built node href is refused"
+  },
+  {
+    "name": "the source scan's prefilter skips a file whose only node href is a same-page `#goal-` (G8, Task 21)",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "\"/goal-tree\", \"/pull\", \"#goal-\")",
+        "\"/goal-tree\", \"/pull\")"
+      ]
+    ],
+    "expect": "G8: a hand-built node href is refused"
+  },
+  {
+    "name": "main never hands the tree's nodes to the page rules, so G8 never runs (Task 21)",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "        prc, lines = check_pages(d, tuple(pages), nodes=nodes)",
+        "        prc, lines = check_pages(d, tuple(pages))"
+      ]
+    ],
+    "expect": "G8: main reads the live tree, so a page missing one node's id FAILS, naming it"
+  },
+  {
+    "name": "a tree that declares no node reads as zero nodes, so G8 passes over nothing instead of CANNOT RUN (Task 21)",
+    "file": "scripts/check-page-links.py",
+    "edits": [
+      [
+        "    return (nodes, None) if nodes else (None, f\"{FEATURES_REL} declares no node\")",
+        "    return (nodes, None)"
+      ]
+    ],
+    "expect": "G8: read_nodes reads the tree at the root it is given, and an unread or empty tree is CANNOT RUN"
   }
 ]

@@ -1,0 +1,32 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2549 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "87c8a5c4bdae9eac808f435dbe2cac79ba9a74ac",
+  "intrusions": [],
+  "loosening_answers": {
+    "31cb7d51a2d5": "not a loosening",
+    "4e58eab0fc86": "finding",
+    "8ec70d291e46": "finding",
+    "92d99e54199f": "finding",
+    "a0847fe752bf": "not a loosening",
+    "a7969d4229fc": "not a loosening",
+    "a84d7cc3b8ed": "not a loosening",
+    "afa8b12d12a4": "not a loosening",
+    "ba3076449757": "not a loosening",
+    "c7737160aeaf": "not a loosening",
+    "e66cda33ce27": "not a loosening",
+    "edc1d78c950b": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/p-s4-r1.md",
+  "reason": "2549 chars",
+  "refused": false,
+  "review": "node-tree-s4-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/node-tree-s4"
+}

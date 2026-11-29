@@ -37,6 +37,8 @@ Grammar, read by `scripts/goal-tree.py` (`parse_threads`); a line that breaks it
   the latest date it names has passed, the leaf is not ❌ blocked but flagged `⚠ wait expired <date>` to re-check.
 - Inside a goal, every non-blank line is one of those. Prose belongs above the first goal.
 
+PRIORITY 2026-11-12 "I would put dev-speed, token-saving, then others. but avoid starvation. if high impact dev-speed and token-savings items are done, others should be paid attention too" · dev-speed > token-usage
+
 ## GOAL guard-and-gate-harness
 > 2026-10-26 09:51 "in http://127.0.0.1:7391/features.html, guard-and-gate-harness section has very large number of open backlogs. when you have chance audit, scrub them then fix high priority ones."
 > 2026-10-26 21:08 "keep working for guard-and-gate-harness backlog fixes along with other fixes necessary. try not to be blocked by non-critical decisions. merge when they become merge ready"
