@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-wave1-spec-r1-claude.md": "100644 096f48fb813363af5603176c8c08e9723c9c3d65",
+    "docs/reviews/codex/explain-wave1-spec-r1-codex.md": "100644 db4e38eda321951cb1220f1e8d152baed0fc6ffd",
+    "docs/reviews/verdicts/explain-wave1-spec-r1-codex.verdict.json": "100644 04aa80810b56883274bb3a5b7c44a366a4a0c4d0"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4a45cadf622855d15bd62ba35f1b24572cd7b011",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/brief-w1spec-r1.md",
+  "reason": "claude half filed: 15248 chars, names 4a45cadf6228",
+  "refused": false,
+  "review": "explain-wave1-spec-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-wave1-plan",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
