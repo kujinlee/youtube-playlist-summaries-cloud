@@ -2873,7 +2873,9 @@ def _self_test_body() -> int:
         # sets) against origin/master's `git archive`, which reproduces 373 / d67e7aa947b5b0dd. Lost: `explainer-serve.py`
         # -> `gen-backlog-page.py`, `gen-features-page.py`, `gen-goals-page.py`, `goal-tree.py`, `regen-pages.py` (the
         # page table and the runner name leave the server for the registered runner). Gained: `regen-pages.py` ->
-        # `gen-features-page.py` (its own literal PAGE_SOURCES now names it).
+        # `gen-features-page.py`, read by `name_tables` from the runner's new literal REGENERABLE
+        # (`"features": "gen-features-page.py"`); its PAGE_SOURCES names only docs. The other three generators were
+        # already edges: master's `regen-pages.py` named them in its suite's own `table = {...}` (review r1 L5).
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines

@@ -12,9 +12,10 @@
 # `docs/features.md` itself, `docs/backlog.md`, every `docs/adr/*.md`, every
 # `docs/superpowers/specs/*.md` header, every `docs/superpowers/plans/*.md` header, and every
 # `docs/reviews/**` file a node's slug matches. That is wider than `/_stale`'s own idea of this
-# page's sources: `PAGE_SOURCES["features"]` in `scripts/explainer-serve.py` deliberately stays
+# page's sources: `PAGE_SOURCES["features"]` in `scripts/regen-pages.py` (the registered page runner's
+# literal table, which the server copies in at start — `register_pages`) deliberately stays
 # TWO WHOLE FILES (`docs/features.md`, `docs/backlog.md`), not directories —
-# widening it there turns that file's own self-test 202/202 -> 201/202, because it asserts every
+# widening it there turns the server's self-test red, because its coverage case asserts every
 # declared source is a real FILE. So the two sets disagree ON PURPOSE: this hook rebuilds on the
 # wide set below; `/_stale`'s banner watches only the narrow set. A spec, ADR or review edit
 # therefore rebuilds the page correctly and does NOT light the staleness banner — a page that is

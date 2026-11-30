@@ -183,6 +183,13 @@ REGEN_TIMEOUT = 300
 # empty in an install that registers no runner. A page's own bound (backlog #497) lives with its table in
 # the runner. Filled IN PLACE, never rebound, so every reader holds the one dict.
 REGEN_TIMEOUTS: dict[str, float] = {}
+# ⟳ review r1 (Codex Medium 3 = Claude L1): the LARGEST bound a registered runner may give a page, in seconds. A
+# bound is handed to `Lock.acquire(timeout=…)` and added to the monotonic clock, so a value past what the platform's
+# time_t holds (1e12, or a literal 1e999 that is infinity) raised OverflowError at the press and the click got no
+# answer. One hour: at least the server's own default (REGEN_TIMEOUT, 300 s) and the real runner's 60 s, so neither
+# is ever refused, and far below `threading.TIMEOUT_MAX`. A rebuild a reader would wait longer than an hour for is
+# not a click's rebuild.
+REGEN_TIMEOUT_MAX = 3600
 # ⚠ The ONLY pages `POST /regenerate` may rebuild. A dict of LITERALS, deliberately: the
 # caller names a key, never a path or an argument, so nothing it sends reaches the
 # command line. Adding a page here is a visible act; resolving one from the request
@@ -275,22 +282,68 @@ def _bad(reason: str) -> BadRegistration:
     return BadRegistration(f"scripts/{REGISTRATION}: {reason}")
 
 
+_TABLES = ("REGENERABLE", "PAGE_SOURCES", "REGEN_TIMEOUTS")
+# Methods that change a dict or a list in place — a call of one on a table, or on a value inside it, is a write.
+_MUTATORS = frozenset({"update", "pop", "popitem", "clear", "setdefault", "append", "extend", "insert", "remove",
+                       "sort", "reverse", "__setitem__", "__delitem__", "__ior__", "__iadd__"})
+
+
+def _root_name(node: ast.AST) -> str | None:
+    """The name an attribute / subscript chain hangs from: `REGENERABLE` for `REGENERABLE["a"].x[0]`."""
+    while isinstance(node, (ast.Attribute, ast.Subscript)):
+        node = node.value
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _table_writes(tree: ast.Module, keep: dict[str, ast.Assign]) -> list[str]:
+    """⟳ review r1 (Claude L4): every write to a table OTHER than its one module-level literal assignment `keep`.
+    The server reads only that literal, so any other write — a subscript or augmented assignment, a second
+    assignment, a rebinding inside a function, a `del`, an in-place method call — would let the runner hold a table
+    at run time that differs from the one registered. ⚠ BOUND: a write through an alias (`t = REGENERABLE;
+    t["x"] = …`) or through `globals()` is not seen; the runner re-checks the key it is given at run time."""
+    out, kept = [], {id(a.targets[0]) for a in keep.values()}
+    for node in ast.walk(tree):
+        if id(node) in kept:
+            continue
+        if isinstance(node, (ast.Name, ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            root = _root_name(node)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _MUTATORS:
+            root = _root_name(node.func.value)
+        elif isinstance(node, ast.alias):
+            root = node.asname or node.name
+        else:
+            continue
+        if root in _TABLES:
+            out.append(f"{root} (line {getattr(node, 'lineno', '?')})")
+    return out
+
+
 def _runner_tables(source: str, name: str) -> tuple[dict, dict, dict]:
     """The runner's three tables, read from its SOURCE with `ast` — never executed. Only MODULE-LEVEL plain
     assignments count: a marker or a table assigned inside a function or a branch is not the runner's."""
     try:
         tree = ast.parse(source)
-    except (SyntaxError, ValueError) as e:
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as e:
+        # ⟳ review r1 (Codex Medium 2 = Claude M1): a source nested past the parser's stack is a refusal too
         raise _bad(f"the runner {name} does not parse ({type(e).__name__})") from None
     found: dict[str, ast.expr] = {}
+    assigns: dict[str, ast.Assign] = {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            # the LAST plain assignment is the one read; any earlier one is then a write `_table_writes` refuses
             found[node.targets[0].id] = node.value
+            assigns[node.targets[0].id] = node
     marker = found.get("EXPLAINER_PAGE_RUNNER")
     if not (isinstance(marker, ast.Constant) and marker.value is True):
         raise _bad(f"{name} is not a page runner — it has no module-level `EXPLAINER_PAGE_RUNNER = True`")
+    try:
+        writes = _table_writes(tree, {k: v for k, v in assigns.items() if k in _TABLES})
+    except RecursionError:
+        raise _bad(f"the runner {name} is nested too deeply to read") from None
+    if writes:
+        raise _bad(f"the runner {name} writes its tables outside their literals: {', '.join(writes)}")
     tables = []
-    for want in ("REGENERABLE", "PAGE_SOURCES", "REGEN_TIMEOUTS"):
+    for want in _TABLES:
         if want not in found:
             raise _bad(f"the runner {name} has no module-level literal {want}")
         try:
@@ -309,11 +362,33 @@ def _runner_tables(source: str, name: str) -> tuple[dict, dict, dict]:
     for key, srcs in sources.items():
         if not (isinstance(key, str) and isinstance(srcs, list) and all(isinstance(x, str) for x in srcs)):
             raise _bad(f"the runner {name}'s PAGE_SOURCES maps {key!r} to {srcs!r}, not a list of paths")
+        # ⟳ review r1 (Claude L3): a source belongs to a registered page, and is a path INSIDE the repository
+        if key not in table:
+            raise _bad(f"the runner {name}'s PAGE_SOURCES names {key!r}, which is not a REGENERABLE key")
+        for x in srcs:
+            if not x or x.startswith("/") or "\\" in x or ".." in x.split("/"):
+                raise _bad(f"the runner {name}'s PAGE_SOURCES path {x!r} for {key!r} is not repo-relative "
+                           "(absolute, empty, or with ..)")
     for key, secs in timeouts.items():
+        # ⟳ review r1 (Codex Medium 3 = Claude L1): `0 < secs <= REGEN_TIMEOUT_MAX` also refuses infinity, and
+        # compares a huge int exactly (no float conversion, so no OverflowError here either)
         if not (isinstance(key, str) and isinstance(secs, (int, float)) and not isinstance(secs, bool)
-                and secs > 0):
-            raise _bad(f"the runner {name}'s REGEN_TIMEOUTS maps {key!r} to {secs!r}, not a positive number")
+                and 0 < secs <= REGEN_TIMEOUT_MAX):
+            raise _bad(f"the runner {name}'s REGEN_TIMEOUTS maps {key!r} to {secs!r}, not a number of seconds "
+                       f"in (0, {REGEN_TIMEOUT_MAX}]")
     return table, sources, timeouts
+
+
+def _resolves_inside(path: pathlib.Path, scripts: pathlib.Path) -> bool:
+    """⟳ review r1 (Codex High = Claude L2): `path` RESOLVES to a regular file directly in `scripts` — the spec's
+    "must resolve to a file in the server's own scripts/ directory". `is_file()` alone follows a symlink, so a
+    name in scripts/ pointing outside it was read at registration and run at Refresh. A symlink whose target is
+    itself in scripts/ is that file and passes."""
+    try:
+        real = path.resolve(strict=True)
+        return real.is_file() and real.parent == scripts.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return False
 
 
 def register_pages(scripts: pathlib.Path = SCRIPTS) -> str | None:
@@ -331,7 +406,8 @@ def register_pages(scripts: pathlib.Path = SCRIPTS) -> str | None:
         return None
     try:
         data = json.loads(reg.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError) as e:
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError, MemoryError) as e:
+        # ⟳ review r1 (Codex Medium 2 = Claude M1): nesting past the decoder's stack is a refusal, not a traceback
         raise _bad(f"cannot be read as JSON ({type(e).__name__})") from None
     if not (isinstance(data, dict) and set(data) == {"runner"}):
         raise _bad('must be a JSON object with exactly the key "runner"')
@@ -339,8 +415,8 @@ def register_pages(scripts: pathlib.Path = SCRIPTS) -> str | None:
     if not (isinstance(name, str) and _BARE_PY.fullmatch(name) and "/" not in name and os.sep not in name):
         raise _bad(f"runner {name!r} is not a bare script name (`[A-Za-z0-9_.-]+.py`)")
     runner = scripts / name
-    if not runner.is_file():
-        raise _bad(f"runner {name} is not a file in scripts/")
+    if not _resolves_inside(runner, scripts):
+        raise _bad(f"runner {name} is not a file in scripts/ (absent, not a regular file, or resolving outside it)")
     try:
         source = runner.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
@@ -2797,7 +2873,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = (f"unknown page {want!r}. Rebuildable pages are: "
                     f"{', '.join(sorted(REGENERABLE))}.")
             return self._send(400, body.encode("utf-8"), "text/plain; charset=utf-8")
-        if not (PAGE_RUNNER.parent / script).is_file():
+        if not _resolves_inside(PAGE_RUNNER.parent / script, PAGE_RUNNER.parent):
             # plan Task 3: the runner is registered and the key is its, but this install lacks the generator.
             return self._send(404, f"not installed: {want} — NOT REBUILT.\n{script} is not in scripts/."
                               .encode("utf-8"), "text/plain; charset=utf-8")
@@ -4199,10 +4275,12 @@ def _runner_source(table=None, sources=None, timeouts=None, marker="True", omit=
 
 
 def _pages_dir(d: pathlib.Path, runner: str | None = _FIX_RUNNER, source: str | None = None,
-               registration: str | None = None, generators=("fixture-gen-alpha.py",), extra=None) -> pathlib.Path:
+               registration: str | None = None, generators=("fixture-gen-alpha.py",), extra=None,
+               links=None) -> pathlib.Path:
     """`d/scripts`: a registration naming `runner`, that runner's text, the named generators (each a file that
     exits 0) and `extra` ({name: text, or None for a DIRECTORY}). `registration` overrides the file's text; a
-    `runner` of None writes no registration at all."""
+    `runner` of None writes no registration at all. `links` ({name in scripts/: target path relative to `d`})
+    makes each name a SYMLINK to that target, written last (review r1 C1/L2)."""
     sc = d / "scripts"
     sc.mkdir(parents=True, exist_ok=True)
     if registration is not None:
@@ -4219,6 +4297,8 @@ def _pages_dir(d: pathlib.Path, runner: str | None = _FIX_RUNNER, source: str | 
             (sc / name).mkdir()
         else:
             (sc / name).write_text(text)
+    for name, target in (links or {}).items():
+        (sc / name).symlink_to(d / target)
     return sc
 
 
@@ -4360,11 +4440,73 @@ def _registration_cases(case) -> None:
         "10 a non-literal PAGE_SOURCES": dict(source=_runner_source(raw={"PAGE_SOURCES": "dict()"})),
         "10 REGEN_TIMEOUTS missing": dict(source=_runner_source(omit=("REGEN_TIMEOUTS",))),
         "10 a non-literal REGEN_TIMEOUTS": dict(source=_runner_source(raw={"REGEN_TIMEOUTS": "{'beta-page': 1 + 1}"})),
+        # ⟳ review r1 (Codex Medium 2 = Claude M1): nesting deep enough to overflow the decoder or the parser is a
+        # refusal like any other, never a RecursionError / MemoryError traceback
+        "7 a JSON registration nested too deeply to decode": dict(registration="[" * 200_000 + "]" * 200_000),
+        "9 a runner nested too deeply to parse": dict(
+            source="EXPLAINER_PAGE_RUNNER = True\nREGENERABLE = " + "-" * 200_000 + "1\n"),
+        # ⟳ review r1 (Codex High = Claude L2): the name must RESOLVE to a file in scripts/ — a symlink out of it
+        # is refused, though the outside file is a valid runner
+        "8 a runner that is a symlink to a valid runner OUTSIDE scripts/": dict(
+            runner="linked-runner.py", extra={"../outside/runner.py": _runner_source()},
+            links={"linked-runner.py": "outside/runner.py"}),
+        # ⟳ review r1 (Codex Medium 3 = Claude L1): a bound the lock and the clock cannot hold is refused at start
+        "10 a REGEN_TIMEOUTS of 1e999 (infinity)": dict(
+            source=_runner_source(raw={"REGEN_TIMEOUTS": "{'beta-page': 1e999}"})),
+        "10 a REGEN_TIMEOUTS of 1e12": dict(source=_runner_source(raw={"REGEN_TIMEOUTS": "{'beta-page': 1e12}"})),
+        "10 a REGEN_TIMEOUTS of a 400-digit int": dict(
+            source=_runner_source(raw={"REGEN_TIMEOUTS": "{'beta-page': 1" + "0" * 400 + "}"})),
+        # ⟳ review r1 (Claude L3): PAGE_SOURCES names only registered keys and only repo-relative paths
+        "10 a PAGE_SOURCES key outside REGENERABLE": dict(
+            source=_runner_source(sources={"alpha-page": [], "beta-page": [], "zz-page": []})),
+        "10 an absolute PAGE_SOURCES path": dict(
+            source=_runner_source(sources={"alpha-page": ["/etc/hosts"], "beta-page": []})),
+        "10 a PAGE_SOURCES path with ..": dict(
+            source=_runner_source(sources={"alpha-page": ["notes/../../x.md"], "beta-page": []})),
+        # ⟳ review r1 (Claude L4): the literal the server reads must be the only write to the table
+        "10 REGENERABLE changed by subscript after its literal": dict(
+            source=_runner_source() + "REGENERABLE['gamma-page'] = 'fixture-gen-alpha.py'\n"),
+        "10 PAGE_SOURCES changed by augmented assignment": dict(
+            source=_runner_source() + "PAGE_SOURCES['alpha-page'] += ['x.md']\n"),
+        "10 REGEN_TIMEOUTS assigned twice": dict(source=_runner_source() + "REGEN_TIMEOUTS = {}\n"),
+        "10 REGENERABLE changed by a method call": dict(
+            source=_runner_source() + "REGENERABLE.update({'gamma-page': 'fixture-gen-alpha.py'})\n"),
+        "10 REGENERABLE rebound inside a function": dict(
+            source=_runner_source() + "def f():\n    global REGENERABLE\n    REGENERABLE = {}\n"),
     }
     for label, kw in triggers.items():
         case(f"plan Task 3 behaviour {label}: BadRegistration naming scripts/explainer-pages.json, and the named "
              "file never ran",
              lambda kw=kw: _refused(**kw) == (True, False))
+
+    # ⟳ review r1 C1/L2 — the scope of the resolve rule, from the spec's "must resolve to a file in the server's
+    # own scripts/ directory": a symlink that RESOLVES inside scripts/ is that file, and registers (and is run).
+    case("review r1 C1: a runner name that is a symlink to a runner INSIDE scripts/ registers, with that runner's "
+         "tables",
+         lambda: _registered(lambda sc: (register_pages(sc), dict(REGENERABLE)), runner="alias-runner.py",
+                             extra={_FIX_RUNNER: _runner_source()},
+                             links={"alias-runner.py": f"scripts/{_FIX_RUNNER}"})
+         == ("alias-runner.py", _FIX_TABLE))
+    case("review r1 C1: a generator that is a symlink to a file OUTSIDE scripts/ is not installed — a 404 "
+         "`not installed: alpha-page — NOT REBUILT.`, and the runner is not started",
+         lambda: _registered(lambda sc: (lambda r: (r[0], r[1].splitlines()[0] if r[1] else "", r[2]))(
+             _drive({"page": "alpha-page"})),
+             generators=(), extra={"../outside/gen.py": "raise SystemExit(0)\n"},
+             links={"fixture-gen-alpha.py": "outside/gen.py"})
+         == (404, "not installed: alpha-page — NOT REBUILT.", []))
+    case("review r1 C1: a generator that is a symlink to a file INSIDE scripts/ is installed — the runner is "
+         "started for it",
+         lambda: _registered(lambda sc: _drive({"page": "alpha-page"})[2]
+                             == [[sys.executable, str(sc / _FIX_RUNNER), "--page", "alpha-page"]],
+                             generators=("real-gen.py",), links={"fixture-gen-alpha.py": "scripts/real-gen.py"}))
+
+    # ⟳ review r1 C3/L1 — the ceiling on a page's bound, and that it is one the lock can wait for
+    case("review r1 C3: a REGEN_TIMEOUTS value of exactly REGEN_TIMEOUT_MAX registers; the ceiling is at least the "
+         "server's own default bound and within what a lock can wait for",
+         lambda: _registered(lambda sc: dict(REGEN_TIMEOUTS),
+                             source=_runner_source(timeouts={"beta-page": REGEN_TIMEOUT_MAX}))
+         == {"beta-page": REGEN_TIMEOUT_MAX}
+         and REGEN_TIMEOUT <= REGEN_TIMEOUT_MAX <= threading.TIMEOUT_MAX)
 
     # ── the same registrations through a real `start` (and, for 11/12, a real running server) ──────────────
     def _port():
