@@ -346,7 +346,7 @@ where the target joins `--require`.
 | 7 | `refresh-generator-absent` | R | `wave1_tree` + registration + stand-in runner, no generator; same request | **404**; first line exactly `not installed: goals — NOT REBUILT.`; no `runner-started` file | NOT MET: today's server never reads the registration, so the request meets target 6's 500 (expected; Step 5 observes it) | S3 |
 | 8 | `refresh-unknown-key` | R | tree of 7; `{"page": "../x"}` | **400** whose named legal set is exactly the stand-in's (`goals` alone) | NOT MET: today's 400 names the server's own four keys, not the registered table (expected; Step 5 observes it) | S3 |
 | 9 | `bad-registration-refuses-start` | R | `wave1_tree` + a registration naming (a) `brief-compose.py`, (b) a file that is absent; start | each: rc **2**, a line beginning `FAIL:` that contains `scripts/explainer-pages.json` | starts, rc 0 | S3 |
-| 10 | `stop-under-bad-registration` | R | tree of 7, server started; the registration is then overwritten with 9(a); `--status`, then `--stop` | `--status` rc 0; `--stop` rc 0 and the port stops answering | NOT RUN today (no registration exists) | S3 |
+| 10 | `stop-under-bad-registration` | R | tree of 7, server started; the registration is then overwritten, once with 9(a) and once with 9(b) (two runs: a non-runner, an absent runner — spec §5 names both); `--status`, then `--stop` | in EACH run: `--status` rc 0; `--stop` rc 0 and the port stops answering | NOT RUN today (no registration exists) | S3 |
 | 11 | `generator-suite-without-hook` | R | `tracked_tree` with `.claude/hooks/regen-features-page.sh` dropped; `gen-features-page.py --self-test` | rc 0 | rc 1 | S4 |
 | 12 | `hook-suite-without-hook` | R | same tree; `check-regen-features-hook.py --self-test` | rc 1, four `[FAIL]` lines | the script is absent | S4 |
 | 13 | `server-suite-wave1-only` | R | `wave1_tree`; `explainer-serve.py --self-test` | **rc 0 with every case run** (spec §5): no `NOT RUN:` line, no `[FAIL]` line, no traceback | rc 1 | S6 (Task 9) |
@@ -552,13 +552,15 @@ existing "the regenerable pages are the four live ones" case gets an entry if it
 | 8 | Runner absent | `{"runner": "gone.py"}` | the same refusal |
 | 9 | Not a runner | `{"runner": "brief-compose.py"}`; a marker `= 1`; a marker assigned inside a function | the same refusal; the named file was not executed (it writes a sentinel when run) |
 | 10 | A bad table (Review Focus 2) | a `REGENERABLE` value `"../x.py"`; a non-literal table; an empty table | the same refusal |
-| 11 | `--stop`, `--status` under a bad registration | a running server; the file is then made bad | `--status` rc 0; `--stop` rc 0, the port closes |
+| 11 | `--stop`, `--status` under a bad registration | a running server; the file is then made bad, in two runs: (a) it names a non-runner, (b) it names an absent file | in EACH run: `--status` rc 0; `--stop` rc 0, the port closes |
 | 12 | A registration changed while running (Review Focus 3) | a running server with no registration; a good one is written | Refresh still answers 400 until a restart |
 | 13 | The runner owns the table | `regen-pages.py`'s suite | `sorted(REGENERABLE)` is the four live keys; an AST read of `regen-pages.py`'s own source finds `REGENERABLE` a module-level literal, and `regenerable()`'s body contains no `spec_from_file_location` call (the module still loads the server eagerly, Task 2; this case asserts where the TABLE lives, not what is imported) |
 
 - [ ] **Step 1 (red):** write behaviours 1–3 and 5–13 as cases of the server's suite, over directories the
   suite builds (a fixture registration, a fixture runner that writes a sentinel when run, fixture generators).
-  Run it. Expected: each `[FAIL]`.
+  Run it. Expected: each `[FAIL]`, EXCEPT behaviours 5 and 6 — regression guards the spec names as true today
+  (`explainer-serve.py:2465`: unknown keys are refused, the argv has four elements). They must PASS now; record the
+  mutation that turns each red (round 4, Codex BLOCKER).
 - [ ] **Step 2 (green):** move the tables; write the registration file; implement `register_pages` and the
   `_regenerate` branches. In this task the suite's remaining table-reading cases call `register_pages()` on the
   real `scripts/` at the top of the suite (Task 4 replaces that).
