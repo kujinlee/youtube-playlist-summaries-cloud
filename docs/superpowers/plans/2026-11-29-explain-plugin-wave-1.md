@@ -83,10 +83,30 @@ Written once here and cited by each task as **"Footer"**, so the twelve tasks ca
 
 1. **Track.** At the task's start, `TaskCreate` one item per line of the Per-Task Checklist; `TaskUpdate` each to
    `completed` as it is done, never in a batch. A skipped line stays open.
-2. **Red first.** The task's Enumerated Behaviors table is the contract. Its red step is run and its failure is
+2. **The behaviours table's adversarial review, when the checklist requires it — BEFORE any test is written.**
+   The checklist's words (`docs/process-checklists.md` → *Behaviors adversarial review (conditional)*): "After
+   enumerating behaviors and before writing tests, run Codex adversarial review of the behaviors table when the
+   task has any of: >8 behaviors, SSE/async state machine, multiple error paths, or concurrent interactions. Skip
+   for simple rendering, pure data transforms, or single-function tasks." Run it with
+   `python3 scripts/codex-review.py --prompt-file <file> --review-id explain-w1-task<N>-behaviours-codex --out
+   "$(mktemp -d)/r.md"`, asking whether the table is wrong, missing a row, or underspecified; fold its findings
+   into the table before the red step. This plan's reading of the conditions, which the executor re-checks
+   against the table as it stands when the task starts (a table that grew past 8 rows qualifies):
+
+   | Task | Rows | Qualifies by | Review? |
+   |---|---|---|---|
+   | 1 | 16 | >8 behaviours; multiple error paths (rc 1 / rc 2 / refusals) | **yes** |
+   | 2 | 6 | concurrent interactions (the moved serve-copy lock and its wait) | **yes** |
+   | 3 | 13 | >8 behaviours; multiple error paths; a registration changing while the server runs | **yes** |
+   | 8 | 7 | multiple error paths (rc 4, rc 2, the control's CANNOT RUN) | **yes** |
+   | 10 | 8 | multiple error paths (a missing root, a file, an empty root) | **yes** |
+   | 11 | 10 | >8 behaviours; multiple error paths; a server's lifecycle inside one record | **yes** |
+   | 4, 5, 6, 7, 9, 12 | 3–6 | none of the four: fixture rewrites, a case move, one mode, two documentation rows | skip |
+
+3. **Red first.** The task's Enumerated Behaviors table is the contract. Its red step is run and its failure is
    read for the RIGHT reason before any implementation; for a documentation task (7, 12) the red step is the
    re-derivation script run before the row exists, and it must report the row absent.
-3. **Review, both halves, per task.** Commit first, then:
+4. **Review, both halves, per task.** Commit first, then:
    - Claude half: a NEW subagent (`superpowers:requesting-code-review`, adversarial mandate) writes
      `docs/reviews/claude/explain-w1-task<N>-r<k>-claude.md`; its verdict is recorded with
      `scripts/record-review-verdict.py` before any fold edit.
@@ -97,8 +117,8 @@ Written once here and cited by each task as **"Footer"**, so the twelve tasks ca
      (a `REVIEW GAP: <half> — alternation` line for the other), from round 4 only a BLOCKER is folded.
    - Each fold is a NEW subagent; it writes `docs/reviews/coordinator/explain-w1-task<N>-r<k>-coordinator.md`
      with every finding's disposition. `python3 scripts/check-review-rounds.py` exits 0 before the push.
-4. **Address** every BLOCKER and MAJOR; re-run the task's suites; commit with explicit paths and `git commit -F`.
-5. **Record the run** in `docs/marketplace/spend-log.md` (Global Constraints, last-but-one bullet).
+5. **Address** every BLOCKER and MAJOR; re-run the task's suites; commit with explicit paths and `git commit -F`.
+6. **Record the run** in `docs/marketplace/spend-log.md` (Global Constraints, last-but-one bullet).
 
 ---
 
@@ -753,7 +773,7 @@ mutation harness reports a mutation as caught or survived under a control that e
 - Modify: `scripts/explainer-serve.py`, `scripts/ask_answerer.py`, `scripts/brief-compose.py` (suites only)
 - Modify: `scripts/regen-pages.py` (suite only: it receives the two archive-file reads), and the count pins
   `check-selftest-counts.py` holds for it
-- Modify: their four manifests; `.github/workflows/ci.yml` (`--require all`)
+- Modify: their four manifests; `.github/workflows/ci.yml` (`--require` gains `server-suite-wave1-only`)
 
 **Mutation manifests touched:** `explainer-serve.json`, `ask_answerer.json`, `brief-compose.json`,
 `regen-pages.json`.
@@ -762,8 +782,12 @@ mutation harness reports a mutation as caught or survived under a control that e
 FAILS IF "exit 0 with every case run"). Its two archive cases are fixture cases outright: the suite writes a page
 root holding `dashboard-archive.html` and `work-lines-archive.html` with an `ARCHIVED` marker, and in ONE case
 drives `GET /dashboard` and `GET /work-lines` through `do_GET` to the 302 and then `GET`s the archive url, which
-must serve that body. The same case is driven at a second page root whose records lack `ARCHIVED`, where it must
-fail. The two real-file reads (`explainer-serve.py:3644-3645`, `:3648-3649` today) move under their present
+must serve that body. **⟳ r2 fold — the negative is an inner predicate, never a failed case.** The suite defines
+`archive_round_trip(root: Path) -> bool`: True when, at page root `root`, both retired urls answer 302 to their
+archive url and that url serves a body holding `ARCHIVED`. The ONE case is
+`(archive_round_trip(<good root>), archive_round_trip(<root whose records lack ARCHIVED>)) == (True, False)`, so the
+second root's False is the case PASSING, and the suite stays at 0 failed cases. A predicate that ignores the body
+returns `(True, True)` and the case goes red (Step 4). The two real-file reads (`explainer-serve.py:3644-3645`, `:3648-3649` today) move under their present
 names to `regen-pages.py`'s suite — this repository's own, outside the set, beside its real-table case — so
 nothing that checked the tracked files is lost. Nothing in those two cases needs a file the suite cannot write:
 `retired_target`/`retired_name` decide by name (`:340`, `:1068`, `:1094`), so no erratum is needed. §6 step 2's
@@ -790,7 +814,7 @@ and `fixture_git.py` have no such case: their list is empty.
 |---|---|---|---|
 | 1 | This repository | each of the three suites, and `regen-pages.py`'s | rc 0; no `NOT RUN:` line; the server's count fell by exactly 1 (two archive-file cases became one fixture case), the runner's rose by exactly 2, the others by their fixture halves |
 | 2 | A fresh repository | each suite in a `wave1_tree` | `explainer-serve.py` **rc 0**, no `NOT RUN:` line; `ask_answerer.py` and `brief-compose.py` rc 4, `NOT RUN:` lines exactly the table's names; no `[FAIL]` in any |
-| 3 | The fixture half can fail | an archive record without `ARCHIVED` / a page without a tray / a fragment that must be refused | the case fails |
+| 3 | The fixture half can fail | an archive record without `ARCHIVED` / a page without a tray / a fragment that must be refused | the archive case: `archive_round_trip` returns False at that root inside the passing two-root case; the ask and compose fixture halves: their inner check returns the refusing value at the bad input, in the same case as the good one |
 | 4 | The real reads still bite here | this repository with `work-lines-archive.html` emptied | `regen-pages.py`'s moved case `[FAIL]`s |
 | 5 | An empty real set here | this repository's `docs/explainers/` present with no fragment | `brief-compose.py`'s real half fails, as today ("an empty set is a failure") |
 
@@ -798,12 +822,13 @@ and `fixture_git.py` have no such case: their list is empty.
   the ask/compose real cases `[FAIL]`.
 - [ ] **Step 2 (green):** re-home the server's two cases as above; split the ask/compose cases. Behaviours 1
   and 2 by run; paste the seven summaries.
-- [ ] **Step 3:** target `server-suite-wave1-only` (rc 0, every case run) is MET; the CI step becomes
-  `--run --require all`.
+- [ ] **Step 3:** target `server-suite-wave1-only` (rc 0, every case run) is MET; it is ADDED BY NAME to the CI
+  step's `--require` list. The list does not become `all` here (⟳ r2 fold): target 16 is written red by Task 10,
+  and `all` would require it while it is NOT MET. The switch to `all` is Task 10 Step 3's.
 - [ ] **Step 4 (mutations):** "absent" widened to "absent or unreadable" (behaviour 4 turns NOT RUN); a real
   half that calls `not_run` when the directory exists and is empty (behaviour 5); a fixture half that reads the
   repository's page; the server's archive case reading `REPO / "docs/explainers"` instead of its own root (it
-  then fails in a `wave1_tree`). Re-bind entries that named the moved cases.
+  then fails in a `wave1_tree`); `archive_round_trip` not reading the body (the case then sees `(True, True)`). Re-bind entries that named the moved cases.
 - [ ] **Step 5:** wiring pins; commit; **Footer**.
 
 **FAILS IF:** in a `wave1_tree` the server's suite exits other than 0 or prints any `NOT RUN:` line; the other two
@@ -816,7 +841,7 @@ suite prints a `NOT RUN:` line, or `regen-pages.py`'s suite lacks the two moved 
 - Modify: `scripts/brief-compose.py` (`ROOT`; the two refusals that name the explainers directory and the
   missing tray), `scripts/mutations/brief-compose.json`
 - Modify: `scripts/check-explain-wave1.py` (target 16), `scripts/mutations/check-explain-wave1.json`,
-  `.github/workflows/ci.yml` (`--require` gains it)
+  `.github/workflows/ci.yml` (`--require` becomes `all`, Step 3)
 - Create: `.agents/skills/explain-topic/seed-page.html`
 - Modify: `.agents/skills/shared/explainer-delivery.md`, `.agents/skills/explain-topic/SKILL.md`
 - Modify: `docs/marketplace/shipping-sets.json` (the seed page joins `skill-explain-topic`'s installed files;
@@ -874,7 +899,14 @@ suite prints a `NOT RUN:` line, or `regen-pages.py`'s suite lacks the two moved 
   `[FAIL]`, and target 16 NOT MET.
 - [ ] **Step 2 (green):** implement; build the seed page with the composer; edit the two Markdown files.
 - [ ] **Step 3:** `python3 scripts/check-explainer-delivery.py`, `--map`, `--closure`, `--closure … --subset
-  explain-wave-1` (the contract's commands still resolve; 0 gaps), and `check-explain-wave1.py --run --require all`.
+  explain-wave-1` (the contract's commands still resolve; 0 gaps). Then, and only now that target 16 is MET, the
+  CI step's `--require` list becomes `all`; run `check-explain-wave1.py --run --require all`: rc 0.
+  **Why this order is safe (⟳ r2 fold).** Before Step 1, the CI list is every target by name (Task 9) and target
+  16 does not exist. At Step 1 target 16 exists, NOT MET and unrequired: the ratchet's rc 0 rule ("every required
+  target is MET and no unrequired target is MET") still holds, so the red step leaves CI green. At Step 2 it turns
+  MET; an unrequired MET target is rc 1 until it is required, so the same pull request (behaviour 14) makes the
+  list `all` in this step. After Task 10 no task adds a target (Task 11 adds a mode, `--acceptance`), so `all`
+  never meets a target written red.
 - [ ] **Step 4 (mutations):** `served_root` ignoring the variable; the refusal dropping the remedy; the seed
   comparison weakened to "has a tray".
 - [ ] **Step 5:** wiring pins; commit; **Footer**.
@@ -902,22 +934,48 @@ is NOT MET; or the contract still names `bootstrap-explainers.sh` as a step.
   empty (`:181`), so a second CLI call into one world — or a first call after the repository was written into
   it — cannot run. The order, once each: `build_world(<dir>/world, allow)` on an empty directory; `preflight(world,
   port)` with the chosen port, any reason → CANNOT RUN; then the `wave1_tree` plus the seed page is written into
-  `<world.root>/repo` and `git init`-ed; then each step is ONE `run_isolated(world, argv, cwd=<world.root>/repo,
-  timeout)` call (`:431`; it re-checks `boundary` and `measured` itself, and requires `cwd` inside the world
-  root). The server's start and its `--stop` are separate calls. The world's page root is
-  `<repo>/docs/explainers`, created empty, reached by `EXPLAINER_SERVE_ROOT` in the env `run_isolated` passes.
-  The port is one the command found free and is never 7391.
+  `<world.root>/repo` and `git init`-ed; then the steps below run as `run_isolated(world, argv,
+  cwd=<world.root>/repo, timeout)` calls (`:431`; it re-checks `boundary` and `measured` itself, and requires `cwd`
+  inside the world root). The port is one the command found free and is never 7391.
+- **⟳ r2 fold — the library as it is, no change to `mkt_isolate`.** Two properties of the library fix the design:
+  - **The env cannot carry the page root or the port.** `run_isolated` passes `world.env` plus the run token and
+    nothing else, and `boundary` refuses a `World` whose env holds a key outside `ENV_KEYS` (`HOME`, `TMPDIR`,
+    `PATH`, `LANG`, `PYTHONPATH`, `GIT_CONFIG_NOSYSTEM`; `world_env`, `boundary`). So `EXPLAINER_SERVE_ROOT` and
+    `EXPLAINER_SERVE_PORT` are never put into `world.env`. A process INSIDE the world sets them for its own
+    children: `boundary` checks the `World` object only, never what a child of the run passes on.
+  - **A record ends when its top process exits.** Events of a process that outlives it stay in the log and are
+    attributed to no later record (`run_isolated`'s docstring; `read_audit`'s `earlier:` and `outlived the record`
+    entries). So the server's whole life — start, the `GET`, `--stop`, and its exit — lies inside ONE record.
+  - **The design.** Steps 3 and 4 are ONE `run_isolated(world, ["python3", "<world.root>/tmp/drive.py", "<port>"],
+    cwd=<world.root>/repo, timeout)` call. `drive.py` is written by the command from a constant of
+    `check-explain-wave1.py` into the world's `tmp/` (it is not a copied file, and it holds no path: it reads the
+    port from `argv` and the repository from its cwd). It builds `env = {**os.environ, "EXPLAINER_SERVE_ROOT":
+    "<cwd>/docs/explainers", "EXPLAINER_SERVE_PORT": "<port>"}`, creates the empty page root, then with that env:
+    composes the fragment with `--source` the seed page; starts the server; `GET`s the page with `urllib`; reads
+    the server's pid from `--status`; runs `--stop`; and waits (bounded, 10 s) until that pid no longer exists.
+    It prints one JSON line per sub-step and exits only after the wait. The run token reaches the server because
+    the env is inherited and `start()` forks (`explainer-serve.py`, `start`): the forked child keeps the audit
+    hook and its `MKT_ISOLATE_RUN`, so its opens are this record's. A pid still alive at the end of the wait is
+    step 4 NOT MET (`server outlived the driver`), never a pass.
+  - Steps 1 and 2 are one `run_isolated` call per suite: each suite builds its own temporary page roots and ports
+    (Task 9), so it needs no variable from the world, and each ends inside its own record.
+  - Steps 5 and 6 read the copied files from outside the world (`exec_edges` over the copy); they run no
+    command in it.
 - Steps, each printed as `STEP <n> <name>: rc <observed> (expected <e>) — MET|NOT MET`:
   1. `page_chrome.py`, `page_markup.py`, `fixture_git.py`, **`explainer-serve.py`** `--self-test`: rc 0, no
      `NOT RUN:` line (the server's by spec §5, "exit 0 with every case run").
   2. `ask_answerer.py`, `brief-compose.py` `--self-test`: rc 4, `NOT RUN:` lines exactly Task 9's table.
-  3. `brief-compose.py` composes a two-line fragment with `--source` the seed page: rc 0.
-  4. The server starts; `GET` of the composed page returns 200; the body holds `id="qbox"`; `--stop` rc 0.
+  3. (in `drive.py`) `brief-compose.py` composes a two-line fragment with `--source` the seed page: rc 0; the page
+     is under `<repo>/docs/explainers`.
+  4. (in `drive.py`) The server starts; `GET` of the composed page returns 200; the body holds `id="qbox"`;
+     `--stop` rc 0; the server's pid is gone before `drive.py` exits.
   5. Every command the delivery contract runs resolves from the repository root (read from the contract with
      `exec_edges`, not from a list).
   6. The files the contract NAMES and the set lacks, each with its count (reported, not judged).
-  7. The capture holds no Python read outside the copied set and the world; no environment variable in the
-     world names this repository's path; no copied file holds an absolute path into this repository.
+  7. Over EVERY record of the run: no Python read outside the copied set and the world; no record carries an
+     `earlier:` or an `outlived the record` entry (either means a process's reads fell outside the record that
+     owns it, so the capture is incomplete — NOT MET, naming the entry); no environment variable in the world
+     names this repository's path; no copied file holds an absolute path into this repository.
 - It always prints `mkt_isolate.py`'s four `ALWAYS` lines with the result (spec §6, *What the run can observe*).
 - rc 0: every step MET. rc 1: a step NOT MET. rc 2 `CANNOT RUN`: no world, no free port, `mkt_isolate.py` absent.
 
@@ -932,23 +990,31 @@ is NOT MET; or the contract still names `bootstrap-explainers.sh` as a step.
 | 5 | It cannot start | `--port` naming a port in use; a world path that is not writable | rc 2; `CANNOT RUN`; never rc 0 |
 | 6 | Port 7391 | `--port 7391` | refused, rc 2 |
 | 7 | One world, many steps | the live run | `build_world` is called exactly once per run, before the repository is written (a counting stub in the suite); every step's `cwd` is inside `world.root` |
+| 8 | The page root and port reach the server | the live run | `world.env`'s keys equal `ENV_KEYS` at every `run_isolated` call (asserted before each call); the composed page is under `<repo>/docs/explainers` and `<world.home>/explainers` does not exist |
+| 9 | A server that outlives the driver | a fixture `drive.py` that skips `--stop` | step 4 NOT MET (`server outlived the driver`); step 7 NOT MET naming the `outlived the record` entry; the fixture server is then killed by the suite |
+| 10 | A read during the `GET` is captured | a fixture server whose `GET` handler opens a file of the source repository | step 7 NOT MET, naming the path — the read happened inside the driver's record |
 
-- [ ] **Step 1 (red):** behaviours 2–7 as suite cases over fixture sets. Expected: `[FAIL]`.
+- [ ] **Step 1 (red):** behaviours 2–10 as suite cases over fixture sets. Expected: `[FAIL]`.
 - [ ] **Step 2 (green):** implement.
 - [ ] **Step 3 (the run):** `python3 scripts/check-explain-wave1.py --acceptance --world "$(mktemp -d)"`.
   Expected: rc 0. Write its whole output, the commit it ran against and the clock time into
   `docs/marketplace/wave-1-acceptance.md`.
 - [ ] **Step 4 (mutations):** step 2 accepting rc 0; step 4 not reading the body; step 7's path check dropped;
-  CANNOT RUN returning 0; `build_world` called per step (behaviour 7).
+  CANNOT RUN returning 0; `build_world` called per step (behaviour 7); `drive.py` not waiting for the server's
+  pid (behaviour 9); step 7 ignoring `earlier:` and `outlived the record` entries (behaviour 9);
+  `EXPLAINER_SERVE_ROOT` put into `world.env` (behaviour 8 — the run then goes CANNOT RUN at `boundary`).
 - [ ] **Step 5:** wiring pins; commit; **Footer**.
 
 **FAILS IF:** any step's rc is not the stated one; the page is served without `id="qbox"`; the capture records a
-Python read outside the copied set and the world; either narrowing check finds this repository's path; or a run
-that could not start is recorded as anything but CANNOT RUN.
+Python read outside the copied set and the world; a record carries an `earlier:` or `outlived the record` entry;
+the server's start and `--stop` are not inside one record; either narrowing check finds this repository's path;
+or a run that could not start is recorded as anything but CANNOT RUN.
 
 ### Task 12: The component row, and the ticks (done item 4; spec §7)
 
-**Files:** Modify `docs/marketplace/spend-log.md`, `docs/roadmap-to-launch.md`, `docs/backlog.md`, and the
+**Files:** Modify `docs/marketplace/spend-log.md`, `docs/roadmap-to-launch.md`, `docs/backlog.md`,
+`docs/explainers/2026-11-23-brief-publishable-components.fragment.html` (edited) and
+`docs/explainers/2026-11-23-brief-publishable-components.html` (recomposed, never hand-edited) — the
 steering page (spec §7: "the steering page's table gains a `measured` grade for wave 1's own cost only"). The
 steering page is `docs/explainers/2026-11-23-brief-publishable-components.html`; no generator owns it — it is
 composed by `scripts/brief-compose.py` from `docs/explainers/2026-11-23-brief-publishable-components.fragment.html`.
@@ -1005,7 +1071,17 @@ No slice deploys, deletes or spends. Merges follow `check-merge-ready.py --pr <N
 ## Post-Plan Gate
 
 Dual adversarial review of this document to convergence or the round cap (`docs/process-checklists.md`,
-*Post-Plan Gate*): both halves in round 1, alternating after. Clear `.claude/plan-gate-pending` only then.
+*Post-Plan Gate*): both halves in round 1, alternating after. ⟳ r2 fold — the checklist's own steps, each a
+`TaskCreate` item made when the plan was saved and marked `completed` with `TaskUpdate` only when done:
+1. Run the dual adversarial review of the plan (Codex + Claude, independent).
+2. Save each round under `docs/reviews/{codex,claude,coordinator}/explain-wave1-plan-r<N>-*.md`; iterate to
+   convergence or the round cap (`docs/review-method.md` §0 Q4c — from round 4 findings are FILED unless a
+   BLOCKER).
+3. Address all Blocking/High; record Medium/Low dispositions in the round's coordinator document.
+4. Convergence — a full re-review round with no new Blocking/High? YES → **notify the human (`PushNotification`,
+   one line, leading with W1-H1)** and proceed. NO at round 3 → file the rest per §0 Q4c, notify, and proceed. A
+   goal-affecting ambiguity → notify and WAIT.
+5. Clear `.claude/plan-gate-pending` (if the write hook made it) — only then is any task dispatched.
 The reviewers are asked to refute, in particular: that S1's required list can only grow; that Task 3's trust
 rule cannot execute a file it refuses; and each line of *Choices the spec left open*.
 
@@ -1069,6 +1145,12 @@ Each is this plan's choice, stated so it can be overturned. None was taken silen
   Task 9); its six regression guards → Task 5 (two), Task 3 behaviours 5, 6 and 13, target 4. §6's two
   FAILS IF → Task 6 behaviours 1 and 2. §8 Q1 → Tasks 2–5; Q2 → nothing built (recorded in Task 7); Q3 → Tasks
   1 and 6; Q4 → Task 10; Q7 → Task 9; Q8 → Task 8.
+- **Code that was run (r2 fold).** The three fenced blocks were re-extracted and run on a `git archive` copy of
+  `3c62863b` (`git init` + `git add -A` on the copy) on 2026-11-29: both JSON blocks parse; the algorithm gives
+  `skill-explain-topic` 22, `explainer-serve` 20, `gen-features-page` 20, `regen-pages` 20, `brief-compose` 3
+  components — the spec's *Today* column (hours not re-summed this round). The r2 fold's one empirical premise
+  was also run: a CPython audit hook installed before `os.fork()` fires in the child (the child's `open` was
+  logged under the child's pid), which is what puts the forked server's reads into `drive.py`'s record (Task 11).
 - **Code that was run (r1 fold, re-run).** All three fenced blocks were re-extracted from this file and run on a
   `git archive` copy of `9bed395c` (a `git init` + `git add -A` on the copy, because `component_files` calls
   `git ls-files`) on 2026-11-29: the two JSON blocks parse; the algorithm gives `skill-explain-topic` 22
