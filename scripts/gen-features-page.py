@@ -2092,7 +2092,9 @@ def _self_test_body() -> int:
            _tref(_bump(_pa_, "PROD", 2), _rows_a),              # PROD 🟡 2 → 3
            _tref(_bump(_pa_, "EMPTY", 0), _rows_a),             # EMPTY 🔴 0 → 1: a 0 is a count too
            _tref(_bump(_pa_, "PROD", -1, -1), _rows_a),         # PROD total 3 → 2
-           _tref(_pa_.replace('href="#trunk_infra"', 'href="#trunk_gone"', 1), _rows_a),
+           # A row of 0s linking to no section: nothing it says is wrong but WHERE it points.
+           _tref(_pa_.replace('<tr class="ttot">', '<tr><th scope="row"><a href="#trunk_gone">GONE</a></th>'
+                              + "<td>0</td>" * 5 + '</tr><tr class="ttot">', 1), _rows_a),
            _tref(re.sub(r'<tr><th scope="row"><a href="#trunk_infra">.*?</tr>', "", _pa_, count=1, flags=re.S),
                  _rows_a)],
           [None, None, True, True, True, True, True])
