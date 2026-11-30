@@ -3,10 +3,12 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status: DRAFT, written 2026-11-29, review rounds 1, 2 and 3 folded the same day. NOT approved. Nothing here is
-implemented, and no plan exists.** Round 3 redesigned §5 and measured its targets on a scratch prototype (§9).
-This is a Phase 1 artifact. It needs the owner's approval and answers to §8 before
-a plan is written. Dispositions: `docs/reviews/coordinator/explain-wave1-spec-r1-coordinator.md`,
+**Status: APPROVED 2026-11-29 by the owner, on the walkthrough page (21:05–21:10 PST), with the answers recorded
+in §8: Q1-A1, Q2-A, Q3-A, Q4-A, Q7-A, Q8-A. Written 2026-11-29; review rounds 1, 2 and 3 folded the same day.
+Nothing here is implemented.** Round 3 redesigned §5 and measured its targets on a scratch prototype (§9).
+This is a Phase 1 artifact. The plan is `docs/superpowers/plans/2026-11-29-explain-plugin-wave-1.md`.
+⚠ The answer to §8 Q2 changes the owner's H4 answer: cut C leaves wave 1 (noted in §1, §7 and §8 Q2).
+Dispositions: `docs/reviews/coordinator/explain-wave1-spec-r1-coordinator.md`,
 `explain-wave1-spec-r2-coordinator.md` and `explain-wave1-spec-r3-coordinator.md` in the same directory.
 
 ## In plain words
@@ -37,6 +39,8 @@ milestone's** scope. It does not forbid it later; it hands it on:
 The owner's answer to Human step H4 (2026-11-23 21:31, recorded in
 `docs/superpowers/plans/2026-11-11-marketplace-inventory.md`) set the bar, the queue and the cuts. It is the input
 to this spec. It did not approve a design for the cuts, and none existed.
+⟳ **2026-11-29: §8 Q2 was decided A, which changes that H4 answer.** H4 made cuts A–D wave-1 work; cut C now moves
+to wave 4's spec. Cut B was already done (§4), so wave 1's cuts are A and D.
 
 ## 2. Goal, and what "done" means
 
@@ -57,7 +61,9 @@ Nothing is published. Creating the published repository stays Human step H6.
 
 ## 3. Scope
 
-**The wave-1 set: 8 components**, pending three answers that may add files: §8 Q4-A (the bootstrap), §8 Q1-A2 or Q1-C
+**The wave-1 set: 8 components**, as decided 2026-11-29 (§8): Q1-A1 and Q7-A add no file; Q4-A adds the bootstrap
+if the plan ships one, as a named component the plan prices. The sentence as it stood before the answers, kept
+for the record: pending three answers that may add files: §8 Q4-A (the bootstrap), §8 Q1-A2 or Q1-C
 (the serve copy's file, or the runner) and §8 Q7-B (seeded pages). Each added file joins as a named component in `components.json`, so done
 item 1 measures against the set as those answers leave it; the 8 rows below are the set if none adds one. The
 steering page listed 10. Two of them
@@ -313,7 +319,8 @@ that cannot start (no isolated world, no free port) is CANNOT RUN, never a pass.
 The steering page priced wave 1 and did not price the cuts. So two rows are recorded in
 `docs/marketplace/spend-log.md`, with clock times taken from `date`:
 
-- **The cuts** (A, D, and C if §8 Q2 keeps it): start and end of each agent run, the summed run time, the number
+- **The cuts** (A and D. ⟳ §8 Q2 was decided A on 2026-11-29: cut C moved to wave 4, which changes H4's "cuts A–D
+  are wave-1 work"; the line read "A, D, and C if §8 Q2 keeps it"): start and end of each agent run, the summed run time, the number
   of runs and review rounds. There is no argued figure to compare with. This row is the first measurement of a
   cut's cost.
 - **Wave 1's component work**, from the first build dispatch to the acceptance run passing, **excluding** the cut
@@ -336,9 +343,23 @@ argued price it was divided by and the components that price covers; wave 3's pl
 re-pricing from waves 1 and 2; a row's times are not clock times; or a row's summed run time cannot be re-derived
 from its listed runs.
 
-## 8. Open questions for the owner
+## 8. The questions put to the owner — all DECIDED 2026-11-29
+
+Every question below was answered by the owner on 2026-11-29 (21:05–21:10 PST, on the walkthrough page), the
+recommended option each time, and the spec was approved with these answers. Each question keeps its alternatives
+for the record; the line beginning **DECIDED** under its heading is the answer.
+
+| Question | Decided |
+|---|---|
+| Q1 | **A1** — registration, with the serve copy's code in `explainer-serve.py` |
+| Q2 | **A** — cut C moves to wave 4's spec. **This changes the owner's H4 answer** |
+| Q3 | **A** — a marked subset of `comprehensibility`, with a new `--closure` subset mode |
+| Q4 | **A** — `~/explainers` is per project |
+| Q7 | **A** — the self-tests build their own fixtures |
+| Q8 | **A** — a distinct rc (4) for NOT RUN |
 
 **Q1. When a wave-1 file uses something only if it is installed, where does that thing's name live?**
+**DECIDED 2026-11-29: A, and within it A1** — registration, with the serve copy's code in `explainer-serve.py`. Not chosen: A2, A3, B, C and the hook-only alternative, kept below for the record.
 *(structural; round 3 merged the old Q1, Q6 and cut D's mechanism into this one question)*
 The closure measure reads names (§5), so this one answer decides the page table, the runner, the serve copy and
 the hook's cases together.
@@ -378,6 +399,7 @@ the hook's cases together.
   still leave the generator's text or the closure does not move.
 
 **Q2. Cut C no longer does what the steering page said. What happens to it?** *(A and C change the H4 answer)*
+**DECIDED 2026-11-29: A** — cut C moves to wave 4's spec. This changes the H4 answer ("cuts A–D are wave-1 work"): wave 1's cuts are A and D, and its calibration rests on them. Not chosen: B, C.
 H4 (Q2) says "soft-edge cuts A–D are wave-1 work … measured as the first calibration point". Both reviews of round 1
 found the facts in §4 true; they differ on nothing measured.
 - **A — move it to wave 4's spec (recommended).** It does not touch wave 1's closure, it now needs two edges cut,
@@ -390,6 +412,7 @@ found the facts in §4 true; they differ on nothing measured.
   measured effect is zero, and a change to H4's description of C (it no longer reduces anything).
 
 **Q3. How is the wave-1 set declared?**
+**DECIDED 2026-11-29: A** — a marked subset of the `comprehensibility` package, plus a new `--closure` mode that measures a subset's own closure. Not chosen: B.
 The gate of done item 2 depends on this answer: which mode prints the gap line, and under which set name (§6).
 - **A — a marked subset of the `comprehensibility` package (recommended)**, with a new `--closure` mode that measures
   a subset's own closure. No map rule changes. Cost: a new mode, with its own self-test and mutations.
@@ -403,6 +426,7 @@ The gate of done item 2 depends on this answer: which mode prints the gap line, 
   above refute.
 
 **Q4. What is `~/explainers` in the next project, and what does the acceptance world hold at the start?**
+**DECIDED 2026-11-29: A** — per project. Not chosen: B.
 On the owner's machine `~/explainers` IS this repository's `docs/explainers/`, a symlink made by
 `scripts/bootstrap-explainers.sh` (`explainer-delivery.md:58-60`), and the server roots there unless
 `EXPLAINER_SERVE_ROOT` is set (`explainer-serve.py:142-143`). A page composed in the next project would land, be
@@ -429,6 +453,7 @@ the same question as Q1 (where the name of an only-if-installed part lives), and
 A1, A3 and C. Its option A could not reach its target as described: the Refresh argv names the runner too.
 
 **Q7. Self-tests that read this repository's `docs/explainers/`.** Three cannot pass in a fresh repository:
+**DECIDED 2026-11-29: A** — the self-tests build their own fixtures. Not chosen: B.
 `ask_answerer.py:2403-2407` requires a tracked page with a fragment, a tray and a plain `h2`; `brief-compose.py:2996`
 requires real fragments and counts zero as a failure; `explainer-serve.py:3645-3649` reads
 `dashboard-archive.html` and `work-lines-archive.html`. The inventory already names the last as explainer-serve's
@@ -443,6 +468,7 @@ defect `:4:1`, a public-bar item.
   seeded them still fails its own self-test.
 
 **Q8. What rc does a self-test exit with when cases are NOT RUN because an optional part is absent?**
+**DECIDED 2026-11-29: A** — a distinct rc, 4, for "every case that ran passed; N cases NOT RUN, named". Not chosen: B.
 *(the owner's standing rule: "Cannot run" is a FAILURE, never a pass)*
 Under §8 Q1-A no cut needs this any more; it is still needed by §8 Q7-A (real-page cases in a fresh repository).
 - **A — a distinct rc (recommended).** For example rc 4: "every case that ran passed; N cases NOT RUN, named".
