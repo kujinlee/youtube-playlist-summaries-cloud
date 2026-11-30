@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 75 cases
+    python3 scripts/gen-features-page.py --self-test  # 76 cases
 
 WHY THIS EXISTS
 ---------------
@@ -2106,6 +2106,9 @@ def _self_test_body() -> int:
                         "## Q\n### b\nstate: built\nfor: B.\nareas: (ui)\n",
                  "end": "## P\n### a\nstate: built\nfor: A.\nareas: (worker)\n"
                         "## Q\n### b\nstate: built\nfor: B.\nareas: (ui)\n## HOLE\n"}
+    check("map: every `##` heading is a trunk, a deeper one is not, trailing space dropped",
+          [map_trunks("## A\n### a\n## B  \n"), map_trunks("#### x\n## C\n###### y")],
+          [[(1, "A"), (3, "B")], [(2, "C")]])
     _hole_f = {"a": {"backlog": [_g(1, "🟡")]}, "b": {"backlog": [_g(2, "🟢")]}}
     _hole_p = {k: str(_caught(lambda src=src: render(parse_features(src)[0], _hole_f, trunks=map_trunks(src))))
                for k, src in _hole_src.items()}
