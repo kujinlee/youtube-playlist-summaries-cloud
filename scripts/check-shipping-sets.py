@@ -2866,6 +2866,9 @@ def _self_test_body() -> int:
         # `check-explain-wave1.py` -> `brief-compose.py`, -> `check-shipping-sets.py` (the closure fetch, by load), ->
         # `fixture_git.py` (its self-test's isolation), and `check-selftest-counts.py` -> `check-explain-wave1.py` (its
         # pinned count). Lost: 0.
+        # ⟳ 2026-11-30 Task 1 review r3 fold (Claude M1): 372 + 1 = 373 / d67e7aa947b5b0dd. The live 373 minus exactly
+        # the gained edge hash to 372 / 5cc6cc9b6333c021, the previous pin. Gained: `check-explain-wave1.py` ->
+        # `check-plan-code.py` (`_count_drift` borrows `count_drift`, by load — the r2 fold's server-suite pin). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2877,7 +2880,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (372, "5cc6cc9b6333c021", []))
+             (373, "d67e7aa947b5b0dd", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the

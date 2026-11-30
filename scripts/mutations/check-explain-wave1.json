@@ -114,8 +114,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "SUITE_REFUSED = (\"NOT RUN\", \"SKIP\", \"[FAIL]\", \"Traceback\")",
-        "SUITE_REFUSED = (\"NOT RUN\", \"[FAIL]\", \"Traceback\")"
+        "(\"not run\", \"skip\", ",
+        "(\"not run\", "
       ]
     ],
     "expect": "server-suite-wave1-only: r2 Codex — a SKIP line is NOT MET, both under a reduced tally and under a tally equal to the declared count"
@@ -156,5 +156,53 @@
       ]
     ],
     "expect": "fetch_suite + wave1_suite_rule: r2 Codex — a suite that SKIPS a case and tallies the rest is NOT MET; the fetch reads the declaration from the tree's own copy of the script"
+  },
+  {
+    "name": "r3 N1: a [FAIL] line in the suite's output is not refused",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"skip\", \"[fail]\", \"traceback\")",
+        "\"skip\", \"traceback\")"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r3 N1 — a [FAIL] line above a full, correct tally is NOT MET (the refusal is the only reason; the same tally alone is MET)"
+  },
+  {
+    "name": "r3 N1: a traceback in the suite's output is not refused",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"[fail]\", \"traceback\")",
+        "\"[fail]\")"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r3 N1 — a traceback above a full, correct tally is NOT MET (the refusal is the only reason; the same tally alone is MET)"
+  },
+  {
+    "name": "r3 N2: the suite refusals are matched case-sensitively",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "SUITE_REFUSED = (\"not run\", \"skip\", \"[fail]\", \"traceback\")",
+        "SUITE_REFUSED = (\"NOT RUN\", \"SKIP\", \"[FAIL]\", \"Traceback\")"
+      ],
+      [
+        "if w in obs[\"out\"].lower()]",
+        "if w in obs[\"out\"]]"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r3 N2 — the refusals are case-insensitive: `skipped:`, `Not run:`, `[fail]` and `TRACEBACK` above a full, correct tally are each NOT MET"
+  },
+  {
+    "name": "r3 N3: the count_drift borrow is taken without its missing-name check",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if not callable(fn):\n        raise ImportError(",
+        "    if False:\n        raise ImportError("
+      ]
+    ],
+    "expect": "_borrowed: r3 N3 — a check-plan-code without count_drift is a NAMED refusal (re-point the borrow); one with it is borrowed as is"
   }
 ]

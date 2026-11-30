@@ -2746,7 +2746,9 @@ EXPECTED_MUTATIONS = {
     # (Claude N2); none retired.
     # ⟳ 2026-11-30 Task 1 review r2 fold: 10 + 4 = 14 — the SKIP line refused, the tally compared with the pinned
     # count, a 0/0 tally with no pin, the fetch reading the script's declaration (Codex r2); the C1 entry re-bound.
-    "scripts/check-explain-wave1.py": 14,
+    # ⟳ 2026-11-30 Task 1 review r3 fold: 14 + 4 = 18 — the [FAIL] and traceback refusals (Claude N1), the refusals
+    # matched case-insensitively (N2), the count_drift borrow's missing-name check (N3); the SKIP entry re-bound.
+    "scripts/check-explain-wave1.py": 18,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

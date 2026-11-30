@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 76 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 80 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
 """
 from __future__ import annotations
@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -93,8 +94,18 @@ def _count_drift(doc, actual):
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod        # its dataclasses resolve their module through sys.modules
         spec.loader.exec_module(mod)
-        _PLAN_CODE = mod
-    return _PLAN_CODE.count_drift(doc, actual)
+        _PLAN_CODE = _borrowed(mod)
+    return _PLAN_CODE(doc, actual)
+
+
+def _borrowed(mod):
+    """`mod.count_drift`, or a NAMED refusal when it is gone (r3 N3) — the check `check-selftest-counts.borrow_errors`
+    makes for the same borrow, so a rename upstream reads "re-point the borrow", never a bare AttributeError."""
+    fn = getattr(mod, "count_drift", None)
+    if not callable(fn):
+        raise ImportError("scripts/check-plan-code.py no longer defines count_drift — check-explain-wave1.py borrows "
+                          "it rather than copying the rule. Re-point the borrow, or the server suite's pin goes unchecked")
+    return fn
 
 
 def _selftest_counts_population() -> frozenset:
@@ -330,7 +341,8 @@ def hook_suite_rule(obs):
 
 # The suite's own tally, its LAST line: `self-test: N/M passed` (explainer-serve.py) or `N/M self-test cases passed`.
 PASS_LINE_RE = re.compile(r"(?:^|\s)(\d+)/(\d+) (?:self-test cases )?passed$")
-SUITE_REFUSED = ("NOT RUN", "SKIP", "[FAIL]", "Traceback")
+# Matched case-insensitively (r3 N2): `skipped: a case` is refused as `SKIPPED:` is.
+SUITE_REFUSED = ("not run", "skip", "[fail]", "traceback")
 
 
 def wave1_suite_rule(obs):
@@ -340,7 +352,7 @@ def wave1_suite_rule(obs):
     passed == total > 0; and that total equals the count the script's own docstring declares — the declaration
     `check-selftest-counts.py` pins (explainer-serve.py is in its POPULATION). Spec §5 / plan Task 9: the server's
     suite has no real half, so a wave-1-only tree runs exactly the cases this repository runs."""
-    bad = [w for w in SUITE_REFUSED if w in obs["out"]]
+    bad = [w for w in SUITE_REFUSED if w in obs["out"].lower()]
     lines = [ln.strip() for ln in obs["out"].splitlines() if ln.strip()]
     m = PASS_LINE_RE.search(lines[-1]) if lines else None
     every = m is not None and int(m.group(1)) == int(m.group(2)) > 0
@@ -717,6 +729,14 @@ def _self_test_body() -> int:
         """A rule at a met and a not-met observation, in ONE case (plan Task 1)."""
         return rule(yes)[0], rule(no)[0]
 
+    def _raises(fn):
+        """The exception `fn` raises, or None."""
+        try:
+            fn()
+        except Exception as e:
+            return e
+        return None
+
     # --- the rules, each at two observations --------------------------------------------------------------------
     s1 = "skill-explain-topic: 8 components, 4.25 h next-project, 19.75 h public"
     today1 = {"rc": 1, "lines": [f"outside: c{i}" for i in range(14)]
@@ -854,6 +874,27 @@ def _self_test_body() -> int:
     case("server-suite-wave1-only: rc 0 with a [FAIL] line or a traceback is NOT MET",
          lambda: (wave1_suite_rule({"rc": 0, "out": "[FAIL] x"})[0],
                   wave1_suite_rule({"rc": 0, "out": "Traceback (most recent call last):"})[0]), (False, False))
+    full = "self-test: 343/343 passed"
+    case("server-suite-wave1-only: r3 N1 — a [FAIL] line above a full, correct tally is NOT MET (the refusal is the "
+         "only reason; the same tally alone is MET)",
+         lambda: met(wave1_suite_rule, {"rc": 0, "out": full, "doc": decl(343)},
+                     {"rc": 0, "out": "  [FAIL] x\n" + full, "doc": decl(343)}), (True, False))
+    case("server-suite-wave1-only: r3 N1 — a traceback above a full, correct tally is NOT MET (the refusal is the "
+         "only reason; the same tally alone is MET)",
+         lambda: met(wave1_suite_rule, {"rc": 0, "out": full, "doc": decl(343)},
+                     {"rc": 0, "out": "Traceback (most recent call last):\nKeyError: x\n" + full,
+                      "doc": decl(343)}), (True, False))
+    case("server-suite-wave1-only: r3 N2 — the refusals are case-insensitive: `skipped:`, `Not run:`, `[fail]` and "
+         "`TRACEBACK` above a full, correct tally are each NOT MET",
+         lambda: [wave1_suite_rule({"rc": 0, "out": w + "\n" + full, "doc": decl(343)})[0]
+                  for w in ("skipped: a case", "Not run: a case", "[fail] x", "TRACEBACK (most recent call last):")],
+         [False, False, False, False])
+    case("_borrowed: r3 N3 — a check-plan-code without count_drift is a NAMED refusal (re-point the borrow); one "
+         "with it is borrowed as is",
+         lambda: (lambda bad: (type(bad).__name__, "count_drift" in str(bad) and "Re-point" in str(bad)))(
+                      _raises(lambda: _borrowed(types.SimpleNamespace())))
+                 + (_borrowed(types.SimpleNamespace(count_drift=len)) is len,),
+         ("ImportError", True, True))
 
     # --- the targets, by an independent literal (the identity case) ---------------------------------------------
     case("the targets are exactly the fifteen of plan Task 1 (16 is Task 10's; the subset gates are Task 6's)",
