@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 395 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 418 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), or a fork whose child never
 answered with this start's token (the parent reaps it; the child's reason, if it gave one, is in `<ROOT>/.serve.log`);
@@ -299,8 +299,12 @@ def _table_writes(tree: ast.Module, keep: dict[str, ast.Assign]) -> list[str]:
     """⟳ review r1 (Claude L4): every write to a table OTHER than its one module-level literal assignment `keep`.
     The server reads only that literal, so any other write — a subscript or augmented assignment, a second
     assignment, a rebinding inside a function, a `del`, an in-place method call — would let the runner hold a table
-    at run time that differs from the one registered. ⚠ BOUND: a write through an alias (`t = REGENERABLE;
-    t["x"] = …`) or through `globals()` is not seen; the runner re-checks the key it is given at run time."""
+    at run time that differs from the one registered. ⟳ review r2 (Codex Low 4): a table NAMED as a string constant
+    (`setattr(m, "REGENERABLE", …)`, `globals()["REGENERABLE"] = …`, `vars()["PAGE_SOURCES"].clear()`) or as a keyword
+    (`globals().update(REGENERABLE=…)`) anywhere is refused too — those spellings write a table the walk cannot
+    follow, and a runner has no other reason to spell one. ⚠ BOUND: a write through an alias (`t = REGENERABLE;
+    t["x"] = …`) or a name built at run time (`"REGEN" + "ERABLE"`) is not seen; the runner re-checks the key it
+    is given at run time."""
     out, kept = [], {id(a.targets[0]) for a in keep.values()}
     for node in ast.walk(tree):
         if id(node) in kept:
@@ -311,6 +315,10 @@ def _table_writes(tree: ast.Module, keep: dict[str, ast.Assign]) -> list[str]:
             root = _root_name(node.func.value)
         elif isinstance(node, ast.alias):
             root = node.asname or node.name
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            root = node.value
+        elif isinstance(node, ast.keyword):
+            root = node.arg
         else:
             continue
         if root in _TABLES:
@@ -379,16 +387,21 @@ def _runner_tables(source: str, name: str) -> tuple[dict, dict, dict]:
     return table, sources, timeouts
 
 
-def _resolves_inside(path: pathlib.Path, scripts: pathlib.Path) -> bool:
-    """⟳ review r1 (Codex High = Claude L2): `path` RESOLVES to a regular file directly in `scripts` — the spec's
-    "must resolve to a file in the server's own scripts/ directory". `is_file()` alone follows a symlink, so a
-    name in scripts/ pointing outside it was read at registration and run at Refresh. A symlink whose target is
-    itself in scripts/ is that file and passes."""
+def _resolved_inside(path: pathlib.Path, scripts: pathlib.Path) -> pathlib.Path | None:
+    """⟳ review r1 (Codex High = Claude L2): the path `path` RESOLVES to when that is a regular file directly in
+    `scripts` — the spec's "must resolve to a file in the server's own scripts/ directory" — else None. `is_file()`
+    alone follows a symlink, so a name in scripts/ pointing outside it was read at registration and run at Refresh.
+    A symlink whose target is itself in scripts/ is that file and passes. ⟳ review r2 (Codex High 2): the resolved
+    path is RETURNED so a caller uses what was checked, never the name it started from."""
     try:
         real = path.resolve(strict=True)
-        return real.is_file() and real.parent == scripts.resolve(strict=True)
+        return real if real.is_file() and real.parent == scripts.resolve(strict=True) else None
     except (OSError, RuntimeError):
-        return False
+        return None
+
+
+def _resolves_inside(path: pathlib.Path, scripts: pathlib.Path) -> bool:
+    return _resolved_inside(path, scripts) is not None
 
 
 def register_pages(scripts: pathlib.Path = SCRIPTS) -> str | None:
@@ -2873,10 +2886,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = (f"unknown page {want!r}. Rebuildable pages are: "
                     f"{', '.join(sorted(REGENERABLE))}.")
             return self._send(400, body.encode("utf-8"), "text/plain; charset=utf-8")
-        if not _resolves_inside(PAGE_RUNNER.parent / script, PAGE_RUNNER.parent):
-            # plan Task 3: the runner is registered and the key is its, but this install lacks the generator.
-            return self._send(404, f"not installed: {want} — NOT REBUILT.\n{script} is not in scripts/."
-                              .encode("utf-8"), "text/plain; charset=utf-8")
         with REGEN_LOCKS_GUARD:
             lock = REGEN_LOCKS.setdefault(want, threading.Lock())
         limit = REGEN_TIMEOUTS.get(want, REGEN_TIMEOUT)
@@ -2891,13 +2900,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise subprocess.TimeoutExpired(cmd=script, timeout=limit)
+                # ⟳ review r2 (Codex High 2): containment is checked HERE, under the page's lock and immediately
+                # before the exec — not only at `start` — and the RESOLVED runner is what runs, never the
+                # registered name, so a runner swapped for a link out of scripts/ after `start` is refused.
+                # ⚠ ACCEPTED RESIDUAL: a swap in the instant between this check and the exec (or, at `start`,
+                # between the check and the read) is not caught. It is accepted: whoever can write scripts/ can
+                # already rewrite this server's own code, so the window grants nothing that access lacks.
+                here = PAGE_RUNNER.parent
+                runner = _resolved_inside(PAGE_RUNNER, here)
+                if runner is None:
+                    return self._send(500, (f"the registered runner {PAGE_RUNNER.name} no longer resolves to a file "
+                                            f"in scripts/ — NOT REBUILT.\nNothing was run; restart the server "
+                                            f"once scripts/{REGISTRATION} names a runner there.")
+                                      .encode("utf-8"), "text/plain; charset=utf-8")
+                if not _resolves_inside(here / script, here):
+                    # plan Task 3: the runner is registered and the key is its, but this install lacks the generator.
+                    return self._send(404, f"not installed: {want} — NOT REBUILT.\n{script} is not in scripts/."
+                                      .encode("utf-8"), "text/plain; charset=utf-8")
                 # ⛔ backlog #408: through the ONE runner, which builds from a fresh origin/master tree
                 # and says CANNOT RUN (exit 2) rather than build from this server's own, possibly stale,
                 # checkout. `want` reaches the argv only once `script` proved it an allow-list KEY (a
                 # list argv, no shell), and the runner checks it against the same table again.
                 # ⛔ review r1 X3: in a process group of its own, stopped with SIGTERM on a timeout, so the runner
                 # ends its generators before it lets go of the lock — see `run_in_group`.
-                r = REGEN_EXEC([sys.executable, str(PAGE_RUNNER), "--page", want], timeout=left)
+                r = REGEN_EXEC([sys.executable, str(runner), "--page", want], timeout=left)
             finally:
                 lock.release()
         except subprocess.TimeoutExpired:
@@ -4402,7 +4428,7 @@ def _registration_cases(case) -> None:
     case("plan Task 3 behaviour 6: an extra body field reaches nothing — the argv is exactly the registered "
          "runner, --page and the key",
          lambda: _registered(lambda sc: _drive({"page": "alpha-page", "x": "--out=/y"})[2]
-                             == [[sys.executable, str(sc / _FIX_RUNNER), "--page", "alpha-page"]]))
+                             == [[sys.executable, str((sc / _FIX_RUNNER).resolve()), "--page", "alpha-page"]]))
 
     # behaviours 7-10 — the trust rule, each clause its own trigger, in process
     def _refused(**kw):
@@ -4426,6 +4452,10 @@ def _registration_cases(case) -> None:
         "7 a runner with a /": dict(registration='{"runner": "a/b.py"}', extra={"a/b.py": _runner_source()}),
         "7 a runner with ..": dict(registration='{"runner": "../x.py"}', extra={"../x.py": _runner_source()}),
         "7 a runner not ending .py": dict(registration='{"runner": "x.sh"}', extra={"x.sh": _runner_source()}),
+        # ⟳ review r2 (Codex Low 5): a path that RESOLVES inside scripts/ to a valid runner, so the bare-name clause
+        # is the ONLY one that refuses it — `a/b.py` above is refused by containment too (its parent is scripts/a)
+        "7 a runner named ./x.py, which resolves inside scripts/": dict(
+            registration='{"runner": "./x.py"}', extra={"x.py": _runner_source()}),
         "7 an empty file": dict(registration=""),
         "7 a runner that is not a string": dict(registration='{"runner": 3}'),
         "7 a runner that is a DIRECTORY named x.py": dict(registration='{"runner": "x.py"}', extra={"x.py": None}),
@@ -4473,6 +4503,12 @@ def _registration_cases(case) -> None:
             source=_runner_source() + "REGENERABLE.update({'gamma-page': 'fixture-gen-alpha.py'})\n"),
         "10 REGENERABLE rebound inside a function": dict(
             source=_runner_source() + "def f():\n    global REGENERABLE\n    REGENERABLE = {}\n"),
+        # ⟳ review r2 (Codex Low 4): a table NAMED as a string or a keyword is a write the tree walk cannot follow
+        "10 REGENERABLE rebound through setattr": dict(
+            source=_runner_source()
+            + "setattr(sys.modules[__name__], 'REGENERABLE', {'alpha-page': 'fixture-gen-beta.py'})\n"),
+        "10 REGENERABLE rebound through globals().update(REGENERABLE=...)": dict(
+            source=_runner_source() + "globals().update(REGENERABLE={'alpha-page': 'fixture-gen-beta.py'})\n"),
     }
     for label, kw in triggers.items():
         case(f"plan Task 3 behaviour {label}: BadRegistration naming scripts/explainer-pages.json, and the named "
@@ -4497,8 +4533,29 @@ def _registration_cases(case) -> None:
     case("review r1 C1: a generator that is a symlink to a file INSIDE scripts/ is installed — the runner is "
          "started for it",
          lambda: _registered(lambda sc: _drive({"page": "alpha-page"})[2]
-                             == [[sys.executable, str(sc / _FIX_RUNNER), "--page", "alpha-page"]],
+                             == [[sys.executable, str((sc / _FIX_RUNNER).resolve()), "--page", "alpha-page"]],
                              generators=("real-gen.py",), links={"fixture-gen-alpha.py": "scripts/real-gen.py"}))
+
+    # ⟳ review r2 (Codex High 2): containment is re-checked at the Refresh, immediately before use, and the RESOLVED
+    # runner is what runs — a swap made after `start` is refused, not executed
+    def _swapped(sc):
+        outside = sc.parent / "outside" / "runner.py"
+        outside.parent.mkdir(exist_ok=True)
+        outside.write_text(_runner_source())
+        (sc / _FIX_RUNNER).unlink()
+        (sc / _FIX_RUNNER).symlink_to(outside)
+        code, body, calls = _drive({"page": "alpha-page"})
+        return code, body.splitlines()[0] if body else "", calls
+    case("review r2 F2: a runner swapped AFTER registration for a symlink to a runner OUTSIDE scripts/ is refused at "
+         "Refresh — a 500 saying so, NOT REBUILT, and nothing is run",
+         lambda: _registered(_swapped)
+         == (500, f"the registered runner {_FIX_RUNNER} no longer resolves to a file in scripts/ — NOT REBUILT.", []))
+    case("review r2 F2: Refresh runs the runner's RESOLVED path — a registered name that is a symlink to a runner "
+         "inside scripts/ runs that runner's own path, never the link's",
+         lambda: _registered(lambda sc: _drive({"page": "alpha-page"})[2]
+                             == [[sys.executable, str((sc / _FIX_RUNNER).resolve()), "--page", "alpha-page"]],
+                             runner="alias-runner.py", extra={_FIX_RUNNER: _runner_source()},
+                             links={"alias-runner.py": f"scripts/{_FIX_RUNNER}"}))
 
     # ⟳ review r1 C3/L1 — the ceiling on a page's bound, and that it is one the lock can wait for
     case("review r1 C3: a REGEN_TIMEOUTS value of exactly REGEN_TIMEOUT_MAX registers; the ceiling is at least the "

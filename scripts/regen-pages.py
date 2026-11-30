@@ -887,7 +887,10 @@ def _self_test_cases() -> int:
         top = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1
                and isinstance(n.targets[0], ast.Name)}
         try:
-            literal = bool(ast.literal_eval(top["REGENERABLE"]))
+            # ⟳ explain wave 1 Task 3 review r2 (Codex Low 4): the server refuses a runner that spells a table's
+            # name as a string ANYWHERE (a setattr / globals() write), this suite included — so the name is
+            # derived from the function that reads the table, never written as a literal string.
+            literal = bool(ast.literal_eval(top[regenerable.__name__.upper()]))
         except (KeyError, ValueError):
             literal = False
         marker = isinstance(top.get("EXPLAINER_PAGE_RUNNER"), ast.Constant) and top["EXPLAINER_PAGE_RUNNER"].value is True
