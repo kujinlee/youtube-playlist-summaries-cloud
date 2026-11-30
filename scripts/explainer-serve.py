@@ -7400,7 +7400,9 @@ def _self_test_body() -> int:
                     # paid `page_chrome`'s ratchet 11→13 citing exactly that invisibility.
                     print(f"  [FAIL] {name}")
             except Exception as exc:  # noqa: BLE001
-                print(f"  [FAIL] {name} — {type(exc).__name__}: {exc}")
+                # `: got ... want ...`, the shape `check-plan-code.parse_fail_names` cuts at — a
+                # ` — {exc}` suffix made a RAISING case's name unattributable (PR #668's sweep).
+                print(f"  [FAIL] {name}: got {type(exc).__name__}: {str(exc)[:200]!r} want no exception")
 
     print(f"self-test: {ok}/{len(cases)} passed")
     return 0 if ok == len(cases) else 1
