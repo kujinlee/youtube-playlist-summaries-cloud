@@ -88,9 +88,23 @@ Written once here and cited by each task as **"Footer"**, so the twelve tasks ca
    enumerating behaviors and before writing tests, run Codex adversarial review of the behaviors table when the
    task has any of: >8 behaviors, SSE/async state machine, multiple error paths, or concurrent interactions. Skip
    for simple rendering, pure data transforms, or single-function tasks." Run it with
-   `python3 scripts/codex-review.py --prompt-file <file> --review-id explain-w1-task<N>-behaviours-codex --out
+   `python3 scripts/codex-review.py --prompt-file <file> --review-id explain-w1-task<N>-behaviours-r1-codex --out
    "$(mktemp -d)/r.md"`, asking whether the table is wrong, missing a row, or underspecified; fold its findings
-   into the table before the red step. This plan's reading of the conditions, which the executor re-checks
+   into the table before the red step.
+   - **⟳ r3 fold — the id and the gap line.** The id is `<subject>-r<N>-<writer>` with the subject
+     `explain-w1-task<N>-behaviours` and round 1: the wrapper refuses an id with no round (`codex-review.py`,
+     `review_identity`; the block below runs every id this footer prescribes through it).
+   - This review has ONE half by the checklist's own words, so the subject needs a stated gap or
+     `check-review-rounds.py` fails it (measured on a copy: rc 1, "only codex — claude neither ran nor recorded a
+     `REVIEW GAP:` line"; rc for that subject clean once the file below exists). The Codex half cannot carry the
+     line, because the wrapper files Codex's final message and Codex writes no file. So the coordinator writes
+     `docs/reviews/coordinator/explain-w1-task<N>-behaviours-r1-coordinator.md` in the same commit as the filed
+     Codex half. It holds the line
+     `REVIEW GAP: claude — the behaviours-table review is Codex-only (docs/process-checklists.md)` and one line
+     per finding with its disposition (folded into the table / rejected, with the evidence).
+   - A second pass over the same table, if one is run, is `-r2-` with its own coordinator file and the same line.
+
+   This plan's reading of the conditions, which the executor re-checks
    against the table as it stands when the task starts (a table that grew past 8 rows qualifies):
 
    | Task | Rows | Qualifies by | Review? |
@@ -100,7 +114,7 @@ Written once here and cited by each task as **"Footer"**, so the twelve tasks ca
    | 3 | 13 | >8 behaviours; multiple error paths; a registration changing while the server runs | **yes** |
    | 8 | 7 | multiple error paths (rc 4, rc 2, the control's CANNOT RUN) | **yes** |
    | 10 | 8 | multiple error paths (a missing root, a file, an empty root) | **yes** |
-   | 11 | 10 | >8 behaviours; multiple error paths; a server's lifecycle inside one record | **yes** |
+   | 11 | 12 | >8 behaviours; multiple error paths; a server's lifecycle inside one record | **yes** |
    | 4, 5, 6, 7, 9, 12 | 3–6 | none of the four: fixture rewrites, a case move, one mode, two documentation rows | skip |
 
 3. **Red first.** The task's Enumerated Behaviors table is the contract. Its red step is run and its failure is
@@ -119,6 +133,34 @@ Written once here and cited by each task as **"Footer"**, so the twelve tasks ca
      with every finding's disposition. `python3 scripts/check-review-rounds.py` exits 0 before the push.
 5. **Address** every BLOCKER and MAJOR; re-run the task's suites; commit with explicit paths and `git commit -F`.
 6. **Record the run** in `docs/marketplace/spend-log.md` (Global Constraints, last-but-one bullet).
+
+**The footer's ids, as code (r3 fold).** Every review id above is run through the two scripts that judge it. A
+fold that changes an id in this footer re-runs this block first; an id written here and not in the block is a
+defect of the fold.
+
+```python
+# The footer's review ids, through the two scripts that judge them. Run from a repository root:
+import importlib.util, sys
+sys.path.insert(0, "scripts")
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path); mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod; spec.loader.exec_module(mod); return mod
+wrapper = load("codex_review", "scripts/codex-review.py"); rounds = load("check_review_rounds", "scripts/check-review-rounds.py")
+for n in (1, 2, 3, 8, 10, 11):
+    task = f"explain-w1-task{n}"
+    assert wrapper.review_identity(f"{task}-behaviours-r1-codex")[0] == "codex"         # footer step 2
+    assert rounds.parse(f"{task}-behaviours-r1-codex.md") == (f"{task}-behaviours", 1, "codex")
+    assert rounds.parse(f"{task}-behaviours-r1-coordinator.md") == (f"{task}-behaviours", 1, "coordinator")
+    assert wrapper.review_identity(f"{task}-behaviours-codex")[0] is None               # the id round 2 wrote: refused
+for n in range(1, 13):
+    task = f"explain-w1-task{n}"
+    assert wrapper.review_identity(f"{task}-r1-codex")[0] == "codex"                    # footer step 4
+    assert rounds.parse(f"{task}-r1-claude.md") == (task, 1, "claude")
+    assert rounds.parse(f"{task}-r1-coordinator.md") == (task, 1, "coordinator")
+gap = "REVIEW GAP: claude — the behaviours-table review is Codex-only (docs/process-checklists.md)"
+assert rounds.GAP.search(gap)
+print("footer ids: ok")
+```
 
 ---
 
@@ -932,20 +974,34 @@ is NOT MET; or the contract still names `bootstrap-explainers.sh` as a step.
   CannotRun, World, build_world, preflight, run_isolated`), never its CLI per step: the CLI's `main` calls
   `build_world` on every invocation (`mkt_isolate.py:483-512`), and `build_world` refuses a root that is not
   empty (`:181`), so a second CLI call into one world — or a first call after the repository was written into
-  it — cannot run. The order, once each: `build_world(<dir>/world, allow)` on an empty directory; `preflight(world,
+  it — cannot run. The order, once each: `build_world(<dir>/world, ALLOW)` on an empty directory; `preflight(world,
   port)` with the chosen port, any reason → CANNOT RUN; then the `wave1_tree` plus the seed page is written into
   `<world.root>/repo` and `git init`-ed; then the steps below run as `run_isolated(world, argv,
   cwd=<world.root>/repo, timeout)` calls (`:431`; it re-checks `boundary` and `measured` itself, and requires `cwd`
   inside the world root). The port is one the command found free and is never 7391.
-- **⟳ r2 fold — the library as it is, no change to `mkt_isolate`.** Two properties of the library fix the design:
+- **`ALLOW`, the world's programs, is a named constant** (r3 fold): `python3`, `git`, `node`, `sh`, `lsof`, `ps`,
+  `sleep`, `mktemp`. Measured on a copy of `2bd869b9`: with these eight, all six suites exit 0 inside a world
+  (`page_chrome.py` 241/241, `page_markup.py` 207/207, `fixture_git.py` 60/60, `explainer-serve.py` 343/343,
+  `ask_answerer.py` 127/127, `brief-compose.py` 265/265). With only `python3` and `git`, three of them fail on a
+  program the world lacks. The executor re-measures on the wave-1 tree. A suite that fails for a missing program
+  names it, and the list grows by that one name, never by a directory.
+- **⟳ r3 fold (Phase 6) — what the record is used for, and what it is not.** The design keeps `mkt_isolate`
+  unchanged and uses exactly two things from it to judge the run: `RunRecord.opened` and `foreign_paths`. It
+  judges NO `unobservable` entry. The reasons are measured, and the block below re-runs them
+  (`docs/reviews/coordinator/architecture-review-2026-11-29-w1plan-acceptance-run.md`):
   - **The env cannot carry the page root or the port.** `run_isolated` passes `world.env` plus the run token and
-    nothing else, and `boundary` refuses a `World` whose env holds a key outside `ENV_KEYS` (`HOME`, `TMPDIR`,
-    `PATH`, `LANG`, `PYTHONPATH`, `GIT_CONFIG_NOSYSTEM`; `world_env`, `boundary`). So `EXPLAINER_SERVE_ROOT` and
-    `EXPLAINER_SERVE_PORT` are never put into `world.env`. A process INSIDE the world sets them for its own
-    children: `boundary` checks the `World` object only, never what a child of the run passes on.
-  - **A record ends when its top process exits.** Events of a process that outlives it stay in the log and are
-    attributed to no later record (`run_isolated`'s docstring; `read_audit`'s `earlier:` and `outlived the record`
-    entries). So the server's whole life — start, the `GET`, `--stop`, and its exit — lies inside ONE record.
+    nothing else, and `boundary` refuses a `World` whose env holds a key outside `ENV_KEYS`. So
+    `EXPLAINER_SERVE_ROOT` and `EXPLAINER_SERVE_PORT` are never put into `world.env`. A process INSIDE the world
+    sets them for its own children.
+  - **The forked server's reads are in the driver's record.** `start()` forks, the child keeps the audit hook
+    and the run token, and the page it serves appears in the driver's `opened`.
+  - **The record never names a server that outlives it.** `read_audit` asks `alive()` only of pids that wrote a
+    `start` event, and a forked child writes none. So no `outlived the record` entry exists for the server, and
+    the plan makes no claim about one. The acceptance command looks from OUTSIDE instead (the design, below).
+  - **A suite's record holds the suite's top process only.** The suites start their child Pythons with an env
+    that drops the run token. Measured: each of the six suites' records carried ONE pid, and three of the six
+    (`fixture_git.py`, `explainer-serve.py`, `ask_answerer.py`) carried an `earlier:` entry for their own
+    children. So an `earlier:` or `python:` entry is ordinary for a suite and is never NOT MET. It is printed.
   - **The design.** Steps 3 and 4 are ONE `run_isolated(world, ["python3", "<world.root>/tmp/drive.py", "<port>"],
     cwd=<world.root>/repo, timeout)` call. `drive.py` is written by the command from a constant of
     `check-explain-wave1.py` into the world's `tmp/` (it is not a copied file, and it holds no path: it reads the
@@ -953,14 +1009,91 @@ is NOT MET; or the contract still names `bootstrap-explainers.sh` as a step.
     "<cwd>/docs/explainers", "EXPLAINER_SERVE_PORT": "<port>"}`, creates the empty page root, then with that env:
     composes the fragment with `--source` the seed page; starts the server; `GET`s the page with `urllib`; reads
     the server's pid from `--status`; runs `--stop`; and waits (bounded, 10 s) until that pid no longer exists.
-    It prints one JSON line per sub-step and exits only after the wait. The run token reaches the server because
-    the env is inherited and `start()` forks (`explainer-serve.py`, `start`): the forked child keeps the audit
-    hook and its `MKT_ISOLATE_RUN`, so its opens are this record's. A pid still alive at the end of the wait is
-    step 4 NOT MET (`server outlived the driver`), never a pass.
+    It prints one JSON line per sub-step, the pid among them, and exits only after the wait.
+  - **The survivor check is the command's, from outside the world.** After that `run_isolated` call returns, the
+    command takes the pid from `drive.py`'s JSON line and checks two things itself: `os.kill(pid, 0)` raises
+    `ProcessLookupError`, and a connection to `127.0.0.1:<port>` is refused. Either one failing is step 4 NOT MET
+    (`server outlived the driver: pid <n>, port <p>`), whatever `drive.py` printed about its own wait. The command
+    then kills that pid, so a failed run leaves no server behind.
   - Steps 1 and 2 are one `run_isolated` call per suite: each suite builds its own temporary page roots and ports
-    (Task 9), so it needs no variable from the world, and each ends inside its own record.
+    (Task 9), so it needs no variable from the world.
   - Steps 5 and 6 read the copied files from outside the world (`exec_edges` over the copy); they run no
     command in it.
+- **The step-7 rule is the library's, imported, with one named exemption.**
+  `leaks = foreign_paths(record.opened, base_prefix, world.root)` for every record, minus `EXEMPT = {os.devnull}`.
+  - `base_prefix` is read once, by `run_isolated(world, ["python3", "-c", "import sys;print(sys.base_prefix)"],
+    …)`: the world's own Python says where its stdlib is. `sys.prefix` is the world root there and is not used.
+  - `foreign_paths` allows a path inside the world root, and a path inside `base_prefix` with no
+    `site-packages` or `dist-packages` component (the stdlib and its `.pyc` files). Everything else is returned.
+  - `os.devnull` is the one exemption. `detach_streams` opens it for the forked server, and the suites open it
+    too. Measured: after `foreign_paths`, `/dev/null` is the ONLY path left, in the server's record and in all
+    six suites' records. The real server does not open `mime.types` (it never calls `mimetypes`).
+  - Any other path is step 7 NOT MET, naming the path. A system file a later change makes the server read is a
+    failure to look at, not a bound: the exemption grows by one named path in a reviewed change, never by a
+    directory.
+- **`acceptance(tree, world_dir, port, iso=mkt_isolate)` is the one function**, so the suite can run it two ways:
+  - **the stub world**: `iso` is a stand-in whose `build_world`, `preflight` and `run_isolated` count their
+    calls, record `set(world.env)` and `cwd` at each call, and return canned `RunRecord`s. `foreign_paths` stays
+    the real one. No process runs.
+  - **the small world**: the real `mkt_isolate`, a real world under the suite's temp directory, and `tree` a
+    fixture set of a few tiny scripts: suites that exit at once with a chosen rc, a composer, and a server that
+    forks the way `start()` does. Its port is one the suite found free.
+  The live run is `acceptance(wave1_tree, …)` with the real library.
+
+**The premises, as code (r3 fold).** This block runs today, on a copy, through the real `run_isolated` and the
+real server. Every fold of Task 11 re-runs it before it writes a sentence about what the record holds, and
+Step 1 turns each numbered assertion into a suite case in the small world.
+
+```python
+# Task 11's premises about `mkt_isolate` and the forked server. Run from a repository root (a copy is enough):
+#   python3 <this block> <an empty directory outside the repository>
+import json, os, shutil, socket, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import mkt_isolate as M
+
+DRIVE = '''
+import json, os, subprocess, sys, urllib.request
+port = sys.argv[1]; root = os.path.join(os.getcwd(), "docs", "explainers"); os.makedirs(root)
+open(os.path.join(root, "p.html"), "w").write("<html></html>")
+env = {**os.environ, "EXPLAINER_SERVE_ROOT": root, "EXPLAINER_SERVE_PORT": port}
+def serve(*a):
+    return subprocess.run([sys.executable, "scripts/explainer-serve.py", *a], env=env, capture_output=True, text=True)
+serve()
+got = urllib.request.urlopen(f"http://127.0.0.1:{port}/p.html", timeout=5).status
+pid = [int(l.split(":", 1)[1].split()[0]) for l in serve("--status").stdout.splitlines() if l.startswith("pidfile")][0]
+print(json.dumps({"get": got, "pid": pid}))          # no --stop: the server is left running on purpose
+'''
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+world = M.build_world(Path(sys.argv[1]) / "world", ["python3", "git"])
+assert M.preflight(world, port) == [] and port != 7391
+repo = world.root / "repo"; repo.mkdir()
+shutil.copytree("scripts", repo / "scripts"); shutil.copytree(".agents", repo / ".agents")
+(world.tmpdir / "drive.py").write_text(DRIVE)
+base = M.run_isolated(world, ["python3", "-c", "import sys;print(sys.base_prefix)"], repo, 60).stdout.strip()
+rec = M.run_isolated(world, ["python3", str(world.tmpdir / "drive.py"), str(port)], repo, 120)
+out = json.loads(rec.stdout.strip().splitlines()[-1]); pid = out["pid"]
+try:
+    assert set(world.env) == set(M.ENV_KEYS)                                    # the env carried neither variable
+    assert out["get"] == 200 and (repo / "docs/explainers/p.html").exists()     # ...and the server still used them
+    assert not (world.home / "explainers").exists()
+    # 1. the forked server's reads ARE in the driver's record
+    assert any(p.endswith("docs/explainers/p.html") for p in rec.opened)
+    assert any("http" in Path(p).parts and "server" in Path(p).name for p in rec.opened)
+    # 2. the record does NOT name the survivor; only a look from outside does
+    assert M._alive(pid) and not any(u.startswith("outlived the record") for u in rec.unobservable)
+    with socket.socket() as s:
+        assert s.connect_ex(("127.0.0.1", port)) == 0
+    # 3. the rule step 7 uses, and all it leaves of a real server's record
+    assert M.foreign_paths(rec.opened, base, world.root) == [os.devnull]
+    assert M.foreign_paths([base + "/lib/python3/site-packages/x.py", "/usr/lib/python3/dist-packages/x.py"], base, world.root)
+    assert M.foreign_paths([str(Path("scripts/mkt_isolate.py").resolve())], base, world.root)   # the source repository
+finally:
+    os.kill(pid, 15)
+print("task 11 premises: ok — base_prefix", base)
+```
+
 - Steps, each printed as `STEP <n> <name>: rc <observed> (expected <e>) — MET|NOT MET`:
   1. `page_chrome.py`, `page_markup.py`, `fixture_git.py`, **`explainer-serve.py`** `--self-test`: rc 0, no
      `NOT RUN:` line (the server's by spec §5, "exit 0 with every case run").
@@ -972,10 +1105,13 @@ is NOT MET; or the contract still names `bootstrap-explainers.sh` as a step.
   5. Every command the delivery contract runs resolves from the repository root (read from the contract with
      `exec_edges`, not from a list).
   6. The files the contract NAMES and the set lacks, each with its count (reported, not judged).
-  7. Over EVERY record of the run: no Python read outside the copied set and the world; no record carries an
-     `earlier:` or an `outlived the record` entry (either means a process's reads fell outside the record that
-     owns it, so the capture is incomplete — NOT MET, naming the entry); no environment variable in the world
-     names this repository's path; no copied file holds an absolute path into this repository.
+  7. Over EVERY record of the run: `foreign_paths(record.opened, base_prefix, world.root)` minus `EXEMPT` is
+     empty (a path left is NOT MET, naming the path and the step whose record held it); no environment variable
+     in the world names this repository's path; no copied file holds an absolute path into this repository.
+- **Bounds, printed with the result and never judged.** Each record's `unobservable` entries are printed under
+  its step, whole. Two are stated in words as well: (a) the reads of a suite's child Pythons are not in the
+  suite's `opened`, so step 7 judges each suite's top process and the whole of `drive.py`'s record; (b) a process
+  a step left running that opens nothing more is seen by nothing here except step 4's check of the server's pid.
 - It always prints `mkt_isolate.py`'s four `ALWAYS` lines with the result (spec §6, *What the run can observe*).
 - rc 0: every step MET. rc 1: a step NOT MET. rc 2 `CANNOT RUN`: no world, no free port, `mkt_isolate.py` absent.
 
@@ -983,32 +1119,39 @@ is NOT MET; or the contract still names `bootstrap-explainers.sh` as a step.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | The run passes | the live tree after S6 | rc 0; seven steps MET; the `ALWAYS` lines printed |
-| 2 | A wrong rc | a fixture set whose `page_chrome.py` suite prints a `NOT RUN:` line and exits 4 | step 1 NOT MET; rc 1 |
-| 3 | A missing tray | a fixture composer whose page lacks `id="qbox"` | step 4 NOT MET |
-| 4 | A read outside the world | a fixture script that opens a file of the source repository | step 7 NOT MET, naming the path |
+| 1 | The run passes | the live tree after S6 | rc 0; seven steps MET; the `ALWAYS` lines and each record's `unobservable` entries printed |
+| 2 | A wrong rc | the small world; a fixture set whose `page_chrome.py` suite prints a `NOT RUN:` line and exits 4 | step 1 NOT MET; rc 1 |
+| 3 | A missing tray | the small world; a fixture composer whose page lacks `id="qbox"` | step 4 NOT MET |
+| 4 | A read outside the world | the small world; a fixture suite that opens a file of the source repository | step 7 NOT MET, naming the path and the step |
 | 5 | It cannot start | `--port` naming a port in use; a world path that is not writable | rc 2; `CANNOT RUN`; never rc 0 |
 | 6 | Port 7391 | `--port 7391` | refused, rc 2 |
-| 7 | One world, many steps | the live run | `build_world` is called exactly once per run, before the repository is written (a counting stub in the suite); every step's `cwd` is inside `world.root` |
-| 8 | The page root and port reach the server | the live run | `world.env`'s keys equal `ENV_KEYS` at every `run_isolated` call (asserted before each call); the composed page is under `<repo>/docs/explainers` and `<world.home>/explainers` does not exist |
-| 9 | A server that outlives the driver | a fixture `drive.py` that skips `--stop` | step 4 NOT MET (`server outlived the driver`); step 7 NOT MET naming the `outlived the record` entry; the fixture server is then killed by the suite |
-| 10 | A read during the `GET` is captured | a fixture server whose `GET` handler opens a file of the source repository | step 7 NOT MET, naming the path — the read happened inside the driver's record |
+| 7 | One world, many steps | the stub world, over the fixture set | `build_world` is called exactly once per run, before the repository is written (the stub's count); every recorded `cwd` is inside `world.root` |
+| 8 | The page root and port reach the server | the small world | `set(world.env) == set(ENV_KEYS)` before each `run_isolated` call; the composed page is under `<repo>/docs/explainers`; `<world.home>/explainers` does not exist |
+| 9 | A server that outlives the driver | the small world; a fixture `drive.py` that skips `--stop` and still prints that its wait succeeded | step 4 NOT MET (`server outlived the driver`, naming the pid and the port), from the command's outside check alone; the pid is gone when `acceptance` returns |
+| 10 | A read during the `GET` is captured | the small world; a fixture server whose `GET` handler opens a file of the source repository | step 7 NOT MET, naming the path — the forked server's read is in the driver's record |
+| 11 | The stdlib rule, at both of its edges | the stub world; four canned records, each with one path in `opened`: a `.pyc` under `base_prefix`; `os.devnull`; a file under `<base_prefix>/…/site-packages/`; `/etc/hosts` | step 7 MET, MET, NOT MET, NOT MET — the last two naming the path |
+| 12 | Unobservable entries are reported, not judged | the stub world; a canned suite record whose `unobservable` holds an `earlier:` and a `python:` entry | rc 0; both entries printed under that step |
 
-- [ ] **Step 1 (red):** behaviours 2–10 as suite cases over fixture sets. Expected: `[FAIL]`.
+- [ ] **Step 1 (red):** behaviours 2–12 as suite cases, each in the world its row names (the stub world or the
+  small world), plus the premise block's three numbered assertions as small-world cases. Expected: `[FAIL]`.
 - [ ] **Step 2 (green):** implement.
 - [ ] **Step 3 (the run):** `python3 scripts/check-explain-wave1.py --acceptance --world "$(mktemp -d)"`.
   Expected: rc 0. Write its whole output, the commit it ran against and the clock time into
   `docs/marketplace/wave-1-acceptance.md`.
-- [ ] **Step 4 (mutations):** step 2 accepting rc 0; step 4 not reading the body; step 7's path check dropped;
-  CANNOT RUN returning 0; `build_world` called per step (behaviour 7); `drive.py` not waiting for the server's
-  pid (behaviour 9); step 7 ignoring `earlier:` and `outlived the record` entries (behaviour 9);
-  `EXPLAINER_SERVE_ROOT` put into `world.env` (behaviour 8 — the run then goes CANNOT RUN at `boundary`).
+- [ ] **Step 4 (mutations):** step 2 accepting rc 0; step 4 not reading the body; step 7's path check dropped
+  (behaviours 4 and 10); CANNOT RUN returning 0; `build_world` called per step (behaviour 7); the command's
+  outside survivor check dropped (behaviour 9 — `drive.py`'s own word is then believed); step 7 exempting
+  everything under `base_prefix` instead of calling `foreign_paths` (behaviour 11, the site-packages record);
+  `EXEMPT` widened to `/etc` (behaviour 11, the `/etc/hosts` record); the `unobservable` entries not printed
+  (behaviour 12); `EXPLAINER_SERVE_ROOT` put into `world.env` (behaviour 8 — the real `boundary` then refuses
+  the world and the run goes CANNOT RUN).
 - [ ] **Step 5:** wiring pins; commit; **Footer**.
 
-**FAILS IF:** any step's rc is not the stated one; the page is served without `id="qbox"`; the capture records a
-Python read outside the copied set and the world; a record carries an `earlier:` or `outlived the record` entry;
-the server's start and `--stop` are not inside one record; either narrowing check finds this repository's path;
-or a run that could not start is recorded as anything but CANNOT RUN.
+**FAILS IF:** any step's rc is not the stated one; the page is served without `id="qbox"`; any record's `opened`
+holds a path that `foreign_paths` returns and `EXEMPT` does not name; the server's pid is alive or its port
+answers after `drive.py`'s record ends; the server's start and `--stop` are not inside one record; either
+narrowing check finds this repository's path; or a run that could not start is recorded as anything but
+CANNOT RUN.
 
 ### Task 12: The component row, and the ticks (done item 4; spec §7)
 
@@ -1145,6 +1288,15 @@ Each is this plan's choice, stated so it can be overturned. None was taken silen
   Task 9); its six regression guards → Task 5 (two), Task 3 behaviours 5, 6 and 13, target 4. §6's two
   FAILS IF → Task 6 behaviours 1 and 2. §8 Q1 → Tasks 2–5; Q2 → nothing built (recorded in Task 7); Q3 → Tasks
   1 and 6; Q4 → Task 10; Q7 → Task 9; Q8 → Task 8.
+- **Code that was run (r3 fold, Phase 6).** All five fenced blocks were re-extracted from this file and run on a
+  `git archive` copy of `2bd869b9` (`git init` + `git add -A` on the copy) on 2026-11-29, Python 3.14.4, macOS:
+  both JSON blocks parse; the closure algorithm gives `skill-explain-topic` 22, `explainer-serve` 20,
+  `gen-features-page` 20, `regen-pages` 20, `brief-compose` 3 components; the footer-ids block prints
+  `footer ids: ok`; the Task 11 premise block prints `task 11 premises: ok`. Also run, and not in a block: the six
+  suites through `run_isolated` with `ALLOW` (rc 0 each, residue after `foreign_paths` only `/dev/null`); a later
+  record while a survivor served a `GET` (the library adds an `earlier:` entry and the page is not in that
+  record's `opened`); `check-review-rounds.py` on a copy with a Codex-only behaviours half, without and with the
+  coordinator file. **Not run:** the acceptance command itself (it does not exist yet); anything on Linux.
 - **Code that was run (r2 fold).** The three fenced blocks were re-extracted and run on a `git archive` copy of
   `3c62863b` (`git init` + `git add -A` on the copy) on 2026-11-29: both JSON blocks parse; the algorithm gives
   `skill-explain-topic` 22, `explainer-serve` 20, `gen-features-page` 20, `regen-pages` 20, `brief-compose` 3

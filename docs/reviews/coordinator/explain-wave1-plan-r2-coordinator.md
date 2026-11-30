@@ -23,9 +23,9 @@ halves:
 findings:
   - {id: C1, severity: High, aim: deliverable, fix_induced: true, component: acceptance-run, disposition: fixed}
   - {id: C2, severity: High, aim: deliverable, fix_induced: true, component: acceptance-run, disposition: fixed}
-  - {id: C3, severity: High, aim: test, fix_induced: true, component: server-suite, disposition: fixed}
+  - {id: C3, severity: High, aim: instrument, fix_induced: true, component: server-suite, disposition: fixed}
   - {id: C4, severity: High, aim: instrument, fix_induced: true, component: ratchet, disposition: fixed}
-  - {id: C5, severity: High, aim: process, fix_induced: true, component: per-task-footer, disposition: fixed}
+  - {id: C5, severity: High, aim: instrument, fix_induced: true, component: per-task-footer, disposition: fixed}
   - {id: C6, severity: Medium, aim: deliverable, fix_induced: true, component: steering-page, disposition: fixed}
 ```
 

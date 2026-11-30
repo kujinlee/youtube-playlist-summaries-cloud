@@ -28,12 +28,12 @@ findings:
   - {id: C4, severity: High, aim: instrument, fix_induced: false, component: ratchet, disposition: fixed}
   - {id: C5, severity: High, aim: instrument, fix_induced: false, component: ratchet, disposition: fixed}
   - {id: C6, severity: High, aim: deliverable, fix_induced: false, component: registration, disposition: fixed}
-  - {id: C7, severity: High, aim: process, fix_induced: false, component: per-task-footer, disposition: fixed}
+  - {id: C7, severity: High, aim: instrument, fix_induced: false, component: per-task-footer, disposition: fixed}
   - {id: C8, severity: High, aim: deliverable, fix_induced: false, component: steering-page, disposition: fixed}
   - {id: C9, severity: Medium, aim: instrument, fix_induced: false, component: closure, disposition: fixed}
   - {id: M1, severity: High, aim: deliverable, fix_induced: false, component: serve-copy-move, disposition: fixed}
   - {id: M2, severity: High, aim: deliverable, fix_induced: false, component: serve-copy-move, disposition: fixed}
-  - {id: m1, severity: Medium, aim: test, fix_induced: false, component: registration, disposition: fixed}
+  - {id: m1, severity: Medium, aim: instrument, fix_induced: false, component: registration, disposition: fixed}
   - {id: m2, severity: Medium, aim: instrument, fix_induced: false, component: harness, disposition: fixed}
   - {id: m3, severity: Medium, aim: deliverable, fix_induced: false, component: server-suite, disposition: fixed}
   - {id: n1, severity: Low, aim: deliverable, fix_induced: false, component: serve-copy-move, disposition: fixed}
