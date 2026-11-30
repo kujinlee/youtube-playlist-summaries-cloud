@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 127 cases
+    python3 scripts/regen-pages.py --self-test             # 128 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -22,7 +22,8 @@ BOTH EVENTS (round 4 W1): the runner is registered under `PostToolUse` AND `Post
 a merge followed by a failing command (`gh pr merge 433; false`, which exits non-zero) still rebuilds. Each
 registration also carries `if: Bash(gh pr merge*)`, Claude Code's best-effort per-subcommand pre-filter.
 
-WHAT IT RUNS: every page in `explainer-serve.REGENERABLE`, through each generator's existing entry point
+WHAT IT RUNS: every page in this runner's own `REGENERABLE` (plan Task 3: the server registers it from
+`scripts/explainer-pages.json` and reads it from this file's source), through each generator's existing entry point
 (`python3 scripts/<generator>.py`, no arguments — exactly what the Refresh button runs). ONE list: a page
 added there is rebuilt on merge without touching this file. After an edit of `docs/goal-threads.md` only
 the goal tree is rebuilt, because nothing else reads that file.
@@ -102,6 +103,7 @@ fresh tree could not be produced. `--page` is the generator's own exit code, or 
 from __future__ import annotations
 
 import argparse
+import ast
 import concurrent.futures
 import contextlib
 import fcntl
@@ -128,6 +130,48 @@ PRIVATE_PREFIX = "regen-pages-"     # each run's private temp directory (backlog
 GROUP_GRACE = 5        # seconds a generator's process group gets after SIGTERM, before SIGKILL
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 _IN_SUITE = False      # set by `_self_test`; see `fresh`
+
+# ⛔ plan Task 3 (backlog #762, spec §5, §8 Q1-A): THIS FILE IS THE REGISTERED PAGE RUNNER. The server reads the
+# four module-level assignments below from this file's SOURCE with `ast` — it never imports or runs it — so
+# each must stay a plain module-level LITERAL assignment, or the server refuses to start (`register_pages`).
+EXPLAINER_PAGE_RUNNER = True
+# ⚠ The ONLY pages `POST /regenerate` may rebuild. A dict of LITERALS, deliberately: the caller names a key,
+# never a path or an argument, so nothing it sends reaches the command line. Adding a page here is a visible
+# act; resolving one from the request would not be. Backlog #77.
+REGENERABLE = {
+    "backlog-table": "gen-backlog-page.py",
+    "goals": "gen-goals-page.py",
+    "features": "gen-features-page.py",
+    # Run with no arguments it snapshots (gh + git, logged only if the tree changed) AND renders.
+    "goal-tree": "goal-tree.py",
+}
+# ⟳ 2026-09-02. Which repo file each derived page is BUILT FROM, for the server's `/_stale`.
+#
+# ⛔ KEYED BY THE SAME KEYS AS `REGENERABLE`, AND THAT IS CHECKED (`_stale_sources_covered` in the server's
+# self-test). It stays a SEPARATE dict rather than a value on REGENERABLE only because REGENERABLE is
+# load-bearing for the POST allow-list, whose whole security argument is that it is a dict of literals mapping
+# to nothing but a script name.
+#
+# ⚠ Paths are REPO-RELATIVE and resolved against the repo, not against the served root: the source is a file in
+# git, the output is a file in ~/explainers, and conflating those is how `/_rev` once resolved a standing page
+# two different ways.
+PAGE_SOURCES = {
+    "backlog-table": ["docs/backlog.md"],
+    "goals": ["docs/roadmap-to-launch.md"],
+    # ⛔ WHOLE FILES, NOT DIRECTORIES: the server's coverage case asserts every declared source is a real FILE
+    # (or a directory named in its DIR_SOURCES). `/_stale` raises a BANNER over these two; the regen hook
+    # rebuilds on the wider set (specs, ADRs, reviews), which is the half that matters.
+    "features": ["docs/features.md", "docs/backlog.md"],
+    # The declared threads only: the snapshot log is git-ignored, and the STATES move with gh and git, which no
+    # file carries. The answers file too (PR #558 r1 F), and the ask files (dashboard-retire S1 Task 5) — a
+    # DIRECTORY, admitted by name in the server's DIR_SOURCES.
+    "goal-tree": ["docs/goal-threads.md", "docs/goal-tree-answers.json", "docs/asks"],
+}
+# A page whose rebuild is pressed while the owner watches gets a tighter bound than the server's default.
+# Backlog #497: the goal tree refreshes on a click, so a click must answer within a minute, never hang for
+# five. MEASURED 2026-11-04: `goal-tree.py --page` took 7.08, 7.95 and 6.41 s, so the bound is
+# max(60, 2 x the slowest = 15.9) = 60 s.
+REGEN_TIMEOUTS = {"goal-tree": 60}
 
 
 _SERVER_MOD = None
@@ -344,9 +388,9 @@ def may_merge(cmd: str) -> bool:
 
 
 def regenerable() -> dict[str, str]:
-    """The page -> generator map the server's Refresh button uses. Imported, never copied — from the ONE load of
-    the server (`_server`), so a process holds one `CannotRun`, one `_HELD_FDS` and one `_COPY_IN_SUITE`."""
-    return dict(_server().REGENERABLE)
+    """The page -> generator map the server's Refresh button uses: THIS runner's literal table, which the server
+    registers (plan Task 3). No load of the server."""
+    return dict(REGENERABLE)
 
 
 # ⛔ round 4 W1: BOTH events. A merge followed by a failing command (`gh pr merge 433; false`) exits non-zero,
@@ -832,9 +876,28 @@ def _self_test_cases() -> int:
     case("--all exits 0 when every page rebuilt, and reports it",
          (rc_ok, _quiet.getvalue().startswith("↻ pages rebuilt: 1 of 1")), (0, True))
     # ⟳ dashboard-retire S3: the dashboard page retired, so the real table is the four live pages.
-    case("the real page table is the server's REGENERABLE: the four live pages, the retired dashboard absent",
+    case("the real page table is the runner's own REGENERABLE: the four live pages, the retired dashboard absent",
          (sorted(regenerable()), "dashboard" in regenerable()),
          (["backlog-table", "features", "goal-tree", "goals"], False))
+
+    def _table_lives_here() -> tuple[bool, bool, bool]:
+        """Plan Task 3 behaviour 13: (REGENERABLE is a module-level literal, EXPLAINER_PAGE_RUNNER is a module-level
+        `True`, `regenerable()` loads no module) — read from this file's SOURCE, as the server reads it."""
+        tree = ast.parse(pathlib.Path(__file__).read_text(encoding="utf-8"))
+        top = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1
+               and isinstance(n.targets[0], ast.Name)}
+        try:
+            literal = bool(ast.literal_eval(top["REGENERABLE"]))
+        except (KeyError, ValueError):
+            literal = False
+        marker = isinstance(top.get("EXPLAINER_PAGE_RUNNER"), ast.Constant) and top["EXPLAINER_PAGE_RUNNER"].value is True
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "regenerable")
+        loads = any(isinstance(c, ast.Call) and getattr(c.func, "attr", getattr(c.func, "id", "")) in
+                    ("spec_from_file_location", "_server", "import_module") for c in ast.walk(fn))
+        return literal, marker, not loads
+    case("plan Task 3 behaviour 13: the table lives HERE — REGENERABLE a module-level literal, the runner marker a "
+         "module-level True, and regenerable() loads no module",
+         _table_lives_here(), (True, True, True))
 
     # ── backlog #408: every page is built from a FRESH origin/master, never this checkout ──────────────
     tmp = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix="regen-fresh-")))

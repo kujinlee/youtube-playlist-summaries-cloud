@@ -177,6 +177,7 @@
     "scripts/check-docs.py",
     "scripts/check-features.py",
     "scripts/check-goal-status.py",
+    "scripts/explainer-pages.json",
     "scripts/explainer-serve.py",
     "scripts/fixture_git.py",
     "scripts/gen-backlog-page.py",
@@ -347,9 +348,10 @@
     },
     "regen-pages": {
      "files": [
+      "scripts/explainer-pages.json",
       "scripts/regen-pages.py"
      ],
-     "expected_count": 1
+     "expected_count": 2
     },
     "session-state": {
      "files": [
