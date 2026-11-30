@@ -130,32 +130,6 @@
     ]
   },
   {
-    "name": "backlog #408: a failed fetch is ignored, so the tree is built from whatever origin/master already was",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "        raise CannotRun(f\"`git fetch {REMOTE} {BRANCH}` failed (exit {rc}: {_brief(out)}){lock_hint(out)}\")",
-        "        pass"
-      ]
-    ],
-    "expect": [
-      "⛔ a failed fetch is CANNOT RUN, and nothing after it runs (no stale-tree fallback)"
-    ]
-  },
-  {
-    "name": "backlog #408: an unresolvable origin/master is accepted",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "    if rc != 0 or not SHA.fullmatch(sha):",
-        "    if False:"
-      ]
-    ],
-    "expect": [
-      "⛔ origin/master that does not resolve is CANNOT RUN, before any clone"
-    ]
-  },
-  {
     "name": "backlog #408: the read-back's git-dir check is dropped, so a tree git resolved to the MAIN checkout's own git dir is built from",
     "file": "scripts/regen-pages.py",
     "edits": [
@@ -246,32 +220,6 @@
     "expect": [
       "⭐ review r2: ...then, INSIDE the clone and only there: checkout --detach of the sha, origin/master set to it, and origin's URL set to the main checkout's",
       "⭐⭐ review r2: in the clone origin/master is the FETCHED sha — not the main checkout's stale local master a clone copies — and origin is the main checkout's own URL"
-    ]
-  },
-  {
-    "name": "backlog #408: an inherited GIT_DIR reaches git and the generators",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "    return {k: v for k, v in os.environ.items() if k not in REPO_VARS and k != MAIN_CHECKOUT_ENV}",
-        "    return dict(os.environ)"
-      ]
-    ],
-    "expect": [
-      "an inherited GIT_DIR / GIT_WORK_TREE is DROPPED for git and the generators; config vars pass"
-    ]
-  },
-  {
-    "name": "backlog #408: the lock is never taken, so two rebuilds move the tree under each other",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)\n                break",
-        "                break"
-      ]
-    ],
-    "expect": [
-      "⛔ a second rebuild while the first holds the lock waits, then says CANNOT RUN, naming `lsof`"
     ]
   },
   {
@@ -548,19 +496,6 @@
     ]
   },
   {
-    "name": "review r1 C5: a lock file left by a killed git is never named",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "    if not m:\n        return \"\"\n    return (f\". A git process",
-        "    if True:\n        return \"\"\n    return (f\". A git process"
-      ]
-    ],
-    "expect": [
-      "⭐ review r1 C5: a lock left by a killed git is named IN FULL, with the rm that clears it"
-    ]
-  },
-  {
     "name": "review r1 C2: --after-edit still prints the plain provenance line, so the edit hook implies the edit was rendered",
     "file": "scripts/regen-pages.py",
     "edits": [
@@ -724,45 +659,6 @@
     ]
   },
   {
-    "name": "review r3 R3-F2: an inherited REGEN_MAIN_CHECKOUT passes through _env to git and to a generator out of a clone",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "if k not in REPO_VARS and k != MAIN_CHECKOUT_ENV}",
-        "if k not in REPO_VARS}"
-      ]
-    ],
-    "expect": [
-      "⛔ review r3 R3-F2: an INHERITED REGEN_MAIN_CHECKOUT never reaches a generator out of a clone, or git; one in a clone gets this run's value, not the inherited one"
-    ]
-  },
-  {
-    "name": "review r3 R3-F3: a stop signal mid-git SIGKILLs it at once, with no SIGTERM grace to remove its lock",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "    except BaseException:\n        _stop_git(p)\n        raise",
-        "    except BaseException:\n        p.kill()\n        _stop_git(p)\n        raise"
-      ]
-    ],
-    "expect": [
-      "⛔ review r3 R3-F3: a stop signal mid-git sends git SIGTERM FIRST — its own clean-up (the lock removal) runs — and the signal is still re-raised"
-    ]
-  },
-  {
-    "name": "review r3 R3-F3: the drain after SIGKILLing git is unbounded, so a child of git holding its pipes holds the runner",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "        p.communicate(timeout=GIT_DRAIN)",
-        "        p.communicate()"
-      ]
-    ],
-    "expect": [
-      "⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a child of git — are drained for a BOUNDED time, not until that child exits"
-    ]
-  },
-  {
     "name": "PR #536 CI sweep: an exception escaping the suite body prints no `[FAIL]` line, so its red has no name",
     "file": "scripts/regen-pages.py",
     "edits": [
@@ -789,17 +685,8 @@
     ]
   },
   {"name": "redesign r1 Xm3: the crash guard prints a second, unattributable `[FAIL]` name after CRASH_CASE", "file": "scripts/regen-pages.py", "edits": [["        print(f\"  [FAIL] {CRASH_CASE}\\n    after case:", "        print(f\"  [FAIL] {CRASH_CASE}\\n  [FAIL] EXTRA\\n    after case:"]], "expect": "⭐ every red has a name: an exception, or a non-zero sys.exit, escaping the suite body prints `  [FAIL] <CRASH_CASE>` as its FIRST line and its ONLY `[FAIL]` line, then the last case; CRASH_CASE holds no `: got` separator; a clean body is untouched"},
-  {"name": "#627: the serve copy is checked out at its own HEAD, not the master the rebuild built", "file": "scripts/regen-pages.py", "edits": [["    rc, out = git([\"-c\", \"advice.detachedHead=false\", \"checkout\", \"--quiet\", \"--force\", \"--detach\", sha], copy)", "    rc, out = git([\"-c\", \"advice.detachedHead=false\", \"checkout\", \"--quiet\", \"--force\", \"--detach\", \"HEAD\"], copy)"]], "expect": "⭐ #627: a fresh rebuild (the on-merge hook's) MOVES the serve copy to the master it built, and says so"},
-  {"name": "#627: the server's fetch never fetches — it moves the copy to the main checkout's own HEAD", "file": "scripts/regen-pages.py", "edits": [["        sha = fetch_master(main, git)\n        move_serve_copy(", "        sha = git([\"rev-parse\", \"HEAD\"], main)[1]\n        move_serve_copy("]], "expect": "⭐ #627: the server's fetch moves the copy from an OLD master to the current one — and only the copy"},
   {"name": "#627: main() drops the serve-copy line, so a copy that did not move is silent", "file": "scripts/regen-pages.py", "edits": [["        if copy_said:\n            print(copy_said)", "        if copy_said:\n            pass"]], "expect": "#627: main() prints the serve-copy line a rebuild produced, and nothing when there is none"},
-  {"name": "#627: the server's fetch no longer refuses this repository inside the suite", "file": "scripts/regen-pages.py", "edits": [["    if _IN_SUITE and _is_this_repository(pathlib.Path(repo)):", "    if False and _is_this_repository(pathlib.Path(repo)):"]], "expect": "⛔ #627: the server's fetch refuses this repository inside the suite (it never fetches the real one)"},
-  {"name": "#627 r1 (Codex 5, Claude F1): the fetch's second guard is gone, so a staged copy in no git repository fetches whatever it is handed", "file": "scripts/regen-pages.py", "edits": [["    if _IN_SUITE and not _inside_suite_tmp(pathlib.Path(repo)):", "    if False:"]], "expect": "⛔ #627 r1: the server's fetch refuses a repo OUTSIDE the suite's own temp dir, in git or not (0)"},
-  {"name": "#627 r2 (Codex M2): fetch_master fetches into ANY checkout inside the suite", "file": "scripts/regen-pages.py", "edits": [["    _suite_may_write(main, \"the fetch target\")\n", ""]], "expect": "⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"},
   {"name": "#627 r2 (Codex M2): clone_tree clones to ANY destination inside the suite", "file": "scripts/regen-pages.py", "edits": [["    _suite_may_write(tree, \"the clone\")\n", ""]], "expect": "⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"},
   {"name": "#627 r2 (Codex M2): a run's private dir is made under ANY parent inside the suite", "file": "scripts/regen-pages.py", "edits": [["        _suite_may_write(pathlib.Path(scratch or tempfile.gettempdir()), \"a run's private dir's parent\", base_ok=True)\n", ""]], "expect": "⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"},
-  {"name": "#627 r2 (Codex M2): the tree lock is made in ANY checkout inside the suite", "file": "scripts/regen-pages.py", "edits": [["    _suite_may_write(path, \"the tree lock\")\n", ""]], "expect": "⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"},
-  {"name": "#627 r2 (Codex M2): move_serve_copy checks out to ANY destination inside the suite (Codex's escape)", "file": "scripts/regen-pages.py", "edits": [["    _suite_may_write(copy, \"the serve copy\")", "    pass"]], "expect": "⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"},
-  {"name": "#627 r2 (Codex M2): _suite_may_write admits any path, so every writer escapes", "file": "scripts/regen-pages.py", "edits": [["    if not (is_base or _inside_suite_tmp(p)):\n        raise CannotRun(", "    if False:\n        raise CannotRun("]], "expect": "⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"},
-  {"name": "#627 r2 (Codex M2, Codex's mutant): serve_copy_path answers a fixed outside dir", "file": "scripts/regen-pages.py", "edits": [["    return pathlib.Path(v).expanduser() if v else pathlib.Path.home() / \".cache\" / \"explainer-serve\" / \"master\"", "    return pathlib.Path(tempfile.gettempdir()).parent / \"not-the-suites-627-mutant\" / \"master\""]], "expect": "#627 r2 (Codex M2): serve_copy_path is the env's path, else ~/.cache/explainer-serve/master; copy=None moves exactly that copy"},
   {"name": "an ask edit rebuilds nothing", "file": "scripts/regen-pages.py", "edits": [["    if isinstance(fp, str) and (fp.startswith(ASKS_REL + \"/\")", "    if False and isinstance(fp, str) and (fp.startswith(ASKS_REL + \"/\")"]], "expect": ["5.6 an edit under docs/asks rebuilds the goal tree"]}
 ]

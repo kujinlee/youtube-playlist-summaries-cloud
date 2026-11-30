@@ -124,136 +124,61 @@ ROOT = SCRIPTS.parent
 TIMEOUT = 120          # seconds, per generator; the slowest measured 2026-10-28 was gen-backlog-page, 17s
 THREADS_REL = "docs/goal-threads.md"
 ASKS_REL = "docs/asks"
-REMOTE, BRANCH = "origin", "master"
 PRIVATE_PREFIX = "regen-pages-"     # each run's private temp directory (backlog #408); its tree is `<dir>/tree`
-LOCK_REL = ".claude/regen-pages.lock"   # git-ignored, in the MAIN checkout
-GIT_TIMEOUT = 120      # seconds, per git call; a fetch on a slow link is the long one
-GIT_GRACE = 5          # seconds a timed-out git call gets after SIGTERM to remove its own lock files
-GIT_DRAIN = 2          # seconds a SIGKILLed git call's pipes are drained before they are closed (R3-F3)
 GROUP_GRACE = 5        # seconds a generator's process group gets after SIGTERM, before SIGKILL
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
-LOCK_WAIT = 150        # seconds a second rebuild waits for the first before saying CANNOT RUN
-SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _IN_SUITE = False      # set by `_self_test`; see `fresh`
 
 
-class CannotRun(Exception):
-    """The fresh `origin/master` tree could not be produced. Every caller SAYS so; none falls back."""
+_SERVER_MOD = None
 
 
-REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES")
+def _server():
+    """`explainer-serve.py`, loaded once. Plan Task 2 (backlog #762): the serve copy's mechanism — the fetch,
+    the tree lock, git, the suite's write guard — lives THERE, so the server serves a page without this runner."""
+    global _SERVER_MOD
+    if _SERVER_MOD is None:
+        spec = importlib.util.spec_from_file_location("_explainer_serve_mechanism", SCRIPTS / "explainer-serve.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        _SERVER_MOD = mod
+    return _SERVER_MOD
 
 
-def _env() -> dict[str, str]:
-    """The environment for git and the generators, minus every inherited variable that changes WHICH
-    repository or tree git acts on: a hook context can set `GIT_DIR`, which `cwd` does NOT override, so the
-    clone and the generators' own git calls would act on it. Config variables pass through.
-    ⛔ An inherited `MAIN_CHECKOUT_ENV` is dropped too (review r3 R3-F2): only `launch` sets it, and only for a
-    generator in a clone this run made — a stale or wrong one must never reach a generator, or git."""
-    return {k: v for k, v in os.environ.items() if k not in REPO_VARS and k != MAIN_CHECKOUT_ENV}
-
-
-def _git(args: list[str], cwd: pathlib.Path, timeout: float = GIT_TIMEOUT) -> tuple[int, str]:
-    """One git call. (rc, stdout) on success, (rc, the error text) on failure; 124 on a timeout.
-    ⚠ A timeout sends SIGTERM first and SIGKILL only GIT_GRACE s later, so git can remove its own `*.lock`
-    files on the way out (review r1 C5): a SIGKILLed git leaves them, and every later run fails on them.
-    A stop signal mid-call (`_on_signal`'s SystemExit, ^C) takes the SAME path before it is re-raised (review
-    r3 R3-F3), and the drain after a SIGKILL is bounded by GIT_DRAIN (`_stop_git`)."""
-    try:
-        p = subprocess.Popen(["git", *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             stdin=subprocess.DEVNULL, text=True, env=_env(), errors="replace")
-    except OSError as exc:
-        return 127, f"{type(exc).__name__}: {exc}"
-    try:
-        out, err = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _stop_git(p)
-        return 124, f"timed out after {timeout:.0f}s"
-    except BaseException:
-        _stop_git(p)
-        raise
-    rc = p.returncode
-    return rc, ((out if rc == 0 else (err or out)) or "").strip()
-
-
-def _stop_git(p: subprocess.Popen) -> None:
-    """SIGTERM, up to GIT_GRACE s for git to remove its own `*.lock` files, then SIGKILL; then drain its pipes
-    for at most GIT_DRAIN s, CLOSE them and reap it — never waiting for EOF from a child of git that still holds
-    them (review r3 R3-F3, the r2 F4 shape `explainer-serve._reap_killed` fixed)."""
-    with contextlib.suppress(ProcessLookupError):
-        p.terminate()
-    try:
-        p.communicate(timeout=GIT_GRACE)
-        return
-    except subprocess.TimeoutExpired:
-        pass
-    with contextlib.suppress(ProcessLookupError):
-        p.kill()
-    try:
-        p.communicate(timeout=GIT_DRAIN)
-    except subprocess.TimeoutExpired:
-        for f in (p.stdout, p.stderr):
-            with contextlib.suppress(OSError):
-                f.close()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            p.wait(timeout=GIT_DRAIN)
-
-
-def _brief(text: str) -> str:
-    return " ".join(str(text).split())[:160]
-
-
-LOCK_FILE = re.compile(r"Unable to create '([^']+\.lock)': File exists")
-
-
-def lock_hint(text: str) -> str:
-    """PURE. When git refused because a `*.lock` file exists, the FULL path and the command that clears it —
-    never truncated, because the path is the only actionable part (review r1 C5). '' otherwise."""
-    m = LOCK_FILE.search(str(text or ""))
-    if not m:
-        return ""
-    return (f". A git process that was killed left the lock file {m.group(1)} behind; if no git command is "
-            f"running in that repository, remove it: rm '{m.group(1)}'")
-
-
-def main_of(repo: pathlib.Path, git=_git) -> tuple[pathlib.Path, pathlib.Path]:
-    """(the MAIN checkout, the repository's common git dir), named by `--git-common-dir` from any
-    checkout of it — the rule `session-state.main_checkout` uses. CannotRun when git cannot say."""
-    rc, common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo)
-    if rc != 0 or not common or "\n" in common or not os.path.isabs(common):
-        raise CannotRun(f"git cannot name this repository's common directory from {repo} "
-                        f"(exit {rc}: {_brief(common)})")
-    return pathlib.Path(common).parent, pathlib.Path(common)
-
-
-def _suite_may_write(p: pathlib.Path, what: str, *, base_ok: bool = False) -> None:
-    """⛔ r2 (Codex M2): inside the suite, EVERY path this file writes — the fetch target, the tree lock, a run's
-    private dir, the clone, the serve copy's destination — must be inside the temp dir `fixture_git.isolated()`
-    made (`base_ok`: that dir itself too, for a parent that `mkdtemp`s under it). CannotRun otherwise. r1 checked
-    only the REPO a fetch came from, so a destination outside the suite was cloned and checked out. Each WRITER
-    calls this itself, so no caller can hand one a path the suite does not own. No-op outside the suite."""
-    if not _IN_SUITE:
-        return
-    td = tempfile.tempdir
-    is_base = (base_ok and bool(td) and os.path.basename(td).startswith("fixture-tmp-")
-               and os.path.realpath(p) == os.path.realpath(td))
-    if not (is_base or _inside_suite_tmp(p)):
-        raise CannotRun(f"the self-test writes only inside its own temp dir, and {what} {p} is outside the "
-                        "suite's temp dir")
-
-
-def fetch_master(main: pathlib.Path, git=_git) -> str:
-    """`git fetch origin master` in the main checkout — refs and objects only — and the sha it resolves to."""
-    _suite_may_write(main, "the fetch target")
-    rc, out = git(["fetch", "--quiet", REMOTE, BRANCH], main)
-    if rc != 0:
-        raise CannotRun(f"`git fetch {REMOTE} {BRANCH}` failed (exit {rc}: {_brief(out)}){lock_hint(out)}")
-    rc, sha = git(["rev-parse", "--verify", "--quiet", f"refs/remotes/{REMOTE}/{BRANCH}^{{commit}}"], main)
-    if rc != 0 or not SHA.fullmatch(sha):
-        raise CannotRun(f"{REMOTE}/{BRANCH} does not resolve to a commit after the fetch "
-                        f"(exit {rc}: {_brief(sha)!r})")
-    return sha
+# EAGER bindings, never a module `__getattr__` (PEP 562 serves only `module.attr` from outside, not a bare global
+# read in here), so `except CannotRun` names the server's class. A bound function resolves ITS globals in the
+# server: a suite write of a moved global goes to `_server()`. ⛔ `_HELD_FDS` is ONE shared list — never reassign it.
+BRANCH = _server().BRANCH
+CannotRun = _server().CannotRun
+GIT_DRAIN = _server().GIT_DRAIN
+GIT_GRACE = _server().GIT_GRACE
+GIT_TIMEOUT = _server().GIT_TIMEOUT
+LOCK_FILE = _server().LOCK_FILE
+LOCK_REL = _server().LOCK_REL
+LOCK_WAIT = _server().LOCK_WAIT
+MAIN_CHECKOUT_ENV = _server().MAIN_CHECKOUT_ENV
+REMOTE = _server().REMOTE
+REPO_VARS = _server().REPO_VARS
+SERVE_COPY_ENV = _server().SERVE_COPY_ENV
+SERVE_COPY_LOCK_WAIT = _server().SERVE_COPY_LOCK_WAIT
+SHA = _server().SHA
+fetch_master = _server().fetch_master
+lock_hint = _server().lock_hint
+main_of = _server().main_of
+move_serve_copy = _server().move_serve_copy
+refresh_serve_copy = _server().refresh_serve_copy
+serve_copy_path = _server().serve_copy_path
+tree_lock = _server().tree_lock
+_HELD_FDS = _server()._HELD_FDS
+_brief = _server()._brief
+_env = _server()._env
+_git = _server()._git
+_inside_suite_tmp = _server()._inside_suite_tmp
+_is_this_repository = _server()._is_this_repository
+_real_dir = _server()._real_dir
+_stop_git = _server()._stop_git
+_suite_may_write = _server()._suite_may_write
 
 
 def origin_url(main: pathlib.Path, git=_git) -> str:
@@ -286,19 +211,6 @@ def read_back(tree: pathlib.Path, sha: str, git=_git) -> str | None:
     if rc != 0 or dirty:
         return f"is not clean after the checkout (exit {rc}: {_brief(dirty)})"
     return None
-
-
-def _real_dir(tree: pathlib.Path, before: str) -> None:
-    """CannotRun unless `tree` is, by `lstat`, a real directory — never a symlink — before `before` runs in it
-    (review r3 R3-F1). ⚠ NOT a claim of race-freedom: a same-user process can still swap the path between this
-    check and the git call. That class is out of scope (module docstring → THREAT MODEL); this check refuses a
-    tree that is ALREADY redirected, and never lets the read-back accept one."""
-    try:
-        mode = os.lstat(tree).st_mode
-    except OSError as exc:
-        raise CannotRun(f"{tree} is gone before {before} ({exc})") from None
-    if not stat.S_ISDIR(mode):
-        raise CannotRun(f"{tree} is a symlink or not a directory before {before}; refused, nothing ran in it")
 
 
 def clone_tree(main: pathlib.Path, sha: str, url: str, tree: pathlib.Path, git=_git) -> None:
@@ -382,52 +294,6 @@ def discard(priv: Private) -> list[str]:
     return notes
 
 
-# The lock's file descriptors, while held: every generator inherits them (`pass_fds`), so the lock is held
-# until the LAST process holding one exits — a runner SIGKILLed mid-build cannot release it under a generator
-# that is still running (review r1 X3). `flock` belongs to the open file, not to the process. ⚠ A descendant
-# that closes it (any default `exec`) no longer holds it: the module docstring's stated bound (review r2 F3).
-_HELD_FDS: list[int] = []
-
-
-@contextlib.contextmanager
-def tree_lock(main: pathlib.Path, wait: float = LOCK_WAIT):
-    """Hold `LOCK_REL` for the fetch, the tree AND the generators: two rebuilds at once would race on the
-    fetch's ref lock and write the same pages. CannotRun when it is not free within `wait` s. ⛔ Released by
-    CLOSING, never `LOCK_UN`: an unlock would release it for a generator that inherited it, too."""
-    path = main / LOCK_REL
-    _suite_may_write(path, "the tree lock")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a") as fh:
-        deadline = time.monotonic() + wait
-        while True:
-            try:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise CannotRun(f"another page rebuild, or a generator a killed rebuild left running, held "
-                                    f"{path} for {wait:.0f}s (`lsof {path}` names it)") from None
-                time.sleep(0.2)
-        _HELD_FDS.append(fh.fileno())
-        try:
-            yield
-        finally:
-            _HELD_FDS.remove(fh.fileno())
-
-
-def _is_this_repository(repo: pathlib.Path) -> bool:
-    """Is `repo` ANY checkout of the repository this file lives in — keyed on the common git dir, so the
-    main checkout and every linked worktree count, not only ROOT's own path (review r1 C6). Where ROOT is in
-    no repository (the mutation harness runs a staged copy), there is nothing to protect: False."""
-    if os.path.realpath(repo) == os.path.realpath(ROOT):
-        return True
-    rc, here = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], ROOT, 10)
-    if rc != 0:
-        return False
-    rc, there = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo, 10)
-    return rc == 0 and os.path.realpath(there) == os.path.realpath(here)
-
-
 @contextlib.contextmanager
 def fresh(repo: pathlib.Path = ROOT, git=_git, wait: float = LOCK_WAIT, scratch: str | None = None):
     """The ONE way a page is built: (tree, sha) of a fresh `origin/master`, in a NEW private clone, locked for
@@ -460,87 +326,6 @@ def _fresh_once(repo: pathlib.Path, **kw) -> tuple[pathlib.Path, str]:
     """`fresh` entered and left: the (tree, sha) it produced. For the suite's real-git cases."""
     with fresh(repo, **kw) as got:
         return got
-
-
-# ── backlog #627: the SERVE COPY — a standing `git clone --shared` that follows origin/master ──────────────────
-# The explainer server (`scripts/explainer-serve.py`) serves a tracked page from THIS copy, never from the main
-# checkout's working tree, which is behind master and holds uncommitted edits (PR #563's page showed only on an
-# agent's preview port). It is the same mechanism as `fresh` — `fetch_master` in the main checkout (refs and
-# objects only), then a `--shared` clone that reads the objects through alternates, so the main repository is
-# never written — except that the copy STANDS: it is moved, never re-made, so a page load costs a checkout of
-# the changed files, not a clone. Two callers move it, both under `tree_lock`: every `fresh` run (the on-merge
-# hook, `--all`, `--page`), through `serve_copy_line`, and the server's own fetch at most once a minute
-# (`refresh_serve_copy`). Nothing else writes in it — it is read-only to everything but these two.
-# ⚠ It lives OUTSIDE every checkout (`~/.cache/explainer-serve/master`, or `SERVE_COPY_ENV`), so no branch can
-# commit it and no `git status` in the main checkout shows it.
-SERVE_COPY_ENV = "EXPLAINER_SERVE_COPY"
-SERVE_COPY_LOCK_WAIT = 30   # seconds the server's background fetch waits for a rebuild holding the tree lock
-
-
-def serve_copy_path() -> pathlib.Path:
-    """The serve copy's top level: `SERVE_COPY_ENV` when set, else `~/.cache/explainer-serve/master`. Read at
-    CALL time, so a suite's isolated `HOME` is honoured."""
-    v = os.environ.get(SERVE_COPY_ENV, "").strip()
-    return pathlib.Path(v).expanduser() if v else pathlib.Path.home() / ".cache" / "explainer-serve" / "master"
-
-
-def move_serve_copy(main: pathlib.Path, sha: str, copy: pathlib.Path, git=_git) -> None:
-    """Move the serve copy to `sha` — cloning it (`--shared --no-checkout`) when it does not exist yet — and read
-    it back: its git dir its own, its HEAD `sha`, no tracked file modified. CannotRun naming the step. ⟳ r1
-    (Claude F8): a failure BEFORE the checkout leaves the copy where it was; one AFTER it (the read-back) can
-    leave the copy at `sha`. Either way the server stays consistent: it reads the copy's HEAD and its bytes
-    from that same commit's objects, so a footer never names one commit over another's page."""
-    _suite_may_write(copy, "the serve copy")         # r2 Codex M2: the DESTINATION, before anything is made
-    copy.parent.mkdir(parents=True, exist_ok=True)
-    copy = pathlib.Path(os.path.realpath(copy.parent)) / copy.name
-    if not os.path.lexists(copy):
-        rc, out = git(["clone", "--shared", "--no-checkout", "--quiet", str(main), str(copy)], copy.parent)
-        if rc != 0:
-            raise CannotRun(f"`git clone --shared` of {main} into the serve copy {copy} failed "
-                            f"(exit {rc}: {_brief(out)}){lock_hint(out)}")
-    _real_dir(copy, "the serve copy's checkout")
-    rc, gd = git(["rev-parse", "--absolute-git-dir"], copy)
-    if rc != 0 or gd != str(copy / ".git"):
-        raise CannotRun(f"the serve copy {copy} is no clone of its own (its git dir is {_brief(gd)!r}, exit {rc})")
-    rc, out = git(["-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", "--detach", sha], copy)
-    if rc != 0:
-        raise CannotRun(f"the serve copy's checkout of {sha[:12]} failed (exit {rc}: {_brief(out)})")
-    rc, head = git(["rev-parse", "HEAD"], copy)
-    if head != sha or rc != 0:
-        raise CannotRun(f"the serve copy reads back HEAD {_brief(head)!r} (exit {rc}), not {REMOTE}/{BRANCH} {sha}")
-    rc, dirty = git(["status", "--porcelain", "--untracked-files=no"], copy)
-    if dirty or rc != 0:
-        raise CannotRun(f"the serve copy is not clean after the checkout (exit {rc}: {_brief(dirty)})")
-
-
-def _inside_suite_tmp(p: pathlib.Path) -> bool:
-    """Is `p` strictly inside a `fixture-tmp-*` temp dir — the one `fixture_git.isolated()` makes for the suite?
-    ⚠ An INDEPENDENT copy of explainer-serve's `_suite_owns`, on purpose: one guard each, so a mutant that
-    removes one is caught by the other."""
-    td = tempfile.tempdir
-    if not td or not os.path.basename(td).startswith("fixture-tmp-"):
-        return False
-    real, base = os.path.realpath(p), os.path.realpath(td)
-    return real != base and real.startswith(base + os.sep)
-
-
-def refresh_serve_copy(repo: pathlib.Path = ROOT, copy: pathlib.Path | None = None, git=_git,
-                       wait: float = SERVE_COPY_LOCK_WAIT) -> str:
-    """The server's fetch (backlog #627): `fetch_master` in the main checkout of `repo`, then `move_serve_copy`,
-    both under `tree_lock` so it never races a rebuild's fetch. Returns the sha the copy now stands at.
-    ⛔ Refused inside this file's suite for any checkout of this repository, as `fresh` is — and, ⟳ r1 (Codex 5,
-    Claude F1), for ANY repo outside the temp dir the suite's isolation block made: where ROOT is in no git
-    repository (the mutation harness's staged copy) the first clause answers False, so it alone protected nothing."""
-    if _IN_SUITE and _is_this_repository(pathlib.Path(repo)):
-        raise CannotRun("the self-test never fetches into the real repository, or any checkout of it")
-    if _IN_SUITE and not _inside_suite_tmp(pathlib.Path(repo)):
-        raise CannotRun(f"the self-test fetches only a repo inside its own temp dir, and {repo} is outside the "
-                        "suite's temp dir")
-    main, _common = main_of(repo, git)
-    with tree_lock(main, wait):
-        sha = fetch_master(main, git)
-        move_serve_copy(main, sha, copy if copy is not None else serve_copy_path(), git)
-    return sha
 
 
 def serve_copy_line(tree: pathlib.Path, sha: str, move=move_serve_copy, copy: pathlib.Path | None = None) -> str | None:
@@ -613,7 +398,6 @@ def pages_for(payload: object, pages: dict[str, str]) -> list[str]:
 
 # backlog #408 r2: each live clone -> the main checkout it was cloned from, handed to its generators in
 # MAIN_CHECKOUT_ENV (`session-state.main_checkout`: the ledger and the goal-tree log live there, not in the clone).
-MAIN_CHECKOUT_ENV = "REGEN_MAIN_CHECKOUT"
 _TREE_MAIN: dict[str, str] = {}
 
 # Every generator's process group while it runs, so a runner told to stop can stop them first (`_on_signal`).
@@ -854,6 +638,7 @@ def _self_test_body() -> int:
 
 def _self_test_cases() -> int:
     globals()["_IN_SUITE"] = True                     # `fresh` refuses the real repository from here on
+    _server()._COPY_IN_SUITE = True                   # ...and the moved writers refuse outside the suite
     import contextlib
     import io
     cases = failures = 0
@@ -1272,9 +1057,9 @@ def _self_test_cases() -> int:
             _sent.append(time.monotonic())
             os.kill(os.getpid(), signal.SIGALRM)
         _saved_path, _saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
-        _saved_k = (globals()["GIT_GRACE"], globals()["GIT_DRAIN"])
+        _saved_k = (_server().GIT_GRACE, _server().GIT_DRAIN)   # `_stop_git` reads the SERVER's globals
         os.environ["PATH"] = f"{_fbin}{os.pathsep}{_saved_path}"
-        globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = 0.5, 0.5
+        _server().GIT_GRACE, _server().GIT_DRAIN = 0.5, 0.5
 
         def _raise(_s, _f):
             raise _Stop()
@@ -1291,7 +1076,7 @@ def _self_test_cases() -> int:
         finally:
             signal.signal(signal.SIGALRM, _saved_alrm)
             os.environ["PATH"] = _saved_path
-            globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = _saved_k
+            _server().GIT_GRACE, _server().GIT_DRAIN = _saved_k
         return got, time.monotonic() - (_sent[0] if _sent else 0)
     _lockmark = tmp / "fakegit-cleaned"
     _stop_term = _stopped_git(f"trap 'echo cleaned > {_lockmark}; exit 143' TERM\nREADY\n"
@@ -1306,7 +1091,8 @@ def _self_test_cases() -> int:
         os.kill(int(_read(_holder).strip()), signal.SIGKILL)
     case("⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a "
          "child of git — are drained for a BOUNDED time, not until that child exits",
-         (_stop_kill[0], _stop_kill[1] < 3), ("re-raised", True))
+         (_stop_kill[0], _stop_kill[1] < 2), ("re-raised", True))   # plan Task 2 behaviour 6: 0.5 s grace + 0.5 s
+    # drain land in the module `_stop_git` reads; the defaults (5 s + 2 s) would take about 7 s
 
     # ⛔⛔ review r2 F1's residual: the private dir is removed only while its PATH still names the directory this
     # run created. Each swap happens inside the block, after the clone, as the repro did. These PIN behaviour;
