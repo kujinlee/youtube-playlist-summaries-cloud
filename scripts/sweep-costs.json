@@ -3,7 +3,8 @@
  "sources": [
   "46168422652@1dc84be1",
   "hand-timed:scripts/explainer-serve.py@PR #651 CI shard 30 (job 140943010037: control 52 s, 29 mutations in 1586 s = 54.7 s each, twice out of its time budget; the self-test grew 301 -> 343 cases, 29 s -> 80 s locally, its #631 cases starting real servers; re-priced 8.4 -> 55 s, the nightly that priced it predates them)",
-  "hand-timed:scripts/check-sweep-growth.py@branch sweep-ratchet-755 (new target, no CI cost before it merges: after the r3 fold its 50-case self-test runs 15.34 / 15.63 / 17.58 s locally, median 15.6 s, x1.44 for PR CI being up to 44% slower than the nightly = 22.5, rounded up to 23 s for control, re-control and each of its 44 mutations, every mutant running the whole suite; was 19 s for 46 cases and 40 mutations after the r1 fold, 13 s for 28 cases and 19 mutations before it)"
+  "hand-timed:scripts/check-sweep-growth.py@branch sweep-ratchet-755 (new target, no CI cost before it merges: after the r3 fold its 50-case self-test runs 15.34 / 15.63 / 17.58 s locally, median 15.6 s, x1.44 for PR CI being up to 44% slower than the nightly = 22.5, rounded up to 23 s for control, re-control and each of its 44 mutations, every mutant running the whole suite; was 19 s for 46 cases and 40 mutations after the r1 fold, 13 s for 28 cases and 19 mutations before it)",
+  "hand-timed:scripts/check-explain-wave1.py@branch explain-w1-s1-instruments (new target, no CI cost before it merges \u2014 its missing row was the PR #664 CI red, Task 1 review r1: after the r1 fold its 70-case self-test runs 22.69 / 22.78 / 22.91 s locally, median 22.78 s, x1.44 for PR CI being up to 44% slower than the nightly = 32.8, rounded up to 33 s for control, re-control and each of its 10 mutations, every mutant running the whole suite)"
  ],
  "defaults": {
   "mutation": 11.868,
@@ -191,6 +192,13 @@
    "mutation": 0.043,
    "samples": 1,
    "mutations": 5
+  },
+  "scripts/check-explain-wave1.py": {
+   "control": 33.0,
+   "recontrol": 33.0,
+   "mutation": 33.0,
+   "samples": 1,
+   "mutations": 10
   },
   "scripts/check-explainer-delivery.py": {
    "control": 0.048,

@@ -696,6 +696,21 @@
       ]
     }
   ],
+  "subsets": {
+    "explain-wave-1": {
+      "package": "comprehensibility",
+      "components": [
+        "skill-explain-topic",
+        "contract-explainer-delivery",
+        "explainer-serve",
+        "ask-answerer",
+        "brief-compose",
+        "page-chrome",
+        "page-markup",
+        "fixture-git"
+      ]
+    }
+  },
   "exclusions": [
     {
       "path": ".claude/hooks/*",

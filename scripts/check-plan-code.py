@@ -5562,6 +5562,8 @@ def _self_test_body() -> int:
                                       "scripts/check-diff-coverage.py",
                                       "scripts/check-doc-citations.py",
                                       "scripts/check-docs.py",
+                                      # backlog #762: the explain-plugin wave-1 instruments, with its manifest.
+                                      "scripts/check-explain-wave1.py",
                                       # ⟳ 2026-09-06: the FIRST payment against the R4 manifest
                                       # debt (MANIFEST_BASELINE 21 -> 20). This list is a LIVE
                                       # inventory, so it grows with each guard paid off — unlike

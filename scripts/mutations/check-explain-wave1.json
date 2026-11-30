@@ -1,0 +1,208 @@
+[
+  {
+    "name": "the ratchet dropped: an unrequired target that is MET passes",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                    unreq_met = True\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": "the ratchet: an unrequired target that is MET is rc 1, its line ending '— add it to --require'"
+  },
+  {
+    "name": "a required target that is NOT RUN is read as MET",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                req_not_run |= t.id in require\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": "a required target NOT RUN is rc 2, never read as MET"
+  },
+  {
+    "name": "the generator-absent rule accepts a 400",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "obs[\"status\"] == 404 and _first(obs[\"text\"]) == NOT_INSTALLED",
+        "obs[\"status\"] in (400, 404) and _first(obs[\"text\"]) == NOT_INSTALLED"
+      ]
+    ],
+    "expect": "refresh-generator-absent: a 400 carrying the exact first line is NOT MET (the status is 404, not 4xx)"
+  },
+  {
+    "name": "the generator-absent rule reads 'contains' for 'first line equals'",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "_first(obs[\"text\"]) == NOT_INSTALLED",
+        "NOT_INSTALLED in obs[\"text\"]"
+      ]
+    ],
+    "expect": "refresh-generator-absent: the line NOT first is NOT MET (first line equals, not contains)"
+  },
+  {
+    "name": "r1 Codex C1: the wave-1 suite rule reads rc 0 without the suite's tally",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    return (obs[\"rc\"] == 0 and not bad and every and drift is None,",
+        "    return (obs[\"rc\"] == 0 and not bad,"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r1 Codex C1 — rc 0 with no tally, a tally short of its total, a 0/0 tally or a tally not on the last line is NOT MET; the real server's `self-test: N/N passed` is MET"
+  },
+  {
+    "name": "r1 Codex C2: get-root reads the heading without the page list",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"<h1>Explainers</h1>\" in obs[\"text\"] and listed,",
+        "\"<h1>Explainers</h1>\" in obs[\"text\"],"
+      ]
+    ],
+    "expect": "get-root: r1 Codex C2 — a 200 with the heading and NO page list is NOT MET, and the text says so"
+  },
+  {
+    "name": "r1 Codex C2: get-root's fetch seeds no page",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    (tree / \"explainers\" / SEED_PAGE).write_text(\"<!doctype html><title>seed</title><h1>seed</h1>\\n\")\n",
+        ""
+      ]
+    ],
+    "expect": "fetch_get_root: the stand-in today closes the connection: no status; the planned one answers 200 and lists the page the fetch seeded"
+  },
+  {
+    "name": "r1 M1: target 10's fetch never makes the registration bad",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            (tree / REGISTRATION).write_text(json.dumps({\"runner\": v}) + \"\\n\")\n",
+        ""
+      ]
+    ],
+    "expect": "fetch_stop_under_bad: r1 M1 — a --stop that refuses under a bad registration is seen to refuse in each run (so the fetch really made the registration bad), and target 10 is NOT MET"
+  },
+  {
+    "name": "r1 M2: target 7's fetch never sees the runner start",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"runner_started\": (tree / \"runner-started\").exists()",
+        "\"runner_started\": False"
+      ]
+    ],
+    "expect": "fetch_refresh: r1 M2 — a server that STARTS the registered runner on the 404 is seen to: the runner started, and target 7 is NOT MET"
+  },
+  {
+    "name": "r1 N2: free_port hands out the live server's port",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if port != LIVE_PORT:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": "free_port: r1 N2 — a candidate that IS the live port is passed over for the next one"
+  },
+  {
+    "name": "r2 Codex: a SKIP line in the suite's output is not refused",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "(\"not run\", \"skip\", ",
+        "(\"not run\", "
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r2 Codex — a SKIP line is NOT MET, both under a reduced tally and under a tally equal to the declared count"
+  },
+  {
+    "name": "r2 Codex: the tally is not compared with the pinned count",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "and not bad and every and drift is None,",
+        "and not bad and every,"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r2 Codex — a full-looking tally BELOW the pinned count is NOT MET; the pinned count is MET"
+  },
+  {
+    "name": "r2 Codex: a 0/0 tally reads as every case run, and the pin is not compared",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "int(m.group(1)) == int(m.group(2)) > 0",
+        "int(m.group(1)) == int(m.group(2))"
+      ],
+      [
+        "and not bad and every and drift is None,",
+        "and not bad and every,"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r2 Codex — a nothing-ran suite is NOT MET: no output, or a 0/0 tally, against the pinned count"
+  },
+  {
+    "name": "r2 Codex: the fetch never reads the script's declaration",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"doc\": _declared_doc(tree / argv[0])",
+        "\"doc\": None"
+      ]
+    ],
+    "expect": "fetch_suite + wave1_suite_rule: r2 Codex — a suite that SKIPS a case and tallies the rest is NOT MET; the fetch reads the declaration from the tree's own copy of the script"
+  },
+  {
+    "name": "r3 N1: a [FAIL] line in the suite's output is not refused",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"skip\", \"[fail]\", \"traceback\")",
+        "\"skip\", \"traceback\")"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r3 N1 — a [FAIL] line above a full, correct tally is NOT MET (the refusal is the only reason; the same tally alone is MET)"
+  },
+  {
+    "name": "r3 N1: a traceback in the suite's output is not refused",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"[fail]\", \"traceback\")",
+        "\"[fail]\")"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r3 N1 — a traceback above a full, correct tally is NOT MET (the refusal is the only reason; the same tally alone is MET)"
+  },
+  {
+    "name": "r3 N2: the suite refusals are matched case-sensitively",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "SUITE_REFUSED = (\"not run\", \"skip\", \"[fail]\", \"traceback\")",
+        "SUITE_REFUSED = (\"NOT RUN\", \"SKIP\", \"[FAIL]\", \"Traceback\")"
+      ],
+      [
+        "if w in obs[\"out\"].lower()]",
+        "if w in obs[\"out\"]]"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r3 N2 — the refusals are case-insensitive: `skipped:`, `Not run:`, `[fail]` and `TRACEBACK` above a full, correct tally are each NOT MET"
+  },
+  {
+    "name": "r3 N3: the count_drift borrow is taken without its missing-name check",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if not callable(fn):\n        raise ImportError(",
+        "    if False:\n        raise ImportError("
+      ]
+    ],
+    "expect": "_borrowed: r3 N3 — a check-plan-code without count_drift is a NAMED refusal (re-point the borrow); one with it is borrowed as is"
+  }
+]

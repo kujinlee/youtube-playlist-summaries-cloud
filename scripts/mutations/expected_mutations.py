@@ -2735,7 +2735,20 @@ EXPECTED_MUTATIONS = {
     # re-bound (effort, package, shared_with lines gained their type checks); none retired.
     # ⟳ 2026-11-27 backlog #700 r1: 217 + 3 = 220 — the shared_with type check (C4), the depth bound (C1) and the
     # measured_at type check (C3); none retired.
-    "scripts/check-shipping-sets.py": 220,
+    # ⟳ 2026-11-29 backlog #762 (explain wave 1, Task 1): 220 + 4 = 224 — `file_edges`' Markdown exec edges, the
+    # whole-component rule of `component_closure`, equality (not subset-of) in `--component-closure`, and the
+    # `subsets` package check; three anchors re-bound (the new `file_edges` repeats their text); none retired.
+    "scripts/check-shipping-sets.py": 224,
+    # ⟳ 2026-11-30 backlog #762 (explain wave 1, Task 1 Part B): pinned in the commit that creates it (4) — the
+    # ratchet dropped, a required NOT RUN read as MET, the 404 rule accepting a 400, the first line read as "contains".
+    # ⟳ 2026-11-30 Task 1 review r1 fold: 4 + 6 = 10 — the suite tally (Codex C1), the page list and its seed (Codex
+    # C2), the bad registration written (Claude M1), the runner seen to start (Claude M2), the live port passed over
+    # (Claude N2); none retired.
+    # ⟳ 2026-11-30 Task 1 review r2 fold: 10 + 4 = 14 — the SKIP line refused, the tally compared with the pinned
+    # count, a 0/0 tally with no pin, the fetch reading the script's declaration (Codex r2); the C1 entry re-bound.
+    # ⟳ 2026-11-30 Task 1 review r3 fold: 14 + 4 = 18 — the [FAIL] and traceback refusals (Claude N1), the refusals
+    # matched case-insensitively (N2), the count_drift borrow's missing-name check (N3); the SKIP entry re-bound.
+    "scripts/check-explain-wave1.py": 18,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
