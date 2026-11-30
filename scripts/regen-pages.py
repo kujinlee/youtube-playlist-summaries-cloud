@@ -1807,10 +1807,11 @@ def _self_test_cases() -> int:
 
     def lazy_run(server_src, *args, stdin=""):
         d = pathlib.Path(tempfile.mkdtemp(dir=lz))
-        shutil.copy2(SCRIPTS / "regen-pages.py", d / "regen-pages.py")
+        me = pathlib.Path(__file__).resolve()          # by `__file__`, not by name: the copy is not a call edge
+        shutil.copy2(me, d / me.name)
         if server_src is not None:
             (d / "explainer-serve.py").write_text(server_src)
-        p = subprocess.run([sys.executable, str(d / "regen-pages.py"), *args], input=stdin, capture_output=True,
+        p = subprocess.run([sys.executable, str(d / me.name), *args], input=stdin, capture_output=True,
                            text=True, timeout=60, cwd=d)
         return p.returncode, p.stdout + p.stderr
 
