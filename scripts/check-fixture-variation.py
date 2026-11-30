@@ -311,6 +311,22 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): the wave-1 targets, pinned in the commit that creates it.
+    # DERIVED by running `analyse()` on the delivered source: 50 keys; `main.*` and `served.tree` are EXEMPT below.
+    "check-explain-wave1.py": ("closure_fetch.comp", "closure_fetch.flag", "closure_fetch.src",
+                               "closure_fetch.value", "closure_rule.forbid", "closure_rule.summary",
+                               "fetch_get_root.ctx", "fetch_refresh.body", "fetch_refresh.ctx", "fetch_refresh.name",
+                               "fetch_refresh.registered", "fetch_refresh.tracked", "fetch_refuses_start.ctx",
+                               "fetch_stop_under_bad.ctx", "fetch_suite.argv", "fetch_suite.ctx", "fetch_suite.drop",
+                               "fetch_suite.extra_files", "fetch_suite.name", "fetch_suite.needs",
+                               "fetch_suite.tracked", "generator_absent_rule.obs", "get_root_rule.obs",
+                               "hook_suite_rule.obs", "legal_set_rule.expected", "main.argv", "main.root",
+                               "main.targets", "no_registration_rule.obs", "refuses_start_rule.obs", "request.body",
+                               "request.method", "request.path", "request.port", "rule.obs", "run.argv",
+                               "run.root", "run.targets", "served.tree", "socket_answers.port", "stop_rule.obs",
+                               "tracked_tree.drop", "tracked_tree.dst", "tracked_tree.src", "wave1_suite_rule.obs",
+                               "wave1_tree.drop", "wave1_tree.dst", "wave1_tree.extra", "wave1_tree.files",
+                               "wave1_tree.src"),
     # backlog #625 (2026-11-13): the Ask answerer, pinned in the commit that creates it. DERIVED by running
     # `analyse()` on the delivered source: 85 keys; two are EXEMPT as table loops, every other one is varied.
     "ask_answerer.py": ("answer_block.body_html", "answer_block.passed_on", "answer_block.qid",
@@ -381,7 +397,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
                                "materialize.decl", "materialize.name", "materialize.out", "materialize.repo",
                                "python_loads.is_dir", "python_loads.is_file",
                                "python_loads.rel", "python_loads.text", "reach.root", "reach.seeds", "registered_hooks.root", "source_path.rel",
-                               "tracked.root"),
+                               "tracked.root", "component_closure.m", "component_closure.root",
+                               "component_closure.start"),
     # marketplace-inventory plan Task 8 (2026-11-17): the publishability scan, pinned in the commit that creates it.
     # DERIVED by `analyse`: 8. ⟳ Task 9 (2026-11-17): 12 — `classify_match` and `derive_vocabulary` arrive. Tasks 10, 11 and 12: still 12 (re-derived).
     "check-publishability.py": ("classify_match.file", "classify_match.line", "classify_match.token",
@@ -1485,6 +1502,13 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): check-explain-wave1.py and check-shipping-sets.py's closure.
+    "check-explain-wave1.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (no flag, --require a, a,b, a,c, all, --only, an unknown id) and `run.argv` is examined and varied",
+    "check-explain-wave1.py:main.root": "main() has ONE call site, the `run` helper, which hands it a fresh copy of the fixture source tree each call; what main decides on is the targets' observations, varied through `run.targets`, and root only reaches the fetches, whose own cases vary the tree (src, src_today, registered, tracked)",
+    "check-explain-wave1.py:main.targets": "main() has ONE call site, the `run` helper, which forwards targets unchanged; `run.targets` is examined and varied (the fake MET / NOT MET / NOT RUN three, and the raising fetch)",
+    "check-explain-wave1.py:served.tree": "served() has ONE direct suite call site, `_serve_get`; every fetch case starts it over a different tree (wave1_tree of src or src_today, registered or not, tracked_tree), and those fetches' own keys are examined and varied",
+    "check-shipping-sets.py:component_closure.m": "the closure cases share ONE fixture world and its map, whose edges are what each case reads; the start component is what the closure decides on and is varied (skill, run, opt), and the `--component-closure` CLI cases reach it through main over their own maps",
+    "check-shipping-sets.py:component_closure.root": "the closure cases share ONE fixture world `cw`; root only locates the files whose loads are read, and the start component, the varied input, decides the result; a second identical world would vary the path and nothing the closure decides on",
     # backlog #631 (2026-11-27): explainer-serve.py — the server binds LOOPBACK only, and after_fork is driven through
     # ONE helper, `_after_fork_with`, whose callers vary what the listener answers and what the parent owns.
     "explainer-serve.py:listener_identity.host": "HOST is the module constant 127.0.0.1, the only address the server ever binds or probes; no caller passes another, and a second host would test a path that does not exist",

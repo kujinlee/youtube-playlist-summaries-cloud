@@ -2739,6 +2739,9 @@ EXPECTED_MUTATIONS = {
     # whole-component rule of `component_closure`, equality (not subset-of) in `--component-closure`, and the
     # `subsets` package check; three anchors re-bound (the new `file_edges` repeats their text); none retired.
     "scripts/check-shipping-sets.py": 224,
+    # ⟳ 2026-11-30 backlog #762 (explain wave 1, Task 1 Part B): pinned in the commit that creates it (4) — the
+    # ratchet dropped, a required NOT RUN read as MET, the 404 rule accepting a 400, the first line read as "contains".
+    "scripts/check-explain-wave1.py": 4,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

@@ -2856,6 +2856,11 @@ def _self_test_body() -> int:
         # c205f679's `git archive`, which reproduces 367 / 661323277717d5e4. Gained: `check-page-links.py` ->
         # `check-features.py` (`read_nodes` reads the tree's nodes by `parse_features`, by load — the one parser, not
         # a second one; check-page-links ships in no package). Lost: 0.
+        # ⟳ 2026-11-30 explain wave-1 plan Task 1 (backlog #762): 368 + 4 = 372 / 5cc6cc9b6333c021, diffed (sorted sets)
+        # against the 368 pin: the 368 edges not touching the new script still hash to d0c8e0dcbcb86c9b. Gained:
+        # `check-explain-wave1.py` -> `brief-compose.py`, -> `check-shipping-sets.py` (the closure fetch, by load), ->
+        # `fixture_git.py` (its self-test's isolation), and `check-selftest-counts.py` -> `check-explain-wave1.py` (its
+        # pinned count). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2867,7 +2872,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (368, "d0c8e0dcbcb86c9b", []))
+             (372, "5cc6cc9b6333c021", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the

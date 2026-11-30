@@ -1,0 +1,46 @@
+[
+  {
+    "name": "the ratchet dropped: an unrequired target that is MET passes",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                    unreq_met = True\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": "the ratchet: an unrequired target that is MET is rc 1, its line ending '— add it to --require'"
+  },
+  {
+    "name": "a required target that is NOT RUN is read as MET",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                req_not_run |= t.id in require\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": "a required target NOT RUN is rc 2, never read as MET"
+  },
+  {
+    "name": "the generator-absent rule accepts a 400",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "obs[\"status\"] == 404 and _first(obs[\"text\"]) == NOT_INSTALLED",
+        "obs[\"status\"] in (400, 404) and _first(obs[\"text\"]) == NOT_INSTALLED"
+      ]
+    ],
+    "expect": "refresh-generator-absent: a 400 carrying the exact first line is NOT MET (the status is 404, not 4xx)"
+  },
+  {
+    "name": "the generator-absent rule reads 'contains' for 'first line equals'",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "_first(obs[\"text\"]) == NOT_INSTALLED",
+        "NOT_INSTALLED in obs[\"text\"]"
+      ]
+    ],
+    "expect": "refresh-generator-absent: the line NOT first is NOT MET (first line equals, not contains)"
+  }
+]

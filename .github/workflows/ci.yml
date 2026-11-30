@@ -950,6 +950,12 @@ jobs:
       # package executes. The map is checked against the tree this run checked out.
       - name: check-shipping-sets self-test
         run: python3 scripts/check-shipping-sets.py --self-test
+      # Explain-plugin wave 1 (backlog #762, plan Task 1): every measured target is a named, re-runnable case. The
+      # ratchet: a target that is MET but not in --require exits 1, so --require grows as each slice lands.
+      - name: check-explain-wave1 self-test
+        run: python3 scripts/check-explain-wave1.py --self-test
+      - name: explain wave-1 targets hold (the ratchet)
+        run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present
       - name: component map has zero gaps
         run: python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
       # The closure validator (plan Task 7): every file a plugin package's skills and entry points reach is in
