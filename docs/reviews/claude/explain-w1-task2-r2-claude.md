@@ -1,5 +1,7 @@
 Reviewed head: bda267c93406fae8b7e775796868badadc271535
 
+REVIEW GAP: codex — alternation (round 1 ran both halves; rounds 2+ run one half each, `docs/review-method.md` §0 Q4c; Codex owes round 3).
+
 # Round 2 — `explain-w1-task2` — Claude half (adversarial)
 
 The subject is PR #666 (draft), branch `explain-w1-s2-serve-copy`. It is mainly the r1 fold (`git diff 48ceb650..HEAD`),
