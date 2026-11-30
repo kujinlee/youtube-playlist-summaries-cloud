@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 123 cases
+    python3 scripts/regen-pages.py --self-test             # 127 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -124,155 +124,70 @@ ROOT = SCRIPTS.parent
 TIMEOUT = 120          # seconds, per generator; the slowest measured 2026-10-28 was gen-backlog-page, 17s
 THREADS_REL = "docs/goal-threads.md"
 ASKS_REL = "docs/asks"
-REMOTE, BRANCH = "origin", "master"
 PRIVATE_PREFIX = "regen-pages-"     # each run's private temp directory (backlog #408); its tree is `<dir>/tree`
-LOCK_REL = ".claude/regen-pages.lock"   # git-ignored, in the MAIN checkout
-GIT_TIMEOUT = 120      # seconds, per git call; a fetch on a slow link is the long one
-GIT_GRACE = 5          # seconds a timed-out git call gets after SIGTERM to remove its own lock files
-GIT_DRAIN = 2          # seconds a SIGKILLed git call's pipes are drained before they are closed (R3-F3)
 GROUP_GRACE = 5        # seconds a generator's process group gets after SIGTERM, before SIGKILL
 STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
-LOCK_WAIT = 150        # seconds a second rebuild waits for the first before saying CANNOT RUN
-SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 _IN_SUITE = False      # set by `_self_test`; see `fresh`
 
 
-class CannotRun(Exception):
-    """The fresh `origin/master` tree could not be produced. Every caller SAYS so; none falls back."""
+_SERVER_MOD = None
 
 
-REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
-             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES")
+def _server():
+    """`explainer-serve.py`, loaded once. Plan Task 2 (backlog #762): the serve copy's mechanism — the fetch,
+    the tree lock, git, the suite's write guard — lives THERE, so the server serves a page without this runner."""
+    global _SERVER_MOD
+    if _SERVER_MOD is None:
+        spec = importlib.util.spec_from_file_location("_explainer_serve_mechanism", SCRIPTS / "explainer-serve.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+        _SERVER_MOD = mod
+    return _SERVER_MOD
 
 
-def _env() -> dict[str, str]:
-    """The environment for git and the generators, minus every inherited variable that changes WHICH
-    repository or tree git acts on: a hook context can set `GIT_DIR`, which `cwd` does NOT override, so the
-    clone and the generators' own git calls would act on it. Config variables pass through.
-    ⛔ An inherited `MAIN_CHECKOUT_ENV` is dropped too (review r3 R3-F2): only `launch` sets it, and only for a
-    generator in a clone this run made — a stale or wrong one must never reach a generator, or git."""
-    return {k: v for k, v in os.environ.items() if k not in REPO_VARS and k != MAIN_CHECKOUT_ENV}
+# The names that moved to the server, bound into THIS module by `_bind_server` — LAZILY, never at import (Task 2
+# review r1, Codex MAJOR / Claude MINOR 2): an import-time load ran before argument parsing, the signal handlers
+# and main's handlers, so a missing or failing server killed even `--help` with a bare traceback. Bound as
+# globals, never a module `__getattr__` (PEP 562 serves only `module.attr` from outside, not a bare global read
+# in here), so `except CannotRun` names the server's class. A bound function resolves ITS globals in the server:
+# a suite write of a moved global goes to `_server()`. ⛔ `_HELD_FDS` is ONE shared list — never reassign it.
+# ⛔ No default argument and no module-level statement may name one of these: they are not bound at import.
+# Only the names this runner READS are bound (Task 2 review r2, Claude NIT 1): a server constant such as
+# `GIT_GRACE` is read through `_server()`, never bound here, so a write here cannot silently miss the server.
+MOVED = ("BRANCH", "CannotRun", "GIT_TIMEOUT", "LOCK_REL", "LOCK_WAIT", "MAIN_CHECKOUT_ENV", "REMOTE",
+         "SERVE_COPY_ENV", "fetch_master", "lock_hint", "main_of", "move_serve_copy", "refresh_serve_copy",
+         "serve_copy_path", "tree_lock", "_HELD_FDS", "_brief", "_env", "_git", "_is_this_repository",
+         "_real_dir", "_suite_may_write")
 
 
-def _git(args: list[str], cwd: pathlib.Path, timeout: float = GIT_TIMEOUT) -> tuple[int, str]:
-    """One git call. (rc, stdout) on success, (rc, the error text) on failure; 124 on a timeout.
-    ⚠ A timeout sends SIGTERM first and SIGKILL only GIT_GRACE s later, so git can remove its own `*.lock`
-    files on the way out (review r1 C5): a SIGKILLed git leaves them, and every later run fails on them.
-    A stop signal mid-call (`_on_signal`'s SystemExit, ^C) takes the SAME path before it is re-raised (review
-    r3 R3-F3), and the drain after a SIGKILL is bounded by GIT_DRAIN (`_stop_git`)."""
-    try:
-        p = subprocess.Popen(["git", *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             stdin=subprocess.DEVNULL, text=True, env=_env(), errors="replace")
-    except OSError as exc:
-        return 127, f"{type(exc).__name__}: {exc}"
-    try:
-        out, err = p.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _stop_git(p)
-        return 124, f"timed out after {timeout:.0f}s"
-    except BaseException:
-        _stop_git(p)
-        raise
-    rc = p.returncode
-    return rc, ((out if rc == 0 else (err or out)) or "").strip()
+def _bind_server() -> None:
+    """Load the server (once) and bind every MOVED name here; idempotent. Raises whatever the load raised: `main`
+    turns it into a named CANNOT RUN, and the suite's crash guard into a named red. A caller that imports this file
+    as a module (the suite's driver) calls it before using any MOVED name."""
+    mod = _server()
+    globals().update({name: getattr(mod, name) for name in MOVED})
 
 
-def _stop_git(p: subprocess.Popen) -> None:
-    """SIGTERM, up to GIT_GRACE s for git to remove its own `*.lock` files, then SIGKILL; then drain its pipes
-    for at most GIT_DRAIN s, CLOSE them and reap it — never waiting for EOF from a child of git that still holds
-    them (review r3 R3-F3, the r2 F4 shape `explainer-serve._reap_killed` fixed)."""
-    with contextlib.suppress(ProcessLookupError):
-        p.terminate()
-    try:
-        p.communicate(timeout=GIT_GRACE)
-        return
-    except subprocess.TimeoutExpired:
-        pass
-    with contextlib.suppress(ProcessLookupError):
-        p.kill()
-    try:
-        p.communicate(timeout=GIT_DRAIN)
-    except subprocess.TimeoutExpired:
-        for f in (p.stdout, p.stderr):
-            with contextlib.suppress(OSError):
-                f.close()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            p.wait(timeout=GIT_DRAIN)
-
-
-def _brief(text: str) -> str:
-    return " ".join(str(text).split())[:160]
-
-
-LOCK_FILE = re.compile(r"Unable to create '([^']+\.lock)': File exists")
-
-
-def lock_hint(text: str) -> str:
-    """PURE. When git refused because a `*.lock` file exists, the FULL path and the command that clears it —
-    never truncated, because the path is the only actionable part (review r1 C5). '' otherwise."""
-    m = LOCK_FILE.search(str(text or ""))
-    if not m:
-        return ""
-    return (f". A git process that was killed left the lock file {m.group(1)} behind; if no git command is "
-            f"running in that repository, remove it: rm '{m.group(1)}'")
-
-
-def main_of(repo: pathlib.Path, git=_git) -> tuple[pathlib.Path, pathlib.Path]:
-    """(the MAIN checkout, the repository's common git dir), named by `--git-common-dir` from any
-    checkout of it — the rule `session-state.main_checkout` uses. CannotRun when git cannot say."""
-    rc, common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo)
-    if rc != 0 or not common or "\n" in common or not os.path.isabs(common):
-        raise CannotRun(f"git cannot name this repository's common directory from {repo} "
-                        f"(exit {rc}: {_brief(common)})")
-    return pathlib.Path(common).parent, pathlib.Path(common)
-
-
-def _suite_may_write(p: pathlib.Path, what: str, *, base_ok: bool = False) -> None:
-    """⛔ r2 (Codex M2): inside the suite, EVERY path this file writes — the fetch target, the tree lock, a run's
-    private dir, the clone, the serve copy's destination — must be inside the temp dir `fixture_git.isolated()`
-    made (`base_ok`: that dir itself too, for a parent that `mkdtemp`s under it). CannotRun otherwise. r1 checked
-    only the REPO a fetch came from, so a destination outside the suite was cloned and checked out. Each WRITER
-    calls this itself, so no caller can hand one a path the suite does not own. No-op outside the suite."""
-    if not _IN_SUITE:
-        return
-    td = tempfile.tempdir
-    is_base = (base_ok and bool(td) and os.path.basename(td).startswith("fixture-tmp-")
-               and os.path.realpath(p) == os.path.realpath(td))
-    if not (is_base or _inside_suite_tmp(p)):
-        raise CannotRun(f"the self-test writes only inside its own temp dir, and {what} {p} is outside the "
-                        "suite's temp dir")
-
-
-def fetch_master(main: pathlib.Path, git=_git) -> str:
-    """`git fetch origin master` in the main checkout — refs and objects only — and the sha it resolves to."""
-    _suite_may_write(main, "the fetch target")
-    rc, out = git(["fetch", "--quiet", REMOTE, BRANCH], main)
-    if rc != 0:
-        raise CannotRun(f"`git fetch {REMOTE} {BRANCH}` failed (exit {rc}: {_brief(out)}){lock_hint(out)}")
-    rc, sha = git(["rev-parse", "--verify", "--quiet", f"refs/remotes/{REMOTE}/{BRANCH}^{{commit}}"], main)
-    if rc != 0 or not SHA.fullmatch(sha):
-        raise CannotRun(f"{REMOTE}/{BRANCH} does not resolve to a commit after the fetch "
-                        f"(exit {rc}: {_brief(sha)!r})")
-    return sha
-
-
-def origin_url(main: pathlib.Path, git=_git) -> str:
+def origin_url(main: pathlib.Path, git=None) -> str:
     """The main checkout's `remote.origin.url`, which the clone's `origin` is set to — so a generator's own
     `git fetch origin master` and `gh` reach GitHub, never the main checkout's local branches. CannotRun when
     there is none: a clone whose `origin` named the main checkout would fetch a stale local `master`."""
+    git = _git if git is None else git            # MOVED: bound by `_bind_server`, never at import
     rc, url = git(["config", "--get", f"remote.{REMOTE}.url"], main)
     if rc != 0 or not url or "\n" in url:
         raise CannotRun(f"the main checkout has no `remote.{REMOTE}.url` (exit {rc}: {_brief(url)})")
     return url
 
 
-def read_back(tree: pathlib.Path, sha: str, git=_git) -> str | None:
+def read_back(tree: pathlib.Path, sha: str, git=None) -> str | None:
     """None when `tree` is a repository of its OWN — its top level itself, its git dir its own `.git`, never a
     linked worktree of anything and never a checkout git reached by walking up — at `sha`, clean; else what
     is wrong. A tree that fails any of these is never built from.
     The paths are compared EXACTLY, never through `realpath` (review r3 R3-F1): `tree` is already resolved
     (`Private`), so a `tree` that is a symlink to another checkout reads back that checkout's path and is
     refused, where `realpath` on both sides accepted it."""
+    git = _git if git is None else git            # MOVED: bound by `_bind_server`, never at import
     rc, top = git(["rev-parse", "--show-toplevel"], tree)
     if rc != 0 or top != str(tree):
         return f"reads its top level as {_brief(top)!r} (exit {rc}), not the tree itself"
@@ -288,24 +203,12 @@ def read_back(tree: pathlib.Path, sha: str, git=_git) -> str | None:
     return None
 
 
-def _real_dir(tree: pathlib.Path, before: str) -> None:
-    """CannotRun unless `tree` is, by `lstat`, a real directory — never a symlink — before `before` runs in it
-    (review r3 R3-F1). ⚠ NOT a claim of race-freedom: a same-user process can still swap the path between this
-    check and the git call. That class is out of scope (module docstring → THREAT MODEL); this check refuses a
-    tree that is ALREADY redirected, and never lets the read-back accept one."""
-    try:
-        mode = os.lstat(tree).st_mode
-    except OSError as exc:
-        raise CannotRun(f"{tree} is gone before {before} ({exc})") from None
-    if not stat.S_ISDIR(mode):
-        raise CannotRun(f"{tree} is a symlink or not a directory before {before}; refused, nothing ran in it")
-
-
-def clone_tree(main: pathlib.Path, sha: str, url: str, tree: pathlib.Path, git=_git) -> None:
+def clone_tree(main: pathlib.Path, sha: str, url: str, tree: pathlib.Path, git=None) -> None:
     """A NEW clone of the main checkout at `tree`, at `sha`, then the read-back (review r2). `--shared`: the
     objects are read through alternates, so the main repository is never written; every other git call runs
     with `cwd=tree`, INSIDE the clone, each only once `_real_dir` has found `tree` a real directory.
     CannotRun naming the step."""
+    git = _git if git is None else git            # MOVED: bound by `_bind_server`, never at import
     _suite_may_write(tree, "the clone")
     rc, out = git(["clone", "--shared", "--no-checkout", "--quiet", str(main), str(tree)], tree.parent)
     if rc != 0:
@@ -382,54 +285,8 @@ def discard(priv: Private) -> list[str]:
     return notes
 
 
-# The lock's file descriptors, while held: every generator inherits them (`pass_fds`), so the lock is held
-# until the LAST process holding one exits — a runner SIGKILLed mid-build cannot release it under a generator
-# that is still running (review r1 X3). `flock` belongs to the open file, not to the process. ⚠ A descendant
-# that closes it (any default `exec`) no longer holds it: the module docstring's stated bound (review r2 F3).
-_HELD_FDS: list[int] = []
-
-
 @contextlib.contextmanager
-def tree_lock(main: pathlib.Path, wait: float = LOCK_WAIT):
-    """Hold `LOCK_REL` for the fetch, the tree AND the generators: two rebuilds at once would race on the
-    fetch's ref lock and write the same pages. CannotRun when it is not free within `wait` s. ⛔ Released by
-    CLOSING, never `LOCK_UN`: an unlock would release it for a generator that inherited it, too."""
-    path = main / LOCK_REL
-    _suite_may_write(path, "the tree lock")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a") as fh:
-        deadline = time.monotonic() + wait
-        while True:
-            try:
-                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise CannotRun(f"another page rebuild, or a generator a killed rebuild left running, held "
-                                    f"{path} for {wait:.0f}s (`lsof {path}` names it)") from None
-                time.sleep(0.2)
-        _HELD_FDS.append(fh.fileno())
-        try:
-            yield
-        finally:
-            _HELD_FDS.remove(fh.fileno())
-
-
-def _is_this_repository(repo: pathlib.Path) -> bool:
-    """Is `repo` ANY checkout of the repository this file lives in — keyed on the common git dir, so the
-    main checkout and every linked worktree count, not only ROOT's own path (review r1 C6). Where ROOT is in
-    no repository (the mutation harness runs a staged copy), there is nothing to protect: False."""
-    if os.path.realpath(repo) == os.path.realpath(ROOT):
-        return True
-    rc, here = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], ROOT, 10)
-    if rc != 0:
-        return False
-    rc, there = _git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo, 10)
-    return rc == 0 and os.path.realpath(there) == os.path.realpath(here)
-
-
-@contextlib.contextmanager
-def fresh(repo: pathlib.Path = ROOT, git=_git, wait: float = LOCK_WAIT, scratch: str | None = None):
+def fresh(repo: pathlib.Path = ROOT, git=None, wait: float | None = None, scratch: str | None = None):
     """The ONE way a page is built: (tree, sha) of a fresh `origin/master`, in a NEW private clone, locked for
     the block and REMOVED after it (backlog #408, review r2). `scratch` is the temp root (default: the system's).
     ⛔ Refused inside the suite for ANY checkout of this repository: measured while building this, one case
@@ -438,6 +295,8 @@ def fresh(repo: pathlib.Path = ROOT, git=_git, wait: float = LOCK_WAIT, scratch:
     guard reaches nothing real, and the refusal is told apart by its message (review r1 C6). The check
     against the REAL main checkout runs only where the suite runs inside the repository (CI, a local
     `--self-test`); the mutation harness stages a copy in no repository, and says NOT RUN for it."""
+    git = _git if git is None else git            # MOVED: bound by `_bind_server`, never at import
+    wait = LOCK_WAIT if wait is None else wait
     if _IN_SUITE and _is_this_repository(repo):
         raise CannotRun("the self-test never materialises the real repository, or any checkout of it")
     main, _common = main_of(repo, git)
@@ -462,91 +321,11 @@ def _fresh_once(repo: pathlib.Path, **kw) -> tuple[pathlib.Path, str]:
         return got
 
 
-# ── backlog #627: the SERVE COPY — a standing `git clone --shared` that follows origin/master ──────────────────
-# The explainer server (`scripts/explainer-serve.py`) serves a tracked page from THIS copy, never from the main
-# checkout's working tree, which is behind master and holds uncommitted edits (PR #563's page showed only on an
-# agent's preview port). It is the same mechanism as `fresh` — `fetch_master` in the main checkout (refs and
-# objects only), then a `--shared` clone that reads the objects through alternates, so the main repository is
-# never written — except that the copy STANDS: it is moved, never re-made, so a page load costs a checkout of
-# the changed files, not a clone. Two callers move it, both under `tree_lock`: every `fresh` run (the on-merge
-# hook, `--all`, `--page`), through `serve_copy_line`, and the server's own fetch at most once a minute
-# (`refresh_serve_copy`). Nothing else writes in it — it is read-only to everything but these two.
-# ⚠ It lives OUTSIDE every checkout (`~/.cache/explainer-serve/master`, or `SERVE_COPY_ENV`), so no branch can
-# commit it and no `git status` in the main checkout shows it.
-SERVE_COPY_ENV = "EXPLAINER_SERVE_COPY"
-SERVE_COPY_LOCK_WAIT = 30   # seconds the server's background fetch waits for a rebuild holding the tree lock
-
-
-def serve_copy_path() -> pathlib.Path:
-    """The serve copy's top level: `SERVE_COPY_ENV` when set, else `~/.cache/explainer-serve/master`. Read at
-    CALL time, so a suite's isolated `HOME` is honoured."""
-    v = os.environ.get(SERVE_COPY_ENV, "").strip()
-    return pathlib.Path(v).expanduser() if v else pathlib.Path.home() / ".cache" / "explainer-serve" / "master"
-
-
-def move_serve_copy(main: pathlib.Path, sha: str, copy: pathlib.Path, git=_git) -> None:
-    """Move the serve copy to `sha` — cloning it (`--shared --no-checkout`) when it does not exist yet — and read
-    it back: its git dir its own, its HEAD `sha`, no tracked file modified. CannotRun naming the step. ⟳ r1
-    (Claude F8): a failure BEFORE the checkout leaves the copy where it was; one AFTER it (the read-back) can
-    leave the copy at `sha`. Either way the server stays consistent: it reads the copy's HEAD and its bytes
-    from that same commit's objects, so a footer never names one commit over another's page."""
-    _suite_may_write(copy, "the serve copy")         # r2 Codex M2: the DESTINATION, before anything is made
-    copy.parent.mkdir(parents=True, exist_ok=True)
-    copy = pathlib.Path(os.path.realpath(copy.parent)) / copy.name
-    if not os.path.lexists(copy):
-        rc, out = git(["clone", "--shared", "--no-checkout", "--quiet", str(main), str(copy)], copy.parent)
-        if rc != 0:
-            raise CannotRun(f"`git clone --shared` of {main} into the serve copy {copy} failed "
-                            f"(exit {rc}: {_brief(out)}){lock_hint(out)}")
-    _real_dir(copy, "the serve copy's checkout")
-    rc, gd = git(["rev-parse", "--absolute-git-dir"], copy)
-    if rc != 0 or gd != str(copy / ".git"):
-        raise CannotRun(f"the serve copy {copy} is no clone of its own (its git dir is {_brief(gd)!r}, exit {rc})")
-    rc, out = git(["-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", "--detach", sha], copy)
-    if rc != 0:
-        raise CannotRun(f"the serve copy's checkout of {sha[:12]} failed (exit {rc}: {_brief(out)})")
-    rc, head = git(["rev-parse", "HEAD"], copy)
-    if head != sha or rc != 0:
-        raise CannotRun(f"the serve copy reads back HEAD {_brief(head)!r} (exit {rc}), not {REMOTE}/{BRANCH} {sha}")
-    rc, dirty = git(["status", "--porcelain", "--untracked-files=no"], copy)
-    if dirty or rc != 0:
-        raise CannotRun(f"the serve copy is not clean after the checkout (exit {rc}: {_brief(dirty)})")
-
-
-def _inside_suite_tmp(p: pathlib.Path) -> bool:
-    """Is `p` strictly inside a `fixture-tmp-*` temp dir — the one `fixture_git.isolated()` makes for the suite?
-    ⚠ An INDEPENDENT copy of explainer-serve's `_suite_owns`, on purpose: one guard each, so a mutant that
-    removes one is caught by the other."""
-    td = tempfile.tempdir
-    if not td or not os.path.basename(td).startswith("fixture-tmp-"):
-        return False
-    real, base = os.path.realpath(p), os.path.realpath(td)
-    return real != base and real.startswith(base + os.sep)
-
-
-def refresh_serve_copy(repo: pathlib.Path = ROOT, copy: pathlib.Path | None = None, git=_git,
-                       wait: float = SERVE_COPY_LOCK_WAIT) -> str:
-    """The server's fetch (backlog #627): `fetch_master` in the main checkout of `repo`, then `move_serve_copy`,
-    both under `tree_lock` so it never races a rebuild's fetch. Returns the sha the copy now stands at.
-    ⛔ Refused inside this file's suite for any checkout of this repository, as `fresh` is — and, ⟳ r1 (Codex 5,
-    Claude F1), for ANY repo outside the temp dir the suite's isolation block made: where ROOT is in no git
-    repository (the mutation harness's staged copy) the first clause answers False, so it alone protected nothing."""
-    if _IN_SUITE and _is_this_repository(pathlib.Path(repo)):
-        raise CannotRun("the self-test never fetches into the real repository, or any checkout of it")
-    if _IN_SUITE and not _inside_suite_tmp(pathlib.Path(repo)):
-        raise CannotRun(f"the self-test fetches only a repo inside its own temp dir, and {repo} is outside the "
-                        "suite's temp dir")
-    main, _common = main_of(repo, git)
-    with tree_lock(main, wait):
-        sha = fetch_master(main, git)
-        move_serve_copy(main, sha, copy if copy is not None else serve_copy_path(), git)
-    return sha
-
-
-def serve_copy_line(tree: pathlib.Path, sha: str, move=move_serve_copy, copy: pathlib.Path | None = None) -> str | None:
+def serve_copy_line(tree: pathlib.Path, sha: str, move=None, copy: pathlib.Path | None = None) -> str | None:
     """What a `fresh` run prints about the serve copy, after moving it to `sha` (the on-merge half of #627). None
     for a tree no `fresh` made (it has no main checkout to move from — the suite's fake trees). A failure is
     SAID, never raised: the pages were still rebuilt, and the server serves its last copy until its own fetch."""
+    move = move_serve_copy if move is None else move   # MOVED: bound by `_bind_server`, never at import
     main = _TREE_MAIN.get(str(tree))
     if main is None:
         return None
@@ -565,11 +344,9 @@ def may_merge(cmd: str) -> bool:
 
 
 def regenerable() -> dict[str, str]:
-    """The page -> generator map the server's Refresh button uses. Imported, never copied."""
-    spec = importlib.util.spec_from_file_location("_explainer_serve", SCRIPTS / "explainer-serve.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return dict(mod.REGENERABLE)
+    """The page -> generator map the server's Refresh button uses. Imported, never copied — from the ONE load of
+    the server (`_server`), so a process holds one `CannotRun`, one `_HELD_FDS` and one `_COPY_IN_SUITE`."""
+    return dict(_server().REGENERABLE)
 
 
 # ⛔ round 4 W1: BOTH events. A merge followed by a failing command (`gh pr merge 433; false`) exits non-zero,
@@ -613,7 +390,6 @@ def pages_for(payload: object, pages: dict[str, str]) -> list[str]:
 
 # backlog #408 r2: each live clone -> the main checkout it was cloned from, handed to its generators in
 # MAIN_CHECKOUT_ENV (`session-state.main_checkout`: the ledger and the goal-tree log live there, not in the clone).
-MAIN_CHECKOUT_ENV = "REGEN_MAIN_CHECKOUT"
 _TREE_MAIN: dict[str, str] = {}
 
 # Every generator's process group while it runs, so a runner told to stop can stop them first (`_on_signal`).
@@ -691,6 +467,11 @@ def launch(script: str, timeout: float, tree: pathlib.Path) -> tuple[int, str]:
     return p.returncode, ((out or "") + (err or "")).strip() + survived
 
 
+class _Stopped(SystemExit):
+    """The exit `_on_signal` raises: a STOP, never a failure — so a guard that names a failed step (the server
+    load in `main`) lets it through (Task 2 review r2, Claude MINOR 1)."""
+
+
 def _on_signal(signum, _frame):
     """A runner told to stop — the Refresh timeout's SIGTERM, a hook killed, ^C — KILLS its generators'
     groups first and only then unwinds, so its tree is removed and its lock released once nothing runs in
@@ -702,7 +483,7 @@ def _on_signal(signum, _frame):
     for pgid in groups:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(pgid, signal.SIGKILL)
-    raise SystemExit(128 + signum)
+    raise _Stopped(128 + signum)
 
 
 def install_signal_handlers() -> None:
@@ -769,6 +550,13 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
     if a.self_test:
         return _self_test()
     loud = a.all or a.page is not None                # a command, not a hook: its exit code means something
+    try:
+        _bind_server()                                # after parsing, so `--help` and a bad flag never load it
+    except _Stopped:                                  # a stop signal during the load is a stop, not a failed load
+        raise
+    except (Exception, SystemExit) as exc:            # noqa: BLE001 - a failed load is NAMED, never a traceback
+        print(cannot_run_line(f"explainer-serve.py did not load ({type(exc).__name__}: {exc})"))
+        return 2 if loud else 0
     try:
         table = pages if pages is not None else regenerable()
         if a.page is not None:
@@ -853,7 +641,9 @@ def _self_test_body() -> int:
 
 
 def _self_test_cases() -> int:
+    _bind_server()                                    # a failed load is the crash guard's named red
     globals()["_IN_SUITE"] = True                     # `fresh` refuses the real repository from here on
+    _server()._COPY_IN_SUITE = True                   # ...and the moved writers refuse outside the suite
     import contextlib
     import io
     cases = failures = 0
@@ -1272,9 +1062,9 @@ def _self_test_cases() -> int:
             _sent.append(time.monotonic())
             os.kill(os.getpid(), signal.SIGALRM)
         _saved_path, _saved_alrm = os.environ.get("PATH", ""), signal.getsignal(signal.SIGALRM)
-        _saved_k = (globals()["GIT_GRACE"], globals()["GIT_DRAIN"])
+        _saved_k = (_server().GIT_GRACE, _server().GIT_DRAIN)   # `_stop_git` reads the SERVER's globals
         os.environ["PATH"] = f"{_fbin}{os.pathsep}{_saved_path}"
-        globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = 0.5, 0.5
+        _server().GIT_GRACE, _server().GIT_DRAIN = 0.5, 0.5
 
         def _raise(_s, _f):
             raise _Stop()
@@ -1291,7 +1081,7 @@ def _self_test_cases() -> int:
         finally:
             signal.signal(signal.SIGALRM, _saved_alrm)
             os.environ["PATH"] = _saved_path
-            globals()["GIT_GRACE"], globals()["GIT_DRAIN"] = _saved_k
+            _server().GIT_GRACE, _server().GIT_DRAIN = _saved_k
         return got, time.monotonic() - (_sent[0] if _sent else 0)
     _lockmark = tmp / "fakegit-cleaned"
     _stop_term = _stopped_git(f"trap 'echo cleaned > {_lockmark}; exit 143' TERM\nREADY\n"
@@ -1306,7 +1096,8 @@ def _self_test_cases() -> int:
         os.kill(int(_read(_holder).strip()), signal.SIGKILL)
     case("⛔ review r3 R3-F3: ...and a git that IGNORES SIGTERM is SIGKILLed, then its pipes — still held by a "
          "child of git — are drained for a BOUNDED time, not until that child exits",
-         (_stop_kill[0], _stop_kill[1] < 3), ("re-raised", True))
+         (_stop_kill[0], _stop_kill[1] < 2), ("re-raised", True))   # plan Task 2 behaviour 6: 0.5 s grace + 0.5 s
+    # drain land in the module `_stop_git` reads; the defaults (5 s + 2 s) would take about 7 s
 
     # ⛔⛔ review r2 F1's residual: the private dir is removed only while its PATH still names the directory this
     # run created. Each swap happens inside the block, after the clone, as the repro did. These PIN behaviour;
@@ -1940,7 +1731,7 @@ def _self_test_cases() -> int:
     _driver.write_text(
         "import importlib.util, pathlib, sys\n"
         "spec = importlib.util.spec_from_file_location('rp', sys.argv[1]); rp = importlib.util.module_from_spec(spec)\n"
-        "spec.loader.exec_module(rp); rp.install_signal_handlers()\n"
+        "spec.loader.exec_module(rp); rp._bind_server(); rp.install_signal_handlers()\n"
         "with rp.fresh(pathlib.Path(sys.argv[2]), wait=5, scratch=sys.argv[3]) as (t, s):\n"
         "    rp.regen(['slow'], {'slow': 'slow.py'}, timeout=60, tree=t)\n")
 
@@ -2016,6 +1807,71 @@ def _self_test_cases() -> int:
     case("⛔ REAL git: an unreachable origin is CANNOT RUN — no tree is added, nothing is built from an old one",
          (r3[0], "git fetch" in r3[1], left_in(rscr)), ("CANNOT RUN", True, []))
     shutil.rmtree(tmp, ignore_errors=True)
+
+    # ⛔ Task 2 review r1 (Codex MAJOR = Claude MINOR 2): the server is loaded LAZILY, inside main's guarded path.
+    # Each case runs a COPY of this runner, alone in a scratch dir, next to a server that is MISSING or that RAISES
+    # when loaded — so what is measured is this file's own start-up, never the real server's.
+    lz = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix="regen-lazy-")))
+
+    def lazy_run(server_src, *args, stdin=""):
+        d = pathlib.Path(tempfile.mkdtemp(dir=lz))
+        me = pathlib.Path(__file__).resolve()          # by `__file__`, not by name: the copy is not a call edge
+        shutil.copy2(me, d / me.name)
+        if server_src is not None:
+            (d / "explainer-serve.py").write_text(server_src)
+        p = subprocess.run([sys.executable, str(d / me.name), *args], input=stdin, capture_output=True,
+                           text=True, timeout=60, cwd=d)
+        return p.returncode, p.stdout + p.stderr
+
+    _raising = "raise RuntimeError('lazy-load probe: this server cannot load')\n"
+    _merge = json.dumps({"tool_input": {"command": "gh pr merge 5 --squash"}})
+    h_rc, h_out = lazy_run(None, "--help")
+    b_rc, b_out = lazy_run(None, "--no-such-flag")
+    case("⛔ Task 2 r1: --help and an argument error never load the server — a copy with NO explainer-serve.py "
+         "prints usage (rc 0) and argparse's own error (rc 2), and neither prints a traceback",
+         (h_rc, "usage:" in h_out, b_rc, "unrecognized arguments" in b_out, "Traceback" in h_out + b_out),
+         (0, True, 2, True, False))
+    rows = [lazy_run(src, *argv, stdin=stdin) for src in (None, _raising)
+            for argv, stdin in ((["--all"], ""), (["--hook"], _merge))]
+    case("⛔ Task 2 r1: a server that is missing or RAISES on load is a NAMED CANNOT RUN — `--all` exits 2, `--hook` "
+         "exits 0 — and never a traceback",
+         [(rc, "CANNOT RUN" in out, "explainer-serve.py did not load" in out, "Traceback" in out) for rc, out in rows],
+         [(2, True, True, False), (0, True, True, False)] * 2)
+    case("⛔ Task 2 r1: the CANNOT RUN line itself carries the server's own error",
+         [ln for ln in rows[2][1].splitlines()
+          if "CANNOT RUN" in ln and "RuntimeError: lazy-load probe: this server cannot load" in ln] != [], True)
+
+    # ⛔ Task 2 review r2 (Claude MINOR 1): a stop signal that lands WHILE the server loads is a stop, never a
+    # failed load. The copy's server writes a marker and then sleeps; the case signals the copy once the marker
+    # exists, so the SIGTERM lands inside `_bind_server`. origin/master exits 143 there; so must this file.
+    _slow = ("import pathlib, time\n(pathlib.Path(__file__).parent / 'loading').write_text('x')\n"
+             "time.sleep(30)\n")
+
+    def stopped_during_load(*args, stdin=""):
+        d = pathlib.Path(tempfile.mkdtemp(dir=lz))
+        me = pathlib.Path(__file__).resolve()          # by `__file__`, not by name: the copy is not a call edge
+        shutil.copy2(me, d / me.name)
+        (d / "explainer-serve.py").write_text(_slow)
+        p = subprocess.Popen([sys.executable, str(d / me.name), *args], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=d)
+        deadline = time.monotonic() + 20
+        while not (d / "loading").exists() and time.monotonic() < deadline and p.poll() is None:
+            time.sleep(0.05)
+        reached = (d / "loading").exists()
+        if p.poll() is None:
+            p.send_signal(signal.SIGTERM)
+        try:
+            out, _ = p.communicate(input=stdin, timeout=60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            out, _ = p.communicate()
+        return reached, p.returncode, "did not load" in out, "Traceback" in out
+
+    case("⛔ Task 2 r2: a SIGTERM that lands while the server is loading exits 143 under `--all` and `--hook` — "
+         "a stop, never reported as \"did not load\" (and never rc 0 under the hook)",
+         [stopped_during_load("--all"), stopped_during_load("--hook", stdin=_merge)],
+         [(True, 143, False, False)] * 2)
+    shutil.rmtree(lz, ignore_errors=True)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
