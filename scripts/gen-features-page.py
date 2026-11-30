@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 66 cases
+    python3 scripts/gen-features-page.py --self-test  # 71 cases
 
 WHY THIS EXISTS
 ---------------
@@ -267,6 +267,16 @@ def open_gaps(fragment: dict) -> list:
             if not (isinstance(e, dict) and e.get("shared"))]
 
 
+def gap_counts(gaps: list) -> dict[str, int]:
+    """{glyph: n} over `gaps`. PURE. ⛔ THE ONE COUNT: a card's label and the page-top tally both read it
+    (backlog #767). A plain-string fragment carries no severity and counts as `·`, the no-marker glyph."""
+    counts: dict[str, int] = {}
+    for e in gaps:
+        g = e.get("sev", "·") if isinstance(e, dict) else "·"
+        counts[g] = counts.get(g, 0) + 1
+    return counts
+
+
 def gap_label(gaps: list, order: list[str]) -> str:
     """`4 gaps (1🟠 2🟡 1🟢)`, `1 gap (1🟢)`, `0 gaps`. PURE.
 
@@ -276,10 +286,7 @@ def gap_label(gaps: list, order: list[str]) -> str:
     """
     if not gaps:
         return "0 gaps"
-    counts: dict[str, int] = {}
-    for e in gaps:
-        g = e.get("sev", "·") if isinstance(e, dict) else "·"
-        counts[g] = counts.get(g, 0) + 1
+    counts = gap_counts(gaps)
     rank = {g: i for i, g in enumerate(order)}
     parts = " ".join(f"{c}{g}" for g, c in sorted(counts.items(),
                                                    key=lambda kv: rank.get(kv[0], len(rank))))
@@ -387,6 +394,65 @@ def subtree_html(n: Node, fragments: dict, nodes_by_slug: dict[str, Node]) -> st
             "open in its subtree</span>")
 
 
+def trunk_tally(nodes: list[Node], fragments: dict) -> list[tuple[str, str, dict[str, int]]]:
+    """[(trunk name, its section's id, {glyph: n})] — one per section of `group_tree`, in map order. PURE.
+
+    ⛔ BACKLOG #767: the page states its own size. Each count is the sum over the trunk's nodes of
+    `open_gaps` — the PRIMARY open rows the cards count, through `gap_counts`, the cards' own count —
+    never a second parse of the backlog. A trunk with no open row is a row of 0s, not a missing row.
+    The id is `trunk_` + the name, made id-safe as `frag_id` does; an underscore no slug can carry
+    keeps it off every node id, and a repeated name takes `_2`, `_3`."""
+    out: list[tuple[str, str, dict[str, int]]] = []
+    taken: set[str] = set()
+    for trunk, tnode, entries in group_tree(nodes):
+        under, stack = ([tnode] if tnode is not None else []), list(entries)
+        while stack:
+            n, kids = stack.pop(0)
+            under.append(n)
+            stack.extend(kids)
+        base = "trunk_" + "".join(c if c in _ID_SAFE else f"_{ord(c):x}_"
+                                  for c in trunk.lower().replace(" ", "-"))
+        sid, k = base, 1
+        while sid in taken:
+            k += 1
+            sid = f"{base}_{k}"
+        taken.add(sid)
+        out.append((trunk, sid, gap_counts([e for n in under for e in open_gaps(fragments.get(n.slug) or {})])))
+    return out
+
+
+def tally_columns(tally: list, order: list[str]) -> list[str]:
+    """The tally's severity columns: the backlog's OPEN severities in `order` (🔴 🟠 🟡 🟢, never ✅), then
+    any other glyph a count holds, so a row's total never exceeds the cells beside it."""
+    sev = backlog_page().SEVERITY
+    base = [g for g in order if sev.get(g, "done") != "done"]
+    rank = {g: i for i, g in enumerate(order)}
+    extra = {g for _, _, c in tally for g, k in c.items() if k} - set(base)
+    return base + sorted(extra, key=lambda g: (rank.get(g, len(rank)), g))
+
+
+def tally_html(tally: list, cols: list[str]) -> str:
+    """The page-top tally: a row per trunk linking its section, a cell per severity, a Total column and
+    a Total row. Read back by `rendered_tally`, which `g7_refusal` holds to the cards."""
+    def tr(head: str, counts: dict[str, int], cls: str = "") -> str:
+        return (f"<tr{cls}><th scope=\"row\">{head}</th>"
+                + "".join(f"<td>{counts.get(g, 0)}</td>" for g in cols)
+                + f'<td class="tot">{sum(counts.values())}</td></tr>')
+    total: dict[str, int] = {}
+    for _, _, c in tally:
+        for g, k in c.items():
+            total[g] = total.get(g, 0) + k
+    return ('<div class="tallywrap"><table class="tally">'
+            "<caption>Open backlog rows, by trunk and severity — each row counted once, under its "
+            "primary node</caption>"
+            '<thead><tr><th scope="col">Trunk</th>'
+            + "".join(f'<th scope="col">{esc(g)}</th>' for g in cols)
+            + '<th scope="col">Total</th></tr></thead><tbody>'
+            + "".join(tr(f'<a href="#{esc(sid)}">{esc(name)}</a>', c) for name, sid, c in tally)
+            + tr("Total", total, ' class="ttot"')
+            + "</tbody></table></div>")
+
+
 def render_index(nodes: list[Node], fragments: dict, order: list[str]) -> str:
     """The tree index: group -> `###` -> `####`, in file order, one linked line per node. PURE.
 
@@ -398,9 +464,9 @@ def render_index(nodes: list[Node], fragments: dict, order: list[str]) -> str:
     slugs = by_slug(nodes)
 
     def line(n: Node) -> str:
-        return " ".join(p for p in (f'<a href="#{esc(frag_id(n.slug))}">{esc(n.slug)}</a>', state_html(n),
+        return " ".join(p for p in (f'<a href="#{esc(frag_id(n.slug))}">{esc(n.slug)}</a>',
                                     gaps_html(n, fragments, order, slugs),
-                                    subtree_html(n, fragments, slugs)) if p)
+                                    subtree_html(n, fragments, slugs), state_html(n)) if p)
 
     def nest(entries: list) -> str:
         # One nested list on ONE line — exactly today's `####` markup, recursed.
@@ -410,8 +476,8 @@ def render_index(nodes: list[Node], fragments: dict, order: list[str]) -> str:
         if tnode is None:
             return esc(name)
         return " ".join(p for p in (f'<a href="#{esc(frag_id(tnode.slug))}">{esc(name)}</a>',
-                                    state_html(tnode), gaps_html(tnode, fragments, order, slugs),
-                                    subtree_html(tnode, fragments, slugs)) if p)
+                                    gaps_html(tnode, fragments, order, slugs),
+                                    subtree_html(tnode, fragments, slugs), state_html(tnode)) if p)
 
     out = ['<nav class="tindex" aria-label="Feature tree">',
            '<p class="ilab">Feature tree · each line counts the open gaps its node is primary for · '
@@ -596,10 +662,70 @@ def rendered_gap_counts(page: str, order: list[str]) -> dict[str, dict]:
     return out
 
 
+def rendered_tally(page: str) -> dict | None:
+    """The page-top tally read back from the HTML alone — {"cols": [glyph], "rows": [(href, name,
+    {glyph: n}, total)], "total": ({glyph: n}, total)} — or None when the page has none. Shares no code
+    with `tally_html`, so a cell the writer got wrong is read as written."""
+    m = re.search(r'<table class="tally">(.*?)</table>', page, re.S)
+    if not m:
+        return None
+    cols = [html_lib.unescape(c) for c in re.findall(r'<th scope="col">([^<]*)</th>', m.group(1))][1:-1]
+    rows, total = [], None
+    for cls, tr in re.findall(r'<tr( class="ttot")?><th scope="row">(.*?)</tr>', m.group(1), re.S):
+        head = re.match(r'(?:<a href="#([^"]*)">)?([^<]*)', tr)
+        cells = [int(c) if c.isdigit() else c for c in re.findall(r'<td[^>]*>([^<]*)</td>', tr)]
+        got = (dict(zip(cols, cells[:-1])), cells[-1] if cells else None)
+        if cls:
+            total = got
+        else:
+            rows.append((html_lib.unescape(head.group(1) or ""), html_lib.unescape(head.group(2)), *got))
+    return {"cols": cols, "rows": rows, "total": total}
+
+
+def tally_problems(page: str, want: int) -> list[str]:
+    """What is wrong with the page's tally (backlog #767), [] when nothing. PURE.
+
+    Every trunk row's cells and total are held to the card headings RENDERED in the section it links
+    to; the Total row's cells to those headings summed over every section; its grand total to `want`,
+    the distinct open rows `g7_refusal` holds the cards to. Each cell is read by exactly one clause."""
+    t = rendered_tally(page)
+    if t is None:
+        return ["the page has no tally"]
+    cards: dict[str, dict[str, int]] = {}
+    for chunk in page.split('<section class="trunk"')[1:]:
+        m = re.match(r' id="([^"]*)"', chunk)
+        sid = html_lib.unescape(m.group(1)) if m else ""
+        sums = cards.setdefault(sid, {})
+        for c in rendered_gap_counts(chunk.split("</section>")[0], []).values():
+            for g, k in (c["heading"] if isinstance(c["heading"], dict) else {}).items():
+                sums[g] = sums.get(g, 0) + (k if isinstance(k, int) else 0)
+    out = [f"section {sid or '(no id)'} has no tally row" for sid in cards if sid not in {r[0] for r in t["rows"]}]
+    everything: dict[str, int] = {}
+    for href, name, cells, tot in t["rows"]:
+        if href not in cards:
+            out.append(f"tally row {name} links to no section")
+            continue
+        sec = cards[href]
+        out += [f"tally {name} {g} says {cells.get(g, 0)}, its cards say {sec.get(g, 0)}"
+                for g in sorted(set(cells) | set(sec)) if cells.get(g, 0) != sec.get(g, 0)]
+        if tot != sum(sec.values()):
+            out.append(f"tally {name} total says {tot}, its cards say {sum(sec.values())}")
+    for sec in cards.values():
+        for g, k in sec.items():
+            everything[g] = everything.get(g, 0) + k
+    cells, tot = t["total"] or ({}, None)
+    out += [f"tally Total {g} says {cells.get(g, 0)}, the cards say {everything.get(g, 0)}"
+            for g in sorted(set(cells) | set(everything)) if cells.get(g, 0) != everything.get(g, 0)]
+    if tot != want:
+        out.append(f"tally Total says {tot}, the backlog has {want} distinct open rows")
+    return out
+
+
 def g7_refusal(page: str, rows: list[dict]) -> str | None:
     """None when the page's PRIMARY open counts — every card heading's, read back from the markup —
-    sum to the distinct open rows in `rows`; else the REFUSED line `main` prints (G7's second clause,
-    spec §2.3: it catches two siblings counting one row, which no per-node check can see). PURE.
+    sum to the distinct open rows in `rows`, and its page-top tally agrees with them (`tally_problems`,
+    backlog #767); else the REFUSED line `main` prints (G7's second clause, spec §2.3: it catches two
+    siblings counting one row, which no per-node check can see). PURE.
 
     It reads the HEADINGS only. No severity order is passed: that order classifies a band row's
     glyph, which this sum never reads, so an order here would be a parameter nothing could vary."""
@@ -611,8 +737,11 @@ def g7_refusal(page: str, rows: list[dict]) -> str | None:
         else:
             total += sum(h.values())
     want = len({r["num"] for r in rows if not r.get("closed")})
-    if not unread and total == want:
+    tally = tally_problems(page, want)
+    if not unread and total == want and not tally:
         return None
+    if not unread and total == want:
+        return "REFUSED — G7, the page-top tally (backlog #767): " + "; ".join(tally) + "."
     return (f"REFUSED — G7: the cards' primary open-gap counts sum to {total}, but the backlog has "
             f"{want} distinct open rows" + (f"; unreadable counts on {unread}" if unread else "")
             + ". A row is counted under ONE node (its primary); the others show it as shared.")
@@ -872,6 +1001,23 @@ CSS = """
   .gaps{font-family:var(--ui);font-size:.8rem;color:var(--ink-faint);white-space:nowrap;
         font-variant-numeric:tabular-nums;letter-spacing:.14em}
   .gaps.open{color:var(--pending)}
+  /* backlog #767: the gap label leads a heading at the slug's weight; the state badge follows, quiet. */
+  .nhead .gaps{font-size:1.02rem;font-weight:600;letter-spacing:.04em}
+  .tindex .gaps{font-size:.86rem;font-weight:600;letter-spacing:.04em;margin-right:.35rem}
+  .state.built,.state.notbuilt{background:transparent;border-color:var(--rule);font-size:.62rem}
+  .state.built{color:var(--ink-faint)}
+  .tallywrap{max-width:100%;overflow-x:auto}
+  .tally{border-collapse:collapse;background:var(--card);border:1px solid var(--rule);
+         font-variant-numeric:tabular-nums;font-size:.9rem;color:var(--ink)}
+  .tally caption{caption-side:top;text-align:left;font-family:var(--mono);font-size:.7rem;
+                 letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);padding-bottom:.4rem}
+  .tally th,.tally td{padding:.35rem .7rem;border-bottom:1px solid var(--rule);text-align:right}
+  .tally th[scope="row"],.tally thead th:first-child{text-align:left;font-family:var(--mono);
+         font-size:.78rem;letter-spacing:.08em}
+  .tally th[scope="row"] a{color:var(--structure);text-decoration:none}
+  .tally th[scope="row"] a:hover{text-decoration:underline}
+  .tally .tot,.tally .ttot th,.tally .ttot td{font-weight:650}
+  .tally .ttot th,.tally .ttot td{border-top:2px solid var(--ink-soft);border-bottom:0}
   .subtree{font-family:var(--ui);font-size:.74rem;color:var(--ink-faint);white-space:nowrap;
            margin-left:.5rem;font-variant-numeric:tabular-nums}
   .frag.shared{opacity:.78}
@@ -996,10 +1142,12 @@ def render_node(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[
     parts = [f'<details class="node{" absent" if absent else ""}" id="{esc(cid)}">',
              f'<summary class="nhead">{sids}',
              f'<span class="slug">{esc(n.slug)}</span>',
-             xview_html(n.slug),
-             state_html(n),
+             # ⛔ BACKLOG #767: the open-gap label FIRST, at heading weight; the state badge after it,
+             # de-emphasised — led by a green `built`, a page with hundreds of open rows read as finished.
              gaps_html(n, fragments, order, nodes_by_slug),
              subtree_html(n, fragments, nodes_by_slug),
+             state_html(n),
+             xview_html(n.slug),
              f'<span class="meta">{n_frag} fragment(s)</span>',
              "</summary>",
              f'<p class="purpose">{inline_md(n.purpose)}</p>']
@@ -1052,8 +1200,9 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
                 cards(kids)
                 body.append("</div>")
 
-    for trunk, tnode, entries in group_tree(nodes):
-        body.append('<section class="trunk">'
+    tally = trunk_tally(nodes, fragments)
+    for (trunk, tnode, entries), (_, sid, _) in zip(group_tree(nodes), tally):
+        body.append(f'<section class="trunk" id="{esc(sid)}">'
                     f'<h2 class="tname">{esc(trunk)}</h2>')
         if tnode is not None:
             body.append(render_node(tnode, fragments, order, slugs))
@@ -1085,6 +1234,7 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
     fragments already carry.</p>
   {warn}{git_note}
 </header>
+{tally_html(tally, tally_columns(tally, order))}
 {index_html}
 <p class="built"><strong>Built {esc(built_at)}.</strong> Five of this page's six sources are
     files, and the regen hook rebuilds it when one changes. The sixth is <code>git log</code>,
@@ -1422,19 +1572,20 @@ def _self_test_body() -> int:
         "## DEV\n### harness\nstate: built\nfor: H.\nareas: (tooling)\n")
     _two_ix = render_index(_two, {"job-queue": {"backlog": [_g(1, "🟡"), _g(2, "🟠")]},
                                   "harness": {"backlog": [_g(3, "🟢")]}}, _order)
+    # ⟳ backlog #767: the gap label now leads each line and the state badge follows it.
     check("index: today's two levels render unchanged",
           (_two_ix, _parses(_two_ix)),
           ('<nav class="tindex" aria-label="Feature tree">\n<p class="ilab">Feature tree · each line '
            'counts the open gaps its node is primary for · select a line to open its card</p>\n'
            '<div class="igroup"><span class="iname">PLATFORM</span><ul>\n<li><a href="#goal-job-queue">'
-           'job-queue</a> <span class="state built">built</span> <span class="gaps open">2 gaps (1🟠 1🟡)'
-           '</span> <span class="subtree">2 open in its subtree</span>\n'
-           '<ul><li><a href="#goal-wake-on-visit">wake-on-visit</a> <span class="state notbuilt">not '
-           'built</span> <span class="gaps">0 gaps</span></li></ul>\n</li>\n<li><a href="#goal-jobs-ui">'
-           'jobs-ui</a> <span class="state built">built</span> <span class="gaps">0 gaps</span>\n'
+           'job-queue</a> <span class="gaps open">2 gaps (1🟠 1🟡)</span> <span class="subtree">2 open '
+           'in its subtree</span> <span class="state built">built</span>\n'
+           '<ul><li><a href="#goal-wake-on-visit">wake-on-visit</a> <span class="gaps">0 gaps</span> '
+           '<span class="state notbuilt">not built</span></li></ul>\n</li>\n<li><a href="#goal-jobs-ui">'
+           'jobs-ui</a> <span class="gaps">0 gaps</span> <span class="state built">built</span>\n'
            '</li>\n</ul></div>\n<div class="igroup"><span class="iname">DEV</span><ul>\n<li><a href='
-           '"#goal-harness">harness</a> <span class="state built">built</span> <span class="gaps open">'
-           '1 gap (1🟢)</span>\n</li>\n</ul></div>\n</nav>', True))
+           '"#goal-harness">harness</a> <span class="gaps open">1 gap (1🟢)</span> '
+           '<span class="state built">built</span>\n</li>\n</ul></div>\n</nav>', True))
 
     _five, _ = parse_features(
         "## DEEP\nslug: deep\nfor: The trunk.\n"
@@ -1849,6 +2000,92 @@ def _self_test_body() -> int:
           (str(_dbl).startswith("REFUSED"), "3" in str(_dbl), "2" in str(_dbl),
            _caught(lambda: g7_refusal(render(_pt, _frags(_sh_rows)), _sh_rows))),
           (True, True, True, None))
+
+    # ── THE PAGE STATES ITS OWN SIZE (backlog #767) ───────────────────────────────────────────
+    # Three trunks: a slugged one with a nested node, a SLUGLESS one, and one whose only node has no
+    # open row in the first fixture (it must show 0s, not nothing). Two fragment sets, so the cells
+    # move between them; row 2 is primary under `pa` and SHARED under `ib`, so it counts once.
+    _tt, _ = parse_features(
+        "## PROD\nslug: prod\nfor: P.\n"
+        "### pa\nstate: built\nfor: A.\nareas: (worker)\n"
+        "#### pk\nstate: built\nfor: K.\nareas: (ui)\n"
+        "## INFRA\n"
+        "### ib\nstate: absent\nfor: B.\nexpected-because: needed.\nareas: (tooling)\n"
+        "## EMPTY\nslug: empty\nfor: E.\n"
+        "### ec\nstate: built\nfor: C.\nareas: (cloud)\n")
+    _ta = {"pa": {"backlog": [_g(1, "🟠"), _g(2, "🟡")]},
+           "pk": {"backlog": [_g(3, "🟡"), _g(4, "🔴", closed=True)]},
+           "ib": {"backlog": [_g(5, "🟢"), dict(_g(2, "🟡"), shared="pa")]}}
+    _tb = {**_ta, "pk": {"backlog": [_g(3, "🟡"), _g(4, "🔴", closed=True), _g(6, "🔴")]},
+           "ec": {"backlog": [_g(7, "🟡")]}}
+    # The backlog rows each fixture stands for: every PRIMARY entry, closed ones marked.
+    _trows = lambda f: [{"num": int(e["label"].split()[0][1:]), "closed": e["closed"]}
+                        for v in f.values() for e in v["backlog"] if not e.get("shared")]
+    _tpage = {k: str(_caught(lambda f=f: render(_tt, f))) for k, f in (("a", _ta), ("b", _tb))}
+    _c4 = ["🔴", "🟠", "🟡", "🟢"]
+    _row = lambda href, name, cells, tot: (href, name, dict(zip(_c4, cells)), tot)
+    check("tally: each cell sums its trunk's primary open gaps at that severity",
+          [(_caught(lambda p=p: rendered_tally(p)), re.findall(r'<section class="trunk" id="([^"]*)"', p))
+           for p in (_tpage["a"], _tpage["b"])],
+          [({"cols": _c4,
+             "rows": [_row("trunk_prod", "PROD", [0, 1, 2, 0], 3), _row("trunk_infra", "INFRA", [0, 0, 0, 1], 1),
+                      _row("trunk_empty", "EMPTY", [0, 0, 0, 0], 0)],
+             "total": (dict(zip(_c4, [0, 1, 2, 1])), 4)}, ["trunk_prod", "trunk_infra", "trunk_empty"]),
+           ({"cols": _c4,
+             "rows": [_row("trunk_prod", "PROD", [1, 1, 2, 0], 4), _row("trunk_infra", "INFRA", [0, 0, 0, 1], 1),
+                      _row("trunk_empty", "EMPTY", [0, 0, 1, 0], 1)],
+             "total": (dict(zip(_c4, [1, 1, 3, 1])), 6)}, ["trunk_prod", "trunk_infra", "trunk_empty"])])
+
+    # A row outside the four severities — a plain string, `·` — gets a column of its own after them,
+    # so the row total never exceeds the cells beside it. Two inputs: one unmarked row, then two.
+    _tx = lambda k: {"ib": {"backlog": [_g(5, "🟢")] + ["plain"] * k}}
+    check("tally: a row outside the four severities gets its own column",
+          [_caught(lambda k=k: (lambda t: (t["cols"], t["rows"][1][2], t["total"]))(
+              rendered_tally(render(_tt, _tx(k))))) for k in (1, 2)],
+          [(_c4 + ["·"], dict(zip(_c4 + ["·"], [0, 0, 0, 1, k])), (dict(zip(_c4 + ["·"], [0, 0, 0, 1, k])), 1 + k))
+           for k in (1, 2)])
+
+    # FAILS IF a heading or index line shows the state badge before the gap label: every summary and
+    # every index line carrying a badge, read from the markup, gap label first.
+    _one_node, _ = parse_features("## T\n### one\nstate: built\nfor: O.\nareas: (worker)\n")
+
+    def _gap_first(page):
+        heads = re.findall(r'<summary class="nhead">(.*?)</summary>', page, re.S)
+        lines = re.findall(r'<li>(.*?)(?=<ul>|</li>)', page, re.S)
+        return [h.index('class="gaps') < h.index('class="state') for h in heads + lines if 'class="state' in h]
+    check("order: the gap label comes before the state badge",
+          [_gap_first(_tpage["a"]), _gap_first(str(_caught(lambda: render(_one_node, {}))))],
+          [[True] * 8, [True] * 2])
+
+    # The page's own refusal reads the tally back and holds each cell to the cards rendered in its
+    # trunk's section — and the grand total to the distinct open rows. ADJACENT NEGATIVES: one cell
+    # moved by ONE at ONE severity, each refused; the untouched pages pass.
+    def _bump(page, row, col, by=1):
+        # The tally row headed `row`: its `col`-th cell (0-based; -1 is the row's Total) moved by `by`.
+        def fix(m):
+            cells = re.findall(r'<td[^>]*>[^<]*</td>', m.group(2))
+            n = re.search(r'>(\d+)<', cells[col]).group(1)
+            cells[col] = cells[col].replace(f">{n}<", f">{int(n) + by}<")
+            return m.group(1) + "".join(cells) + m.group(3)
+        return re.sub(rf'(<tr[^>]*><th scope="row">(?:<a [^>]*>)?{re.escape(row)}(?:</a>)?</th>)(.*?)(</tr>)',
+                      fix, page, count=1, flags=re.S)
+    _tref = lambda page, rows: (lambda r: r if r is None else str(r).startswith("REFUSED"))(
+        _caught(lambda: g7_refusal(page, rows)))
+    _pa_, _rows_a = _tpage["a"], _trows(_ta)
+    check("tally refusal: a trunk row off by one at one severity is refused",
+          [_tref(_pa_, _rows_a), _tref(_tpage["b"], _trows(_tb)),
+           _tref(_bump(_pa_, "PROD", 2), _rows_a),              # PROD 🟡 2 → 3
+           _tref(_bump(_pa_, "EMPTY", 0), _rows_a),             # EMPTY 🔴 0 → 1: a 0 is a count too
+           _tref(_bump(_pa_, "PROD", -1, -1), _rows_a),         # PROD total 3 → 2
+           _tref(_pa_.replace('href="#trunk_infra"', 'href="#trunk_gone"', 1), _rows_a),
+           _tref(re.sub(r'<tr><th scope="row"><a href="#trunk_infra">.*?</tr>', "", _pa_, count=1, flags=re.S),
+                 _rows_a)],
+          [None, None, True, True, True, True, True])
+    check("tally refusal: the total row is held to the cards and to the distinct open rows",
+          [_tref(_bump(_pa_, "Total", 3), _rows_a),             # total 🟢 1 → 2
+           _tref(_bump(_pa_, "Total", -1), _rows_a),            # grand total 4 → 5
+           _tref(re.sub(r'<table class="tally">.*?</table>', "", _pa_, flags=re.S), _rows_a)],
+          [True, True, True])
 
     def _elements(page):
         # [id, TAG, data-card] in document order — what `getElementById` searches.
