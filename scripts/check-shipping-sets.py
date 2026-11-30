@@ -2869,6 +2869,11 @@ def _self_test_body() -> int:
         # ⟳ 2026-11-30 Task 1 review r3 fold (Claude M1): 372 + 1 = 373 / d67e7aa947b5b0dd. The live 373 minus exactly
         # the gained edge hash to 372 / 5cc6cc9b6333c021, the previous pin. Gained: `check-explain-wave1.py` ->
         # `check-plan-code.py` (`_count_drift` borrows `count_drift`, by load — the r2 fold's server-suite pin). Lost: 0.
+        # ⟳ 2026-11-30 explain wave-1 plan Task 3 (registration): 373 - 5 + 1 = 369 / 4a7406c0fa5d71d7, diffed (sorted
+        # sets) against origin/master's `git archive`, which reproduces 373 / d67e7aa947b5b0dd. Lost: `explainer-serve.py`
+        # -> `gen-backlog-page.py`, `gen-features-page.py`, `gen-goals-page.py`, `goal-tree.py`, `regen-pages.py` (the
+        # page table and the runner name leave the server for the registered runner). Gained: `regen-pages.py` ->
+        # `gen-features-page.py` (its own literal PAGE_SOURCES now names it).
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2880,7 +2885,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (373, "d67e7aa947b5b0dd", []))
+             (369, "4a7406c0fa5d71d7", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
