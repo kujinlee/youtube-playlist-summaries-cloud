@@ -76,6 +76,30 @@ target as a named, re-runnable case, red until the slice that owns it.
   `--closure docs/marketplace/shipping-sets.json` whenever a file is added, moved or renamed.
 - `python3 scripts/check-ratchet-contract.py` whenever a `check-*` script is added.
 
+### The standard per-task footer — every task's last step cites it
+
+Written once here and cited by each task as **"Footer"**, so the twelve tasks cannot drift apart. It is
+`docs/process-checklists.md` → *Per-Task Checklist* applied to this plan; where the two differ, the checklist wins.
+
+1. **Track.** At the task's start, `TaskCreate` one item per line of the Per-Task Checklist; `TaskUpdate` each to
+   `completed` as it is done, never in a batch. A skipped line stays open.
+2. **Red first.** The task's Enumerated Behaviors table is the contract. Its red step is run and its failure is
+   read for the RIGHT reason before any implementation; for a documentation task (7, 12) the red step is the
+   re-derivation script run before the row exists, and it must report the row absent.
+3. **Review, both halves, per task.** Commit first, then:
+   - Claude half: a NEW subagent (`superpowers:requesting-code-review`, adversarial mandate) writes
+     `docs/reviews/claude/explain-w1-task<N>-r<k>-claude.md`; its verdict is recorded with
+     `scripts/record-review-verdict.py` before any fold edit.
+   - Codex half: `python3 scripts/codex-review.py --prompt-file <file> --review-id explain-w1-task<N>-r<k>-codex
+     --out "$(mktemp -d)/r.md"`; it is filed under `docs/reviews/codex/`. Codex unavailable → the Claude
+     adversarial fallback of `docs/plugins.md`, with the gap written in the round document.
+   - Round topology and the cap are `docs/review-method.md`'s: both halves in round 1, one half per round after
+     (a `REVIEW GAP: <half> — alternation` line for the other), from round 4 only a BLOCKER is folded.
+   - Each fold is a NEW subagent; it writes `docs/reviews/coordinator/explain-w1-task<N>-r<k>-coordinator.md`
+     with every finding's disposition. `python3 scripts/check-review-rounds.py` exits 0 before the push.
+4. **Address** every BLOCKER and MAJOR; re-run the task's suites; commit with explicit paths and `git commit -F`.
+5. **Record the run** in `docs/marketplace/spend-log.md` (Global Constraints, last-but-one bullet).
+
 ---
 
 ## Review Focus
@@ -255,19 +279,21 @@ where the target joins `--require`.
 | 2 | `closure-server` | R | same, `explainer-serve --expect explainer-serve,ask-answerer,fixture-git,page-chrome,page-markup,brief-compose` | rc 0, `6 components, 3.25 h next-project` | rc 1, `20 components, 14.75 h` | S3 |
 | 3 | `closure-generator` | R | same, `gen-features-page --expect gen-features-page,brief-compose,check-anchors,check-docs,check-features,fixture-git,gen-backlog-page,page-chrome,page-markup` | rc 0, `9 components, 6.25 h next-project`, no line naming `hook-regen-features-page` | rc 1, `20 components` | S4 |
 | 4 | `closure-brief-compose` | G | same, `brief-compose --expect brief-compose,page-chrome,fixture-git` | rc 0, `3 components, 1.5 h next-project` | MET | S1 |
-| 5 | `get-root` | R | `wave1_tree`; `GET /` | 200 and the page list | no HTTP response | S3 |
+| 5 | `get-root` | R | `wave1_tree`; `GET /` | 200 and the page list | no HTTP response | S2 |
 | 6 | `refresh-no-registration` | R | `wave1_tree`; `POST /regenerate` `{"page": "goals"}` | **400**; body contains `no page runner is registered` | 500 | S3 |
-| 7 | `refresh-generator-absent` | R | `wave1_tree` + registration + stand-in runner, no generator; same request | **404**; first line exactly `not installed: goals — NOT REBUILT.`; no `runner-started` file | not reachable | S3 |
-| 8 | `refresh-unknown-key` | R | tree of 7; `{"page": "../x"}` | **400** naming the legal set (`goals`) | not reachable | S3 |
+| 7 | `refresh-generator-absent` | R | `wave1_tree` + registration + stand-in runner, no generator; same request | **404**; first line exactly `not installed: goals — NOT REBUILT.`; no `runner-started` file | NOT MET: today's server never reads the registration, so the request meets target 6's 500 (expected; Step 5 observes it) | S3 |
+| 8 | `refresh-unknown-key` | R | tree of 7; `{"page": "../x"}` | **400** whose named legal set is exactly the stand-in's (`goals` alone) | NOT MET: today's 400 names the server's own four keys, not the registered table (expected; Step 5 observes it) | S3 |
 | 9 | `bad-registration-refuses-start` | R | `wave1_tree` + a registration naming (a) `brief-compose.py`, (b) a file that is absent; start | each: rc **2**, a line beginning `FAIL:` that contains `scripts/explainer-pages.json` | starts, rc 0 | S3 |
 | 10 | `stop-under-bad-registration` | R | tree of 7, server started; the registration is then overwritten with 9(a); `--status`, then `--stop` | `--status` rc 0; `--stop` rc 0 and the port stops answering | NOT RUN today (no registration exists) | S3 |
 | 11 | `generator-suite-without-hook` | R | `tracked_tree` with `.claude/hooks/regen-features-page.sh` dropped; `gen-features-page.py --self-test` | rc 0 | rc 1 | S4 |
 | 12 | `hook-suite-without-hook` | R | same tree; `check-regen-features-hook.py --self-test` | rc 1, four `[FAIL]` lines | the script is absent | S4 |
-| 13 | `server-suite-wave1-only` | R | `wave1_tree`; `explainer-serve.py --self-test` | rc 4; its `NOT RUN:` lines are exactly Task 9's two names; no traceback | rc 1 | S6 |
+| 13 | `server-suite-wave1-only` | R | `wave1_tree`; `explainer-serve.py --self-test` | **rc 0 with every case run** (spec §5): no `NOT RUN:` line, no `[FAIL]` line, no traceback | rc 1 | S6 (Task 9) |
 | 14 | *the ratchet* | — | `--run --require <list>` when a target outside the list is MET | rc 1; that target's line ends `— add it to --require` | — | S1 |
+| 16 | `page-root-per-project` | R | `wave1_tree` + the seed page, `HOME` and `EXPLAINER_SERVE_ROOT=<tree>/docs/explainers` inside the tree; compose a two-line fragment with `--source` the seed; start; `GET` it | the page is under `<tree>/docs/explainers`, `GET` 200 with `id="qbox"`, and `<HOME>/explainers` does not exist | added by Task 10, red there first (the composer ignores the variable today) | S6 (Task 10) |
 | 15 | *a required target cannot run* | — | `--run --require get-root` where no free port can be found | rc 2; `NOT RUN: get-root — …` | — | S1 |
 
-Targets `subset-gate-closed` and `subset-gate-fires` (done item 2) join in Task 6, which owns their mode.
+Targets `subset-gate-closed` and `subset-gate-fires` (done item 2) join in Task 6, which owns their mode; target 16
+(Q4-A's replacement, proven) is written by Task 10, which owns the page-root rule.
 
 **On `--stop` and the refusal** (backlog #762 asks for the order): the refusal belongs to the **start path
 only**. `main` keeps today's order — `--self-test`, the port error, `--stop`, `--status`, then `start()` — and
@@ -290,8 +316,10 @@ only**. `main` keeps today's order — `--self-test`, the port error, `--stop`, 
   implementation, then implement.
 - [ ] **Step 5 (Part B, the red evidence):** run `python3 scripts/check-explain-wave1.py --run --require
   closure-brief-compose`. Expected: rc 0; `MET: closure-brief-compose`; every R target `NOT MET` with the
-  *Today* column's observation, except 10 and 12 `NOT RUN` for the reason shown. Paste the output into the pull
-  request. An R target that is MET today is a target that cannot fail: STOP.
+  *Today* column's observation, except 10 and 12 `NOT RUN` for the reason shown. Targets 7 and 8 ARE run today:
+  their trees are built and the request is sent; the observation differs from MET because today's server ignores
+  the registration, and that difference is their red. Paste the output into the pull request. An R target that
+  is MET today is a target that cannot fail: STOP.
 - [ ] **Step 6 (mutations):** `check-shipping-sets.json` — Markdown exec edges dropped from `file_edges`;
   "one file brings the whole component" replaced by "only that file"; equality replaced by subset-of;
   the `subsets` package check removed. `check-explain-wave1.json` — the ratchet dropped; a NOT RUN required
@@ -300,7 +328,7 @@ only**. `main` keeps today's order — `--self-test`, the port error, `--stop`, 
 - [ ] **Step 7 (CI and the record):** add two CI steps after `check-shipping-sets self-test`:
   `python3 scripts/check-explain-wave1.py --self-test` and `python3 scripts/check-explain-wave1.py --run
   --require closure-brief-compose`. Rewrite backlog row 762 as done by this pull request; add the roadmap block.
-- [ ] **Step 8:** wiring pins; commit with explicit paths.
+- [ ] **Step 8:** wiring pins; commit with explicit paths; **Footer**.
 
 **FAILS IF:** `--component-closure … skill-explain-topic --subset explain-wave-1` on today's tree does not exit
 1 with exactly 14 `outside:` lines and the summary `22 components, 15.75 h next-project`; or the run of Step 5
@@ -314,8 +342,9 @@ bad-registration refusal (9) and the `--stop` order (10) are not each a named ta
 
 ### Task 2: Move the serve copy (spec §5 table row 3; §8 Q1-A1)
 
-A move, not a change: the text is unchanged except `ROOT` → `REPO`. No target turns green here; the server
-still names the runner in `REGEN_RUNNER` and the tables.
+A move, not a change: the text is unchanged except `ROOT` → `REPO` and the flag rename below. One target turns
+green here, `get-root` (target 5): the server stops loading the runner to serve a page. The server still names the
+runner in `REGEN_RUNNER` and the tables, so no Refresh target moves.
 
 **Files:**
 - Modify: `scripts/explainer-serve.py` (receives the code; `_REGEN_MOD` and `_regen` are deleted; `serve_state`
@@ -323,6 +352,7 @@ still names the runner in `REGEN_RUNNER` and the tables.
 - Modify: `scripts/regen-pages.py` (the definitions leave; it binds each name from the server module it
   already loads in `regenerable`)
 - Modify: `scripts/mutations/explainer-serve.json`, `scripts/mutations/regen-pages.json`
+- Modify: `.github/workflows/ci.yml` (`--require` gains `get-root`)
 
 **Mutation manifests touched:** the 6 entries of `regen-pages.json` that anchor in the moved code (`fetch_master`
 never fetches; the fetch's second guard; `fetch_master` into any checkout inside the suite; `move_serve_copy`
@@ -332,12 +362,38 @@ move to `explainer-serve.json`. The server's entry "the suite does not arm regen
 **Interfaces:**
 - Moves, signatures unchanged: `CannotRun`, `_env`, `_git`, `_stop_git`, `_brief`, `lock_hint`, `main_of`,
   `_suite_may_write`, `fetch_master`, `_real_dir`, `tree_lock`, `_is_this_repository`, `serve_copy_path`,
-  `move_serve_copy`, `_inside_suite_tmp`, `refresh_serve_copy`, and the 13 constants they read (spec §9, step 2).
-- **Two suite guards stay two.** The server's `_suite_owns` keeps reading `_IN_SUITE`. The moved
-  `_inside_suite_tmp` reads its own flag, renamed `_COPY_IN_SUITE`, so a mutant of one flag leaves the other
-  guard standing. Both suites set both flags.
-- `regen-pages.py` keeps each moved name as a module attribute bound from the server
-  (`refresh_serve_copy = _server().refresh_serve_copy`, and so on), so its callers and its suite are unchanged.
+  `move_serve_copy`, `_inside_suite_tmp`, `refresh_serve_copy`, and the module globals they read (spec §9, step 2).
+  Enumerated by AST over the 16 definitions at `9bed395c`: the 12 constants `GIT_DRAIN`, `GIT_GRACE`,
+  `GIT_TIMEOUT`, `LOCK_FILE`, `LOCK_REL`, `LOCK_WAIT`, `MAIN_CHECKOUT_ENV`, `REPO_VARS`, `SERVE_COPY_ENV`,
+  `SERVE_COPY_LOCK_WAIT`, `SHA`, `_HELD_FDS`; plus `ROOT` (becomes the server's `REPO`; the server's own `ROOT` is
+  the page root and is NOT it) and the flag `_IN_SUITE` (renamed below). None of these names, nor any moved
+  function's, exists in `explainer-serve.py` today. Step 2's move script re-runs the enumeration and STOPS if
+  the set differs.
+- **Constants the runner still reads stay readable there.** Runner code that stays reads `LOCK_WAIT` (`fresh`),
+  `MAIN_CHECKOUT_ENV` and `_HELD_FDS` (`launch`), and its suite reads `GIT_TIMEOUT`, `LOCK_REL`, `SERVE_COPY_ENV`.
+  They are bound from the server like the functions. `_HELD_FDS` is a list that `tree_lock` mutates in place:
+  the binding shares the one object, and no code may reassign it (a reassignment would split it in two).
+- **Two suite guards stay two — named by their actual reads.** Today `_suite_may_write`
+  (`regen-pages.py:236`) and `refresh_serve_copy` (`:534`, `:536`) read `_IN_SUITE`; `_inside_suite_tmp`
+  (`:516-524`) reads no flag. After the move those three reads become `_COPY_IN_SUITE` (a new server global,
+  default `False`); the server's `_suite_owns` path in `serve_state` (`explainer-serve.py:2072`) keeps reading
+  the server's `_IN_SUITE`; `fresh` (`regen-pages.py:441`) stays in the runner on the runner's `_IN_SUITE`. So
+  a mutant that disarms one flag leaves the other guard standing, which is the property the comment at
+  `explainer-serve.py:2041-2044` names.
+- **`_inside_suite_tmp` and `_suite_owns` stay two bodies in one file.** The moved docstring is rewritten: it
+  is the copy guard's own test, kept apart from the fetcher guard's `_suite_owns` on purpose, one guard per
+  flag, so a merge ("one rule, one place") would recreate the single point of failure.
+- **Binding is eager, and the runner's suite writes into the server module.** `regen-pages.py` binds each
+  moved name at import (`refresh_serve_copy = _server().refresh_serve_copy`, and so on), with `_server()` a
+  cached loader. Eager, not a module `__getattr__`: PEP 562's `__getattr__` serves `module.attr` from outside,
+  never a bare global read inside the runner, and `except CannotRun` in the runner must name the server's
+  class object. A bound function resolves its globals in the SERVER's module, so every runner-suite write of
+  a moved global moves too: `globals()["_IN_SUITE"] = True` (`:856`) also sets `_server()._COPY_IN_SUITE = True`;
+  the `GIT_GRACE`/`GIT_DRAIN` override and its restore (`:1275-1277`, `:1294`) are written on `_server()`.
+  Checked at `9bed395c`: the runner suite's `globals()[...]` writes are exactly `_IN_SUITE`, `GIT_GRACE`,
+  `GIT_DRAIN` and `GROUP_GRACE` (read only by `end_group`, which stays); none writes a moved function's name.
+- The server's suite sets both its flags (`_IN_SUITE` and `_COPY_IN_SUITE`); it no longer reaches through
+  `_regen()`.
 - The cases the 6 moved mutations name move to the server's suite under the same names.
 
 **Enumerated Behaviors**
@@ -347,23 +403,31 @@ move to `explainer-serve.json`. The server's entry "the suite does not arm regen
 | 1 | Pages are served from the serve copy | this repository, any tracked page `GET` | byte-identical to today's response (the existing serve-copy cases, unchanged) |
 | 2 | The server no longer loads the runner to serve a page | a tree with `regen-pages.py` removed, `GET /` | 200 (today: no response) |
 | 3 | A suite write outside the suite's directory is refused | each of the 6 moved cases | as today, now in the server's suite |
-| 4 | One flag does not disarm both guards | `_COPY_IN_SUITE = False` with `_IN_SUITE = True`, a write outside | `_suite_owns` still refuses |
-| 5 | The runner still refreshes the copy | `regen-pages.py`'s own serve-copy cases | unchanged, through the bound names |
+| 4 | One flag does not disarm both guards, in either direction | ONE case: (a) `_COPY_IN_SUITE = False`, `_IN_SUITE = True`, `serve_state` over a checkout outside the suite's directory; (b) `_IN_SUITE = False`, `_COPY_IN_SUITE = True`, `_suite_may_write` on a path outside | (a) `_suite_owns` refuses, nothing is fetched; (b) `_suite_may_write` raises `CannotRun` |
+| 5 | The runner still refreshes the copy | `regen-pages.py`'s own serve-copy cases | unchanged, through the bound names; its refusal cases still refuse (the copy guard is armed through `_server()._COPY_IN_SUITE`) |
+| 6 | The runner suite's grace override reaches `_stop_git` | the signal case at `regen-pages.py:1268-1296`, grace 0.5 s set on `_server()` | the measured wait after the signal is under 2 s; fails if it is about 5 s (the override landed in the wrong module) |
 
-- [ ] **Step 1 (red):** add behaviours 2 and 4 to the server's suite. Run it. Expected: both `[FAIL]`.
+- [ ] **Step 1 (red):** add behaviours 2 and 4 to the server's suite and behaviour 6's elapsed-time assertion
+  to the runner's signal case. Run both. Expected: behaviours 2 and 4 `[FAIL]` (4 has no `_COPY_IN_SUITE`
+  to set); behaviour 6 passes today, and is red-checked by moving the code WITHOUT the `_server()` write first
+  (Step 3 records that intermediate run).
 - [ ] **Step 2:** record both suites' case counts, then move the code with a script, so the edit is repeatable
   and the moved text can be diffed against its source.
 - [ ] **Step 3 (green):** both suites rc 0. The sum of the two declared counts equals the sum before plus the
   2 new cases; the server's count rose by the moved cases plus 2, the runner's fell by the moved cases.
+  Behaviour 6's control: with the `_server()` grace write removed, the runner's signal case goes `[FAIL]`.
 - [ ] **Step 4:** move the 6 manifest entries; re-bind; all-manifest anchor resolve;
   `check-plan-code.py --mutate . --only scripts/explainer-serve.py` and `--only scripts/regen-pages.py`.
-- [ ] **Step 5:** `python3 scripts/check-explain-wave1.py --run --require closure-brief-compose` still rc 0
-  (no R target may turn MET here except `get-root`; if it does, add it to `--require` in this pull request).
-- [ ] **Step 6:** wiring pins; commit.
+- [ ] **Step 5:** add `get-root` to the CI step's `--require`, then
+  `python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,get-root` rc 0. `get-root` NOT
+  MET STOPS the task; any other R target turning MET STOPS it too (it would mean the move changed behaviour).
+- [ ] **Step 6:** wiring pins; commit; **Footer**.
 
 **FAILS IF:** a tracked page's response in this repository differs from master's; either suite exits non-zero;
 the summed case count is not the sum before plus 2; or `git diff` of the moved definitions against their
-source shows any change other than `ROOT` → `REPO` and the flag's name.
+source shows any change other than `ROOT` → `REPO`, the three reads `regen-pages.py:236`, `:534`, `:536`
+renamed `_IN_SUITE` → `_COPY_IN_SUITE`, and `_inside_suite_tmp`'s docstring; or behaviour 6's control does not
+go red; or `get-root` is not in CI's `--require` after this pull request.
 
 ---
 
@@ -428,25 +492,29 @@ existing "the regenerable pages are the four live ones" case gets an entry if it
 | 10 | A bad table (Review Focus 2) | a `REGENERABLE` value `"../x.py"`; a non-literal table; an empty table | the same refusal |
 | 11 | `--stop`, `--status` under a bad registration | a running server; the file is then made bad | `--status` rc 0; `--stop` rc 0, the port closes |
 | 12 | A registration changed while running (Review Focus 3) | a running server with no registration; a good one is written | Refresh still answers 400 until a restart |
-| 13 | The runner owns the table | `regen-pages.py`'s suite | `sorted(REGENERABLE)` is the four live keys; `regenerable()` returns it without loading the server |
+| 13 | The runner owns the table | `regen-pages.py`'s suite | `sorted(REGENERABLE)` is the four live keys; an AST read of `regen-pages.py`'s own source finds `REGENERABLE` a module-level literal, and `regenerable()`'s body contains no `spec_from_file_location` call (the module still loads the server eagerly, Task 2; this case asserts where the TABLE lives, not what is imported) |
 
-- [ ] **Step 1 (red):** write behaviours 1–3 and 5–12 as cases of the server's suite, over directories the
+- [ ] **Step 1 (red):** write behaviours 1–3 and 5–13 as cases of the server's suite, over directories the
   suite builds (a fixture registration, a fixture runner that writes a sentinel when run, fixture generators).
   Run it. Expected: each `[FAIL]`.
 - [ ] **Step 2 (green):** move the tables; write the registration file; implement `register_pages` and the
   `_regenerate` branches. In this task the suite's remaining table-reading cases call `register_pages()` on the
   real `scripts/` at the top of the suite (Task 4 replaces that).
 - [ ] **Step 3:** the closure: `--component-closure … explainer-serve --expect …` (behaviour 2 of Task 1) rc 0;
-  `… regen-pages --expect <its 19>` — derive the 19 by running the command once without `--expect` equality in
-  mind and STOP if the summary is not `19 components, 14.25 h next-project`.
+  and `… regen-pages --expect <the 20>` rc 0 with the summary `regen-pages: 20 components, 14.75 h next-project`,
+  where the 20 are today's, literally: `agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,check-features,check-goal-status,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,gen-goals-page,gen-work-lines,goal-tree,hook-regen-features-page,page-chrome,page-markup,regen-pages,session-state`. Registration does not shrink the runner's closure: the runner
+  still loads the server and the generators itself. Its drop to 19 is cut D's (Task 5, Step 5), measured on a
+  `git archive` copy of `9bed395c` with only the hook's path removed from `gen-features-page.py`.
 - [ ] **Step 4:** `python3 scripts/check-explain-wave1.py --run` and add every target now MET to the CI step's
   `--require`. Expected newly MET: `closure-skill`, `closure-server`, `get-root`, `refresh-no-registration`,
   `refresh-generator-absent`, `refresh-unknown-key`, `bad-registration-refuses-start`,
-  `stop-under-bad-registration`. One that is still NOT MET STOPS the task.
+  `stop-under-bad-registration` (`get-root` is already required, Task 2). One that is still NOT MET STOPS the
+  task.
 - [ ] **Step 5 (mutations):** the request's `page` passed through unchecked; a body field appended to the argv;
   the marker check dropped; the bare-name check dropped; the "exactly one key" check dropped; the 404 branch
   dropped (the runner starts); `start()` not calling `register_pages`; `stop()` calling it. Re-bind the 5 moved.
-- [ ] **Step 6:** `--map` (0 gaps) and `--closure docs/marketplace/shipping-sets.json`; wiring pins; commit.
+- [ ] **Step 6:** `--map` (0 gaps) and `--closure docs/marketplace/shipping-sets.json`; wiring pins; commit;
+  **Footer**.
 
 **FAILS IF:** any target of Step 4 is NOT MET; in this repository a `/regenerate` response for any of the four
 keys differs from master's; the text of `explainer-serve.py` still contains `regen-pages.py` or any generator's
@@ -459,6 +527,8 @@ Spec §5 (*Server self-test*). After Task 3 the suite passes only where the real
 
 **Files:**
 - Modify: `scripts/explainer-serve.py` (the suite only), `scripts/mutations/explainer-serve.json`
+- Modify, only if Task 3 left the case's name saying "the server's": `scripts/regen-pages.py` (that one case's
+  name), `scripts/mutations/regen-pages.json` (an `expect` naming it). Its count does not change.
 
 **Mutation manifests touched:** `explainer-serve.json` — entries whose `expect` names a re-homed case.
 
@@ -469,8 +539,12 @@ Spec §5 (*Server self-test*). After Task 3 the suite passes only where the real
   generators, and returns it. Every case that read `REGENERABLE`, `PAGE_SOURCES` or `REGEN_TIMEOUTS` reads the
   tables registered from that directory.
 - The two assertions about the REAL table — "the regenerable pages are the four live ones" and the retired
-  dashboard key's absence — leave the server's suite; the runner's suite already owns the first and gains the
-  second.
+  dashboard key's absence (the `"dashboard" not in REGENERABLE` / `PAGE_SOURCES` clauses of case 15.15) — leave
+  the server's suite. The runner's suite already makes BOTH, in one case: `regen-pages.py:1045-1046`, "the real
+  page table is the server's REGENERABLE: the four live pages, the retired dashboard absent". So this task edits
+  no runner code; that case's name is reworded only if Task 3 left it saying "the server's" (its table is the
+  runner's own after Task 3). 15.15's url clause (`retired_target` → `/dashboard-archive`) decides by NAME
+  (`explainer-serve.py:340`, `RETIRED_FILES`) and stays.
 
 **Enumerated Behaviors**
 
@@ -484,9 +558,9 @@ Spec §5 (*Server self-test*). After Task 3 the suite passes only where the real
   spec records, an `IndexError` where the first case reads the table.
 - [ ] **Step 2 (green):** write `_fixture_registration`; re-home the table-reading cases; move the two
   real-table assertions. Run the suite here (rc 0) and in the `wave1_tree`: the only failures left are the
-  two real-page cases Task 9 owns, by name.
+  two archive-file cases Task 9 re-homes, by name.
 - [ ] **Step 3:** behaviour 2 by hand; paste the two summaries into the pull request.
-- [ ] **Step 4:** re-bind manifest entries; wiring pins; commit.
+- [ ] **Step 4:** re-bind manifest entries; wiring pins; commit; **Footer**.
 
 **FAILS IF:** the suite run in a `wave1_tree` prints a traceback, or fails a case other than the two Task 9
 names; or the suite's count in this repository fell by more than the two moved assertions.
@@ -531,7 +605,10 @@ interface; CI's step is its caller (`check-ratchet-contract.py`).
 - [ ] **Step 3 (green):** both suites rc 0 here; the three targets MET; add them to `--require`.
 - [ ] **Step 4 (mutations, `check-regen-features-hook.json`):** the presence case passes when the file is
   absent; the "warned" case accepts a silent exit 0 (the broken hook of behaviour 3).
-- [ ] **Step 5:** `--map`, `--closure`, `check-ratchet-contract.py`; wiring pins; commit.
+- [ ] **Step 5:** `--map`, `--closure`, `check-ratchet-contract.py`; and the runner's closure
+  `--component-closure … regen-pages --expect <the 19>` rc 0 with `regen-pages: 19 components, 14.25 h
+  next-project`, where the 19 are Task 3 Step 3's 20 minus `hook-regen-features-page`; wiring pins; commit;
+  **Footer**.
 
 **FAILS IF:** `closure-generator` is NOT MET or its output names `hook-regen-features-page`; with the hook
 removed the generator's suite exits non-zero, or the hook's script does not exit 1 with four `[FAIL]` lines;
@@ -576,11 +653,11 @@ or the generator's count did not fall by exactly 4.
   `subset-gate-closed` (behaviour 1, on the live tree) and `subset-gate-fires` (behaviour 2, on a
   `tracked_tree` copy it edits) in `check-explain-wave1.py`. Run both suites. Expected: `[FAIL]`.
 - [ ] **Step 2 (green):** implement; both suites rc 0; both targets MET; add them to `--require`, which is now
-  every target except `server-suite-wave1-only`.
+  every target except `server-suite-wave1-only` (Task 9) and `page-root-per-project` (Task 10).
 - [ ] **Step 3 (mutations):** the subset's declaration replaced by the whole package's (behaviour 2 then
   passes silently); the set-name prefix dropped; rc 1 returned for 0 gaps. In `check-explain-wave1.json`:
   `subset-gate-fires` accepting any rc 1. **The mutation of behaviour 2 is not exempted anywhere** (spec §6).
-- [ ] **Step 4:** add the CI step `shipping subset explain-wave-1 is closed`; wiring pins; commit.
+- [ ] **Step 4:** add the CI step `shipping subset explain-wave-1 is closed`; wiring pins; commit; **Footer**.
 
 **FAILS IF:** behaviour 1 does not exit 0 with `0 gaps`; behaviour 2 does not exit 1 with exactly that line and
 `1 gaps`; or rc 2 is read as either.
@@ -589,13 +666,23 @@ or the generator's count did not fall by exactly 4.
 
 **Files:** Modify `docs/marketplace/spend-log.md`, `docs/roadmap-to-launch.md`.
 
+**Enumerated Behaviors**
+
+| # | Behavior | Trigger | Expected |
+|---|---|---|---|
+| 1 | The cuts' row re-derives | the re-derivation script over `spend-log.md` | the row's minutes equal the sum of its listed runs |
+| 2 | No cut run is missing | the same script, given the commits of Tasks 2–5 | every build, fold and review run of those tasks has a line; it exits 1 naming a missing one |
+| 3 | Times are clock times | each line's Start and End | `mm-dd hh:mm`, End after Start |
+
+- [ ] **Step 0 (red):** write the re-derivation script (scratch; its text is pasted into the pull request) and
+  run it before the row exists. Expected: exit 1, "row Cuts A and D absent".
 - [ ] **Step 1:** under a new heading `## Wave 1 (explain plugin)` add the run table — columns `Run | Task |
   Kind (build / fold / review) | Start | End | Minutes` — holding every run line the slices recorded.
 - [ ] **Step 2:** add the row **Cuts A and D**: the runs of Tasks 2, 3, 4 (cut A) and 5 (cut D); summed minutes;
   number of runs; review rounds; elapsed time, labelled and not used. State that no argued figure exists to
   compare with, and that cut C moved to wave 4 (spec §8 Q2).
 - [ ] **Step 3:** re-derive the sum from the listed runs with a one-line script and paste its output in the
-  pull request; `python3 scripts/check-docs.py`; commit.
+  pull request; `python3 scripts/check-docs.py`; commit; **Footer**.
 
 **FAILS IF:** a time is not a clock time taken from `date`; the row's sum is not the sum of its listed runs; or
 a run of Tasks 2–5 has no line.
@@ -629,9 +716,14 @@ manifest if one exists (the implementer checks `scripts/mutations/` and adds one
 - A suite with NOT RUN cases prints, before its summary line, `<k> cases NOT RUN`; its summary stays
   `<passed>/<ran> … passed`, last.
 - `ask_answerer.py` gains a load of `fixture_git.py` (inside the set; `closure-skill` is unaffected).
-- Callers: `check-plan-code.py` treats a control suite's rc 4 as NOT green and says so in its own words
-  (`CANNOT RUN — <name> --self-test left <k> cases NOT RUN; a control must run every case. NOT CHECKED.`), its
-  rc 2; `check-selftest-counts.py` reports rc 4 as CANNOT RUN (its exit 2) naming the count.
+- Callers: `check-plan-code.py` ALREADY treats a control that exits 4 as not green: `control_is_green`
+  (`check-plan-code.py:1125-1140`) is `rc == 0 and summary_total(out) is not None`, and the caller at `:2504`
+  appends `CANNOT RUN — control run of <name> did not prove the suite works (exit <rc>) …` and skips that
+  file's mutations. **What is NEW is only the message:** when the control's rc is 4, the line says WHY —
+  `CANNOT RUN — <name> --self-test left <k> cases NOT RUN; a control must run every case. NOT CHECKED.`,
+  `<k>` read from the `<k> cases NOT RUN` line. The process rc is the existing path's: behaviour 5 asserts it
+  by RUNNING the harness over the fixture (the rc is observed, not cited), so Step 1's case is red today on the
+  message clause alone. `check-selftest-counts.py` reports rc 4 as CANNOT RUN (its exit 2) naming the count.
 
 **Enumerated Behaviors**
 
@@ -641,7 +733,7 @@ manifest if one exists (the implementer checks `scripts/mutations/` and adds one
 | 2 | A NOT RUN | `suite_rc(5, 5, 2)` | 4 |
 | 3 | A failure and a NOT RUN | `suite_rc(4, 5, 2)` | 1 |
 | 4 | Nothing ran (Review Focus 6) | `suite_rc(0, 0, 3)` | 2 |
-| 5 | The harness meets rc 4 | a fixture suite exiting 4 as a mutation control | the harness exits 2 with the sentence above; never "caught", never "survived" |
+| 5 | The harness meets rc 4 | a fixture suite exiting 4 as a mutation control | the report holds the NEW sentence (red today: today's line is the generic "did not prove the suite works"); the process rc observed by the run is non-zero and the tally is not printed as a verdict; never "caught", never "survived" |
 | 6 | The count check meets rc 4 | the same suite | exit 2, the line names `NOT RUN` |
 | 7 | This repository | every suite in CI | rc 0; no `NOT RUN:` line |
 
@@ -650,7 +742,7 @@ manifest if one exists (the implementer checks `scripts/mutations/` and adds one
 - [ ] **Step 2 (green):** implement; the three wave-1 suites end with `return fixture_git.suite_rc(...)`.
 - [ ] **Step 3 (mutations):** `suite_rc` returning 0 for a NOT RUN; returning 4 when a case failed; the harness
   reading rc 4 as green.
-- [ ] **Step 4:** wiring pins for all six scripts; commit.
+- [ ] **Step 4:** wiring pins for all six scripts; commit; **Footer**.
 
 **FAILS IF:** any suite in this repository exits other than 0; a suite with a failed case exits 4; or the
 mutation harness reports a mutation as caught or survived under a control that exited 4.
@@ -659,9 +751,23 @@ mutation harness reports a mutation as caught or survived under a control that e
 
 **Files:**
 - Modify: `scripts/explainer-serve.py`, `scripts/ask_answerer.py`, `scripts/brief-compose.py` (suites only)
-- Modify: their three manifests; `.github/workflows/ci.yml` (`--require all`)
+- Modify: `scripts/regen-pages.py` (suite only: it receives the two archive-file reads), and the count pins
+  `check-selftest-counts.py` holds for it
+- Modify: their four manifests; `.github/workflows/ci.yml` (`--require all`)
 
-**Mutation manifests touched:** `explainer-serve.json`, `ask_answerer.json`, `brief-compose.json`.
+**Mutation manifests touched:** `explainer-serve.json`, `ask_answerer.json`, `brief-compose.json`,
+`regen-pages.json`.
+
+**The server's suite has NO real half** (spec §5: "runs every case in a tree that holds only the wave-1 set";
+FAILS IF "exit 0 with every case run"). Its two archive cases are fixture cases outright: the suite writes a page
+root holding `dashboard-archive.html` and `work-lines-archive.html` with an `ARCHIVED` marker, and in ONE case
+drives `GET /dashboard` and `GET /work-lines` through `do_GET` to the 302 and then `GET`s the archive url, which
+must serve that body. The same case is driven at a second page root whose records lack `ARCHIVED`, where it must
+fail. The two real-file reads (`explainer-serve.py:3644-3645`, `:3648-3649` today) move under their present
+names to `regen-pages.py`'s suite — this repository's own, outside the set, beside its real-table case — so
+nothing that checked the tracked files is lost. Nothing in those two cases needs a file the suite cannot write:
+`retired_target`/`retired_name` decide by name (`:340`, `:1068`, `:1094`), so no erratum is needed. §6 step 2's
+"its real-page cases if §8 Q7 answers A" therefore names an empty list for the server, which is what §5 asks.
 
 **Interfaces:** each case below is split in two. The **fixture half** writes the page it needs into the suite's
 temporary tree and always runs. The **real half** keeps its present name and assertion, runs when this
@@ -670,8 +776,7 @@ in this tree")`. The expected NOT RUN lists, which Task 11 asserts exactly:
 
 | Script | Real half — the case's name | Reads |
 |---|---|---|
-| `explainer-serve.py` | `...and its archive record is a real, tracked file that says it is ARCHIVED` | `docs/explainers/dashboard-archive.html` |
-| `explainer-serve.py` | `...and the archive it redirects to is a real, tracked file that says it is ARCHIVED` | `docs/explainers/work-lines-archive.html` |
+| `explainer-serve.py` | **none** — see above; the two archive-file reads moved to `regen-pages.py`, which does not ship | — |
 | `ask_answerer.py` | `fixture: the repository holds a tracked page with a fragment, a tray and a plain h2` | any `docs/explainers/*.fragment.html` with its page |
 | `brief-compose.py` | `every real fragment in docs/explainers/ composes — 0 refused, and there are some (26 on 2026-10-27)` | `docs/explainers/*.fragment.html` |
 
@@ -683,28 +788,35 @@ and `fixture_git.py` have no such case: their list is empty.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | This repository | each of the three suites | rc 0; no `NOT RUN:` line; counts rose by the fixture halves |
-| 2 | A fresh repository | each suite in a `wave1_tree` | rc 4; `NOT RUN:` lines exactly the table's names for that script; no `[FAIL]` |
-| 3 | The fixture half can fail | a fixture page without `ARCHIVED` / without a tray / a fragment that must be refused | the case fails |
-| 4 | The real half still bites here | this repository with `work-lines-archive.html` emptied | the real half `[FAIL]`s (it does not turn NOT RUN: the file is present) |
+| 1 | This repository | each of the three suites, and `regen-pages.py`'s | rc 0; no `NOT RUN:` line; the server's count fell by exactly 1 (two archive-file cases became one fixture case), the runner's rose by exactly 2, the others by their fixture halves |
+| 2 | A fresh repository | each suite in a `wave1_tree` | `explainer-serve.py` **rc 0**, no `NOT RUN:` line; `ask_answerer.py` and `brief-compose.py` rc 4, `NOT RUN:` lines exactly the table's names; no `[FAIL]` in any |
+| 3 | The fixture half can fail | an archive record without `ARCHIVED` / a page without a tray / a fragment that must be refused | the case fails |
+| 4 | The real reads still bite here | this repository with `work-lines-archive.html` emptied | `regen-pages.py`'s moved case `[FAIL]`s |
 | 5 | An empty real set here | this repository's `docs/explainers/` present with no fragment | `brief-compose.py`'s real half fails, as today ("an empty set is a failure") |
 
-- [ ] **Step 1 (red):** run each suite in a `wave1_tree`. Expected: rc 1, the four cases `[FAIL]`.
-- [ ] **Step 2 (green):** split the cases. Behaviours 1 and 2 by run; paste the six summaries.
-- [ ] **Step 3:** target `server-suite-wave1-only` is MET; the CI step becomes `--run --require all`.
+- [ ] **Step 1 (red):** run each suite in a `wave1_tree`. Expected: rc 1; the server's two archive cases and
+  the ask/compose real cases `[FAIL]`.
+- [ ] **Step 2 (green):** re-home the server's two cases as above; split the ask/compose cases. Behaviours 1
+  and 2 by run; paste the seven summaries.
+- [ ] **Step 3:** target `server-suite-wave1-only` (rc 0, every case run) is MET; the CI step becomes
+  `--run --require all`.
 - [ ] **Step 4 (mutations):** "absent" widened to "absent or unreadable" (behaviour 4 turns NOT RUN); a real
   half that calls `not_run` when the directory exists and is empty (behaviour 5); a fixture half that reads the
-  repository's page. Re-bind entries that named the four cases.
-- [ ] **Step 5:** wiring pins; commit.
+  repository's page; the server's archive case reading `REPO / "docs/explainers"` instead of its own root (it
+  then fails in a `wave1_tree`). Re-bind entries that named the moved cases.
+- [ ] **Step 5:** wiring pins; commit; **Footer**.
 
-**FAILS IF:** in a `wave1_tree` a suite exits other than 4, prints a `NOT RUN:` line outside its list, or lacks
-one inside it; or in this repository any of the three prints a `NOT RUN:` line.
+**FAILS IF:** in a `wave1_tree` the server's suite exits other than 0 or prints any `NOT RUN:` line; the other two
+exit other than 4, print a `NOT RUN:` line outside their list, or lack one inside it; or in this repository any
+suite prints a `NOT RUN:` line, or `regen-pages.py`'s suite lacks the two moved archive cases.
 
 ### Task 10: `~/explainers` is per project, and the first page gets a tray (spec §8 Q4-A)
 
 **Files:**
 - Modify: `scripts/brief-compose.py` (`ROOT`; the two refusals that name the explainers directory and the
   missing tray), `scripts/mutations/brief-compose.json`
+- Modify: `scripts/check-explain-wave1.py` (target 16), `scripts/mutations/check-explain-wave1.json`,
+  `.github/workflows/ci.yml` (`--require` gains it)
 - Create: `.agents/skills/explain-topic/seed-page.html`
 - Modify: `.agents/skills/shared/explainer-delivery.md`, `.agents/skills/explain-topic/SKILL.md`
 - Modify: `docs/marketplace/shipping-sets.json` (the seed page joins `skill-explain-topic`'s installed files;
@@ -721,8 +833,22 @@ one inside it; or in this repository any of the three prints a `NOT RUN:` line.
   contract runs is run with `EXPLAINER_SERVE_ROOT="$PWD/docs/explainers"`, and a second project on the same
   machine also sets `EXPLAINER_SERVE_PORT`. The sentence that `~/explainers/` IS this repository's
   `docs/explainers/` becomes a note about this repository's own machine. `scripts/bootstrap-explainers.sh` is
-  no longer named as a step; it stays in this repository, outside the set. **No bootstrap ships** (see
-  *Choices the spec left open*, 1).
+  no longer named as a step; it stays in this repository, outside the set.
+- **The replacement, named (spec §8 Q4-A: "`bootstrap-explainers.sh` (or its replacement) joins the set").** The
+  replacement is the PAGE-ROOT RULE above — `EXPLAINER_SERVE_ROOT` else `~/explainers` — as code in
+  `explainer-serve` (`explainer-serve.py:144`, today), `ask-answerer` (`ask_answerer.py:104`, today) and
+  `brief-compose` (`served_root`, this task), plus the one contract sentence in `contract-explainer-delivery`.
+  All four are members of §3's set already, so the replacement JOINS the set by construction and the set stays
+  eight: no new component, no new file outside them. Nothing in the code requires a bootstrap: every reader of
+  the page root reads the variable at start, and none follows or creates a symlink. **No bootstrap ships**
+  (see *Choices the spec left open*, 1).
+- **The case that proves it:** target 16, `page-root-per-project` (Task 1's table), written red here: in a
+  `wave1_tree` with `HOME` and `EXPLAINER_SERVE_ROOT=<tree>/docs/explainers` both inside the tree, compose a
+  fragment with `--source` the seed page, start the server, `GET` the page: it is under `<tree>/docs/explainers`,
+  `GET` returns 200 with `id="qbox"`, and `<HOME>/explainers` does not exist. Today it is NOT MET: the composer
+  writes to `<HOME>/explainers` (`brief-compose.py:76`). With it: the contract's executable edges (`exec_edges`
+  over `explainer-delivery.md`) do not include `scripts/bootstrap-explainers.sh`, and `closure-skill` is still
+  8 components.
 - **The seed page:** a minimal page with invented text and a working tray (`id="tray"`, `id="qbox"`, the
   `/questions` form), written by composing a two-line fragment with today's `brief-compose.py` from a current
   tray page — never typed by hand. `brief-compose.py`'s "no page … contains an Ask tray" refusal ends with the
@@ -741,17 +867,21 @@ one inside it; or in this repository any of the three prints a `NOT RUN:` line.
 | 5 | Following the remedy | the same, with `--source` the seed page | rc 0; the page holds `id="qbox"` |
 | 6 | The seed is current | the suite | the seed's tray equals the tray lifted from a freshly composed page |
 | 7 | The closure did not grow | `closure-skill`, `closure-brief-compose` | still MET |
+| 8 | The replacement is delivered | target 16 `page-root-per-project`; `exec_edges(root, ".agents/skills/shared/explainer-delivery.md")` | MET; the edge set lacks `scripts/bootstrap-explainers.sh` |
 
-- [ ] **Step 1 (red):** behaviours 1 and 3–6 as cases of `brief-compose.py`'s suite. Expected: `[FAIL]`.
+- [ ] **Step 1 (red):** behaviours 1 and 3–6 as cases of `brief-compose.py`'s suite, and target 16 in
+  `check-explain-wave1.py` (its manifest gains "target 16 accepts a page under `<HOME>/explainers`"). Expected:
+  `[FAIL]`, and target 16 NOT MET.
 - [ ] **Step 2 (green):** implement; build the seed page with the composer; edit the two Markdown files.
 - [ ] **Step 3:** `python3 scripts/check-explainer-delivery.py`, `--map`, `--closure`, `--closure … --subset
   explain-wave-1` (the contract's commands still resolve; 0 gaps), and `check-explain-wave1.py --run --require all`.
 - [ ] **Step 4 (mutations):** `served_root` ignoring the variable; the refusal dropping the remedy; the seed
   comparison weakened to "has a tray".
-- [ ] **Step 5:** wiring pins; commit.
+- [ ] **Step 5:** wiring pins; commit; **Footer**.
 
 **FAILS IF:** with `EXPLAINER_SERVE_ROOT` set, a compose reads or writes under `~/explainers`; an empty root
-with the seed as `--source` does not yield a page with `id="qbox"`; or `closure-skill` is no longer MET.
+with the seed as `--source` does not yield a page with `id="qbox"`; `closure-skill` is no longer MET; target 16
+is NOT MET; or the contract still names `bootstrap-explainers.sh` as a step.
 
 ---
 
@@ -766,14 +896,21 @@ with the seed as `--source` does not yield a page with `id="qbox"`; or `closure-
 **Mutation manifests touched:** `check-explain-wave1.json`.
 
 **Interfaces (produces):** `python3 scripts/check-explain-wave1.py --acceptance --world <dir> [--port <n>]`.
-- It builds an isolated world under `<dir>` and runs every step through `scripts/mkt_isolate.py --root <world>
-  --allow <commands> --cwd <repo> --port <n> -- …`. `<repo>` is a `wave1_tree` plus the seed page, in a fresh
-  `git init` repository inside the world. The world's page root is `<repo>/docs/explainers`, created empty,
-  reached by `EXPLAINER_SERVE_ROOT`. The port is one the command found free and is never 7391.
+- It uses `mkt_isolate` as a LIBRARY, the way `scripts/mkt_stage.py:85` does (`from mkt_isolate import
+  CannotRun, World, build_world, preflight, run_isolated`), never its CLI per step: the CLI's `main` calls
+  `build_world` on every invocation (`mkt_isolate.py:483-512`), and `build_world` refuses a root that is not
+  empty (`:181`), so a second CLI call into one world — or a first call after the repository was written into
+  it — cannot run. The order, once each: `build_world(<dir>/world, allow)` on an empty directory; `preflight(world,
+  port)` with the chosen port, any reason → CANNOT RUN; then the `wave1_tree` plus the seed page is written into
+  `<world.root>/repo` and `git init`-ed; then each step is ONE `run_isolated(world, argv, cwd=<world.root>/repo,
+  timeout)` call (`:431`; it re-checks `boundary` and `measured` itself, and requires `cwd` inside the world
+  root). The server's start and its `--stop` are separate calls. The world's page root is
+  `<repo>/docs/explainers`, created empty, reached by `EXPLAINER_SERVE_ROOT` in the env `run_isolated` passes.
+  The port is one the command found free and is never 7391.
 - Steps, each printed as `STEP <n> <name>: rc <observed> (expected <e>) — MET|NOT MET`:
-  1. `page_chrome.py`, `page_markup.py`, `fixture_git.py` `--self-test`: rc 0, no `NOT RUN:` line.
-  2. `explainer-serve.py`, `ask_answerer.py`, `brief-compose.py` `--self-test`: rc 4, `NOT RUN:` lines exactly
-     Task 9's table.
+  1. `page_chrome.py`, `page_markup.py`, `fixture_git.py`, **`explainer-serve.py`** `--self-test`: rc 0, no
+     `NOT RUN:` line (the server's by spec §5, "exit 0 with every case run").
+  2. `ask_answerer.py`, `brief-compose.py` `--self-test`: rc 4, `NOT RUN:` lines exactly Task 9's table.
   3. `brief-compose.py` composes a two-line fragment with `--source` the seed page: rc 0.
   4. The server starts; `GET` of the composed page returns 200; the body holds `id="qbox"`; `--stop` rc 0.
   5. Every command the delivery contract runs resolves from the repository root (read from the contract with
@@ -794,15 +931,16 @@ with the seed as `--source` does not yield a page with `id="qbox"`; or `closure-
 | 4 | A read outside the world | a fixture script that opens a file of the source repository | step 7 NOT MET, naming the path |
 | 5 | It cannot start | `--port` naming a port in use; a world path that is not writable | rc 2; `CANNOT RUN`; never rc 0 |
 | 6 | Port 7391 | `--port 7391` | refused, rc 2 |
+| 7 | One world, many steps | the live run | `build_world` is called exactly once per run, before the repository is written (a counting stub in the suite); every step's `cwd` is inside `world.root` |
 
-- [ ] **Step 1 (red):** behaviours 2–6 as suite cases over fixture sets. Expected: `[FAIL]`.
+- [ ] **Step 1 (red):** behaviours 2–7 as suite cases over fixture sets. Expected: `[FAIL]`.
 - [ ] **Step 2 (green):** implement.
 - [ ] **Step 3 (the run):** `python3 scripts/check-explain-wave1.py --acceptance --world "$(mktemp -d)"`.
   Expected: rc 0. Write its whole output, the commit it ran against and the clock time into
   `docs/marketplace/wave-1-acceptance.md`.
 - [ ] **Step 4 (mutations):** step 2 accepting rc 0; step 4 not reading the body; step 7's path check dropped;
-  CANNOT RUN returning 0.
-- [ ] **Step 5:** wiring pins; commit.
+  CANNOT RUN returning 0; `build_world` called per step (behaviour 7).
+- [ ] **Step 5:** wiring pins; commit; **Footer**.
 
 **FAILS IF:** any step's rc is not the stated one; the page is served without `id="qbox"`; the capture records a
 Python read outside the copied set and the world; either narrowing check finds this repository's path; or a run
@@ -810,9 +948,23 @@ that could not start is recorded as anything but CANNOT RUN.
 
 ### Task 12: The component row, and the ticks (done item 4; spec §7)
 
-**Files:** Modify `docs/marketplace/spend-log.md`, `docs/roadmap-to-launch.md`, `docs/backlog.md`,
-`docs/explainers/` steering page only if `gen` owns it (otherwise a backlog row asks for the `measured` grade).
+**Files:** Modify `docs/marketplace/spend-log.md`, `docs/roadmap-to-launch.md`, `docs/backlog.md`, and the
+steering page (spec §7: "the steering page's table gains a `measured` grade for wave 1's own cost only"). The
+steering page is `docs/explainers/2026-11-23-brief-publishable-components.html`; no generator owns it — it is
+composed by `scripts/brief-compose.py` from `docs/explainers/2026-11-23-brief-publishable-components.fragment.html`.
+So the fragment is edited and the page is recomposed with `brief-compose.py`; the `.html` is never hand-edited.
 
+**Enumerated Behaviors**
+
+| # | Behavior | Trigger | Expected |
+|---|---|---|---|
+| 1 | Both rows exist and re-derive | the re-derivation script over `spend-log.md` | each row's minutes equal the sum of its listed runs; it exits 1 naming a row that is absent or off |
+| 2 | The steering page grades wave 1 measured | the composed page | the waves table's wave-1 row, and the "What was measured and what was inferred" table, carry `<span class="tag tm">measured</span>` for wave 1's own cost and cite the spend-log row; every other wave's grade is byte-identical to before |
+| 3 | The page was composed, not typed | `brief-compose.py` over the fragment | the output equals the committed `.html` |
+
+- [ ] **Step 0 (red):** write the re-derivation script (scratch, its text pasted into the pull request) and run
+  it before the rows exist: it must exit 1 naming both rows absent. Grep the composed page for a wave-1
+  `measured` tag: none today.
 - [ ] **Step 1:** add the row **Wave 1 component work**: every run of Tasks 1 and 6–11 (the cut runs of Tasks
   2–5 are the other row), summed minutes, runs, review rounds, elapsed time labelled.
 - [ ] **Step 2:** beside it, the argued price it is divided by, and what that price covers: **4.75 h** for the
@@ -821,11 +973,13 @@ that could not start is recorded as anything but CANNOT RUN.
   work the row measured (*Choices the spec left open*, 5).
 - [ ] **Step 3:** re-derive both sums from the listed runs; tick the roadmap's wave-1 block; close the backlog
   rows this wave closed; state that waves 3–7 are re-priced only after wave 2 (H4).
-- [ ] **Step 4:** every document guard CI runs; commit.
+- [ ] **Step 3b:** edit the steering fragment (behaviour 2) and recompose the page with `brief-compose.py`;
+  check behaviour 3.
+- [ ] **Step 4:** every document guard CI runs; commit; **Footer**.
 
 **FAILS IF:** either row is absent when wave 2's plan is started; the component row does not state the price it
-was divided by and the components that price covers; a time is not a clock time; or a sum cannot be re-derived
-from its listed runs.
+was divided by and the components that price covers; a time is not a clock time; a sum cannot be re-derived
+from its listed runs; or the steering page's wave-1 cost is not graded `measured`, or another wave's grade changed.
 
 ---
 
@@ -855,6 +1009,10 @@ Dual adversarial review of this document to convergence or the round cap (`docs/
 The reviewers are asked to refute, in particular: that S1's required list can only grow; that Task 3's trust
 rule cannot execute a file it refuses; and each line of *Choices the spec left open*.
 
+During execution, every task ends with *The standard per-task footer* (Global Constraints): task tracking,
+red first, both review halves per task with their saved artifacts and coordinator dispositions, and the
+spend-log line. A task is not done until its footer is.
+
 ## Choices the spec left open
 
 Each is this plan's choice, stated so it can be overturned. None was taken silently.
@@ -863,7 +1021,11 @@ Each is this plan's choice, stated so it can be overturned. None was taken silen
    This plan takes the variable and ships no bootstrap. Reason: one `~/explainers` symlink cannot be per project
    for two projects on one machine, and a shipped bootstrap would be a ninth component. Found on the way:
    `brief-compose.py` reads `~/explainers` with no override today, while the server and `ask_answerer.py`
-   honour the variable; Task 10 makes them one rule.
+   honour the variable; Task 10 makes them one rule. **The variable is Q4-A's "replacement", and it joins the
+   set** as code in three members (`explainer-serve`, `ask-answerer`, `brief-compose`) and one contract sentence
+   (`contract-explainer-delivery`), all already in §3's set; target 16 `page-root-per-project` is the case
+   that proves it (Task 10). Nothing in the code needs a bootstrap: no reader of the page root follows or
+   creates a symlink.
 2. **How the first page gets its tray** (the spec: "the plan must say"). A seed page inside the
    `skill-explain-topic` directory, passed with `--source`. It is not S2's 8 h public-bar fix (compose without
    a source page). Priced 0.5 h, argued.
@@ -874,10 +1036,13 @@ Each is this plan's choice, stated so it can be overturned. None was taken silen
 5. **What the component row is divided by.** The spec says each *component* an answer adds brings its argued
    figure; the answers added work and no component. This plan prices that work (4.0 h) and records both ratios.
    Which ratio re-prices waves 3–7 is the owner's (W1-H1).
-6. **`explainer-serve.py --self-test` in a wave-1-only tree: rc 0 or rc 4?** Spec §5 says it must "exit 0 with
-   every case run"; §6 step 2 and §8 Q7-A/Q8-A give the server two real-page cases that are NOT RUN in a fresh
-   repository, hence rc 4. This plan reads §5's line as "no case is NOT RUN **for an absent generator**" and
-   targets rc 4 with exactly the two named lines (target 13).
+6. **`explainer-serve.py --self-test` in a wave-1-only tree: rc 0, as spec §5 says** ("exit 0 with every case
+   run"). Not a choice any more (r1 fold, owner's Q7-A: the self-tests build their own fixtures). The server's
+   two archive cases read real pages today (`explainer-serve.py:3644-3645`, `:3648-3649`); Task 9 makes them
+   ONE fixture case driven at two page roots, and moves the real-file reads to `regen-pages.py`'s suite, which
+   owns the archive. Every server case can get a fixture — `retired_target` decides by name (`:340`, `:1068`,
+   `:1094`) — so no spec erratum is written. rc 4 remains for `ask_answerer.py` and `brief-compose.py` only
+   (Task 9's table).
 7. **The skill's 1 h.** H4 makes `skill-explain-topic` pay its public bar, whose basis in the inventory is one
    tier-A re-run, a model call. The spec's acceptance run composes from a fragment and calls no model. This
    plan runs no model call and asks (W1-H2).
@@ -887,7 +1052,10 @@ Each is this plan's choice, stated so it can be overturned. None was taken silen
    import as a property, not a requirement; the trust rule's "declares itself a runner" is then checked without
    executing the file.
 10. **Two suite-guard flags in one file.** The spec names the loss of the two-file separation as a cost of
-    A1; Task 2 keeps two flags so one mutant does not disarm both guards.
+    A1; Task 2 keeps two flags so one mutant does not disarm both guards: the moved copy-write readers
+    (`regen-pages.py:236`, `:534`, `:536` today) read `_COPY_IN_SUITE`; the server's `_suite_owns` keeps
+    `_IN_SUITE`; the runner's `fresh` (`:441`) keeps the runner's own `_IN_SUITE`. Behaviour 4 drives each flag
+    off with the other on.
 11. **The 9 components of `gen-features-page`'s target.** The spec gives the count and the hours; the names in
     target 3 were derived on 2026-11-29 by removing the generator's edge to the hook from today's graph
     (9 components, 6.25 h — the spec's figures). Task 5 Step 3 measures them on the real edit.
@@ -897,11 +1065,17 @@ Each is this plan's choice, stated so it can be overturned. None was taken silen
 ## Self-review notes
 
 - **Spec coverage.** §2 done item 1 → Task 1 (instrument), Task 3 (met); item 2 → Task 6; item 3 → Task 11;
-  item 4 → Tasks 7 and 12. §5's nine red-before lines → targets 1, 3, 5–13 (the line about the server's suite
-  under choice 6); its six regression guards → Task 5 (two), Task 3 behaviours 5, 6 and 13, target 4. §6's two
+  item 4 → Tasks 7 and 12. §5's nine red-before lines → targets 1, 3, 5–13 (the server's suite: target 13, rc 0,
+  Task 9); its six regression guards → Task 5 (two), Task 3 behaviours 5, 6 and 13, target 4. §6's two
   FAILS IF → Task 6 behaviours 1 and 2. §8 Q1 → Tasks 2–5; Q2 → nothing built (recorded in Task 7); Q3 → Tasks
   1 and 6; Q4 → Task 10; Q7 → Task 9; Q8 → Task 8.
-- **Code that was run.** The algorithm block of Task 1 was extracted from this file and run against the tree of
+- **Code that was run (r1 fold, re-run).** All three fenced blocks were re-extracted from this file and run on a
+  `git archive` copy of `9bed395c` (a `git init` + `git add -A` on the copy, because `component_files` calls
+  `git ls-files`) on 2026-11-29: the two JSON blocks parse; the algorithm gives `skill-explain-topic` 22
+  components / 15.75 h (14 outside the set); `explainer-serve` and `regen-pages` 20 / 14.75 h; `brief-compose`
+  3 / 1.5 h. On a second copy with only `gen-features-page.py`'s edge to `regen-features-page` removed (cut D):
+  `regen-pages` 19 / 14.25 h and `gen-features-page` 9 / 6.25 h — so the runner's drop to 19 is cut D's (Task 5),
+  not cut A's (Task 3). First run (pre-fold), against the tree of
   `0deb12c5` on 2026-11-29: `skill-explain-topic` 22 components / 15.75 h; `explainer-serve`,
   `gen-features-page` and `regen-pages` 20 / 14.75 h; `brief-compose` 3 / 1.5 h — the spec's *Today* column.
   The two JSON blocks parse. No other block is runnable before its task: every command line names a mode that
