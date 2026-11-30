@@ -2735,7 +2735,10 @@ EXPECTED_MUTATIONS = {
     # re-bound (effort, package, shared_with lines gained their type checks); none retired.
     # ⟳ 2026-11-27 backlog #700 r1: 217 + 3 = 220 — the shared_with type check (C4), the depth bound (C1) and the
     # measured_at type check (C3); none retired.
-    "scripts/check-shipping-sets.py": 220,
+    # ⟳ 2026-11-29 backlog #762 (explain wave 1, Task 1): 220 + 4 = 224 — `file_edges`' Markdown exec edges, the
+    # whole-component rule of `component_closure`, equality (not subset-of) in `--component-closure`, and the
+    # `subsets` package check; three anchors re-bound (the new `file_edges` repeats their text); none retired.
+    "scripts/check-shipping-sets.py": 224,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

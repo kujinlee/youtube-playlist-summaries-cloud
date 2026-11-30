@@ -851,8 +851,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "p = os.path.normpath(os.path.join(here, tok) if tok.startswith((\"./\", \"../\")) else tok)",
-        "p = os.path.normpath(tok)"
+        "        here = os.path.dirname(source_path(rel))\n        for tok in read_tokens(text):\n            p = os.path.normpath(os.path.join(here, tok) if tok.startswith((\"./\", \"../\")) else tok)",
+        "        here = os.path.dirname(source_path(rel))\n        for tok in read_tokens(text):\n            p = os.path.normpath(tok)"
       ]
     ],
     "expect": "the same read with explainer-delivery.md present is a member"
@@ -895,8 +895,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "    if rel.endswith(\".md\"):\n        here",
-        "    if False:\n        here"
+        "    if rel.endswith(\".md\"):\n        here = os.path.dirname(source_path(rel))",
+        "    if False:\n        here = os.path.dirname(source_path(rel))"
       ]
     ],
     "expect": "the same read with explainer-delivery.md present is a member"
@@ -1148,8 +1148,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}\", file=sys.stderr)\n        return 2\n",
-        "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}\", file=sys.stderr)\n        return 0\n"
+        "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}\", file=sys.stderr)\n        return 2\n    except Refused as e:",
+        "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}\", file=sys.stderr)\n        return 0\n    except Refused as e:"
       ]
     ],
     "expect": "CLI: a declared file with no source in the repository is CANNOT RUN, rc 2"
@@ -2418,5 +2418,49 @@
       ]
     ],
     "expect": "the substitutions ACCEPTED are exactly the valid ones: an id or measured_at string, an empty shared_with or exclusions list (backlog #700 r1)"
+  },
+  {
+    "name": "file_edges drops a Markdown file's exec edges (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    out = set(exec_edges(root, rel))\n    if rel.endswith(\".md\"):",
+        "    out = set() if rel.endswith(\".md\") else set(exec_edges(root, rel))\n    if rel.endswith(\".md\"):"
+      ]
+    ],
+    "expect": "component closure: a SKILL.md's `python3 scripts/x.py` line is an edge"
+  },
+  {
+    "name": "component_closure follows only the first file of a reached component, not the whole component (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        for f in sorted(files[cid]):\n            for e in file_edges(root, f):",
+        "        for f in sorted(files[cid])[:1]:\n            for e in file_edges(root, f):"
+      ]
+    ],
+    "expect": "component closure: reaching one file of a component brings in the whole component and its edges"
+  },
+  {
+    "name": "--component-closure accepts a closure that is a subset of the expected set (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    return 1 if outside or missing else 0",
+        "    return 1 if outside else 0"
+      ]
+    ],
+    "expect": "CLI --component-closure: an expected id the closure does not reach alone is rc 1 (equality, not subset-of)"
+  },
+  {
+    "name": "load_map drops the subsets package check: another package's component is accepted (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "            if c[\"package\"] != pkg and pkg not in c.get(\"shared_with\", []):",
+        "            if False:"
+      ]
+    ],
+    "expect": "subsets: a component of another package that is not shared_with this one is refused"
   }
 ]
