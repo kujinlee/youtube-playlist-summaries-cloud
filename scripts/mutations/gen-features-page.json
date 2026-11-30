@@ -290,8 +290,8 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "                                    gaps_html(n, fragments, order, slugs),\n                                    subtree_html(n, fragments, slugs)) if p)",
-    "                                    \"\",\n                                    subtree_html(n, fragments, slugs)) if p)"
+    "                                    gaps_html(n, fragments, order, slugs),\n                                    subtree_html(n, fragments, slugs), state_html(n)) if p)",
+    "                                    \"\",\n                                    subtree_html(n, fragments, slugs), state_html(n)) if p)"
    ]
   ],
   "expect": "a node's index line and card heading carry the same gap count, with gaps and without"
@@ -803,5 +803,214 @@
   "expect": [
    "G7: a row shared into a subtree adds nothing to its parent"
   ]
+ },
+ {
+  "name": "the tally forgets a node's children, so a nested node's rows leave its trunk's count (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            stack.extend(kids)",
+    "            pass"
+   ]
+  ],
+  "expect": "tally: each cell sums its trunk's primary open gaps at that severity"
+ },
+ {
+  "name": "the tally counts every band entry, closed and shared rows included, not the cards' open_gaps (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "gap_counts([e for n in under for e in open_gaps(fragments.get(n.slug) or {})])",
+    "gap_counts([e for n in under for e in (fragments.get(n.slug) or {}).get(\"backlog\") or []])"
+   ]
+  ],
+  "expect": "tally: each cell sums its trunk's primary open gaps at that severity"
+ },
+ {
+  "name": "a second trunk section of one name reuses the first one's id (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        while sid in taken:",
+    "        while False:"
+   ]
+  ],
+  "expect": "tally: two sections of one name keep two rows and two ids"
+ },
+ {
+  "name": "the tally always shows an unmarked-severity column, even empty (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    base = [g for g in order if sev.get(g, \"done\") != \"done\"]",
+    "    base = [g for g in order if sev.get(g, \"\") != \"done\"]"
+   ]
+  ],
+  "expect": "tally: each cell sums its trunk's primary open gaps at that severity"
+ },
+ {
+  "name": "a severity outside the four gets no tally column, so a row total exceeds its cells (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    extra = {g for _, _, c in tally for g, k in c.items() if k} - set(base)",
+    "    extra = set()"
+   ]
+  ],
+  "expect": "tally: a row outside the four severities gets its own column"
+ },
+ {
+  "name": "every tally cell prints 0 (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "+ \"\".join(f\"<td>{counts.get(g, 0)}</td>\" for g in cols)",
+    "+ \"\".join(\"<td>0</td>\" for g in cols)"
+   ]
+  ],
+  "expect": "tally: each cell sums its trunk's primary open gaps at that severity"
+ },
+ {
+  "name": "the tally drops its Total row (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            + tr(\"Total\", total, ' class=\"ttot\"')",
+    "            + \"\""
+   ]
+  ],
+  "expect": "tally: each cell sums its trunk's primary open gaps at that severity"
+ },
+ {
+  "name": "the tally reader reads the Total row as one more trunk (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        if cls:\n            total = got",
+    "        if False:\n            total = got"
+   ]
+  ],
+  "expect": "tally: each cell sums its trunk's primary open gaps at that severity"
+ },
+ {
+  "name": "a page with no tally passes its own refusal (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        return [\"the page has no tally\"]",
+    "        return []"
+   ]
+  ],
+  "expect": "tally refusal: the total row is held to the cards and to the distinct open rows"
+ },
+ {
+  "name": "a section with no tally row passes the refusal (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    out = [f\"section {sid or '(no id)'} has no tally row\" for sid in cards if sid not in {r[0] for r in t[\"rows\"]}]",
+    "    out = []"
+   ]
+  ],
+  "expect": "tally refusal: a trunk row off by one at one severity is refused"
+ },
+ {
+  "name": "a tally row linking to no section passes the refusal (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            out.append(f\"tally row {name} links to no section\")",
+    "            pass"
+   ]
+  ],
+  "expect": "tally refusal: a trunk row off by one at one severity is refused"
+ },
+ {
+  "name": "a trunk cell off by one passes the refusal (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "for g in sorted(set(cells) | set(sec)) if cells.get(g, 0) != sec.get(g, 0)]",
+    "for g in sorted(set(cells) | set(sec)) if False]"
+   ]
+  ],
+  "expect": "tally refusal: a trunk row off by one at one severity is refused"
+ },
+ {
+  "name": "a trunk row's total off by one passes the refusal (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        if tot != sum(sec.values()):",
+    "        if False:"
+   ]
+  ],
+  "expect": "tally refusal: a trunk row off by one at one severity is refused"
+ },
+ {
+  "name": "a Total-row cell off by one passes the refusal (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "for g in sorted(set(cells) | set(everything)) if cells.get(g, 0) != everything.get(g, 0)]",
+    "for g in sorted(set(cells) | set(everything)) if False]"
+   ]
+  ],
+  "expect": "tally refusal: the total row is held to the cards and to the distinct open rows"
+ },
+ {
+  "name": "the tally's grand total is not held to the distinct open rows (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if tot != want:\n        out.append(f\"tally Total says",
+    "    if False:\n        out.append(f\"tally Total says"
+   ]
+  ],
+  "expect": "tally refusal: the total row is held to the cards and to the distinct open rows"
+ },
+ {
+  "name": "g7_refusal ignores the tally's problems (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if not unread and total == want and not tally:",
+    "    if not unread and total == want:"
+   ]
+  ],
+  "expect": "tally refusal: a trunk row off by one at one severity is refused"
+ },
+ {
+  "name": "a card heading shows the state badge before the gap label (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "             f'<span class=\"slug\">{esc(n.slug)}</span>',",
+    "             f'<span class=\"slug\">{esc(n.slug)}</span>', state_html(n),"
+   ]
+  ],
+  "expect": "order: the gap label comes before the state badge"
+ },
+ {
+  "name": "an index line shows the state badge before the gap label (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        return \" \".join(p for p in (f'<a href=\"#{esc(frag_id(n.slug))}\">{esc(n.slug)}</a>',",
+    "        return \" \".join(p for p in (f'<a href=\"#{esc(frag_id(n.slug))}\">{esc(n.slug)}</a>', state_html(n),"
+   ]
+  ],
+  "expect": "order: the gap label comes before the state badge"
+ },
+ {
+  "name": "a trunk section carries no id, so its tally row links nowhere (backlog #767)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        body.append(f'<section class=\"trunk\" id=\"{esc(sid)}\">'",
+    "        body.append('<section class=\"trunk\">'"
+   ]
+  ],
+  "expect": "tally: each cell sums its trunk's primary open gaps at that severity"
  }
 ]
