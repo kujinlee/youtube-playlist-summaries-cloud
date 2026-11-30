@@ -3217,8 +3217,8 @@ def agenda_html(snap: dict, now=None) -> str:
     hist, bad = snap_history(snap)
     if bad:
         parts.append(f'<p class="warn">⚠ earlier agendas NOT READ — {html.escape(bad)}</p>')
+    # owner 11-30: the list grew past 35 lines, so the whole history folds under ONE collapsed title
     if hist:
-        # owner 11-30: the list grew past 35 lines, so the whole history folds under ONE collapsed title
         parts.append(f'<details class="fold agenda-hist-all"><summary>Earlier agendas ({len(hist)}), newest first'
                      '</summary>')
         for h in hist:
@@ -7529,6 +7529,22 @@ def _self_test_cases(*, outside: dict) -> int:
         case("the page draws the same tag beside that goal's heading, once",
              render_tree_html(_gs).count('<span class="goal-agenda">agenda step 2</span>'), 1)
         _ah = agenda_html({"agenda": _cur_ag, "agenda_history": _hist})
+
+        def _hist_nested(s: str) -> bool:
+            # walk the <details> tags as a stack: every row opens INSIDE the wrapper, and every tag closes
+            # (PR #669 r1: a substring test passed with the wrapper closed after the first row)
+            stack: list[str] = []
+            inside: list[bool] = []
+            for m in re.finditer(r'<details(?: class="([^"]*)")?[^>]*>|</details>', s):
+                if m.group(0) == "</details>":
+                    if not stack:
+                        return False
+                    stack.pop()
+                    continue
+                if m.group(1) == "fold agenda-hist":
+                    inside.append("fold agenda-hist-all" in stack)
+                stack.append(m.group(1) or "")
+            return not stack and bool(inside) and all(inside)
         case("the page's AGENDA section: the current steps, then each earlier agenda as ONE collapsed line, newest "
              "first, all inside ONE collapsed 'Earlier agendas' title that encloses every line",
              (_ah.count('<details class="fold agenda-hist">'), -1 < _ah.find("agenda #2") < _ah.find("agenda #1"),
@@ -7536,8 +7552,8 @@ def _self_test_cases(*, outside: dict) -> int:
               -1 < _ah.find('class="fold agenda-hist-all"') < _ah.find('class="fold agenda-hist"')
               < _ah.rfind('class="fold agenda-hist"') < _ah.rfind("</details></details>"),
               "<details open" in _ah, "changes if: the owner reprioritises" in _ah, "4. ⬜ backlog #12" in _ah,
-              "1. ✅ backlog #12" in _ah or "1. ⬜ backlog #12" in _ah),
-             (2, True, 1, True, False, True, True, True))
+              "1. ✅ backlog #12" in _ah or "1. ⬜ backlog #12" in _ah, _hist_nested(_ah)),
+             (2, True, 1, True, False, True, True, True, True))
         try:  # a forced change-if line must FAIL this case by name, not take the suite down
             _ah0 = agenda_html({"agenda": derive_agenda(dict(parse_agenda("window: w\n## g\n- x\n"), at="t", id=1,
                                                              ticked=[]), _s1)})
