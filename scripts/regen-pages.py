@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 126 cases
+    python3 scripts/regen-pages.py --self-test             # 127 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -153,11 +153,12 @@ def _server():
 # in here), so `except CannotRun` names the server's class. A bound function resolves ITS globals in the server:
 # a suite write of a moved global goes to `_server()`. ⛔ `_HELD_FDS` is ONE shared list — never reassign it.
 # ⛔ No default argument and no module-level statement may name one of these: they are not bound at import.
-MOVED = ("BRANCH", "CannotRun", "GIT_DRAIN", "GIT_GRACE", "GIT_TIMEOUT", "LOCK_FILE", "LOCK_REL", "LOCK_WAIT",
-         "MAIN_CHECKOUT_ENV", "REMOTE", "REPO_VARS", "SERVE_COPY_ENV", "SERVE_COPY_LOCK_WAIT", "SHA",
-         "fetch_master", "lock_hint", "main_of", "move_serve_copy", "refresh_serve_copy", "serve_copy_path",
-         "tree_lock", "_HELD_FDS", "_brief", "_env", "_git", "_inside_suite_tmp", "_is_this_repository",
-         "_real_dir", "_stop_git", "_suite_may_write")
+# Only the names this runner READS are bound (Task 2 review r2, Claude NIT 1): a server constant such as
+# `GIT_GRACE` is read through `_server()`, never bound here, so a write here cannot silently miss the server.
+MOVED = ("BRANCH", "CannotRun", "GIT_TIMEOUT", "LOCK_REL", "LOCK_WAIT", "MAIN_CHECKOUT_ENV", "REMOTE",
+         "SERVE_COPY_ENV", "fetch_master", "lock_hint", "main_of", "move_serve_copy", "refresh_serve_copy",
+         "serve_copy_path", "tree_lock", "_HELD_FDS", "_brief", "_env", "_git", "_is_this_repository",
+         "_real_dir", "_suite_may_write")
 
 
 def _bind_server() -> None:
@@ -466,6 +467,11 @@ def launch(script: str, timeout: float, tree: pathlib.Path) -> tuple[int, str]:
     return p.returncode, ((out or "") + (err or "")).strip() + survived
 
 
+class _Stopped(SystemExit):
+    """The exit `_on_signal` raises: a STOP, never a failure — so a guard that names a failed step (the server
+    load in `main`) lets it through (Task 2 review r2, Claude MINOR 1)."""
+
+
 def _on_signal(signum, _frame):
     """A runner told to stop — the Refresh timeout's SIGTERM, a hook killed, ^C — KILLS its generators'
     groups first and only then unwinds, so its tree is removed and its lock released once nothing runs in
@@ -477,7 +483,7 @@ def _on_signal(signum, _frame):
     for pgid in groups:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(pgid, signal.SIGKILL)
-    raise SystemExit(128 + signum)
+    raise _Stopped(128 + signum)
 
 
 def install_signal_handlers() -> None:
@@ -546,6 +552,8 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
     loud = a.all or a.page is not None                # a command, not a hook: its exit code means something
     try:
         _bind_server()                                # after parsing, so `--help` and a bad flag never load it
+    except _Stopped:                                  # a stop signal during the load is a stop, not a failed load
+        raise
     except (Exception, SystemExit) as exc:            # noqa: BLE001 - a failed load is NAMED, never a traceback
         print(cannot_run_line(f"explainer-serve.py did not load ({type(exc).__name__}: {exc})"))
         return 2 if loud else 0
@@ -1832,6 +1840,37 @@ def _self_test_cases() -> int:
     case("⛔ Task 2 r1: the CANNOT RUN line itself carries the server's own error",
          [ln for ln in rows[2][1].splitlines()
           if "CANNOT RUN" in ln and "RuntimeError: lazy-load probe: this server cannot load" in ln] != [], True)
+
+    # ⛔ Task 2 review r2 (Claude MINOR 1): a stop signal that lands WHILE the server loads is a stop, never a
+    # failed load. The copy's server writes a marker and then sleeps; the case signals the copy once the marker
+    # exists, so the SIGTERM lands inside `_bind_server`. origin/master exits 143 there; so must this file.
+    _slow = ("import pathlib, time\n(pathlib.Path(__file__).parent / 'loading').write_text('x')\n"
+             "time.sleep(30)\n")
+
+    def stopped_during_load(*args, stdin=""):
+        d = pathlib.Path(tempfile.mkdtemp(dir=lz))
+        me = pathlib.Path(__file__).resolve()          # by `__file__`, not by name: the copy is not a call edge
+        shutil.copy2(me, d / me.name)
+        (d / "explainer-serve.py").write_text(_slow)
+        p = subprocess.Popen([sys.executable, str(d / me.name), *args], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=d)
+        deadline = time.monotonic() + 20
+        while not (d / "loading").exists() and time.monotonic() < deadline and p.poll() is None:
+            time.sleep(0.05)
+        reached = (d / "loading").exists()
+        if p.poll() is None:
+            p.send_signal(signal.SIGTERM)
+        try:
+            out, _ = p.communicate(input=stdin, timeout=60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            out, _ = p.communicate()
+        return reached, p.returncode, "did not load" in out, "Traceback" in out
+
+    case("⛔ Task 2 r2: a SIGTERM that lands while the server is loading exits 143 under `--all` and `--hook` — "
+         "a stop, never reported as \"did not load\" (and never rc 0 under the hook)",
+         [stopped_during_load("--all"), stopped_during_load("--hook", stdin=_merge)],
+         [(True, 143, False, False)] * 2)
     shutil.rmtree(lz, ignore_errors=True)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")

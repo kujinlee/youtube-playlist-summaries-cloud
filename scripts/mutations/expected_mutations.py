@@ -2375,7 +2375,7 @@ EXPECTED_MUTATIONS = {
     # the fetch target, the clone, a run's private dir, the tree lock, the serve copy, the shared check itself, and
     # Codex's own mutant (serve_copy_path answering an outside dir), killed by an identity case.
     # ⟳ hse slice C redesign r1 (Xm3/Cm3): 72 -> 73 — the crash guard printing a second, unattributable `[FAIL]` name.
-    "scripts/regen-pages.py": 60,  # 57 -> 60 (plan Task 2 review r1, backlog #762: the suite never arms the moved writers' guard; a failed server load escapes as a traceback; the server loaded before the arguments are parsed); 74 -> 57 (plan Task 2, backlog #762: 17 mutations move to explainer-serve.json with the serve copy's code, none retired); 73 -> 74 (dashboard-retire S1 Task 5: an ask edit rebuilds nothing)
+    "scripts/regen-pages.py": 61,  # 60 -> 61 (plan Task 2 review r2, backlog #762: a stop signal during the server load is swallowed as "did not load"); 57 -> 60 (plan Task 2 review r1, backlog #762: the suite never arms the moved writers' guard; a failed server load escapes as a traceback; the server loaded before the arguments are parsed); 74 -> 57 (plan Task 2, backlog #762: 17 mutations move to explainer-serve.json with the serve copy's code, none retired); 73 -> 74 (dashboard-retire S1 Task 5: an ask edit rebuilds nothing)
     # ⟳ 2026-10-02, ADR-0014's rule D2: this guard is created and registered in the SAME commit —
     # R4 refuses the file until a manifest exists, which is the contract doing its job on a guard
     # written minutes earlier. ⭐ TWO of the eighteen are the ADR's own argument rather than

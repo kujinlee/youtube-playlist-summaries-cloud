@@ -474,8 +474,8 @@
     "file": "scripts/regen-pages.py",
     "edits": [
       [
-        "            os.killpg(pgid, signal.SIGKILL)\n    raise SystemExit(128 + signum)",
-        "            pass\n    raise SystemExit(128 + signum)"
+        "            os.killpg(pgid, signal.SIGKILL)\n    raise _Stopped(128 + signum)",
+        "            pass\n    raise _Stopped(128 + signum)"
       ]
     ],
     "expect": [
@@ -691,5 +691,6 @@
   {"name": "an ask edit rebuilds nothing", "file": "scripts/regen-pages.py", "edits": [["    if isinstance(fp, str) and (fp.startswith(ASKS_REL + \"/\")", "    if False and isinstance(fp, str) and (fp.startswith(ASKS_REL + \"/\")"]], "expect": ["5.6 an edit under docs/asks rebuilds the goal tree"]},
   {"name": "Task 2 r1 (Claude MINOR 1): the runner's suite never arms the moved writers' guard, so they write outside the suite", "file": "scripts/regen-pages.py", "edits": [["    _server()._COPY_IN_SUITE = True                   # ...and the moved writers refuse outside the suite", "    _server()._COPY_IN_SUITE = False                  # ...and the moved writers refuse outside the suite"]], "expect": ["⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"]},
   {"name": "Task 2 r1 (Codex MAJOR): a server that fails to load escapes main as a traceback, not a named CANNOT RUN", "file": "scripts/regen-pages.py", "edits": [["        print(cannot_run_line(f\"explainer-serve.py did not load ({type(exc).__name__}: {exc})\"))\n        return 2 if loud else 0", "        raise"]], "expect": ["⛔ Task 2 r1: a server that is missing or RAISES on load is a NAMED CANNOT RUN — `--all` exits 2, `--hook` exits 0 — and never a traceback"]},
-  {"name": "Task 2 r1 (Codex MAJOR): the server is loaded before the arguments are parsed, so --help needs it", "file": "scripts/regen-pages.py", "edits": [["    a = ap.parse_args(sys.argv[1:] if argv is None else argv)", "    _bind_server()\n    a = ap.parse_args(sys.argv[1:] if argv is None else argv)"]], "expect": ["⛔ Task 2 r1: --help and an argument error never load the server — a copy with NO explainer-serve.py prints usage (rc 0) and argparse's own error (rc 2), and neither prints a traceback"]}
+  {"name": "Task 2 r1 (Codex MAJOR): the server is loaded before the arguments are parsed, so --help needs it", "file": "scripts/regen-pages.py", "edits": [["    a = ap.parse_args(sys.argv[1:] if argv is None else argv)", "    _bind_server()\n    a = ap.parse_args(sys.argv[1:] if argv is None else argv)"]], "expect": ["⛔ Task 2 r1: --help and an argument error never load the server — a copy with NO explainer-serve.py prints usage (rc 0) and argparse's own error (rc 2), and neither prints a traceback"]},
+  {"name": "Task 2 r2 (Claude MINOR 1): a stop signal during the server load is swallowed as \"did not load\", so the hook exits 0", "file": "scripts/regen-pages.py", "edits": [["    except _Stopped:                                  # a stop signal during the load is a stop, not a failed load\n        raise\n", ""]], "expect": ["⛔ Task 2 r2: a SIGTERM that lands while the server is loading exits 143 under `--all` and `--hook` — a stop, never reported as \"did not load\" (and never rc 0 under the hook)"]}
 ]
