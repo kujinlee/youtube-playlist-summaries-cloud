@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-w1-task1-r1-claude.md": "100644 63dc5c960c1457ff7db36bee8d45e96b96962c6a",
+    "docs/reviews/codex/explain-w1-task1-r1-codex.md": "100644 9623fdd109929fc29791e31042c38c7fe43bf74d",
+    "docs/reviews/verdicts/explain-w1-task1-r1-codex.verdict.json": "100644 392217da33680db480717b7d97bf592ea29a4d40"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "9cc227ad3b980482adcdd5a85060642feeb80063",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/brief-w1t1-r1.md",
+  "reason": "claude half filed: 7039 chars, names 9cc227ad3b98",
+  "refused": false,
+  "review": "explain-w1-task1-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w1-s1",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

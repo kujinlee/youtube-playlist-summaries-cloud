@@ -2,9 +2,18 @@
 """The component map, checked for completeness against what is on disk (marketplace-inventory plan, Task 5;
 spec §3: "every supporting artifact maps to a component, to a package, or to a written exclusion").
 
-    python3 scripts/check-shipping-sets.py --self-test  # 176 cases
+    python3 scripts/check-shipping-sets.py --self-test  # 202 cases
     python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP]
+    python3 scripts/check-shipping-sets.py --component-closure MAP COMPONENT (--subset NAME | --expect ID,ID,...) [--inventory PATH]
+
+`--component-closure` (explain wave 1, backlog #762) prints the components the closure of COMPONENT reaches and the
+expected set lacks (`outside: <id>`, sorted), then the expected ids it does not reach (`missing: <id>`, sorted), then
+one line `<component>: <N> components, <H> h next-project, <P> h public` summed from the inventory (default
+`inventory.json` beside the map). The expected set is a `subsets` entry of the map or an `--expect` list. rc 0 only
+on equality; 1 otherwise; 2 CANNOT RUN (an unreadable map or inventory, an unknown component or subset, a reached
+component with no inventory row). Edges are `file_edges`: `exec_edges` on every file, plus `read_tokens` on
+Markdown, followed only under `.agents/skills/`; reaching one file of a component brings in the whole component.
 
 `--map` prints one line per gap and a last line `N gaps`; rc 0 at zero gaps, rc 1 otherwise. A map that breaks a
 rule (an exclusion with no reason, a component with no files, a package no `packages` entry names, ...) is REFUSED
@@ -174,7 +183,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -233,6 +242,7 @@ class ComponentMap:
     packages: dict
     components: list
     exclusions: list
+    subsets: dict = field(default_factory=dict)
 
 
 def tracked(root: Path) -> list[str]:
@@ -847,7 +857,26 @@ def load_map(path: Path, root: Path = REPO) -> ComponentMap:
     if "optional_edges" in data:
         raise Refused("`optional_edges` is retired (review r2 XM3/XM4; Phase 6): no load is optional — a file a "
                       "shipped file loads is shipped, or the load is rewritten")
-    return ComponentMap(str(data.get("measured_at", "")), packages, comps, excl)
+    subsets = data.get("subsets", {})
+    if not isinstance(subsets, dict):
+        raise Refused("`subsets` is not an object")
+    by_id = {c["id"]: c for c in comps}
+    for name, sub in subsets.items():
+        pkg = sub.get("package") if isinstance(sub, dict) else None
+        if not isinstance(pkg, str) or pkg not in packages:
+            raise Refused(f"subset {name!r}: package {pkg!r} is not a key in packages")
+        ids_ = sub.get("components")
+        if not isinstance(ids_, list) or not ids_ or any(not isinstance(i, str) for i in ids_) \
+                or len(set(ids_)) != len(ids_):
+            raise Refused(f"subset {name!r}: components {ids_!r} is not a non-empty list of distinct ids")
+        for i in ids_:
+            if i not in by_id:
+                raise Refused(f"subset {name!r}: {i!r} is no component")
+            c = by_id[i]
+            if c["package"] != pkg and pkg not in c.get("shared_with", []):
+                raise Refused(f"subset {name!r}: component {i!r} is in package {c['package']!r} and is not "
+                              f"shared_with {pkg!r}")
+    return ComponentMap(str(data.get("measured_at", "")), packages, comps, excl, subsets)
 
 
 def component_files(m: ComponentMap, c: dict, root: Path) -> set[str]:
@@ -921,6 +950,98 @@ def read_tokens(text: str) -> list[str]:
     return out
 
 
+def read_paths(rel: str, text: str) -> list[str]:
+    """The repository paths a Markdown file at `rel` (installed or repository coordinates) reads: each `read_tokens`
+    token, a `./` or `../` one taken from the file's REPOSITORY directory. ONE rule for the package closure (`reach`)
+    and the component closure (`file_edges`) — r1 N1 of backlog #762: the loop was copied, and the copies differed."""
+    here = os.path.dirname(source_path(rel))
+    return [os.path.normpath(os.path.join(here, tok) if tok.startswith(("./", "../")) else tok)
+            for tok in read_tokens(text)]
+
+
+def file_edges(root: Path, rel: str) -> set[str]:
+    """One file's edges: what it executes or loads, plus, for Markdown, what it reads under SOURCE_SKILLS (spec §9 of
+    the explain wave-1 design; backlog #762). It adds no pattern of its own: `exec_edges` and `read_paths`."""
+    out = set(exec_edges(root, rel))
+    if rel.endswith(".md"):
+        for p in read_paths(rel, (root / rel).read_text(errors="replace")):
+            if p.startswith(SOURCE_SKILLS) and (root / p).is_file():
+                out.add(p)
+    return out
+
+
+def component_closure(m: ComponentMap, start: str, root: Path) -> set[str]:
+    """Every component reachable from `start`. Reaching one file of a component brings in the whole component."""
+    files = {c["id"]: component_files(m, c, root) for c in m.components}
+    owner = {f: cid for cid, fs in files.items() for f in fs}
+    seen, todo = set(), [start]
+    while todo:
+        cid = todo.pop()
+        if cid in seen:
+            continue
+        seen.add(cid)
+        for f in sorted(files[cid]):
+            for e in file_edges(root, f):
+                if e in owner and owner[e] not in seen:
+                    todo.append(owner[e])
+    return seen
+
+
+def component_closure_main(argv: list[str], root: Path) -> int:
+    """`--component-closure <map> <component> (--subset <name> | --expect <ids>) [--inventory <path>]`: rc 0 only on
+    equality of the closure with the expected set; 1 with an `outside:`/`missing:` line per difference; 2 CANNOT RUN."""
+    def usage() -> int:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    if len(argv) < 2:
+        return usage()
+    map_path, start, rest = Path(argv[0]), argv[1], argv[2:]
+    opts: dict[str, str] = {}
+    while rest:
+        if len(rest) < 2 or rest[0] not in ("--subset", "--expect", "--inventory") or rest[0] in opts:
+            return usage()
+        opts[rest[0]], rest = rest[1], rest[2:]
+    if ("--subset" in opts) == ("--expect" in opts):
+        return usage()
+    inv_path = Path(opts.get("--inventory", map_path.parent / "inventory.json"))
+    try:
+        try:
+            m = load_map(map_path, root)
+        except Refused as e:
+            raise CannotRun(f"the map {map_path} is refused: {e}") from e
+        if start not in {c["id"] for c in m.components}:
+            raise CannotRun(f"{start!r} is no component of {map_path}")
+        if "--subset" in opts:
+            if opts["--subset"] not in m.subsets:
+                raise CannotRun(f"{opts['--subset']!r} is no subset of {map_path}")
+            expected = set(m.subsets[opts["--subset"]]["components"])
+        else:
+            expected = {i for i in opts["--expect"].split(",") if i}
+        try:
+            rows = {r["id"]: r for r in json.loads(inv_path.read_text())["rows"]}
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise CannotRun(f"cannot read the inventory {inv_path}: {e}") from e
+        reached = component_closure(m, start, root)
+        hours = [0.0, 0.0]
+        for cid in reached:
+            try:
+                cost = rows[cid]["cost"]
+                hours[0] += float(cost["next_project_hours"])
+                hours[1] += float(cost["public_bar_hours"])
+            except (KeyError, TypeError, ValueError) as e:
+                raise CannotRun(f"the inventory {inv_path} has no cost row for {cid!r}") from e
+    except CannotRun as e:
+        print(f"CANNOT RUN: {e}", file=sys.stderr)
+        return 2
+    outside, missing = sorted(reached - expected), sorted(expected - reached)
+    for cid in outside:
+        print(f"outside: {cid}")
+    for cid in missing:
+        print(f"missing: {cid}")
+    print(f"{start}: {len(reached)} components, {'%g' % hours[0]} h next-project, {'%g' % hours[1]} h public")
+    return 1 if outside or missing else 0
+
+
 def source_path(rel: str) -> str:
     """The repository path an installed path came from (`skills/X` was `.agents/skills/X`)."""
     return SOURCE_SKILLS + rel[len(INSTALLED_SKILLS):] if rel.startswith(INSTALLED_SKILLS) else rel
@@ -954,9 +1075,7 @@ def closure_edges(installed: Path, rel: str, repo: Path) -> set[str]:
             if not p.startswith(("..", "/")):
                 out |= {p, f"cwd-relative: {p}"}
     if rel.endswith(".md"):
-        here = os.path.dirname(source_path(rel))
-        for tok in read_tokens(text):
-            p = os.path.normpath(os.path.join(here, tok) if tok.startswith(("./", "../")) else tok)
+        for p in read_paths(rel, text):
             if p.startswith(SOURCE_SKILLS):
                 out.add(installed_path(p))
             elif p.startswith("docs/"):
@@ -1328,6 +1447,8 @@ def main(argv=None, root: Path = REPO) -> int:
             print(g)
         print(f"{len(gaps)} gaps")
         return 1 if gaps else 0
+    if argv[:1] == ["--component-closure"]:
+        return component_closure_main(argv[1:], root)
     if len(argv) in (2, 3) and argv[0] == "--closure":
         # The map the roots come from: named, or `components.json` beside the declaration.
         return closure_main(Path(argv[1]), Path(argv[2]) if len(argv) == 3
@@ -2740,6 +2861,14 @@ def _self_test_body() -> int:
         # c205f679's `git archive`, which reproduces 367 / 661323277717d5e4. Gained: `check-page-links.py` ->
         # `check-features.py` (`read_nodes` reads the tree's nodes by `parse_features`, by load — the one parser, not
         # a second one; check-page-links ships in no package). Lost: 0.
+        # ⟳ 2026-11-30 explain wave-1 plan Task 1 (backlog #762): 368 + 4 = 372 / 5cc6cc9b6333c021, diffed (sorted sets)
+        # against the 368 pin: the 368 edges not touching the new script still hash to d0c8e0dcbcb86c9b. Gained:
+        # `check-explain-wave1.py` -> `brief-compose.py`, -> `check-shipping-sets.py` (the closure fetch, by load), ->
+        # `fixture_git.py` (its self-test's isolation), and `check-selftest-counts.py` -> `check-explain-wave1.py` (its
+        # pinned count). Lost: 0.
+        # ⟳ 2026-11-30 Task 1 review r3 fold (Claude M1): 372 + 1 = 373 / d67e7aa947b5b0dd. The live 373 minus exactly
+        # the gained edge hash to 372 / 5cc6cc9b6333c021, the previous pin. Gained: `check-explain-wave1.py` ->
+        # `check-plan-code.py` (`_count_drift` borrows `count_drift`, by load — the r2 fold's server-suite pin). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2751,7 +2880,133 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (368, "d0c8e0dcbcb86c9b", []))
+             (373, "d67e7aa947b5b0dd", []))
+
+    # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
+    # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
+    # `subsets` rules of `load_map`. Every case builds its own world.
+    cw = world({
+        ".agents/skills/s/SKILL.md": ("Run `python3 scripts/run.py --x`.\n\nRead `.agents/skills/shared/c.md` "
+                                      "first.\n\nRead `docs/note.md` too.\n"),
+        ".agents/skills/shared/c.md": "the contract\n",
+        "docs/note.md": "python3 scripts/never.py\n",
+        "scripts/run.py": "import lib\n",
+        "scripts/lib.py": "x = 1\n",
+        "scripts/lib2.py": "import far\n",
+        "scripts/far.py": "",
+        "scripts/never.py": "",
+        "scripts/opt.py": ("import importlib.util\nfrom pathlib import Path\nP = Path(__file__).parent / 'maybe.py'\n"
+                           "if P.is_file():\n    importlib.util.spec_from_file_location('maybe', P)\n"),
+        "scripts/maybe.py": "",
+    })
+    c_comps = [comp("skill", [".agents/skills/s/"]), comp("contract", [".agents/skills/shared/c.md"]),
+               comp("run", ["scripts/run.py"]), comp("lib", ["scripts/lib.py", "scripts/lib2.py"]),
+               comp("far", ["scripts/far.py"]), comp("note", ["docs/note.md"]), comp("never", ["scripts/never.py"]),
+               comp("opt", ["scripts/opt.py"]), comp("maybe", ["scripts/maybe.py"])]
+
+    def c_map(root, subsets=None, comps=None, packages=None, name="cmap.json"):
+        data = {"measured_at": "x", "packages": packages or {"pkg": {"channel": "plugin"}},
+                "components": comps or c_comps, "exclusions": []}
+        if subsets is not None:
+            data["subsets"] = subsets
+        (root / name).write_text(json.dumps(data))
+        return root / name
+
+    def c_inv(root, drop=(), name="inv.json"):
+        rows = [{"id": c["id"], "cost": {"next_project_hours": 0.25 if c["id"] == "far" else 1.0,
+                                         "public_bar_hours": 2.0}} for c in c_comps if c["id"] not in drop]
+        (root / name).write_text(json.dumps({"rows": rows}))
+        return root / name
+
+    c_sub = {"w": {"package": "pkg", "components": ["skill", "contract", "run", "lib", "far"]}}
+    cm = c_map(cw, c_sub)
+    c_inv(cw)
+    case("component closure: a SKILL.md's `python3 scripts/x.py` line is an edge",
+         lambda: "run" in component_closure(load_map(cm, cw), "skill", cw), True)
+    case("component closure: a .py import of another component's file is an edge",
+         lambda: "lib" in component_closure(load_map(cm, cw), "run", cw), True)
+    case("component closure: reaching one file of a component brings in the whole component and its edges",
+         lambda: "far" in component_closure(load_map(cm, cw), "run", cw), True)
+    case("component closure: a Markdown read under .agents/skills/ is followed; one under docs/ is not",
+         lambda: sorted(component_closure(load_map(cm, cw), "skill", cw)),
+         ["contract", "far", "lib", "run", "skill"])
+    case("component closure: a load under `if P.is_file():` is still an edge",
+         lambda: sorted(component_closure(load_map(cm, cw), "opt", cw)), ["maybe", "opt"])
+    case("CLI --component-closure: equality with the subset is rc 0 and one summary line, hours summed",
+         lambda: clo("--component-closure", str(cm), "skill", "--subset", "w", "--inventory", str(cw / "inv.json"),
+                     root=cw),
+         (0, ["skill: 5 components, 4.25 h next-project, 10 h public"], ""))
+    case("CLI --component-closure: --inventory defaults to docs/marketplace/inventory.json beside the map",
+         lambda: (lambda d: (c_map(d, c_sub, name="components.json"), c_inv(d, name="inventory.json"),
+                             clo("--component-closure", str(d / "components.json"), "skill", "--subset", "w",
+                                 root=cw)[0])[2])(Path(tempfile.mkdtemp())), 0)
+    case("CLI --component-closure: a difference is rc 1 with one `outside:` and one `missing:` line, sorted, "
+         "before the summary",
+         lambda: clo("--component-closure", str(cm), "skill", "--expect", "skill,contract,run,lib,never",
+                     "--inventory", str(cw / "inv.json"), root=cw),
+         (1, ["outside: far", "missing: never", "skill: 5 components, 4.25 h next-project, 10 h public"], ""))
+    case("CLI --component-closure: an expected id the closure does not reach alone is rc 1 (equality, not "
+         "subset-of)",
+         lambda: clo("--component-closure", str(cm), "skill", "--expect", "skill,contract,run,lib,far,never",
+                     "--inventory", str(cw / "inv.json"), root=cw)[:2],
+         (1, ["missing: never", "skill: 5 components, 4.25 h next-project, 10 h public"]))
+    case("CLI --component-closure: a reached component outside the expected set alone is rc 1",
+         lambda: clo("--component-closure", str(cm), "skill", "--expect", "skill,contract,run,lib",
+                     "--inventory", str(cw / "inv.json"), root=cw)[:2],
+         (1, ["outside: far", "skill: 5 components, 4.25 h next-project, 10 h public"]))
+    for c_why, c_args in (
+            ("an unknown component", [str(cm), "nope", "--subset", "w", "--inventory", str(cw / "inv.json")]),
+            ("an unknown subset", [str(cm), "skill", "--subset", "nope", "--inventory", str(cw / "inv.json")]),
+            ("a reached component with no inventory row",
+             [str(cm), "skill", "--subset", "w", "--inventory", str(c_inv(cw, drop=("far",), name="inv-nofar.json"))]),
+            ("an unreadable inventory", [str(cm), "skill", "--subset", "w", "--inventory", str(cw / "absent.json")]),
+            ("an unreadable map", None)):
+        case(f"CLI --component-closure: {c_why} is rc 2, CANNOT RUN, nothing on stdout",
+             lambda c_args=c_args: (lambda r: (r[0], r[1], r[2].startswith("CANNOT RUN")))(
+                 clo("--component-closure", *(c_args or [str(cw / "absent-map.json"), "skill", "--subset", "w"]),
+                     root=cw)),
+             (2, [], True))
+    case("CLI --component-closure: both --subset and --expect, or neither, is rc 2 (usage)",
+         lambda: [clo("--component-closure", str(cm), "skill", *a, root=cw)[0]
+                  for a in (["--subset", "w", "--expect", "skill"], [])], [2, 2])
+
+    # The `subsets` rules: each refusal, and the two shapes that are accepted.
+    two = {"pkg": {"channel": "plugin"}, "other": {"channel": "plugin"}}
+    for s_why, s_sub, s_want in (
+            ("`subsets` not an object", [], "REFUSED: `subsets` is not an object"),
+            ("a subset with no package", {"w": {"components": ["skill"]}},
+             "REFUSED: subset 'w': package None is not a key in packages"),
+            ("a subset whose package is not a key", {"w": {"package": "zzz", "components": ["skill"]}},
+             "REFUSED: subset 'w': package 'zzz' is not a key in packages"),
+            ("an empty component list", {"w": {"package": "pkg", "components": []}},
+             "REFUSED: subset 'w': components [] is not a non-empty list of distinct ids"),
+            ("a repeated id", {"w": {"package": "pkg", "components": ["skill", "skill"]}},
+             "REFUSED: subset 'w': components ['skill', 'skill'] is not a non-empty list of distinct ids"),
+            ("components not a list", {"w": {"package": "pkg", "components": "skill"}},
+             "REFUSED: subset 'w': components 'skill' is not a non-empty list of distinct ids"),
+            ("an id that is no component", {"w": {"package": "pkg", "components": ["ghost"]}},
+             "REFUSED: subset 'w': 'ghost' is no component")):
+        case(f"subsets: {s_why} is refused",
+             lambda s_sub=s_sub: refused(lambda: load_map(c_map(cw, s_sub, name="bad.json"), cw)), s_want)
+    s_comps = [c for c in c_comps if c["id"] != "far"] + [comp("far", ["scripts/far.py"], package="other")]
+    case("subsets: a component of another package that is not shared_with this one is refused",
+         lambda: refused(lambda: load_map(c_map(cw, {"w": {"package": "pkg", "components": ["far"]}},
+                                                comps=s_comps, packages=two, name="bad.json"), cw)),
+         "REFUSED: subset 'w': component 'far' is in package 'other' and is not shared_with 'pkg'")
+    s_shared = [c for c in c_comps if c["id"] != "far"] + [
+        {**comp("far", ["scripts/far.py"], package="other", shared_with=["pkg"]), "roles": ["library"]}]
+    case("subsets: a subset of its own package's components, and of a component shared_with it, is accepted; "
+         "a map without `subsets` has {}",
+         lambda: (load_map(c_map(cw, {"w": {"package": "pkg", "components": ["skill", "far"]}}, comps=s_shared,
+                                 packages=two, name="ok.json"), cw).subsets["w"]["components"],
+                  load_map(c_map(cw, None, name="none.json"), cw).subsets),
+         (["skill", "far"], {}))
+    # The identity case: an INDEPENDENT literal of the wave-1 set (spec §3), never the map's own list.
+    case("the live map's subset explain-wave-1 is exactly the spec's 8 components, in package comprehensibility",
+         lambda: (lambda s: (s["package"], sorted(s["components"])))(
+             load_map(REPO / "docs/marketplace/components.json").subsets["explain-wave-1"]),
+         ("comprehensibility", ["ask-answerer", "brief-compose", "contract-explainer-delivery", "explainer-serve",
+                                "fixture-git", "page-chrome", "page-markup", "skill-explain-topic"]))
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 1 if fail else 0

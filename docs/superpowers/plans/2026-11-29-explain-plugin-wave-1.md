@@ -109,7 +109,7 @@ Written once here and cited by each task as **"Footer"**, so the twelve tasks ca
 
    | Task | Rows | Qualifies by | Review? |
    |---|---|---|---|
-   | 1 | 16 | >8 behaviours; multiple error paths (rc 1 / rc 2 / refusals) | **yes** |
+   | 1 | 18 | >8 behaviours; multiple error paths (rc 1 / rc 2 / refusals) | **yes** |
    | 2 | 6 | concurrent interactions (the moved serve-copy lock and its wait) | **yes** |
    | 3 | 13 | >8 behaviours; multiple error paths; a registration changing while the server runs | **yes** |
    | 8 | 7 | multiple error paths (rc 4, rc 2, the control's CANNOT RUN) | **yes** |
@@ -341,10 +341,12 @@ where the target joins `--require`.
 | 2 | `closure-server` | R | same, `explainer-serve --expect explainer-serve,ask-answerer,fixture-git,page-chrome,page-markup,brief-compose` | rc 0, `6 components, 3.25 h next-project` | rc 1, `20 components, 14.75 h` | S3 |
 | 3 | `closure-generator` | R | same, `gen-features-page --expect gen-features-page,brief-compose,check-anchors,check-docs,check-features,fixture-git,gen-backlog-page,page-chrome,page-markup` | rc 0, `9 components, 6.25 h next-project`, no line naming `hook-regen-features-page` | rc 1, `20 components` | S4 |
 | 4 | `closure-brief-compose` | G | same, `brief-compose --expect brief-compose,page-chrome,fixture-git` | rc 0, `3 components, 1.5 h next-project` | MET | S1 |
+| 17 | `closure-runner` | R | same, `regen-pages --expect` the 19: Task 3 Step 3's literal 20 minus `hook-regen-features-page` (spec §5 table, row `regen-pages`) | rc 0, `19 components, 14.25 h next-project` | rc 1, exactly one line `outside: hook-regen-features-page`, `20 components, 14.75 h` | S4 |
 | 5 | `get-root` | R | `wave1_tree`; `GET /` | 200 and the page list | no HTTP response | S2 |
 | 6 | `refresh-no-registration` | R | `wave1_tree`; `POST /regenerate` `{"page": "goals"}` | **400**; body contains `no page runner is registered` | 500 | S3 |
 | 7 | `refresh-generator-absent` | R | `wave1_tree` + registration + stand-in runner, no generator; same request | **404**; first line exactly `not installed: goals — NOT REBUILT.`; no `runner-started` file | NOT MET: today's server never reads the registration, so the request meets target 6's 500 (expected; Step 5 observes it) | S3 |
 | 8 | `refresh-unknown-key` | R | tree of 7; `{"page": "../x"}` | **400** whose named legal set is exactly the stand-in's (`goals` alone) | NOT MET: today's 400 names the server's own four keys, not the registered table (expected; Step 5 observes it) | S3 |
+| 18 | `refresh-everything-present` | G | `tracked_tree` (this repository, nothing dropped); `POST /regenerate` `{"page": "../x"}` | **400** whose named legal set is exactly `backlog-table, features, goal-tree, goals` (spec §5, Refresh state 3: the set of rebuildable pages is today's). Every response for a valid key is the server's own suite and Task 3's FAILS IF, not this target: a real rebuild needs a remote the tree lacks | MET | S1 |
 | 9 | `bad-registration-refuses-start` | R | `wave1_tree` + a registration naming (a) `brief-compose.py`, (b) a file that is absent; start | each: rc **2**, a line beginning `FAIL:` that contains `scripts/explainer-pages.json` | starts, rc 0 | S3 |
 | 10 | `stop-under-bad-registration` | R | tree of 7, server started; the registration is then overwritten, once with 9(a) and once with 9(b) (two runs: a non-runner, an absent runner — spec §5 names both); `--status`, then `--stop` | in EACH run: `--status` rc 0; `--stop` rc 0 and the port stops answering | NOT RUN today (no registration exists) | S3 |
 | 11 | `generator-suite-without-hook` | R | `tracked_tree` with `.claude/hooks/regen-features-page.sh` dropped; `gen-features-page.py --self-test` | rc 0 | rc 1 | S4 |
@@ -354,7 +356,8 @@ where the target joins `--require`.
 | 16 | `page-root-per-project` | R | `wave1_tree` + the seed page, `HOME` and `EXPLAINER_SERVE_ROOT=<tree>/docs/explainers` inside the tree; compose a two-line fragment with `--source` the seed; start; `GET` it | the page is under `<tree>/docs/explainers`, `GET` 200 with `id="qbox"`, and `<HOME>/explainers` does not exist | added by Task 10, red there first (the composer ignores the variable today) | S6 (Task 10) |
 | 15 | *a required target cannot run* | — | `--run --require get-root` where no free port can be found | rc 2; `NOT RUN: get-root — …` | — | S1 |
 
-Targets `subset-gate-closed` and `subset-gate-fires` (done item 2) join in Task 6, which owns their mode; target 16
+Rows 17 and 18 were added by the behaviours-table review (`docs/reviews/codex/explain-w1-task1-behaviours-r1-codex.md`,
+findings 2 and 1); their numbers are not their order. Targets `subset-gate-closed` and `subset-gate-fires` (done item 2) join in Task 6, which owns their mode; target 16
 (Q4-A's replacement, proven) is written by Task 10, which owns the page-root rule.
 
 **On `--stop` and the refusal** (backlog #762 asks for the order): the refusal belongs to the **start path
@@ -370,14 +373,15 @@ only**. `main` keeps today's order — `--self-test`, the port error, `--stop`, 
   `python3 scripts/check-shipping-sets.py --self-test`. Expected: the new cases `[FAIL]`.
 - [ ] **Step 2 (Part A, green):** implement; add the `subsets` block. Run the suite (rc 0), then
   `--map docs/marketplace/components.json` (rc 0, `0 gaps`).
-- [ ] **Step 3 (Part A, the measured figures):** run behaviours 1–4 by hand and paste the output into the pull
-  request. Expected today: 1, 2 and 3 exit 1 with the *Today* column's figures; 4 exits 0. A figure that differs
+- [ ] **Step 3 (Part A, the measured figures):** run behaviours 1–4 and 17 by hand and paste the output into the pull
+  request. Expected today: 1, 2, 3 and 17 exit 1 with the *Today* column's figures; 4 exits 0. A figure that differs
   from the spec's *Today, measured* column STOPS the task.
 - [ ] **Step 4 (Part B, red then green):** write the suite of `check-explain-wave1.py` first (each rule at two
   observations; each fetch against the stand-in server; behaviours 14 and 15), watch it fail on a missing
   implementation, then implement.
 - [ ] **Step 5 (Part B, the red evidence):** run `python3 scripts/check-explain-wave1.py --run --require
-  closure-brief-compose`. Expected: rc 0; `MET: closure-brief-compose`; every R target `NOT MET` with the
+  closure-brief-compose,refresh-everything-present`. Expected: rc 0; `MET: closure-brief-compose` and
+  `MET: refresh-everything-present`; every R target `NOT MET` with the
   *Today* column's observation, except 10 and 12 `NOT RUN` for the reason shown. Targets 7 and 8 ARE run today:
   their trees are built and the request is sent; the observation differs from MET because today's server ignores
   the registration, and that difference is their red. Paste the output into the pull request. An R target that
@@ -389,13 +393,14 @@ only**. `main` keeps today's order — `--self-test`, the port error, `--stop`, 
   "first line equals". Each names the case that goes red.
 - [ ] **Step 7 (CI and the record):** add two CI steps after `check-shipping-sets self-test`:
   `python3 scripts/check-explain-wave1.py --self-test` and `python3 scripts/check-explain-wave1.py --run
-  --require closure-brief-compose`. Rewrite backlog row 762 as done by this pull request; add the roadmap block.
+  --require closure-brief-compose,refresh-everything-present`. Rewrite backlog row 762 as done by this pull request; add the roadmap block.
 - [ ] **Step 8:** wiring pins; commit with explicit paths; **Footer**.
 
 **FAILS IF:** `--component-closure … skill-explain-topic --subset explain-wave-1` on today's tree does not exit
 1 with exactly 14 `outside:` lines and the summary `22 components, 15.75 h next-project`; or the run of Step 5
 reports any R target MET; or a target of the table has no case for both a met and a not-met observation; or the
-three Refresh states (6, 7, and "everything present", which is the server's own suite in this repository), the
+three Refresh states (6, 7, and 18 — "everything present": target 18 holds the rebuildable set, the server's own
+suite in this repository holds each response), the
 bad-registration refusal (9) and the `--stop` order (10) are not each a named target.
 
 ---
@@ -662,11 +667,11 @@ interface; CI's step is its caller (`check-ratchet-contract.py`).
 | 4 | The generator's suite does not mention the hook | a tree without the hook, `gen-features-page.py --self-test` | rc 0; its count is today's minus 4 |
 | 5 | No case dropped | the two counts | generator's + 4 = today's generator count |
 
-- [ ] **Step 1 (red):** run targets `closure-generator`, `generator-suite-without-hook` and
-  `hook-suite-without-hook`. Expected: NOT MET, NOT MET, NOT RUN.
+- [ ] **Step 1 (red):** run targets `closure-generator`, `closure-runner`, `generator-suite-without-hook` and
+  `hook-suite-without-hook`. Expected: NOT MET, NOT MET, NOT MET, NOT RUN.
 - [ ] **Step 2:** move the four cases verbatim into the new script; delete them and every mention of the hook's
   path from the generator.
-- [ ] **Step 3 (green):** both suites rc 0 here; the three targets MET; add them to `--require`.
+- [ ] **Step 3 (green):** both suites rc 0 here; the four targets MET; add them to `--require`.
 - [ ] **Step 4 (mutations, `check-regen-features-hook.json`):** the presence case passes when the file is
   absent; the "warned" case accepts a silent exit 0 (the broken hook of behaviour 3).
 - [ ] **Step 5:** `--map`, `--closure`, `check-ratchet-contract.py`; and the runner's closure
