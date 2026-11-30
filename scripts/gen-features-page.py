@@ -240,7 +240,8 @@ def sections(nodes: list[Node], trunks=()) -> list[tuple[str, Node | None, list]
     """`group_tree`'s groups, plus a `(name, None, [])` for every trunk of `trunks` (`map_trunks`) that
     holds no node, at its place in the file. PURE. The page's sections and its tally rows both come
     from here, so an empty trunk has a section AND a row of 0s, and the refusal sees them agree."""
-    keyed = [((t.line if t is not None else es[0][0].line), (name, t, es)) for name, t, es in group_tree(nodes)]
+    keyed = [((t.line if t is not None else es[0][0].line), (name, t, es)) for name, t, es in group_tree(nodes)
+             if t is not None or es]
     lines = [ln for ln, _ in trunks] + [float("inf")]
     for k, (ln, name) in enumerate(trunks):
         if not any(ln < n.line < lines[k + 1] for n in nodes):
@@ -2029,7 +2030,8 @@ def _self_test_body() -> int:
         return render(_pt, f)
     _dbl = _caught(lambda: g7_refusal(_double(), _sh_rows))
     check("G7: a double count refuses the build",
-          (str(_dbl).startswith("REFUSED"), "3" in str(_dbl), "2" in str(_dbl),
+          (str(_dbl).startswith("REFUSED — G7: the cards' primary open-gap counts sum to 3, but the backlog has 2 "),
+           "3" in str(_dbl), "2" in str(_dbl),
            _caught(lambda: g7_refusal(render(_pt, _frags(_sh_rows)), _sh_rows))),
           (True, True, True, None))
 
