@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/sweep-cost-refresh-662-r1-claude.md": "100644 2a83266d179a8b51c07a66edf657505b7c098bca"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "5f206c9512378ebf59ffb82cefa27a235709276d",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/sweep662-r1-prompt.md",
+  "reason": "claude half filed: 5607 chars, names 5f206c951237",
+  "refused": false,
+  "review": "sweep-cost-refresh-662-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/sweep-cost-refresh-662",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
