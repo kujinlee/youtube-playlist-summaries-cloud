@@ -574,7 +574,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-28, goal node tree Task 21 (G8): 68 -> 70. A card heading drops its /goals or /goal-tree link (+2).
     # ⟳ 2026-11-29, goal node tree S4 r1 fold (C1): 70 -> 71. A subtree total reading the shared half (+1); the
     # distinct-row entry re-bound to the primary-only line, same intent.
-    "scripts/gen-features-page.py": 90,
+    "scripts/gen-features-page.py": 93,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could

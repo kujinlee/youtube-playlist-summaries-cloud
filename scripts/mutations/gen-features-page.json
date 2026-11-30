@@ -912,7 +912,7 @@
     "    out = []"
    ]
   ],
-  "expect": "tally refusal: a trunk row off by one at one severity is refused"
+  "expect": "tally refusal: a row pointing nowhere, or a section with no row, is refused"
  },
  {
   "name": "a tally row linking to no section passes the refusal (backlog #767)",
@@ -923,7 +923,7 @@
     "            pass"
    ]
   ],
-  "expect": "tally refusal: a trunk row off by one at one severity is refused"
+  "expect": "tally refusal: a row pointing nowhere, or a section with no row, is refused"
  },
  {
   "name": "a trunk cell off by one passes the refusal (backlog #767)",
@@ -1012,5 +1012,38 @@
    ]
   ],
   "expect": "tally: each cell sums its trunk's primary open gaps at that severity"
+ },
+ {
+  "name": "an empty trunk of the map gets no section and no tally row (backlog #767 r1)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "            keyed.append((ln, (name, None, [])))",
+    "            pass"
+   ]
+  ],
+  "expect": "tally: an empty trunk keeps a row of 0s linking its section"
+ },
+ {
+  "name": "a trunk's own index line shows the state badge before the gap label (backlog #767 r1)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "        return \" \".join(p for p in (f'<a href=\"#{esc(frag_id(tnode.slug))}\">{esc(name)}</a>',",
+    "        return \" \".join(p for p in (f'<a href=\"#{esc(frag_id(tnode.slug))}\">{esc(name)}</a>', state_html(tnode),"
+   ]
+  ],
+  "expect": "order: the gap label comes before the state badge"
+ },
+ {
+  "name": "the tally's no-mark column carries no title saying what `·` means (backlog #767 r1)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "{NO_MARK_TITLE if g == \"·\" else \"\"}",
+    ""
+   ]
+  ],
+  "expect": "tally: the no-mark column says what it is"
  }
 ]

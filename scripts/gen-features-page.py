@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 72 cases
+    python3 scripts/gen-features-page.py --self-test  # 75 cases
 
 WHY THIS EXISTS
 ---------------
@@ -222,6 +222,32 @@ def group_tree(nodes: list[Node]) -> list[tuple[str, Node | None, list]]:
     return [(name, tnode, entries) for name, tnode, entries in trunks]
 
 
+def map_trunks(text: str) -> list[tuple[int, str]]:
+    """[(line, name)] of every `## ` trunk heading of the map, in file order. PURE.
+
+    `parse_features` returns NODES, and a trunk with no node — slugless, nothing under it — leaves
+    none, so `group_tree` cannot see it (backlog #767, r1 Codex). The heading test is
+    `parse_features`' own (`## ` and not `###`, after `rstrip`), so the two agree on what a trunk is."""
+    out = []
+    for i, raw in enumerate(text.split("\n"), 1):
+        line = raw.rstrip()
+        if line.startswith("## ") and not line.startswith("###"):
+            out.append((i, line[3:].strip()))
+    return out
+
+
+def sections(nodes: list[Node], trunks=()) -> list[tuple[str, Node | None, list]]:
+    """`group_tree`'s groups, plus a `(name, None, [])` for every trunk of `trunks` (`map_trunks`) that
+    holds no node, at its place in the file. PURE. The page's sections and its tally rows both come
+    from here, so an empty trunk has a section AND a row of 0s, and the refusal sees them agree."""
+    keyed = [((t.line if t is not None else es[0][0].line), (name, t, es)) for name, t, es in group_tree(nodes)]
+    lines = [ln for ln, _ in trunks] + [float("inf")]
+    for k, (ln, name) in enumerate(trunks):
+        if not any(ln < n.line < lines[k + 1] for n in nodes):
+            keyed.append((ln, (name, None, [])))
+    return [g for _, g in sorted(keyed, key=lambda kg: kg[0])]
+
+
 def by_slug(nodes: list[Node]) -> dict[str, Node]:
     """Each slug's FIRST node. PURE. (Two nodes sharing a slug are check-features' refusal.)"""
     out: dict[str, Node] = {}
@@ -394,17 +420,18 @@ def subtree_html(n: Node, fragments: dict, nodes_by_slug: dict[str, Node]) -> st
             "open in its subtree</span>")
 
 
-def trunk_tally(nodes: list[Node], fragments: dict) -> list[tuple[str, str, dict[str, int]]]:
-    """[(trunk name, its section's id, {glyph: n})] — one per section of `group_tree`, in map order. PURE.
+def trunk_tally(nodes: list[Node], fragments: dict, trunks=()) -> list[tuple[str, str, dict[str, int]]]:
+    """[(trunk name, its section's id, {glyph: n})] — one per section of `sections`, in map order. PURE.
 
     ⛔ BACKLOG #767: the page states its own size. Each count is the sum over the trunk's nodes of
     `open_gaps` — the PRIMARY open rows the cards count, through `gap_counts`, the cards' own count —
-    never a second parse of the backlog. A trunk with no open row is a row of 0s, not a missing row.
+    never a second parse of the backlog. A trunk with no open row is a row of 0s, not a missing row —
+    and so is a trunk with no node at all, when `trunks` (`map_trunks`) names it.
     The id is `trunk_` + the name, made id-safe as `frag_id` does; an underscore no slug can carry
     keeps it off every node id, and a repeated name takes `_2`, `_3`."""
     out: list[tuple[str, str, dict[str, int]]] = []
     taken: set[str] = set()
-    for trunk, tnode, entries in group_tree(nodes):
+    for trunk, tnode, entries in sections(nodes, trunks):
         under, stack = ([tnode] if tnode is not None else []), list(entries)
         while stack:
             n, kids = stack.pop(0)
@@ -431,6 +458,9 @@ def tally_columns(tally: list, order: list[str]) -> list[str]:
     return base + sorted(extra, key=lambda g: (rank.get(g, len(rank)), g))
 
 
+NO_MARK_TITLE = ' title="no severity mark"'
+
+
 def tally_html(tally: list, cols: list[str]) -> str:
     """The page-top tally: a row per trunk linking its section, a cell per severity, a Total column and
     a Total row. Read back by `rendered_tally`, which `g7_refusal` holds to the cards."""
@@ -444,9 +474,10 @@ def tally_html(tally: list, cols: list[str]) -> str:
             total[g] = total.get(g, 0) + k
     return ('<div class="tallywrap"><table class="tally">'
             "<caption>Open backlog rows, by trunk and severity — each row counted once, under its "
-            "primary node</caption>"
+            "primary node" + (" · <code>·</code> is a row with no severity mark" if "·" in cols else "")
+            + "</caption>"
             '<thead><tr><th scope="col">Trunk</th>'
-            + "".join(f'<th scope="col">{esc(g)}</th>' for g in cols)
+            + "".join(f'<th scope="col"{NO_MARK_TITLE if g == "·" else ""}>{esc(g)}</th>' for g in cols)
             + '<th scope="col">Total</th></tr></thead><tbody>'
             + "".join(tr(f'<a href="#{esc(sid)}">{esc(name)}</a>', c) for name, sid, c in tally)
             + tr("Total", total, ' class="ttot"')
@@ -669,7 +700,7 @@ def rendered_tally(page: str) -> dict | None:
     m = re.search(r'<table class="tally">(.*?)</table>', page, re.S)
     if not m:
         return None
-    cols = [html_lib.unescape(c) for c in re.findall(r'<th scope="col">([^<]*)</th>', m.group(1))][1:-1]
+    cols = [html_lib.unescape(c) for c in re.findall(r'<th scope="col"[^>]*>([^<]*)</th>', m.group(1))][1:-1]
     rows, total = [], None
     for cls, tr in re.findall(r'<tr( class="ttot")?><th scope="row">(.*?)</tr>', m.group(1), re.S):
         head = re.match(r'(?:<a href="#([^"]*)">)?([^<]*)', tr)
@@ -1175,7 +1206,7 @@ def render_node(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[
 
 
 def render(nodes: list[Node], fragments: dict, built_at: str = "",
-           notes: dict | None = None, problems=(), generated_at: str = "") -> str:
+           notes: dict | None = None, problems=(), generated_at: str = "", trunks=()) -> str:
     """The whole page fragment. `built_at` defaults to NOW, and that default is the point.
 
     ⚠ The timestamp is not decoration. Five of the six sources are files the regen hook watches; the
@@ -1200,8 +1231,9 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
                 cards(kids)
                 body.append("</div>")
 
-    tally = trunk_tally(nodes, fragments)
-    for (trunk, tnode, entries), (_, sid, _) in zip(group_tree(nodes), tally):
+    # `trunks` (`map_trunks`) adds a trunk that holds no node: a section with no cards and a row of 0s.
+    tally = trunk_tally(nodes, fragments, trunks)
+    for (trunk, tnode, entries), (_, sid, _) in zip(sections(nodes, trunks), tally):
         body.append(f'<section class="trunk" id="{esc(sid)}">'
                     f'<h2 class="tname">{esc(trunk)}</h2>')
         if tnode is not None:
@@ -2006,7 +2038,7 @@ def _self_test_body() -> int:
     # open row in the first fixture (it must show 0s, not nothing). Two fragment sets, so the cells
     # move between them; row 2 is primary under `pa` and SHARED under `ib`, so it counts once.
     _tt, _ = parse_features(
-        "## PROD\nslug: prod\nfor: P.\n"
+        "## PROD\nslug: prod\nstate: built\nfor: P.\n"
         "### pa\nstate: built\nfor: A.\nareas: (worker)\n"
         "#### pk\nstate: built\nfor: K.\nareas: (ui)\n"
         "## INFRA\n"
@@ -2044,6 +2076,11 @@ def _self_test_body() -> int:
               rendered_tally(render(_tt, _tx(k))))) for k in (1, 2)],
           [(_c4 + ["·"], dict(zip(_c4 + ["·"], [0, 0, 0, 1, k])), (dict(zip(_c4 + ["·"], [0, 0, 0, 1, k])), 1 + k))
            for k in (1, 2)])
+    # …and the reader is told what `·` means, on its header and in the caption — only when it is shown.
+    check("tally: the no-mark column says what it is",
+          [(re.findall(r'<th scope="col" title="([^"]*)">·</th>', p), "is a row with no severity mark" in p)
+           for p in (str(_caught(lambda: render(_tt, _tx(1)))), _tpage["a"])],
+          [(["no severity mark"], True), ([], False)])
 
     # FAILS IF a heading or index line shows the state badge before the gap label: every summary and
     # every index line carrying a badge, read from the markup, gap label first.
@@ -2062,15 +2099,35 @@ def _self_test_body() -> int:
           [([("trunk_t", "T", 1), ("trunk_u", "U", 0), ("trunk_t_2", "T", k)], ["trunk_t", "trunk_u", "trunk_t_2"],
             None) for k in (1, 2)])
 
+    # A `##` trunk with NO node at all is still a trunk of the map: it gets its section and a row of
+    # 0s linking to it, and the page passes its own refusal. Two maps: the empty trunk between two
+    # others, then last. `group_tree` alone cannot see it (it groups NODES); `map_trunks` reads it.
+    _hole_src = {"mid": "## P\n### a\nstate: built\nfor: A.\nareas: (worker)\n## HOLE\n"
+                        "## Q\n### b\nstate: built\nfor: B.\nareas: (ui)\n",
+                 "end": "## P\n### a\nstate: built\nfor: A.\nareas: (worker)\n"
+                        "## Q\n### b\nstate: built\nfor: B.\nareas: (ui)\n## HOLE\n"}
+    _hole_f = {"a": {"backlog": [_g(1, "🟡")]}, "b": {"backlog": [_g(2, "🟢")]}}
+    _hole_p = {k: str(_caught(lambda src=src: render(parse_features(src)[0], _hole_f, trunks=map_trunks(src))))
+               for k, src in _hole_src.items()}
+    _hole_rows = [_row("trunk_p", "P", [0, 0, 1, 0], 1), _row("trunk_hole", "HOLE", [0, 0, 0, 0], 0),
+                  _row("trunk_q", "Q", [0, 0, 0, 1], 1)]
+    check("tally: an empty trunk keeps a row of 0s linking its section",
+          [(_caught(lambda p=p: rendered_tally(p)["rows"]), re.findall(r'<section class="trunk" id="([^"]*)"', p),
+            _caught(lambda p=p: g7_refusal(p, [{"num": 1}, {"num": 2}]))) for p in (_hole_p["mid"], _hole_p["end"])],
+          [(_hole_rows, ["trunk_p", "trunk_hole", "trunk_q"], None),
+           ([_hole_rows[0], _hole_rows[2], _hole_rows[1]], ["trunk_p", "trunk_q", "trunk_hole"], None)])
+
     _one_node, _ = parse_features("## T\n### one\nstate: built\nfor: O.\nareas: (worker)\n")
 
     def _gap_first(page):
         heads = re.findall(r'<summary class="nhead">(.*?)</summary>', page, re.S)
         lines = re.findall(r'<li>(.*?)(?=<ul>|</li>)', page, re.S)
-        return [h.index('class="gaps') < h.index('class="state') for h in heads + lines if 'class="state' in h]
+        # A trunk's own index line (`render_index`'s trunk head) is an `iname` span, not an `<li>`.
+        tops = re.findall(r'<span class="iname">(.*?)</span><ul>', page, re.S)
+        return [h.index('class="gaps') < h.index('class="state') for h in heads + lines + tops if 'class="state' in h]
     check("order: the gap label comes before the state badge",
           [_gap_first(_tpage["a"]), _gap_first(str(_caught(lambda: render(_one_node, {}))))],
-          [[True] * 8, [True] * 2])
+          [[True] * 10, [True] * 2])
 
     # The page's own refusal reads the tally back and holds each cell to the cards rendered in its
     # trunk's section — and the grand total to the distinct open rows. ADJACENT NEGATIVES: one cell
@@ -2091,13 +2148,16 @@ def _self_test_body() -> int:
           [_tref(_pa_, _rows_a), _tref(_tpage["b"], _trows(_tb)),
            _tref(_bump(_pa_, "PROD", 2), _rows_a),              # PROD 🟡 2 → 3
            _tref(_bump(_pa_, "EMPTY", 0), _rows_a),             # EMPTY 🔴 0 → 1: a 0 is a count too
-           _tref(_bump(_pa_, "PROD", -1, -1), _rows_a),         # PROD total 3 → 2
+           _tref(_bump(_pa_, "PROD", -1, -1), _rows_a)],        # PROD total 3 → 2
+          [None, None, True, True, True])
+    check("tally refusal: a row pointing nowhere, or a section with no row, is refused",
+          [_tref(_pa_, _rows_a),
            # A row of 0s linking to no section: nothing it says is wrong but WHERE it points.
            _tref(_pa_.replace('<tr class="ttot">', '<tr><th scope="row"><a href="#trunk_gone">GONE</a></th>'
                               + "<td>0</td>" * 5 + '</tr><tr class="ttot">', 1), _rows_a),
            _tref(re.sub(r'<tr><th scope="row"><a href="#trunk_infra">.*?</tr>', "", _pa_, count=1, flags=re.S),
                  _rows_a)],
-          [None, None, True, True, True, True, True])
+          [None, True, True])
     check("tally refusal: the total row is held to the cards and to the distinct open rows",
           [_tref(_bump(_pa_, "Total", 3), _rows_a),             # total 🟢 1 → 2
            _tref(_bump(_pa_, "Total", -1), _rows_a),            # grand total 4 → 5
@@ -2188,7 +2248,8 @@ def main() -> int:
             print(f"CANNOT RUN — {p} is missing. Treat this as NOT RUN.", file=sys.stderr)
             return 2
 
-    nodes, problems = parse_features((DOCS / "features.md").read_text())
+    map_text = (DOCS / "features.md").read_text()
+    nodes, problems = parse_features(map_text)
     if not nodes:
         print("CANNOT RUN — docs/features.md declares no nodes. Treat this as NOT RUN.",
               file=sys.stderr)
@@ -2210,7 +2271,7 @@ def main() -> int:
         for p in problems:
             print(f"  ✗ {p}", file=sys.stderr)
 
-    fragment = render(nodes, fragments, notes=notes, problems=problems,
+    fragment = render(nodes, fragments, notes=notes, problems=problems, trunks=map_trunks(map_text),
                       generated_at=page_chrome.provenance(
                           _dt.datetime.now().strftime("%Y-%m-%d %H:%M"), ROOT))
     # ⛔ G7, second clause (spec §2.3), on the BUILT page: the cards' primary open counts must sum to
