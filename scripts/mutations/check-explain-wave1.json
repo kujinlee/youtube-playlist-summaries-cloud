@@ -48,7 +48,7 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "    return (obs[\"rc\"] == 0 and not bad and every,",
+        "    return (obs[\"rc\"] == 0 and not bad and every and drift is None,",
         "    return (obs[\"rc\"] == 0 and not bad,"
       ]
     ],
@@ -108,5 +108,53 @@
       ]
     ],
     "expect": "free_port: r1 N2 — a candidate that IS the live port is passed over for the next one"
+  },
+  {
+    "name": "r2 Codex: a SKIP line in the suite's output is not refused",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "SUITE_REFUSED = (\"NOT RUN\", \"SKIP\", \"[FAIL]\", \"Traceback\")",
+        "SUITE_REFUSED = (\"NOT RUN\", \"[FAIL]\", \"Traceback\")"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r2 Codex — a SKIP line is NOT MET, both under a reduced tally and under a tally equal to the declared count"
+  },
+  {
+    "name": "r2 Codex: the tally is not compared with the pinned count",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "and not bad and every and drift is None,",
+        "and not bad and every,"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r2 Codex — a full-looking tally BELOW the pinned count is NOT MET; the pinned count is MET"
+  },
+  {
+    "name": "r2 Codex: a 0/0 tally reads as every case run, and the pin is not compared",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "int(m.group(1)) == int(m.group(2)) > 0",
+        "int(m.group(1)) == int(m.group(2))"
+      ],
+      [
+        "and not bad and every and drift is None,",
+        "and not bad and every,"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r2 Codex — a nothing-ran suite is NOT MET: no output, or a 0/0 tally, against the pinned count"
+  },
+  {
+    "name": "r2 Codex: the fetch never reads the script's declaration",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"doc\": _declared_doc(tree / argv[0])",
+        "\"doc\": None"
+      ]
+    ],
+    "expect": "fetch_suite + wave1_suite_rule: r2 Codex — a suite that SKIPS a case and tallies the rest is NOT MET; the fetch reads the declaration from the tree's own copy of the script"
   }
 ]

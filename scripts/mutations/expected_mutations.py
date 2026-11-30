@@ -2744,7 +2744,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-30 Task 1 review r1 fold: 4 + 6 = 10 — the suite tally (Codex C1), the page list and its seed (Codex
     # C2), the bad registration written (Claude M1), the runner seen to start (Claude M2), the live port passed over
     # (Claude N2); none retired.
-    "scripts/check-explain-wave1.py": 10,
+    # ⟳ 2026-11-30 Task 1 review r2 fold: 10 + 4 = 14 — the SKIP line refused, the tally compared with the pinned
+    # count, a 0/0 tally with no pin, the fetch reading the script's declaration (Codex r2); the C1 entry re-bound.
+    "scripts/check-explain-wave1.py": 14,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

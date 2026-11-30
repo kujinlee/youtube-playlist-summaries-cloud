@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 70 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 76 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
 """
 from __future__ import annotations
 
+import ast
 import contextlib
 import functools
 import http.client
@@ -77,6 +78,32 @@ def _css():
         spec.loader.exec_module(mod)
         _CSS = mod
     return _CSS
+
+
+_PLAN_CODE = None
+
+
+def _count_drift(doc, actual):
+    """`check-plan-code.count_drift`, borrowed, never copied: None when the docstring's `--self-test  # N cases`
+    declaration equals `actual`, else why not. It is the declaration `check-selftest-counts.py` pins for every
+    script in its POPULATION, so the count the wave-1 tree must show is the one this repository proves (r2 Codex)."""
+    global _PLAN_CODE
+    if _PLAN_CODE is None:
+        spec = importlib.util.spec_from_file_location("check_plan_code_for_wave1", SCRIPTS / "check-plan-code.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod        # its dataclasses resolve their module through sys.modules
+        spec.loader.exec_module(mod)
+        _PLAN_CODE = mod
+    return _PLAN_CODE.count_drift(doc, actual)
+
+
+def _selftest_counts_population() -> frozenset:
+    """`check-selftest-counts.POPULATION`, read with `ast` (the pinned scripts), never executed."""
+    tree = ast.parse((SCRIPTS / "check-selftest-counts.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", None) == "POPULATION":
+            return frozenset(ast.literal_eval(node.value.args[0]))
+    raise NotRun("check-selftest-counts.py declares no POPULATION")
 
 
 def _fixture_git():
@@ -303,18 +330,25 @@ def hook_suite_rule(obs):
 
 # The suite's own tally, its LAST line: `self-test: N/M passed` (explainer-serve.py) or `N/M self-test cases passed`.
 PASS_LINE_RE = re.compile(r"(?:^|\s)(\d+)/(\d+) (?:self-test cases )?passed$")
+SUITE_REFUSED = ("NOT RUN", "SKIP", "[FAIL]", "Traceback")
 
 
 def wave1_suite_rule(obs):
-    """rc 0 is not proof a case ran (r1 Codex C1: a `--self-test` that exits 0 printing nothing read MET). The suite
-    must SAY every case ran: its last line is its tally, passed == total > 0, and no NOT RUN / [FAIL] / traceback."""
-    bad = [w for w in ("NOT RUN:", "[FAIL]", "Traceback") if w in obs["out"]]
+    """rc 0 is not proof a case ran (r1 Codex C1: a `--self-test` that exits 0 printing nothing read MET), and a
+    tally is not proof EVERY case ran (r2 Codex: `SKIPPED: a case` then `1/1 self-test cases passed` read MET). The
+    suite must SAY every case ran: no NOT RUN / SKIP / [FAIL] / traceback anywhere; its last line is its tally,
+    passed == total > 0; and that total equals the count the script's own docstring declares — the declaration
+    `check-selftest-counts.py` pins (explainer-serve.py is in its POPULATION). Spec §5 / plan Task 9: the server's
+    suite has no real half, so a wave-1-only tree runs exactly the cases this repository runs."""
+    bad = [w for w in SUITE_REFUSED if w in obs["out"]]
     lines = [ln.strip() for ln in obs["out"].splitlines() if ln.strip()]
     m = PASS_LINE_RE.search(lines[-1]) if lines else None
     every = m is not None and int(m.group(1)) == int(m.group(2)) > 0
-    return (obs["rc"] == 0 and not bad and every,
+    drift = _count_drift(obs.get("doc"), int(m.group(2))) if every else None
+    return (obs["rc"] == 0 and not bad and every and drift is None,
             f"rc {obs['rc']}" + (f", output has {', '.join(bad)}" if bad else "")
-            + ("" if every else ", no tally saying every case passed") + f" — {_tail(obs['out'])}")
+            + ("" if every else ", no tally saying every case passed")
+            + (f", {drift}" if drift else "") + f" — {_tail(obs['out'])}")
 
 
 # ---------------------------------------------------------------------------------------------------- the fetches
@@ -388,7 +422,15 @@ def fetch_suite(ctx, name, argv, tracked=False, needs=None, drop=(), extra_files
     if needs and not (tree / needs).is_file():
         raise NotRun(f"{needs} is absent from the tree")
     rc, out = run_child(tree, argv, timeout=240)
-    return {"rc": rc, "out": out}
+    return {"rc": rc, "out": out, "doc": _declared_doc(tree / argv[0])}
+
+
+def _declared_doc(script: Path):
+    """The docstring of the script the suite ran — the tree's own copy, read with `ast`, never executed."""
+    try:
+        return ast.get_docstring(ast.parse(script.read_text(encoding="utf-8")))
+    except (OSError, SyntaxError, ValueError):
+        return None
 
 
 def closure_target(comp, flag, value, ctx):
@@ -517,6 +559,10 @@ def main(argv=None, root: Path = REPO, targets=None) -> int:
 # start, refuses a bad one, and answers the three Refresh states. Its `TODAY = True` variant answers as today's
 # server does (no registration read, the four keys, a 500), so each fetch is driven at two observations.
 STANDIN_SERVER = r'''#!/usr/bin/env python3
+"""The stand-in server.
+
+    python3 scripts/explainer-serve.py --self-test  # 2 cases
+"""
 import http.server, json, os, pathlib, signal, socket, subprocess, sys, time
 TREE = pathlib.Path(__file__).resolve().parent.parent
 PORT = int(os.environ.get("EXPLAINER_SERVE_PORT") or 0)
@@ -588,8 +634,11 @@ arg = sys.argv[1:]
 if arg == ["--self-test"]:
     if (TREE / "standin-silent").exists():      # a suite that exits 0 having run nothing (r1 Codex C1)
         sys.exit(0)
+    if (TREE / "standin-skip").exists():        # a suite that skips a case and tallies the rest (r2 Codex)
+        print("SKIPPED: a stand-in case\n1/1 self-test cases passed")
+        sys.exit(0)
     fail = (TREE / "standin-fail").exists()
-    print("[FAIL] a stand-in case" if fail else "1/1 self-test cases passed")
+    print("[FAIL] a stand-in case" if fail else "2/2 self-test cases passed")
     sys.exit(1 if fail else 0)
 if arg == ["--serve"]:
     serve(json.loads(os.environ["STANDIN_TABLE"]))
@@ -764,18 +813,44 @@ def _self_test_body() -> int:
     case("hook-suite-without-hook: rc 1 with three [FAIL] lines is NOT MET",
          lambda: (hook_suite_rule({"rc": 1, "out": "[FAIL] a\n[FAIL] b\n[FAIL] c"})[0],
                   hook_suite_rule({"rc": 0, "out": "[FAIL] a\n[FAIL] b\n[FAIL] c\n[FAIL] d"})[0]), (False, False))
+    def decl(n):
+        """A docstring declaring `n` cases, in the form `check-selftest-counts.py` pins."""
+        return f"The server.\n\n    python3 {SERVER} --self-test  # {n} cases\n"
+
     case("server-suite-wave1-only: rc 0 with every case run is MET; today's rc 1 with a traceback is NOT MET",
-         lambda: met(wave1_suite_rule, {"rc": 0, "out": "71/71 self-test cases passed"},
+         lambda: met(wave1_suite_rule, {"rc": 0, "out": "71/71 self-test cases passed", "doc": decl(71)},
                      {"rc": 1, "out": "Traceback (most recent call last):\nFileNotFoundError: regen-pages.py"}),
          (True, False))
     case("server-suite-wave1-only: rc 0 with a NOT RUN: line is NOT MET (every case must run)",
-         lambda: wave1_suite_rule({"rc": 0, "out": "NOT RUN: a case\n70/70 self-test cases passed"})[0], False)
+         lambda: wave1_suite_rule({"rc": 0, "out": "NOT RUN: a case\n70/70 self-test cases passed",
+                                   "doc": decl(70)})[0], False)
     case("server-suite-wave1-only: r1 Codex C1 — rc 0 with no tally, a tally short of its total, a 0/0 tally or a "
          "tally not on the last line is NOT MET; the real server's `self-test: N/N passed` is MET",
-         lambda: [wave1_suite_rule({"rc": 0, "out": o})[0] for o in
-                  ("", "3/4 self-test cases passed", "0/0 self-test cases passed",
-                   "4/4 self-test cases passed\nlater output", "  self-test: 391/391 passed\n")],
+         lambda: [wave1_suite_rule({"rc": 0, "out": o, "doc": decl(n)})[0] for n, o in
+                  ((4, ""), (4, "3/4 self-test cases passed"), (0, "0/0 self-test cases passed"),
+                   (4, "4/4 self-test cases passed\nlater output"), (391, "  self-test: 391/391 passed\n"))],
          [False, False, False, False, True])
+    case("server-suite-wave1-only: r2 Codex — a SKIP line is NOT MET, both under a reduced tally and under a tally "
+         "equal to the declared count",
+         lambda: (wave1_suite_rule({"rc": 0, "out": "SKIPPED: a case\n342/342 self-test cases passed",
+                                    "doc": decl(343)})[0],
+                  wave1_suite_rule({"rc": 0, "out": "SKIPPED: a case\nself-test: 343/343 passed",
+                                    "doc": decl(343)})[0]), (False, False))
+    case("server-suite-wave1-only: r2 Codex — a full-looking tally BELOW the pinned count is NOT MET; the pinned "
+         "count is MET",
+         lambda: met(wave1_suite_rule, {"rc": 0, "out": "self-test: 343/343 passed", "doc": decl(343)},
+                     {"rc": 0, "out": "self-test: 342/342 passed", "doc": decl(343)}), (True, False))
+    case("server-suite-wave1-only: r2 Codex — a nothing-ran suite is NOT MET: no output, or a 0/0 tally, against "
+         "the pinned count",
+         lambda: (wave1_suite_rule({"rc": 0, "out": "", "doc": decl(343)})[0],
+                  wave1_suite_rule({"rc": 0, "out": "self-test: 0/0 passed", "doc": decl(343)})[0]),
+         (False, False))
+    case("server-suite-wave1-only: r2 Codex — a script that declares no count is NOT MET (there is no pin to meet)",
+         lambda: wave1_suite_rule({"rc": 0, "out": "self-test: 343/343 passed", "doc": "no declaration"})[0],
+         False)
+    case("server-suite-wave1-only: the pin applies — explainer-serve.py is in check-selftest-counts.py's POPULATION "
+         "(an independent literal; that script proves the declaration against this repository's run)",
+         lambda: "explainer-serve.py" in _selftest_counts_population(), True)
     case("server-suite-wave1-only: rc 0 with a [FAIL] line or a traceback is NOT MET",
          lambda: (wave1_suite_rule({"rc": 0, "out": "[FAIL] x"})[0],
                   wave1_suite_rule({"rc": 0, "out": "Traceback (most recent call last):"})[0]), (False, False))
@@ -909,6 +984,11 @@ def _self_test_body() -> int:
              lambda: (fetch_suite(ctx(src), "s", [SERVER, "--self-test"])["rc"],
                       fetch_suite(ctx(src), "s2", [SERVER, "--self-test"], extra_files={"standin-fail": ""})["rc"]),
              (0, 1))
+        case("fetch_suite + wave1_suite_rule: r2 Codex — a suite that SKIPS a case and tallies the rest is NOT "
+             "MET; the fetch reads the declaration from the tree's own copy of the script",
+             lambda: (wave1_suite_rule(fetch_suite(ctx(src), "k", [SERVER, "--self-test"],
+                                                   extra_files={"standin-skip": ""}))[0],
+                      _count_drift(fetch_suite(ctx(src), "k2", [SERVER, "--self-test"])["doc"], 2)), (False, None))
         case("fetch_suite + wave1_suite_rule: r1 Codex C1 — a suite that exits 0 having run nothing is NOT MET; "
              "the stand-in's own tally is MET",
              lambda: (wave1_suite_rule(fetch_suite(ctx(src), "q", [SERVER, "--self-test"],
