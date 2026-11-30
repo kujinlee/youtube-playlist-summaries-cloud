@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 123 cases
+    python3 scripts/regen-pages.py --self-test             # 126 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -146,58 +146,47 @@ def _server():
     return _SERVER_MOD
 
 
-# EAGER bindings, never a module `__getattr__` (PEP 562 serves only `module.attr` from outside, not a bare global
-# read in here), so `except CannotRun` names the server's class. A bound function resolves ITS globals in the
-# server: a suite write of a moved global goes to `_server()`. ⛔ `_HELD_FDS` is ONE shared list — never reassign it.
-BRANCH = _server().BRANCH
-CannotRun = _server().CannotRun
-GIT_DRAIN = _server().GIT_DRAIN
-GIT_GRACE = _server().GIT_GRACE
-GIT_TIMEOUT = _server().GIT_TIMEOUT
-LOCK_FILE = _server().LOCK_FILE
-LOCK_REL = _server().LOCK_REL
-LOCK_WAIT = _server().LOCK_WAIT
-MAIN_CHECKOUT_ENV = _server().MAIN_CHECKOUT_ENV
-REMOTE = _server().REMOTE
-REPO_VARS = _server().REPO_VARS
-SERVE_COPY_ENV = _server().SERVE_COPY_ENV
-SERVE_COPY_LOCK_WAIT = _server().SERVE_COPY_LOCK_WAIT
-SHA = _server().SHA
-fetch_master = _server().fetch_master
-lock_hint = _server().lock_hint
-main_of = _server().main_of
-move_serve_copy = _server().move_serve_copy
-refresh_serve_copy = _server().refresh_serve_copy
-serve_copy_path = _server().serve_copy_path
-tree_lock = _server().tree_lock
-_HELD_FDS = _server()._HELD_FDS
-_brief = _server()._brief
-_env = _server()._env
-_git = _server()._git
-_inside_suite_tmp = _server()._inside_suite_tmp
-_is_this_repository = _server()._is_this_repository
-_real_dir = _server()._real_dir
-_stop_git = _server()._stop_git
-_suite_may_write = _server()._suite_may_write
+# The names that moved to the server, bound into THIS module by `_bind_server` — LAZILY, never at import (Task 2
+# review r1, Codex MAJOR / Claude MINOR 2): an import-time load ran before argument parsing, the signal handlers
+# and main's handlers, so a missing or failing server killed even `--help` with a bare traceback. Bound as
+# globals, never a module `__getattr__` (PEP 562 serves only `module.attr` from outside, not a bare global read
+# in here), so `except CannotRun` names the server's class. A bound function resolves ITS globals in the server:
+# a suite write of a moved global goes to `_server()`. ⛔ `_HELD_FDS` is ONE shared list — never reassign it.
+# ⛔ No default argument and no module-level statement may name one of these: they are not bound at import.
+MOVED = ("BRANCH", "CannotRun", "GIT_DRAIN", "GIT_GRACE", "GIT_TIMEOUT", "LOCK_FILE", "LOCK_REL", "LOCK_WAIT",
+         "MAIN_CHECKOUT_ENV", "REMOTE", "REPO_VARS", "SERVE_COPY_ENV", "SERVE_COPY_LOCK_WAIT", "SHA",
+         "fetch_master", "lock_hint", "main_of", "move_serve_copy", "refresh_serve_copy", "serve_copy_path",
+         "tree_lock", "_HELD_FDS", "_brief", "_env", "_git", "_inside_suite_tmp", "_is_this_repository",
+         "_real_dir", "_stop_git", "_suite_may_write")
 
 
-def origin_url(main: pathlib.Path, git=_git) -> str:
+def _bind_server() -> None:
+    """Load the server (once) and bind every MOVED name here; idempotent. Raises whatever the load raised: `main`
+    turns it into a named CANNOT RUN, and the suite's crash guard into a named red. A caller that imports this file
+    as a module (the suite's driver) calls it before using any MOVED name."""
+    mod = _server()
+    globals().update({name: getattr(mod, name) for name in MOVED})
+
+
+def origin_url(main: pathlib.Path, git=None) -> str:
     """The main checkout's `remote.origin.url`, which the clone's `origin` is set to — so a generator's own
     `git fetch origin master` and `gh` reach GitHub, never the main checkout's local branches. CannotRun when
     there is none: a clone whose `origin` named the main checkout would fetch a stale local `master`."""
+    git = _git if git is None else git            # MOVED: bound by `_bind_server`, never at import
     rc, url = git(["config", "--get", f"remote.{REMOTE}.url"], main)
     if rc != 0 or not url or "\n" in url:
         raise CannotRun(f"the main checkout has no `remote.{REMOTE}.url` (exit {rc}: {_brief(url)})")
     return url
 
 
-def read_back(tree: pathlib.Path, sha: str, git=_git) -> str | None:
+def read_back(tree: pathlib.Path, sha: str, git=None) -> str | None:
     """None when `tree` is a repository of its OWN — its top level itself, its git dir its own `.git`, never a
     linked worktree of anything and never a checkout git reached by walking up — at `sha`, clean; else what
     is wrong. A tree that fails any of these is never built from.
     The paths are compared EXACTLY, never through `realpath` (review r3 R3-F1): `tree` is already resolved
     (`Private`), so a `tree` that is a symlink to another checkout reads back that checkout's path and is
     refused, where `realpath` on both sides accepted it."""
+    git = _git if git is None else git            # MOVED: bound by `_bind_server`, never at import
     rc, top = git(["rev-parse", "--show-toplevel"], tree)
     if rc != 0 or top != str(tree):
         return f"reads its top level as {_brief(top)!r} (exit {rc}), not the tree itself"
@@ -213,11 +202,12 @@ def read_back(tree: pathlib.Path, sha: str, git=_git) -> str | None:
     return None
 
 
-def clone_tree(main: pathlib.Path, sha: str, url: str, tree: pathlib.Path, git=_git) -> None:
+def clone_tree(main: pathlib.Path, sha: str, url: str, tree: pathlib.Path, git=None) -> None:
     """A NEW clone of the main checkout at `tree`, at `sha`, then the read-back (review r2). `--shared`: the
     objects are read through alternates, so the main repository is never written; every other git call runs
     with `cwd=tree`, INSIDE the clone, each only once `_real_dir` has found `tree` a real directory.
     CannotRun naming the step."""
+    git = _git if git is None else git            # MOVED: bound by `_bind_server`, never at import
     _suite_may_write(tree, "the clone")
     rc, out = git(["clone", "--shared", "--no-checkout", "--quiet", str(main), str(tree)], tree.parent)
     if rc != 0:
@@ -295,7 +285,7 @@ def discard(priv: Private) -> list[str]:
 
 
 @contextlib.contextmanager
-def fresh(repo: pathlib.Path = ROOT, git=_git, wait: float = LOCK_WAIT, scratch: str | None = None):
+def fresh(repo: pathlib.Path = ROOT, git=None, wait: float | None = None, scratch: str | None = None):
     """The ONE way a page is built: (tree, sha) of a fresh `origin/master`, in a NEW private clone, locked for
     the block and REMOVED after it (backlog #408, review r2). `scratch` is the temp root (default: the system's).
     ⛔ Refused inside the suite for ANY checkout of this repository: measured while building this, one case
@@ -304,6 +294,8 @@ def fresh(repo: pathlib.Path = ROOT, git=_git, wait: float = LOCK_WAIT, scratch:
     guard reaches nothing real, and the refusal is told apart by its message (review r1 C6). The check
     against the REAL main checkout runs only where the suite runs inside the repository (CI, a local
     `--self-test`); the mutation harness stages a copy in no repository, and says NOT RUN for it."""
+    git = _git if git is None else git            # MOVED: bound by `_bind_server`, never at import
+    wait = LOCK_WAIT if wait is None else wait
     if _IN_SUITE and _is_this_repository(repo):
         raise CannotRun("the self-test never materialises the real repository, or any checkout of it")
     main, _common = main_of(repo, git)
@@ -328,10 +320,11 @@ def _fresh_once(repo: pathlib.Path, **kw) -> tuple[pathlib.Path, str]:
         return got
 
 
-def serve_copy_line(tree: pathlib.Path, sha: str, move=move_serve_copy, copy: pathlib.Path | None = None) -> str | None:
+def serve_copy_line(tree: pathlib.Path, sha: str, move=None, copy: pathlib.Path | None = None) -> str | None:
     """What a `fresh` run prints about the serve copy, after moving it to `sha` (the on-merge half of #627). None
     for a tree no `fresh` made (it has no main checkout to move from — the suite's fake trees). A failure is
     SAID, never raised: the pages were still rebuilt, and the server serves its last copy until its own fetch."""
+    move = move_serve_copy if move is None else move   # MOVED: bound by `_bind_server`, never at import
     main = _TREE_MAIN.get(str(tree))
     if main is None:
         return None
@@ -350,11 +343,9 @@ def may_merge(cmd: str) -> bool:
 
 
 def regenerable() -> dict[str, str]:
-    """The page -> generator map the server's Refresh button uses. Imported, never copied."""
-    spec = importlib.util.spec_from_file_location("_explainer_serve", SCRIPTS / "explainer-serve.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return dict(mod.REGENERABLE)
+    """The page -> generator map the server's Refresh button uses. Imported, never copied — from the ONE load of
+    the server (`_server`), so a process holds one `CannotRun`, one `_HELD_FDS` and one `_COPY_IN_SUITE`."""
+    return dict(_server().REGENERABLE)
 
 
 # ⛔ round 4 W1: BOTH events. A merge followed by a failing command (`gh pr merge 433; false`) exits non-zero,
@@ -554,6 +545,11 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
         return _self_test()
     loud = a.all or a.page is not None                # a command, not a hook: its exit code means something
     try:
+        _bind_server()                                # after parsing, so `--help` and a bad flag never load it
+    except (Exception, SystemExit) as exc:            # noqa: BLE001 - a failed load is NAMED, never a traceback
+        print(cannot_run_line(f"explainer-serve.py did not load ({type(exc).__name__}: {exc})"))
+        return 2 if loud else 0
+    try:
         table = pages if pages is not None else regenerable()
         if a.page is not None:
             if a.page not in table:
@@ -637,6 +633,7 @@ def _self_test_body() -> int:
 
 
 def _self_test_cases() -> int:
+    _bind_server()                                    # a failed load is the crash guard's named red
     globals()["_IN_SUITE"] = True                     # `fresh` refuses the real repository from here on
     _server()._COPY_IN_SUITE = True                   # ...and the moved writers refuse outside the suite
     import contextlib
@@ -1726,7 +1723,7 @@ def _self_test_cases() -> int:
     _driver.write_text(
         "import importlib.util, pathlib, sys\n"
         "spec = importlib.util.spec_from_file_location('rp', sys.argv[1]); rp = importlib.util.module_from_spec(spec)\n"
-        "spec.loader.exec_module(rp); rp.install_signal_handlers()\n"
+        "spec.loader.exec_module(rp); rp._bind_server(); rp.install_signal_handlers()\n"
         "with rp.fresh(pathlib.Path(sys.argv[2]), wait=5, scratch=sys.argv[3]) as (t, s):\n"
         "    rp.regen(['slow'], {'slow': 'slow.py'}, timeout=60, tree=t)\n")
 
@@ -1802,6 +1799,39 @@ def _self_test_cases() -> int:
     case("⛔ REAL git: an unreachable origin is CANNOT RUN — no tree is added, nothing is built from an old one",
          (r3[0], "git fetch" in r3[1], left_in(rscr)), ("CANNOT RUN", True, []))
     shutil.rmtree(tmp, ignore_errors=True)
+
+    # ⛔ Task 2 review r1 (Codex MAJOR = Claude MINOR 2): the server is loaded LAZILY, inside main's guarded path.
+    # Each case runs a COPY of this runner, alone in a scratch dir, next to a server that is MISSING or that RAISES
+    # when loaded — so what is measured is this file's own start-up, never the real server's.
+    lz = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix="regen-lazy-")))
+
+    def lazy_run(server_src, *args, stdin=""):
+        d = pathlib.Path(tempfile.mkdtemp(dir=lz))
+        shutil.copy2(SCRIPTS / "regen-pages.py", d / "regen-pages.py")
+        if server_src is not None:
+            (d / "explainer-serve.py").write_text(server_src)
+        p = subprocess.run([sys.executable, str(d / "regen-pages.py"), *args], input=stdin, capture_output=True,
+                           text=True, timeout=60, cwd=d)
+        return p.returncode, p.stdout + p.stderr
+
+    _raising = "raise RuntimeError('lazy-load probe: this server cannot load')\n"
+    _merge = json.dumps({"tool_input": {"command": "gh pr merge 5 --squash"}})
+    h_rc, h_out = lazy_run(None, "--help")
+    b_rc, b_out = lazy_run(None, "--no-such-flag")
+    case("⛔ Task 2 r1: --help and an argument error never load the server — a copy with NO explainer-serve.py "
+         "prints usage (rc 0) and argparse's own error (rc 2), and neither prints a traceback",
+         (h_rc, "usage:" in h_out, b_rc, "unrecognized arguments" in b_out, "Traceback" in h_out + b_out),
+         (0, True, 2, True, False))
+    rows = [lazy_run(src, *argv, stdin=stdin) for src in (None, _raising)
+            for argv, stdin in ((["--all"], ""), (["--hook"], _merge))]
+    case("⛔ Task 2 r1: a server that is missing or RAISES on load is a NAMED CANNOT RUN — `--all` exits 2, `--hook` "
+         "exits 0 — and never a traceback",
+         [(rc, "CANNOT RUN" in out, "explainer-serve.py did not load" in out, "Traceback" in out) for rc, out in rows],
+         [(2, True, True, False), (0, True, True, False)] * 2)
+    case("⛔ Task 2 r1: the CANNOT RUN line itself carries the server's own error",
+         [ln for ln in rows[2][1].splitlines()
+          if "CANNOT RUN" in ln and "RuntimeError: lazy-load probe: this server cannot load" in ln] != [], True)
+    shutil.rmtree(lz, ignore_errors=True)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

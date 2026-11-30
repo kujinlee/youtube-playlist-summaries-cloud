@@ -3023,25 +3023,31 @@ def _copy_guard_cases(case) -> None:
          lambda: _no_runner_get_root() == (0, False, 200, True))
 
     def _flags_independent():
+        import shutil
         flags = (globals()["_IN_SUITE"], globals()["_COPY_IN_SUITE"])
         real_root, real_state, real_td = globals()["ROOT"], dict(_STATE), _tf.tempdir
         out = []
         try:
             with _tf.TemporaryDirectory() as td:
                 t = pathlib.Path(os.path.realpath(td))
-                subprocess.run(["git", "init", "--quiet", str(t / "co")], check=True, timeout=30)
-                root = t / "co" / "docs" / "explainers"
-                root.mkdir(parents=True)
-                # (a) the COPY flag off, the server's on: a checkout outside the suite's temp dir gets NO fetcher;
-                # the same checkout inside it does (the control: a guard that refused everything is not this one).
+                # (a) the COPY flag off, the server's on: a checkout REALLY outside the suite's temp dir — made
+                # beside it, with the suite's `fixture-tmp-*` dir still current, so only `_suite_owns`'s
+                # containment clause can refuse it (Task 2 r1, Claude NIT 3) — gets NO fetcher; one inside it does
+                # (the control: a guard that refused everything is not this one). Inside first, then outside.
                 globals()["_IN_SUITE"], globals()["_COPY_IN_SUITE"] = True, False
-                for tdir in (real_td, str(t)):
-                    _tf.tempdir = tdir
-                    globals()["ROOT"] = root
-                    _STATE.clear()
-                    setup, fetcher = serve_state()
-                    out.append((setup.mode, fetcher is not None))
-                _tf.tempdir = real_td
+                far = pathlib.Path(os.path.realpath(_tf.mkdtemp(prefix="explainer-762-outside-",
+                                                                dir=os.path.dirname(real_td))))
+                try:
+                    for co in (t / "co", far / "co"):
+                        subprocess.run(["git", "init", "--quiet", str(co)], check=True, timeout=30)
+                        root = co / "docs" / "explainers"
+                        root.mkdir(parents=True)
+                        globals()["ROOT"] = root
+                        _STATE.clear()
+                        setup, fetcher = serve_state()
+                        out.append((setup.mode, fetcher is not None))
+                finally:
+                    shutil.rmtree(far, ignore_errors=True)
                 # (b) the server's flag off, the COPY flag on: `_suite_may_write` refuses a path outside, admits one
                 # inside; (c) and `refresh_serve_copy` refuses an outside repo before any git runs (r1 Codex F4).
                 globals()["_IN_SUITE"], globals()["_COPY_IN_SUITE"] = False, True
