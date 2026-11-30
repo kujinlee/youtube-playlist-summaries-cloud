@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 71 cases
+    python3 scripts/gen-features-page.py --self-test  # 72 cases
 
 WHY THIS EXISTS
 ---------------
@@ -2047,6 +2047,21 @@ def _self_test_body() -> int:
 
     # FAILS IF a heading or index line shows the state badge before the gap label: every summary and
     # every index line carrying a badge, read from the markup, gap label first.
+    # Two slugless sections share a NAME (group_tree keeps them apart, in file order): each keeps its
+    # own row and its own id, and the page still passes its own refusal. Two inputs move the counts.
+    _tdup, _ = parse_features("## T\n### a\nstate: built\nfor: A.\nareas: (worker)\n"
+                              "## U\n### b\nstate: built\nfor: B.\nareas: (ui)\n"
+                              "## T\n### c\nstate: built\nfor: C.\nareas: (cloud)\n")
+    _tdf = lambda k: {"a": {"backlog": [_g(1, "🟡")]}, "c": {"backlog": [_g(n, "🟢") for n in range(2, 2 + k)]}}
+    _tdp = lambda k: str(_caught(lambda: render(_tdup, _tdf(k))))
+    check("tally: two sections of one name keep two rows and two ids",
+          [((lambda t: [(h, nm, tot) for h, nm, _, tot in t["rows"]] if t else t)(rendered_tally(_tdp(k))),
+            re.findall(r'<section class="trunk" id="([^"]*)"', _tdp(k)),
+            _caught(lambda k=k: g7_refusal(_tdp(k), [{"num": n} for n in range(1, 2 + k)])))
+           for k in (1, 2)],
+          [([("trunk_t", "T", 1), ("trunk_u", "U", 0), ("trunk_t_2", "T", k)], ["trunk_t", "trunk_u", "trunk_t_2"],
+            None) for k in (1, 2)])
+
     _one_node, _ = parse_features("## T\n### one\nstate: built\nfor: O.\nareas: (worker)\n")
 
     def _gap_first(page):
