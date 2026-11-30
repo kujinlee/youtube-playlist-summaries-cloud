@@ -950,14 +950,21 @@ def read_tokens(text: str) -> list[str]:
     return out
 
 
+def read_paths(rel: str, text: str) -> list[str]:
+    """The repository paths a Markdown file at `rel` (installed or repository coordinates) reads: each `read_tokens`
+    token, a `./` or `../` one taken from the file's REPOSITORY directory. ONE rule for the package closure (`reach`)
+    and the component closure (`file_edges`) — r1 N1 of backlog #762: the loop was copied, and the copies differed."""
+    here = os.path.dirname(source_path(rel))
+    return [os.path.normpath(os.path.join(here, tok) if tok.startswith(("./", "../")) else tok)
+            for tok in read_tokens(text)]
+
+
 def file_edges(root: Path, rel: str) -> set[str]:
     """One file's edges: what it executes or loads, plus, for Markdown, what it reads under SOURCE_SKILLS (spec §9 of
-    the explain wave-1 design; backlog #762). It adds no pattern of its own: `exec_edges` and `read_tokens`."""
+    the explain wave-1 design; backlog #762). It adds no pattern of its own: `exec_edges` and `read_paths`."""
     out = set(exec_edges(root, rel))
     if rel.endswith(".md"):
-        here = os.path.dirname(rel)
-        for tok in read_tokens((root / rel).read_text(errors="replace")):
-            p = os.path.normpath(os.path.join(here, tok) if tok.startswith(("./", "../")) else tok)
+        for p in read_paths(rel, (root / rel).read_text(errors="replace")):
             if p.startswith(SOURCE_SKILLS) and (root / p).is_file():
                 out.add(p)
     return out
@@ -1068,9 +1075,7 @@ def closure_edges(installed: Path, rel: str, repo: Path) -> set[str]:
             if not p.startswith(("..", "/")):
                 out |= {p, f"cwd-relative: {p}"}
     if rel.endswith(".md"):
-        here = os.path.dirname(source_path(rel))
-        for tok in read_tokens(text):
-            p = os.path.normpath(os.path.join(here, tok) if tok.startswith(("./", "../")) else tok)
+        for p in read_paths(rel, text):
             if p.startswith(SOURCE_SKILLS):
                 out.add(installed_path(p))
             elif p.startswith("docs/"):

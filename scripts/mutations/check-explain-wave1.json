@@ -42,5 +42,71 @@
       ]
     ],
     "expect": "refresh-generator-absent: the line NOT first is NOT MET (first line equals, not contains)"
+  },
+  {
+    "name": "r1 Codex C1: the wave-1 suite rule reads rc 0 without the suite's tally",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    return (obs[\"rc\"] == 0 and not bad and every,",
+        "    return (obs[\"rc\"] == 0 and not bad,"
+      ]
+    ],
+    "expect": "server-suite-wave1-only: r1 Codex C1 — rc 0 with no tally, a tally short of its total, a 0/0 tally or a tally not on the last line is NOT MET; the real server's `self-test: N/N passed` is MET"
+  },
+  {
+    "name": "r1 Codex C2: get-root reads the heading without the page list",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"<h1>Explainers</h1>\" in obs[\"text\"] and listed,",
+        "\"<h1>Explainers</h1>\" in obs[\"text\"],"
+      ]
+    ],
+    "expect": "get-root: r1 Codex C2 — a 200 with the heading and NO page list is NOT MET, and the text says so"
+  },
+  {
+    "name": "r1 Codex C2: get-root's fetch seeds no page",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    (tree / \"explainers\" / SEED_PAGE).write_text(\"<!doctype html><title>seed</title><h1>seed</h1>\\n\")\n",
+        ""
+      ]
+    ],
+    "expect": "fetch_get_root: the stand-in today closes the connection: no status; the planned one answers 200 and lists the page the fetch seeded"
+  },
+  {
+    "name": "r1 M1: target 10's fetch never makes the registration bad",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            (tree / REGISTRATION).write_text(json.dumps({\"runner\": v}) + \"\\n\")\n",
+        ""
+      ]
+    ],
+    "expect": "fetch_stop_under_bad: r1 M1 — a --stop that refuses under a bad registration is seen to refuse in each run (so the fetch really made the registration bad), and target 10 is NOT MET"
+  },
+  {
+    "name": "r1 M2: target 7's fetch never sees the runner start",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "\"runner_started\": (tree / \"runner-started\").exists()",
+        "\"runner_started\": False"
+      ]
+    ],
+    "expect": "fetch_refresh: r1 M2 — a server that STARTS the registered runner on the 404 is seen to: the runner started, and target 7 is NOT MET"
+  },
+  {
+    "name": "r1 N2: free_port hands out the live server's port",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if port != LIVE_PORT:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": "free_port: r1 N2 — a candidate that IS the live port is passed over for the next one"
   }
 ]

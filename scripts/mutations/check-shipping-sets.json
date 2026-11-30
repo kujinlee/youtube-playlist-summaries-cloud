@@ -851,8 +851,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "        here = os.path.dirname(source_path(rel))\n        for tok in read_tokens(text):\n            p = os.path.normpath(os.path.join(here, tok) if tok.startswith((\"./\", \"../\")) else tok)",
-        "        here = os.path.dirname(source_path(rel))\n        for tok in read_tokens(text):\n            p = os.path.normpath(tok)"
+        "    return [os.path.normpath(os.path.join(here, tok) if tok.startswith((\"./\", \"../\")) else tok)",
+        "    return [os.path.normpath(tok)"
       ]
     ],
     "expect": "the same read with explainer-delivery.md present is a member"
@@ -895,8 +895,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "    if rel.endswith(\".md\"):\n        here = os.path.dirname(source_path(rel))",
-        "    if False:\n        here = os.path.dirname(source_path(rel))"
+        "    if rel.endswith(\".md\"):\n        for p in read_paths(rel, text):",
+        "    if False:\n        for p in read_paths(rel, text):"
       ]
     ],
     "expect": "the same read with explainer-delivery.md present is a member"

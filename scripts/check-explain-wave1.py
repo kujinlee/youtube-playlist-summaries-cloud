@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 62 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 70 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
 """
 from __future__ import annotations
@@ -36,6 +36,7 @@ REGISTRATION = "scripts/explainer-pages.json"
 RUNNER = "scripts/fixture-runner.py"
 HOOK = ".claude/hooks/regen-features-page.sh"
 LIVE_PORT = 7391
+SEED_PAGE = "2026-01-01-brief-wave1-seed.html"
 NOT_INSTALLED = "not installed: goals — NOT REBUILT."
 
 
@@ -85,12 +86,18 @@ def _fixture_git():
     return fixture_git
 
 
-def free_port() -> int:
-    """A port nothing listens on, never the live server's (7391)."""
+def ephemeral_port() -> int:
+    """A port the kernel hands out on 127.0.0.1, released at once."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def free_port(bind=ephemeral_port) -> int:
+    """A port nothing listens on, never the live server's (7391). `bind` is the source of candidates (a case injects
+    one that hands out 7391, which a random ephemeral port almost never is — r1 N2)."""
     for _ in range(20):
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
+        port = bind()
         if port != LIVE_PORT:
             return port
     raise NotRun("no free port could be found on 127.0.0.1")
@@ -242,7 +249,10 @@ def _said(obs) -> str:
 
 
 def get_root_rule(obs):
-    return obs["status"] == 200 and "<h1>Explainers</h1>" in obs["text"], f"GET / answered {_said(obs)}"
+    """200, the heading AND the page the fetch seeded, linked: the page LIST, not only its title (r1 Codex C2)."""
+    listed = f'href="/{SEED_PAGE}"' in obs["text"]
+    return (obs["status"] == 200 and "<h1>Explainers</h1>" in obs["text"] and listed,
+            f"GET / answered {_said(obs)}; the seeded page {SEED_PAGE} is {'listed' if listed else 'NOT listed'}")
 
 
 def no_registration_rule(obs):
@@ -291,10 +301,20 @@ def hook_suite_rule(obs):
     return obs["rc"] == 1 and n == 4, f"rc {obs['rc']}, {n} [FAIL] lines"
 
 
+# The suite's own tally, its LAST line: `self-test: N/M passed` (explainer-serve.py) or `N/M self-test cases passed`.
+PASS_LINE_RE = re.compile(r"(?:^|\s)(\d+)/(\d+) (?:self-test cases )?passed$")
+
+
 def wave1_suite_rule(obs):
+    """rc 0 is not proof a case ran (r1 Codex C1: a `--self-test` that exits 0 printing nothing read MET). The suite
+    must SAY every case ran: its last line is its tally, passed == total > 0, and no NOT RUN / [FAIL] / traceback."""
     bad = [w for w in ("NOT RUN:", "[FAIL]", "Traceback") if w in obs["out"]]
-    return obs["rc"] == 0 and not bad, f"rc {obs['rc']}" + (f", output has {', '.join(bad)}" if bad else "") + \
-        f" — {_tail(obs['out'])}"
+    lines = [ln.strip() for ln in obs["out"].splitlines() if ln.strip()]
+    m = PASS_LINE_RE.search(lines[-1]) if lines else None
+    every = m is not None and int(m.group(1)) == int(m.group(2)) > 0
+    return (obs["rc"] == 0 and not bad and every,
+            f"rc {obs['rc']}" + (f", output has {', '.join(bad)}" if bad else "")
+            + ("" if every else ", no tally saying every case passed") + f" — {_tail(obs['out'])}")
 
 
 # ---------------------------------------------------------------------------------------------------- the fetches
@@ -305,7 +325,10 @@ def _started(s: Started) -> Started:
 
 
 def fetch_get_root(ctx):
-    with served(wave1_tree(ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t")) as s:
+    tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t")
+    (tree / "explainers").mkdir(exist_ok=True)      # the served root `_env` names; the seeded page must be listed
+    (tree / "explainers" / SEED_PAGE).write_text("<!doctype html><title>seed</title><h1>seed</h1>\n")
+    with served(tree) as s:
         status, text = request(_started(s).port, "GET", "/")
     return {"status": status, "text": text}
 
@@ -499,6 +522,8 @@ TREE = pathlib.Path(__file__).resolve().parent.parent
 PORT = int(os.environ.get("EXPLAINER_SERVE_PORT") or 0)
 PID = TREE / f".standin-{PORT}.pid"
 TODAY = False
+RUNS_RUNNER = False               # a defect variant: a Refresh starts the registered runner (target 7's FAILS IF)
+STOP_READS_REGISTRATION = False   # a defect variant: --stop refuses under a bad registration (target 10's FAILS IF)
 FOUR = ["backlog-table", "features", "goal-tree", "goals"]
 
 
@@ -529,7 +554,9 @@ def serve(table):
             if TODAY:
                 self.connection.close()
                 return
-            self.answer(200, "<title>Explainers</title><h1>Explainers</h1>")
+            root = pathlib.Path(os.environ.get("EXPLAINER_SERVE_ROOT") or TREE)
+            rows = "".join(f'<li><a href="/{p.name}">{p.name}</a></li>' for p in sorted(root.glob("*.html")))
+            self.answer(200, f"<title>Explainers</title><h1>Explainers</h1><ul>{rows}</ul>")
 
         def do_POST(self):
             n = int(self.headers.get("Content-Length") or 0)
@@ -541,6 +568,8 @@ def serve(table):
                 return self.answer(400, f"unknown page {page!r}. Rebuildable pages are: {', '.join(legal)}.")
             if TODAY:
                 return self.answer(500, "regen-pages.py exited 2. NOT REBUILT.")
+            if RUNS_RUNNER:
+                subprocess.run([sys.executable, str(TREE / "scripts" / json.loads((TREE / "scripts" / "explainer-pages.json").read_text())["runner"])], cwd=TREE)
             if not (TREE / "scripts" / table[page]).is_file():
                 return self.answer(404, f"not installed: {page} — NOT REBUILT.\n")
             return self.answer(200, "rebuilt")
@@ -557,6 +586,8 @@ def up():
 
 arg = sys.argv[1:]
 if arg == ["--self-test"]:
+    if (TREE / "standin-silent").exists():      # a suite that exits 0 having run nothing (r1 Codex C1)
+        sys.exit(0)
     fail = (TREE / "standin-fail").exists()
     print("[FAIL] a stand-in case" if fail else "1/1 self-test cases passed")
     sys.exit(1 if fail else 0)
@@ -565,6 +596,12 @@ if arg == ["--serve"]:
 if arg == ["--status"]:
     sys.exit(0 if up() else 1)
 if arg == ["--stop"]:
+    if STOP_READS_REGISTRATION:
+        try:
+            registration()
+        except ValueError as e:
+            print(f"FAIL: {e}", file=sys.stderr)
+            sys.exit(2)
     if PID.exists():
         try:
             os.kill(int(PID.read_text()), signal.SIGTERM)
@@ -656,12 +693,16 @@ def _self_test_body() -> int:
          lambda: closure_rule("r: 19 components")({"rc": 1, "lines": ["outside: hook-regen-features-page",
                                                                        "r: 20 components, 14.75 h next-project"]})[1],
          "rc 1, 1 outside (hook-regen-features-page), 0 missing — r: 20 components, 14.75 h next-project")
-    case("get-root: 200 with the page list is MET; no HTTP response is NOT MET",
-         lambda: met(get_root_rule, {"status": 200, "text": "<h1>Explainers</h1><ul></ul>"},
+    listed = f'<h1>Explainers</h1><ul><li><a href="/{SEED_PAGE}">{SEED_PAGE}</a></li></ul>'
+    case("get-root: 200 with the page list naming the seeded page is MET; no HTTP response is NOT MET",
+         lambda: met(get_root_rule, {"status": 200, "text": listed},
                      {"status": None, "text": "no HTTP response: closed"}), (True, False))
     case("get-root: a 200 that is not the page list is NOT MET",
-         lambda: (get_root_rule({"status": 200, "text": "<h1>Something</h1>"})[0],
+         lambda: (get_root_rule({"status": 200, "text": f'<h1>Something</h1><a href="/{SEED_PAGE}">'})[0],
                   get_root_rule({"status": None, "text": "no HTTP response"})[0]), (False, False))
+    case("get-root: r1 Codex C2 — a 200 with the heading and NO page list is NOT MET, and the text says so",
+         lambda: (lambda r: (r[0], r[1].endswith("is NOT listed")))(
+             get_root_rule({"status": 200, "text": "<h1>Explainers</h1><ul></ul>"})), (False, True))
     case("refresh-no-registration: a 400 naming no runner is MET; today's 500 is NOT MET",
          lambda: met(no_registration_rule,
                      {"status": 400, "text": "no page runner is registered — nothing is rebuildable in this install."},
@@ -697,6 +738,8 @@ def _self_test_body() -> int:
          "is NOT MET",
          lambda: met(refuses_start_rule, refused, [{**r, "rc": 0, "out": "serving /x"} for r in refused]),
          (True, False))
+    case("bad-registration-refuses-start and stop-under-bad-registration: no run at all is NOT MET (r1 N3)",
+         lambda: (refuses_start_rule([])[0], stop_rule([])[0]), (False, False))
     case("bad-registration-refuses-start: ONE run that starts is NOT MET",
          lambda: refuses_start_rule([refused[0], {**refused[1], "rc": 0}])[0], False)
     case("bad-registration-refuses-start: a FAIL: line that does not name the file is NOT MET",
@@ -727,6 +770,12 @@ def _self_test_body() -> int:
          (True, False))
     case("server-suite-wave1-only: rc 0 with a NOT RUN: line is NOT MET (every case must run)",
          lambda: wave1_suite_rule({"rc": 0, "out": "NOT RUN: a case\n70/70 self-test cases passed"})[0], False)
+    case("server-suite-wave1-only: r1 Codex C1 — rc 0 with no tally, a tally short of its total, a 0/0 tally or a "
+         "tally not on the last line is NOT MET; the real server's `self-test: N/N passed` is MET",
+         lambda: [wave1_suite_rule({"rc": 0, "out": o})[0] for o in
+                  ("", "3/4 self-test cases passed", "0/0 self-test cases passed",
+                   "4/4 self-test cases passed\nlater output", "  self-test: 391/391 passed\n")],
+         [False, False, False, False, True])
     case("server-suite-wave1-only: rc 0 with a [FAIL] line or a traceback is NOT MET",
          lambda: (wave1_suite_rule({"rc": 0, "out": "[FAIL] x"})[0],
                   wave1_suite_rule({"rc": 0, "out": "Traceback (most recent call last):"})[0]), (False, False))
@@ -749,7 +798,7 @@ def _self_test_body() -> int:
     # --- the fetches, over a fixture source tree with the stand-in server ----------------------------------------
     work = Path(tempfile.mkdtemp(prefix="explain-wave1-")).resolve()
 
-    def src_tree(today=False) -> Path:
+    def src_tree(today=False, defects=()) -> Path:
         r = Path(tempfile.mkdtemp(prefix="src-", dir=work))
         comp = lambda cid, f: {"id": cid, "effort": 3, "roles": ["entry-point"], "phase": "1",  # noqa: E731
                                "package": "comprehensibility", "files": [f]}
@@ -763,7 +812,8 @@ def _self_test_body() -> int:
             "docs/marketplace/inventory.json": json.dumps({"rows": [
                 {"id": i, "cost": {"next_project_hours": 1, "public_bar_hours": 2}}
                 for i in ("explainer-serve", "brief-compose", "other")]}),
-            SERVER: STANDIN_SERVER.replace("TODAY = False", "TODAY = True") if today else STANDIN_SERVER,
+            SERVER: functools.reduce(lambda t, k: t.replace(f"\n{k} = False", f"\n{k} = True"),
+                                     (("TODAY",) if today else ()) + tuple(defects), STANDIN_SERVER),
             "scripts/brief-compose.py": "print('brief')\n",
             "scripts/other.py": "print('other')\n",
             HOOK: "#!/bin/sh\n",
@@ -817,8 +867,11 @@ def _self_test_body() -> int:
              lambda: (request(_closed_port(), "GET", "/")[0],
                       request(_closed_port(), "POST", "/regenerate", {"page": "goals"})[0],
                       socket_answers(_closed_port())), (None, None, False))
-        case("fetch_get_root: the stand-in today closes the connection: no status; the planned one answers 200",
-             lambda: (fetch_get_root(ctx(src_today))["status"], fetch_get_root(ctx(src))["status"]), (None, 200))
+        case("fetch_get_root: the stand-in today closes the connection: no status; the planned one answers 200 "
+             "and lists the page the fetch seeded",
+             lambda: (fetch_get_root(ctx(src_today))["status"],
+                      (lambda o: (o["status"], f'href="/{SEED_PAGE}"' in o["text"]))(fetch_get_root(ctx(src)))),
+             (None, (200, True)))
         case("fetch_refresh: no registration — the planned 400, and today's 500",
              lambda: (fetch_refresh(ctx(src), "n", {"page": "goals"})["status"],
                       fetch_refresh(ctx(src_today), "n", {"page": "goals"})["status"]), (400, 500))
@@ -826,6 +879,11 @@ def _self_test_body() -> int:
              lambda: (lambda o: (o["status"], o["text"].splitlines()[0], o["runner_started"]))(
                  fetch_refresh(ctx(src), "g", {"page": "goals"}, registered=True)),
              (404, NOT_INSTALLED, False))
+        case("fetch_refresh: r1 M2 — a server that STARTS the registered runner on the 404 is seen to: the runner "
+             "started, and target 7 is NOT MET",
+             lambda: (lambda o: (o["status"], o["runner_started"], generator_absent_rule(o)[0]))(
+                 fetch_refresh(ctx(src_tree(defects=("RUNS_RUNNER",))), "r", {"page": "goals"}, registered=True)),
+             (404, True, False))
         case("fetch_refresh: an unknown key over the registration names the registered table",
              lambda: fetch_refresh(ctx(src), "u", {"page": "../x"}, registered=True)["text"],
              "unknown page '../x'. Rebuildable pages are: goals.")
@@ -838,6 +896,11 @@ def _self_test_body() -> int:
         case("fetch_stop_under_bad: two runs, each --status 0, --stop 0, the port closed",
              lambda: [(o["variant"], o["status_rc"], o["stop_rc"], o["closed"]) for o in fetch_stop_under_bad(ctx(src))],
              [("brief-compose.py", 0, 0, True), ("gone.py", 0, 0, True)])
+        case("fetch_stop_under_bad: r1 M1 — a --stop that refuses under a bad registration is seen to refuse in "
+             "each run (so the fetch really made the registration bad), and target 10 is NOT MET",
+             lambda: (lambda obs: ([(o["variant"], o["stop_rc"]) for o in obs], stop_rule(obs)[0]))(
+                 fetch_stop_under_bad(ctx(src_tree(defects=("STOP_READS_REGISTRATION",))))),
+             ([("brief-compose.py", 2), ("gone.py", 2)], False))
         case("fetch_stop_under_bad: a server that does not read the registration is NOT RUN (no registration exists)",
              lambda: fetch_stop_under_bad(ctx(src_today)),
              "RAISED NotRun: the server does not read scripts/explainer-pages.json: POST /regenerate goals under a "
@@ -846,6 +909,11 @@ def _self_test_body() -> int:
              lambda: (fetch_suite(ctx(src), "s", [SERVER, "--self-test"])["rc"],
                       fetch_suite(ctx(src), "s2", [SERVER, "--self-test"], extra_files={"standin-fail": ""})["rc"]),
              (0, 1))
+        case("fetch_suite + wave1_suite_rule: r1 Codex C1 — a suite that exits 0 having run nothing is NOT MET; "
+             "the stand-in's own tally is MET",
+             lambda: (wave1_suite_rule(fetch_suite(ctx(src), "q", [SERVER, "--self-test"],
+                                                   extra_files={"standin-silent": ""}))[0],
+                      wave1_suite_rule(fetch_suite(ctx(src), "q2", [SERVER, "--self-test"]))[0]), (False, True))
         case("fetch_suite: an absent script is NOT RUN, naming it",
              lambda: fetch_suite(ctx(src_today), "h", ["scripts/check-regen-features-hook.py", "--self-test"],
                                  tracked=True,
@@ -896,6 +964,10 @@ def _self_test_body() -> int:
             port_finder = saved
         case("free_port: never the live server's port, and bindable", lambda: (lambda p: p != LIVE_PORT and p > 0)(
             free_port()), True)
+        case("free_port: r1 N2 — a candidate that IS the live port is passed over for the next one",
+             lambda: free_port(iter([LIVE_PORT, 50123]).__next__), 50123)
+        case("free_port: r1 N2 — a binder that only ever hands out the live port is NOT RUN, never 7391",
+             lambda: free_port(lambda: LIVE_PORT), "RAISED NotRun: no free port could be found on 127.0.0.1")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
