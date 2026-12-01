@@ -955,7 +955,7 @@ jobs:
       - name: check-explain-wave1 self-test
         run: python3 scripts/check-explain-wave1.py --self-test
       - name: explain wave-1 targets hold (the ratchet)
-        run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present,get-root
+        run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration
       - name: component map has zero gaps
         run: python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
       # The closure validator (plan Task 7): every file a plugin package's skills and entry points reach is in

@@ -506,7 +506,11 @@ Spec §5 (*What each cut must keep true*, the trust rule), §8 Q1-A.
 
 **Files:**
 - Modify: `scripts/explainer-serve.py` (`REGENERABLE`, `PAGE_SOURCES`, `REGEN_TIMEOUTS` become empty tables
-  filled by `register_pages`; `REGEN_RUNNER` is deleted; `_regenerate`; `start`)
+  filled by `register_pages`; `REGEN_RUNNER` is deleted; `_regenerate`; `start`). ⟳ behaviours review r1 F6:
+  the suite's readers of `REGEN_RUNNER` are re-pointed in the same edit — `_copy_guard_cases`
+  (`_no_runner_get_root` asks whether the runner-less tree holds the runner, by its literal file name) and the
+  route and argv cases (`POST /regenerate REACHES the allow-list…`, `the argv is exactly […]`, `backlog #408:
+  every allow-listed page is routed…`), which assert the REGISTERED runner's path, `PAGE_RUNNER`
 - Modify: `scripts/regen-pages.py` (the three tables as literals; `EXPLAINER_PAGE_RUNNER = True`;
   `regenerable()` returns its own table)
 - Create: `scripts/explainer-pages.json`
@@ -548,24 +552,33 @@ existing "the regenerable pages are the four live ones" case gets an entry if it
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 1 | No registration | `register_pages(d)` on a directory without the file | `None`; the three tables empty |
-| 2 | Refresh, state 1 | `POST /regenerate` `{"page": "goals"}`, nothing registered | 400; body contains `no page runner is registered` |
+| 1a | A successful registration (⟳ behaviours r1 F4) | `register_pages(d)` over a fixture runner with distinctive literals: keys `alpha-page`, `beta-page` → `fixture-gen-alpha.py`, `fixture-gen-beta.py`; sources `{"alpha-page": ["notes/alpha.md"], "beta-page": []}`; timeouts `{"beta-page": 17}` | returns the runner's name; `REGENERABLE`, `PAGE_SOURCES`, `REGEN_TIMEOUTS` each EQUAL the fixture's literals (no key added, none dropped) |
+| 2 | Refresh, state 1 | `POST /regenerate` `{"page": "goals"}`, nothing registered | 400; the body is exactly `no page runner is registered — nothing is rebuildable in this install.` (⟳ r1 F8) |
 | 3 | Refresh, state 2 | registered, the key's generator absent | 404; first line exactly `not installed: goals — NOT REBUILT.`; the runner is not started |
 | 4 | Refresh, state 3 | this repository | the four keys, every response as today (existing cases) |
-| 5 | Unknown key | `{"page": "../x"}`, `{"page": 3}`, no `page` | the 400 naming the legal set; the runner is not started |
-| 6 | Extra fields | `{"page": "goals", "x": "--out=/y"}` | argv is exactly the four elements; the field reaches nothing |
-| 7 | Malformed registration (Review Focus 1) | not JSON; a list; an extra key; `"a/b.py"`; `"../x.py"`; `"x.sh"`; empty | `BadRegistration` naming the file; `start()` rc 2, one `FAIL:` line, no traceback |
+| 5 | Unknown key (⟳ r1 F2: both setups stated) | `{"page": "../x"}`, `{"page": 3}`, no `page`. **Before the change:** the server's own table as it stands (`REGENERABLE`, four keys), spied `REGEN_EXEC`. **After:** a fixture registration (`register_pages` over the 1a fixture), spied `REGEN_EXEC` | each a 400 whose legal set is EXACTLY the table's keys at that moment (before: the four; after: `alpha-page, beta-page`); `REGEN_EXEC` never called. Red-turning mutation: `script = REGENERABLE.get(want) …` → `script = want` (the request's `page` passed through) |
+| 6 | Extra fields (⟳ r1 F1: both setups stated) | `{"page": <key>, "x": "--out=/y"}`. **Before:** `<key>` = `goals`, expected argv `[sys.executable, str(SCRIPTS / REGEN_RUNNER), "--page", "goals"]`. **After:** `<key>` = `alpha-page` over the 1a fixture registration, expected argv `[sys.executable, str(<fixture scripts>/fixture-runner.py), "--page", "alpha-page"]` | exactly one `REGEN_EXEC` call whose argv equals the expected list; `--out=/y` appears nowhere in it. Red-turning mutation: the argv gains `*[f"--{k}={v}" for k, v in payload.items() if k != "page"]` |
+| 7 | Malformed registration (Review Focus 1) | not JSON; a list; an extra key; `"a/b.py"`; `"../x.py"`; `"x.sh"`; empty; ⟳ r1 F7: `{"runner": 3}`; a DIRECTORY named `x.py`; ⟳ code review r2 (Codex Low 5): `"./x.py"` with `x.py` a valid runner in `scripts/` — the one trigger ONLY the bare-name clause refuses | `BadRegistration` naming the file; `start()` rc 2, one `FAIL:` line, no traceback |
 | 8 | Runner absent | `{"runner": "gone.py"}` | the same refusal |
 | 9 | Not a runner | `{"runner": "brief-compose.py"}`; a marker `= 1`; a marker assigned inside a function | the same refusal; the named file was not executed (it writes a sentinel when run) |
-| 10 | A bad table (Review Focus 2) | a `REGENERABLE` value `"../x.py"`; a non-literal table; an empty table | the same refusal |
+| 10 | A bad table (Review Focus 2) | a `REGENERABLE` value `"../x.py"`; a non-literal table; an empty table; ⟳ r1 F3: `PAGE_SOURCES` missing; `PAGE_SOURCES` non-literal; `REGEN_TIMEOUTS` missing; `REGEN_TIMEOUTS` non-literal | the same refusal, each its own trigger |
 | 11 | `--stop`, `--status` under a bad registration | a running server; the file is then made bad, in two runs: (a) it names a non-runner, (b) it names an absent file | in EACH run: `--status` rc 0; `--stop` rc 0, the port closes |
-| 12 | A registration changed while running (Review Focus 3) | a running server with no registration; a good one is written | Refresh still answers 400 until a restart |
+| 12 | A registration changed while running (Review Focus 3) | (a) a running server with no registration; a good one is written. (b) ⟳ r1 F5: a server started WITH a valid registration (a fixture runner, its generator present); the file is changed to name another runner, then corrupted (not JSON) | (a) Refresh still answers 400 until a restart. (b) after each change Refresh still answers as at the start (200, the STARTUP runner ran); no 500, no traceback in the server's output |
 | 13 | The runner owns the table | `regen-pages.py`'s suite | `sorted(REGENERABLE)` is the four live keys; an AST read of `regen-pages.py`'s own source finds `REGENERABLE` a module-level literal, and `regenerable()`'s body contains no `spec_from_file_location` call (the module still loads the server eagerly, Task 2; this case asserts where the TABLE lives, not what is imported) |
+| 13a | No reader of the deleted `REGEN_RUNNER` is left (⟳ r1 F6) | the server's suite after the change | the whole suite runs with no `NameError` anywhere in its output, and `_copy_guard_cases`, the route case and both argv cases pass against `PAGE_RUNNER`. Read off the suite's output at Step 2, not a case of its own (a suite cannot report its own `NameError` at definition time) |
+| 14 | A name that resolves out of `scripts/` (⟳ code review r1, Codex High = Claude L2) | (a) the registered runner is a symlink to a valid runner outside `scripts/`; (b) a key's generator is a symlink to a file outside `scripts/`; (c) and (d) the same two symlinks pointing at a file INSIDE `scripts/` | (a) the behaviour 8 refusal; (b) the behaviour 3 404 `not installed: alpha-page — NOT REBUILT.`, the runner not started; (c) registers with that runner's tables; (d) the runner is started. The spec's "must resolve to a file in the server's own `scripts/` directory" decides (c) and (d): a symlink resolving inside is that file |
+| 15 | Nesting past the decoder or the parser (⟳ code review r1, Codex Medium = Claude M1) | a registration of 200,000 `[` then 200,000 `]`; a runner whose `REGENERABLE` is 200,000 unary minus signs before `1` | the behaviour 7 / 9 refusal in process and through `start` (rc 2, one `FAIL:` line, no traceback) — never a `RecursionError` / `MemoryError` traceback |
+| 16 | A bound the lock cannot hold (⟳ code review r1, Codex Medium = Claude L1) | `REGEN_TIMEOUTS` values `1e999` (infinity), `1e12`, a 400-digit int; and exactly `REGEN_TIMEOUT_MAX` | the first three refused (behaviour 10); the last registers. `REGEN_TIMEOUT_MAX` = 3600 s, at least the server's default `REGEN_TIMEOUT` (300) and within `threading.TIMEOUT_MAX` |
+| 17 | `PAGE_SOURCES` outside the table or the repository (⟳ code review r1, Claude L3) | a key `REGENERABLE` lacks; an absolute path; a path with `..` | the behaviour 10 refusal, each its own trigger |
+| 18 | A table written outside its literal (⟳ code review r1, Claude L4) | after the literals: a subscript assignment to `REGENERABLE`; `+=` on a `PAGE_SOURCES` value; `REGEN_TIMEOUTS` assigned a second time; `REGENERABLE.update(...)`; `REGENERABLE` rebound inside a function under `global`; ⟳ code review r2 (Codex Low 4): `setattr(sys.modules[__name__], 'REGENERABLE', …)`; `globals().update(REGENERABLE=…)` | the behaviour 10 refusal, each its own trigger: any string constant or keyword equal to a table name counts as a write. ⚠ Bound: a write through an alias, or a name built at run time, is not seen |
+| 19 | A runner swapped after `start` (⟳ code review r2, Codex High 2) | (a) registered, then the runner replaced by a symlink to a valid runner outside `scripts/`; Refresh. (b) the registered name a symlink to a runner inside `scripts/`; Refresh | (a) 500, first line exactly `the registered runner fixture-runner.py no longer resolves to a file in scripts/ — NOT REBUILT.`, nothing run; (b) the argv names the RESOLVED runner, never the link. Containment is re-checked under the page's lock immediately before the exec, and the generator's check moves there too. ⚠ Accepted residual: a swap between that check and the exec (or, at `start`, between check and read) — whoever can write `scripts/` can already rewrite the server |
 
 - [ ] **Step 1 (red):** write behaviours 1–3 and 5–13 as cases of the server's suite, over directories the
   suite builds (a fixture registration, a fixture runner that writes a sentinel when run, fixture generators).
   Run it. Expected: each `[FAIL]`, EXCEPT behaviours 5 and 6 — regression guards the spec names as true today
-  (`explainer-serve.py:2465`: unknown keys are refused, the argv has four elements). They must PASS now; record the
-  mutation that turns each red (round 4, Codex BLOCKER).
+  (`_regenerate`: unknown keys are refused, the argv has four elements). They must PASS now in their BEFORE setup;
+  record the mutation that turns each red (round 4, Codex BLOCKER). At Step 2 only their setup lines change (to
+  the AFTER setup); the assertion is the same expression.
 - [ ] **Step 2 (green):** move the tables; write the registration file; implement `register_pages` and the
   `_regenerate` branches. In this task the suite's remaining table-reading cases call `register_pages()` on the
   real `scripts/` at the top of the suite (Task 4 replaces that).

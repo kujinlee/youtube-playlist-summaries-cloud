@@ -142,6 +142,7 @@
       "phase": "1",
       "package": "comprehensibility",
       "files": [
+        "scripts/explainer-pages.json",
         "scripts/regen-pages.py"
       ]
     },
