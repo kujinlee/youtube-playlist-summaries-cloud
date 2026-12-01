@@ -2,197 +2,199 @@
  "schema": 1,
  "sources": [
   "46168422652@1dc84be1",
+  "46048742954@4e247843",
+  "45876703899@829660eb",
   "hand-timed:scripts/explainer-serve.py@PR #651 CI shard 30 (job 140943010037: control 52 s, 29 mutations in 1586 s = 54.7 s each, twice out of its time budget; the self-test grew 301 -> 343 cases, 29 s -> 80 s locally, its #631 cases starting real servers; re-priced 8.4 -> 55 s, the nightly that priced it predates them; \u27f3 2026-11-30 explain wave-1 plan Task 3 review r1 L7: the suite grew 343 -> 413 cases, its registration cases starting real servers, and ran 122.1 / 123.3 s locally, so by the same CI-to-local ratio as that timing (55 s a mutation and 52 s control when local was 80 s) 123 x 55 / 80 = 84.6 -> 85 s a mutation and 123 x 52 / 80 = 80.0 -> 80 s control and re-control, an estimate by ratio, not a CI timing)",
   "hand-timed:scripts/check-sweep-growth.py@branch sweep-ratchet-755 (new target, no CI cost before it merges: after the r3 fold its 50-case self-test runs 15.34 / 15.63 / 17.58 s locally, median 15.6 s, x1.44 for PR CI being up to 44% slower than the nightly = 22.5, rounded up to 23 s for control, re-control and each of its 44 mutations, every mutant running the whole suite; was 19 s for 46 cases and 40 mutations after the r1 fold, 13 s for 28 cases and 19 mutations before it)",
   "hand-timed:scripts/check-explain-wave1.py@branch explain-w1-s1-instruments (new target, no CI cost before it merges \u2014 its missing row was the PR #664 CI red, Task 1 review r1: after the r1 fold its 70-case self-test runs 22.69 / 22.78 / 22.91 s locally, median 22.78 s, x1.44 for PR CI being up to 44% slower than the nightly = 32.8, rounded up to 33 s for control, re-control and each of its 10 mutations, every mutant running the whole suite; \u27f3 2026-12-01 Task 5 r3 fold: the count corrected to the pin, 19 mutations (18 + the hook_suite_rule tally clause); NOT re-priced here: its 80-case self-test ran 35 s locally in the Phase 6 review, above the 22.78 s this price was timed from)",
   "hand-timed:scripts/check-regen-features-hook.py@branch explain-w1-s4-hook-cases (new target, no CI cost before it merges: its 4-case self-test runs 0.29 / 0.28 / 0.28 s locally, median 0.28 s, x1.44 for PR CI being up to 44% slower than the nightly = 0.40, rounded up to 1 s for control, re-control and each of its 5 mutations (2 at Task 5, 1 at its r1 fold, 1 at its r2 fold; \u27f3 r3 fold, Phase 6 redesign 2026-12-01: the r2 one retired and 2 added), every mutant running the whole suite)"
  ],
  "defaults": {
-  "mutation": 11.868,
-  "fixed": 24.278
+  "mutation": 11.454,
+  "fixed": 23.313
  },
  "targets": {
   "scripts/agent-watchdog.py": {
-   "control": 0.084,
-   "recontrol": 0.084,
-   "mutation": 0.227,
-   "samples": 1,
-   "mutations": 73
+   "control": 0.168,
+   "recontrol": 0.165,
+   "mutation": 0.29,
+   "samples": 3,
+   "mutations": 219
   },
   "scripts/ask_answerer.py": {
-   "control": 9.34,
-   "recontrol": 9.152,
-   "mutation": 9.332,
-   "samples": 1,
-   "mutations": 57
+   "control": 9.466,
+   "recontrol": 9.451,
+   "mutation": 9.71,
+   "samples": 3,
+   "mutations": 171
   },
   "scripts/backfill-work-lines.py": {
-   "control": 0.361,
-   "recontrol": 0.358,
-   "mutation": 0.362,
-   "samples": 1,
-   "mutations": 108
+   "control": 0.591,
+   "recontrol": 0.586,
+   "mutation": 0.519,
+   "samples": 3,
+   "mutations": 324
   },
   "scripts/batch-ci.py": {
-   "control": 4.321,
-   "recontrol": 4.206,
-   "mutation": 3.506,
-   "samples": 2,
-   "mutations": 105
+   "control": 5.354,
+   "recontrol": 4.821,
+   "mutation": 4.568,
+   "samples": 6,
+   "mutations": 306
   },
   "scripts/begin-plan.py": {
-   "control": 2.044,
-   "recontrol": 1.923,
-   "mutation": 1.899,
-   "samples": 1,
-   "mutations": 68
+   "control": 1.615,
+   "recontrol": 1.628,
+   "mutation": 1.576,
+   "samples": 3,
+   "mutations": 204
   },
   "scripts/bounded_read.py": {
-   "control": 3.521,
-   "recontrol": 3.508,
-   "mutation": 7.838,
-   "samples": 1,
-   "mutations": 29
+   "control": 3.404,
+   "recontrol": 3.403,
+   "mutation": 7.745,
+   "samples": 3,
+   "mutations": 87
   },
   "scripts/brief-compose.py": {
-   "control": 6.069,
-   "recontrol": 6.017,
-   "mutation": 6.025,
-   "samples": 1,
-   "mutations": 130
+   "control": 4.363,
+   "recontrol": 4.318,
+   "mutation": 4.527,
+   "samples": 3,
+   "mutations": 390
   },
   "scripts/build-shipped-corpus.py": {
-   "control": 6.49,
-   "recontrol": 6.24,
-   "mutation": 6.207,
-   "samples": 2,
-   "mutations": 74
+   "control": 6.203,
+   "recontrol": 6.178,
+   "mutation": 5.966,
+   "samples": 6,
+   "mutations": 222
   },
   "scripts/check-agent-large-read.py": {
-   "control": 0.135,
+   "control": 0.149,
    "recontrol": 0.134,
-   "mutation": 0.136,
-   "samples": 1,
-   "mutations": 107
+   "mutation": 0.135,
+   "samples": 4,
+   "mutations": 321
   },
   "scripts/check-agent-long-call.py": {
    "control": 0.092,
    "recontrol": 0.091,
-   "mutation": 0.095,
-   "samples": 1,
-   "mutations": 36
+   "mutation": 0.089,
+   "samples": 3,
+   "mutations": 108
   },
   "scripts/check-anchors.py": {
-   "control": 0.1,
-   "recontrol": 0.098,
-   "mutation": 0.102,
-   "samples": 1,
-   "mutations": 13
+   "control": 0.094,
+   "recontrol": 0.093,
+   "mutation": 0.092,
+   "samples": 3,
+   "mutations": 39
   },
   "scripts/check-anon-exposure.py": {
-   "control": 0.057,
-   "recontrol": 0.057,
-   "mutation": 0.059,
-   "samples": 1,
-   "mutations": 13
+   "control": 0.056,
+   "recontrol": 0.056,
+   "mutation": 0.055,
+   "samples": 3,
+   "mutations": 39
   },
   "scripts/check-arch-findings.py": {
-   "control": 0.058,
-   "recontrol": 0.053,
-   "mutation": 0.055,
-   "samples": 1,
-   "mutations": 5
+   "control": 0.053,
+   "recontrol": 0.052,
+   "mutation": 0.052,
+   "samples": 3,
+   "mutations": 15
   },
   "scripts/check-ask-store.py": {
-   "control": 0.499,
-   "recontrol": 0.447,
-   "mutation": 0.461,
-   "samples": 1,
-   "mutations": 54
+   "control": 0.654,
+   "recontrol": 0.595,
+   "mutation": 0.886,
+   "samples": 3,
+   "mutations": 206
   },
   "scripts/check-backlog-closure.py": {
-   "control": 0.044,
-   "recontrol": 0.044,
-   "mutation": 0.046,
-   "samples": 1,
-   "mutations": 6
-  },
-  "scripts/check-banner-armed.py": {
-   "control": 2.311,
-   "recontrol": 2.274,
-   "mutation": 2.29,
-   "samples": 1,
-   "mutations": 98
-  },
-  "scripts/check-canonical-source.py": {
-   "control": 1.64,
-   "recontrol": 1.612,
-   "mutation": 1.614,
-   "samples": 1,
-   "mutations": 16
-  },
-  "scripts/check-catalog-coverage.py": {
-   "control": 0.054,
-   "recontrol": 0.052,
-   "mutation": 0.054,
-   "samples": 1,
-   "mutations": 7
-  },
-  "scripts/check-ci-watched.py": {
-   "control": 0.352,
-   "recontrol": 0.349,
-   "mutation": 0.353,
-   "samples": 1,
-   "mutations": 52
-  },
-  "scripts/check-claim-propagation.py": {
-   "control": 0.069,
-   "recontrol": 0.068,
-   "mutation": 0.069,
-   "samples": 1,
+   "control": 0.043,
+   "recontrol": 0.043,
+   "mutation": 0.043,
+   "samples": 3,
    "mutations": 18
   },
+  "scripts/check-banner-armed.py": {
+   "control": 2.432,
+   "recontrol": 2.158,
+   "mutation": 2.188,
+   "samples": 4,
+   "mutations": 294
+  },
+  "scripts/check-canonical-source.py": {
+   "control": 1.301,
+   "recontrol": 1.279,
+   "mutation": 1.38,
+   "samples": 3,
+   "mutations": 48
+  },
+  "scripts/check-catalog-coverage.py": {
+   "control": 0.046,
+   "recontrol": 0.047,
+   "mutation": 0.049,
+   "samples": 3,
+   "mutations": 21
+  },
+  "scripts/check-ci-watched.py": {
+   "control": 0.311,
+   "recontrol": 0.318,
+   "mutation": 0.326,
+   "samples": 3,
+   "mutations": 156
+  },
+  "scripts/check-claim-propagation.py": {
+   "control": 0.06,
+   "recontrol": 0.058,
+   "mutation": 0.067,
+   "samples": 3,
+   "mutations": 54
+  },
   "scripts/check-closing-table.py": {
-   "control": 2.109,
-   "recontrol": 2.084,
-   "mutation": 2.088,
-   "samples": 1,
-   "mutations": 52
+   "control": 1.806,
+   "recontrol": 1.869,
+   "mutation": 1.897,
+   "samples": 3,
+   "mutations": 156
   },
   "scripts/check-compaction-boundary.py": {
-   "control": 0.295,
-   "recontrol": 0.292,
-   "mutation": 0.355,
-   "samples": 1,
-   "mutations": 67
+   "control": 0.254,
+   "recontrol": 0.273,
+   "mutation": 0.329,
+   "samples": 3,
+   "mutations": 201
   },
   "scripts/check-decision-scheme.py": {
-   "control": 0.329,
-   "recontrol": 0.326,
-   "mutation": 0.327,
-   "samples": 1,
-   "mutations": 129
+   "control": 0.283,
+   "recontrol": 0.323,
+   "mutation": 0.314,
+   "samples": 3,
+   "mutations": 387
   },
   "scripts/check-diff-coverage.py": {
-   "control": 2.596,
-   "recontrol": 2.507,
-   "mutation": 2.513,
-   "samples": 1,
-   "mutations": 37
+   "control": 2.098,
+   "recontrol": 2.312,
+   "mutation": 2.339,
+   "samples": 3,
+   "mutations": 111
   },
   "scripts/check-doc-citations.py": {
    "control": 0.687,
-   "recontrol": 0.658,
-   "mutation": 0.655,
-   "samples": 1,
-   "mutations": 37
+   "recontrol": 0.645,
+   "mutation": 0.732,
+   "samples": 3,
+   "mutations": 111
   },
   "scripts/check-docs.py": {
-   "control": 0.044,
-   "recontrol": 0.043,
-   "mutation": 0.043,
-   "samples": 1,
-   "mutations": 5
+   "control": 0.036,
+   "recontrol": 0.039,
+   "mutation": 0.04,
+   "samples": 3,
+   "mutations": 15
   },
   "scripts/check-explain-wave1.py": {
    "control": 33.0,
@@ -202,228 +204,228 @@
    "mutations": 19
   },
   "scripts/check-explainer-delivery.py": {
-   "control": 0.048,
-   "recontrol": 0.045,
-   "mutation": 0.046,
-   "samples": 1,
-   "mutations": 5
+   "control": 0.037,
+   "recontrol": 0.04,
+   "mutation": 0.042,
+   "samples": 3,
+   "mutations": 15
   },
   "scripts/check-features.py": {
-   "control": 2.839,
-   "recontrol": 2.636,
-   "mutation": 3.39,
-   "samples": 2,
-   "mutations": 79
+   "control": 2.242,
+   "recontrol": 2.246,
+   "mutation": 2.623,
+   "samples": 4,
+   "mutations": 218
   },
   "scripts/check-fixture-git-isolation.py": {
-   "control": 12.279,
-   "recontrol": 11.999,
-   "mutation": 12.122,
-   "samples": 1,
-   "mutations": 55
+   "control": 15.841,
+   "recontrol": 16.458,
+   "mutation": 14.977,
+   "samples": 5,
+   "mutations": 165
   },
   "scripts/check-fixture-variation.py": {
    "control": 23.347,
    "recontrol": 23.058,
-   "mutation": 37.347,
-   "samples": 3,
-   "mutations": 42
+   "mutation": 28.745,
+   "samples": 5,
+   "mutations": 126
   },
   "scripts/check-function-revokes.py": {
-   "control": 0.041,
-   "recontrol": 0.039,
-   "mutation": 0.041,
-   "samples": 1,
-   "mutations": 6
+   "control": 0.043,
+   "recontrol": 0.043,
+   "mutation": 0.054,
+   "samples": 4,
+   "mutations": 18
   },
   "scripts/check-gate-falsifiability.py": {
    "control": 0.048,
    "recontrol": 0.047,
-   "mutation": 0.048,
-   "samples": 1,
-   "mutations": 5
+   "mutation": 0.046,
+   "samples": 3,
+   "mutations": 15
   },
   "scripts/check-goal-status.py": {
    "control": 0.227,
-   "recontrol": 0.214,
-   "mutation": 0.223,
-   "samples": 1,
-   "mutations": 16
+   "recontrol": 0.238,
+   "mutation": 0.233,
+   "samples": 3,
+   "mutations": 48
   },
   "scripts/check-group-claims.py": {
    "control": 0.042,
    "recontrol": 0.042,
-   "mutation": 0.042,
-   "samples": 1,
-   "mutations": 11
+   "mutation": 0.041,
+   "samples": 3,
+   "mutations": 33
   },
   "scripts/check-guard-coverage.py": {
    "control": 0.049,
    "recontrol": 0.049,
-   "mutation": 0.05,
-   "samples": 1,
-   "mutations": 10
+   "mutation": 0.049,
+   "samples": 3,
+   "mutations": 30
   },
   "scripts/check-handoff-path.py": {
-   "control": 0.704,
-   "recontrol": 0.69,
-   "mutation": 5.139,
-   "samples": 1,
-   "mutations": 9
+   "control": 0.748,
+   "recontrol": 0.688,
+   "mutation": 5.177,
+   "samples": 4,
+   "mutations": 27
   },
   "scripts/check-hook-commands.py": {
    "control": 0.053,
    "recontrol": 0.052,
-   "mutation": 0.054,
-   "samples": 1,
-   "mutations": 34
+   "mutation": 0.055,
+   "samples": 3,
+   "mutations": 102
   },
   "scripts/check-idle-stop.py": {
-   "control": 2.185,
-   "recontrol": 2.184,
-   "mutation": 2.394,
-   "samples": 1,
-   "mutations": 83
+   "control": 1.229,
+   "recontrol": 1.205,
+   "mutation": 1.76,
+   "samples": 3,
+   "mutations": 205
   },
   "scripts/check-inventory.py": {
-   "control": 1.325,
-   "recontrol": 1.333,
-   "mutation": 1.336,
-   "samples": 1,
-   "mutations": 144
+   "control": 1.439,
+   "recontrol": 1.427,
+   "mutation": 1.531,
+   "samples": 3,
+   "mutations": 432
   },
   "scripts/check-live-schema.py": {
-   "control": 0.055,
-   "recontrol": 0.055,
-   "mutation": 0.056,
-   "samples": 1,
-   "mutations": 12
+   "control": 0.056,
+   "recontrol": 0.056,
+   "mutation": 0.058,
+   "samples": 3,
+   "mutations": 36
   },
   "scripts/check-main-drivable.py": {
    "control": 11.568,
    "recontrol": 11.278,
-   "mutation": 10.982,
-   "samples": 3,
-   "mutations": 208
+   "mutation": 10.927,
+   "samples": 9,
+   "mutations": 624
   },
   "scripts/check-memory-index-budget.py": {
    "control": 0.03,
    "recontrol": 0.029,
-   "mutation": 0.03,
-   "samples": 1,
-   "mutations": 28
+   "mutation": 0.034,
+   "samples": 3,
+   "mutations": 84
   },
   "scripts/check-memory-link.py": {
    "control": 0.051,
    "recontrol": 0.048,
-   "mutation": 0.047,
-   "samples": 1,
-   "mutations": 8
+   "mutation": 0.054,
+   "samples": 3,
+   "mutations": 24
   },
   "scripts/check-memory-shape.py": {
-   "control": 0.064,
-   "recontrol": 0.041,
-   "mutation": 0.044,
-   "samples": 1,
-   "mutations": 102
+   "control": 0.059,
+   "recontrol": 0.044,
+   "mutation": 0.049,
+   "samples": 3,
+   "mutations": 306
   },
   "scripts/check-merge-ready.py": {
    "control": 24.952,
    "recontrol": 23.806,
-   "mutation": 24.252,
-   "samples": 6,
-   "mutations": 212
+   "mutation": 22.984,
+   "samples": 16,
+   "mutations": 637
   },
   "scripts/check-page-links.py": {
-   "control": 13.676,
-   "recontrol": 13.111,
-   "mutation": 13.986,
-   "samples": 1,
-   "mutations": 46
+   "control": 14.448,
+   "recontrol": 14.059,
+   "mutation": 14.319,
+   "samples": 3,
+   "mutations": 136
   },
   "scripts/check-paid-caller-arrival.py": {
-   "control": 8.173,
+   "control": 8.103,
    "recontrol": 8.075,
-   "mutation": 8.028,
-   "samples": 1,
-   "mutations": 6
-  },
-  "scripts/check-plan-code.py": {
-   "control": 16.992,
-   "recontrol": 16.572,
-   "mutation": 16.108,
-   "samples": 7,
-   "mutations": 370
-  },
-  "scripts/check-plan-file-tags.py": {
-   "control": 0.069,
-   "recontrol": 0.067,
-   "mutation": 0.074,
-   "samples": 1,
+   "mutation": 8.054,
+   "samples": 3,
    "mutations": 18
   },
+  "scripts/check-plan-code.py": {
+   "control": 16.892,
+   "recontrol": 15.653,
+   "mutation": 15.338,
+   "samples": 19,
+   "mutations": 1110
+  },
+  "scripts/check-plan-file-tags.py": {
+   "control": 0.047,
+   "recontrol": 0.046,
+   "mutation": 0.054,
+   "samples": 3,
+   "mutations": 54
+  },
   "scripts/check-plan-leak.py": {
-   "control": 5.906,
-   "recontrol": 5.554,
-   "mutation": 5.738,
-   "samples": 1,
-   "mutations": 76
+   "control": 4.322,
+   "recontrol": 4.026,
+   "mutation": 4.479,
+   "samples": 3,
+   "mutations": 228
   },
   "scripts/check-plan-progress.py": {
-   "control": 0.097,
-   "recontrol": 0.087,
-   "mutation": 0.089,
-   "samples": 1,
-   "mutations": 32
+   "control": 0.066,
+   "recontrol": 0.063,
+   "mutation": 0.07,
+   "samples": 3,
+   "mutations": 96
   },
   "scripts/check-plan-task-order.py": {
-   "control": 0.046,
-   "recontrol": 0.046,
-   "mutation": 0.044,
-   "samples": 1,
-   "mutations": 9
+   "control": 0.034,
+   "recontrol": 0.034,
+   "mutation": 0.037,
+   "samples": 3,
+   "mutations": 27
   },
   "scripts/check-producer-enumeration.py": {
-   "control": 0.039,
-   "recontrol": 0.042,
-   "mutation": 0.039,
-   "samples": 1,
-   "mutations": 5
+   "control": 0.028,
+   "recontrol": 0.029,
+   "mutation": 0.032,
+   "samples": 3,
+   "mutations": 15
   },
   "scripts/check-publishability.py": {
-   "control": 1.534,
-   "recontrol": 1.477,
-   "mutation": 1.57,
-   "samples": 1,
-   "mutations": 232
+   "control": 1.173,
+   "recontrol": 1.165,
+   "mutation": 1.285,
+   "samples": 5,
+   "mutations": 696
   },
   "scripts/check-python-pin.py": {
-   "control": 0.06,
+   "control": 0.058,
    "recontrol": 0.057,
-   "mutation": 0.062,
-   "samples": 1,
-   "mutations": 52
+   "mutation": 0.06,
+   "samples": 3,
+   "mutations": 156
   },
   "scripts/check-ratchet-contract.py": {
-   "control": 0.081,
+   "control": 0.079,
    "recontrol": 0.078,
-   "mutation": 0.083,
-   "samples": 1,
-   "mutations": 16
+   "mutation": 0.079,
+   "samples": 3,
+   "mutations": 48
   },
   "scripts/check-rc-contract.py": {
-   "control": 12.662,
-   "recontrol": 11.95,
-   "mutation": 11.849,
-   "samples": 2,
-   "mutations": 17
+   "control": 11.864,
+   "recontrol": 11.449,
+   "mutation": 10.34,
+   "samples": 6,
+   "mutations": 51
   },
   "scripts/check-reference-namespace.py": {
-   "control": 0.345,
-   "recontrol": 0.345,
-   "mutation": 0.321,
-   "samples": 1,
-   "mutations": 23
+   "control": 0.281,
+   "recontrol": 0.262,
+   "mutation": 0.256,
+   "samples": 3,
+   "mutations": 69
   },
   "scripts/check-regen-features-hook.py": {
    "control": 1.0,
@@ -433,109 +435,109 @@
    "mutations": 5
   },
   "scripts/check-retired-references.py": {
-   "control": 0.169,
-   "recontrol": 0.166,
-   "mutation": 0.169,
-   "samples": 1,
-   "mutations": 15
+   "control": 0.137,
+   "recontrol": 0.136,
+   "mutation": 0.137,
+   "samples": 2,
+   "mutations": 30
   },
   "scripts/check-review-decision.py": {
-   "control": 0.088,
-   "recontrol": 0.088,
-   "mutation": 0.089,
-   "samples": 1,
-   "mutations": 33
+   "control": 0.073,
+   "recontrol": 0.075,
+   "mutation": 0.074,
+   "samples": 3,
+   "mutations": 99
   },
   "scripts/check-review-recorded.py": {
-   "control": 1.481,
-   "recontrol": 1.507,
-   "mutation": 1.458,
-   "samples": 1,
-   "mutations": 109
+   "control": 1.148,
+   "recontrol": 1.072,
+   "mutation": 1.137,
+   "samples": 3,
+   "mutations": 327
   },
   "scripts/check-review-rounds.py": {
-   "control": 0.064,
-   "recontrol": 0.066,
-   "mutation": 0.065,
-   "samples": 1,
-   "mutations": 36
+   "control": 0.05,
+   "recontrol": 0.047,
+   "mutation": 0.051,
+   "samples": 3,
+   "mutations": 108
   },
   "scripts/check-rm-backup.py": {
-   "control": 0.12,
-   "recontrol": 0.121,
-   "mutation": 0.121,
-   "samples": 1,
-   "mutations": 95
+   "control": 0.089,
+   "recontrol": 0.089,
+   "mutation": 0.094,
+   "samples": 3,
+   "mutations": 285
   },
   "scripts/check-roadmap-consistency.py": {
-   "control": 0.057,
-   "recontrol": 0.058,
-   "mutation": 0.057,
-   "samples": 1,
-   "mutations": 12
+   "control": 0.046,
+   "recontrol": 0.046,
+   "mutation": 0.048,
+   "samples": 3,
+   "mutations": 36
   },
   "scripts/check-run-hook.py": {
-   "control": 52.484,
-   "recontrol": 51.736,
-   "mutation": 37.652,
-   "samples": 2,
-   "mutations": 47
+   "control": 50.879,
+   "recontrol": 50.51,
+   "mutation": 36.929,
+   "samples": 8,
+   "mutations": 141
   },
   "scripts/check-selection-card.py": {
    "control": 0.991,
    "recontrol": 0.917,
-   "mutation": 0.885,
-   "samples": 1,
-   "mutations": 13
+   "mutation": 0.918,
+   "samples": 3,
+   "mutations": 39
   },
   "scripts/check-selftest-counts.py": {
-   "control": 4.17,
-   "recontrol": 3.971,
-   "mutation": 4.427,
-   "samples": 2,
-   "mutations": 34
+   "control": 4.054,
+   "recontrol": 3.943,
+   "mutation": 4.405,
+   "samples": 4,
+   "mutations": 102
   },
   "scripts/check-sentinel-meanings.py": {
-   "control": 0.042,
-   "recontrol": 0.04,
-   "mutation": 0.042,
-   "samples": 1,
-   "mutations": 5
+   "control": 0.045,
+   "recontrol": 0.041,
+   "mutation": 0.043,
+   "samples": 3,
+   "mutations": 15
   },
   "scripts/check-shipping-sets.py": {
-   "control": 18.357,
-   "recontrol": 17.642,
-   "mutation": 17.458,
-   "samples": 4,
-   "mutations": 220
+   "control": 18.07,
+   "recontrol": 16.892,
+   "mutation": 16.331,
+   "samples": 14,
+   "mutations": 650
   },
   "scripts/check-stalled-work.py": {
-   "control": 11.027,
-   "recontrol": 10.866,
-   "mutation": 11.503,
-   "samples": 2,
-   "mutations": 151
+   "control": 11.065,
+   "recontrol": 10.859,
+   "mutation": 11.454,
+   "samples": 6,
+   "mutations": 453
   },
   "scripts/check-storage-grant-pin.py": {
-   "control": 0.043,
-   "recontrol": 0.044,
+   "control": 0.041,
+   "recontrol": 0.042,
    "mutation": 0.041,
-   "samples": 1,
-   "mutations": 6
+   "samples": 3,
+   "mutations": 18
   },
   "scripts/check-storage-independence.py": {
    "control": 0.892,
-   "recontrol": 0.897,
-   "mutation": 0.854,
-   "samples": 1,
-   "mutations": 16
+   "recontrol": 0.894,
+   "mutation": 0.799,
+   "samples": 3,
+   "mutations": 48
   },
   "scripts/check-surface-recall.py": {
-   "control": 6.279,
-   "recontrol": 6.394,
-   "mutation": 5.988,
-   "samples": 1,
-   "mutations": 21
+   "control": 6.176,
+   "recontrol": 6.309,
+   "mutation": 5.768,
+   "samples": 3,
+   "mutations": 63
   },
   "scripts/check-sweep-growth.py": {
    "control": 23.0,
@@ -547,72 +549,72 @@
   "scripts/check-test-counts.py": {
    "control": 0.053,
    "recontrol": 0.055,
-   "mutation": 0.054,
-   "samples": 1,
-   "mutations": 11
+   "mutation": 0.055,
+   "samples": 3,
+   "mutations": 33
   },
   "scripts/check-theme-token-coverage.py": {
    "control": 0.039,
-   "recontrol": 0.042,
+   "recontrol": 0.041,
    "mutation": 0.039,
-   "samples": 1,
-   "mutations": 4
+   "samples": 3,
+   "mutations": 12
   },
   "scripts/check-transcript-references.py": {
-   "control": 2.161,
-   "recontrol": 2.248,
-   "mutation": 2.176,
-   "samples": 1,
-   "mutations": 8
+   "control": 2.133,
+   "recontrol": 2.241,
+   "mutation": 2.061,
+   "samples": 3,
+   "mutations": 24
   },
   "scripts/check-usage-pace.py": {
-   "control": 12.027,
-   "recontrol": 11.274,
-   "mutation": 11.958,
-   "samples": 4,
-   "mutations": 223
+   "control": 11.487,
+   "recontrol": 10.833,
+   "mutation": 11.124,
+   "samples": 10,
+   "mutations": 669
   },
   "scripts/check-vocabulary-collisions.py": {
-   "control": 0.044,
-   "recontrol": 0.04,
-   "mutation": 0.042,
-   "samples": 1,
-   "mutations": 5
+   "control": 0.04,
+   "recontrol": 0.039,
+   "mutation": 0.039,
+   "samples": 3,
+   "mutations": 15
   },
   "scripts/ci-durations.py": {
-   "control": 0.7,
+   "control": 0.646,
    "recontrol": 0.579,
-   "mutation": 0.59,
-   "samples": 1,
-   "mutations": 61
+   "mutation": 0.583,
+   "samples": 4,
+   "mutations": 183
   },
   "scripts/codex-frontier-model.py": {
    "control": 0.038,
    "recontrol": 0.035,
-   "mutation": 0.038,
-   "samples": 1,
-   "mutations": 7
+   "mutation": 0.056,
+   "samples": 3,
+   "mutations": 21
   },
   "scripts/codex-review.py": {
-   "control": 2.235,
+   "control": 2.086,
    "recontrol": 1.955,
-   "mutation": 2.038,
-   "samples": 1,
-   "mutations": 91
+   "mutation": 1.85,
+   "samples": 3,
+   "mutations": 273
   },
   "scripts/compaction-state.py": {
    "control": 6.113,
    "recontrol": 5.629,
-   "mutation": 6.642,
-   "samples": 1,
-   "mutations": 91
+   "mutation": 6.543,
+   "samples": 3,
+   "mutations": 273
   },
   "scripts/coverage_verdict.py": {
-   "control": 0.041,
+   "control": 0.04,
    "recontrol": 0.039,
-   "mutation": 0.039,
-   "samples": 1,
-   "mutations": 6
+   "mutation": 0.037,
+   "samples": 3,
+   "mutations": 18
   },
   "scripts/explainer-serve.py": {
    "control": 80.0,
@@ -622,165 +624,165 @@
    "mutations": 127
   },
   "scripts/fixture_git.py": {
-   "control": 0.15,
-   "recontrol": 0.15,
-   "mutation": 0.151,
-   "samples": 1,
-   "mutations": 23
+   "control": 0.144,
+   "recontrol": 0.146,
+   "mutation": 0.131,
+   "samples": 3,
+   "mutations": 69
   },
   "scripts/gates-for-pr.py": {
    "control": 10.839,
    "recontrol": 10.839,
-   "mutation": 9.931,
-   "samples": 1,
-   "mutations": 12
+   "mutation": 9.89,
+   "samples": 3,
+   "mutations": 36
   },
   "scripts/gen-backlog-page.py": {
    "control": 20.542,
    "recontrol": 20.311,
-   "mutation": 20.382,
-   "samples": 3,
-   "mutations": 85
+   "mutation": 22.202,
+   "samples": 9,
+   "mutations": 255
   },
   "scripts/gen-features-page.py": {
    "control": 0.977,
    "recontrol": 0.957,
-   "mutation": 0.955,
-   "samples": 1,
-   "mutations": 61
+   "mutation": 1.095,
+   "samples": 3,
+   "mutations": 183
   },
   "scripts/gen-goals-page.py": {
    "control": 0.121,
    "recontrol": 0.119,
-   "mutation": 0.119,
-   "samples": 1,
-   "mutations": 32
-  },
-  "scripts/gen-work-lines.py": {
-   "control": 0.091,
-   "recontrol": 0.087,
-   "mutation": 0.088,
-   "samples": 1,
-   "mutations": 25
-  },
-  "scripts/goal-tree.py": {
-   "control": 1.889,
-   "recontrol": 1.739,
-   "mutation": 1.797,
-   "samples": 2,
-   "mutations": 566
-  },
-  "scripts/mkt_isolate.py": {
-   "control": 5.251,
-   "recontrol": 5.062,
-   "mutation": 5.425,
-   "samples": 1,
-   "mutations": 53
-  },
-  "scripts/mkt_seed_repo.py": {
-   "control": 1.254,
-   "recontrol": 1.251,
-   "mutation": 1.247,
-   "samples": 1,
-   "mutations": 11
-  },
-  "scripts/mkt_stage.py": {
-   "control": 1.653,
-   "recontrol": 1.268,
-   "mutation": 1.259,
-   "samples": 1,
+   "mutation": 0.14,
+   "samples": 3,
    "mutations": 96
   },
+  "scripts/gen-work-lines.py": {
+   "control": 0.096,
+   "recontrol": 0.087,
+   "mutation": 0.111,
+   "samples": 3,
+   "mutations": 75
+  },
+  "scripts/goal-tree.py": {
+   "control": 2.202,
+   "recontrol": 1.845,
+   "mutation": 2.009,
+   "samples": 6,
+   "mutations": 1660
+  },
+  "scripts/mkt_isolate.py": {
+   "control": 5.355,
+   "recontrol": 5.428,
+   "mutation": 5.753,
+   "samples": 3,
+   "mutations": 159
+  },
+  "scripts/mkt_seed_repo.py": {
+   "control": 1.269,
+   "recontrol": 1.287,
+   "mutation": 1.298,
+   "samples": 3,
+   "mutations": 33
+  },
+  "scripts/mkt_stage.py": {
+   "control": 1.727,
+   "recontrol": 1.669,
+   "mutation": 1.568,
+   "samples": 5,
+   "mutations": 288
+  },
   "scripts/observer_log.py": {
-   "control": 0.055,
-   "recontrol": 0.053,
-   "mutation": 0.049,
-   "samples": 1,
-   "mutations": 19
+   "control": 0.076,
+   "recontrol": 0.075,
+   "mutation": 0.065,
+   "samples": 3,
+   "mutations": 57
   },
   "scripts/page_chrome.py": {
-   "control": 0.463,
-   "recontrol": 0.291,
-   "mutation": 0.267,
-   "samples": 2,
-   "mutations": 117
+   "control": 0.449,
+   "recontrol": 0.31,
+   "mutation": 0.327,
+   "samples": 5,
+   "mutations": 348
   },
   "scripts/page_markup.py": {
    "control": 0.05,
    "recontrol": 0.05,
-   "mutation": 0.052,
-   "samples": 1,
-   "mutations": 80
+   "mutation": 0.056,
+   "samples": 3,
+   "mutations": 240
   },
   "scripts/peer-sites.py": {
    "control": 0.068,
    "recontrol": 0.067,
-   "mutation": 0.069,
-   "samples": 1,
-   "mutations": 25
+   "mutation": 0.073,
+   "samples": 3,
+   "mutations": 75
   },
   "scripts/prune-merged-worktrees.py": {
-   "control": 2.898,
+   "control": 2.851,
    "recontrol": 2.213,
-   "mutation": 2.139,
-   "samples": 1,
-   "mutations": 52
+   "mutation": 2.322,
+   "samples": 3,
+   "mutations": 156
   },
   "scripts/push-command.py": {
-   "control": 19.411,
-   "recontrol": 19.429,
-   "mutation": 19.554,
-   "samples": 2,
-   "mutations": 108
+   "control": 19.455,
+   "recontrol": 17.398,
+   "mutation": 18.308,
+   "samples": 6,
+   "mutations": 324
   },
   "scripts/recall-llm.py": {
-   "control": 0.116,
-   "recontrol": 0.12,
-   "mutation": 0.125,
-   "samples": 1,
-   "mutations": 96
+   "control": 0.113,
+   "recontrol": 0.113,
+   "mutation": 0.114,
+   "samples": 3,
+   "mutations": 288
   },
   "scripts/record-review-verdict.py": {
-   "control": 0.613,
-   "recontrol": 0.543,
-   "mutation": 0.586,
-   "samples": 1,
-   "mutations": 23
+   "control": 0.505,
+   "recontrol": 0.517,
+   "mutation": 0.516,
+   "samples": 3,
+   "mutations": 69
   },
   "scripts/regen-pages.py": {
-   "control": 10.766,
-   "recontrol": 10.679,
-   "mutation": 11.868,
-   "samples": 2,
-   "mutations": 74
+   "control": 10.709,
+   "recontrol": 10.612,
+   "mutation": 11.7,
+   "samples": 6,
+   "mutations": 222
   },
   "scripts/session-state.py": {
-   "control": 13.315,
-   "recontrol": 13.489,
-   "mutation": 11.734,
-   "samples": 3,
-   "mutations": 180
+   "control": 11.946,
+   "recontrol": 11.736,
+   "mutation": 11.348,
+   "samples": 7,
+   "mutations": 517
   },
   "scripts/strace_reads.py": {
-   "control": 0.698,
-   "recontrol": 0.689,
-   "mutation": 0.685,
-   "samples": 1,
-   "mutations": 207
+   "control": 0.545,
+   "recontrol": 0.535,
+   "mutation": 0.586,
+   "samples": 3,
+   "mutations": 621
   },
   "scripts/sweep-costs.py": {
    "control": 0.195,
-   "recontrol": 0.186,
-   "mutation": 0.188,
-   "samples": 1,
-   "mutations": 36
+   "recontrol": 0.157,
+   "mutation": 0.168,
+   "samples": 3,
+   "mutations": 108
   },
   "scripts/sweep-red-alert.py": {
-   "control": 2.325,
-   "recontrol": 1.985,
-   "mutation": 2.01,
-   "samples": 1,
-   "mutations": 37
+   "control": 2.147,
+   "recontrol": 1.751,
+   "mutation": 1.807,
+   "samples": 3,
+   "mutations": 111
   }
  }
 }

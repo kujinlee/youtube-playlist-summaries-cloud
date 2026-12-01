@@ -328,7 +328,9 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
     # ⟳ 2026-11-08, PR #538 (backlog #558): the line now carries the YAML anchor `&sweep-limit`, which the sweep
     # step's env aliases as `SWEEP_TIMEOUT_MINUTES` (check-plan-code's time budget). Still a setting, not a gate.
     # ⟳ 2026-11-28, backlog #754: the PR/push limit 30 -> 40 (the cut's shards ran out of the 30 on PR CI).
-    ("ci.yml", "timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 60 || 40 }}"):
+    # ⟳ 2026-12-01, backlog #754 r1 fold: 60/40 -> 125/65, the smallest round limits `sweep-costs.py --fit` passes
+    # once one slow mutant's tail is priced per seed. --fit reads this same line: a limit change edits BOTH files.
+    ("ci.yml", "timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 125 || 65 }}"):
         (1, "the sweep shard's timeout, longer on the two-seed scheduled sweep — gates no step"),
     # ⟳ 2026-11-25, dashboard-retire S2 Task 12: the ask store's PUSH-mode step (A1 + L1 on master and
     # batch/**). It never runs on a pull request, so it is no gate a READY verdict could miss; the PR's
