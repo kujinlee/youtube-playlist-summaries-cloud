@@ -84,6 +84,7 @@
       "scripts/mutations/check-ratchet-contract.json",
       "scripts/mutations/check-rc-contract.json",
       "scripts/mutations/check-reference-namespace.json",
+      "scripts/mutations/check-regen-features-hook.json",
       "scripts/mutations/check-retired-references.json",
       "scripts/mutations/check-review-decision.json",
       "scripts/mutations/check-review-recorded.json",
@@ -136,7 +137,7 @@
       "scripts/mutations/sweep-costs.json",
       "scripts/mutations/sweep-red-alert.json"
      ],
-     "expected_count": 110
+     "expected_count": 111
     },
     "mutation-sweep-job": {
      "files": [

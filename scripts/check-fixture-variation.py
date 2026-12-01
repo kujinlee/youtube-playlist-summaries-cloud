@@ -311,6 +311,9 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-11-30, explain wave 1 plan Task 5 (backlog #762): the regen hook's cases, pinned in the commit that creates
+    # it. DERIVED by running the guard on the delivered source: 0 keys examined (its cases call no fixture builder).
+    "check-regen-features-hook.py": (),
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): the wave-1 targets, pinned in the commit that creates it.
     # DERIVED by running `analyse()` on the delivered source: 50 keys; `main.*` and `served.tree` are EXEMPT below.
     "check-explain-wave1.py": ("closure_fetch.comp", "closure_fetch.flag", "closure_fetch.src",
