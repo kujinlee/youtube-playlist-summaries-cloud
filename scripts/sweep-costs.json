@@ -636,13 +636,6 @@
    "samples": 9,
    "mutations": 255
   },
-  "scripts/gen-dashboard.py": {
-   "control": 3.34,
-   "recontrol": 3.269,
-   "mutation": 3.211,
-   "samples": 1,
-   "mutations": 72
-  },
   "scripts/gen-features-page.py": {
    "control": 0.977,
    "recontrol": 0.957,
