@@ -46,8 +46,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 HOOK_REL = ".claude/hooks/regen-features-page.sh"
 _HOOK = ROOT / ".claude" / "hooks" / "regen-features-page.sh"
 
-# The four case names, defined ONCE: each `check` below names its case from here, and case 1's control requires the
-# nested run's red names to be exactly these (r2 C1), so the control reads the suite's own definition, not a copy.
+# The four case names, defined ONCE: `hook_cases` and case 1 name their cases from here, and case 1's control
+# requires the hook-running cases over an absent hook to be exactly `CASES[1:]`.
 CASES = (
     "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass",
     "an unreadable payload is WARNED about, and still exits 0",
@@ -83,14 +83,6 @@ def _warned(said: str) -> str:
     return "warned, rc=0" if said.startswith("rc=0 ⚠") else said
 
 
-def _fail_names(out: str) -> list[tuple[str, str]]:
-    """`(case name, line)` for each red line, the name read as `check-plan-code.parse_fail_names` reads it: after the
-    `[FAIL] ` prefix, truncated at the LAST `": got "`. A local parse, not an import: importing that 8,700-line script
-    would make this file — and the hook component that ships it — depend on the mutation harness. One clause is
-    STRICTER on purpose: only a line at column 0 counts (this suite prints there), so an indented one is not a case."""
-    return [(ln[7:].rsplit(": got ", 1)[0].strip(), ln) for ln in out.splitlines() if ln.startswith("[FAIL] ")]
-
-
 def self_test(hook: pathlib.Path = _HOOK) -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382). `hook` is the
     world the cases run; only a case passes anything but the real one."""
@@ -108,7 +100,8 @@ def _self_test_body(hook: pathlib.Path = _HOOK) -> int:
         if got != want:
             failures += 1
             # ⛔ THE CANONICAL FORM, at column 0: `check-plan-code.parse_fail_names` reads a red case from a line
-            # STARTING `[FAIL] `, and `check-explain-wave1.hook_suite_rule` counts exactly those lines.
+            # STARTING `[FAIL] `, and `check-explain-wave1.hook_suite_rule` counts those lines beside the tally. No line
+            # of THIS suite reads them back: case 1's control compares `hook_cases` values (Phase 6, 2026-12-01).
             print(f"[FAIL] {name}: got {got!r} want {want!r}")
         else:
             print(f"  ok     {name}")
@@ -123,38 +116,41 @@ def _self_test_body(hook: pathlib.Path = _HOOK) -> int:
     _broken = _ctl / "regen-features-page.sh"
     _broken.write_text("#!/usr/bin/env bash\nexit 0\n")
 
-    # The whole suite, driven through `main` over the absent path, its output captured so a nested red line never
-    # reaches this run's stdout (`hook_suite_rule` counts this process's `[FAIL]` lines). Only the outermost run drives
-    # it: a nested run over `_absent` takes the other branch and does not drive itself again, so it cannot recurse.
-    # ⚠ r1 M1: rc 1 alone is guaranteed by the nested case 1 (an absolute temp path never equals HOOK_REL), so it
-    # cannot see cases 2–4 PASS over a missing hook. ⚠ r2 C1: COUNTING the red lines was not enough either — a run
-    # that printed a fake path-naming `[FAIL]` line and then passed its case still made four. The red lines are read
-    # BY CASE NAME: the names must be exactly `CASES`, each once, and each line must name the absent path — the FAILS
-    # IF's first clause, witnessed rather than claimed. `len(CASES)` is asserted too, so an emptied `CASES` cannot pass.
-    _want_nested = (4, sorted(CASES), len(CASES))
-    _nested_rc, _nested_named = 1, _want_nested
-    if hook == _HOOK:
-        _out = io.StringIO()
-        with contextlib.redirect_stdout(_out):
-            _nested_rc = main(["--self-test"], _absent)
-        _reds = _fail_names(_out.getvalue())
-        _nested_named = (len(CASES), sorted(n for n, _ in _reds), sum(_rel(_absent) in ln for _, ln in _reds))
+    def hook_cases(h: pathlib.Path) -> list[tuple[str, object, object]]:
+        """The three cases that RUN the hook, as `(name, got, want)` VALUES. The suite checks them over the hook it was
+        given; case 1 reads them over a path that does not exist. One definition, so the control and the suite cannot
+        run different cases — and nothing here is printed, so nothing printed can stand in for a result."""
+        return [
+            # The defect verbatim: this used to be indistinguishable from the line below it. ⚠ The second element is
+            # this case's own control: a stand-in hook that exits 0 without running anything (behaviour 3's broken hook).
+            (CASES[1], (_warned(_run_hook("not json", h)), _warned(_run_hook("not json", _broken))),
+             ("warned, rc=0", "rc=0")),
+            (CASES[2], _run_hook('{"tool_input":{"file_path":"/tmp/not-a-features-source.txt"}}', h), "rc=0"),
+            # ⚠ THE OTHER DIRECTION. A warning on empty stdin would fire on every hand-run of the hook,
+            # and a warning nobody can avoid is one nobody reads.
+            (CASES[3], _run_hook("", h), "rc=0"),
+        ]
 
-    # The got value carries the path, so a tree without the hook names WHICH file is missing on this line too. The
-    # fourth and fifth elements are that suite run over the absent path: it must be red, with exactly these four cases
-    # red and each red line naming the path (ADR-0014: `main` is pointed at a world this case built).
+    # THE ABSENT-HOOK CONTROL COMPARES VALUES, NEVER OUTPUT (Phase 6 review 2026-12-01). The hook-running cases over
+    # a path that does not exist: none may pass, and each got must name that path — the FAILS IF's first clause.
+    # Requiring the names to be exactly `CASES[1:]` is what stops an emptied `hook_cases` passing "none pass".
+    _over_absent = hook_cases(_absent)
+    # `main` pointed at the absent path (ADR-0014), for its EXIT CODE ALONE: the output is discarded unread, so a
+    # nested red line never reaches this run's stdout (`hook_suite_rule` reads this process's lines). Only a run over
+    # the real hook drives it. A nested run keeps `None` here, which is NOT the want: skipping this branch is red.
+    _nested_rc = None
+    if hook == _HOOK:
+        with contextlib.redirect_stdout(io.StringIO()):
+            _nested_rc = main(["--self-test"], _absent)
+
+    # The got value carries the path, so a tree without the hook names WHICH file is missing on this line too.
     check(CASES[0],
-          (_rel(hook), _present(hook), _present(_absent), _nested_rc, _nested_named),
-          (HOOK_REL, True, False, 1, _want_nested))
-    # The defect verbatim: this used to be indistinguishable from the line below it.
-    check(CASES[1],
-          (_warned(_run_hook("not json", hook)), _warned(_run_hook("not json", _broken))), ("warned, rc=0", "rc=0"))
-    check(CASES[2],
-          _run_hook('{"tool_input":{"file_path":"/tmp/not-a-features-source.txt"}}', hook), "rc=0")
-    # ⚠ THE OTHER DIRECTION. A warning on empty stdin would fire on every hand-run of the hook,
-    # and a warning nobody can avoid is one nobody reads.
-    check(CASES[3],
-          _run_hook("", hook), "rc=0")
+          (_rel(hook), _present(hook), _present(_absent),
+           [n for n, got, want in _over_absent if got == want],
+           [n for n, got, _ in _over_absent if _rel(_absent) in repr(got)], _nested_rc),
+          (HOOK_REL, True, False, [], list(CASES[1:]), 1))
+    for name, got, want in hook_cases(hook):
+        check(name, got, want)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

@@ -2748,14 +2748,19 @@ EXPECTED_MUTATIONS = {
     # count, a 0/0 tally with no pin, the fetch reading the script's declaration (Codex r2); the C1 entry re-bound.
     # ⟳ 2026-11-30 Task 1 review r3 fold: 14 + 4 = 18 — the [FAIL] and traceback refusals (Claude N1), the refusals
     # matched case-insensitively (N2), the count_drift borrow's missing-name check (N3); the SKIP entry re-bound.
-    "scripts/check-explain-wave1.py": 18,
+    # ⟳ 2026-12-01 Task 5 review r3 fold (Phase 6 review of the absent-hook control): 18 + 1 = 19 — hook_suite_rule's
+    # tally clause (`0/4 self-test cases passed` as the last line) removed (r3 L1).
+    "scripts/check-explain-wave1.py": 19,
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, plan Task 5): pinned in the commit that creates it (2) — the presence
     # case passing for an absent hook, and the warned case accepting a silent exit 0 (the broken hook of behaviour 3).
     # ⟳ r1 M1 (3): the absent branch of `_run_hook` reading as a silent pass, killed by case 1's count of the
     # nested run's red lines.
     # ⟳ r2 C1 (4): the absent branch printing a fake path-naming `[FAIL]` line and passing — the count survived it;
     # case 1 now reads the nested red lines BY CASE NAME.
-    "scripts/check-regen-features-hook.py": 4,
+    # ⟳ r3 fold, Phase 6 redesign 2026-12-01 (5): case 1 compares `hook_cases` VALUES and reads no output, so the r2
+    # entry (a fake printed line) is retired — nothing reads printed lines any more — and two are added: `hook_cases`
+    # returning nothing (the `CASES[1:]` clause), and the drive of `main` skipped (the `None` default; r3 M1).
+    "scripts/check-regen-features-hook.py": 5,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
