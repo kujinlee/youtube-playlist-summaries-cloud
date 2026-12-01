@@ -121,8 +121,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    src = find_source(a.source, exclude=out)",
-        "    src = find_source(a.source)"
+        "    src = find_source(a.source, root=root, exclude=out)",
+        "    src = find_source(a.source, root=root)"
       ]
     ],
     "expect": [

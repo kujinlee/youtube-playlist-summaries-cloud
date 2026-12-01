@@ -58,6 +58,8 @@ adjacent qualifier and inline-code quoting. It does NOT decide which namespace a
     deliverables). That is the failure direction the QUALIFIER comment predicts -- an omission fires
     rather than passing silently -- and it removed 9 of the 89 firings.
   * `docs/reviews/**` -- frozen testimony, never edited.
+  * any `.html` file, even under a scoped directory (`NOT_PROSE`) -- markup, CSS and JS, where `#8884`
+    is a colour and `&#39;` an entity. Explain wave 1 S6's shipped seed page is the instance.
   * `docs/dashboard-entries.md` -- dated records of what was true on a day.
   * `scripts/**`, `docs/memory/**`, `docs/superpowers/**`, `docs/explainers/**`, `docs/adr/**`,
     `docs/roadmap-to-launch.md` -- measured above, or read by someone already in context.
@@ -91,7 +93,7 @@ FAILS IF
   * `git diff` cannot be run, or the base ref does not resolve -- which is CANNOT RUN (rc=2), never
     a pass.
 
-  --self-test  runs 49 cases over lines and repositories this file builds, including that each failure mode is
+  --self-test  runs 53 cases over lines and repositories this file builds, including that each failure mode is
                DETECTED and that both main() worlds are driven.
 """
 from __future__ import annotations
@@ -162,8 +164,16 @@ def in_inline_code(body: str, idx: int) -> bool:
     return body.count("`", 0, idx) % 2 == 1
 
 
+# Suffixes that are never prose even inside a scoped directory (Explain wave 1 S6, backlog #762): a
+# shipped page under `.agents/skills/` is markup, CSS and JS, where `#8884` is a colour and `&#39;` an
+# entity. `docs/explainers/**` is out of scope for the same reason.
+NOT_PROSE: tuple[str, ...] = (".html",)
+
+
 def in_scope(path: str, scope: tuple[str, ...] = SCOPE) -> bool:
     """True if `path` is a reader-facing surface. PURE."""
+    if path.endswith(NOT_PROSE):
+        return False
     return any(path == s or path.startswith(s) for s in scope if s)
 
 
@@ -417,6 +427,14 @@ def _self_test_body() -> int:
     # ── SCOPE, in both directions, which is the axis the measurement chose ────────────────
     case("⭐ a bare #N in scripts/ is OUT of scope — 87% of firings lived there",
          _v("scripts/check-docs.py", "# fixes #291"), [])
+    # Explain wave 1 S6 (backlog #762): a shipped HTML page under `.agents/skills/` is markup, CSS and
+    # JS — `#8884` there is a colour and `&#39;` an entity, never a reference. Both directions, ONE
+    # directory, so the case is about the suffix and nothing else.
+    case("an .html page under .agents/skills/ is OUT of scope — `#8884` is a colour, `&#39;` an entity",
+         _v(".agents/skills/explain-topic/seed-page.html",
+            "+border:1px solid var(--rule,#8884)", "+'&#39;'"), [])
+    case("...while a prose file in that same directory stays IN scope",
+         len(_v(".agents/skills/explain-topic/SKILL.md", "+see #8884")), 1)
     # ⟳ 2026-10-20: THIS CASE IS INVERTED, NOT DELETED. It used to assert that `docs/backlog.md`
     # is out of scope because it "OWNS the namespace". That premise is false — backlog ids run
     # 1..329 and PR numbers 1..380, so being inside the file disambiguates nothing, and 19 bare
