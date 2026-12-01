@@ -1126,6 +1126,13 @@ EXPECTED_MUTATIONS = {
     # refusal without --event. Each red on a staged copy outside the repository.
     # ⟳ 2026-11-15, backlog #651 r1 fold (Codex): 369 -> 370. The sample taking the HIGHEST-ranked targets — every
     # earlier sample case held under either direction; the new one ranks hand-written digests itself.
+    # ⟳ 2026-12-01, backlog #754 r2 fold (Codex High): 370 -> 375. The runtime headroom check — main() asks it
+    # on CI (1), with the seeds it received (1); it prices the WORST shard (1), in seconds (1); an unloadable rule
+    # is CANNOT RUN (1).
+    # ⟳ 2026-12-01, backlog #754 r3 fold: 375 -> 370, LOWERED DELIBERATELY (CONTEXT.md -> Ratchet). Those five
+    # mutations' code is deleted: the Phase 6 review (docs/reviews/coordinator/architecture-review-2026-12-01-754-
+    # ci-sweep-shape.md, prototype A) found the runtime headroom check defends only against a deliberately hidden
+    # ci.yml edit, which is out of #754's threat model and not closable in-step; ci_deadline's budget stop owns an overrun.
     "scripts/check-plan-code.py": 370,   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
     # entry for the collapse back to `scripts/` only (the hole Codex PROVED with
     # .agents/skills/shared/handoff-path.md, 25/25 -> 24/25) and one for dropping the `docs`
@@ -1944,7 +1951,20 @@ EXPECTED_MUTATIONS = {
     # ⟳ 33 -> 36, backlog #651 r2 fold (Codex M2): a seed list DECLARED but malformed is refused, not read as none —
     # the declaration ignored, two declarations read as one, the per-mutation `=` form counted as one. One re-bound
     # (a seed list read mid-line) to the r2 case, which replaced the r1 case that accepted it.
-    "scripts/sweep-costs.py": 36,
+    # ⟳ backlog #754 (2026-11-30): 36 -> 57. C1, the cut's headroom checked against ci.yml (`--fit`): the
+    # slowdown and setup constants (2), the per-event budget arithmetic (3), the ci.yml shape reader (6),
+    # min_shards (2), --fit's exits and its minutes (3). C2, `--keep` carrying hand rows (5).
+    # ⟳ 57 -> 74, backlog #754 r1 fold (3 re-bound, 17 new): the seed reading — each seed a literal or one $(( )) (2),
+    # no other line naming SEEDS/--seeds (3), one reset (1), one SEEDS_ARG command (1); the matrix is the shard list
+    # alone (2); the per-mutant tail — dropped, once per shard, one run, a copied 600, the N cap, no ceiling (6);
+    # --keep as a set and against the manifests (2).
+    # ⟳ 74 -> 80, backlog #754 r2 fold (2 re-bound to `fits`, 6 new): `fits` at the boundary (1) and wired into
+    # fit_verdicts (1); fit_refusal's seed count (1), its refusal (1), no --seeds as one run (1); a step-level
+    # timeout-minutes refused (1).
+    # ⟳ 80 -> 78, backlog #754 r3 fold (Phase 6, prototype A; LOWERED DELIBERATELY): fit_refusal deleted with the
+    # runtime check (-3); the step-level timeout refusal re-bound to `fit` asking check-plan-code.sweep_limit_pin
+    # (0), and a check-plan-code without that pin is CANNOT RUN (+1).
+    "scripts/sweep-costs.py": 78,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which

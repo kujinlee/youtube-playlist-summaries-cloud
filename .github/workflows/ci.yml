@@ -1135,6 +1135,17 @@ jobs:
       - name: sweep-growth guard's own cases
         run: python3 scripts/check-sweep-growth.py --self-test
 
+      # backlog #754 C1: the cut's HEADROOM. The shards are balanced on the cost table's prices, and the runner is up
+      # to 1.44x slower than them (`sweep-costs.py`'s SLOWDOWN, measured). Every event: the subject is the committed
+      # manifest, table and this file's limits, N and seeds, not a diff. RED when 60 s setup + seeds x (the worst
+      # predicted shard x 1.44 + one slow mutant's tail) exceeds an event's `&sweep-limit` budget; CANNOT RUN (rc 2)
+      # when it cannot read them. It reads the committed text only: honest edits, not a hidden one (see the sweep job).
+      - name: sweep cut fits its budget
+        run: python3 scripts/sweep-costs.py --fit
+
+      - name: sweep-costs's own cases
+        run: python3 scripts/sweep-costs.py --self-test
+
       # ⟳ dashboard-retire S2: the per-PR entry rule and its `NO-ENTRY:` waiver are retired; no step
       # reads a PR body. On a pull request: A1, F1 against the base and L1 (the old store is frozen).
       # On a push: A1 and L1. ⟳ S3: C1 (the old store holds no open ask) left with its generator. The push step runs on `batch/**`
@@ -1254,7 +1265,27 @@ jobs:
     # note); a longer limit costs nothing unless a shard runs long. 2,280 s of budget is ~2.0x master's cut and ~1.7x
     # PR #651's. What it does NOT change: a mutation that runs out of budget is still CANNOT RUN, never a pass, and the
     # per-suite 600 s cap stands; only a hang outside the harness (a stuck `npm ci`) now takes 40 min to be killed.
-    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 60 || 40 }}
+    # ⟳ 2026-11-30, backlog #754 C1: 40 -> 65, and the schedule 60 -> 125. THE "~2.0x" ABOVE WAS FALSE BY THEN: the
+    # manifest had grown to 7,037 mutations and the cut's worst shard to 1,671 s, and shards ran out (PR #668's run
+    # 46549679727 shard 34 twice, at 2,285 s; nightly 46287430957 shard 20; nightly 46518077491 shards 1, 5, 10, 11, 34).
+    # NOT ALL OF IT WAS UNDER-PRICING (r1 fold, Claude F1): nightly 46518077491 shard 5 is priced LOWER by the new
+    # table than by the old, and ran out anyway — one mutant (its [2/367]) took 808 s of the shard's 3,487 s, a
+    # per-mutant TAIL that no factor on mean prices models. The headroom is now STATED and CHECKED:
+    # `scripts/sweep-costs.py --fit` (the `verify` step "sweep cut fits its budget") requires
+    # 60 s setup + seeds x (worst predicted shard x 1.44 + 2 x the 600 s per-suite ceiling) to fit limit x 60 - 120 s,
+    # per event. 1.44 is the worst measured real/priced ratio (its constant SLOWDOWN says where from); the 2 x 600 s is
+    # ONE slow mutant per seed: a green run just under check-plan-code's SUITE_TIMEOUT_CEILING, then the survivor's one
+    # re-run under the same limit (TAIL_RUNS says why not more). The numbers it prints are `--fit`'s own, never
+    # restated here; at the fold they needed 62 and 121 min, so 65 and 125 are the next round numbers. Two slow
+    # mutants in one shard still overrun. The limit moves rather than N, for the runner-wave reason above; a limit
+    # costs nothing unless a shard runs long. The check goes RED when growth (more mutations, a dearer price, a higher
+    # ceiling) or a smaller limit or N leaves that sum over budget — it then names the N or the limit that would fit.
+    # ⚠ BOUND (backlog #754 r3, Phase 6: docs/reviews/coordinator/architecture-review-2026-12-01-754-ci-sweep-shape.md):
+    # `--fit` asserts only what this file's COMMITTED TEXT says, in the shapes it recognises (the fixed 60 s setup
+    # margin included). It is for honest edits; it is NOT a boundary against an edit written to get past it (shell
+    # indirection such as `printf -v`, an env variable rewritten in the step). What ends any overrun at run time is
+    # check-plan-code's budget stop (`ci_deadline`), which prints what did not finish before the job is killed.
+    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 125 || 65 }}
     strategy:
       # ⛔ NOT fail-fast. A surviving mutation in shard 3 says nothing about shards 4-8, and
       # cancelling them turns one finding into an unknown — the reader needs every survivor
@@ -1271,7 +1302,8 @@ jobs:
       # slowest: 1,043 s); the schedule runs TWO seeds (`--seeds`, backlog #506), so a shard is up to ~2x that and
       # the run nearer 4 x ~35-50 ≈ 140-200 min — an estimate, not a measurement. The cap changes the RUN's wall
       # time, not a job's: queued time is not charged to `timeout-minutes`, and each shard keeps its 60 min
-      # (`&sweep-limit`; ~2 x 1,043 s ≈ 35 min fits). Every other event keeps today's behaviour: 256 is GitHub's
+      # (`&sweep-limit`; ~2 x 1,043 s ≈ 35 min fits — ⟳ backlog #754: 125 min since 2026-11-30, the fit checked by
+      # `sweep-costs.py --fit`; the wave arithmetic above is from a lighter manifest). Every other event keeps today's behaviour: 256 is GitHub's
       # matrix maximum, so it caps nothing. `strategy` accepts the `github` context (GitHub's documented context
       # availability for `jobs.<job_id>.strategy`: github, needs, vars, inputs).
       max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}
@@ -1423,10 +1455,12 @@ jobs:
         # model predicts. The floor barely moves with N, because a shard still touches 53-64 of the 91 targets at N=38
         # (65-70 at N=24): floor mean 491s at 24, 470s at 38.
         # ⟳ 2026-11-14 backlog #588 attacks THAT floor: the cost cut keeps each target's entries on 1-2 shards, so
-        # a shard controls a handful of targets. PREDICTED by `scripts/sweep-costs.py --predict 38` over the table
-        # built from runs 43662666915 (033fe20c) and 43625371110 (26a04323), model against model: slowest shard
+        # a shard controls a handful of targets. PREDICTED by `scripts/sweep-costs.py --predict 38` over the FIRST
+        # table, built from runs 43662666915 (033fe20c) and 43625371110 (26a04323), model against model: slowest shard
         # 1,218s of work round-robin -> 753s cut, ~1.6x (job wall clocks on those runs, 1,438-1,611s, add runner
-        # setup, install and upload). A prediction, not a measurement, until a run lands.
+        # setup, install and upload). A prediction, not a measurement, until a run lands. ⟳ backlog #754 C3: those two
+        # runs are HISTORY. The runs the table is priced from TODAY are its own `sources` field in
+        # scripts/sweep-costs.json — read them there; a copy here goes stale at the next rebuild.
         # COST OF MORE SHARDS, MEASURED by `shard_slice` over the 4,505 entries: control-suite runs rise ~1.37x (1,620
         # target-shard pairs at N=24, 2,218 at N=38): in aggregate ~37% more control runs that a flaky suite could turn
         # into CANNOT RUN at the after-control check (per target the rise ranges from 0 to ~58%) — the failure this

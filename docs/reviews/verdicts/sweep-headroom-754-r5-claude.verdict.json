@@ -1,0 +1,22 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/sweep-headroom-754-r5-claude.md": "100644 84b3d981d25d51ccde726591242fb42b229d3889",
+    "docs/reviews/coordinator/sweep-headroom-754-r5-coordinator.md": "100644 46950d96df3c7afda9c27a9c99822b1c0bc8d40f"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "cdc05dbb5a175bbd86f367e7b702c58ac274087d",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 4950 chars, names cdc05dbb5a17",
+  "refused": false,
+  "review": "sweep-headroom-754-r5-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/sweep-headroom-754",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
