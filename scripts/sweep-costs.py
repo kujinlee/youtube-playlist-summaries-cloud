@@ -14,7 +14,7 @@ usage:
   python3 scripts/sweep-costs.py --run LABEL TREE LOGDIR [--run ...] [--out scripts/sweep-costs.json]
                                  [--predict N] [--keep TARGET ...]
   python3 scripts/sweep-costs.py --fit        # does the committed cut fit ci.yml's budget? (backlog #754)
-  python3 scripts/sweep-costs.py --self-test  # 53 cases
+  python3 scripts/sweep-costs.py --self-test  # 54 cases
 
   LABEL   names the run in the table's `sources` (e.g. `43662666915@033fe20c`: run id @ commit).
   TREE    a checkout of the repository AT THE RUN'S COMMIT (`git worktree add --detach <dir> <sha>`).
@@ -852,6 +852,19 @@ def _self_test_body() -> int:
     case("...and a target the runs DID price takes the hand price (the newer one: --keep is that decision), "
          "its defaults still the measured rows'",
          _k2, (52.0, {"mutation": 3.0, "fixed": 11.0}, "hand-timed:scripts/a.py@x"))
+    # A second, different built table: the output is THAT table's rows, sources and defaults plus the kept row —
+    # never the first fixture's (the parameter is read, not a constant).
+    _tab2 = {"schema": 1, "sources": ["other@sha2"], "defaults": {"mutation": 7.0, "fixed": 4.0},
+             "targets": {"scripts/q.py": {"control": 2.0, "recontrol": 2.0, "mutation": 7.0, "samples": 2,
+                                          "mutations": 5}}}
+    try:
+        _k3 = keep_rows(_tab2, _old, ["scripts/h.py"])
+        _k3 = (sorted(_k3["targets"]), _k3["sources"], _k3["defaults"])
+    except Exception as exc:
+        _k3 = f"RAISED {exc!r}"
+    case("...over a DIFFERENT built table, the output is that table's rows, sources and defaults plus the kept row",
+         _k3, (["scripts/h.py", "scripts/q.py"], ["other@sha2", "hand-timed:scripts/h.py@PR #1 (52 s a mutation)"],
+               {"mutation": 7.0, "fixed": 4.0}))
 
     # ── backlog #754 C1: the cut's HEADROOM is stated and checked against the committed ci.yml ──
     def _ci(limit="${{ github.event_name == 'schedule' && 100 || 50 }}", shards="[1, 2, 3]",
