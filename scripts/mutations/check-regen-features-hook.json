@@ -20,5 +20,16 @@
       ]
     ],
     "expect": "an unreadable payload is WARNED about, and still exits 0"
+  },
+  {
+    "name": "the absent branch of _run_hook reads as a silent pass — cases 2–4 pass over a missing hook",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "        return (f\"CANNOT RUN: {_rel(hook)} is absent from this tree. \"",
+        "        return \"rc=0\" or (f\"CANNOT RUN: {_rel(hook)} is absent from this tree. \""
+      ]
+    ],
+    "expect": "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass"
   }
 ]

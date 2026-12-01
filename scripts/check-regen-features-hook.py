@@ -108,18 +108,24 @@ def _self_test_body(hook: pathlib.Path = _HOOK) -> int:
 
     # The whole suite, driven through `main` over the absent path, its output captured so a nested red line never
     # reaches this run's stdout (`hook_suite_rule` counts this process's `[FAIL]` lines). Only the outermost run drives
-    # it: a nested run over `_absent` would otherwise drive itself again without end.
-    _nested_rc = 1
+    # it: a nested run over `_absent` takes the other branch and does not drive itself again, so it cannot recurse.
+    # ⚠ r1 M1: rc 1 alone is guaranteed by the nested case 1 (an absolute temp path never equals HOOK_REL), so it
+    # cannot see cases 2–4 PASS over a missing hook. The nested run's red lines are counted too: EVERY case must fail,
+    # each naming the absent path — the FAILS IF's first clause, witnessed rather than claimed.
+    _nested_rc, _nested_named = 1, (4, 4)
     if hook == _HOOK:
-        with contextlib.redirect_stdout(io.StringIO()):
+        _out = io.StringIO()
+        with contextlib.redirect_stdout(_out):
             _nested_rc = main(["--self-test"], _absent)
+        _reds = [ln for ln in _out.getvalue().splitlines() if ln.startswith("[FAIL] ")]
+        _nested_named = (len(_reds), sum(_rel(_absent) in ln for ln in _reds))
 
     # The got value carries the path, so a tree without the hook names WHICH file is missing on this line too. The
-    # fourth element is that suite run over the absent path, and it must be red (ADR-0014: `main` is pointed at a
-    # world this case built).
+    # fourth and fifth elements are that suite run over the absent path: it must be red, with all four cases red and
+    # each red line naming the path (ADR-0014: `main` is pointed at a world this case built).
     check("the hook this suite runs is present — a missing one is CANNOT RUN, not a pass",
-          (_rel(hook), _present(hook), _present(_absent), _nested_rc),
-          (HOOK_REL, True, False, 1))
+          (_rel(hook), _present(hook), _present(_absent), _nested_rc, _nested_named),
+          (HOOK_REL, True, False, 1, (4, 4)))
     # The defect verbatim: this used to be indistinguishable from the line below it.
     check("an unreadable payload is WARNED about, and still exits 0",
           (_warned(_run_hook("not json", hook)), _warned(_run_hook("not json", _broken))), ("warned, rc=0", "rc=0"))

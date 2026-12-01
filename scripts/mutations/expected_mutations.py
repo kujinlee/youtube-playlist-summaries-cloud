@@ -2751,7 +2751,9 @@ EXPECTED_MUTATIONS = {
     "scripts/check-explain-wave1.py": 18,
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, plan Task 5): pinned in the commit that creates it (2) — the presence
     # case passing for an absent hook, and the warned case accepting a silent exit 0 (the broken hook of behaviour 3).
-    "scripts/check-regen-features-hook.py": 2,
+    # ⟳ r1 M1 (3): the absent branch of `_run_hook` reading as a silent pass, killed by case 1's count of the
+    # nested run's red lines.
+    "scripts/check-regen-features-hook.py": 3,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
