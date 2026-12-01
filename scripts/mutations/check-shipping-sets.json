@@ -2490,10 +2490,32 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found] + [f\"{len(found)} gaps\"]))\n    return 1 if found else 0",
-        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found] + [f\"{len(found)} gaps\"]))\n    return 1"
+        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found] + closure_notes(name, reached) + [f\"{len(found)} gaps\"]))\n    return 1 if found else 0",
+        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found] + closure_notes(name, reached) + [f\"{len(found)} gaps\"]))\n    return 1"
       ]
     ],
-    "expect": "--closure --subset: a closed subset is rc 0 and the one line `0 gaps` (behaviour 1)"
+    "expect": "--closure --subset: a closed subset is rc 0, its hand-off tally, then `0 gaps` (behaviour 1)"
+  },
+  {
+    "name": "explain wave 1 Task 6 r1 (Codex H1 = Claude L1): the subset run drops the unresolved lines and the hand-off tally (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "[f\"{name}: {g}\" for g in found] + closure_notes(name, reached) + [f\"{len(found)} gaps\"]",
+        "[f\"{name}: {g}\" for g in found] + [f\"{len(found)} gaps\"]"
+      ]
+    ],
+    "expect": "--closure --subset: an unresolved load (runpy of argv) is listed under the subset's name with the hand-off tally, and the rc is the whole-package run's (PR #673 r1 H1)"
+  },
+  {
+    "name": "explain wave 1 Task 6 r1 (Codex M3): a subset that carries no skill is walked over its scripts alone (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        if not any(f.startswith(INSTALLED_SKILLS) and f.endswith(\"/SKILL.md\") for f in mine[\"installed_files\"]):",
+        "        if False:"
+      ]
+    ],
+    "expect": "--closure --subset: a subset that carries no skill is REFUSED, rc 1, no `gap:` line (PR #673 r1 M3)"
   }
 ]

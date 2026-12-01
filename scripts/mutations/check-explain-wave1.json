@@ -210,10 +210,21 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "    return obs[\"rc\"] == 1 and lines == [SUBSET_GAP, \"1 gaps\"], _subset_said(obs)",
+        "    return obs[\"rc\"] == 1 and _gap_lines(lines) == [SUBSET_GAP] and lines[-1:] == [\"1 gaps\"], _subset_said(obs)",
         "    return obs[\"rc\"] == 1, _subset_said(obs)"
       ]
     ],
     "expect": "subset-gate-fires: rc 1 with exactly the gap line and `1 gaps` is MET; behaviour 6 — an rc 1 with no `gap:` line (a refusal) is NOT MET"
+  },
+  {
+    "name": "explain wave 1 Task 6 r1 (Codex H1): subset-gate-closed reads the last line only, so a gap line beside `0 gaps` passes (backlog #762)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    return obs[\"rc\"] == 0 and lines[-1:] == [\"0 gaps\"] and not _gap_lines(lines), _subset_said(obs)",
+        "    return obs[\"rc\"] == 0 and lines[-1:] == [\"0 gaps\"], _subset_said(obs)"
+      ]
+    ],
+    "expect": "subset rules: the `unresolved:` lines and the hand-off tally beside the gaps change neither rule (PR #673 r1 H1: the subset run prints them, as the whole-package run does)"
   }
 ]
