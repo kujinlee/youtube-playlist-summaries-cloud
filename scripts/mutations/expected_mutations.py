@@ -2738,7 +2738,10 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-29 backlog #762 (explain wave 1, Task 1): 220 + 4 = 224 — `file_edges`' Markdown exec edges, the
     # whole-component rule of `component_closure`, equality (not subset-of) in `--component-closure`, and the
     # `subsets` package check; three anchors re-bound (the new `file_edges` repeats their text); none retired.
-    "scripts/check-shipping-sets.py": 224,
+    # ⟳ 2026-12-01 backlog #762 (explain wave 1 S5, Task 6): 224 + 3 = 227 — the subset gate's declaration narrowed to the
+    # subset, its gap lines prefixed with the subset name, its rc 0 when closed; two anchors re-bound (the new
+    # handler repeats the CANNOT RUN text; the routing line gained `"--subset" not in argv`); none retired.
+    "scripts/check-shipping-sets.py": 227,
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, Task 1 Part B): pinned in the commit that creates it (4) — the
     # ratchet dropped, a required NOT RUN read as MET, the 404 rule accepting a 400, the first line read as "contains".
     # ⟳ 2026-11-30 Task 1 review r1 fold: 4 + 6 = 10 — the suite tally (Codex C1), the page list and its seed (Codex
@@ -2748,7 +2751,8 @@ EXPECTED_MUTATIONS = {
     # count, a 0/0 tally with no pin, the fetch reading the script's declaration (Codex r2); the C1 entry re-bound.
     # ⟳ 2026-11-30 Task 1 review r3 fold: 14 + 4 = 18 — the [FAIL] and traceback refusals (Claude N1), the refusals
     # matched case-insensitively (N2), the count_drift borrow's missing-name check (N3); the SKIP entry re-bound.
-    "scripts/check-explain-wave1.py": 18,
+    # ⟳ 2026-12-01 S5 (Task 6): 18 + 1 = 19 — subset-gate-fires read as rc 1 alone (a refusal would pass).
+    "scripts/check-explain-wave1.py": 19,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
