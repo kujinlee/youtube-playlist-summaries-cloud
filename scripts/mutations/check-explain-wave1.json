@@ -204,5 +204,16 @@
       ]
     ],
     "expect": "_borrowed: r3 N3 — a check-plan-code without count_drift is a NAMED refusal (re-point the borrow); one with it is borrowed as is"
+  },
+  {
+    "name": "explain wave 1 Task 6: subset-gate-fires accepts any rc 1, a refusal included (backlog #762)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    return obs[\"rc\"] == 1 and lines == [SUBSET_GAP, \"1 gaps\"], _subset_said(obs)",
+        "    return obs[\"rc\"] == 1, _subset_said(obs)"
+      ]
+    ],
+    "expect": "subset-gate-fires: rc 1 with exactly the gap line and `1 gaps` is MET; behaviour 6 — an rc 1 with no `gap:` line (a refusal) is NOT MET"
   }
 ]

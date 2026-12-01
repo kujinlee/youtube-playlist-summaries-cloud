@@ -2462,5 +2462,38 @@
       ]
     ],
     "expect": "subsets: a component of another package that is not shared_with this one is refused"
+  },
+  {
+    "name": "explain wave 1 Task 6: the subset's declaration is replaced by the whole package's, so a load outside the subset is closed (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        mine = {\"installed_files\": sorted({f for cid in m.subsets[name][\"components\"]\n",
+        "        mine = {\"installed_files\": decl[\"installed_files\"]} or {\"installed_files\": sorted({f for cid in m.subsets[name][\"components\"]\n"
+      ]
+    ],
+    "expect": "--closure --subset: a subset file that loads a package file outside the subset is rc 1, the gap named under the SUBSET's name, then `1 gaps` (behaviour 2)"
+  },
+  {
+    "name": "explain wave 1 Task 6: the subset's name is dropped from each gap line (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found]",
+        "    print(\"\\n\".join([g for g in found]"
+      ]
+    ],
+    "expect": "--closure --subset: a subset file that loads a package file outside the subset is rc 1, the gap named under the SUBSET's name, then `1 gaps` (behaviour 2)"
+  },
+  {
+    "name": "explain wave 1 Task 6: the subset run returns rc 1 at zero gaps (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found] + [f\"{len(found)} gaps\"]))\n    return 1 if found else 0",
+        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found] + [f\"{len(found)} gaps\"]))\n    return 1"
+      ]
+    ],
+    "expect": "--closure --subset: a closed subset is rc 0 and the one line `0 gaps` (behaviour 1)"
   }
 ]
