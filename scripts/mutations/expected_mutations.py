@@ -2753,7 +2753,9 @@ EXPECTED_MUTATIONS = {
     # case passing for an absent hook, and the warned case accepting a silent exit 0 (the broken hook of behaviour 3).
     # ⟳ r1 M1 (3): the absent branch of `_run_hook` reading as a silent pass, killed by case 1's count of the
     # nested run's red lines.
-    "scripts/check-regen-features-hook.py": 3,
+    # ⟳ r2 C1 (4): the absent branch printing a fake path-naming `[FAIL]` line and passing — the count survived it;
+    # case 1 now reads the nested red lines BY CASE NAME.
+    "scripts/check-regen-features-hook.py": 4,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

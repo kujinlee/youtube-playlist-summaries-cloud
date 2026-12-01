@@ -31,5 +31,16 @@
       ]
     ],
     "expect": "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "the absent branch prints a fake path-naming [FAIL] line and passes — four red lines, two of them cases that passed",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "    if not _present(hook):\n",
+        "    if not _present(hook):\n        if payload != \"not json\":\n            print(f\"[FAIL] fake: {_rel(hook)}\")\n            return \"rc=0\"\n"
+      ]
+    ],
+    "expect": "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass"
   }
 ]
