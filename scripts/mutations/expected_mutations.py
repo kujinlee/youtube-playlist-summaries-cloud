@@ -1944,7 +1944,10 @@ EXPECTED_MUTATIONS = {
     # ⟳ 33 -> 36, backlog #651 r2 fold (Codex M2): a seed list DECLARED but malformed is refused, not read as none —
     # the declaration ignored, two declarations read as one, the per-mutation `=` form counted as one. One re-bound
     # (a seed list read mid-line) to the r2 case, which replaced the r1 case that accepted it.
-    "scripts/sweep-costs.py": 36,
+    # ⟳ backlog #754 (2026-11-30): 36 -> 57. C1, the cut's headroom checked against ci.yml (`--fit`): the
+    # slowdown and setup constants (2), the per-event budget arithmetic (3), the ci.yml shape reader (6),
+    # min_shards (2), --fit's exits and its minutes (3). C2, `--keep` carrying hand rows (5).
+    "scripts/sweep-costs.py": 57,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which

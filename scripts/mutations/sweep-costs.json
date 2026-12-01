@@ -214,5 +214,131 @@
     "file": "scripts/sweep-costs.py",
     "edits": [["SEEDS_DECLARED = \" under PYTHONHASHSEED \"", "SEEDS_DECLARED = \" under PYTHONHASHSEED\""]],
     "expect": "⛔ #651 r2: a seed list that is DECLARED but malformed is REFUSED on a push and on a schedule run alike — never read as no seeds (divisor 1); the per-mutation `PYTHONHASHSEED=3` form is no declaration"
+  },
+  {
+    "name": "backlog #754 C1: the slowdown is not applied (1.44 -> 1.0)",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["SLOWDOWN = 1.44\n", "SLOWDOWN = 1.0\n"]],
+    "expect": "...the constants it states are the ones measured (1.44 slowdown, 60 s setup)"
+  },
+  {
+    "name": "backlog #754 C1: setup is not charged (60 -> 0)",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["SETUP_S = 60\n", "SETUP_S = 0\n"]],
+    "expect": "...the constants it states are the ones measured (1.44 slowdown, 60 s setup)"
+  },
+  {
+    "name": "backlog #754 C1: the budget forgets the harness's headroom",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        budget = limit * 60 - headroom\n", "        budget = limit * 60\n"]],
+    "expect": "⭐ #754 C1: a worst shard of 1958 s fits both events; 1959 s fails the 50-minute one alone; 2021 s fails both"
+  },
+  {
+    "name": "backlog #754 C1: the schedule's second seed is not charged",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        need = SETUP_S + seeds * worst_s * SLOWDOWN\n", "        need = SETUP_S + worst_s * SLOWDOWN\n"]],
+    "expect": "⭐ #754 C1: a worst shard of 1958 s fits both events; 1959 s fails the 50-minute one alone; 2021 s fails both"
+  },
+  {
+    "name": "backlog #754 C1: the fit comparison is inverted",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        ok = need <= budget\n", "        ok = need >= budget\n"]],
+    "expect": "⭐ #754 C1: a worst shard of 1958 s fits both events; 1959 s fails the 50-minute one alone; 2021 s fails both"
+  },
+  {
+    "name": "backlog #754 C1: the time limit's count is not checked (a missing one is indexed)",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    if len(lim) != 1:\n", "    if False:\n"]],
+    "expect": "...a limit in a shape this reader does not know is REFUSED, never guessed"
+  },
+  {
+    "name": "backlog #754 C1: a shard list that is not 1..N is read as N",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    if not nums or nums != list(range(1, len(nums) + 1)):\n", "    if not nums:\n"]],
+    "expect": "...a shard list that is not 1..N is REFUSED"
+  },
+  {
+    "name": "backlog #754 C1: a SEEDS line outside the schedule's branch is credited to the schedule",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    if len(seeds) != 1 or seeds[0][0] == 0 or not _SCHEDULE_IF.fullmatch(code[seeds[0][0] - 1]):\n", "    if len(seeds) != 1:\n"]],
+    "expect": "...and so is a SEEDS line under any branch but the schedule's (its count would be credited to the wrong event)"
+  },
+  {
+    "name": "backlog #754 C1: a comma inside $(( )) is counted as a seed",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    n_seeds = len(re.sub(r\"\\$\\(\\(.*?\\)\\)\", \"X\", seeds[0][1].group(1)).split(\",\"))\n", "    n_seeds = len(seeds[0][1].group(1).split(\",\"))\n"]],
+    "expect": "...at a SECOND input: other limits, N and three seeds (a comma inside $(( )) is not a seed)"
+  },
+  {
+    "name": "backlog #754 C1: the two arms of the limit are read the wrong way round",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["\"limit\": {\"schedule\": int(lim[0].group(1)), \"other\": int(lim[0].group(2))}", "\"limit\": {\"schedule\": int(lim[0].group(2)), \"other\": int(lim[0].group(1))}"]],
+    "expect": "⭐ #754 C1: the committed shape is read — N shards, each event's limit, the schedule's seed count"
+  },
+  {
+    "name": "backlog #754 C1: every event is charged the schedule's seeds",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["\"seeds\": {\"schedule\": n_seeds, \"other\": 1}}", "\"seeds\": {\"schedule\": n_seeds, \"other\": n_seeds}}"]],
+    "expect": "⭐ #754 C1: the committed shape is read — N shards, each event's limit, the schedule's seed count"
+  },
+  {
+    "name": "backlog #754 C1: min_shards never says no N can fit",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    if worst(len(muts)) > cap_s:\n        return None\n", "    if False:\n        return None\n"]],
+    "expect": "⭐ #754 C1: min_shards is the SMALLEST N whose worst shard fits the cap: 300 s -> 4 (100 x ceil(10/4)); "
+  },
+  {
+    "name": "backlog #754 C1: min_shards needs the worst shard strictly under the cap",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["if worst(n) <= cap_s)", "if worst(n) < cap_s)"]],
+    "expect": "⭐ #754 C1: min_shards is the SMALLEST N whose worst shard fits the cap: 300 s -> 4 (100 x ceil(10/4)); "
+  },
+  {
+    "name": "backlog #754 C1: --fit with no ci.yml to read passes",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        print(f\"CANNOT RUN — treat this as NOT RUN: {exc}\", file=sys.stderr)\n        return 2\n    try:\n        if cpc.SWEEP_JOB", "        print(f\"CANNOT RUN — treat this as NOT RUN: {exc}\", file=sys.stderr)\n        return 0\n    try:\n        if cpc.SWEEP_JOB"]],
+    "expect": "⛔ #754 C1: --fit with no ci.yml to read is CANNOT RUN (rc 2), never a pass"
+  },
+  {
+    "name": "backlog #754 C1: --fit exits 0 when an event does not fit",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["            rc = 1\n", "            rc = 0\n"]],
+    "expect": "⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that "
+  },
+  {
+    "name": "backlog #754 C1: the minutes that would fit forget the headroom",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["            need_min = math.ceil((SETUP_S + seeds * worst * SLOWDOWN + cpc.SWEEP_HEADROOM) / 60)\n", "            need_min = math.ceil((SETUP_S + seeds * worst * SLOWDOWN) / 60)\n"]],
+    "expect": "⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that "
+  },
+  {
+    "name": "backlog #754 C2: a kept row's hand-timed note is not carried into the sources",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        out[\"sources\"].append(note[0])\n", "        pass\n"]],
+    "expect": "⭐ #754 C2: --keep carries a HAND-PRICED row and its own note from the old table; the new runs' sources "
+  },
+  {
+    "name": "backlog #754 C2: a kept target with no hand-timed note is not refused",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        if len(note) != 1:\n", "        if len(note) > 1:\n"]],
+    "expect": "...and so is one whose row has no `hand-timed:<target>@` note: only a price a human wrote down is kept"
+  },
+  {
+    "name": "backlog #754 C2: a kept target the old table has no row for is not refused",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        if t not in old.get(\"targets\", {}):\n", "        if False:\n"]],
+    "expect": "...a kept target the old table has no row for is REFUSED"
+  },
+  {
+    "name": "backlog #754 C2: a kept row does not replace the runs' price",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        out[\"targets\"][t] = old[\"targets\"][t]\n", "        out[\"targets\"].setdefault(t, old[\"targets\"][t])\n"]],
+    "expect": "...and a target the runs DID price takes the hand price (the newer one: --keep is that decision), "
+  },
+  {
+    "name": "backlog #754 C2: --keep reads no table at --out before the runs",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["    if a.keep:   # backlog #754 C2", "    if False:   # backlog #754 C2"]],
+    "expect": "#754 C2: --keep with no table at --out to carry the hand rows from is CANNOT RUN (rc 2), before any run is read"
   }
 ]

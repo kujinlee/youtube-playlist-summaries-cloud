@@ -12,8 +12,9 @@ manifest (`cost_coverage`), so the defaults only ever price a small remainder.
 
 usage:
   python3 scripts/sweep-costs.py --run LABEL TREE LOGDIR [--run ...] [--out scripts/sweep-costs.json]
-                                 [--predict N]
-  python3 scripts/sweep-costs.py --self-test  # 36 cases
+                                 [--predict N] [--keep TARGET ...]
+  python3 scripts/sweep-costs.py --fit        # does the committed cut fit ci.yml's budget? (backlog #754)
+  python3 scripts/sweep-costs.py --self-test  # 53 cases
 
   LABEL   names the run in the table's `sources` (e.g. `43662666915@033fe20c`: run id @ commit).
   TREE    a checkout of the repository AT THE RUN'S COMMIT (`git worktree add --detach <dir> <sha>`).
@@ -24,6 +25,14 @@ usage:
           below). `gh run list --workflow CI --event schedule --branch master --status success`. A `batch/**`
           push sweeps in full at one seed and is read too.
   --predict N   print each shard's estimate under the NEW table for the CURRENT tree's manifest.
+  --keep TARGET (backlog #754 C2) carry TARGET's HAND-PRICED row and its `hand-timed:TARGET@…` note over from the
+          table at --out: a target no run can price yet (newer than every run, or a suite that grew since). Pool
+          the last two or three green nightlies (one --run each); a single run's prices swing up to ~40%.
+  --fit   (backlog #754 C1) price the CURRENT manifest's worst shard under the committed table and partition, and
+          check it against each event's budget in the committed ci.yml: SETUP_S + seeds x worst x SLOWDOWN must be
+          at most limit x 60 - SWEEP_HEADROOM. Exit 0 fits, 1 does not (it names the N or limit that would), 2
+          CANNOT RUN. Run by the `verify` job on every event. It FAILS when the manifest or a price grows, or the
+          limit or N shrinks, until the worst shard x 1.44 no longer fits.
   A REFRESH PR that RAISES rows is growth to `scripts/check-sweep-growth.py` (backlog #755, r3): it
           appends its own `scripts/sweep-growth.jsonl` row for the drift it discovers (see that docstring).
 
@@ -47,12 +56,14 @@ copy of the tree per extra seed happens before the first progress line, so it is
 ⛔ NEVER WRITES A TABLE check-plan-code WOULD REFUSE (⟳ r1, Codex 3): the output is parsed by that
 reader first, so a bad run can never replace a usable table on disk.
 
-Exit: 0 written; 1 a log REFUSED (its reason printed); 2 CANNOT RUN (bad arguments, unreadable input).
+Exit: 0 written (or, --fit, fits); 1 a log REFUSED (its reason printed), or --fit does not fit; 2 CANNOT RUN (bad
+arguments, unreadable input).
 
-NO-CALLER: run by hand, from a completed nightly run's logs (above), when the sweep's shard times drift or
-`check-plan-code` says the table no longer covers the manifest — it reads downloaded CI logs, which no hook
-or workflow step has; `check-plan-code` reads the table it writes, and falls back to round-robin, LOUDLY,
-when that table is missing, unusable, or no longer covers the manifest.
+CALLERS: `--fit` is run by ci.yml's `verify` job on every event (backlog #754). The table BUILD is run by hand,
+from completed nightly runs' logs (above), when the sweep's shard times drift, `--fit` fails, or `check-plan-code`
+says the table no longer covers the manifest — it reads downloaded CI logs, which no hook or workflow step has;
+`check-plan-code` reads the table it writes, and falls back to round-robin, LOUDLY, when that table is missing,
+unusable, or no longer covers the manifest.
 """
 from __future__ import annotations
 
@@ -363,8 +374,169 @@ def predict(table: dict, n: int) -> list:
     return [cpc.shard_estimate(p, costs) / 1000 for p in cpc.sweep_partition(muts, n, costs)]
 
 
+# ── backlog #754 C2: a hand-priced row survives a rebuild from runs that cannot price it ─────────────
+HAND_NOTE = "hand-timed:"
+
+
+def keep_rows(table: dict, old: dict, keep: list) -> dict:
+    """PURE. `table` (just built from runs) with each target in `keep` carried over from `old` (the table on disk):
+    its row, and the `hand-timed:<target>@…` note in `old`'s sources that says where its price came from.
+
+    A target a human priced by hand is one no nightly can price yet — newer than every run, or a suite that grew
+    after the run that priced it (backlog #754: explainer-serve's runs price it at 8.4 s, its hand row says 85).
+    A rebuild that dropped the row would price it at the default and pack its shard. Refused, never guessed:
+      * a target `old` has no row for;
+      * a row `old`'s sources carry no `hand-timed:<target>@` note for — only a price a human wrote down is kept.
+    A target the runs DID price takes the hand price: naming it in --keep is the decision that the hand price is
+    the newer one (the runs priced explainer-serve before its suite grew). Drop the --keep, and drop its note,
+    once a run that postdates the growth prices it. The DEFAULTS stay the measured rows' (`build_table`'s p90,
+    computed before any row is kept): a kept guess never moves them."""
+    out = dict(table, targets=dict(table["targets"]), sources=list(table["sources"]))
+    for t in keep:
+        if t not in old.get("targets", {}):
+            raise Refused(f"--keep {t}: the table on disk has no row for it")
+        note = [s for s in old.get("sources", []) if s.startswith(f"{HAND_NOTE}{t}@")]
+        if len(note) != 1:
+            raise Refused(f"--keep {t}: the table on disk has {len(note)} `{HAND_NOTE}{t}@` notes, not one — "
+                          f"only a price a human wrote down, once, is kept")
+        out["targets"][t] = old["targets"][t]
+        out["sources"].append(note[0])
+    out["targets"] = dict(sorted(out["targets"].items()))
+    return out
+
+
+# ── backlog #754 C1: the cut's HEADROOM, stated and checked against the committed ci.yml ──────────────
+# The cut balances shards on the TABLE's prices; the runner is slower than those prices by a factor nobody wrote
+# down, and shards ran out of budget (nightly 46287430957 shard 20; nightly 46518077491 shards 1, 5, 10, 11, 34;
+# PR #668's run 46549679727 shard 34, twice). SLOWDOWN is the worst measured ratio of a shard's real work to its
+# priced work: 1.44, PR #651 job 140996087998 (gen-backlog-page 28 s a mutation against 19.5 s priced),
+# corroborated by nightly 46168422652's worst complete shard (1.37) and PR #668's shard 34 (at least 1.345 — it
+# was killed before it finished, so that ratio is censored).
+SLOWDOWN = 1.44
+# SETUP_S: seconds from the job's first step (where the budget's clock starts) to the first control line —
+# checkout, npm ci, the tree copy. Measured at most 43 s over every shard of those runs; 60 states a margin.
+SETUP_S = 60
+# The job ci.yml runs the sweep in. Equal to check-plan-code's SWEEP_JOB; `fit` refuses to run if they differ.
+SWEEP_JOB = "mutation-sweep"
+EVENTS = ("schedule", "other")   # the limit expression has two arms: the nightly, and every other event
+_LIMIT = re.compile(r"    timeout-minutes: &sweep-limit \$\{\{ github\.event_name == 'schedule' && ([0-9]{1,4}) "
+                    r"\|\| ([0-9]{1,4}) \}\}\s*")
+_SHARDS = re.compile(r" +shard: \[([0-9, ]+)\]\s*")
+_SEEDS_SET = re.compile(r' +SEEDS="([^"]+)"\s*')
+_SCHEDULE_IF = re.compile(r''' +if \[ "\$EVENT" = "schedule" \]; then\s*''')
+
+
+def ci_sweep_shape(ci_text: str) -> dict:
+    """PURE. The committed ci.yml -> `{"shards": N, "limit": {event: minutes}, "seeds": {event: count}}`, else
+    `Refused`. A NARROW line-pattern reader over the sweep job, as `check-plan-code.sweep_limit_pin` is (the
+    architecture review of 2026-11-08 settled that the harness reads no ci.yml at RUN time; this is a static
+    check over the committed file). It reads:
+      * the job's `timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && A || B }}`, exactly once;
+      * its matrix `shard: [1, 2, …, N]`, exactly once, and exactly 1..N;
+      * the ONE non-empty `SEEDS="…"`, which must sit directly under `if [ "$EVENT" = "schedule" ]; then`: its
+        comma-separated seeds (a `$(( … ))` is one seed, whatever it holds) are the schedule's count; every other
+        event runs one.
+    The job is the lines after `  mutation-sweep:` up to the next code line indented under four spaces; a
+    comment is not read. Any other shape is a refusal: the arithmetic below would otherwise rest on a guess."""
+    lines = ci_text.lstrip("﻿").replace("\r\n", "\n").split("\n")
+    starts = [i for i, ln in enumerate(lines) if ln.rstrip() == f"  {SWEEP_JOB}:"]
+    if len(starts) != 1:
+        raise Refused(f"`  {SWEEP_JOB}:` appears {len(starts)} times in ci.yml, not once")
+    end = next((i for i in range(starts[0] + 1, len(lines))
+                if lines[i].strip() and not lines[i].lstrip().startswith("#")
+                and len(lines[i]) - len(lines[i].lstrip(" ")) < 4), len(lines))
+    code = [ln for ln in lines[starts[0] + 1:end] if ln.strip() and not ln.lstrip().startswith("#")]
+    lim = [m for m in map(_LIMIT.fullmatch, code) if m]
+    if len(lim) != 1:
+        raise Refused(f"the job's time limit is not ONE `timeout-minutes: &sweep-limit ${{{{ github.event_name == "
+                      f"'schedule' && A || B }}}}` ({len(lim)} found): a shape this reader does not know")
+    sh = [m for m in map(_SHARDS.fullmatch, code) if m]
+    if len(sh) != 1:
+        raise Refused(f"the job's matrix has {len(sh)} `shard: [...]` lines, not one")
+    nums = [int(x) for x in sh[0].group(1).replace(" ", "").split(",") if x]
+    if not nums or nums != list(range(1, len(nums) + 1)):
+        raise Refused(f"the shard list is not 1..N ({nums[:5]}…): N could not be read")
+    seeds = [(i, m) for i, m in enumerate(map(_SEEDS_SET.fullmatch, code)) if m]
+    if len(seeds) != 1 or seeds[0][0] == 0 or not _SCHEDULE_IF.fullmatch(code[seeds[0][0] - 1]):
+        raise Refused(f"the job has {len(seeds)} non-empty SEEDS=\"…\" lines; want ONE, directly under "
+                      f"`if [ \"$EVENT\" = \"schedule\" ]; then`")
+    n_seeds = len(re.sub(r"\$\(\(.*?\)\)", "X", seeds[0][1].group(1)).split(","))
+    return {"shards": len(nums), "limit": {"schedule": int(lim[0].group(1)), "other": int(lim[0].group(2))},
+            "seeds": {"schedule": n_seeds, "other": 1}}
+
+
+def fit_verdicts(worst_s: float, shape: dict, headroom: int) -> list:
+    """PURE. `[(event, fits, line)]`: per event, does `SETUP_S + seeds x worst_s x SLOWDOWN` fit within the
+    budget `limit x 60 - headroom` (the harness's own: `check-plan-code.ci_deadline`, SWEEP_HEADROOM)?"""
+    out = []
+    for e in EVENTS:
+        limit, seeds = shape["limit"][e], shape["seeds"][e]
+        budget = limit * 60 - headroom
+        need = SETUP_S + seeds * worst_s * SLOWDOWN
+        ok = need <= budget
+        out.append((e, ok, f"{'FITS' if ok else 'DOES NOT FIT'} — {e}: {SETUP_S} s setup + {seeds} seed(s) x "
+                           f"{worst_s:.0f} s worst shard x {SLOWDOWN} slowdown = {need:.0f} s against a {budget} s "
+                           f"budget ({limit} min less {headroom} s headroom), {100 * (budget - need) / budget:.0f}% "
+                           f"to spare"))
+    return out
+
+
+def min_shards(cpc, muts: list, costs: dict, cap_s: float, start: int) -> "int | None":
+    """PURE (over `cpc`'s partition). The smallest N >= `start` whose worst shard estimate is at most `cap_s`
+    seconds, or None when no N can (one item already costs more). The cut is `cpc.sweep_partition`'s own."""
+    worst = lambda n: max(cpc.shard_estimate(p, costs) for p in cpc.sweep_partition(muts, n, costs)) / 1000
+    if worst(len(muts)) > cap_s:
+        return None
+    return next(n for n in range(max(1, start), len(muts) + 1) if worst(n) <= cap_s)
+
+
+def fit(root: pathlib.Path) -> int:
+    """IO. `--fit`: does the committed cut fit the committed budget, with SLOWDOWN stated? 0 fits, 1 does not
+    (each event's line, and the smallest N or limit that would fit), 2 CANNOT RUN — no ci.yml, a shape
+    `ci_sweep_shape` does not know, manifests that do not load, or a table the sweep would not cut by.
+    ⚠ BOUND: it prices the WHOLE manifest — the pool of the nightly and of a batch branch. A pull request cuts
+    its selection into the same N, which is at most as heavy in total but is not proven at most as heavy per
+    shard."""
+    try:
+        text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        cpc = _load_cpc(root)
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"CANNOT RUN — treat this as NOT RUN: {exc}", file=sys.stderr)
+        return 2
+    try:
+        if cpc.SWEEP_JOB != SWEEP_JOB:
+            raise Refused(f"check-plan-code's SWEEP_JOB is {cpc.SWEEP_JOB!r}, this reader's {SWEEP_JOB!r}")
+        shape = ci_sweep_shape(text)
+        muts, problems = cpc.load_manifests(root)
+        if problems:
+            raise Refused(f"the manifests do not load: {problems[:2]}")
+        costs, why = cpc.sweep_costs_for(root, muts, shape["shards"])
+        if costs is None:
+            raise Refused(f"the sweep would not cut by the cost table ({why})")
+    except Refused as exc:
+        print(f"CANNOT RUN — treat this as NOT RUN: {exc}", file=sys.stderr)
+        return 2
+    n = shape["shards"]
+    est = [cpc.shard_estimate(p, costs) / 1000 for p in cpc.sweep_partition(muts, n, costs)]
+    worst = max(est)
+    print(f"{len(muts)} mutations in {n} shards: worst shard {worst:.0f} s, best {min(est):.0f} s, priced by "
+          f"{costs['sources'][0]}")
+    rc = 0
+    for e, ok, line in fit_verdicts(worst, shape, cpc.SWEEP_HEADROOM):
+        print(line)
+        if not ok:
+            rc = 1
+            budget = shape["limit"][e] * 60 - cpc.SWEEP_HEADROOM
+            seeds = shape["seeds"][e]
+            need_n = min_shards(cpc, muts, costs, (budget - SETUP_S) / (seeds * SLOWDOWN), n)
+            need_min = math.ceil((SETUP_S + seeds * worst * SLOWDOWN + cpc.SWEEP_HEADROOM) / 60)
+            print(f"  to fit {e}: {need_n or 'no number of'} shard(s) at {shape['limit'][e]} min, or "
+                  f"{need_min} min at {n} shards (`timeout-minutes: &sweep-limit` in .github/workflows/ci.yml)")
+    return rc
+
+
 # ── self-test ────────────────────────────────────────────────────────────────────────────────────
-FIXTURE = HERE / "fixtures" / "sweep-costs" / "shard-excerpt.log"
+FIXTURE =HERE / "fixtures" / "sweep-costs" / "shard-excerpt.log"
 
 
 def _self_test() -> int:
@@ -640,6 +812,123 @@ def _self_test_body() -> int:
         rc = main([])
     case("...and no --run at all is CANNOT RUN (rc 2), naming the argument to give",
          (rc, "give at least one --run LABEL TREE LOGDIR" in _err.getvalue()), (2, True))
+    with tempfile.TemporaryDirectory() as td, contextlib.redirect_stderr(io.StringIO()) as _err:
+        _d = pathlib.Path(td)
+        (_d / "scripts").mkdir()
+        (_d / "scripts" / "check-plan-code.py").write_text("", encoding="utf-8")
+        rc = main(["--run", "r@x", td, td, "--keep", "scripts/h.py", "--out", str(_d / "absent.json")])
+    case("#754 C2: --keep with no table at --out to carry the hand rows from is CANNOT RUN (rc 2), before any run is read",
+         (rc, "--keep reads the hand rows" in _err.getvalue()), (2, True))
+
+    # ── backlog #754 C2: a row no run can price (a newer hand price, a target newer than every run) is KEPT ──
+    _old = {"schema": 1, "sources": ["9@old", "hand-timed:scripts/h.py@PR #1 (52 s a mutation)", "hand-timed:x"],
+            "defaults": {"mutation": 9.0, "fixed": 9.0},
+            "targets": {"scripts/h.py": {"control": 50.0, "recontrol": 51.0, "mutation": 52.0, "samples": 1,
+                                         "mutations": 3},
+                        "scripts/m.py": {"control": 1.0, "recontrol": 1.0, "mutation": 1.0, "samples": 1,
+                                         "mutations": 1}}}
+    try:
+        _k = keep_rows(json.loads(json.dumps(tab)), _old, ["scripts/h.py"])
+        _k = (_k["targets"]["scripts/h.py"], _k["sources"], _k["defaults"], sorted(_k["targets"]))
+    except Exception as exc:
+        _k = f"RAISED {exc!r}"
+    case("⭐ #754 C2: --keep carries a HAND-PRICED row and its own note from the old table; the new runs' sources "
+         "stay first, the defaults stay the MEASURED rows' (a kept guess never moves them)",
+         _k, (_old["targets"]["scripts/h.py"], ["run@sha", "hand-timed:scripts/h.py@PR #1 (52 s a mutation)"],
+              {"mutation": 3.0, "fixed": 11.0}, ["scripts/a.py", "scripts/b.py", "scripts/h.py"]))
+    case("...a kept target the old table has no row for is REFUSED",
+         "no row" in (refusal(keep_rows, json.loads(json.dumps(tab)), _old, ["scripts/zz.py"]) or ""), True)
+    case("...and so is one whose row has no `hand-timed:<target>@` note: only a price a human wrote down is kept",
+         "hand-timed" in (refusal(keep_rows, json.loads(json.dumps(tab)), _old, ["scripts/m.py"]) or ""), True)
+    # The case that made --keep: the runs priced explainer-serve.py at 8.4 s, from before its suite grew; the hand
+    # row (85 s) is newer. Kept, the HAND price wins, and the defaults still come from the measured rows alone.
+    try:
+        _k2 = keep_rows(json.loads(json.dumps(tab)),
+                        {**_old, "targets": {**_old["targets"], "scripts/a.py": _old["targets"]["scripts/h.py"]},
+                         "sources": _old["sources"] + ["hand-timed:scripts/a.py@x"]}, ["scripts/a.py"])
+        _k2 = (_k2["targets"]["scripts/a.py"]["mutation"], _k2["defaults"], _k2["sources"][-1])
+    except Exception as exc:
+        _k2 = f"RAISED {exc!r}"
+    case("...and a target the runs DID price takes the hand price (the newer one: --keep is that decision), "
+         "its defaults still the measured rows'",
+         _k2, (52.0, {"mutation": 3.0, "fixed": 11.0}, "hand-timed:scripts/a.py@x"))
+
+    # ── backlog #754 C1: the cut's HEADROOM is stated and checked against the committed ci.yml ──
+    def _ci(limit="${{ github.event_name == 'schedule' && 100 || 50 }}", shards="[1, 2, 3]",
+            seeds='SEEDS="0,$(( 1 + RUN_ID % 4294967295 ))"'):
+        return ("jobs:\n  verify:\n    timeout-minutes: 30\n"
+                f"  mutation-sweep:\n    runs-on: ubuntu-latest\n    # timeout-minutes: &sweep-limit 1 in a comment\n"
+                f"    timeout-minutes: &sweep-limit {limit}\n    strategy:\n      matrix:\n"
+                f"        shard: {shards}\n    steps:\n      - run: |\n          SEEDS=\"\"\n"
+                f"          if [ \"$EVENT\" = \"schedule\" ]; then\n            {seeds}\n          fi\n"
+                "  after:\n    runs-on: x\n")
+    def _val(fn, *a):
+        """`fn(*a)`, or the refusal / crash it raised as a string — a case never tracebacks."""
+        try:
+            return fn(*a)
+        except Exception as exc:
+            return f"{type(exc).__name__}: {exc}"
+    _shape = lambda text: _val(ci_sweep_shape, text)
+    case("⭐ #754 C1: the committed shape is read — N shards, each event's limit, the schedule's seed count",
+         _shape(_ci()), {"shards": 3, "limit": {"schedule": 100, "other": 50}, "seeds": {"schedule": 2, "other": 1}})
+    case("...at a SECOND input: other limits, N and three seeds (a comma inside $(( )) is not a seed)",
+         _shape(_ci("${{ github.event_name == 'schedule' && 61 || 41 }}", "[1, 2, 3, 4, 5]",
+                    'SEEDS="0,7,$(( 1 + RUN_ID % 9 , 2 ))"')),
+         {"shards": 5, "limit": {"schedule": 61, "other": 41}, "seeds": {"schedule": 3, "other": 1}})
+    case("...a limit in a shape this reader does not know is REFUSED, never guessed",
+         "limit" in (refusal(ci_sweep_shape, _ci("40")) or ""), True)
+    case("...a shard list that is not 1..N is REFUSED", "1..N" in (refusal(ci_sweep_shape, _ci(shards="[1, 2, 4]")) or ""),
+         True)
+    case("...and a schedule with no SEEDS line is REFUSED", "SEEDS" in (refusal(ci_sweep_shape, _ci(seeds="X=1")) or ""),
+         True)
+    case("...and so is a SEEDS line under any branch but the schedule's (its count would be credited to the wrong event)",
+         "SEEDS" in (refusal(ci_sweep_shape, _ci().replace('"schedule" ]; then', '"push" ]; then')) or ""), True)
+    case("...and a file with no sweep job is REFUSED", "mutation-sweep" in (refusal(ci_sweep_shape, "jobs:\n  x:\n") or ""),
+         True)
+    # The bound: SETUP_S + seeds x worst x SLOWDOWN <= limit x 60 - headroom. At limits 100/50, headroom 120:
+    # the schedule fits up to (6000 - 120 - 60) / (2 x 1.44) = 2020.8 s, every other event to 2820 / 1.44 = 1958.3 s.
+    _sh = {"shards": 3, "limit": {"schedule": 100, "other": 50}, "seeds": {"schedule": 2, "other": 1}}
+    _fits = lambda w: (lambda r: r if isinstance(r, str) else {e: ok for e, ok, _ in r})(_val(fit_verdicts, w, _sh, 120))
+    case("⭐ #754 C1: a worst shard of 1958 s fits both events; 1959 s fails the 50-minute one alone; 2021 s fails both",
+         (_fits(1958), _fits(1959), _fits(2021)),
+         ({"schedule": True, "other": True}, {"schedule": True, "other": False}, {"schedule": False, "other": False}))
+    case("...the constants it states are the ones measured (1.44 slowdown, 60 s setup)", (SLOWDOWN, SETUP_S), (1.44, 60))
+    # min_shards: ten targets, one 100 s mutation each, no fixed cost -> the worst shard is 100 x ceil(10 / N).
+    _ten = [{"file": f"scripts/t{i}.py", "name": f"m{i}"} for i in range(10)]
+    _c10, _ = cpc.parse_sweep_costs(json.dumps({"schema": 1, "sources": ["x"], "defaults": {"mutation": 1, "fixed": 0},
+                                                "targets": {f"scripts/t{i}.py": {"control": 0, "recontrol": 0,
+                                                                                 "mutation": 100} for i in range(10)}}))
+    case("⭐ #754 C1: min_shards is the SMALLEST N whose worst shard fits the cap: 300 s -> 4 (100 x ceil(10/4)); "
+         "199 s -> 10; under one item -> None",
+         tuple(_val(min_shards, cpc, _ten, _c10, cap, 1) for cap in (300.0, 199.0, 99.0)), (4, 10, None))
+    with tempfile.TemporaryDirectory() as td, contextlib.redirect_stderr(io.StringIO()) as _err:
+        rc = _val(fit, pathlib.Path(td))
+    case("⛔ #754 C1: --fit with no ci.yml to read is CANNOT RUN (rc 2), never a pass",
+         (rc, "CANNOT RUN" in _err.getvalue()), (2, True))
+    # --fit end to end over a STUB check-plan-code (fit reads only these names): ten 1-item mutations, a
+    # round-robin cut, each item `unit` seconds, in 3 shards at limits 100/50. unit 100 -> worst 400 s, fits both;
+    # unit 600 -> worst 2400 s: 60 + 2400 x 1.44 = 3516 > 2880 and 60 + 2 x 3456 = 6972 > 5880, so both fail, and
+    # N=4 (ceil(10/4) x 600 = 1800 s, under both caps) or ceil((3516 + 120) / 60) = 61 minutes would fit the other.
+    def _fit_at(unit):
+        with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()) as _o, \
+                contextlib.redirect_stderr(io.StringIO()) as _e:
+            _r = pathlib.Path(td)
+            (_r / ".github" / "workflows").mkdir(parents=True)
+            (_r / ".github" / "workflows" / "ci.yml").write_text(_ci(), encoding="utf-8")
+            (_r / "scripts").mkdir()
+            (_r / "scripts" / "check-plan-code.py").write_text(
+                'SWEEP_JOB = "mutation-sweep"\nSWEEP_HEADROOM = 120\n'
+                'def load_manifests(root): return [{"file": "t", "name": str(i)} for i in range(10)], []\n'
+                'def sweep_costs_for(root, m, n): return {"sources": ["s@x"]}, None\n'
+                'def sweep_partition(m, n, c): return [m[i::n] for i in range(n)]\n'
+                f'def shard_estimate(p, c): return len(p) * {unit} * 1000\n', encoding="utf-8")
+            _rc = _val(fit, _r)
+        return _rc, _o.getvalue() + _e.getvalue()
+    _f_ok, _f_bad = _fit_at(100), _fit_at(600)
+    case("⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that "
+         "would fit",
+         (_f_ok[0], _f_bad[0], _f_bad[1].count("DOES NOT FIT"), "to fit other: 4 shard(s) at 50 min, or 61 min at 3" in _f_bad[1],
+          "to fit schedule: 4 shard(s)" in _f_bad[1]), (0, 1, 2, True, True))
     print(f"{passed}/{passed + failed} passed")
     return 1 if failed else 0
 
@@ -649,10 +938,14 @@ def main(argv: "list | None" = None) -> int:
     ap.add_argument("--run", nargs=3, action="append", metavar=("LABEL", "TREE", "LOGDIR"))
     ap.add_argument("--out", default=str(HERE.parent / TABLE))
     ap.add_argument("--predict", type=int, metavar="N")
+    ap.add_argument("--keep", action="append", default=[], metavar="TARGET")
+    ap.add_argument("--fit", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
     if a.self_test:
         return _self_test()
+    if a.fit:
+        return fit(HERE.parent)
     if not a.run:
         print("CANNOT RUN — give at least one --run LABEL TREE LOGDIR", file=sys.stderr)
         return 2
@@ -661,8 +954,18 @@ def main(argv: "list | None" = None) -> int:
         if not (t / "scripts" / "check-plan-code.py").is_file() or not d.is_dir():
             print(f"CANNOT RUN — {lab}: {t} is not a run tree, or {d} is not a log directory", file=sys.stderr)
             return 2
+    old = None
+    if a.keep:   # backlog #754 C2: the hand rows come from the table being replaced, so it must be readable
+        try:
+            old = json.loads(pathlib.Path(a.out).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"CANNOT RUN — --keep reads the hand rows from {a.out}, which is unreadable ({exc})",
+                  file=sys.stderr)
+            return 2
     try:
         table, notes = tabulate(runs)
+        if a.keep:
+            table = keep_rows(table, old, a.keep)
     except Refused as exc:
         print(f"REFUSED — {exc}", file=sys.stderr)
         return 1
