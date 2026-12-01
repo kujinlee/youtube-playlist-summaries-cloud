@@ -237,5 +237,16 @@
       ]
     ],
     "expect": "_env: a root names <tree>/<root>, created, with no port; a port alone keeps <tree>/explainers"
+  },
+  {
+    "name": "target 16's fetch never reads the contract for a mention of the bootstrap (explain wave 1 Task 10)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            \"names_bootstrap\": Path(BOOTSTRAP).name in contract}",
+        "            \"names_bootstrap\": False}"
+      ]
+    ],
+    "expect": "fetch_page_root: over a second tree whose contract runs the bootstrap, the edge and the mention are both seen, and the rule is NOT MET"
   }
 ]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 85 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 86 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
 """
 from __future__ import annotations
@@ -1068,6 +1068,13 @@ def _self_test_body() -> int:
                  (lambda s: ((s / CONTRACT).parent.mkdir(parents=True), (s / CONTRACT).write_text(
                      "python3 scripts/brief-compose.py --content x\n"), fetch_page_root(ctx(s)))[-1])(src_tree())),
              (0, [], None, False, False))
+        case("fetch_page_root: over a second tree whose contract runs the bootstrap, the edge and the mention are "
+             "both seen, and the rule is NOT MET",
+             lambda: (lambda o: (BOOTSTRAP in o["edges"], o["names_bootstrap"], page_root_rule(o)[0]))(
+                 (lambda runs: ((runs / CONTRACT).parent.mkdir(parents=True), (runs / BOOTSTRAP).parent.mkdir(
+                     parents=True, exist_ok=True), (runs / BOOTSTRAP).write_text("#!/bin/sh\n"),
+                     (runs / CONTRACT).write_text(f"bash {BOOTSTRAP}\n"), fetch_page_root(ctx(runs)))[-1])(src_tree())),
+             (True, True, False))
         case("_env: a root names <tree>/<root>, created, with no port; a port alone keeps <tree>/explainers",
              lambda: (lambda t: ((_env(t, root="docs/explainers")["EXPLAINER_SERVE_ROOT"] == str(t / "docs/explainers"),
                                   (t / "docs/explainers").is_dir(), "EXPLAINER_SERVE_PORT" in _env(t, root="x")),

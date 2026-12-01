@@ -158,7 +158,8 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
     'brief-compose.py': (
         'assert_theme_complete.also_read', 'assert_theme_complete.fragment_css',
         'assert_theme_complete.live_control',
-        'find_source.explicit', 'referenced_vars.css', 'vars_read_anywhere.css',),
+        'find_source.explicit', 'referenced_vars.css',),
+        # ⟳ 2026-12-01 (explain wave 1 Task 10): `vars_read_anywhere.css` REMOVED -- it now varies.
         # ⟳ 2026-10-06: `declared_vars.css` REMOVED -- it now varies. The text-style slice
         # added cases that pass it the scheme CSS and a page's CSS, so the guard can tell a
         # clause reading it from one that ignores it. A ratchet entry is a debt, and this one
@@ -1506,6 +1507,7 @@ EXEMPT: dict[str, str] = {
     "check-explain-wave1.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (no flag, --require a, a,b, a,c, all, --only, an unknown id) and `run.argv` is examined and varied",
     "check-explain-wave1.py:main.root": "main() has ONE call site, the `run` helper, which hands it a fresh copy of the fixture source tree each call; what main decides on is the targets' observations, varied through `run.targets`, and root only reaches the fetches, whose own cases vary the tree (src, src_today, registered, tracked)",
     "check-explain-wave1.py:main.targets": "main() has ONE call site, the `run` helper, which forwards targets unchanged; `run.targets` is examined and varied (the fake MET / NOT MET / NOT RUN three, and the raising fetch)",
+    "check-explain-wave1.py:served.root": "served() has ONE direct suite call site, `_serve_get`, which serves the default root; the root a project uses (docs/explainers) is passed only by fetch_page_root, which target 16 runs end to end on the real tree under CI's --require, and `_env.root`, which builds it, is examined and varied (a root alone, a port alone, neither)",
     "check-explain-wave1.py:served.tree": "served() has ONE direct suite call site, `_serve_get`; every fetch case starts it over a different tree (wave1_tree of src or src_today, registered or not, tracked_tree), and those fetches' own keys are examined and varied",
     "check-shipping-sets.py:component_closure.m": "the closure cases share ONE fixture world and its map, whose edges are what each case reads; the start component is what the closure decides on and is varied (skill, run, opt), and the `--component-closure` CLI cases reach it through main over their own maps",
     "check-shipping-sets.py:component_closure.root": "the closure cases share ONE fixture world `cw`; root only locates the files whose loads are read, and the start component, the varied input, decides the result; a second identical world would vary the path and nothing the closure decides on",
