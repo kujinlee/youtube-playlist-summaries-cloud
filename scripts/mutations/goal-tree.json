@@ -2396,12 +2396,12 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if hist:\n        parts.append(f'<h3>Earlier",
-        "    if False:\n        parts.append(f'<h3>Earlier"
+        "    if hist:\n        parts.append(f'<details class=\"fold agenda-hist-all\"",
+        "    if False:\n        parts.append(f'<details class=\"fold agenda-hist-all\""
       ]
     ],
     "expect": [
-      "the page's AGENDA section: the current steps, then each earlier agenda as ONE collapsed line, newest first"
+      "the page's AGENDA section: the current steps, then each earlier agenda as ONE collapsed line, newest first, all inside ONE collapsed 'Earlier agendas' title that encloses every line"
     ]
   },
   {
@@ -7593,5 +7593,27 @@
       ]
     ],
     "expect": "history: one key in two merged goals is ONE thread, and a change to either copy is seen"
+  },
+  {
+    "name": "earlier agendas drawn without the one collapsed title (owner 11-30)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        parts.append(\"</details>\")\n    parts.append(\"</section>\")",
+        "    parts.append(\"</section>\")"
+      ]
+    ],
+    "expect": "the page's AGENDA section: the current steps, then each earlier agenda as ONE collapsed line, newest first, all inside ONE collapsed 'Earlier agendas' title that encloses every line"
+  },
+  {
+    "name": "earlier-agenda wrapper closes after the first row, last rows outside it (PR #669 r1)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"</pre></details>\")\n        parts.append(\"</details>\")",
+        "\"</pre></details>\" + (\"</details>\" if h is hist[0] else \"\"))\n        parts.append(\"</details>\")"
+      ]
+    ],
+    "expect": "the page's AGENDA section: the current steps, then each earlier agenda as ONE collapsed line, newest first, all inside ONE collapsed 'Earlier agendas' title that encloses every line"
   }
 ]
