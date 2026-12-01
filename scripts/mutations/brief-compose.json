@@ -1666,5 +1666,38 @@
     "expect": [
       "choices: a click sends `Q: ANSWER: <the choice's text>` in the tray's three-line shape"
     ]
+  },
+  {
+    "name": "the real half calls an existing, empty directory NOT RUN (explain wave 1 Task 9)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        n, refused = _compose_set(d)\n        return \"ran\", n >= 20 and refused == []\n",
+        "        n, refused = _compose_set(d)\n        return (\"ran\", n >= 20 and refused == []) if n else (\"not run\", \"empty\")\n"
+      ]
+    ],
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+  },
+  {
+    "name": "the real half's absent test widened to absent-or-holding-no-fragment (explain wave 1 Task 9)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if not d.is_dir():\n            return \"not run\", f\"{d.parent.name}/{d.name} is not in this tree\"\n",
+        "        if not d.is_dir() or not any(d.glob(\"*.fragment.html\")):\n            return \"not run\", f\"{d.parent.name}/{d.name} is not in this tree\"\n"
+      ]
+    ],
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+  },
+  {
+    "name": "the fixture half's set names no refused fragment (explain wave 1 Task 9)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        return len(found), [f.name for f in found if _msg(f.read_text(encoding=\"utf-8\"))]\n",
+        "        return len(found), []\n"
+      ]
+    ],
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
   }
 ]

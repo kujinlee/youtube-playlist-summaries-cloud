@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 127 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 128 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -2400,14 +2400,64 @@ sys.exit(mode.get("rc", 0))
               (0, True, True, True))
 
         # ── the real composer, and the real detached watcher ────────────────────────────────────────────────
-        real = sorted((REPO / "docs" / "explainers").glob("*.fragment.html"))
-        real = [f for f in real if (f.parent / (f.name[:-len(".fragment.html")] + ".html")).is_file()
-                and b'id="qbox"' in (f.parent / (f.name[:-len(".fragment.html")] + ".html")).read_bytes()
-                and re.search(rb"<h2\b[^>]*>[^<]+</h2>", f.read_bytes().split(b"</style>", 1)[-1])]
-        check("fixture: the repository holds a tracked page with a fragment, a tray and a plain h2", bool(real), True)
-        if real:
+        # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): split in two. The FIXTURE half composes its own page — an
+        # invented fragment, the real `brief-compose.py`, a minimal tray source written here — and always runs; the
+        # real composer and the detached watcher below run against IT, so they run in any tree. The REAL half keeps
+        # its name and assertion; in a tree without this repository's pages it is NOT RUN, never a pass.
+        def _usable(frag: pathlib.Path) -> bool:
+            """A fragment whose page sits beside it with a tray, and whose body holds a plain `<h2>`."""
+            page = frag.parent / (frag.name[:-len(".fragment.html")] + ".html")
+            return (page.is_file() and b'id="qbox"' in page.read_bytes()
+                    and bool(re.search(rb"<h2\b[^>]*>[^<]+</h2>", frag.read_bytes().split(b"</style>", 1)[-1])))
+
+        def _real_half(d: pathlib.Path) -> tuple[str, object]:
+            """("not run", why) when `d` is ABSENT; else ("ran", whether it holds a usable fragment). An existing
+            directory with nothing usable in it is a FAILURE, never a NOT RUN."""
+            if not d.is_dir():
+                return "not run", f"{d.relative_to(d.parents[1]) if len(d.parents) > 1 else d} is not in this tree"
+            return "ran", any(_usable(f) for f in sorted(d.glob("*.fragment.html")))
+
+        fx = td / "fixture-pages"
+        fx.mkdir()
+        (fx / "tray-source.html").write_text(
+            "<!doctype html><title>An invented tray source</title>"
+            "<style>#tray{position:fixed}\n#qbox{width:100%}\n.askbtn{cursor:pointer}</style>"
+            '<div id="tray"><div class="inner"><textarea id="qbox"></textarea></div></div>'
+            "<script>fetch('/questions')</script>")
+        (fx / "body.html").write_text("<title>An invented page</title><style>p{margin:0}</style>"
+                                      "<h2>An invented section</h2><p>Invented words about nothing.</p>")
+        (fx / "no-h2.html").write_text("<title>An invented page</title><style>p{margin:0}</style>"
+                                       "<h3>Not a section</h3><p>Invented.</p>")
+        for _body, _slug in (("body.html", "ask-fixture"), ("no-h2.html", "ask-fixture-bad")):
+            subprocess.run([sys.executable, str(SCRIPTS / "brief-compose.py"), "--content", str(fx / _body),
+                            "--slug", _slug, "--title", "An invented page", "--source", str(fx / "tray-source.html"),
+                            "--out", str(fx / f"2026-01-02-brief-{_slug}.html")],
+                           env={**os.environ, "EXPLAINER_SERVE_ROOT": str(fx)}, capture_output=True, text=True,
+                           timeout=120)
+        src = fx / "2026-01-02-brief-ask-fixture.fragment.html"
+        _empty = td / "empty-explainers"
+        _empty.mkdir()
+        # The same usable fragment beside a page that has NO tray: the h2 alone must not make it usable.
+        _notray = fx / "2026-01-03-brief-ask-fixture-notray.fragment.html"
+        if src.is_file():
+            _notray.write_bytes(src.read_bytes())
+        _notray.with_name("2026-01-03-brief-ask-fixture-notray.html").write_text(
+            "<!doctype html><title>An invented page</title><h2>An invented section</h2>")
+        check("fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one "
+              "without a plain h2 is not, the page is the suite's own, and an EMPTY directory is a failure, not a "
+              "NOT RUN (explain wave 1 Task 9)",
+              (_usable(src), _usable(fx / "2026-01-02-brief-ask-fixture-bad.fragment.html"), _usable(_notray),
+               src.is_relative_to(td), _real_half(_empty), _real_half(td / "absent")[0]),
+              (True, False, False, True, ("ran", False), "not run"))
+        _name = "fixture: the repository holds a tracked page with a fragment, a tray and a plain h2"
+        _said, _ok = _real_half(REPO / "docs" / "explainers")
+        if _said == "not run":
+            import fixture_git
+            fixture_git.not_run(_name, str(_ok))
+        else:
+            check(_name, _ok, True)
+        if _usable(src):
             home_ex = td / "home" / "explainers"
-            src = real[-1]
             stem = src.name[:-len(".fragment.html")]
             for f in (src, src.parent / f"{stem}.html"):
                 shutil.copy(f, home_ex / f.name)

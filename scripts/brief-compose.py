@@ -35,7 +35,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 265 cases
+    python3 scripts/brief-compose.py --self-test  # 266 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2995,12 +2995,40 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
          "outside any rule's top level" in _msg(_sw(_all_blocks, '<div style="--em:#000">x</div>')))
     # ⭐ EVERY REAL FRAGMENT STILL COMPOSES — the other half of the bet (no false refusal of the
     # format). Read from the repo, and an empty set is a failure, not a pass.
-    _real = sorted((pathlib.Path(__file__).resolve().parent.parent / "docs" / "explainers")
-                   .glob("*.fragment.html"))
-    _refused = [f.name for f in _real if _msg(f.read_text(encoding="utf-8"))]
-    case("every real fragment in docs/explainers/ composes — 0 refused, and there are some "
-         "(26 on 2026-10-27)",
-         len(_real) >= 20 and _refused == [])
+    # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): split in two. The FIXTURE half writes its own fragments and
+    # always runs; the REAL half keeps its name and assertion, and in a tree without this repository's pages it is
+    # NOT RUN — never a pass. An existing directory with no fragment is still a FAILURE ("an empty set").
+    def _compose_set(d: pathlib.Path) -> tuple[int, list[str]]:
+        found = sorted(d.glob("*.fragment.html"))
+        return len(found), [f.name for f in found if _msg(f.read_text(encoding="utf-8"))]
+
+    def _real_half(d: pathlib.Path) -> tuple[str, object]:
+        """("not run", why) when `d` is ABSENT; else ("ran", whether there are some and 0 are refused)."""
+        if not d.is_dir():
+            return "not run", f"{d.parent.name}/{d.name} is not in this tree"
+        n, refused = _compose_set(d)
+        return "ran", n >= 20 and refused == []
+
+    with tempfile.TemporaryDirectory() as _fxd:
+        _fx = pathlib.Path(_fxd)
+        (_fx / "good").mkdir()
+        (_fx / "bad").mkdir()
+        (_fx / "empty").mkdir()
+        (_fx / "good" / "2026-01-02-topic-invented.fragment.html").write_text(_sw(_all_blocks), encoding="utf-8")
+        (_fx / "bad" / "2026-01-02-topic-refused.fragment.html").write_text(
+            _sw(_all_blocks + ":root{--bg:#fff;--em:var(--x);--x:#123}:root{--x:#fff}"), encoding="utf-8")
+        case("fixture (written by the suite): a canonical fragment composes and a refused one is named, and an "
+             "EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)",
+             (_compose_set(_fx / "good"), _compose_set(_fx / "bad"), _real_half(_fx / "empty"),
+              _real_half(_fx / "absent")[0])
+             == ((1, []), (1, ["2026-01-02-topic-refused.fragment.html"]), ("ran", False), "not run"))
+    _name = "every real fragment in docs/explainers/ composes — 0 refused, and there are some (26 on 2026-10-27)"
+    _said, _ok = _real_half(pathlib.Path(__file__).resolve().parent.parent / "docs" / "explainers")
+    if _said == "not run":
+        import fixture_git
+        fixture_git.not_run(_name, str(_ok))
+    else:
+        case(_name, bool(_ok))
 
     # ── BACKLOG #88: THE SOURCE MUST TRAVEL WITH THE PAGE ────────────────────
     # ⚠ DRIVES main() FOR REAL, and passes --out into a TEMP DIR on purpose.

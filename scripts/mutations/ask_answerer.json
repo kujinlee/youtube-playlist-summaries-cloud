@@ -625,5 +625,38 @@
       ]
     ],
     "expect": "r3 (#628): --status lists a skipped question but never a skipped decision answer"
+  },
+  {
+    "name": "the real half calls an existing, empty directory NOT RUN (explain wave 1 Task 9)",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            return \"ran\", any(_usable(f) for f in sorted(d.glob(\"*.fragment.html\")))\n",
+        "            return (\"ran\", True) if any(d.glob(\"*.fragment.html\")) else (\"not run\", \"empty\")\n"
+      ]
+    ],
+    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+  },
+  {
+    "name": "the fixture half reads the repository's page (explain wave 1 Task 9)",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "        src = fx / \"2026-01-02-brief-ask-fixture.fragment.html\"\n",
+        "        src = sorted((REPO / \"docs\" / \"explainers\").glob(\"*.fragment.html\"))[-1]\n"
+      ]
+    ],
+    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+  },
+  {
+    "name": "the usable-page check ignores the tray (explain wave 1 Task 9)",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            return (page.is_file() and b'id=\"qbox\"' in page.read_bytes()\n",
+        "            return (page.is_file()\n"
+      ]
+    ],
+    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
   }
 ]
