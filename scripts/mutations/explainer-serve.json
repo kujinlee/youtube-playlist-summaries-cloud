@@ -725,7 +725,7 @@
         "        limit = REGEN_TIMEOUT\n"
       ]
     ],
-    "expect": "the goal tree's rebuild is bounded by its own 60 s, not the 300 s default"
+    "expect": "backlog #497: a page with a registered bound of its own is rebuilt within it, not the 300 s default"
   },
   {
     "name": "backlog #497: the timeout reply names the default, not the bound it waited",
@@ -736,7 +736,7 @@
         "f\"{script} did not finish in {REGEN_TIMEOUT}s — the page \""
       ]
     ],
-    "expect": "…and a goal-tree timeout names the 60 s it actually waited"
+    "expect": "…and a bounded page's timeout names the 45 s it actually waited"
   },
   {
     "name": "the rebuild gets a full bound of its own after waiting for the lock, so a second Refresh click answers late",
