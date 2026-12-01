@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 418 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 417 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), or a fork whose child never
 answered with this start's token (the parent reaps it; the child's reason, if it gave one, is in `<ROOT>/.serve.log`);
@@ -3724,15 +3724,16 @@ def _serve_copy_cases(case) -> None:
     def _every_page_footed(root, sync, setup, **_):
         sync()
         (root / "2026-01-03-brief-unmerged.html").write_text("<p>new</p>")
-        (root / "goals.html").write_text("<p>generated</p>")
+        # ⟳ plan Task 4: a page the REGISTERED runner generates — the suite's registration, never this checkout's.
+        (root / "fixture-one.html").write_text("<p>generated</p>")
         (root / "x.css").write_text("p{}")
         out = []
-        for u in ("/2026-01-01-topic-a.html", "/2026-01-03-brief-unmerged.html", "/goals"):
+        for u in ("/2026-01-01-topic-a.html", "/2026-01-03-brief-unmerged.html", "/fixture-one"):
             sp = served_page(u, setup())
             out.append(page_body(sp).decode().count('id="ex-source"') == 1 and sp.label.strip() != "")
         sp = served_page("/x.css", setup())
         out.append("ex-source" in page_body(sp).decode())
-        labels = [served_page(u, setup()).label for u in ("/2026-01-03-brief-unmerged.html", "/goals")]
+        labels = [served_page(u, setup()).label for u in ("/2026-01-03-brief-unmerged.html", "/fixture-one")]
         return (out, labels[0].startswith("local edits on ") and "not on master" in labels[0],
                 labels[1].startswith("generated from origin/master"))
     case("⭐ #627 FAILS-IF: every served HTML page's footer names its source — master, unmerged, generated",
@@ -4328,6 +4329,32 @@ def _pages_dir(d: pathlib.Path, runner: str | None = _FIX_RUNNER, source: str | 
     return sc
 
 
+# The suite's OWN registration (plan Task 4, spec §5 *Server self-test*): four invented pages, one with a bound of
+# its own that is not the real runner's, each built from a source the fixture writes — one of them the named
+# DIR_SOURCES directory. Invented names, as above, so the closure measure reads no edge from them.
+_SUITE_TABLE = {f"fixture-{k}": f"fixture-gen-{k}.py" for k in ("one", "two", "three", "four")}
+_SUITE_SOURCES = {"fixture-one": ["notes/one.md"], "fixture-two": ["notes/two.md", "notes/shared.md"],
+                  "fixture-three": ["notes/three.md"], "fixture-four": ["docs/asks"]}
+_SUITE_BOUNDED = "fixture-three"
+_SUITE_TIMEOUTS = {_SUITE_BOUNDED: 45}
+
+
+def _fixture_registration(d: pathlib.Path) -> pathlib.Path:
+    """`d/scripts`, holding a registration, a fixture runner (the marker, `_SUITE_TABLE`, `_SUITE_SOURCES`,
+    `_SUITE_TIMEOUTS`) and one generator per page, with every declared source written under `d` — the fixture's
+    repository. The suite registers THIS at its top, so no case reads the install's own registration and the suite
+    runs in a tree that holds no runner and no generator (plan Task 4, backlog #762)."""
+    sc = _pages_dir(d, source=_runner_source(table=_SUITE_TABLE, sources=_SUITE_SOURCES, timeouts=_SUITE_TIMEOUTS),
+                    generators=tuple(_SUITE_TABLE.values()))
+    for src in (s for ss in _SUITE_SOURCES.values() for s in ss):
+        if src in DIR_SOURCES:
+            (d / src).mkdir(parents=True, exist_ok=True)
+        else:
+            (d / src).parent.mkdir(parents=True, exist_ok=True)
+            (d / src).write_text(f"# {src}\n", encoding="utf-8")
+    return sc
+
+
 def _registration_cases(case) -> None:
     """Plan Task 3 (backlog #762, spec §5 and §8 Q1-A): the page tables are the REGISTERED runner's. The server
     reads `scripts/explainer-pages.json`, reads the named runner's source with `ast` — never runs it — and keeps
@@ -4690,9 +4717,6 @@ def _self_test_body() -> int:
     # isolated suite. Both flags, one per guard (plan Task 2, backlog #762).
     globals()["_COPY_IN_SUITE"] = True
     globals()["_IN_SUITE"] = True
-    # plan Task 3: the tables are the registered runner's. Until plan Task 4 gives the suite a registration of
-    # its own, it registers this checkout's (a refused one is the suite's red, not a silent empty table).
-    register_pages()
     import tempfile
     ok = 0
     cases: list[tuple[str, Callable[[], object]]] = []
@@ -4730,6 +4754,14 @@ def _self_test_body() -> int:
 
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
+        # plan Task 4 (backlog #762, spec §5 *Server self-test*): the tables are the registered runner's, and the
+        # suite registers its OWN — never the install's `scripts/explainer-pages.json`, so it runs where no runner
+        # and no generator is installed. The real table's four pages are asserted by the runner's suite. It lives
+        # in `root`, so it outlasts every case. RESOLVED, as `SCRIPTS` is: a Refresh press runs the runner's resolved
+        # path, and the argv cases compare it with `PAGE_RUNNER` (a temporary directory may sit behind a link).
+        _pages_scripts = _fixture_registration(root.resolve() / "registered")
+        _pages_repo = _pages_scripts.parent
+        register_pages(_pages_scripts)
         (root / "a.html").write_text("a")
         (root / "b.html").write_text("b")
         os.utime(root / "a.html", (1, 1))          # a is OLDER
@@ -4846,39 +4878,41 @@ def _self_test_body() -> int:
              lambda: resolve_page("/../../etc/hosts", dated) is None)
 
         # ─── /_stale: is the page BEHIND its source? (2026-09-02) ───────────────
-        # ⛔ THE COVERAGE CASE, and the reason PAGE_SOURCES is allowed to be a second
+        # ⛔ THE COVERAGE RULE, and the reason PAGE_SOURCES is allowed to be a second
         # dict at all. Two maps of the same pages drift — that is what
         # check-vocabulary-collisions.py exists to catch — so the drift is asserted
-        # here instead of trusted. A page you can rebuild but cannot check for
+        # instead of trusted. A page you can rebuild but cannot check for
         # staleness is exactly the silent gap this whole change is closing.
-        case("⭐ every regenerable page declares where it is built FROM",
+        # ⟳ explain wave 1 plan Task 4 (review r1 L2): these three now read the suite's OWN registered
+        # fixture tables, so they say so — the INSTALL's real tables are held to the same rule by
+        # `regen-pages.py`'s case "the real page tables are the runner's own: …", which owns them.
+        case("⭐ the suite's REGISTERED fixture table: every regenerable page declares where it is built FROM",
              lambda: sorted(PAGE_SOURCES) == sorted(REGENERABLE))
-        case("...and every declared source is a real file in the repo, or a DIR_SOURCES directory",
-             lambda: unwatchable(PAGE_SOURCES, REPO) == [])
+        case("...and every fixture source is a real file in the fixture repo, or a DIR_SOURCES directory",
+             lambda: unwatchable(PAGE_SOURCES, _pages_repo) == [])
         # ⛔ THE EXEMPTION IS EXPLICIT, AND IT CANNOT SPREAD. The file-only case above passes
         # VACUOUSLY on an empty list, so emptiness itself is pinned: exactly the pages named in
         # STALE_EXEMPT have no sources, and each exemption states its reason.
-        case("an EMPTY source list is exactly the STALE_EXEMPT set, each with a reason",
+        case("...and in the fixture table an EMPTY source list is exactly the STALE_EXEMPT set, each with a reason",
              lambda: (sorted(k for k, v in PAGE_SOURCES.items() if not v), sorted(STALE_EXEMPT),
                       all(STALE_EXEMPT.values())) == ([], [], True))
-        case("⛔ backlog #389: the retired work-lines page is NOT regenerable, and its urls go to the archive",
-             lambda: ("work-lines" not in REGENERABLE,
-                      [retired_target(u, REPO / "docs" / "explainers")
-                       for u in ("/work-lines", "/work-lines.html", "/goal-tree")])
-             == (True, ["/work-lines-archive", "/work-lines-archive", None]))
+        # ⟳ plan Task 4: the "not regenerable" clauses of this case and of 15.15 asserted the REAL table, which
+        # is the runner's now — `regen-pages.py`'s suite holds it equal to the four live pages. These cases keep
+        # what the server decides by NAME (`RETIRED_FILES`).
+        case("⛔ backlog #389: the retired work-lines page's urls go to the archive",
+             lambda: [retired_target(u, REPO / "docs" / "explainers")
+                      for u in ("/work-lines", "/work-lines.html", "/goal-tree")]
+             == ["/work-lines-archive", "/work-lines-archive", None])
         case("...and a live page's url is not redirected",
              lambda: retired_target("/goals", REPO / "docs" / "explainers") is None)
         # dashboard-retire S3, Task 15 (15.15): the dashboard page is retired like work-lines was, so
         # every url it had answers with the archive record, never a 404 and never a stale copy.
-        case("15.15 the retired dashboard page is NOT regenerable, and its urls go to its archive record",
-             lambda: ("dashboard" not in REGENERABLE, "dashboard" not in PAGE_SOURCES,
-                      [retired_target(u, REPO / "docs" / "explainers")
-                       for u in ("/dashboard", "/dashboard.html", "dashboard.html")])
-             == (True, True, ["/dashboard-archive"] * 3))
+        case("15.15 the retired dashboard page's urls go to its archive record",
+             lambda: [retired_target(u, REPO / "docs" / "explainers")
+                      for u in ("/dashboard", "/dashboard.html", "dashboard.html")]
+             == ["/dashboard-archive"] * 3)
         case("...and its archive record is a real, tracked file that says it is ARCHIVED",
              lambda: "ARCHIVED" in (REPO / "docs/explainers/dashboard-archive.html").read_text())
-        case("the regenerable pages are the four live ones",
-             lambda: sorted(REGENERABLE) == ["backlog-table", "features", "goal-tree", "goals"])
         case("...and the archive it redirects to is a real, tracked file that says it is ARCHIVED",
              lambda: "ARCHIVED" in (REPO / "docs/explainers/work-lines-archive.html").read_text())
 
@@ -6091,10 +6125,13 @@ def _self_test_body() -> int:
              lambda: _drive_stale(asks="removed")[1] == b"stale docs/asks")
         # ⛔ 5.4 THE ADMISSION IS NAMED, NOT "ANY DIRECTORY". `docs/` is a real directory in every checkout,
         # so a rule that admitted any directory would watch the whole docs tree and call it covered.
+        # ⟳ plan Task 4: over the suite's registered repository, which holds `docs/asks` (a source of its own) —
+        # never this checkout's, so the case runs in a tree that ships no `docs/asks`.
         case("5.4 a directory NOT in DIR_SOURCES is still refused by the coverage rule",
-             lambda: (unwatchable({"x": ["docs"]}, REPO), unwatchable({"x": ["docs/asks"]}, REPO))
+             lambda: (unwatchable({"x": ["docs"]}, _pages_repo), unwatchable({"x": ["docs/asks"]}, _pages_repo))
              == (["docs"], []))
-        # ⛔ THE REPO IS READ, NOT ASSUMED (check-fixture-variation): every other call passes REPO, so this world
+        # ⛔ THE REPO IS READ, NOT ASSUMED (check-fixture-variation): the other calls pass the suite's registered
+        # repository, so this world
         # is built elsewhere — a file, the named directory, and a declared source that exists in neither.
         def _unwatchable_elsewhere():
             import tempfile as _tf_uw
@@ -6393,17 +6430,19 @@ def _self_test_body() -> int:
         case("…and it is bounded by REGEN_TIMEOUT, not left to run forever",
              lambda: (_drive_regen({"page": _page}, _ok_runner),
                       _bounded(_regen_calls[0][1], REGEN_TIMEOUT))[1])
-        # ⛔ Backlog #497: the goal tree is rebuilt on a click while the owner watches, so it gets
-        # its own 60 s bound — and only it; every other page keeps the default.
-        case("the goal tree's rebuild is bounded by its own 60 s, not the 300 s default",
-             lambda: (_regen_calls.clear(), _drive_regen({"page": "goal-tree"}, _ok_runner),
-                      _bounded(_regen_calls[0][1], 60))[2])
+        # ⛔ Backlog #497: a page the runner gives a bound of its own (the real runner: the goal tree, 60 s) is
+        # rebuilt within THAT bound — and only it; every other page keeps the default. ⟳ plan Task 4: over the
+        # suite's registration, whose bounded page has 45 s, so the case reads the registered table, not a copy.
+        case("backlog #497: a page with a registered bound of its own is rebuilt within it, not the 300 s default",
+             lambda: (_regen_calls.clear(), _drive_regen({"page": _SUITE_BOUNDED}, _ok_runner),
+                      _bounded(_regen_calls[0][1], REGEN_TIMEOUTS[_SUITE_BOUNDED]),
+                      REGEN_TIMEOUTS[_SUITE_BOUNDED] == 45)[2:] == (True, True))
         case("…and a page with no bound of its own still gets REGEN_TIMEOUT",
-             lambda: "backlog-table" not in REGEN_TIMEOUTS and (
-                 _regen_calls.clear(), _drive_regen({"page": "backlog-table"}, _ok_runner),
+             lambda: "fixture-one" not in REGEN_TIMEOUTS and (
+                 _regen_calls.clear(), _drive_regen({"page": "fixture-one"}, _ok_runner),
                  _bounded(_regen_calls[0][1], REGEN_TIMEOUT))[2])
-        case("…and a goal-tree timeout names the 60 s it actually waited",
-             lambda: b"did not finish in 60s" in _drive_regen({"page": "goal-tree"}, _timeout_runner)[1])
+        case("…and a bounded page's timeout names the 45 s it actually waited",
+             lambda: b"did not finish in 45s" in _drive_regen({"page": _SUITE_BOUNDED}, _timeout_runner)[1])
         # ⛔ review r2 X2 (Codex's input, scaled): two overlapping clicks. The second waited for the lock and then
         # got a FULL bound of its own — 79 ms and 159 ms at a 100 ms limit. Scaled to a 1.0 s limit and 0.75 s
         # rebuilds (the second click 50 ms after the first), unfixed is ~1.45 s; the bound with slack is 1.25 s.
@@ -6419,16 +6458,16 @@ def _self_test_body() -> int:
                 h = object.__new__(Handler)
                 t0 = time.monotonic()
                 h._send = lambda code, body, ctype: got.append((code, time.monotonic() - t0, body))
-                Handler._regenerate(h, {"page": "goal-tree"})
-            _real, _bound = globals()["REGEN_EXEC"], REGEN_TIMEOUTS["goal-tree"]
+                Handler._regenerate(h, {"page": _SUITE_BOUNDED})
+            _real, _bound = globals()["REGEN_EXEC"], REGEN_TIMEOUTS[_SUITE_BOUNDED]
             try:
-                globals()["REGEN_EXEC"], REGEN_TIMEOUTS["goal-tree"] = _sleepy, limit
+                globals()["REGEN_EXEC"], REGEN_TIMEOUTS[_SUITE_BOUNDED] = _sleepy, limit
                 ts = [threading.Thread(target=_click) for _ in range(2)]
                 ts[0].start(); time.sleep(0.05); ts[1].start()
                 for t in ts:
                     t.join()
             finally:
-                globals()["REGEN_EXEC"], REGEN_TIMEOUTS["goal-tree"] = _real, _bound
+                globals()["REGEN_EXEC"], REGEN_TIMEOUTS[_SUITE_BOUNDED] = _real, _bound
             return sorted(c for c, _, _ in got), max(e for _, e, _ in got) <= limit + 0.25, got
         case("⛔ review r2 X2: two overlapping Refresh clicks BOTH answer within the bound — the deadline is taken "
              "before the lock, and a click that cannot finish answers with the timeout",
@@ -6819,20 +6858,23 @@ def _self_test_body() -> int:
             """Run start/status/stop IN-PROCESS with `script` as SCRIPT_FILE. ⟳ Phase 6: nothing in identity reads
             SCRIPT_FILE any more; the swap is kept so a stand-in that RUNS "this script" is the strongest input a
             reintroduced argv/lsof inference could accept, and the negative cases go red if one is. Returns
-            [(rc, output)] per command."""
+            [(rc, output)] per command. ⟳ plan Task 4 (backlog #762): `start` registers what is installed, so here
+            it registers the SUITE's registration — never the install's, which would refill the tables every later
+            case reads with this checkout's pages (and empty them in a tree that has none)."""
             import io as _io, contextlib as _ctx
-            real = globals()["SCRIPT_FILE"], globals()["ROOT"], globals()["PORT"]
+            real = globals()["SCRIPT_FILE"], globals()["ROOT"], globals()["PORT"], globals()["register_pages"]
             out = []
             try:
                 globals()["SCRIPT_FILE"], globals()["ROOT"], globals()["PORT"] = (
                     pathlib.Path(script).resolve(), pathlib.Path(root), port)
+                globals()["register_pages"] = lambda scripts=_pages_scripts, _reg=real[3]: _reg(scripts)
                 for c in cmds:
                     buf = _io.StringIO()
                     with _ctx.redirect_stdout(buf):
                         rc = {"start": start, "status": status, "stop": stop}[c]()
                     out.append((rc, buf.getvalue()))
             finally:
-                globals()["SCRIPT_FILE"], globals()["ROOT"], globals()["PORT"] = real
+                globals()["SCRIPT_FILE"], globals()["ROOT"], globals()["PORT"], globals()["register_pages"] = real
             return out
 
         def _start_on_foreign(ln):
