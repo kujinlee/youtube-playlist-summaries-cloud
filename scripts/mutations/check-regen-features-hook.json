@@ -1,0 +1,57 @@
+[
+  {
+    "name": "the presence case passes when the hook is absent — a missing hook reads as present",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "    return hook.is_file()",
+        "    return True"
+      ]
+    ],
+    "expect": "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "the warned case accepts a silent exit 0 — the broken hook of behaviour 3 passes",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "    return \"warned, rc=0\" if said.startswith(\"rc=0 ⚠\") else said",
+        "    return \"warned, rc=0\" if said.startswith(\"rc=0\") else said"
+      ]
+    ],
+    "expect": "an unreadable payload is WARNED about, and still exits 0"
+  },
+  {
+    "name": "the absent branch of _run_hook reads as a silent pass — cases 2–4 pass over a missing hook",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "        return (f\"CANNOT RUN: {_rel(hook)} is absent from this tree. \"",
+        "        return \"rc=0\" or (f\"CANNOT RUN: {_rel(hook)} is absent from this tree. \""
+      ]
+    ],
+    "expect": "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "hook_cases returns nothing — 'no hook case passes over a missing hook' is true of an empty list",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "        return [\n            # The defect verbatim",
+        "        return [] and [\n            # The defect verbatim"
+      ]
+    ],
+    "expect": "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "the drive of main over the absent path is skipped — the control's exit code is never observed",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "    if hook == _HOOK:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass"
+  }
+]
