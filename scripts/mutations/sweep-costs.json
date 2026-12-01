@@ -285,13 +285,13 @@
     "name": "backlog #754 C1: min_shards never says no N can fit",
     "file": "scripts/sweep-costs.py",
     "edits": [["    if worst(len(muts)) > cap_s:\n        return None\n", "    if False:\n        return None\n"]],
-    "expect": "⭐ #754 C1: min_shards is the SMALLEST N whose worst shard fits the cap: 300 s -> 4 (100 x ceil(10/4)); "
+    "expect": "⭐ #754 C1: min_shards is the SMALLEST N whose worst shard fits the cap: 300 s -> 4 (100 x ceil(10/4)); 199 s -> 10; under one item -> None"
   },
   {
     "name": "backlog #754 C1: min_shards needs the worst shard strictly under the cap",
     "file": "scripts/sweep-costs.py",
     "edits": [["if worst(n) <= cap_s)", "if worst(n) < cap_s)"]],
-    "expect": "⭐ #754 C1: min_shards is the SMALLEST N whose worst shard fits the cap: 300 s -> 4 (100 x ceil(10/4)); "
+    "expect": "⭐ #754 C1: min_shards is the SMALLEST N whose worst shard fits the cap: 300 s -> 4 (100 x ceil(10/4)); 199 s -> 10; under one item -> None"
   },
   {
     "name": "backlog #754 C1: --fit with no ci.yml to read passes",
@@ -303,19 +303,19 @@
     "name": "backlog #754 C1: --fit exits 0 when an event does not fit",
     "file": "scripts/sweep-costs.py",
     "edits": [["            rc = 1\n", "            rc = 0\n"]],
-    "expect": "⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that "
+    "expect": "⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that would fit"
   },
   {
     "name": "backlog #754 C1: the minutes that would fit forget the headroom",
     "file": "scripts/sweep-costs.py",
     "edits": [["            need_min = math.ceil((SETUP_S + seeds * worst * SLOWDOWN + cpc.SWEEP_HEADROOM) / 60)\n", "            need_min = math.ceil((SETUP_S + seeds * worst * SLOWDOWN) / 60)\n"]],
-    "expect": "⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that "
+    "expect": "⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that would fit"
   },
   {
     "name": "backlog #754 C2: a kept row's hand-timed note is not carried into the sources",
     "file": "scripts/sweep-costs.py",
     "edits": [["        out[\"sources\"].append(note[0])\n", "        pass\n"]],
-    "expect": "⭐ #754 C2: --keep carries a HAND-PRICED row and its own note from the old table; the new runs' sources "
+    "expect": "⭐ #754 C2: --keep carries a HAND-PRICED row and its own note from the old table; the new runs' sources stay first, the defaults stay the MEASURED rows' (a kept guess never moves them)"
   },
   {
     "name": "backlog #754 C2: a kept target with no hand-timed note is not refused",
@@ -333,7 +333,7 @@
     "name": "backlog #754 C2: a kept row does not replace the runs' price",
     "file": "scripts/sweep-costs.py",
     "edits": [["        out[\"targets\"][t] = old[\"targets\"][t]\n", "        out[\"targets\"].setdefault(t, old[\"targets\"][t])\n"]],
-    "expect": "...and a target the runs DID price takes the hand price (the newer one: --keep is that decision), "
+    "expect": "...and a target the runs DID price takes the hand price (the newer one: --keep is that decision), its defaults still the measured rows'"
   },
   {
     "name": "backlog #754 C2: --keep reads no table at --out before the runs",
