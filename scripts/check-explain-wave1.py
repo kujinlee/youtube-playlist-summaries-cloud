@@ -335,8 +335,11 @@ def suite_passes_rule(obs):
 
 
 def hook_suite_rule(obs):
+    """rc 1, four `[FAIL]` lines, AND the suite's own tally `0/4` as its last line. The lines are text any code in
+    the suite can print; the tally is the suite's counters. Four red lines above `2/4` is two cases that PASSED."""
     n = sum(ln.startswith("[FAIL]") for ln in obs["out"].splitlines())
-    return obs["rc"] == 1 and n == 4, f"rc {obs['rc']}, {n} [FAIL] lines"
+    return (obs["rc"] == 1 and n == 4 and _tail(obs["out"]) == "0/4 self-test cases passed",
+            f"rc {obs['rc']}, {n} [FAIL] lines — {_tail(obs['out'])}")
 
 
 # The suite's own tally, its LAST line: `self-test: N/M passed` (explainer-serve.py) or `N/M self-test cases passed`.
@@ -882,11 +885,14 @@ def _self_test_body() -> int:
          lambda: met(suite_passes_rule, {"rc": 0, "out": "66/66 self-test cases passed"},
                      {"rc": 1, "out": "[FAIL] a\n62/66 self-test cases passed"}), (True, False))
     case("hook-suite-without-hook: rc 1 with exactly four [FAIL] lines is MET; rc 0 is NOT MET",
-         lambda: met(hook_suite_rule, {"rc": 1, "out": "[FAIL] a\n[FAIL] b\n[FAIL] c\n[FAIL] d\n0/4"},
+         lambda: met(hook_suite_rule, {"rc": 1, "out": "[FAIL] a\n[FAIL] b\n[FAIL] c\n[FAIL] d\n\n0/4 self-test cases passed"},
                      {"rc": 0, "out": "4/4 self-test cases passed"}), (True, False))
     case("hook-suite-without-hook: rc 1 with three [FAIL] lines is NOT MET",
          lambda: (hook_suite_rule({"rc": 1, "out": "[FAIL] a\n[FAIL] b\n[FAIL] c"})[0],
-                  hook_suite_rule({"rc": 0, "out": "[FAIL] a\n[FAIL] b\n[FAIL] c\n[FAIL] d"})[0]), (False, False))
+                  hook_suite_rule({"rc": 0, "out": "[FAIL] a\n[FAIL] b\n[FAIL] c\n[FAIL] d"})[0],
+                  # Four red lines above a tally that is not 0/4: two of them were printed by cases that passed.
+                  hook_suite_rule({"rc": 1, "out": "[FAIL] a\n[FAIL] b\n[FAIL] c\n[FAIL] d\n\n2/4 self-test cases passed"})[0]),
+         (False, False, False))
     def decl(n):
         """A docstring declaring `n` cases, in the form `check-selftest-counts.py` pins."""
         return f"The server.\n\n    python3 {SERVER} --self-test  # {n} cases\n"

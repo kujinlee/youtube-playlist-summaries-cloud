@@ -2935,6 +2935,11 @@ def _self_test_body() -> int:
         # `gen-features-page.py`, read by `name_tables` from the runner's new literal REGENERABLE
         # (`"features": "gen-features-page.py"`); its PAGE_SOURCES names only docs. The other three generators were
         # already edges: master's `regen-pages.py` named them in its suite's own `table = {...}` (review r1 L5).
+        # ⟳ 2026-11-30 explain wave-1 plan Task 5 (backlog #762): 369 - 1 + 3 = 371 / 9a002bafc42842be, diffed (sorted
+        # sets) against origin/master's `git archive`, which reproduces 369 / 4a7406c0fa5d71d7. Lost:
+        # `gen-features-page.py` -> `.claude/hooks/regen-features-page.sh` (the hook's four cases leave the generator, the
+        # point of the task). Gained: `check-regen-features-hook.py` -> the hook (its cases run it) and -> `fixture_git.py`
+        # (its self-test's isolation), and `check-selftest-counts.py` -> `check-regen-features-hook.py` (its pinned count).
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2946,7 +2951,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (369, "4a7406c0fa5d71d7", []))
+             (371, "9a002bafc42842be", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the

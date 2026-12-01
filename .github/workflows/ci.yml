@@ -955,7 +955,11 @@ jobs:
       - name: check-explain-wave1 self-test
         run: python3 scripts/check-explain-wave1.py --self-test
       - name: explain wave-1 targets hold (the ratchet)
-        run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,subset-gate-closed,subset-gate-fires
+        run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,subset-gate-fires
+      # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
+      # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
+      - name: check-regen-features-hook self-test
+        run: python3 scripts/check-regen-features-hook.py --self-test
       - name: component map has zero gaps
         run: python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
       # The closure validator (plan Task 7): every file a plugin package's skills and entry points reach is in

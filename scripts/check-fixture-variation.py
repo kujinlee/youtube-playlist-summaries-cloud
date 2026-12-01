@@ -311,6 +311,9 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-11-30, explain wave 1 plan Task 5 (backlog #762): the regen hook's cases, pinned in the commit that creates
+    # it. DERIVED by running the guard on the delivered source: 0 keys examined (its cases call no fixture builder).
+    "check-regen-features-hook.py": (),
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): the wave-1 targets, pinned in the commit that creates it.
     # DERIVED by running `analyse()` on the delivered source: 50 keys; `main.*` and `served.tree` are EXEMPT below.
     "check-explain-wave1.py": ("closure_fetch.comp", "closure_fetch.flag", "closure_fetch.src",
@@ -1502,6 +1505,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    "check-regen-features-hook.py:main.argv": "main() has ONE call site in the suite, case 1's drive of the whole suite; its only other argv is a usage error (rc 2) that reads no world. A second suite-driving call site would not recurse (only a run over the real hook nests, `if hook == _HOOK`), but it could only pass `--self-test` again: the argv decides nothing but whether the suite runs at all",
+    "check-regen-features-hook.py:main.hook": "main() has ONE call site, which hands it a constructed path that does not exist; the real hook is the default every run of the suite uses, and passing it from a case would drive the suite inside itself without end",
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): check-explain-wave1.py and check-shipping-sets.py's closure.
     "check-explain-wave1.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (no flag, --require a, a,b, a,c, all, --only, an unknown id) and `run.argv` is examined and varied",
     "check-explain-wave1.py:main.root": "main() has ONE call site, the `run` helper, which hands it a fresh copy of the fixture source tree each call; what main decides on is the targets' observations, varied through `run.targets`, and root only reaches the fetches, whose own cases vary the tree (src, src_today, registered, tracked)",
