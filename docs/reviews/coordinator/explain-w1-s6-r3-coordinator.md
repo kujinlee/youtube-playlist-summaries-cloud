@@ -48,4 +48,6 @@ fold three Lows would cost more than the defects.
 seed-freshness or fresh-bootstrap. The first half held; the second did not (F1, F3). The row is closed `stopped` at
 round 3 with `observed` saying the bet was LOST and that the stream stopped by filing, not by repair.
 
-Next: none for review. The branch goes to the merge-readiness check.
+Next: no further review round. `check-review-decision.py`, run against the subject `explain-w1-s6` (the branch name
+`explain-w1-s6-fresh-repo` matches no round document, backlog #656), answers ARCHITECTURE_REVIEW: thrashing, because
+`page-root-first-compose` carried fix-induced findings in r2 and r3. The coordinator decides that Phase 6 review.
