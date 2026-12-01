@@ -14,7 +14,7 @@ usage:
   python3 scripts/sweep-costs.py --run LABEL TREE LOGDIR [--run ...] [--out scripts/sweep-costs.json]
                                  [--predict N] [--keep TARGET ...]
   python3 scripts/sweep-costs.py --fit        # does the committed cut fit ci.yml's budget? (backlog #754)
-  python3 scripts/sweep-costs.py --self-test  # 54 cases
+  python3 scripts/sweep-costs.py --self-test  # 62 cases
 
   LABEL   names the run in the table's `sources` (e.g. `43662666915@033fe20c`: run id @ commit).
   TREE    a checkout of the repository AT THE RUN'S COMMIT (`git worktree add --detach <dir> <sha>`).
@@ -28,11 +28,17 @@ usage:
   --keep TARGET (backlog #754 C2) carry TARGET's HAND-PRICED row and its `hand-timed:TARGET@…` note over from the
           table at --out: a target no run can price yet (newer than every run, or a suite that grew since). Pool
           the last two or three green nightlies (one --run each); a single run's prices swing up to ~40%.
+          ⚠ BIAS (r1 fold, Claude F3): a nightly goes red exactly when its shards run slow, so pooling GREEN runs
+          only biases prices DOWN. It stays green-only because a red run cannot be read: a shard that ran out wrote
+          no verdict line, which `parse_log` refuses, and `run_identity` refuses a run that lacks any shard 1..N.
+          SLOWDOWN carries the bias: the completed shards of the two red nightlies 46287430957 and 46518077491
+          ran at up to 1.294x the table these runs built, under its 1.44.
   --fit   (backlog #754 C1) price the CURRENT manifest's worst shard under the committed table and partition, and
-          check it against each event's budget in the committed ci.yml: SETUP_S + seeds x worst x SLOWDOWN must be
-          at most limit x 60 - SWEEP_HEADROOM. Exit 0 fits, 1 does not (it names the N or limit that would), 2
-          CANNOT RUN. Run by the `verify` job on every event. It FAILS when the manifest or a price grows, or the
-          limit or N shrinks, until the worst shard x 1.44 no longer fits.
+          check it against each event's budget in the committed ci.yml: SETUP_S + seeds x (worst x SLOWDOWN +
+          TAIL_RUNS x check-plan-code's SUITE_TIMEOUT_CEILING) must be at most limit x 60 - SWEEP_HEADROOM (the
+          tail term is one slow mutant: see TAIL_RUNS). Exit 0 fits, 1 does not (it names the N or limit that
+          would), 2 CANNOT RUN. Run by the `verify` job on every event. It FAILS when the manifest or a price
+          grows, or the limit or N shrinks, until that sum no longer fits.
   A REFRESH PR that RAISES rows is growth to `scripts/check-sweep-growth.py` (backlog #755, r3): it
           appends its own `scripts/sweep-growth.jsonl` row for the drift it discovers (see that docstring).
 
@@ -72,6 +78,7 @@ import contextlib
 import datetime as dt
 import importlib.util
 import io
+import itertools
 import json
 import math
 import pathlib
@@ -378,21 +385,27 @@ def predict(table: dict, n: int) -> list:
 HAND_NOTE = "hand-timed:"
 
 
-def keep_rows(table: dict, old: dict, keep: list) -> dict:
+def keep_rows(table: dict, old: dict, keep: list, manifest: "set | frozenset") -> dict:
     """PURE. `table` (just built from runs) with each target in `keep` carried over from `old` (the table on disk):
     its row, and the `hand-timed:<target>@…` note in `old`'s sources that says where its price came from.
 
     A target a human priced by hand is one no nightly can price yet — newer than every run, or a suite that grew
     after the run that priced it (backlog #754: explainer-serve's runs price it at 8.4 s, its hand row says 85).
     A rebuild that dropped the row would price it at the default and pack its shard. Refused, never guessed:
+      * ⟳ r1 fold (Claude F5): a target no mutation in `manifest` (the current manifests' target files) names —
+        a row for a target that no longer exists is a stale price nobody re-reads;
       * a target `old` has no row for;
       * a row `old`'s sources carry no `hand-timed:<target>@` note for — only a price a human wrote down is kept.
     A target the runs DID price takes the hand price: naming it in --keep is the decision that the hand price is
     the newer one (the runs priced explainer-serve before its suite grew). Drop the --keep, and drop its note,
     once a run that postdates the growth prices it. The DEFAULTS stay the measured rows' (`build_table`'s p90,
-    computed before any row is kept): a kept guess never moves them."""
+    computed before any row is kept): a kept guess never moves them. ⟳ r1 fold (Claude F5): `keep` is read as a SET —
+    a target named twice is kept once, so its note is written once (twice, the next rebuild refused its own table)."""
     out = dict(table, targets=dict(table["targets"]), sources=list(table["sources"]))
-    for t in keep:
+    for t in dict.fromkeys(keep):
+        if t not in manifest:
+            raise Refused(f"--keep {t}: no mutation in the current manifests targets it — drop the --keep and its "
+                          f"`{HAND_NOTE}{t}@` note")
         if t not in old.get("targets", {}):
             raise Refused(f"--keep {t}: the table on disk has no row for it")
         note = [s for s in old.get("sources", []) if s.startswith(f"{HAND_NOTE}{t}@")]
@@ -416,6 +429,14 @@ SLOWDOWN = 1.44
 # SETUP_S: seconds from the job's first step (where the budget's clock starts) to the first control line —
 # checkout, npm ci, the tree copy. Measured at most 43 s over every shard of those runs; 60 states a margin.
 SETUP_S = 60
+# ⟳ r1 fold (Claude F1): THE TAIL. A uniform factor on MEAN prices does not describe one slow mutant: nightly
+# 46518077491 shard 5 (job 142199018990) ran out with a NEW-table price LOWER than the old one, because its mutation
+# [2/367] took 808 s (two seeds) where the rest took ~62 s. The harness bounds one suite run at check-plan-code's
+# SUITE_TIMEOUT_CEILING (read from it, never copied), and a mutant that comes in GREEN just under it is a survivor,
+# which `rerun_fresh` runs ONCE MORE under the same limit — so one mutant can spend TAIL_RUNS ceilings per seed
+# (a timeout is CANNOT RUN, which is never re-run, so not more). The fit adds that once per seed: it models ONE tail
+# mutant per shard, on top of the shard's priced work x SLOWDOWN. ⚠ BOUND: two tail mutants in one shard exceed it.
+TAIL_RUNS = 2
 # The job ci.yml runs the sweep in. Equal to check-plan-code's SWEEP_JOB; `fit` refuses to run if they differ.
 SWEEP_JOB = "mutation-sweep"
 EVENTS = ("schedule", "other")   # the limit expression has two arms: the nightly, and every other event
@@ -423,7 +444,16 @@ _LIMIT = re.compile(r"    timeout-minutes: &sweep-limit \$\{\{ github\.event_nam
                     r"\|\| ([0-9]{1,4}) \}\}\s*")
 _SHARDS = re.compile(r" +shard: \[([0-9, ]+)\]\s*")
 _SEEDS_SET = re.compile(r' +SEEDS="([^"]+)"\s*')
+_SEEDS_INIT = re.compile(r' +SEEDS=""\s*')
 _SCHEDULE_IF = re.compile(r''' +if \[ "\$EVENT" = "schedule" \]; then\s*''')
+# ⟳ r1 fold (Codex C1 = Claude F2): every line of the job that names SEEDS or `--seeds` must be one of three known
+# ones — the `SEEDS=""` reset, the schedule's `SEEDS="…"`, and the command that passes it on as SEEDS_ARG. Anything
+# else (`SEEDS+=`, a second `SEEDS=`, `export SEEDS`, `read SEEDS`, a literal `--seeds`) could change the count CI
+# runs without changing the one this reader counts.
+_SEEDS_WORD = re.compile(r"(?<![A-Za-z0-9_])SEEDS(?![A-Za-z0-9_])|--seeds\b")
+SEEDS_ARG = '${SEEDS:+--seeds "$SEEDS"}'
+_SEED_ONE = re.compile(r"[0-9]+|\$\(\([^()]*\)\)")   # one seed: a literal integer, or ONE $(( … )) (no parens inside)
+_MATRIX = re.compile(r"( +)matrix:\s*")
 
 
 def ci_sweep_shape(ci_text: str) -> dict:
@@ -433,11 +463,20 @@ def ci_sweep_shape(ci_text: str) -> dict:
     check over the committed file). It reads:
       * the job's `timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && A || B }}`, exactly once;
       * its matrix `shard: [1, 2, …, N]`, exactly once, and exactly 1..N;
+      * ⟳ r1 fold (Codex C2 = Claude F4): the matrix holds `shard:` and NOTHING ELSE — CI cuts by
+        `strategy.job-total`, so an `include:`, an `exclude:` or a second dimension would make the N CI runs differ
+        from the list's length. Refused, never adjusted for;
       * the ONE non-empty `SEEDS="…"`, which must sit directly under `if [ "$EVENT" = "schedule" ]; then`: its
-        comma-separated seeds (a `$(( … ))` is one seed, whatever it holds) are the schedule's count; every other
-        event runs one.
+        comma-separated seeds are the schedule's count; every other event runs one. ⟳ r1 fold (Codex C1 = Claude
+        F2): each seed is a literal integer or ONE `$(( … ))` (an arithmetic expansion is one number, whatever it
+        holds) — `"$SWEEP_SEEDS"`, `"${{ vars.SEEDS }}"` or `"$(cat f)"` could hold any count, so they are refused.
+        And every other line naming SEEDS or `--seeds` is refused, except the `SEEDS=""` reset and ONE command
+        passing it on exactly as `${SEEDS:+--seeds "$SEEDS"}` (SEEDS_ARG): an append, a second assignment, an
+        `export`/`read`, or a literal `--seeds` would change what CI runs without changing what this reads.
     The job is the lines after `  mutation-sweep:` up to the next code line indented under four spaces; a
-    comment is not read. Any other shape is a refusal: the arithmetic below would otherwise rest on a guess."""
+    comment is not read. Any other shape is a refusal: the arithmetic below would otherwise rest on a guess.
+    ⚠ BOUND: a line-pattern reader, not a shell or YAML evaluator — it cannot see a seed list set OUTSIDE the job
+    (a `PYTHONHASHSEED` exported by a composite action, say), only every spelling inside it that names SEEDS."""
     lines = ci_text.lstrip("﻿").replace("\r\n", "\n").split("\n")
     starts = [i for i, ln in enumerate(lines) if ln.rstrip() == f"  {SWEEP_JOB}:"]
     if len(starts) != 1:
@@ -456,28 +495,59 @@ def ci_sweep_shape(ci_text: str) -> dict:
     nums = [int(x) for x in sh[0].group(1).replace(" ", "").split(",") if x]
     if not nums or nums != list(range(1, len(nums) + 1)):
         raise Refused(f"the shard list is not 1..N ({nums[:5]}…): N could not be read")
+    mx = [(i, m) for i, m in enumerate(map(_MATRIX.fullmatch, code)) if m]
+    if len(mx) != 1:
+        raise Refused(f"the job has {len(mx)} `matrix:` lines, not one")
+    body = list(itertools.takewhile(lambda ln: len(ln) - len(ln.lstrip(" ")) > len(mx[0][1].group(1)),
+                                    code[mx[0][0] + 1:]))
+    if [ln for ln in body if not _SHARDS.fullmatch(ln)]:
+        raise Refused("the job's matrix holds more than `shard: [...]` (an include:, an exclude: or a second "
+                      "dimension): CI cuts by strategy.job-total, which would then differ from the list's length")
     seeds = [(i, m) for i, m in enumerate(map(_SEEDS_SET.fullmatch, code)) if m]
     if len(seeds) != 1 or seeds[0][0] == 0 or not _SCHEDULE_IF.fullmatch(code[seeds[0][0] - 1]):
         raise Refused(f"the job has {len(seeds)} non-empty SEEDS=\"…\" lines; want ONE, directly under "
                       f"`if [ \"$EVENT\" = \"schedule\" ]; then`")
-    n_seeds = len(re.sub(r"\$\(\(.*?\)\)", "X", seeds[0][1].group(1)).split(","))
+    elems = re.split(r",(?![^(]*\)\))", seeds[0][1].group(1))   # a comma inside $(( … )) separates no seeds
+    bad = [e for e in elems if not _SEED_ONE.fullmatch(e)]
+    if bad:
+        raise Refused(f"the schedule's seed {bad[0]!r} is neither a literal integer nor one $(( … )): the number of "
+                      f"seeds CI runs could not be read")
+    inits = [i for i, ln in enumerate(code) if _SEEDS_INIT.fullmatch(ln)]
+    if len(inits) != 1 or inits[0] > seeds[0][0]:
+        raise Refused(f"the job has {len(inits)} `SEEDS=\"\"` resets; want ONE, before the schedule's SEEDS line")
+    args = [i for i, ln in enumerate(code) if ln.count(SEEDS_ARG) == 1]
+    if len(args) != 1 or args[0] < seeds[0][0]:
+        raise Refused(f"{len(args)} lines pass the seeds on as `{SEEDS_ARG}`; want ONE, after the schedule's SEEDS line")
+    other = [ln.strip() for i, ln in enumerate(code)
+             if _SEEDS_WORD.search(ln.replace(SEEDS_ARG, "") if i == args[0] else ln)
+             and i not in (seeds[0][0], inits[0])]
+    if other:
+        raise Refused(f"the job names SEEDS or --seeds outside the three lines this reader knows: {other[0][:80]!r}")
+    n_seeds = len(elems)
     return {"shards": len(nums), "limit": {"schedule": int(lim[0].group(1)), "other": int(lim[0].group(2))},
             "seeds": {"schedule": n_seeds, "other": 1}}
 
 
-def fit_verdicts(worst_s: float, shape: dict, headroom: int) -> list:
-    """PURE. `[(event, fits, line)]`: per event, does `SETUP_S + seeds x worst_s x SLOWDOWN` fit within the
-    budget `limit x 60 - headroom` (the harness's own: `check-plan-code.ci_deadline`, SWEEP_HEADROOM)?"""
+def need_s(worst_s: float, seeds: int, ceiling_s: float) -> float:
+    """PURE. The seconds a shard whose priced work is `worst_s` may take: SETUP_S + seeds x (worst_s x SLOWDOWN +
+    TAIL_RUNS x ceiling_s) — the runner's slowdown on the mean, plus one tail mutant per seed (TAIL_RUNS)."""
+    return SETUP_S + seeds * (worst_s * SLOWDOWN + TAIL_RUNS * ceiling_s)
+
+
+def fit_verdicts(worst_s: float, shape: dict, headroom: int, ceiling_s: float) -> list:
+    """PURE. `[(event, fits, line)]`: per event, does `need_s` fit within the budget `limit x 60 - headroom` (the
+    harness's own: `check-plan-code.ci_deadline`, SWEEP_HEADROOM)? `ceiling_s` is check-plan-code's
+    SUITE_TIMEOUT_CEILING."""
     out = []
     for e in EVENTS:
         limit, seeds = shape["limit"][e], shape["seeds"][e]
         budget = limit * 60 - headroom
-        need = SETUP_S + seeds * worst_s * SLOWDOWN
+        need = need_s(worst_s, seeds, ceiling_s)
         ok = need <= budget
         out.append((e, ok, f"{'FITS' if ok else 'DOES NOT FIT'} — {e}: {SETUP_S} s setup + {seeds} seed(s) x "
-                           f"{worst_s:.0f} s worst shard x {SLOWDOWN} slowdown = {need:.0f} s against a {budget} s "
-                           f"budget ({limit} min less {headroom} s headroom), {100 * (budget - need) / budget:.0f}% "
-                           f"to spare"))
+                           f"({worst_s:.0f} s worst shard x {SLOWDOWN} slowdown + {TAIL_RUNS} x {ceiling_s:.0f} s "
+                           f"tail) = {need:.0f} s against a {budget} s budget ({limit} min less {headroom} s "
+                           f"headroom), {100 * (budget - need) / budget:.0f}% to spare"))
     return out
 
 
@@ -513,6 +583,10 @@ def fit(root: pathlib.Path) -> int:
         costs, why = cpc.sweep_costs_for(root, muts, shape["shards"])
         if costs is None:
             raise Refused(f"the sweep would not cut by the cost table ({why})")
+        ceiling = getattr(cpc, "SUITE_TIMEOUT_CEILING", None)
+        if not isinstance(ceiling, (int, float)) or isinstance(ceiling, bool) or ceiling <= 0:
+            raise Refused(f"check-plan-code's SUITE_TIMEOUT_CEILING is {ceiling!r}, not a positive number of "
+                          f"seconds: the per-mutant tail could not be priced")
     except Refused as exc:
         print(f"CANNOT RUN — treat this as NOT RUN: {exc}", file=sys.stderr)
         return 2
@@ -522,21 +596,22 @@ def fit(root: pathlib.Path) -> int:
     print(f"{len(muts)} mutations in {n} shards: worst shard {worst:.0f} s, best {min(est):.0f} s, priced by "
           f"{costs['sources'][0]}")
     rc = 0
-    for e, ok, line in fit_verdicts(worst, shape, cpc.SWEEP_HEADROOM):
+    for e, ok, line in fit_verdicts(worst, shape, cpc.SWEEP_HEADROOM, ceiling):
         print(line)
         if not ok:
             rc = 1
             budget = shape["limit"][e] * 60 - cpc.SWEEP_HEADROOM
             seeds = shape["seeds"][e]
-            need_n = min_shards(cpc, muts, costs, (budget - SETUP_S) / (seeds * SLOWDOWN), n)
-            need_min = math.ceil((SETUP_S + seeds * worst * SLOWDOWN + cpc.SWEEP_HEADROOM) / 60)
+            cap = ((budget - SETUP_S) / seeds - TAIL_RUNS * ceiling) / SLOWDOWN
+            need_n = min_shards(cpc, muts, costs, cap, n) if cap > 0 else None
+            need_min = math.ceil((need_s(worst, seeds, ceiling) + cpc.SWEEP_HEADROOM) / 60)
             print(f"  to fit {e}: {need_n or 'no number of'} shard(s) at {shape['limit'][e]} min, or "
                   f"{need_min} min at {n} shards (`timeout-minutes: &sweep-limit` in .github/workflows/ci.yml)")
     return rc
 
 
 # ── self-test ────────────────────────────────────────────────────────────────────────────────────
-FIXTURE =HERE / "fixtures" / "sweep-costs" / "shard-excerpt.log"
+FIXTURE = HERE / "fixtures" / "sweep-costs" / "shard-excerpt.log"
 
 
 def _self_test() -> int:
@@ -827,8 +902,9 @@ def _self_test_body() -> int:
                                          "mutations": 3},
                         "scripts/m.py": {"control": 1.0, "recontrol": 1.0, "mutation": 1.0, "samples": 1,
                                          "mutations": 1}}}
+    _man = frozenset({"scripts/a.py", "scripts/h.py", "scripts/m.py", "scripts/zz.py"})   # the current manifests' targets
     try:
-        _k = keep_rows(json.loads(json.dumps(tab)), _old, ["scripts/h.py"])
+        _k = keep_rows(json.loads(json.dumps(tab)), _old, ["scripts/h.py"], _man)
         _k = (_k["targets"]["scripts/h.py"], _k["sources"], _k["defaults"], sorted(_k["targets"]))
     except Exception as exc:
         _k = f"RAISED {exc!r}"
@@ -837,15 +913,15 @@ def _self_test_body() -> int:
          _k, (_old["targets"]["scripts/h.py"], ["run@sha", "hand-timed:scripts/h.py@PR #1 (52 s a mutation)"],
               {"mutation": 3.0, "fixed": 11.0}, ["scripts/a.py", "scripts/b.py", "scripts/h.py"]))
     case("...a kept target the old table has no row for is REFUSED",
-         "no row" in (refusal(keep_rows, json.loads(json.dumps(tab)), _old, ["scripts/zz.py"]) or ""), True)
+         "no row" in (refusal(keep_rows, json.loads(json.dumps(tab)), _old, ["scripts/zz.py"], _man) or ""), True)
     case("...and so is one whose row has no `hand-timed:<target>@` note: only a price a human wrote down is kept",
-         "hand-timed" in (refusal(keep_rows, json.loads(json.dumps(tab)), _old, ["scripts/m.py"]) or ""), True)
+         "hand-timed" in (refusal(keep_rows, json.loads(json.dumps(tab)), _old, ["scripts/m.py"], _man) or ""), True)
     # The case that made --keep: the runs priced explainer-serve.py at 8.4 s, from before its suite grew; the hand
     # row (85 s) is newer. Kept, the HAND price wins, and the defaults still come from the measured rows alone.
     try:
         _k2 = keep_rows(json.loads(json.dumps(tab)),
                         {**_old, "targets": {**_old["targets"], "scripts/a.py": _old["targets"]["scripts/h.py"]},
-                         "sources": _old["sources"] + ["hand-timed:scripts/a.py@x"]}, ["scripts/a.py"])
+                         "sources": _old["sources"] + ["hand-timed:scripts/a.py@x"]}, ["scripts/a.py"], _man)
         _k2 = (_k2["targets"]["scripts/a.py"]["mutation"], _k2["defaults"], _k2["sources"][-1])
     except Exception as exc:
         _k2 = f"RAISED {exc!r}"
@@ -858,7 +934,7 @@ def _self_test_body() -> int:
              "targets": {"scripts/q.py": {"control": 2.0, "recontrol": 2.0, "mutation": 7.0, "samples": 2,
                                           "mutations": 5}}}
     try:
-        _k3 = keep_rows(_tab2, _old, ["scripts/h.py"])
+        _k3 = keep_rows(_tab2, _old, ["scripts/h.py"], _man)
         _k3 = (sorted(_k3["targets"]), _k3["sources"], _k3["defaults"])
     except Exception as exc:
         _k3 = f"RAISED {exc!r}"
@@ -866,14 +942,32 @@ def _self_test_body() -> int:
          _k3, (["scripts/h.py", "scripts/q.py"], ["other@sha2", "hand-timed:scripts/h.py@PR #1 (52 s a mutation)"],
                {"mutation": 7.0, "fixed": 4.0}))
 
+    # ⟳ r1 fold (Claude F5): `keep` is a SET, and a kept target must still be in the manifests.
+    _note = "hand-timed:scripts/h.py@PR #1 (52 s a mutation)"
+    try:
+        _k4 = keep_rows(json.loads(json.dumps(tab)), _old, ["scripts/h.py", "scripts/h.py"], _man)
+        # the re-keep's manifests hold ONLY the kept target: nothing else needs to be present
+        _k4 = (_k4["sources"].count(_note), keep_rows(json.loads(json.dumps(tab)), _k4, ["scripts/h.py"],
+                                                      frozenset({"scripts/h.py"}))["sources"].count(_note))
+    except Exception as exc:
+        _k4 = f"RAISED {exc!r}"
+    case("⭐ #754 r1 F5: a target named twice in --keep is kept ONCE (one note), so the next rebuild can keep it again",
+         _k4, (1, 1))
+    case("...and a kept target no mutation in the current manifests names is REFUSED, never carried as a stale row",
+         "no mutation in the current manifests" in (refusal(keep_rows, json.loads(json.dumps(tab)), _old,
+                                                            ["scripts/h.py"], frozenset({"scripts/m.py"})) or ""),
+         True)
+
     # ── backlog #754 C1: the cut's HEADROOM is stated and checked against the committed ci.yml ──
+    _CMD = '          python3 scripts/check-plan-code.py --mutate . --event "$EVENT" ${SEEDS:+--seeds "$SEEDS"}'
     def _ci(limit="${{ github.event_name == 'schedule' && 100 || 50 }}", shards="[1, 2, 3]",
-            seeds='SEEDS="0,$(( 1 + RUN_ID % 4294967295 ))"'):
+            seeds='SEEDS="0,$(( 1 + RUN_ID % 4294967295 ))"', matrix_extra="", after_if="", cmd=_CMD):
         return ("jobs:\n  verify:\n    timeout-minutes: 30\n"
                 f"  mutation-sweep:\n    runs-on: ubuntu-latest\n    # timeout-minutes: &sweep-limit 1 in a comment\n"
-                f"    timeout-minutes: &sweep-limit {limit}\n    strategy:\n      matrix:\n"
-                f"        shard: {shards}\n    steps:\n      - run: |\n          SEEDS=\"\"\n"
-                f"          if [ \"$EVENT\" = \"schedule\" ]; then\n            {seeds}\n          fi\n"
+                f"    timeout-minutes: &sweep-limit {limit}\n    strategy:\n      fail-fast: false\n      matrix:\n"
+                f"        shard: {shards}\n{matrix_extra}    steps:\n      - run: |\n          SEEDS=\"\"\n"
+                f"          if [ \"$EVENT\" = \"schedule\" ]; then\n            {seeds}\n          fi\n{after_if}"
+                f"{cmd}\n"
                 "  after:\n    runs-on: x\n")
     def _val(fn, *a):
         """`fn(*a)`, or the refusal / crash it raised as a string — a case never tracebacks."""
@@ -898,14 +992,46 @@ def _self_test_body() -> int:
          "SEEDS" in (refusal(ci_sweep_shape, _ci().replace('"schedule" ]; then', '"push" ]; then')) or ""), True)
     case("...and a file with no sweep job is REFUSED", "mutation-sweep" in (refusal(ci_sweep_shape, "jobs:\n  x:\n") or ""),
          True)
-    # The bound: SETUP_S + seeds x worst x SLOWDOWN <= limit x 60 - headroom. At limits 100/50, headroom 120:
-    # the schedule fits up to (6000 - 120 - 60) / (2 x 1.44) = 2020.8 s, every other event to 2820 / 1.44 = 1958.3 s.
+    # ⟳ r1 fold (Codex C1 = Claude F2): the count CI runs must be the count read. Each variant below makes CI run a
+    # different number of seeds than the `SEEDS="…"` line spells (or could), and each was rc 0 before the fold.
+    _rf = lambda text, word: word in (refusal(ci_sweep_shape, text) or "")
+    case("⭐ #754 r1 F2: a seed that is neither a literal integer nor ONE $(( … )) is REFUSED — a variable, a "
+         "workflow expression, a command substitution, two expansions run together",
+         [_rf(_ci(seeds=v), "neither a literal") for v in ('SEEDS="$SWEEP_SEEDS"', 'SEEDS="0,${{ vars.SEEDS }}"',
+                                                           'SEEDS="$(cat seeds)"', 'SEEDS="0,$((1))$((2))"')],
+         [True, True, True, True])
+    case("⭐ #754 r1 C1: any OTHER line that writes SEEDS or passes --seeds is REFUSED — an append, an export, a read, "
+         "a literal --seeds on the command",
+         [_rf(_ci(after_if=v), "outside the three lines") for v in ('          SEEDS+=",42"\n',
+                                                                    '          export SEEDS="0,1,2"\n',
+                                                                    '          read -r SEEDS < seeds.txt\n')]
+         + [_rf(_ci(cmd=_CMD + " --seeds 0,1,2"), "outside the three lines")],
+         [True, True, True, True])
+    case("...and so is a second SEEDS=\"\" reset (it would clear the schedule's list)",
+         _rf(_ci(after_if='          SEEDS=""\n'), "resets"), True)
+    case("...and a job whose command does not pass SEEDS on as ${SEEDS:+--seeds \"$SEEDS\"}, exactly once",
+         [_rf(_ci(cmd='          python3 scripts/check-plan-code.py --mutate .'), "pass the seeds on"),
+          _rf(_ci(cmd=_CMD + ' ${SEEDS:+--seeds "$SEEDS"}'), "pass the seeds on")], [True, True])
+    # ⟳ r1 fold (Codex C2 = Claude F4): CI cuts by strategy.job-total, so the matrix must be the shard list alone.
+    case("⭐ #754 r1 F4: a matrix with an exclude:, an include: or a second dimension is REFUSED (job-total would "
+         "differ from the list's length)",
+         [_rf(_ci(matrix_extra=v), "more than `shard:") for v in ("        exclude:\n          - shard: 3\n",
+                                                                  "        include:\n          - shard: 4\n",
+                                                                  "        os: [a, b]\n")],
+         [True, True, True])
+    # The bound: SETUP_S + seeds x (worst x SLOWDOWN + TAIL_RUNS x ceiling) <= limit x 60 - headroom. At limits
+    # 100/50, headroom 120, a 100 s ceiling (tail 2 x 100 = 200 s per seed): every other event fits up to
+    # (2880 - 60 - 200) / 1.44 = 1819.4 s; the schedule up to ((5880 - 60) / 2 - 200) / 1.44 = 1881.9 s.
+    # ⟳ r1 fold (Claude F1): the tail term is per SEED — a tail added once would let the schedule fit to 1951 s.
     _sh = {"shards": 3, "limit": {"schedule": 100, "other": 50}, "seeds": {"schedule": 2, "other": 1}}
-    _fits = lambda w: (lambda r: r if isinstance(r, str) else {e: ok for e, ok, _ in r})(_val(fit_verdicts, w, _sh, 120))
-    case("⭐ #754 C1: a worst shard of 1958 s fits both events; 1959 s fails the 50-minute one alone; 2021 s fails both",
-         (_fits(1958), _fits(1959), _fits(2021)),
+    _fits = lambda w: (lambda r: r if isinstance(r, str) else {e: ok for e, ok, _ in r})(
+        _val(fit_verdicts, w, _sh, 120, 100))
+    case("⭐ #754 r1 F1: with one slow mutant's tail per seed, a worst shard of 1819 s fits both events; 1820 s fails "
+         "the 50-minute one alone; 1882 s fails both",
+         (_fits(1819), _fits(1820), _fits(1882)),
          ({"schedule": True, "other": True}, {"schedule": True, "other": False}, {"schedule": False, "other": False}))
-    case("...the constants it states are the ones measured (1.44 slowdown, 60 s setup)", (SLOWDOWN, SETUP_S), (1.44, 60))
+    case("...the constants it states are the ones measured (1.44 slowdown, 60 s setup) and the tail is the first run "
+         "plus the survivor's ONE re-run (2)", (SLOWDOWN, SETUP_S, TAIL_RUNS), (1.44, 60, 2))
     # min_shards: ten targets, one 100 s mutation each, no fixed cost -> the worst shard is 100 x ceil(10 / N).
     _ten = [{"file": f"scripts/t{i}.py", "name": f"m{i}"} for i in range(10)]
     _c10, _ = cpc.parse_sweep_costs(json.dumps({"schema": 1, "sources": ["x"], "defaults": {"mutation": 1, "fixed": 0},
@@ -919,10 +1045,13 @@ def _self_test_body() -> int:
     case("⛔ #754 C1: --fit with no ci.yml to read is CANNOT RUN (rc 2), never a pass",
          (rc, "CANNOT RUN" in _err.getvalue()), (2, True))
     # --fit end to end over a STUB check-plan-code (fit reads only these names): ten 1-item mutations, a
-    # round-robin cut, each item `unit` seconds, in 3 shards at limits 100/50. unit 100 -> worst 400 s, fits both;
-    # unit 600 -> worst 2400 s: 60 + 2400 x 1.44 = 3516 > 2880 and 60 + 2 x 3456 = 6972 > 5880, so both fail, and
-    # N=4 (ceil(10/4) x 600 = 1800 s, under both caps) or ceil((3516 + 120) / 60) = 61 minutes would fit the other.
-    def _fit_at(unit):
+    # round-robin cut, each item `unit` seconds, in 3 shards at limits 100/50, the stub's ceiling 400 s (tail 800 s a
+    # seed). unit 100 -> worst 400 s: 60 + 576 + 800 = 1436 and 60 + 2 x 1376 = 2812, fits both. unit 600 -> worst
+    # 2400 s: 60 + 3456 + 800 = 4316 > 2880 and 60 + 2 x 4256 = 8572 > 5880, both fail. Caps: other (2820 - 800) /
+    # 1.44 = 1403 s, schedule (2910 - 800) / 1.44 = 1465 s, so N=5 (ceil(10/5) x 600 = 1200 s; N=4's 1800 s is over
+    # both — without the tail it would fit, ⟳ r1 F1), or ceil((4316 + 120) / 60) = 74 and ceil((8572 + 120) / 60) =
+    # 145 minutes. The stub's ceiling is NOT check-plan-code's 600: read from it, a copied 600 would print 81 and 185.
+    def _fit_at(unit, ceiling="SUITE_TIMEOUT_CEILING = 400\n"):
         with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()) as _o, \
                 contextlib.redirect_stderr(io.StringIO()) as _e:
             _r = pathlib.Path(td)
@@ -930,7 +1059,7 @@ def _self_test_body() -> int:
             (_r / ".github" / "workflows" / "ci.yml").write_text(_ci(), encoding="utf-8")
             (_r / "scripts").mkdir()
             (_r / "scripts" / "check-plan-code.py").write_text(
-                'SWEEP_JOB = "mutation-sweep"\nSWEEP_HEADROOM = 120\n'
+                'SWEEP_JOB = "mutation-sweep"\nSWEEP_HEADROOM = 120\n' + ceiling +
                 'def load_manifests(root): return [{"file": "t", "name": str(i)} for i in range(10)], []\n'
                 'def sweep_costs_for(root, m, n): return {"sources": ["s@x"]}, None\n'
                 'def sweep_partition(m, n, c): return [m[i::n] for i in range(n)]\n'
@@ -940,8 +1069,14 @@ def _self_test_body() -> int:
     _f_ok, _f_bad = _fit_at(100), _fit_at(600)
     case("⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that "
          "would fit",
-         (_f_ok[0], _f_bad[0], _f_bad[1].count("DOES NOT FIT"), "to fit other: 4 shard(s) at 50 min, or 61 min at 3" in _f_bad[1],
-          "to fit schedule: 4 shard(s)" in _f_bad[1]), (0, 1, 2, True, True))
+         (_f_ok[0], _f_bad[0], _f_bad[1].count("DOES NOT FIT"), "to fit other: 5 shard(s) at 50 min, or 74 min at 3" in _f_bad[1],
+          "to fit schedule: 5 shard(s) at 100 min, or 145 min at 3" in _f_bad[1],
+          # the verdicts' own seconds, priced at the stub's 400 s ceiling (a copied 600 gives 3612 / 1836 s)
+          "x 400 s tail) = 2812 s" in _f_ok[1], "x 400 s tail) = 1436 s" in _f_ok[1]), (0, 1, 2, True, True, True, True))
+    _f_noc = [_fit_at(100, c) for c in ("", "SUITE_TIMEOUT_CEILING = 0\n", "SUITE_TIMEOUT_CEILING = '600'\n")]
+    case("⛔ #754 r1 F1: --fit whose check-plan-code has no positive SUITE_TIMEOUT_CEILING (absent, 0, a string) is "
+         "CANNOT RUN (rc 2): the tail is never priced at a guess",
+         [(r, "SUITE_TIMEOUT_CEILING" in o) for r, o in _f_noc], [(2, True)] * 3)
     print(f"{passed}/{passed + failed} passed")
     return 1 if failed else 0
 
@@ -978,7 +1113,11 @@ def main(argv: "list | None" = None) -> int:
     try:
         table, notes = tabulate(runs)
         if a.keep:
-            table = keep_rows(table, old, a.keep)
+            muts, problems = _load_cpc(HERE.parent).load_manifests(HERE.parent)
+            if problems:
+                raise Refused(f"--keep checks each target against the current manifests, which do not load: "
+                              f"{problems[:2]}")
+            table = keep_rows(table, old, a.keep, frozenset(m["file"] for m in muts))
     except Refused as exc:
         print(f"REFUSED — {exc}", file=sys.stderr)
         return 1

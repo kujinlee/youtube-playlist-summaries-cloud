@@ -1947,7 +1947,11 @@ EXPECTED_MUTATIONS = {
     # ⟳ backlog #754 (2026-11-30): 36 -> 57. C1, the cut's headroom checked against ci.yml (`--fit`): the
     # slowdown and setup constants (2), the per-event budget arithmetic (3), the ci.yml shape reader (6),
     # min_shards (2), --fit's exits and its minutes (3). C2, `--keep` carrying hand rows (5).
-    "scripts/sweep-costs.py": 57,
+    # ⟳ 57 -> 74, backlog #754 r1 fold (3 re-bound, 17 new): the seed reading — each seed a literal or one $(( )) (2),
+    # no other line naming SEEDS/--seeds (3), one reset (1), one SEEDS_ARG command (1); the matrix is the shard list
+    # alone (2); the per-mutant tail — dropped, once per shard, one run, a copied 600, the N cap, no ceiling (6);
+    # --keep as a set and against the manifests (2).
+    "scripts/sweep-costs.py": 74,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which
