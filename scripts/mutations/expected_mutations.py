@@ -1126,7 +1126,10 @@ EXPECTED_MUTATIONS = {
     # refusal without --event. Each red on a staged copy outside the repository.
     # ⟳ 2026-11-15, backlog #651 r1 fold (Codex): 369 -> 370. The sample taking the HIGHEST-ranked targets — every
     # earlier sample case held under either direction; the new one ranks hand-written digests itself.
-    "scripts/check-plan-code.py": 370,   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
+    # ⟳ 2026-12-01, backlog #754 r2 fold (Codex High): 370 -> 375. The runtime headroom check — main() asks it
+    # on CI (1), with the seeds it received (1); it prices the WORST shard (1), in seconds (1); an unloadable rule
+    # is CANNOT RUN (1).
+    "scripts/check-plan-code.py": 375,   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
     # entry for the collapse back to `scripts/` only (the hole Codex PROVED with
     # .agents/skills/shared/handoff-path.md, 25/25 -> 24/25) and one for dropping the `docs`
     # exclusion, which would revert backlog #173's pinned decision and its whole saving.
@@ -1951,7 +1954,10 @@ EXPECTED_MUTATIONS = {
     # no other line naming SEEDS/--seeds (3), one reset (1), one SEEDS_ARG command (1); the matrix is the shard list
     # alone (2); the per-mutant tail — dropped, once per shard, one run, a copied 600, the N cap, no ceiling (6);
     # --keep as a set and against the manifests (2).
-    "scripts/sweep-costs.py": 74,
+    # ⟳ 74 -> 80, backlog #754 r2 fold (2 re-bound to `fits`, 6 new): `fits` at the boundary (1) and wired into
+    # fit_verdicts (1); fit_refusal's seed count (1), its refusal (1), no --seeds as one run (1); a step-level
+    # timeout-minutes refused (1).
+    "scripts/sweep-costs.py": 80,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which

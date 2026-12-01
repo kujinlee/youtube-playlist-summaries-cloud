@@ -4641,5 +4641,60 @@
       ]
     ],
     "expect": "...and --sample-key without --event is refused before measuring, rc=2"
+  },
+  {
+    "name": "backlog #754 r2: main() never asks the runtime fit",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if _ci and shard is not None and _costs is not None:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "⭐ #754 r2: on CI, main() REFUSES a sweep whose RECEIVED seeds do not fit the job's limit — 3 seeds at 60 min, rc=2, CANNOT RUN naming the seeds and the budget, and NO suite started"
+  },
+  {
+    "name": "backlog #754 r2: main() prices the run as one seed",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "_costs, seeds, int(os.environ[LIMIT_VAR]))",
+        "_costs, None, int(os.environ[LIMIT_VAR]))"
+      ]
+    ],
+    "expect": "⭐ #754 r2: on CI, main() REFUSES a sweep whose RECEIVED seeds do not fit the job's limit — 3 seeds at 60 min, rc=2, CANNOT RUN naming the seeds and the budget, and NO suite started"
+  },
+  {
+    "name": "backlog #754 r2: sweep_fit_refusal prices the BEST shard",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    worst = max(shard_estimate(p, costs) for p in sweep_partition(pool, total, costs))",
+        "    worst = min(shard_estimate(p, costs) for p in sweep_partition(pool, total, costs))"
+      ]
+    ],
+    "expect": "⭐ #754 r2: sweep_fit_refusal prices the cut's WORST shard in seconds — one run fits, two seeds are refused — and a headroom rule it cannot load is CANNOT RUN, never a pass"
+  },
+  {
+    "name": "backlog #754 r2: sweep_fit_refusal leaves the worst shard in ms",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "sweep_partition(pool, total, costs)) / 1000\n",
+        "sweep_partition(pool, total, costs))\n"
+      ]
+    ],
+    "expect": "⭐ #754 r2: sweep_fit_refusal prices the cut's WORST shard in seconds — one run fits, two seeds are refused — and a headroom rule it cannot load is CANNOT RUN, never a pass"
+  },
+  {
+    "name": "backlog #754 r2: a headroom rule that cannot load is a pass",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        return (f\"CANNOT RUN — the sweep's headroom rule",
+        "        return None\n        return (f\"CANNOT RUN — the sweep's headroom rule"
+      ]
+    ],
+    "expect": "⭐ #754 r2: sweep_fit_refusal prices the cut's WORST shard in seconds — one run fits, two seeds are refused — and a headroom rule it cannot load is CANNOT RUN, never a pass"
   }
 ]
