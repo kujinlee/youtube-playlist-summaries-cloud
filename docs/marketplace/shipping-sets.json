@@ -190,6 +190,7 @@
     "scripts/regen-pages.py",
     "scripts/session-state.py",
     "skills/explain-topic/SKILL.md",
+    "skills/explain-topic/seed-page.html",
     "skills/needs-you/SKILL.md",
     "skills/shared/corpus-search.md",
     "skills/shared/explainer-delivery.md",
@@ -367,9 +368,10 @@
     },
     "skill-explain-topic": {
      "files": [
-      "skills/explain-topic/SKILL.md"
+      "skills/explain-topic/SKILL.md",
+      "skills/explain-topic/seed-page.html"
      ],
-     "expected_count": 1
+     "expected_count": 2
     }
    }
   },

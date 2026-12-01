@@ -24,7 +24,8 @@ WHAT IT DOES
      this script itself delimited when it composed that page (`TRAY_BEGIN`/`TRAY_END`);
   3. splices them into the supplied content fragment, with a small variable shim so the tray's
      palette hooks resolve against whatever palette the content uses;
-  4. writes the result to ~/explainers/ so `explainer-serve.py` serves it and `/latest` finds it.
+  4. writes the result to the page root — `EXPLAINER_SERVE_ROOT`, else ~/explainers/ — so
+     `explainer-serve.py` serves it and `/latest` finds it.
 
 FAIL LOUD, NEVER SILENT
 -----------------------
@@ -35,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 266 cases
+    python3 scripts/brief-compose.py --self-test  # 272 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -73,7 +74,30 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
 
-ROOT = pathlib.Path.home() / "explainers"
+REPO = pathlib.Path(__file__).resolve().parent.parent
+# The first page in a project has no page to lift a tray from; this one ships with the skill
+# (explain wave 1, plan Task 10). Every refusal about a missing tray ends with this remedy.
+SEED_PAGE = ".agents/skills/explain-topic/seed-page.html"
+SEED_REMEDY = f"--source {SEED_PAGE}"
+
+
+def served_root(env=os.environ) -> pathlib.Path:
+    """The page root: `EXPLAINER_SERVE_ROOT` when set, else `~/explainers` — the ONE rule
+    `explainer-serve.py` (its `ROOT`) and `ask_answerer.served_root` follow too, read at CALL time.
+
+    A project's pages live in its own `docs/explainers/` (spec §8 Q4-A), so the contract runs this
+    with the variable set. A set variable that names no directory is REFUSED, never created: a
+    typo would otherwise scatter pages into a folder no server serves.
+    """
+    raw = (env.get("EXPLAINER_SERVE_ROOT") or "").strip()
+    if not raw:
+        return pathlib.Path.home() / "explainers"
+    p = pathlib.Path(raw).expanduser()
+    if not p.is_dir():
+        what = "a file, not a directory" if p.exists() else "no directory"
+        raise SystemExit(f"brief-compose: EXPLAINER_SERVE_ROOT names {what}: {p} — point "
+                         "EXPLAINER_SERVE_ROOT at the project's docs/explainers directory, or unset it.")
+    return p
 TRAY_MARKERS = ('id="tray"', 'id="qbox"', "/questions")
 # The tray script styles a status chip through these; the content page may not define them.
 #
@@ -115,7 +139,10 @@ SHIM = """
             `--structure` already has a light and a dark value, so accent parity is a
             consequence rather than a second thing to keep in sync. `--em` has no existing
             source and therefore needs an explicit pair -- see the dark block. */
-         --accent: var(--structure, #33607a); --em: #2d4a7c; }
+         --accent: var(--structure, #33607a); --em: #2d4a7c;
+         /* `--mono`: the tray's mode chip reads it, and a project's FIRST fragment (explain
+            wave 1 Task 10, composed from the seed page) need not declare a font stack. */
+         --mono: ui-monospace, Menlo, monospace; }
   /* ⛔ `--em`'s SECOND HALF IS KEYED ON THE THEME ATTRIBUTE, NOT ON THE MEDIA QUERY, and
      that placement is the whole point. Putting it in the OS-dark block made the compose
      fail immediately and correctly: a media query contributes NO specificity, so a page
@@ -763,12 +790,12 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
 
     An explicit `--source` is honoured even if it names the output: the caller stated it.
 
-    ⚠ `root` resolves at CALL time, not at `def` time. Binding `ROOT` as the default value
+    ⚠ `root` resolves at CALL time, not at `def` time. Binding the root as the default value
     would freeze the reader's real `~/explainers` into the signature, and `--self-test` could
     then never drive `main()` against a temp directory — the wiring that passes `exclude`
     would be guarded by nothing.
     """
-    root = ROOT if root is None else root
+    root = served_root() if root is None else root
     if explicit:
         p = pathlib.Path(explicit).expanduser()
         if not p.is_file():
@@ -777,7 +804,8 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
             raise SystemExit(f"brief-compose: --source has no Ask tray: {p}")
         return p
     if not root.is_dir():
-        raise SystemExit(f"brief-compose: no explainer directory at {root} — run /explain-topic once first")
+        raise SystemExit(f"brief-compose: no explainer directory at {root}. For a project's first page, "
+                         f"create it and re-run with\n  {SEED_REMEDY}")
     skip = exclude.resolve() if exclude else None
     for p in sorted(root.glob("*.html"), key=lambda f: f.stat().st_mtime, reverse=True):
         if skip and p.resolve() == skip:
@@ -785,8 +813,8 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
         if has_tray(p.read_text(encoding="utf-8", errors="ignore")):
             return p
     raise SystemExit(
-        f"brief-compose: no page in {root} contains an Ask tray. "
-        "Run /explain-topic once to produce one, then re-run. Refusing to write a brief without it."
+        f"brief-compose: no page in {root} contains an Ask tray. Refusing to write a brief without "
+        f"it. For a project's first page, re-run with\n  {SEED_REMEDY}"
     )
 
 
@@ -1888,7 +1916,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--slug", help="short slug for the filename, e.g. backlog-36")
     ap.add_argument("--title", default="Brief", help="document title")
     ap.add_argument("--source", help="explainer to lift the tray from (default: newest with one)")
-    ap.add_argument("--out", help="output path (default: ~/explainers/<date>-brief-<slug>.html)")
+    ap.add_argument("--out", help="output path (default: <EXPLAINER_SERVE_ROOT, else ~/explainers>/<date>-brief-<slug>.html)")
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args(argv)
 
@@ -1899,10 +1927,11 @@ def main(argv: list[str]) -> int:
 
     # ⚠ `out` is resolved BEFORE the source scan, because the scan needs to exclude it —
     # a page that lifts from itself pins its tray to its own copy for good (backlog #106).
+    root = served_root()
     out = pathlib.Path(a.out).expanduser() if a.out else (
-        ROOT / f"{_dt.date.today():%Y-%m-%d}-brief-{a.slug}.html"
+        root / f"{_dt.date.today():%Y-%m-%d}-brief-{a.slug}.html"
     )
-    src = find_source(a.source, exclude=out)
+    src = find_source(a.source, root=root, exclude=out)
     # ⚠ The fragment is read BEFORE the tray is extracted: an UNMARKED source is scanned by
     # selector, and the scan needs the fragment's own CSS to tell a page-specific `#tray …`
     # override from a real tray rule (r1 Codex). A MARKED source ignores it entirely — that
@@ -3032,7 +3061,7 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
 
     # ── BACKLOG #88: THE SOURCE MUST TRAVEL WITH THE PAGE ────────────────────
     # ⚠ DRIVES main() FOR REAL, and passes --out into a TEMP DIR on purpose.
-    # `ROOT` is bound at import from `Path.home()`, so a case that let the default
+    # The default root is `~/explainers` when the variable is unset, so a case that let the default
     # path apply would write into the READER'S LIVE ~/explainers/ — a self-test
     # that pollutes the artifact it is testing, which is the recorded
     # "an instrument that edits the repo corrupts its peers" defect one directory over.
@@ -3334,12 +3363,19 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
         os.utime(_self, (2 ** 31, 2 ** 31))
         _frag = _r / "f.html"
         _frag.write_text(content, encoding="utf-8")
-        _saved = ROOT
-        globals()["ROOT"] = _r
+        _saved = os.environ.get("EXPLAINER_SERVE_ROOT")
+        os.environ["EXPLAINER_SERVE_ROOT"] = str(_r)
         try:
+            # A refusal is this case's FAILURE, not the suite's: caught, so the red names the case
+            # (a composer ignoring EXPLAINER_SERVE_ROOT refuses here — explain wave 1 Task 10).
             _rc = main(["--content", str(_frag), "--slug", "z", "--out", str(_self)])
+        except SystemExit as _e:
+            _rc = f"refused: {_e}"
         finally:
-            globals()["ROOT"] = _saved
+            if _saved is None:
+                os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+            else:
+                os.environ["EXPLAINER_SERVE_ROOT"] = _saved
         _written = _self.read_text(encoding="utf-8")
         case("main lifts from the OTHER page, not the one it is overwriting",
              _rc == 0 and "#tray{a:1}" in _written and "#tray{zz:9}" not in _written)
@@ -4020,6 +4056,87 @@ const out = {};
          and vars_read_anywhere(_rule(".ex-decision-count.all-done")) == _done_reads
          and all(_blk_value(body, "--decided-bg") != _blk_value(body, "--decide-bg") != ""
                  for body in _blocks.values()))
+
+    # ── EXPLAIN WAVE 1, plan Task 10 (spec §8 Q4-A): THE PAGE ROOT IS PER PROJECT ─────────────────
+    # One rule in three scripts: `EXPLAINER_SERVE_ROOT` when set, else `~/explainers`. Every case
+    # below runs under a TEMPORARY HOME and root — never the reader's real `~/explainers`.
+    import subprocess
+
+    @contextlib.contextmanager
+    def _env_as(**kv):
+        saved = {k: os.environ.get(k) for k in kv}
+        try:
+            for k, v in kv.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            yield
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    with tempfile.TemporaryDirectory() as _td:
+        _t = pathlib.Path(_td)
+        _home, _root = _t / "home", _t / "root"
+        (_home / "explainers").mkdir(parents=True)
+        _root.mkdir()
+        (_root / "a.html").write_text(good, encoding="utf-8")
+        (_home / "explainers" / "b.html").write_text(good.replace("#tray{a:1}", "#tray{zz:9}"), encoding="utf-8")
+        _f = _t / "f.html"
+        _f.write_text(content, encoding="utf-8")
+        _before = sorted(p.name for p in (_home / "explainers").iterdir())
+        # A CHILD with HOME inside the temp dir: `Path.home()` is read in the child, so even a composer
+        # that ignores the variable writes into the temp HOME, never the reader's real one.
+        _rc = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--content", str(_f),
+                              "--slug", "rootcase"], capture_output=True, text=True, timeout=120,
+                             env={**os.environ, "HOME": str(_home), "EXPLAINER_SERVE_ROOT": str(_root)}).returncode
+        _made = sorted(_root.glob("*-brief-rootcase.html"))
+        case("⭐ EXPLAINER_SERVE_ROOT roots the composer: the page is written under it, its tray is lifted "
+             "from it, and nothing under ~/explainers is read or written (explain wave 1 Task 10)",
+             _rc == 0 and len(_made) == 1 and "#tray{a:1}" in _made[0].read_text(encoding="utf-8")
+             and "#tray{zz:9}" not in _made[0].read_text(encoding="utf-8")
+             and sorted(p.name for p in (_home / "explainers").iterdir()) == _before)
+        with _env_as(HOME=str(_home)):
+            _unset = served_root({})
+            _blank = served_root({"EXPLAINER_SERVE_ROOT": "  "})
+        case("...and unset (or blank) it is ~/explainers, as before (explain wave 1 Task 10)",
+             _unset == _blank == _home / "explainers" and served_root({"EXPLAINER_SERVE_ROOT": str(_root)}) == _root)
+        _file = _t / "a-file"
+        _file.write_text("x", encoding="utf-8")
+        _bad = [_refusal_for_fn(lambda p=p: served_root({"EXPLAINER_SERVE_ROOT": str(p)}))
+                for p in (_t / "missing", _file)]
+        case("⭐ a root naming a missing directory or a file is refused, and the sentence names the path and "
+             "EXPLAINER_SERVE_ROOT (explain wave 1 Task 10)",
+             all(m and "EXPLAINER_SERVE_ROOT" in m for m in _bad)
+             and str(_t / "missing") in _bad[0] and str(_file) in _bad[1])
+        _empty = _t / "empty"
+        _empty.mkdir()
+        _gone = _t / "no-home"
+        _msgs = [_refusal_for_fn(lambda: find_source(None, root=_empty)),
+                 _refusal_for_fn(lambda: find_source(None, root=_gone / "explainers"))]
+        case("⭐ an empty root with no --source is refused, and the refusal's last line gives the --source "
+             "argument; so does a missing ~/explainers (explain wave 1 Task 10)",
+             all(m and m.splitlines()[-1].rstrip().endswith(SEED_REMEDY) for m in _msgs))
+        _seed = REPO / SEED_PAGE
+        _out5 = _empty / "2026-01-02-brief-seeded.html"
+        with _env_as(HOME=str(_home), EXPLAINER_SERVE_ROOT=str(_empty)), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                _rc5 = main(["--content", str(_f), "--slug", "seeded", "--source", str(_seed), "--out", str(_out5)])
+            except SystemExit as _e:
+                _rc5 = f"refused: {_e}"
+        case("⭐ following the remedy — the same empty root, --source the seed page — composes a page that "
+             "holds id=\"qbox\" (explain wave 1 Task 10)",
+             _rc5 == 0 and _out5.is_file() and 'id="qbox"' in _out5.read_text(encoding="utf-8"))
+        _seed_text = _seed.read_text(encoding="utf-8") if _seed.is_file() else ""
+        _fresh = _out5.read_text(encoding="utf-8") if _out5.is_file() else ""
+        case("⭐ the seed is current: its tray equals the tray lifted from a page this composer just built from "
+             "it (explain wave 1 Task 10)",
+             bool(_seed_text) and bool(_fresh) and has_tray(_seed_text)
+             and extract_tray(_seed_text) == extract_tray(_fresh))
 
 
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s

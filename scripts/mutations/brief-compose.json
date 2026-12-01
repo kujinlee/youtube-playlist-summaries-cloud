@@ -1699,5 +1699,53 @@
       ]
     ],
     "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+  },
+  {
+    "name": "served_root ignores EXPLAINER_SERVE_ROOT, so a project's pages land in ~/explainers (explain wave 1 Task 10)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    raw = (env.get(\"EXPLAINER_SERVE_ROOT\") or \"\").strip()\n",
+        "    raw = (env.get(\"EXPLAINER_SERVE_ROOT_X\") or \"\").strip()\n"
+      ]
+    ],
+    "expect": [
+      "main lifts from the OTHER page, not the one it is overwriting",
+      "⭐ EXPLAINER_SERVE_ROOT roots the composer: the page is written under it, its tray is lifted from it, and nothing under ~/explainers is read or written (explain wave 1 Task 10)",
+      "...and unset (or blank) it is ~/explainers, as before (explain wave 1 Task 10)"
+    ]
+  },
+  {
+    "name": "the no-tray refusal drops the remedy, so a project's first page has no way forward (explain wave 1 Task 10)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        f\"it. For a project's first page, re-run with\\n  {SEED_REMEDY}\"\n",
+        "        f\"it.\"\n"
+      ]
+    ],
+    "expect": "⭐ an empty root with no --source is refused, and the refusal's last line gives the --source argument; so does a missing ~/explainers (explain wave 1 Task 10)"
+  },
+  {
+    "name": "the missing-directory refusal drops the remedy (explain wave 1 Task 10)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                         f\"create it and re-run with\\n  {SEED_REMEDY}\")",
+        "                         f\"create it.\")"
+      ]
+    ],
+    "expect": "⭐ an empty root with no --source is refused, and the refusal's last line gives the --source argument; so does a missing ~/explainers (explain wave 1 Task 10)"
+  },
+  {
+    "name": "the composer changes the tray script it emits and the seed is not rebuilt (explain wave 1 Task 10)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    doc = compose(content, a.title, css, markup, script,\n",
+        "    doc = compose(content, a.title, css, markup, script.replace(\"</script>\", \"/* a tray change */</script>\"),\n"
+      ]
+    ],
+    "expect": "⭐ the seed is current: its tray equals the tray lifted from a page this composer just built from it (explain wave 1 Task 10)"
   }
 ]

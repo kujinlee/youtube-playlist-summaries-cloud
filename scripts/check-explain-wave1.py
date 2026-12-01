@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 80 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 85 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
 """
 from __future__ import annotations
@@ -188,22 +188,26 @@ def tracked_tree(src: Path, dst: Path, drop=()) -> Path:
     return _copy(src, dst, set(_css().tracked(src)) - set(drop), None)
 
 
-def _env(tree: Path, port=None) -> dict:
+def _env(tree: Path, port=None, root=None) -> dict:
+    """The child's environment: HOME inside the tree; with a port or a `root` (a path relative to the tree, default
+    `explainers`), `EXPLAINER_SERVE_ROOT` names that directory, created; with a port, `EXPLAINER_SERVE_PORT` too."""
     fg = _fixture_git()
     (tree / "home").mkdir(exist_ok=True)
     env = {**fg.env(HOME=str(tree / "home")), **{k: os.environ[k] for k in fg.PROCESS_PASSED if k in os.environ}}
+    if port is not None or root is not None:
+        (tree / (root or "explainers")).mkdir(parents=True, exist_ok=True)
+        env.update(EXPLAINER_SERVE_ROOT=str(tree / (root or "explainers")))
     if port is not None:
-        (tree / "explainers").mkdir(exist_ok=True)
-        env.update(EXPLAINER_SERVE_ROOT=str(tree / "explainers"), EXPLAINER_SERVE_PORT=str(port))
+        env.update(EXPLAINER_SERVE_PORT=str(port))
     return env
 
 
-def run_child(tree: Path, argv, port=None, timeout=120):
+def run_child(tree: Path, argv, port=None, timeout=120, root=None):
     """(rc, output) of `python3 <argv>` in the tree. The output goes to a FILE, never a pipe: a daemon the child
     forks inherits it, and a pipe would hold this call open until the daemon exits."""
     with tempfile.TemporaryFile("w+") as out:
         try:
-            rc = subprocess.run([sys.executable, *argv], cwd=tree, env=_env(tree, port), stdin=subprocess.DEVNULL,
+            rc = subprocess.run([sys.executable, *argv], cwd=tree, env=_env(tree, port, root), stdin=subprocess.DEVNULL,
                                 stdout=out, stderr=subprocess.STDOUT, timeout=timeout).returncode
         except subprocess.TimeoutExpired:
             raise NotRun(f"`{' '.join(argv)}` did not finish within {timeout} s") from None
@@ -220,15 +224,15 @@ def socket_answers(port: int) -> bool:
 
 
 @contextlib.contextmanager
-def served(tree: Path):
+def served(tree: Path, root=None):
     """The tree's server started on a free port, and stopped on every exit path (`--stop`, then SIGTERM)."""
     port = port_finder()
-    rc, out = run_child(tree, [SERVER], port)
+    rc, out = run_child(tree, [SERVER], port, root=root)
     try:
         yield Started(port, rc, out)
     finally:
         try:
-            run_child(tree, [SERVER, "--stop"], port, timeout=30)
+            run_child(tree, [SERVER, "--stop"], port, timeout=30, root=root)
         except NotRun:
             pass
         if socket_answers(port):
@@ -280,6 +284,26 @@ def closure_rule(summary: str, forbid=None):
                 f"{last}" + (f" — names {forbid}" if forbidden else ""))
         return obs["rc"] == 0 and said and not forbidden, text
     return rule
+
+
+BOOTSTRAP = "scripts/bootstrap-explainers.sh"
+
+
+def page_root_rule(obs):
+    """Target 16 (plan Task 10): the compose under `EXPLAINER_SERVE_ROOT` exited 0 and wrote ONE page under that root,
+    the server GETs it as a 200 holding `id="qbox"`, `<HOME>/explainers` was never made, and the contract neither
+    executes nor names the bootstrap script."""
+    pages, status, text = obs["pages"], obs["status"], obs["text"]
+    qbox = status == 200 and 'id="qbox"' in text
+    ok = (obs["rc"] == 0 and len(pages) == 1 and qbox and not obs["home_explainers"]
+          and BOOTSTRAP not in obs["edges"] and not obs["names_bootstrap"])
+    return ok, (f"compose rc {obs['rc']}, {len(pages)} page(s) under {PAGE_ROOT}"
+                + (f", GET answered {status if status is not None else 'no HTTP response'}"
+                   f"{' with id=qbox' if qbox else ' WITHOUT id=qbox'}" if pages else "")
+                + f", <HOME>/explainers {'EXISTS' if obs['home_explainers'] else 'absent'}"
+                + (f", the contract executes {BOOTSTRAP}" if BOOTSTRAP in obs["edges"] else "")
+                + (f", the contract names {BOOTSTRAP}" if obs["names_bootstrap"] else "")
+                + ("" if obs["rc"] == 0 else f" — {_tail(obs['out'])}"))
 
 
 def _said(obs) -> str:
@@ -377,6 +401,34 @@ def fetch_get_root(ctx):
     with served(tree) as s:
         status, text = request(_started(s).port, "GET", "/")
     return {"status": status, "text": text}
+
+
+PAGE_ROOT = "docs/explainers"
+SEED_SOURCE = ".agents/skills/explain-topic/seed-page.html"
+CONTRACT = ".agents/skills/shared/explainer-delivery.md"
+FIRST_FRAGMENT = "<title>A first page</title><style>p{margin:0}</style>\n<h2>An invented section</h2><p>Invented words about nothing.</p>\n"
+
+
+def fetch_page_root(ctx):
+    """Target 16: in a wave-1 tree whose HOME and `EXPLAINER_SERVE_ROOT=<tree>/docs/explainers` are both inside it,
+    compose a two-line fragment with `--source` the seed page and no `--out`, then GET the page from the server."""
+    tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(prefix="root", dir=ctx.scratch)) / "t",
+                      files={"first-fragment.html": FIRST_FRAGMENT})
+    rc, out = run_child(tree, ["scripts/brief-compose.py", "--content", "first-fragment.html", "--slug", "first-page",
+                               "--title", "A first page", "--source", SEED_SOURCE], root=PAGE_ROOT)
+    pages = sorted(p.name for p in (tree / PAGE_ROOT).glob("*first-page.html") if ".fragment." not in p.name)
+    status, text = None, "no page was written"
+    if len(pages) == 1:
+        with served(tree, root=PAGE_ROOT) as s:
+            status, text = request(_started(s).port, "GET", f"/{pages[0]}")
+    try:
+        contract = (ctx.src / CONTRACT).read_text(encoding="utf-8")
+        edges = _css().exec_edges(ctx.src, CONTRACT)
+    except (OSError, _css().CannotRun) as e:
+        raise NotRun(f"the contract {CONTRACT} cannot be read: {e}") from e
+    return {"rc": rc, "out": out, "pages": pages, "status": status, "text": text,
+            "home_explainers": (tree / "home" / "explainers").exists(), "edges": edges,
+            "names_bootstrap": Path(BOOTSTRAP).name in contract}
 
 
 def _registered(runner=RUNNER.split("/")[1]) -> dict:
@@ -490,6 +542,7 @@ TARGETS: list = [
         drop=(HOOK,), needs="scripts/check-regen-features-hook.py"), hook_suite_rule),
     Target("server-suite-wave1-only", functools.partial(fetch_suite, name="srv", argv=[SERVER, "--self-test"]),
            wave1_suite_rule),
+    Target("page-root-per-project", fetch_page_root, page_root_rule),
 ]
 
 
@@ -897,12 +950,33 @@ def _self_test_body() -> int:
          ("ImportError", True, True))
 
     # --- the targets, by an independent literal (the identity case) ---------------------------------------------
-    case("the targets are exactly the fifteen of plan Task 1 (16 is Task 10's; the subset gates are Task 6's)",
+    case("the targets are exactly the sixteen of plan Task 1's table (16 is Task 10's; the subset gates are Task 6's)",
          lambda: sorted(t.id for t in TARGETS),
          sorted(["closure-skill", "closure-server", "closure-generator", "closure-brief-compose", "closure-runner",
                  "get-root", "refresh-no-registration", "refresh-generator-absent", "refresh-unknown-key",
                  "refresh-everything-present", "bad-registration-refuses-start", "stop-under-bad-registration",
-                 "generator-suite-without-hook", "hook-suite-without-hook", "server-suite-wave1-only"]))
+                 "generator-suite-without-hook", "hook-suite-without-hook", "server-suite-wave1-only",
+                 "page-root-per-project"]))
+
+    # --- target 16 (plan Task 10): the page root is per project ---------------------------------------------------
+    _root_ok = {"rc": 0, "out": "", "pages": ["2026-01-02-brief-first-page.html"], "status": 200,
+                "text": '<div id="tray"><textarea id="qbox"></textarea></div>', "home_explainers": False,
+                "edges": {"scripts/brief-compose.py"}, "names_bootstrap": False}
+    case("page-root-per-project: one page under the root, served 200 with id=qbox, no <HOME>/explainers and a contract "
+         "that neither runs nor names the bootstrap is MET",
+         lambda: page_root_rule(_root_ok)[0], True)
+    case("page-root-per-project: each defect alone is NOT MET — a refused compose, no page, two pages, a GET that is "
+         "not 200, a page with no tray, a <HOME>/explainers that exists, a contract that runs the bootstrap, a "
+         "contract that names it",
+         lambda: [page_root_rule({**_root_ok, **d})[0] for d in (
+             {"rc": 1, "out": "brief-compose: no page in x contains an Ask tray"}, {"pages": []},
+             {"pages": ["a-first-page.html", "b-first-page.html"]}, {"status": 404}, {"text": "<p>no tray</p>"},
+             {"home_explainers": True}, {"edges": {BOOTSTRAP}}, {"names_bootstrap": True})],
+         [False] * 8)
+    case("page-root-per-project: the sentence names the page count, the GET, <HOME>/explainers and the bootstrap",
+         lambda: page_root_rule({**_root_ok, "home_explainers": True, "edges": {BOOTSTRAP}})[1],
+         "compose rc 0, 1 page(s) under docs/explainers, GET answered 200 with id=qbox, <HOME>/explainers EXISTS, "
+         "the contract executes scripts/bootstrap-explainers.sh")
     by_id = {t.id: t for t in TARGETS}
     case("closure-runner expects Task 3 Step 3's literal 20 minus hook-regen-features-page",
          lambda: by_id["closure-runner"].fetch.args[2].split(","),
@@ -988,6 +1062,18 @@ def _self_test_body() -> int:
              lambda: (fetch_get_root(ctx(src_today))["status"],
                       (lambda o: (o["status"], f'href="/{SEED_PAGE}"' in o["text"]))(fetch_get_root(ctx(src)))),
              (None, (200, True)))
+        case("fetch_page_root: a composer that writes no page is seen to — rc and no page under docs/explainers, no "
+             "GET, no <HOME>/explainers; and the run happened under the tree's own HOME and root",
+             lambda: (lambda o: (o["rc"], o["pages"], o["status"], o["home_explainers"], page_root_rule(o)[0]))(
+                 (lambda s: ((s / CONTRACT).parent.mkdir(parents=True), (s / CONTRACT).write_text(
+                     "python3 scripts/brief-compose.py --content x\n"), fetch_page_root(ctx(s)))[-1])(src_tree())),
+             (0, [], None, False, False))
+        case("_env: a root names <tree>/<root>, created, with no port; a port alone keeps <tree>/explainers",
+             lambda: (lambda t: ((_env(t, root="docs/explainers")["EXPLAINER_SERVE_ROOT"] == str(t / "docs/explainers"),
+                                  (t / "docs/explainers").is_dir(), "EXPLAINER_SERVE_PORT" in _env(t, root="x")),
+                                 _env(t, 5)["EXPLAINER_SERVE_ROOT"] == str(t / "explainers"),
+                                 "EXPLAINER_SERVE_ROOT" in _env(t)))(Path(tempfile.mkdtemp(dir=work))),
+             ((True, True, False), True, False))
         case("fetch_refresh: no registration — the planned 400, and today's 500",
              lambda: (fetch_refresh(ctx(src), "n", {"page": "goals"})["status"],
                       fetch_refresh(ctx(src_today), "n", {"page": "goals"})["status"]), (400, 500))

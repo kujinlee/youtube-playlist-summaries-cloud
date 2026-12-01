@@ -204,5 +204,38 @@
       ]
     ],
     "expect": "_borrowed: r3 N3 — a check-plan-code without count_drift is a NAMED refusal (re-point the borrow); one with it is borrowed as is"
+  },
+  {
+    "name": "target 16 accepts a page under <HOME>/explainers (explain wave 1 Task 10)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    ok = (obs[\"rc\"] == 0 and len(pages) == 1 and qbox and not obs[\"home_explainers\"]\n",
+        "    ok = (obs[\"rc\"] == 0 and len(pages) == 1 and qbox\n"
+      ]
+    ],
+    "expect": "page-root-per-project: each defect alone is NOT MET — a refused compose, no page, two pages, a GET that is not 200, a page with no tray, a <HOME>/explainers that exists, a contract that runs the bootstrap, a contract that names it"
+  },
+  {
+    "name": "target 16 accepts a contract that names the bootstrap (explain wave 1 Task 10)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "          and BOOTSTRAP not in obs[\"edges\"] and not obs[\"names_bootstrap\"])\n",
+        "          and BOOTSTRAP not in obs[\"edges\"])\n"
+      ]
+    ],
+    "expect": "page-root-per-project: each defect alone is NOT MET — a refused compose, no page, two pages, a GET that is not 200, a page with no tray, a <HOME>/explainers that exists, a contract that runs the bootstrap, a contract that names it"
+  },
+  {
+    "name": "_env drops a root given without a port (explain wave 1 Task 10)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if port is not None or root is not None:\n",
+        "    if port is not None:\n"
+      ]
+    ],
+    "expect": "_env: a root names <tree>/<root>, created, with no port; a port alone keeps <tree>/explainers"
   }
 ]
