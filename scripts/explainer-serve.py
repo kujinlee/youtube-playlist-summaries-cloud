@@ -4878,19 +4878,22 @@ def _self_test_body() -> int:
              lambda: resolve_page("/../../etc/hosts", dated) is None)
 
         # ─── /_stale: is the page BEHIND its source? (2026-09-02) ───────────────
-        # ⛔ THE COVERAGE CASE, and the reason PAGE_SOURCES is allowed to be a second
+        # ⛔ THE COVERAGE RULE, and the reason PAGE_SOURCES is allowed to be a second
         # dict at all. Two maps of the same pages drift — that is what
         # check-vocabulary-collisions.py exists to catch — so the drift is asserted
-        # here instead of trusted. A page you can rebuild but cannot check for
+        # instead of trusted. A page you can rebuild but cannot check for
         # staleness is exactly the silent gap this whole change is closing.
-        case("⭐ every regenerable page declares where it is built FROM",
+        # ⟳ explain wave 1 plan Task 4 (review r1 L2): these three now read the suite's OWN registered
+        # fixture tables, so they say so — the INSTALL's real tables are held to the same rule by
+        # `regen-pages.py`'s case "the real page tables are the runner's own: …", which owns them.
+        case("⭐ the suite's REGISTERED fixture table: every regenerable page declares where it is built FROM",
              lambda: sorted(PAGE_SOURCES) == sorted(REGENERABLE))
-        case("...and every declared source is a real file in the repo, or a DIR_SOURCES directory",
+        case("...and every fixture source is a real file in the fixture repo, or a DIR_SOURCES directory",
              lambda: unwatchable(PAGE_SOURCES, _pages_repo) == [])
         # ⛔ THE EXEMPTION IS EXPLICIT, AND IT CANNOT SPREAD. The file-only case above passes
         # VACUOUSLY on an empty list, so emptiness itself is pinned: exactly the pages named in
         # STALE_EXEMPT have no sources, and each exemption states its reason.
-        case("an EMPTY source list is exactly the STALE_EXEMPT set, each with a reason",
+        case("...and in the fixture table an EMPTY source list is exactly the STALE_EXEMPT set, each with a reason",
              lambda: (sorted(k for k, v in PAGE_SOURCES.items() if not v), sorted(STALE_EXEMPT),
                       all(STALE_EXEMPT.values())) == ([], [], True))
         # ⟳ plan Task 4: the "not regenerable" clauses of this case and of 15.15 asserted the REAL table, which
