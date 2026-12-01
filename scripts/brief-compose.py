@@ -2047,8 +2047,10 @@ def _self_test_suite() -> int:
         print(_report_line(n, ok))
     if why:
         print(f"    raised: {why}")
+    import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
+    not_run = fixture_git.report_not_run()
     print(f"\n{len(cases) - len(failed)}/{len(cases)} passed")
-    return 1 if failed else 0
+    return fixture_git.suite_rc(len(cases) - len(failed), len(cases), not_run)
 
 
 def _self_test_body(cases: list[tuple[str, bool]]) -> None:

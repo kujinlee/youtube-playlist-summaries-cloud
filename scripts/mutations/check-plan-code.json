@@ -4641,5 +4641,27 @@
       ]
     ],
     "expect": "...and --sample-key without --event is refused before measuring, rc=2"
+  },
+  {
+    "name": "the harness reads a control that exited 4 (cases NOT RUN) as green (explain wave 1 Task 8)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    return rc == 0 and summary_total(out) is not None\n",
+        "    return rc in (0, 4) and summary_total(out) is not None\n"
+      ]
+    ],
+    "expect": "⭐ a control that exits 4 (cases NOT RUN) is CANNOT RUN with the count, and the run's rc is non-zero, with no tally, never 'caught', never 'survived' (explain wave 1 Task 8)"
+  },
+  {
+    "name": "a control that exited 4 gets the generic line, not why (explain wave 1 Task 8)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if rc != NOT_RUN_RC:\n        return None\n",
+        "    if True:\n        return None\n"
+      ]
+    ],
+    "expect": "⭐ a control that exits 4 (cases NOT RUN) is CANNOT RUN with the count, and the run's rc is non-zero, with no tally, never 'caught', never 'survived' (explain wave 1 Task 8)"
   }
 ]

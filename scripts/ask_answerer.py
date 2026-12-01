@@ -2469,8 +2469,10 @@ sys.exit(mode.get("rc", 0))
             os.environ["HOME"] = old_home
         shutil.rmtree(td, ignore_errors=True)
 
+    import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
+    not_run = fixture_git.report_not_run()
     print(f"\n{ok}/{ok + fail} self-test cases passed")
-    return 1 if fail else 0
+    return fixture_git.suite_rc(ok, ok + fail, not_run)
 
 
 if __name__ == "__main__":

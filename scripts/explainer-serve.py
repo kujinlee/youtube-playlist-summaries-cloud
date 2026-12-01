@@ -7446,8 +7446,10 @@ def _self_test_body() -> int:
                 # ` — {exc}` suffix made a RAISING case's name unattributable (PR #668's sweep).
                 print(f"  [FAIL] {name}: got {type(exc).__name__}: {str(exc)[:200]!r} want no exception")
 
+    import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
+    not_run = fixture_git.report_not_run()
     print(f"self-test: {ok}/{len(cases)} passed")
-    return 0 if ok == len(cases) else 1
+    return fixture_git.suite_rc(ok, len(cases), not_run)
 
 
 def main() -> int:

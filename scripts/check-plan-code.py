@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 506 cases
+    python3 scripts/check-plan-code.py --self-test          # 507 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -1138,6 +1138,24 @@ def control_is_green(rc: int, out: str) -> bool:
     named the same thing, meaning two different things in the two producers of one predicate.
     """
     return rc == 0 and summary_total(out) is not None
+
+
+NOT_RUN_RC = 4      # `fixture_git.NOT_RUN_RC`: "every case that ran passed; N cases NOT RUN" (spec §8 Q8-A)
+NOT_RUN_COUNT = re.compile(r"(\d+) cases NOT RUN")
+
+
+def not_run_control_line(name: str, rc: int, out: str) -> "str | None":
+    """The CANNOT RUN line for a control that exited `NOT_RUN_RC`, naming the count; None for any other rc.
+
+    Explain wave 1, plan Task 8. `control_is_green` already refuses rc 4 (it is not 0); this says WHY, so a
+    suite that left cases NOT RUN is never read as a suite that failed. The count is the suite's own
+    `<k> cases NOT RUN` line (the LAST one), or `?` when it printed none."""
+    if rc != NOT_RUN_RC:
+        return None
+    counts = NOT_RUN_COUNT.findall(out)
+    k = counts[-1] if counts else "?"
+    return (f"CANNOT RUN — {name} --self-test left {k} cases NOT RUN; a control must run every case. "
+            f"NOT CHECKED.")
 
 
 def not_measured_line(nm: NotMeasured, shard: "tuple[int, int] | None" = None, only=None,
@@ -2502,7 +2520,8 @@ def mutate_delivered(root: pathlib.Path,
             ev_files[name] = {"rc": rc, "tail": (out.split("\n")[-1] if out else ""),
                               "blocks": None}
             if not control_is_green(rc, out):
-                report.append(f"CANNOT RUN — control run of {name} did not prove the suite "
+                report.append(not_run_control_line(name, rc, out) or
+                              f"CANNOT RUN — control run of {name} did not prove the suite "
                               f"works (exit {rc}) BEFORE any mutation was applied. Every "
                               f"verdict below would be an artefact. Treat this as NOT "
                               f"CHECKED.\n    {diagnostic_tail(so, se)}")
@@ -5265,6 +5284,28 @@ def _self_test_body() -> int:
                      isinstance(_ev9, Measured), False)
                 case("...and it is refused as a cannot-run, naming the control",
                      any("did not prove the suite works" in r for r in _rep9), True)
+            # Explain wave 1, plan Task 8 (spec §8 Q8-A): a control that exits 4 — "every case that ran passed;
+            # N cases NOT RUN" — did not run every case, so it proves nothing about a mutation. The harness says
+            # WHY, with the count, and the run's rc is OBSERVED here by running the real entry point.
+            with tempfile.TemporaryDirectory() as _td4:
+                _r4 = pathlib.Path(_td4); _mini(_r4)
+                _t4 = _r4 / "scripts" / "thing.py"
+                _t4.write_text(_t4.read_text().replace(
+                    '    print("1/1 passed")\n    return 0\n',
+                    '    print("NOT RUN: a part — absent here")\n    print("3 cases NOT RUN")\n'
+                    '    print("1/1 passed")\n    return 4\n'))
+                _s4, sys.stdout = sys.stdout, io.StringIO()
+                try:
+                    with contextlib.redirect_stderr(io.StringIO()), _suite_owns_the_pins():
+                        _rc4 = main(["--mutate", str(_r4)])
+                    _out4 = sys.stdout.getvalue()
+                finally:
+                    sys.stdout = _s4
+                case("⭐ a control that exits 4 (cases NOT RUN) is CANNOT RUN with the count, and the run's rc is "
+                     "non-zero, with no tally, never 'caught', never 'survived' (explain wave 1 Task 8)",
+                     ("--self-test left 3 cases NOT RUN; a control must run every case. NOT CHECKED." in _out4,
+                      _rc4 != 0, _no_tally(_out4)[1:], "caught" in _out4.lower(), "survived" in _out4.lower()),
+                     (True, True, (False, False), False, False))
         # ⟳ 2026-09-03, Codex half of the CODE review. A TIMED-OUT mutation is rc 2 —
         # `run_suite`'s CANNOT RUN — and it APPENDS to ev_muts (so the cardinality check
         # still balances) AND to ev_survivors. Before `measured`, that made a two-minute

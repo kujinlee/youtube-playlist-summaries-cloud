@@ -308,5 +308,60 @@
     "expect": [
       "⭐ from TMPDIR unset and a None cache, a normal block restores both exactly"
     ]
+  },
+  {
+    "name": "suite_rc returns 0 for a NOT RUN (explain wave 1 Task 8)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    if not_run > 0:\n        return NOT_RUN_RC\n",
+        "    if not_run > 0:\n        return 0\n"
+      ]
+    ],
+    "expect": "suite_rc at three inputs: all ran and passed is 0; a NOT RUN is 4; a failure AND a NOT RUN is 1 (a failure outranks a NOT RUN)"
+  },
+  {
+    "name": "suite_rc returns 4 when a case failed beside a NOT RUN (explain wave 1 Task 8)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    if passed < ran:\n        return 1\n",
+        "    if passed < ran and not not_run:\n        return 1\n"
+      ]
+    ],
+    "expect": "suite_rc at three inputs: all ran and passed is 0; a NOT RUN is 4; a failure AND a NOT RUN is 1 (a failure outranks a NOT RUN)"
+  },
+  {
+    "name": "suite_rc calls a suite where nothing ran a NOT RUN, not CANNOT RUN (explain wave 1 Task 8)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    if ran == 0:\n        return 2\n",
+        "    if ran == 0 and not not_run:\n        return 2\n"
+      ]
+    ],
+    "expect": "suite_rc: a suite where nothing ran is 2 (CANNOT RUN), never 4, however many cases are NOT RUN"
+  },
+  {
+    "name": "not_run prints but does not record the name (explain wave 1 Task 8)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    _NOT_RUN.append(name)\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": "not_run prints `NOT RUN: <name> — <why>` and records the name; report_not_run prints `<k> cases NOT RUN` and returns k"
+  },
+  {
+    "name": "report_not_run stays silent about the count (explain wave 1 Task 8)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    if k:\n        print(f\"{k} cases NOT RUN\")\n",
+        "    if False:\n        print(f\"{k} cases NOT RUN\")\n"
+      ]
+    ],
+    "expect": "not_run prints `NOT RUN: <name> — <why>` and records the name; report_not_run prints `<k> cases NOT RUN` and returns k"
   }
 ]

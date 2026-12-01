@@ -447,5 +447,16 @@
     "expect": [
       "--jobs 0 is refused before anything runs"
     ]
+  },
+  {
+    "name": "a suite that exited 4 is read as red, not CANNOT RUN (explain wave 1 Task 8)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    if rc == NOT_RUN_RC:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "⭐ a suite that exits 4 is CANNOT RUN (exit 2), naming NOT RUN and its count (explain wave 1 Task 8)"
   }
 ]
