@@ -147,8 +147,9 @@ REGENERABLE = {
 }
 # ⟳ 2026-09-02. Which repo file each derived page is BUILT FROM, for the server's `/_stale`.
 #
-# ⛔ KEYED BY THE SAME KEYS AS `REGENERABLE`, AND THAT IS CHECKED (`_stale_sources_covered` in the server's
-# self-test). It stays a SEPARATE dict rather than a value on REGENERABLE only because REGENERABLE is
+# ⛔ KEYED BY THE SAME KEYS AS `REGENERABLE`, AND THAT IS CHECKED — by THIS file's suite, the case "the real page
+# tables are the runner's own: …", which also holds every source readable by `/_stale`, an empty list only where
+# the server's STALE_EXEMPT says why, and REGEN_TIMEOUTS below (explain wave 1 plan Task 4 review r1). It stays a SEPARATE dict rather than a value on REGENERABLE only because REGENERABLE is
 # load-bearing for the POST allow-list, whose whole security argument is that it is a dict of literals mapping
 # to nothing but a script name.
 #
@@ -158,8 +159,8 @@ REGENERABLE = {
 PAGE_SOURCES = {
     "backlog-table": ["docs/backlog.md"],
     "goals": ["docs/roadmap-to-launch.md"],
-    # ⛔ WHOLE FILES, NOT DIRECTORIES: the server's coverage case asserts every declared source is a real FILE
-    # (or a directory named in its DIR_SOURCES). `/_stale` raises a BANNER over these two; the regen hook
+    # ⛔ WHOLE FILES, NOT DIRECTORIES: this suite's real-table case asserts every declared source is a real FILE
+    # (or a directory named in the server's DIR_SOURCES). `/_stale` raises a BANNER over these two; the regen hook
     # rebuilds on the wider set (specs, ADRs, reviews), which is the half that matters.
     "features": ["docs/features.md", "docs/backlog.md"],
     # The declared threads only: the snapshot log is git-ignored, and the STATES move with gh and git, which no
@@ -876,9 +877,20 @@ def _self_test_cases() -> int:
     case("--all exits 0 when every page rebuilt, and reports it",
          (rc_ok, _quiet.getvalue().startswith("↻ pages rebuilt: 1 of 1")), (0, True))
     # ⟳ dashboard-retire S3: the dashboard page retired, so the real table is the four live pages.
-    case("the real page table is the runner's own REGENERABLE: the four live pages, the retired dashboard absent",
-         (sorted(regenerable()), "dashboard" in regenerable()),
-         (["backlog-table", "features", "goal-tree", "goals"], False))
+    # ⟳ explain wave 1 plan Task 4 review r1 (Codex Medium, Claude H1): THIS case is the one check of the runner's
+    # REAL tables — the server's suite now registers a fixture of its own, so its coverage cases read that. Before
+    # Task 4 they read these tables; dropping them here lost five reds, not moved them. So it asserts all three:
+    # every live page declares its sources (keys equal, no page missing), every source is one `/_stale` can read
+    # (the server's own `unwatchable` rule: a real file, or a DIR_SOURCES directory), an empty source list only
+    # where the server's STALE_EXEMPT names a reason, and the goal tree's backlog #497 bound of 60 s.
+    _live = ["backlog-table", "features", "goal-tree", "goals"]
+    _exempt = _server().STALE_EXEMPT
+    case("the real page tables are the runner's own: the four live pages (the retired dashboard absent), each "
+         "declaring sources /_stale can read (empty only where STALE_EXEMPT says why), and the goal tree's 60 s bound",
+         (sorted(regenerable()), "dashboard" in regenerable(), sorted(PAGE_SOURCES),
+          _server().unwatchable(PAGE_SOURCES, ROOT), sorted(k for k, v in PAGE_SOURCES.items() if not v),
+          REGEN_TIMEOUTS),
+         (_live, False, _live, [], sorted(k for k, why in _exempt.items() if why), {"goal-tree": 60}))
 
     def _table_lives_here() -> tuple[bool, bool, bool]:
         """Plan Task 3 behaviour 13: (REGENERABLE is a module-level literal, EXPLAINER_PAGE_RUNNER is a module-level
