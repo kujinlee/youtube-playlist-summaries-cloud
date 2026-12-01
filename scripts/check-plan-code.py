@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 509 cases
+    python3 scripts/check-plan-code.py --self-test          # 506 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -87,7 +87,6 @@ import dataclasses
 import contextlib
 import functools
 import hashlib
-import importlib.util
 import io
 import json
 import math
@@ -1930,32 +1929,6 @@ def sweep_shard(muts: list, index: int, total: int, costs: "dict | None") -> lis
     return sweep_partition(muts, total, costs)[index - 1]
 
 
-FIT_SCRIPT = "sweep-costs.py"   # the sibling that owns the headroom inequality (`fits`, `fit_refusal`)
-
-
-def sweep_fit_refusal(pool: list, total: int, costs: dict, seeds: "tuple | None", minutes: int,
-                      here: "pathlib.Path | None" = None) -> "str | None":
-    """IO (imports the sibling FIT_SCRIPT). ⟳ backlog #754 r2 (Codex High): None when this run's cost-cut sweep fits
-    its job's budget under the seeds it actually RECEIVED, else the CANNOT RUN line — asked on CI before any suite.
-    The worst shard of THIS run's cut (`pool` in `total` shards, as `sweep_partition` cuts it), its real `seeds`,
-    the job's real limit (`LIMIT_VAR`, already validated by `ci_deadline`), SWEEP_HEADROOM and
-    SUITE_TIMEOUT_CEILING go into `sweep-costs.fit_refusal`, which holds the ONE copy of the inequality the static
-    `--fit` also uses. The static reader cannot follow shell indirection into `--seeds`; this reads the result.
-    A sibling that cannot be loaded (from `here`, default this file's directory) is a refusal too: an unasked fit
-    is not a fit."""
-    try:
-        spec = importlib.util.spec_from_file_location(
-            "sweep_costs_fit", (here or pathlib.Path(__file__).resolve().parent) / FIT_SCRIPT)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        refuse = mod.fit_refusal
-    except Exception as exc:   # noqa: BLE001 — any failure to load the rule is CANNOT RUN, reported
-        return (f"CANNOT RUN — the sweep's headroom rule (scripts/{FIT_SCRIPT}) could not be loaded "
-                f"({type(exc).__name__}: {exc}), so whether this run fits its budget is unknown. NOTHING WAS MEASURED.")
-    worst = max(shard_estimate(p, costs) for p in sweep_partition(pool, total, costs)) / 1000
-    return refuse(worst, list(seeds) if seeds else None, minutes, SWEEP_HEADROOM, SUITE_TIMEOUT_CEILING)
-
-
 def partition_line(costs: "dict | None", why: "str | None", targets: "set | frozenset") -> str:
     """PURE. The stdout line naming the partition a sharded run used.
 
@@ -3290,55 +3263,6 @@ def _pool_wiring(td: pathlib.Path) -> "tuple[int, str]":
             if saved[_k] is not None:
                 os.environ[_k] = saved[_k]
     return rc, buf.getvalue()
-
-
-def _fit_wiring(td: pathlib.Path) -> dict:
-    """backlog #754 r2 (Codex High): `main()` on CI over a cost-cut fixture, under the seeds the job RECEIVED:
-    {key: (rc, stdout + stderr, suites_started)}. The fixture's one target is priced at ~0 s, so the need is
-    60 s setup + seeds x 2 x SUITE_TIMEOUT_CEILING (600 s): two seeds 2,460 s, three 3,660 s, against a 60-minute
-    limit's 3,480 s budget — two run, three are refused before `mutate_delivered` is reached.
-
-    ⛔ A SMALL FUNCTION WITH ONE `main()` CALL SITE, driven from a table — see `_budget_wiring` (PR #400 r1 H1)."""
-    root = td / "root"
-    for _rel in HARNESS_TREE:
-        (root / _rel).mkdir(parents=True, exist_ok=True)
-    (root / "scripts" / "mutations").mkdir(parents=True, exist_ok=True)
-    (root / "scripts" / "zfit.py").write_text(
-        'import sys\nV = 1\ndef _self_test():\n    if V != 1:\n        print("  [FAIL] v is one"); return 1\n'
-        '    print("1/1 passed"); return 0\nif __name__ == "__main__":\n    sys.exit(_self_test())\n')
-    (root / "scripts" / "mutations" / "zfit.json").write_text(json.dumps(
-        [{"name": "v is five", "file": "scripts/zfit.py", "edits": [["V = 1\n", "V = 5\n"]], "expect": "v is one"}]))
-    (root / SWEEP_COSTS).write_text(json.dumps(
-        {"schema": 1, "sources": ["fixture"], "defaults": {"mutation": 1, "fixed": 2},
-         "targets": {"scripts/zfit.py": {"control": 0, "recontrol": 0, "mutation": 0}}}), encoding="utf-8")
-    _gh = ("CI", "GITHUB_EVENT_NAME", JOB_START_VAR, LIMIT_VAR, "GITHUB_ACTIONS")
-    saved = {k: os.environ.pop(k, None) for k in _gh}
-    saved_pins = dict(EXPECTED_MUTATIONS)
-    _real_md = mutate_delivered
-    out: dict = {}
-    try:
-        EXPECTED_MUTATIONS.clear()
-        EXPECTED_MUTATIONS["scripts/zfit.py"] = 1
-        os.environ.update({"CI": "true", "GITHUB_EVENT_NAME": "schedule", LIMIT_VAR: "60",
-                           JOB_START_VAR: str(int(time.time()))})
-        for key, extra in (("two", ["--seeds", "3,5"]), ("three", ["--seeds", "3,5,7"])):
-            reached: list = []
-            globals()["mutate_delivered"] = lambda *a_, **k_: (reached.append(1), _real_md(*a_, **k_))[1]
-            buf = io.StringIO()
-            try:
-                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf), _suite_owns_the_pins():
-                    rc = main(["--mutate", str(root), "--shard0", "0/1", *extra])
-            finally:
-                globals()["mutate_delivered"] = _real_md
-            out[key] = (rc, buf.getvalue(), len(reached))
-    finally:
-        EXPECTED_MUTATIONS.clear()
-        EXPECTED_MUTATIONS.update(saved_pins)
-        for _k in _gh:
-            os.environ.pop(_k, None)
-            if saved[_k] is not None:
-                os.environ[_k] = saved[_k]
-    return out
 
 
 def _record_wiring(td: pathlib.Path) -> dict:
@@ -4893,32 +4817,6 @@ def _self_test_body() -> int:
             case("⭐ r2: ...and the RUN partitions that pool by the same table — shard 1 of 2 ran [a, b], the cost "
                  "cut, not round-robin's [a, c]",
                  [n for n in ("a is five", "b is five", "c is five") if n in _pw[1]], ["a is five", "b is five"])
-            # ⟳ backlog #754 r2 (Codex High): on CI, the fit is re-asked over the seeds the job RECEIVED.
-            with tempfile.TemporaryDirectory() as _tdf:
-                _fw = _fit_wiring(pathlib.Path(_tdf))
-            case("⭐ #754 r2: on CI, main() REFUSES a sweep whose RECEIVED seeds do not fit the job's limit — 3 seeds "
-                 "at 60 min, rc=2, CANNOT RUN naming the seeds and the budget, and NO suite started",
-                 (_fw["three"][0], _fw["three"][2], "CANNOT RUN — this sweep does not fit" in _fw["three"][1],
-                  "seeds 3, 5, 7" in _fw["three"][1], "3660 s predicted, against a 3480 s budget" in _fw["three"][1]),
-                 (2, 0, True, True, True))
-            case("⭐ #754 r2: ...and runs the same sweep under 2 seeds, which fit, rc=0",
-                 (_fw["two"][0], _fw["two"][2], "does not fit" in _fw["two"][1]), (0, 1, False))
-            # The worst shard is the cut's WORST, in SECONDS: two targets priced 1000 s and 10 s, cut in two. One run at 65
-            # min needs 60 + 1440 + 1200 = 2700 s of 3780 s; two seeds 60 + 2 x 2640 = 5340 s, refused (the 10 s shard
-            # would need 2489 s, and a worst left in ms would refuse even one run).
-            _fc2, _ = parse_sweep_costs(json.dumps(
-                {"schema": 1, "sources": ["fixture"], "defaults": {"mutation": 1, "fixed": 0},
-                 "targets": {f"scripts/{t}.py": {"control": 0, "recontrol": 0, "mutation": c}
-                             for t, c in (("big", 1000), ("small", 10))}}))
-            _fp2 = [{"file": "scripts/big.py", "name": "b"}, {"file": "scripts/small.py", "name": "s"}]
-            with tempfile.TemporaryDirectory() as _tdn:
-                _fmiss = sweep_fit_refusal(_fp2, 2, _fc2, None, 65, here=pathlib.Path(_tdn))
-            case("⭐ #754 r2: sweep_fit_refusal prices the cut's WORST shard in seconds — one run fits, two seeds are "
-                 "refused — and a headroom rule it cannot load is CANNOT RUN, never a pass",
-                 (sweep_fit_refusal(_fp2, 2, _fc2, None, 65),
-                  "= 5340 s predicted" in (sweep_fit_refusal(_fp2, 2, _fc2, (1, 2), 65) or ""),
-                  (_fmiss or "").startswith(f"CANNOT RUN — the sweep's headroom rule (scripts/{FIT_SCRIPT})")),
-                 (None, True, True))
             case("⭐ ...a shard holding none of the selection says so and PASSES, rc=0",
                  (_sc2[0], "nothing to do" in _sc2[1], "0 mutation(s)" in _sc2[1]), (0, True, True))
             case("⭐ ...and a master push logs FULL and measures the WHOLE manifest, rc=0",
@@ -8714,15 +8612,6 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
                           f"scripts/sweep-costs.json with scripts/sweep-costs.py")
         if shard is not None and select is None:
             why = None if _problems else shard_refusal(shard[0], shard[1], _muts, _costs)
-            if why:
-                print(why, file=sys.stderr)
-                return 2
-        # ⟳ backlog #754 r2 (Codex High): on CI, the static `sweep-costs.py --fit` is re-asked over what this job
-        # RECEIVED — its real seeds, its real limit — so a seed list changed by shell indirection is refused here,
-        # before any suite, instead of overrunning the job. ⚠ A round-robin shard (`_costs` None) is unpriced, and
-        # already warned about above.
-        if _ci and shard is not None and _costs is not None:
-            why = sweep_fit_refusal(sweep_pool(_muts, select), shard[1], _costs, seeds, int(os.environ[LIMIT_VAR]))
             if why:
                 print(why, file=sys.stderr)
                 return 2

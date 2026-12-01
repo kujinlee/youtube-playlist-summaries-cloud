@@ -14,7 +14,7 @@ usage:
   python3 scripts/sweep-costs.py --run LABEL TREE LOGDIR [--run ...] [--out scripts/sweep-costs.json]
                                  [--predict N] [--keep TARGET ...]
   python3 scripts/sweep-costs.py --fit        # does the committed cut fit ci.yml's budget? (backlog #754)
-  python3 scripts/sweep-costs.py --self-test  # 66 cases
+  python3 scripts/sweep-costs.py --self-test  # 65 cases
 
   LABEL   names the run in the table's `sources` (e.g. `43662666915@033fe20c`: run id @ commit).
   TREE    a checkout of the repository AT THE RUN'S COMMIT (`git worktree add --detach <dir> <sha>`).
@@ -38,7 +38,8 @@ usage:
           TAIL_RUNS x check-plan-code's SUITE_TIMEOUT_CEILING) must be at most limit x 60 - SWEEP_HEADROOM (the
           tail term is one slow mutant: see TAIL_RUNS). Exit 0 fits, 1 does not (it names the N or limit that
           would), 2 CANNOT RUN. Run by the `verify` job on every event. It FAILS when the manifest or a price
-          grows, or the limit or N shrinks, until that sum no longer fits.
+          grows, or the limit or N shrinks, until that sum no longer fits. ⚠ It reads the COMMITTED TEXT only:
+          for honest edits, not a boundary against an edit written to get past it (`fit`'s docstring).
   A REFRESH PR that RAISES rows is growth to `scripts/check-sweep-growth.py` (backlog #755, r3): it
           appends its own `scripts/sweep-growth.jsonl` row for the drift it discovers (see that docstring).
 
@@ -454,10 +455,6 @@ _SEEDS_WORD = re.compile(r"(?<![A-Za-z0-9_])SEEDS(?![A-Za-z0-9_])|--seeds\b")
 SEEDS_ARG = '${SEEDS:+--seeds "$SEEDS"}'
 _SEED_ONE = re.compile(r"[0-9]+|\$\(\([^()]*\)\)")   # one seed: a literal integer, or ONE $(( … )) (no parens inside)
 _MATRIX = re.compile(r"( +)matrix:\s*")
-# ⟳ r2 (Codex Medium): ANY `timeout-minutes:` in the job — a step's own (`- name: …` then `timeout-minutes: 1`)
-# stops the sweep step before the job's limit does, so the only one allowed is the job's `&sweep-limit` line.
-# (`SWEEP_TIMEOUT_MINUTES: *sweep-limit`, the step's env alias, is upper-case with `_`: not this word.)
-_ANY_TIMEOUT = re.compile(r"(?<![A-Za-z0-9_-])timeout-minutes\s*:")
 
 
 def ci_sweep_shape(ci_text: str) -> dict:
@@ -465,8 +462,9 @@ def ci_sweep_shape(ci_text: str) -> dict:
     `Refused`. A NARROW line-pattern reader over the sweep job, as `check-plan-code.sweep_limit_pin` is (the
     architecture review of 2026-11-08 settled that the harness reads no ci.yml at RUN time; this is a static
     check over the committed file). It reads:
-      * the job's `timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && A || B }}`, exactly once,
-        and ⟳ r2 (Codex Medium) NO other `timeout-minutes:` in the job — a step's own would stop the sweep first;
+      * the job's `timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && A || B }}`, exactly once
+        (that the job holds NO OTHER `timeout-minutes`, in any spelling, is `check-plan-code.sweep_limit_pin`'s rule,
+        and `fit` asks it — ⟳ r3 F2: a second reader of that rule here drifted from it on a quoted key);
       * its matrix `shard: [1, 2, …, N]`, exactly once, and exactly 1..N;
       * ⟳ r1 fold (Codex C2 = Claude F4): the matrix holds `shard:` and NOTHING ELSE — CI cuts by
         `strategy.job-total`, so an `include:`, an `exclude:` or a second dimension would make the N CI runs differ
@@ -481,7 +479,12 @@ def ci_sweep_shape(ci_text: str) -> dict:
     The job is the lines after `  mutation-sweep:` up to the next code line indented under four spaces; a
     comment is not read. Any other shape is a refusal: the arithmetic below would otherwise rest on a guess.
     ⚠ BOUND: a line-pattern reader, not a shell or YAML evaluator — it cannot see a seed list set OUTSIDE the job
-    (a `PYTHONHASHSEED` exported by a composite action, say), only every spelling inside it that names SEEDS."""
+    (a `PYTHONHASHSEED` exported by a composite action, say), only every spelling inside it that names SEEDS.
+    ⚠ BOUND (⟳ r3, Phase 6: docs/reviews/coordinator/architecture-review-2026-12-01-754-ci-sweep-shape.md): it
+    reads what the COMMITTED TEXT says, in the shapes above. It is for HONEST edits — an append, a refactor, a
+    changed number. It is NOT a boundary against an edit written to get past it: shell indirection
+    (`printf -v "$var"`, `eval`, `declare`), an env variable rewritten in the step, or a rewritten file between this
+    text and the harness's start are not seen, and no reader inside the job could close that."""
     lines = ci_text.lstrip("﻿").replace("\r\n", "\n").split("\n")
     starts = [i for i, ln in enumerate(lines) if ln.rstrip() == f"  {SWEEP_JOB}:"]
     if len(starts) != 1:
@@ -494,10 +497,6 @@ def ci_sweep_shape(ci_text: str) -> dict:
     if len(lim) != 1:
         raise Refused(f"the job's time limit is not ONE `timeout-minutes: &sweep-limit ${{{{ github.event_name == "
                       f"'schedule' && A || B }}}}` ({len(lim)} found): a shape this reader does not know")
-    tighter = [ln.strip() for ln in code if _ANY_TIMEOUT.search(ln) and not _LIMIT.fullmatch(ln)]
-    if tighter:
-        raise Refused(f"the job holds a second `timeout-minutes` ({tighter[0][:60]!r}): a step's own limit stops the "
-                      f"sweep before the job's, and the budget would rest on the wrong one")
     sh = [m for m in map(_SHARDS.fullmatch, code) if m]
     if len(sh) != 1:
         raise Refused(f"the job's matrix has {len(sh)} `shard: [...]` lines, not one")
@@ -545,30 +544,12 @@ def need_s(worst_s: float, seeds: int, ceiling_s: float) -> float:
 
 def fits(worst_s: float, seeds: int, limit_min: int, headroom: int, ceiling_s: float) -> "tuple[bool, float, int]":
     """PURE. `(fits, need_s, budget_s)`: THE inequality — `need_s(...) <= limit_min x 60 - headroom` (the budget is
-    the harness's own, `check-plan-code.ci_deadline`: the job's limit less SWEEP_HEADROOM). ⛔ ONE COPY, two
-    callers: the static `--fit` (`fit_verdicts`, over what ci.yml SAYS) and check-plan-code's runtime refusal
-    (`fit_refusal`, over what the job RECEIVED) — a second copy of the formula would drift (⟳ r2, Codex High)."""
+    the harness's own, `check-plan-code.ci_deadline`: the job's limit less SWEEP_HEADROOM). ⛔ ONE COPY, called by
+    `fit_verdicts` over what ci.yml SAYS. (⟳ r3, Phase 6: the runtime caller r2 added is deleted — at run time
+    `ci_deadline`'s budget stop holds the clock and owns an overrun.)"""
     budget = limit_min * 60 - headroom
     need = need_s(worst_s, seeds, ceiling_s)
     return need <= budget, need, budget
-
-
-def fit_refusal(worst_s: float, seeds: "list | None", limit_min: int, headroom: int,
-                ceiling_s: float) -> "str | None":
-    """PURE. None when a sweep shard whose cut's worst shard is priced at `worst_s` fits its budget under the seeds
-    it was actually GIVEN (`seeds`: check-plan-code's parsed `--seeds`, None = one run), else the CANNOT RUN line.
-    ⟳ r2 (Codex High): the static `--fit` reads the seed count from ci.yml's text, and shell indirection
-    (`printf -v "$var" …`) can change what reaches `--seeds` without spelling SEEDS. No static reader follows
-    arbitrary shell, so check-plan-code asks THIS at run time, from the values it really holds, before any suite."""
-    n = len(seeds) if seeds else 1
-    ok, need, budget = fits(worst_s, n, limit_min, headroom, ceiling_s)
-    if ok:
-        return None
-    said = f"seeds {', '.join(map(str, seeds))}" if seeds else "one run (no --seeds)"
-    return (f"CANNOT RUN — this sweep does not fit its job's time budget: {said} x ({worst_s:.0f} s worst shard x "
-            f"{SLOWDOWN} slowdown + {TAIL_RUNS} x {ceiling_s:.0f} s tail) + {SETUP_S} s setup = {need:.0f} s "
-            f"predicted, against a {budget} s budget ({limit_min} min less {headroom} s headroom). Raise the job's "
-            f"timeout-minutes, add shards, or run fewer seeds (scripts/sweep-costs.py --fit). NOTHING WAS MEASURED.")
 
 
 def fit_verdicts(worst_s: float, shape: dict, headroom: int, ceiling_s: float) -> list:
@@ -602,12 +583,20 @@ def fit(root: pathlib.Path) -> int:
     ⚠ BOUND: it prices the WHOLE manifest — the pool of the nightly and of a batch branch. A pull request cuts
     its selection into the same N, which is at most as heavy in total but is not proven at most as heavy per
     shard.
-    ⚠ BOUND (⟳ r2, Codex High): this is the EARLY WARNING, over what ci.yml's text SAYS. Shell indirection
-    (`var=SEE; var+=DS; printf -v "$var" 0,1,2`) can change the seeds CI passes without spelling SEEDS, and no
-    static reader follows arbitrary shell, so such a change is caught only at RUN time: check-plan-code, on CI,
-    asks `fit_refusal` over the seeds and limit it actually received, and refuses (rc 2) before any suite runs.
-    That runtime check covers a cost-cut shard only: a round-robin fallback (no usable table) is unpriced, and
-    is already a loud WARNING of its own."""
+    ⟳ r3 F2: the job's ONE `timeout-minutes`, in any spelling (a quoted key included), is
+    `check-plan-code.sweep_limit_pin`'s rule; `fit` asks it and refuses (rc 2) on its first problem, so the rule
+    has one reader. A check-plan-code without it is CANNOT RUN too.
+    ⚠ BOUND (⟳ r3, Phase 6 — docs/reviews/coordinator/architecture-review-2026-12-01-754-ci-sweep-shape.md): `--fit`
+    asserts ONLY what the committed text says, in the shapes `ci_sweep_shape` and `sweep_limit_pin` recognise:
+    one limit line and its two arms, the matrix 1..N alone, the schedule's seeds on the three known lines, and
+    per event SETUP_S (a FIXED 60 s margin, not a measured setup) + seeds x (worst shard x SLOWDOWN + TAIL_RUNS x
+    the ceiling) <= limit x 60 - SWEEP_HEADROOM. It is for HONEST edits — growth, a re-price, a changed number. It
+    is NOT a boundary against an edit written to get past it: shell indirection (`printf -v "$var" 0,1,2`), an env
+    variable rewritten in the step (`SWEEP_TIMEOUT_MINUTES` included), or a rewritten file are not seen, and it
+    does not see whether the step that calls it exists. It also does not price a pull request's own selection, a
+    second tail mutant in one shard, a setup slower than 60 s, or a round-robin shard. What ends an overrun in
+    every one of those cases is `check-plan-code.ci_deadline`'s budget stop, at run time, from the clock — which
+    trusts the step's environment as well."""
     try:
         text = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         cpc = _load_cpc(root)
@@ -618,6 +607,10 @@ def fit(root: pathlib.Path) -> int:
         if cpc.SWEEP_JOB != SWEEP_JOB:
             raise Refused(f"check-plan-code's SWEEP_JOB is {cpc.SWEEP_JOB!r}, this reader's {SWEEP_JOB!r}")
         shape = ci_sweep_shape(text)
+        pin = getattr(cpc, "sweep_limit_pin", None)
+        pinned = pin(text) if callable(pin) else ["check-plan-code has no sweep_limit_pin to ask"]
+        if pinned:
+            raise Refused(f"the sweep job breaks its budget contract (check-plan-code.sweep_limit_pin): {pinned[0]}")
         muts, problems = cpc.load_manifests(root)
         if problems:
             raise Refused(f"the manifests do not load: {problems[:2]}")
@@ -1080,27 +1073,8 @@ def _self_test_body() -> int:
          ({"schedule": True, "other": True}, {"schedule": True, "other": False}, {"schedule": False, "other": False}))
     case("...the constants it states are the ones measured (1.44 slowdown, 60 s setup) and the tail is the first run "
          "plus the survivor's ONE re-run (2)", (SLOWDOWN, SETUP_S, TAIL_RUNS), (1.44, 60, 2))
-    # ⟳ r2 (Codex Medium): a step-level timeout stops the sweep step before the job's limit.
-    _step_to = _ci(cmd=_CMD).replace("    steps:\n      - run: |", "    steps:\n      - timeout-minutes: 1\n        run: |")
-    case("⭐ #754 r2: a `timeout-minutes` on a STEP of the sweep job is REFUSED (it would stop the sweep before the "
-         "job's limit) — a step key, and the same under a named step",
-         [_rf(_step_to, "second `timeout-minutes`"),
-          _rf(_ci(after_if="          echo x\n").replace("      - run: |", "      - name: s\n        timeout-minutes: 1\n"
-                                                                            "        run: |"), "second `timeout-minutes`")],
-         [True, True])
-    # ⟳ r2 (Codex High): the RUNTIME side of the inequality. Codex's case: the committed 125-min nightly, its worst
-    # shard 1610 s, 600 s ceiling, 120 s headroom (budget 7380 s): two seeds need 60 + 2 x (2318.4 + 1200) = 7097 s,
-    # fit; three need 60 + 3 x 3518.4 = 10615 s, refused. One run (no --seeds) at 65 min: 3578 s in 3780 s.
-    _fr = lambda seeds, lim=125: _val(fit_refusal, 1610.0, seeds, lim, 120, 600)
-    case("⭐ #754 r2: fit_refusal passes the nightly's TWO seeds and REFUSES THREE, naming the seeds, the predicted "
-         "seconds and the budget",
-         (_fr([0, 7]), "seeds 0, 7, 9" in (_fr([0, 7, 9]) or ""), "= 10615 s predicted, against a 7380 s budget"
-          in (_fr([0, 7, 9]) or ""), (_fr([0, 7, 9]) or "").startswith("CANNOT RUN")), (None, True, True, True))
-    case("...and with no --seeds it prices ONE run (fits at 65 min; refused at 60, whose 3480 s budget is under 3578 s)",
-         (_fr(None, 65), "one run (no --seeds)" in (_fr(None, 60) or ""), "= 3578 s predicted" in (_fr(None, 60) or "")),
-         (None, True, True))
     # 60 + 1 x (1000 x 1.44 + 2 x 690) = 2880 = 50 x 60 - 120: exactly the budget; half a second more ceiling is 2881.
-    case("...and `fits` is the one inequality both callers use: the boundary is <=, at the budget exactly",
+    case("...and `fits` is the one inequality `--fit` uses: the boundary is <=, at the budget exactly",
          (_val(fits, 1000.0, 1, 50, 120, 690), _val(fits, 1000.0, 1, 50, 120, 690.5)),
          ((True, 2880.0, 2880), (False, 2881.0, 2880)))
     # min_shards: ten targets, one 100 s mutation each, no fixed cost -> the worst shard is 100 x ceil(10 / N).
@@ -1122,20 +1096,34 @@ def _self_test_body() -> int:
     # 1.44 = 1403 s, schedule (2910 - 800) / 1.44 = 1465 s, so N=5 (ceil(10/5) x 600 = 1200 s; N=4's 1800 s is over
     # both — without the tail it would fit, ⟳ r1 F1), or ceil((4316 + 120) / 60) = 74 and ceil((8572 + 120) / 60) =
     # 145 minutes. The stub's ceiling is NOT check-plan-code's 600: read from it, a copied 600 would print 81 and 185.
-    def _fit_at(unit, ceiling="SUITE_TIMEOUT_CEILING = 400\n"):
+    def _fit_at(unit, ceiling="SUITE_TIMEOUT_CEILING = 400\n", ci_text=None,
+                pin="def sweep_limit_pin(text): return []\n", real_pin=False):
+        """`(rc, output)` of `fit` over a stub tree. `ci_text` replaces the fixture ci.yml; `pin` is the stub's
+        `sweep_limit_pin` ("" = none); `real_pin` swaps in THE real check-plan-code's `sweep_limit_pin`."""
+        _real_load = globals()["_load_cpc"]
+        def _with_real_pin(tree):
+            mod = _real_load(tree)
+            mod.sweep_limit_pin = cpc.sweep_limit_pin
+            return mod
         with tempfile.TemporaryDirectory() as td, contextlib.redirect_stdout(io.StringIO()) as _o, \
                 contextlib.redirect_stderr(io.StringIO()) as _e:
             _r = pathlib.Path(td)
             (_r / ".github" / "workflows").mkdir(parents=True)
-            (_r / ".github" / "workflows" / "ci.yml").write_text(_ci(), encoding="utf-8")
+            (_r / ".github" / "workflows" / "ci.yml").write_text(_ci() if ci_text is None else ci_text,
+                                                                 encoding="utf-8")
             (_r / "scripts").mkdir()
             (_r / "scripts" / "check-plan-code.py").write_text(
                 'SWEEP_JOB = "mutation-sweep"\nSWEEP_HEADROOM = 120\n' + ceiling +
                 'def load_manifests(root): return [{"file": "t", "name": str(i)} for i in range(10)], []\n'
                 'def sweep_costs_for(root, m, n): return {"sources": ["s@x"]}, None\n'
                 'def sweep_partition(m, n, c): return [m[i::n] for i in range(n)]\n'
-                f'def shard_estimate(p, c): return len(p) * {unit} * 1000\n', encoding="utf-8")
-            _rc = _val(fit, _r)
+                f'def shard_estimate(p, c): return len(p) * {unit} * 1000\n' + pin, encoding="utf-8")
+            if real_pin:
+                globals()["_load_cpc"] = _with_real_pin
+            try:
+                _rc = _val(fit, _r)
+            finally:
+                globals()["_load_cpc"] = _real_load
         return _rc, _o.getvalue() + _e.getvalue()
     _f_ok, _f_bad = _fit_at(100), _fit_at(600)
     case("⭐ #754 C1: --fit exits 0 when every event fits and 1 when one does not, naming the N and the minutes that "
@@ -1148,6 +1136,28 @@ def _self_test_body() -> int:
     case("⛔ #754 r1 F1: --fit whose check-plan-code has no positive SUITE_TIMEOUT_CEILING (absent, 0, a string) is "
          "CANNOT RUN (rc 2): the tail is never priced at a guess",
          [(r, "SUITE_TIMEOUT_CEILING" in o) for r, o in _f_noc], [(2, True)] * 3)
+    # ⟳ r3 F2 (fold of r2 Codex Medium): a STEP-level timeout-minutes stops the sweep step before the job's limit.
+    # ONE reader owns "one timeout-minutes in the sweep job": `--fit` asks check-plan-code's REAL `sweep_limit_pin`,
+    # here over the COMMITTED ci.yml with one key added under the step that runs `--mutate`, in the three spellings
+    # GitHub's YAML accepts. The r2 reader of its own passed both quoted keys (r3 F2). The unedited file is the
+    # control: the pin passes it, and the stub's 100 s worst shard fits, rc 0.
+    _real_ci = (HERE.parent / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    def _step_key(key):
+        ls = _real_ci.split("\n")
+        job = ls.index(f"  {SWEEP_JOB}:")
+        run = next(i for i in range(job, len(ls)) if "check-plan-code.py --mutate" in ls[i])
+        step = next(i for i in range(run, job, -1) if ls[i].startswith("      - name: "))
+        return "\n".join(ls[:step + 1] + [f"        {key}: 1"] + ls[step + 1:])
+    _f_step = [_fit_at(100, ci_text=_step_key(k), real_pin=True)
+               for k in ("timeout-minutes", '"timeout-minutes"', "'timeout-minutes'")]
+    _f_ctl = _fit_at(100, ci_text=_real_ci, real_pin=True)
+    case("⭐ #754 r3 F2: --fit REFUSES (rc 2) a `timeout-minutes` on the sweep STEP, by check-plan-code's "
+         "sweep_limit_pin — a bare key, a double-quoted key and a single-quoted key; the unedited ci.yml fits, rc 0",
+         ([(r, "sweep_limit_pin): the job has 2 timeout-minutes" in o) for r, o in _f_step], _f_ctl[0]),
+         ([(2, True)] * 3, 0))
+    _f_nopin = _fit_at(100, pin="")
+    case("⛔ #754 r3: --fit whose check-plan-code has no sweep_limit_pin is CANNOT RUN (rc 2), never a pass",
+         (_f_nopin[0], "no sweep_limit_pin" in _f_nopin[1]), (2, True))
     print(f"{passed}/{passed + failed} passed")
     return 1 if failed else 0
 

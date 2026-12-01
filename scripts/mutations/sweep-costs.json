@@ -447,7 +447,7 @@
     "name": "backlog #754 r2: fits is strict at the budget",
     "file": "scripts/sweep-costs.py",
     "edits": [["need <= budget, need,", "need < budget, need,"]],
-    "expect": "...and `fits` is the one inequality both callers use: the boundary is <=, at the budget exactly"
+    "expect": "...and `fits` is the one inequality `--fit` uses: the boundary is <=, at the budget exactly"
   },
   {
     "name": "backlog #754 r2: fit_verdicts prices the schedule as one seed",
@@ -456,27 +456,15 @@
     "expect": "⭐ #754 r1 F1: with one slow mutant's tail per seed, a worst shard of 1819 s fits both events; 1820 s fails the 50-minute one alone; 1882 s fails both"
   },
   {
-    "name": "backlog #754 r2: fit_refusal counts any seed list as two",
+    "name": "backlog #754 r3 F2: --fit never asks sweep_limit_pin (a step-level timeout-minutes is accepted)",
     "file": "scripts/sweep-costs.py",
-    "edits": [["n = len(seeds) if seeds", "n = 2 if seeds"]],
-    "expect": "⭐ #754 r2: fit_refusal passes the nightly's TWO seeds and REFUSES THREE, naming the seeds, the predicted seconds and the budget"
+    "edits": [["        if pinned:\n", "        if False:\n"]],
+    "expect": "⭐ #754 r3 F2: --fit REFUSES (rc 2) a `timeout-minutes` on the sweep STEP, by check-plan-code's sweep_limit_pin — a bare key, a double-quoted key and a single-quoted key; the unedited ci.yml fits, rc 0"
   },
   {
-    "name": "backlog #754 r2: fit_refusal never refuses",
+    "name": "backlog #754 r3: a check-plan-code with no sweep_limit_pin is a pass",
     "file": "scripts/sweep-costs.py",
-    "edits": [["    if ok:\n        return None\n    said", "    if True:\n        return None\n    said"]],
-    "expect": "⭐ #754 r2: fit_refusal passes the nightly's TWO seeds and REFUSES THREE, naming the seeds, the predicted seconds and the budget"
-  },
-  {
-    "name": "backlog #754 r2: fit_refusal prices no --seeds as two runs",
-    "file": "scripts/sweep-costs.py",
-    "edits": [["if seeds else 1\n", "if seeds else 2\n"]],
-    "expect": "...and with no --seeds it prices ONE run (fits at 65 min; refused at 60, whose 3480 s budget is under 3578 s)"
-  },
-  {
-    "name": "backlog #754 r2: a step-level timeout-minutes is accepted",
-    "file": "scripts/sweep-costs.py",
-    "edits": [["    if tighter:\n", "    if False:\n"]],
-    "expect": "⭐ #754 r2: a `timeout-minutes` on a STEP of the sweep job is REFUSED (it would stop the sweep before the job's limit) — a step key, and the same under a named step"
+    "edits": [["else [\"check-plan-code has no sweep_limit_pin to ask\"]", "else []"]],
+    "expect": "⛔ #754 r3: --fit whose check-plan-code has no sweep_limit_pin is CANNOT RUN (rc 2), never a pass"
   }
 ]

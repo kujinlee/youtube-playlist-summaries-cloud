@@ -25,7 +25,7 @@ findings:
   - {id: F3, severity: Low, aim: instrument, fix_induced: false, component: fit-model, disposition: fixed}
   - {id: F4, severity: Low, aim: deliverable, fix_induced: false, component: ci-sweep-shape, disposition: fixed}
   - {id: F5, severity: Low, aim: instrument, fix_induced: false, component: keep-rows, disposition: fixed}
-  - {id: N1, severity: Nit, aim: instrument, fix_induced: false, component: keep-rows, disposition: fixed}
+  - {id: N1, severity: Low, aim: instrument, fix_induced: false, component: keep-rows, disposition: fixed}
   - {id: CI-1, severity: High, aim: deliverable, fix_induced: false, component: merge-ready-allow-list, disposition: fixed}
 ```
 

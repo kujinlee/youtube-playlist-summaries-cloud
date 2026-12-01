@@ -1135,7 +1135,7 @@ jobs:
       # to 1.44x slower than them (`sweep-costs.py`'s SLOWDOWN, measured). Every event: the subject is the committed
       # manifest, table and this file's limits, N and seeds, not a diff. RED when 60 s setup + seeds x (the worst
       # predicted shard x 1.44 + one slow mutant's tail) exceeds an event's `&sweep-limit` budget; CANNOT RUN (rc 2)
-      # when it cannot read them.
+      # when it cannot read them. It reads the committed text only: honest edits, not a hidden one (see the sweep job).
       - name: sweep cut fits its budget
         run: python3 scripts/sweep-costs.py --fit
 
@@ -1276,6 +1276,11 @@ jobs:
     # mutants in one shard still overrun. The limit moves rather than N, for the runner-wave reason above; a limit
     # costs nothing unless a shard runs long. The check goes RED when growth (more mutations, a dearer price, a higher
     # ceiling) or a smaller limit or N leaves that sum over budget — it then names the N or the limit that would fit.
+    # ⚠ BOUND (backlog #754 r3, Phase 6: docs/reviews/coordinator/architecture-review-2026-12-01-754-ci-sweep-shape.md):
+    # `--fit` asserts only what this file's COMMITTED TEXT says, in the shapes it recognises (the fixed 60 s setup
+    # margin included). It is for honest edits; it is NOT a boundary against an edit written to get past it (shell
+    # indirection such as `printf -v`, an env variable rewritten in the step). What ends any overrun at run time is
+    # check-plan-code's budget stop (`ci_deadline`), which prints what did not finish before the job is killed.
     timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 125 || 65 }}
     strategy:
       # ⛔ NOT fail-fast. A surviving mutation in shard 3 says nothing about shards 4-8, and

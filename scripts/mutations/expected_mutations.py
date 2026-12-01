@@ -1129,7 +1129,11 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-01, backlog #754 r2 fold (Codex High): 370 -> 375. The runtime headroom check — main() asks it
     # on CI (1), with the seeds it received (1); it prices the WORST shard (1), in seconds (1); an unloadable rule
     # is CANNOT RUN (1).
-    "scripts/check-plan-code.py": 375,   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
+    # ⟳ 2026-12-01, backlog #754 r3 fold: 375 -> 370, LOWERED DELIBERATELY (CONTEXT.md -> Ratchet). Those five
+    # mutations' code is deleted: the Phase 6 review (docs/reviews/coordinator/architecture-review-2026-12-01-754-
+    # ci-sweep-shape.md, prototype A) found the runtime headroom check defends only against a deliberately hidden
+    # ci.yml edit, which is out of #754's threat model and not closable in-step; ci_deadline's budget stop owns an overrun.
+    "scripts/check-plan-code.py": 370,   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
     # entry for the collapse back to `scripts/` only (the hole Codex PROVED with
     # .agents/skills/shared/handoff-path.md, 25/25 -> 24/25) and one for dropping the `docs`
     # exclusion, which would revert backlog #173's pinned decision and its whole saving.
@@ -1957,7 +1961,10 @@ EXPECTED_MUTATIONS = {
     # ⟳ 74 -> 80, backlog #754 r2 fold (2 re-bound to `fits`, 6 new): `fits` at the boundary (1) and wired into
     # fit_verdicts (1); fit_refusal's seed count (1), its refusal (1), no --seeds as one run (1); a step-level
     # timeout-minutes refused (1).
-    "scripts/sweep-costs.py": 80,
+    # ⟳ 80 -> 78, backlog #754 r3 fold (Phase 6, prototype A; LOWERED DELIBERATELY): fit_refusal deleted with the
+    # runtime check (-3); the step-level timeout refusal re-bound to `fit` asking check-plan-code.sweep_limit_pin
+    # (0), and a check-plan-code without that pin is CANNOT RUN (+1).
+    "scripts/sweep-costs.py": 78,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which
