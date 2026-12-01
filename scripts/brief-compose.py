@@ -88,11 +88,19 @@ def served_root(env=os.environ) -> pathlib.Path:
     A project's pages live in its own `docs/explainers/` (spec §8 Q4-A), so the contract runs this
     with the variable set. A set variable that names no directory is REFUSED, never created: a
     typo would otherwise scatter pages into a folder no server serves.
+
+    ⟳ S6 r1 (Codex C2 / Claude F2): ONE exception — the variable names exactly `<cwd>/docs/explainers`,
+    the contract's own value. A fresh project has no such directory, and the contract composes before
+    anything else could make it, so it is created here. Chosen over a `mkdir -p` step in the contract
+    because it is the smaller surface: one rule in the one place that refuses, versus a step every
+    reader of the contract must remember — and a typo (`docs/explaners`) is still refused.
     """
     raw = (env.get("EXPLAINER_SERVE_ROOT") or "").strip()
     if not raw:
         return pathlib.Path.home() / "explainers"
     p = pathlib.Path(raw).expanduser()
+    if not p.exists() and p.resolve() == (pathlib.Path.cwd() / "docs" / "explainers").resolve():
+        p.mkdir(parents=True)
     if not p.is_dir():
         what = "a file, not a directory" if p.exists() else "no directory"
         raise SystemExit(f"brief-compose: EXPLAINER_SERVE_ROOT names {what}: {p} — point "
@@ -3031,28 +3039,46 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
         found = sorted(d.glob("*.fragment.html"))
         return len(found), [f.name for f in found if _msg(f.read_text(encoding="utf-8"))]
 
-    def _real_half(d: pathlib.Path) -> tuple[str, object]:
-        """("not run", why) when `d` is ABSENT; else ("ran", whether there are some and 0 are refused)."""
-        if not d.is_dir():
-            return "not run", f"{d.parent.name}/{d.name} is not in this tree"
-        n, refused = _compose_set(d)
+    # ⟳ S6 r1 (Codex C3 / Claude F1): the decision is "this is THIS repository" (`fixture_git.is_source_repository`),
+    # never "a docs/explainers exists" — every consumer project has one now. Inside this repository an ABSENT or
+    # EMPTY page set is a FAILURE; in a consumer project, whatever its own pages, the real half is NOT RUN.
+    def _real_half(project: pathlib.Path) -> tuple[str, object]:
+        """("not run", why) when `project` is not this repository; else ("ran", whether its docs/explainers holds
+        some fragments — 20 or more — and 0 are refused)."""
+        import fixture_git
+        if not fixture_git.is_source_repository(project):
+            return "not run", f"{project.name} is not this repository (it holds no {fixture_git.SOURCE_MARKER})"
+        n, refused = _compose_set(project / "docs" / "explainers")
         return "ran", n >= 20 and refused == []
 
     with tempfile.TemporaryDirectory() as _fxd:
         _fx = pathlib.Path(_fxd)
         (_fx / "good").mkdir()
         (_fx / "bad").mkdir()
-        (_fx / "empty").mkdir()
         (_fx / "good" / "2026-01-02-topic-invented.fragment.html").write_text(_sw(_all_blocks), encoding="utf-8")
         (_fx / "bad" / "2026-01-02-topic-refused.fragment.html").write_text(
             _sw(_all_blocks + ":root{--bg:#fff;--em:var(--x);--x:#123}:root{--x:#fff}"), encoding="utf-8")
-        case("fixture (written by the suite): a canonical fragment composes and a refused one is named, and an "
-             "EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)",
-             (_compose_set(_fx / "good"), _compose_set(_fx / "bad"), _real_half(_fx / "empty"),
-              _real_half(_fx / "absent")[0])
-             == ((1, []), (1, ["2026-01-02-topic-refused.fragment.html"]), ("ran", False), "not run"))
+        # Four projects: this repository (the marker) with 20 good fragments, with an EMPTY page set and with NO
+        # page set; and a consumer (no marker) whose own page set would pass — it must be NOT RUN, not judged.
+        import fixture_git
+        for _p in ("ours", "ours-empty", "ours-absent"):
+            (_fx / _p / fixture_git.SOURCE_MARKER).parent.mkdir(parents=True)
+            (_fx / _p / fixture_git.SOURCE_MARKER).write_text("{}", encoding="utf-8")
+        for _p in ("ours", "ours-empty", "foreign"):
+            (_fx / _p / "docs" / "explainers").mkdir(parents=True, exist_ok=True)
+        for _p in ("ours", "foreign"):
+            for _i in range(20):
+                (_fx / _p / "docs" / "explainers" / f"2026-01-{_i + 1:02d}-topic-x.fragment.html").write_text(
+                    _sw(_all_blocks), encoding="utf-8")
+        case("fixture (written by the suite): a canonical fragment composes and a refused one is named; in THIS "
+             "repository 20 good fragments pass and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a "
+             "consumer project with its own passing pages is NOT RUN (explain wave 1 Task 9, S6 r1)",
+             (_compose_set(_fx / "good"), _compose_set(_fx / "bad"), _real_half(_fx / "ours"),
+              _real_half(_fx / "ours-empty"), _real_half(_fx / "ours-absent"), _real_half(_fx / "foreign")[0])
+             == ((1, []), (1, ["2026-01-02-topic-refused.fragment.html"]), ("ran", True), ("ran", False),
+                 ("ran", False), "not run"))
     _name = "every real fragment in docs/explainers/ composes — 0 refused, and there are some (26 on 2026-10-27)"
-    _said, _ok = _real_half(pathlib.Path(__file__).resolve().parent.parent / "docs" / "explainers")
+    _said, _ok = _real_half(pathlib.Path(__file__).resolve().parent.parent)
     if _said == "not run":
         import fixture_git
         fixture_git.not_run(_name, str(_ok))
@@ -4113,6 +4139,22 @@ const out = {};
              "EXPLAINER_SERVE_ROOT (explain wave 1 Task 10)",
              all(m and "EXPLAINER_SERVE_ROOT" in m for m in _bad)
              and str(_t / "missing") in _bad[0] and str(_file) in _bad[1])
+        # ⟳ S6 r1 (Codex C2 / Claude F2): a FRESH project has no docs/explainers, and the contract composes before
+        # anything creates one. The project's own `<cwd>/docs/explainers` is created; any other missing root —
+        # a typo one letter off included — is still refused. Driven as a CHILD whose cwd is the fresh project.
+        _proj = _t / "fresh-project"
+        _proj.mkdir()
+        _fresh_runs = []
+        for _r in ("docs/explainers", "docs/explaners"):
+            _cp = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--content", str(_f),
+                                  "--slug", "first", "--source", str(REPO / SEED_PAGE)],
+                                 cwd=_proj, capture_output=True, text=True, timeout=120,
+                                 env={**os.environ, "HOME": str(_home), "EXPLAINER_SERVE_ROOT": str(_proj / _r)})
+            _fresh_runs.append((_cp.returncode, len(list((_proj / _r).glob("*-brief-first.html")))
+                                if (_proj / _r).is_dir() else "absent", "EXPLAINER_SERVE_ROOT" in _cp.stderr))
+        case("⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one "
+             "letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)",
+             _fresh_runs == [(0, 1, False), (1, "absent", True)])
         _empty = _t / "empty"
         _empty.mkdir()
         _gone = _t / "no-home"
@@ -4132,11 +4174,33 @@ const out = {};
              "holds id=\"qbox\" (explain wave 1 Task 10)",
              _rc5 == 0 and _out5.is_file() and 'id="qbox"' in _out5.read_text(encoding="utf-8"))
         _seed_text = _seed.read_text(encoding="utf-8") if _seed.is_file() else ""
-        _fresh = _out5.read_text(encoding="utf-8") if _out5.is_file() else ""
-        case("⭐ the seed is current: its tray equals the tray lifted from a page this composer just built from "
-             "it (explain wave 1 Task 10)",
-             bool(_seed_text) and bool(_fresh) and has_tray(_seed_text)
-             and extract_tray(_seed_text) == extract_tray(_fresh))
+        # ⟳ S6 r1 (Codex C1 / Claude F3): the r0 case composed FROM the seed and compared back to the seed — an
+        # identity, so a seed left behind by a tray change in this repository passed. Now the other operand is
+        # INDEPENDENT of the seed: the tray this composer emits for THIS repository, lifted from its newest
+        # tray-bearing page (newest by NAME — a page's name carries its date, and a fresh checkout gives every
+        # file one mtime). Outside this repository there is no such page set, so it is NOT RUN; inside it, a
+        # missing page set is a FAILURE.
+        import fixture_git
+        _name_seed = ("⭐ the seed is current: its tray equals the tray this composer emits from this repository's "
+                      "newest page (explain wave 1 Task 10, S6 r1)")
+        if not fixture_git.is_source_repository(REPO):
+            fixture_git.not_run(_name_seed, f"this is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
+        else:
+            _newest = next((q for q in sorted((REPO / "docs" / "explainers").glob("*.html"), key=lambda q: q.name,
+                                              reverse=True)
+                            if ".fragment." not in q.name and has_tray(q.read_text(encoding="utf-8", errors="ignore"))),
+                           None)
+            _out6 = _t / "2026-01-03-brief-current.html"
+            with _env_as(HOME=str(_home), EXPLAINER_SERVE_ROOT=str(_empty)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    _rc6 = main(["--content", str(_f), "--slug", "current", "--source", str(_newest),
+                                 "--out", str(_out6)]) if _newest else "no page in docs/explainers has a tray"
+                except SystemExit as _e:
+                    _rc6 = f"refused: {_e}"
+            _cur = _out6.read_text(encoding="utf-8") if _rc6 == 0 and _out6.is_file() else ""
+            case(_name_seed, bool(_seed_text) and bool(_cur) and has_tray(_seed_text)
+                 and extract_tray(_seed_text) == extract_tray(_cur))
 
 
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s

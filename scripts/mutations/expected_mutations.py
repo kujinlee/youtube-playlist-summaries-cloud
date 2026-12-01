@@ -680,7 +680,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-24, backlog #727 (owner 18:39, declared decision choices): 110 -> 117 — the card ignores its
     # choices, the rec is unmarked, the tag never carries the list, the list is not whitespace-folded, and a
     # duplicate / an unlisted rec / a single choice is accepted.
-    "scripts/brief-compose.py": 137,  # 133 -> 137 (explain wave 1 S6 plan Task 10, backlog #762: the page root read from EXPLAINER_SERVE_ROOT, the seed remedy, the seed current, target 16: served_root ignores the variable; either refusal drops the remedy; a tray change the seed is not rebuilt for); 130 -> 133 (explain wave 1 S6 plan Task 9, backlog #762: the repo-reading cases split into a fixture half that always runs and a real half that is NOT RUN outside this tree)
+    "scripts/brief-compose.py": 140,  # 137 -> 140 (explain wave 1 S6 review r1, backlog #762: the seed checked against the tray this composer emits, not itself; a fresh project's docs/explainers created and a typo still refused; the real half keyed on the shipping map); 133 -> 137 (explain wave 1 S6 plan Task 10, backlog #762: the page root read from EXPLAINER_SERVE_ROOT, the seed remedy, the seed current, target 16: served_root ignores the variable; either refusal drops the remedy; a tray change the seed is not rebuilt for); 130 -> 133 (explain wave 1 S6 plan Task 9, backlog #762: the repo-reading cases split into a fixture half that always runs and a real half that is NOT RUN outside this tree)
     # ⟳ 2026-09-10. A guard created and manifested in ONE commit — `check-ratchet-contract` flagged
     # it `[R4_no_mutation_manifest]` the moment it hit disk, which is the ratchet doing its job. Six
     # entries, one per clause it decides, plus the fail-open path: a guard whose CANNOT-RUN branch
@@ -1126,7 +1126,7 @@ EXPECTED_MUTATIONS = {
     # refusal without --event. Each red on a staged copy outside the repository.
     # ⟳ 2026-11-15, backlog #651 r1 fold (Codex): 369 -> 370. The sample taking the HIGHEST-ranked targets — every
     # earlier sample case held under either direction; the new one ranks hand-written digests itself.
-    "scripts/check-plan-code.py": 372,   # 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN);   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
+    "scripts/check-plan-code.py": 373,   # 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN);   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
     # entry for the collapse back to `scripts/` only (the hole Codex PROVED with
     # .agents/skills/shared/handoff-path.md, 25/25 -> 24/25) and one for dropping the `docs`
     # exclusion, which would revert backlog #173's pinned decision and its whole saving.
@@ -1642,7 +1642,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-24, PR #628 review round 3 (Claude F3): 52 -> 57 — a decision card's click kept out of the paid
     # answerer: `pending()`'s filter, the page panel's, the anchored section shape, the `ANSWER: ` prefix, and
     # --status's skipped list.
-    "scripts/ask_answerer.py": 60,  # 57 -> 60 (explain wave 1 S6 plan Task 9, backlog #762: the repo-reading cases split into a fixture half that always runs and a real half that is NOT RUN outside this tree)
+    "scripts/ask_answerer.py": 61,  # 60 -> 61 (explain wave 1 S6 review r1, backlog #762: the real half keyed on the shipping map, never on docs/explainers existing); 57 -> 60 (explain wave 1 S6 plan Task 9, backlog #762: the repo-reading cases split into a fixture half that always runs and a real half that is NOT RUN outside this tree)
     # ⟳ 2026-09-01, backlog #79: the theme-token coverage guard joins the manifest in the same
     # commit that adds it, rather than as a follow-up. Its four entries cover both ratchet
     # directions (a token stops being forced OUT of the allowlist; the allowlist may name a
@@ -2098,7 +2098,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-07, backlog #512: 13 -> 19, the block's own temp directory (TMPDIR, tempfile.tempdir set and given
     # back, removed on every exit, the fresh HOME inside it). r1 fold: 19 -> 23, the restore of TMPDIR and the
     # cache EXACTLY, from an unset TMPDIR and a None cache, on a refused block too (Codex R1-F1, Claude R1-F1).
-    "scripts/fixture_git.py": 28,  # 23 -> 28 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN)
+    "scripts/fixture_git.py": 30,  # 28 -> 30 (explain wave 1 S6 review r1, backlog #762: is_source_repository: the shipping map, a file, marks this repository); 23 -> 28 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN)
     # ⟳ 2026-09-07. Third of PR #247's four, and the money one — backlog #26's trigger. Six
     # targets in the PURE halves: the per-occurrence line scan (the r12 blocking defect), the
     # comment/code bucket, the SQL string blanker, block-comment NESTING, the SQL line-comment
@@ -2299,7 +2299,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-10-30, PR #442 r3: 20 -> 22 — both sides now come from the one-path diff. Three anchors
     # rebound (every path's diff, the sides swapped, the hunk sign), none retired; two added: the head
     # read as raw worktree bytes under `eol=crlf` (F2), and `splitlines()` for `split("\n")` (F3).
-    "scripts/check-reference-namespace.py": 24,  # 23 -> 24 (explain wave 1 S6: an .html file is not prose)
+    "scripts/check-reference-namespace.py": 25,  # 24 -> 25 (explain wave 1 S6 review r1, backlog #762: the exemption is the seed page by exact path, never every .html); 23 -> 24 (explain wave 1 S6: an .html file is not prose)
     "scripts/check-retired-references.py": 15,  # dashboard-retire S3: K8, a token scan since r1 F1 (string/text/page-table/link readers, the prose skip, no comment skip since backlog #740, exemptions, route and token bounds, 3 CANNOT RUN)
     # ⟳ 6 -> 9 (backlog #331(a) / #357, PR #440 r1). ⟳ 9 -> 7 (PR #440 r2): #331(a)'s `if not records` moved to
     # `bounded_read.stop_transcript`, and the None-mapping entry is now masked by `judge`'s try, so both retire;
@@ -2748,7 +2748,7 @@ EXPECTED_MUTATIONS = {
     # count, a 0/0 tally with no pin, the fetch reading the script's declaration (Codex r2); the C1 entry re-bound.
     # ⟳ 2026-11-30 Task 1 review r3 fold: 14 + 4 = 18 — the [FAIL] and traceback refusals (Claude N1), the refusals
     # matched case-insensitively (N2), the count_drift borrow's missing-name check (N3); the SKIP entry re-bound.
-    "scripts/check-explain-wave1.py": 22,  # 18 -> 22 (explain wave 1 S6 plan Task 10, backlog #762: the page root read from EXPLAINER_SERVE_ROOT, the seed remedy, the seed current, target 16: target 16 accepts a page under <HOME>/explainers, a contract naming the bootstrap; _env drops a root without a port; the fetch never reads the mention)
+    "scripts/check-explain-wave1.py": 24,  # 22 -> 24 (explain wave 1 S6 review r1, backlog #762: target 16 meets the page root absent; _env creates no root without a port); 18 -> 22 (explain wave 1 S6 plan Task 10, backlog #762: the page root read from EXPLAINER_SERVE_ROOT, the seed remedy, the seed current, target 16: target 16 accepts a page under <HOME>/explainers, a contract naming the bootstrap; _env drops a root without a port; the fetch never reads the mention)
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

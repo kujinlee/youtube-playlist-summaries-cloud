@@ -631,11 +631,11 @@
     "file": "scripts/ask_answerer.py",
     "edits": [
       [
-        "            return \"ran\", any(_usable(f) for f in sorted(d.glob(\"*.fragment.html\")))\n",
-        "            return (\"ran\", True) if any(d.glob(\"*.fragment.html\")) else (\"not run\", \"empty\")\n"
+        "            return \"ran\", any(_usable(f) for f in sorted((project / \"docs\" / \"explainers\").glob(\"*.fragment.html\")))\n",
+        "            return (\"ran\", True) if any((project / \"docs\" / \"explainers\").glob(\"*.fragment.html\")) else (\"not run\", \"empty\")\n"
       ]
     ],
-    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own; in THIS repository a usable page passes and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own usable page is NOT RUN (explain wave 1 Task 9, S6 r1)"
   },
   {
     "name": "the fixture half reads the repository's page (explain wave 1 Task 9)",
@@ -646,7 +646,7 @@
         "        src = sorted((REPO / \"docs\" / \"explainers\").glob(\"*.fragment.html\"))[-1]\n"
       ]
     ],
-    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own; in THIS repository a usable page passes and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own usable page is NOT RUN (explain wave 1 Task 9, S6 r1)"
   },
   {
     "name": "the usable-page check ignores the tray (explain wave 1 Task 9)",
@@ -657,6 +657,17 @@
         "            return (page.is_file()\n"
       ]
     ],
-    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own; in THIS repository a usable page passes and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own usable page is NOT RUN (explain wave 1 Task 9, S6 r1)"
+  },
+  {
+    "name": "the real half decides 'this repository' by docs/explainers existing again, not by the marker (S6 r1)",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "            if not fixture_git.is_source_repository(project):\n",
+        "            if not (project / \"docs\" / \"explainers\").is_dir():\n"
+      ]
+    ],
+    "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own; in THIS repository a usable page passes and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own usable page is NOT RUN (explain wave 1 Task 9, S6 r1)"
   }
 ]

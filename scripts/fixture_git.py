@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 65 cases
+    python3 scripts/fixture_git.py --self-test  # 66 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -146,6 +146,20 @@ def report_not_run() -> int:
     if k:
         print(f"{k} cases NOT RUN")
     return k
+
+
+# THIS REPOSITORY, as opposed to a project the skills were installed into (explain wave 1 S6 r1, Codex C3 /
+# Claude F1). Every project now has its own `docs/explainers`, so that directory says nothing about WHOSE tree
+# this is. The shipping map does: it decides what ships, and is never itself in a shipped set, so only the
+# source repository (and a `git archive` copy of it) holds it. A suite's REAL half runs iff this is true, and
+# inside this repository an absent or empty page set is then a FAILURE, never a NOT RUN.
+SOURCE_MARKER = "docs/marketplace/components.json"
+
+
+def is_source_repository(root) -> bool:
+    """True when `root` holds `SOURCE_MARKER` as a file — i.e. it is this repository, not a consumer project."""
+    from pathlib import Path
+    return (Path(root) / SOURCE_MARKER).is_file()
 
 
 def suite_rc(passed: int, ran: int, not_run: int) -> int:
@@ -443,6 +457,23 @@ def _self_test_body() -> int:
     with _cl.redirect_stdout(_io.StringIO()) as quiet:
         none = attempt(lambda: report_not_run())
     case("report_not_run with no NOT RUN prints nothing and returns 0", (quiet.getvalue(), none), ("", 0))
+
+    # ── which tree is THIS repository (explain wave 1 S6 r1: Codex C3 / Claude F1) ─────────────────────
+    # A consumer project has its own docs/explainers, so "that directory exists" no longer says "this repo".
+    # Three trees: the marker as a file, no marker (a consumer with its own pages), the marker as a directory.
+    with tempfile.TemporaryDirectory() as _sd:
+        _s = Path(_sd)
+        for _n in ("ours", "foreign", "odd"):
+            (_s / _n / "docs" / "explainers").mkdir(parents=True)
+            (_s / _n / "docs" / "explainers" / "a.html").write_text("<p>a page</p>")
+        (_s / "ours" / "docs" / "marketplace").mkdir()
+        (_s / "ours" / "docs" / "marketplace" / "components.json").write_text("{}")
+        (_s / "odd" / "docs" / "marketplace" / "components.json").mkdir(parents=True)
+        _is = globals().get("is_source_repository")
+        case("is_source_repository: the tree holding the shipping map (docs/marketplace/components.json) is this "
+             "repository; a consumer with its own pages but no map is not, nor is a map that is a directory",
+             [attempt(lambda n=n: _is(_s / n)) if _is else "missing" for n in ("ours", "foreign", "odd")],
+             [True, False, False])
 
     failures = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failures}/{len(cases)} self-test cases passed")

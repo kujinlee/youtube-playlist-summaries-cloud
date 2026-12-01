@@ -363,5 +363,27 @@
       ]
     ],
     "expect": "not_run prints `NOT RUN: <name> — <why>` and records the name; report_not_run prints `<k> cases NOT RUN` and returns k"
+  },
+  {
+    "name": "is_source_repository says every tree is this repository (S6 r1)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    return (Path(root) / SOURCE_MARKER).is_file()\n",
+        "    return True\n"
+      ]
+    ],
+    "expect": "is_source_repository: the tree holding the shipping map (docs/marketplace/components.json) is this repository; a consumer with its own pages but no map is not, nor is a map that is a directory"
+  },
+  {
+    "name": "is_source_repository accepts a directory named like the shipping map (S6 r1)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    return (Path(root) / SOURCE_MARKER).is_file()\n",
+        "    return (Path(root) / SOURCE_MARKER).exists()\n"
+      ]
+    ],
+    "expect": "is_source_repository: the tree holding the shipping map (docs/marketplace/components.json) is this repository; a consumer with its own pages but no map is not, nor is a map that is a directory"
   }
 ]

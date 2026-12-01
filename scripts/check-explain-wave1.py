@@ -190,14 +190,16 @@ def tracked_tree(src: Path, dst: Path, drop=()) -> Path:
 
 def _env(tree: Path, port=None, root=None) -> dict:
     """The child's environment: HOME inside the tree; with a port or a `root` (a path relative to the tree, default
-    `explainers`), `EXPLAINER_SERVE_ROOT` names that directory, created; with a port, `EXPLAINER_SERVE_PORT` too."""
+    `explainers`), `EXPLAINER_SERVE_ROOT` names that directory; with a port, `EXPLAINER_SERVE_PORT` too, and the
+    directory is created for the server. ⟳ S6 r1 (Codex C2 / Claude F2): a root with NO port is not created — target
+    16's compose must meet a fresh project's page root absent, as a first page does."""
     fg = _fixture_git()
     (tree / "home").mkdir(exist_ok=True)
     env = {**fg.env(HOME=str(tree / "home")), **{k: os.environ[k] for k in fg.PROCESS_PASSED if k in os.environ}}
     if port is not None or root is not None:
-        (tree / (root or "explainers")).mkdir(parents=True, exist_ok=True)
         env.update(EXPLAINER_SERVE_ROOT=str(tree / (root or "explainers")))
     if port is not None:
+        (tree / (root or "explainers")).mkdir(parents=True, exist_ok=True)
         env.update(EXPLAINER_SERVE_PORT=str(port))
     return env
 
@@ -292,17 +294,18 @@ BOOTSTRAP = "scripts/bootstrap-explainers.sh"
 def page_root_rule(obs):
     """Target 16 (plan Task 10): the compose under `EXPLAINER_SERVE_ROOT` exited 0 and wrote ONE page under that root,
     the server GETs it as a 200 holding `id="qbox"`, `<HOME>/explainers` was never made, and the contract neither
-    executes nor names the bootstrap script."""
+    executes nor names the bootstrap script; and the page root was ABSENT before the compose (S6 r1), as in a fresh project."""
     pages, status, text = obs["pages"], obs["status"], obs["text"]
     qbox = status == 200 and 'id="qbox"' in text
     ok = (obs["rc"] == 0 and len(pages) == 1 and qbox and not obs["home_explainers"]
-          and BOOTSTRAP not in obs["edges"] and not obs["names_bootstrap"])
+          and BOOTSTRAP not in obs["edges"] and not obs["names_bootstrap"] and not obs["root_before"])
     return ok, (f"compose rc {obs['rc']}, {len(pages)} page(s) under {PAGE_ROOT}"
                 + (f", GET answered {status if status is not None else 'no HTTP response'}"
                    f"{' with id=qbox' if qbox else ' WITHOUT id=qbox'}" if pages else "")
                 + f", <HOME>/explainers {'EXISTS' if obs['home_explainers'] else 'absent'}"
                 + (f", the contract executes {BOOTSTRAP}" if BOOTSTRAP in obs["edges"] else "")
                 + (f", the contract names {BOOTSTRAP}" if obs["names_bootstrap"] else "")
+                + (f", {PAGE_ROOT} EXISTED before the compose" if obs["root_before"] else "")
                 + ("" if obs["rc"] == 0 else f" — {_tail(obs['out'])}"))
 
 
@@ -414,6 +417,8 @@ def fetch_page_root(ctx):
     compose a two-line fragment with `--source` the seed page and no `--out`, then GET the page from the server."""
     tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(prefix="root", dir=ctx.scratch)) / "t",
                       files={"first-fragment.html": FIRST_FRAGMENT})
+    _env(tree, root=PAGE_ROOT)  # the child's environment, built exactly as run_child builds it, BEFORE the look:
+    root_before = (tree / PAGE_ROOT).exists()  # neither the tree nor the env may have made the root (S6 r1)
     rc, out = run_child(tree, ["scripts/brief-compose.py", "--content", "first-fragment.html", "--slug", "first-page",
                                "--title", "A first page", "--source", SEED_SOURCE], root=PAGE_ROOT)
     pages = sorted(p.name for p in (tree / PAGE_ROOT).glob("*first-page.html") if ".fragment." not in p.name)
@@ -427,7 +432,7 @@ def fetch_page_root(ctx):
     except (OSError, _css().CannotRun) as e:
         raise NotRun(f"the contract {CONTRACT} cannot be read: {e}") from e
     return {"rc": rc, "out": out, "pages": pages, "status": status, "text": text,
-            "home_explainers": (tree / "home" / "explainers").exists(), "edges": edges,
+            "home_explainers": (tree / "home" / "explainers").exists(), "edges": edges, "root_before": root_before,
             "names_bootstrap": Path(BOOTSTRAP).name in contract}
 
 
@@ -961,18 +966,18 @@ def _self_test_body() -> int:
     # --- target 16 (plan Task 10): the page root is per project ---------------------------------------------------
     _root_ok = {"rc": 0, "out": "", "pages": ["2026-01-02-brief-first-page.html"], "status": 200,
                 "text": '<div id="tray"><textarea id="qbox"></textarea></div>', "home_explainers": False,
-                "edges": {"scripts/brief-compose.py"}, "names_bootstrap": False}
+                "edges": {"scripts/brief-compose.py"}, "names_bootstrap": False, "root_before": False}
     case("page-root-per-project: one page under the root, served 200 with id=qbox, no <HOME>/explainers and a contract "
          "that neither runs nor names the bootstrap is MET",
          lambda: page_root_rule(_root_ok)[0], True)
     case("page-root-per-project: each defect alone is NOT MET — a refused compose, no page, two pages, a GET that is "
          "not 200, a page with no tray, a <HOME>/explainers that exists, a contract that runs the bootstrap, a "
-         "contract that names it",
+         "contract that names it, a page root that existed BEFORE the compose (S6 r1)",
          lambda: [page_root_rule({**_root_ok, **d})[0] for d in (
              {"rc": 1, "out": "brief-compose: no page in x contains an Ask tray"}, {"pages": []},
              {"pages": ["a-first-page.html", "b-first-page.html"]}, {"status": 404}, {"text": "<p>no tray</p>"},
-             {"home_explainers": True}, {"edges": {BOOTSTRAP}}, {"names_bootstrap": True})],
-         [False] * 8)
+             {"home_explainers": True}, {"edges": {BOOTSTRAP}}, {"names_bootstrap": True}, {"root_before": True})],
+         [False] * 9)
     case("page-root-per-project: the sentence names the page count, the GET, <HOME>/explainers and the bootstrap",
          lambda: page_root_rule({**_root_ok, "home_explainers": True, "edges": {BOOTSTRAP}})[1],
          "compose rc 0, 1 page(s) under docs/explainers, GET answered 200 with id=qbox, <HOME>/explainers EXISTS, "
@@ -1063,11 +1068,13 @@ def _self_test_body() -> int:
                       (lambda o: (o["status"], f'href="/{SEED_PAGE}"' in o["text"]))(fetch_get_root(ctx(src)))),
              (None, (200, True)))
         case("fetch_page_root: a composer that writes no page is seen to — rc and no page under docs/explainers, no "
-             "GET, no <HOME>/explainers; and the run happened under the tree's own HOME and root",
-             lambda: (lambda o: (o["rc"], o["pages"], o["status"], o["home_explainers"], page_root_rule(o)[0]))(
+             "GET, no <HOME>/explainers, and the page root ABSENT before the compose (S6 r1); and the run happened "
+             "under the tree's own HOME and root",
+             lambda: (lambda o: (o["rc"], o["pages"], o["status"], o["home_explainers"], o["root_before"],
+                                 page_root_rule(o)[0]))(
                  (lambda s: ((s / CONTRACT).parent.mkdir(parents=True), (s / CONTRACT).write_text(
                      "python3 scripts/brief-compose.py --content x\n"), fetch_page_root(ctx(s)))[-1])(src_tree())),
-             (0, [], None, False, False))
+             (0, [], None, False, False, False))
         case("fetch_page_root: over a second tree whose contract runs the bootstrap, the edge and the mention are "
              "both seen, and the rule is NOT MET",
              lambda: (lambda o: (BOOTSTRAP in o["edges"], o["names_bootstrap"], page_root_rule(o)[0]))(
@@ -1075,12 +1082,13 @@ def _self_test_body() -> int:
                      parents=True, exist_ok=True), (runs / BOOTSTRAP).write_text("#!/bin/sh\n"),
                      (runs / CONTRACT).write_text(f"bash {BOOTSTRAP}\n"), fetch_page_root(ctx(runs)))[-1])(src_tree())),
              (True, True, False))
-        case("_env: a root names <tree>/<root>, created, with no port; a port alone keeps <tree>/explainers",
+        case("_env: a root names <tree>/<root> with no port and is NOT created — a first compose must meet it absent "
+             "(S6 r1); a port alone keeps <tree>/explainers, created for the server",
              lambda: (lambda t: ((_env(t, root="docs/explainers")["EXPLAINER_SERVE_ROOT"] == str(t / "docs/explainers"),
-                                  (t / "docs/explainers").is_dir(), "EXPLAINER_SERVE_PORT" in _env(t, root="x")),
-                                 _env(t, 5)["EXPLAINER_SERVE_ROOT"] == str(t / "explainers"),
+                                  (t / "docs/explainers").exists(), "EXPLAINER_SERVE_PORT" in _env(t, root="x")),
+                                 _env(t, 5)["EXPLAINER_SERVE_ROOT"] == str(t / "explainers"), (t / "explainers").is_dir(),
                                  "EXPLAINER_SERVE_ROOT" in _env(t)))(Path(tempfile.mkdtemp(dir=work))),
-             ((True, True, False), True, False))
+             ((True, False, False), True, True, False))
         case("fetch_refresh: no registration — the planned 400, and today's 500",
              lambda: (fetch_refresh(ctx(src), "n", {"page": "goals"})["status"],
                       fetch_refresh(ctx(src_today), "n", {"page": "goals"})["status"]), (400, 500))

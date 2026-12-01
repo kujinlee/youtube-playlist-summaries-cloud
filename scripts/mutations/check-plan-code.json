@@ -4663,5 +4663,16 @@
       ]
     ],
     "expect": "⭐ a control that exits 4 (cases NOT RUN) is CANNOT RUN with the count, and the run's rc is non-zero, with no tally, never 'caught', never 'survived' (explain wave 1 Task 8)"
+  },
+  {
+    "name": "a mutant whose suite exits 4 (cases NOT RUN) is read as a survivor again (S6 r1)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if rc == NOT_RUN_RC:\n            # ⟳ S6 r1 (Claude F5)",
+        "        if False:\n            # ⟳ S6 r1 (Claude F5)"
+      ]
+    ],
+    "expect": "⭐ a MUTANT whose suite exits 4 (cases NOT RUN) is NOT CHECKED with the count, red, and never 'SURVIVED' nor 'caught' (S6 r1)"
   }
 ]

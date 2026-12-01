@@ -2410,12 +2410,15 @@ sys.exit(mode.get("rc", 0))
             return (page.is_file() and b'id="qbox"' in page.read_bytes()
                     and bool(re.search(rb"<h2\b[^>]*>[^<]+</h2>", frag.read_bytes().split(b"</style>", 1)[-1])))
 
-        def _real_half(d: pathlib.Path) -> tuple[str, object]:
-            """("not run", why) when `d` is ABSENT; else ("ran", whether it holds a usable fragment). An existing
-            directory with nothing usable in it is a FAILURE, never a NOT RUN."""
-            if not d.is_dir():
-                return "not run", f"{d.relative_to(d.parents[1]) if len(d.parents) > 1 else d} is not in this tree"
-            return "ran", any(_usable(f) for f in sorted(d.glob("*.fragment.html")))
+        def _real_half(project: pathlib.Path) -> tuple[str, object]:
+            """("not run", why) when `project` is not this repository (`fixture_git.is_source_repository` — never "a
+            docs/explainers exists", which every consumer project has: S6 r1); else ("ran", whether its
+            docs/explainers holds a usable fragment). Inside this repository an absent or empty page set is a
+            FAILURE, never a NOT RUN."""
+            import fixture_git
+            if not fixture_git.is_source_repository(project):
+                return "not run", f"{project.name} is not this repository (it holds no {fixture_git.SOURCE_MARKER})"
+            return "ran", any(_usable(f) for f in sorted((project / "docs" / "explainers").glob("*.fragment.html")))
 
         fx = td / "fixture-pages"
         fx.mkdir()
@@ -2435,22 +2438,37 @@ sys.exit(mode.get("rc", 0))
                            env={**os.environ, "EXPLAINER_SERVE_ROOT": str(fx)}, capture_output=True, text=True,
                            timeout=120)
         src = fx / "2026-01-02-brief-ask-fixture.fragment.html"
-        _empty = td / "empty-explainers"
-        _empty.mkdir()
         # The same usable fragment beside a page that has NO tray: the h2 alone must not make it usable.
         _notray = fx / "2026-01-03-brief-ask-fixture-notray.fragment.html"
         if src.is_file():
             _notray.write_bytes(src.read_bytes())
         _notray.with_name("2026-01-03-brief-ask-fixture-notray.html").write_text(
             "<!doctype html><title>An invented page</title><h2>An invented section</h2>")
+        # ⟳ S6 r1 (Codex C3 / Claude F1): four PROJECTS, not directories. This repository (the marker) with a usable
+        # page, with an EMPTY page set and with NONE; and a consumer (no marker) whose own page is usable — NOT RUN.
+        import fixture_git
+        _projects = {}
+        for _p, _ours, _pages in (("ours", True, True), ("ours-empty", True, False), ("ours-absent", True, None),
+                                  ("foreign", False, True)):
+            _projects[_p] = td / "projects" / _p
+            if _ours:
+                (_projects[_p] / fixture_git.SOURCE_MARKER).parent.mkdir(parents=True)
+                (_projects[_p] / fixture_git.SOURCE_MARKER).write_text("{}")
+            if _pages is not None:
+                (_projects[_p] / "docs" / "explainers").mkdir(parents=True)
+            if _pages and src.is_file():
+                for f in (src, src.with_name("2026-01-02-brief-ask-fixture.html")):
+                    shutil.copy(f, _projects[_p] / "docs" / "explainers" / f.name)
         check("fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one "
-              "without a plain h2 is not, the page is the suite's own, and an EMPTY directory is a failure, not a "
-              "NOT RUN (explain wave 1 Task 9)",
+              "without a plain h2 is not, the page is the suite's own; in THIS repository a usable page passes and an "
+              "EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own usable page is "
+              "NOT RUN (explain wave 1 Task 9, S6 r1)",
               (_usable(src), _usable(fx / "2026-01-02-brief-ask-fixture-bad.fragment.html"), _usable(_notray),
-               src.is_relative_to(td), _real_half(_empty), _real_half(td / "absent")[0]),
-              (True, False, False, True, ("ran", False), "not run"))
+               src.is_relative_to(td), _real_half(_projects["ours"]), _real_half(_projects["ours-empty"]),
+               _real_half(_projects["ours-absent"]), _real_half(_projects["foreign"])[0]),
+              (True, False, False, True, ("ran", True), ("ran", False), ("ran", False), "not run"))
         _name = "fixture: the repository holds a tracked page with a fragment, a tray and a plain h2"
-        _said, _ok = _real_half(REPO / "docs" / "explainers")
+        _said, _ok = _real_half(REPO)
         if _said == "not run":
             import fixture_git
             fixture_git.not_run(_name, str(_ok))

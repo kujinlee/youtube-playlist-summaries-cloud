@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 507 cases
+    python3 scripts/check-plan-code.py --self-test          # 508 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2827,6 +2827,17 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
                 f"mutation {name!r}: the suite did NOT COMPLETE ({out.strip()[:120]}). "
                 f"That is a cannot-run, not a catch — treat this mutation as NOT CHECKED")
             continue
+        if rc == NOT_RUN_RC:
+            # ⟳ S6 r1 (Claude F5): the mutant's suite left cases NOT RUN — no verdict on them, so neither a kill nor
+            # a survival (it was re-run and reported SURVIVED). NOT CHECKED and red, exactly as rc 2 above.
+            ok = False
+            ev_muts.append({"name": name, "caught": False, "fails": fails, "measured": False})
+            ev_survivors.append(name)
+            _cnt = NOT_RUN_COUNT.search(out)
+            report.append(
+                f"mutation {name!r}: the suite left {_cnt.group(0) if _cnt else 'cases NOT RUN'} (rc {NOT_RUN_RC}). "
+                f"That is neither a kill nor a survival — treat this mutation as NOT CHECKED")
+            continue
         caught = rc == 1
         # Each `expect` entry must name exactly ONE red case. As a bare substring
         # it could be satisfied by a DIFFERENT case than the mutation is about —
@@ -3964,6 +3975,18 @@ def _self_test_body() -> int:
              (_ok9, _evs9), (False, ["exits three"]))
         case("...and the report says it survived rather than naming a red case",
              any("mutation SURVIVED" in r for r in _rep9), True)
+        # ⟳ S6 r1 (Claude F5): a MUTANT whose suite exits NOT_RUN_RC (4) left cases NOT RUN — it rendered no
+        # verdict on them. It was read as a survivor, re-run, and reported "SURVIVED". It is NOT CHECKED, like rc 2.
+        _nr = [{"name": "exits four", "file": "m.py",
+                "edits": [['    print("1/1 passed")\n    return 0',
+                           '    print("1/1 passed")\n    print("2 cases NOT RUN")\n    return 4']],
+                "expect": "f returns one"}]
+        _okn, _repn, _, _evsn = run_mutations(_d, _nr, {"m.py"})
+        case("⭐ a MUTANT whose suite exits 4 (cases NOT RUN) is NOT CHECKED with the count, red, and never "
+             "'SURVIVED' nor 'caught' (S6 r1)",
+             (_okn, _evsn, any("NOT CHECKED" in r and "2 cases NOT RUN" in r for r in _repn),
+              any("SURVIVED" in r for r in _repn)),
+             (False, ["exits four"], True, False))
 
         # ── backlog #495, THE CLASS GUARD: a SURVIVOR is re-run ONCE ─────────────────────────────────────
         # Owner 2026-11-11 19:25: "if a mutation-sweep case fails due to environment, can we retry just to make sure

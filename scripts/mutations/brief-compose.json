@@ -1672,22 +1672,22 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "        n, refused = _compose_set(d)\n        return \"ran\", n >= 20 and refused == []\n",
-        "        n, refused = _compose_set(d)\n        return (\"ran\", n >= 20 and refused == []) if n else (\"not run\", \"empty\")\n"
+        "        n, refused = _compose_set(project / \"docs\" / \"explainers\")\n        return \"ran\", n >= 20 and refused == []\n",
+        "        n, refused = _compose_set(project / \"docs\" / \"explainers\")\n        return (\"ran\", n >= 20 and refused == []) if n else (\"not run\", \"empty\")\n"
       ]
     ],
-    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named; in THIS repository 20 good fragments pass and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own passing pages is NOT RUN (explain wave 1 Task 9, S6 r1)"
   },
   {
-    "name": "the real half's absent test widened to absent-or-holding-no-fragment (explain wave 1 Task 9)",
+    "name": "the real half decides 'this repository' by docs/explainers existing again, not by the marker (S6 r1)",
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "        if not d.is_dir():\n            return \"not run\", f\"{d.parent.name}/{d.name} is not in this tree\"\n",
-        "        if not d.is_dir() or not any(d.glob(\"*.fragment.html\")):\n            return \"not run\", f\"{d.parent.name}/{d.name} is not in this tree\"\n"
+        "        if not fixture_git.is_source_repository(project):\n            return \"not run\", f\"{project.name} is not this repository",
+        "        if not (project / \"docs\" / \"explainers\").is_dir():\n            return \"not run\", f\"{project.name} is not this repository"
       ]
     ],
-    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named; in THIS repository 20 good fragments pass and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own passing pages is NOT RUN (explain wave 1 Task 9, S6 r1)"
   },
   {
     "name": "the fixture half's set names no refused fragment (explain wave 1 Task 9)",
@@ -1698,7 +1698,7 @@
         "        return len(found), []\n"
       ]
     ],
-    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named, and an EMPTY directory is a failure, not a NOT RUN (explain wave 1 Task 9)"
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named; in THIS repository 20 good fragments pass and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own passing pages is NOT RUN (explain wave 1 Task 9, S6 r1)"
   },
   {
     "name": "served_root ignores EXPLAINER_SERVE_ROOT, so a project's pages land in ~/explainers (explain wave 1 Task 10)",
@@ -1746,6 +1746,39 @@
         "    doc = compose(content, a.title, css, markup, script.replace(\"</script>\", \"/* a tray change */</script>\"),\n"
       ]
     ],
-    "expect": "⭐ the seed is current: its tray equals the tray lifted from a page this composer just built from it (explain wave 1 Task 10)"
+    "expect": "⭐ the seed is current: its tray equals the tray this composer emits from this repository's newest page (explain wave 1 Task 10, S6 r1)"
+  },
+  {
+    "name": "the shipped seed's tray drifts from the tray the composer emits (S6 r1; the harness mutates scripts only, so the seed's text is altered where the suite reads it)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        _seed_text = _seed.read_text(encoding=\"utf-8\") if _seed.is_file() else \"\"\n",
+        "        _seed_text = _seed.read_text(encoding=\"utf-8\").replace(\"#qbox{width:100%\", \"#qbox{width:99%\") if _seed.is_file() else \"\"\n"
+      ]
+    ],
+    "expect": "⭐ the seed is current: its tray equals the tray this composer emits from this repository's newest page (explain wave 1 Task 10, S6 r1)"
+  },
+  {
+    "name": "the composer no longer creates a fresh project's docs/explainers (S6 r1)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if not p.exists() and p.resolve() == (pathlib.Path.cwd() / \"docs\" / \"explainers\").resolve():\n        p.mkdir(parents=True)\n",
+        "    if False:\n        p.mkdir(parents=True)\n"
+      ]
+    ],
+    "expect": "⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)"
+  },
+  {
+    "name": "the composer creates ANY missing root, a typo included (S6 r1)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if not p.exists() and p.resolve() == (pathlib.Path.cwd() / \"docs\" / \"explainers\").resolve():\n        p.mkdir(parents=True)\n",
+        "    if not p.exists():\n        p.mkdir(parents=True)\n"
+      ]
+    ],
+    "expect": "⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)"
   }
 ]
