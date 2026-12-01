@@ -5613,6 +5613,8 @@ def _self_test_body() -> int:
                                       "scripts/check-ratchet-contract.py",
                                       "scripts/check-rc-contract.py",
                                       "scripts/check-reference-namespace.py",
+                                      # backlog #762: the /features regen hook's cases (explain wave 1, plan Task 5), with its manifest.
+                                      "scripts/check-regen-features-hook.py",
                                       "scripts/check-retired-references.py",
                                       "scripts/check-review-decision.py",
                                       "scripts/check-review-recorded.py",

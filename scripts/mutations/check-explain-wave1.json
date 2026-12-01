@@ -204,5 +204,16 @@
       ]
     ],
     "expect": "_borrowed: r3 N3 — a check-plan-code without count_drift is a NAMED refusal (re-point the borrow); one with it is borrowed as is"
+  },
+  {
+    "name": "Task 5 r3 L1 (Phase 6 2026-12-01): hook_suite_rule drops the tally clause — four [FAIL] lines above 2/4 read MET",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    return (obs[\"rc\"] == 1 and n == 4 and _tail(obs[\"out\"]) == \"0/4 self-test cases passed\",\n",
+        "    return (obs[\"rc\"] == 1 and n == 4,\n"
+      ]
+    ],
+    "expect": "hook-suite-without-hook: rc 1 with three [FAIL] lines is NOT MET"
   }
 ]
