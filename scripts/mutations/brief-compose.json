@@ -1775,8 +1775,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    if not p.exists() and p.resolve() == (pathlib.Path.cwd() / \"docs\" / \"explainers\").resolve():\n        p.mkdir(parents=True)\n",
-        "    if not p.exists():\n        p.mkdir(parents=True)\n"
+        "    if not p.exists() and p.resolve() == (pathlib.Path.cwd() / \"docs\" / \"explainers\").resolve():\n",
+        "    if not p.exists():\n"
       ]
     ],
     "expect": "⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)"

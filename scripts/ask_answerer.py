@@ -2456,9 +2456,10 @@ sys.exit(mode.get("rc", 0))
                 (_projects[_p] / fixture_git.SOURCE_MARKER).write_text("{}")
             if _pages is not None:
                 (_projects[_p] / "docs" / "explainers").mkdir(parents=True)
-            if _pages and src.is_file():
-                for f in (src, src.with_name("2026-01-02-brief-ask-fixture.html")):
-                    shutil.copy(f, _projects[_p] / "docs" / "explainers" / f.name)
+            if _pages:
+                for f in (src, src.parent / (src.name[:-len(".fragment.html")] + ".html")):
+                    if f.is_file():
+                        shutil.copy(f, _projects[_p] / "docs" / "explainers" / f.name)
         check("fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one "
               "without a plain h2 is not, the page is the suite's own; in THIS repository a usable page passes and an "
               "EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own usable page is "

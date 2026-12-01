@@ -254,8 +254,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "          and BOOTSTRAP not in obs[\"edges\"] and not obs[\"names_bootstrap\"] and not obs[\"root_before\"])\n",
-        "          and BOOTSTRAP not in obs[\"edges\"] and not obs[\"names_bootstrap\"])\n"
+        " and not obs[\"root_before\"])\n",
+        ")\n"
       ]
     ],
     "expect": "page-root-per-project: each defect alone is NOT MET — a refused compose, no page, two pages, a GET that is not 200, a page with no tray, a <HOME>/explainers that exists, a contract that runs the bootstrap, a contract that names it, a page root that existed BEFORE the compose (S6 r1)"

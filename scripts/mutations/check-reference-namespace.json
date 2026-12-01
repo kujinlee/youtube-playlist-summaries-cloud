@@ -314,8 +314,8 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "    if path in NOT_PROSE:\n        return False\n",
-        "    if path.endswith(\".html\"):\n        return False\n"
+        "    if path in NOT_PROSE:\n",
+        "    if path.endswith(\".html\"):\n"
       ]
     ],
     "expect": "⭐ another .html under .agents/skills/ carrying `See #762` is still judged (S6 r1)"
