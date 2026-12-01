@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/agenda-collapse-r1-claude.md": "100644 512cd3facf69c19dc3bf74663cdbb252aa7bda62",
+    "docs/reviews/codex/agenda-collapse-r1-codex.md": "100644 50d169ac81fa5c21b1181f210e9cc71f67703fd9",
+    "docs/reviews/verdicts/agenda-collapse-r1-codex.verdict.json": "100644 88271ea6fded7e9958182459c598022eadb09000"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0cb75cc7c5b8d77da78d5f724d303c47d206ba28",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 5739 chars, names 0cb75cc7c5b8",
+  "refused": false,
+  "review": "agenda-collapse-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/agenda-collapse",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
