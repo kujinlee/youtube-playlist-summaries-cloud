@@ -1505,6 +1505,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    "check-regen-features-hook.py:main.argv": "main() has ONE call site in the suite, case 1's drive of the whole suite; its only other argv is a usage error (rc 2) that reads no world, and a second suite-driving call site would recurse",
+    "check-regen-features-hook.py:main.hook": "main() has ONE call site, which hands it a constructed path that does not exist; the real hook is the default every run of the suite uses, and passing it from a case would drive the suite inside itself without end",
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): check-explain-wave1.py and check-shipping-sets.py's closure.
     "check-explain-wave1.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (no flag, --require a, a,b, a,c, all, --only, an unknown id) and `run.argv` is examined and varied",
     "check-explain-wave1.py:main.root": "main() has ONE call site, the `run` helper, which hands it a fresh copy of the fixture source tree each call; what main decides on is the targets' observations, varied through `run.targets`, and root only reaches the fetches, whose own cases vary the tree (src, src_today, registered, tracked)",

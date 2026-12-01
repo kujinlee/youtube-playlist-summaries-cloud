@@ -33,6 +33,8 @@ FAILS IF
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import pathlib
 import subprocess
 import sys
@@ -72,14 +74,15 @@ def _warned(said: str) -> str:
     return "warned, rc=0" if said.startswith("rc=0 ⚠") else said
 
 
-def self_test() -> int:
-    """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
+def self_test(hook: pathlib.Path = _HOOK) -> int:
+    """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382). `hook` is the
+    world the cases run; only a case passes anything but the real one."""
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_body()
+        return _self_test_body(hook)
 
 
-def _self_test_body() -> int:
+def _self_test_body(hook: pathlib.Path = _HOOK) -> int:
     cases = failures = 0
 
     def check(name, got, want) -> None:
@@ -103,28 +106,40 @@ def _self_test_body() -> int:
     _broken = _ctl / "regen-features-page.sh"
     _broken.write_text("#!/usr/bin/env bash\nexit 0\n")
 
-    # The got value carries the path, so a tree without the hook names WHICH file is missing on this line too.
+    # The whole suite, driven through `main` over the absent path, its output captured so a nested red line never
+    # reaches this run's stdout (`hook_suite_rule` counts this process's `[FAIL]` lines). Only the outermost run drives
+    # it: a nested run over `_absent` would otherwise drive itself again without end.
+    _nested_rc = 1
+    if hook == _HOOK:
+        with contextlib.redirect_stdout(io.StringIO()):
+            _nested_rc = main(["--self-test"], _absent)
+
+    # The got value carries the path, so a tree without the hook names WHICH file is missing on this line too. The
+    # fourth element is that suite run over the absent path, and it must be red (ADR-0014: `main` is pointed at a
+    # world this case built).
     check("the hook this suite runs is present — a missing one is CANNOT RUN, not a pass",
-          (HOOK_REL, _present(_HOOK), _present(_absent)), (HOOK_REL, True, False))
+          (_rel(hook), _present(hook), _present(_absent), _nested_rc),
+          (HOOK_REL, True, False, 1))
     # The defect verbatim: this used to be indistinguishable from the line below it.
     check("an unreadable payload is WARNED about, and still exits 0",
-          (_warned(_run_hook("not json")), _warned(_run_hook("not json", _broken))), ("warned, rc=0", "rc=0"))
+          (_warned(_run_hook("not json", hook)), _warned(_run_hook("not json", _broken))), ("warned, rc=0", "rc=0"))
     check("a well-formed payload naming an unwatched file stays silent",
-          _run_hook('{"tool_input":{"file_path":"/tmp/not-a-features-source.txt"}}'), "rc=0")
+          _run_hook('{"tool_input":{"file_path":"/tmp/not-a-features-source.txt"}}', hook), "rc=0")
     # ⚠ THE OTHER DIRECTION. A warning on empty stdin would fire on every hand-run of the hook,
     # and a warning nobody can avoid is one nobody reads.
     check("empty stdin stays silent — there is nothing to have failed to parse",
-          _run_hook(""), "rc=0")
+          _run_hook("", hook), "rc=0")
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
 
-def main(argv: list[str]) -> int:
-    if argv != ["--self-test"]:
-        print(__doc__.split("\n\n")[1], file=sys.stderr)
-        return 2
-    return self_test()
+def main(argv: list[str], hook: pathlib.Path = _HOOK) -> int:
+    # The dispatch is the `if` that CALLS the suite (check-main-drivable reads the suite entry from it).
+    if argv == ["--self-test"]:
+        return self_test(hook)
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":
