@@ -380,8 +380,8 @@
     "file": "scripts/fixture_git.py",
     "edits": [
       [
-        "    return (Path(root) / SOURCE_MARKER).is_file()\n",
-        "    return (Path(root) / SOURCE_MARKER).exists()\n"
+        "SOURCE_MARKER).is_file()",
+        "SOURCE_MARKER).exists()"
       ]
     ],
     "expect": "is_source_repository: the tree holding the shipping map (docs/marketplace/components.json) is this repository; a consumer with its own pages but no map is not, nor is a map that is a directory"
