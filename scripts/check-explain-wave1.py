@@ -1138,10 +1138,12 @@ def _self_test_body() -> int:
              lambda: (lambda o: (o, subset_fires_rule(o)[0], GAP_LOAD in (s_src / SERVER).read_text()))(
                  fetch_subset_fires(ctx(s_src))),
              ({"rc": 1, "lines": [gap_line, "1 gaps"]}, True, False))
-        case("subset fetches: a subset component the declaration lacks is CANNOT RUN, read as NOT RUN, naming it",
-             lambda: (lambda e: (type(e).__name__, "brief-compose" in str(e)))(
-                 _raises(lambda: fetch_subset_closed(ctx(sets_src(drop_component="brief-compose"))))),
-             ("NotRun", True))
+        s_lacks = sets_src(drop_component="brief-compose")
+        case("subset fetches: a subset component the declaration lacks is CANNOT RUN, read as NOT RUN, naming it — "
+             "for both targets",
+             lambda: [(lambda e: (type(e).__name__, "brief-compose" in str(e)))(_raises(g)) for g in
+                      (lambda: fetch_subset_closed(ctx(s_lacks)), lambda: fetch_subset_fires(ctx(s_lacks)))],
+             [("NotRun", True), ("NotRun", True)])
 
         # --- --run: the ratchet (behaviour 14) and a required target that cannot run (behaviour 15) ------------
         fake = [Target("a", lambda c: 1, lambda o: (True, "seen a")),
