@@ -85,7 +85,10 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
             `--structure` already has a light and a dark value, so accent parity is a
             consequence rather than a second thing to keep in sync. `--em` has no existing
             source and therefore needs an explicit pair -- see the dark block. */
-         --accent: var(--structure, #33607a); --em: #2d4a7c; }
+         --accent: var(--structure, #33607a); --em: #2d4a7c;
+         /* `--mono`: the tray's mode chip reads it, and a project's FIRST fragment (explain
+            wave 1 Task 10, composed from the seed page) need not declare a font stack. */
+         --mono: ui-monospace, Menlo, monospace; }
   /* ⛔ `--em`'s SECOND HALF IS KEYED ON THE THEME ATTRIBUTE, NOT ON THE MEDIA QUERY, and
      that placement is the whole point. Putting it in the OS-dark block made the compose
      fail immediately and correctly: a media query contributes NO specificity, so a page
@@ -168,7 +171,7 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 </style>
 </head>
 <body>
-<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-01 07:18 · edceac39 · uncommitted changes</time></span></div></div>
+<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>the shipped seed page (brief-compose.py --reship-seed)</time></span></div></div>
 
 <div class="ex-body">
 <h2>A first page</h2><p>This page exists so the next page has an Ask tray to lift. Replace it with your own.</p>
