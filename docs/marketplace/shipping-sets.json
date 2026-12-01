@@ -177,6 +177,7 @@
     "scripts/check-docs.py",
     "scripts/check-features.py",
     "scripts/check-goal-status.py",
+    "scripts/check-regen-features-hook.py",
     "scripts/explainer-pages.json",
     "scripts/explainer-serve.py",
     "scripts/fixture_git.py",
@@ -318,9 +319,10 @@
     },
     "hook-regen-features-page": {
      "files": [
-      ".claude/hooks/regen-features-page.sh"
+      ".claude/hooks/regen-features-page.sh",
+      "scripts/check-regen-features-hook.py"
      ],
-     "expected_count": 1
+     "expected_count": 2
     },
     "hook-regen-goals-page": {
      "files": [

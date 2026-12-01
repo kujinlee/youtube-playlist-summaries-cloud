@@ -1,0 +1,24 @@
+[
+  {
+    "name": "the presence case passes when the hook is absent — a missing hook reads as present",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "    return hook.is_file()",
+        "    return True"
+      ]
+    ],
+    "expect": "the hook this suite runs is present — a missing one is CANNOT RUN, not a pass"
+  },
+  {
+    "name": "the warned case accepts a silent exit 0 — the broken hook of behaviour 3 passes",
+    "file": "scripts/check-regen-features-hook.py",
+    "edits": [
+      [
+        "    return \"warned, rc=0\" if said.startswith(\"rc=0 ⚠\") else said",
+        "    return \"warned, rc=0\" if said.startswith(\"rc=0\") else said"
+      ]
+    ],
+    "expect": "an unreadable payload is WARNED about, and still exits 0"
+  }
+]

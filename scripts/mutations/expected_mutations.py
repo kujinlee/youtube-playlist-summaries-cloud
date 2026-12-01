@@ -2749,6 +2749,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-30 Task 1 review r3 fold: 14 + 4 = 18 — the [FAIL] and traceback refusals (Claude N1), the refusals
     # matched case-insensitively (N2), the count_drift borrow's missing-name check (N3); the SKIP entry re-bound.
     "scripts/check-explain-wave1.py": 18,
+    # ⟳ 2026-11-30 backlog #762 (explain wave 1, plan Task 5): pinned in the commit that creates it (2) — the presence
+    # case passing for an absent hook, and the warned case accepting a silent exit 0 (the broken hook of behaviour 3).
+    "scripts/check-regen-features-hook.py": 2,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
