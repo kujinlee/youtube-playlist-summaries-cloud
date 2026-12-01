@@ -1388,7 +1388,7 @@ def agreement(decl: dict, mine: dict) -> tuple[list[str], set[str]]:
 def closure_notes(name: str, reached: set[str]) -> list[str]:
     """What a closure run SAYS beside its gaps, for the whole package and for a subset alike (PR #673 r1, Codex H1
     = Claude L1): one `<name>: unresolved: rel:line — … listed, not checked` line per load the reader did not
-    resolve, then the hand-off tally. None of them is a gap, so none changes the rc — in either mode (backlog #763
+    resolve, then the hand-off tally. None of them is a gap, so none changes the rc — in either mode (backlog #780
     asks whether an unresolved load should fail the closure)."""
     return ([f"{name}: {r} — a load this reader did not resolve to a file in the tree: listed, not checked"
              for r in sorted(reached, key=_line_order) if r.startswith(NOTES[2])]
