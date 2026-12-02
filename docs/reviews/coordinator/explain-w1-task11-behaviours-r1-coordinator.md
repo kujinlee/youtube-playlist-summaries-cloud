@@ -4,7 +4,7 @@
 (`docs/reviews/codex/explain-w1-task11-behaviours-r1-codex.md`). It was filed before the S7 build and never folded.
 **Folded by:** the S7 review round 1 fold agent, 2026-12-01 (PR #676, backlog #762).
 
-REVIEW GAP: claude — not invoked on the behaviour table. Both halves reviewed the code built from it in explain-w1-s7 round 1 (`docs/reviews/claude/explain-w1-s7-r1-claude.md`, `docs/reviews/codex/explain-w1-s7-r1-codex.md`).
+REVIEW GAP: claude — superseded: the whole slice was reviewed in explain-w1-s7 r1 (both halves): `docs/reviews/claude/explain-w1-s7-r1-claude.md`, `docs/reviews/codex/explain-w1-s7-r1-codex.md`
 
 ## Disposition
 
