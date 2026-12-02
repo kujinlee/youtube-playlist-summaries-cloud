@@ -3,8 +3,9 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status: DRAFT, written 2026-12-02 while the owner was away; review rounds 1 and 2 folded the same day
-(`docs/reviews/coordinator/explain-w2-spec-r1-coordinator.md`, `…-r2-coordinator.md`). Nothing is implemented.**
+**Status: DRAFT, written 2026-12-02 while the owner was away; review rounds 1, 2 and 3 folded the same day
+(`docs/reviews/coordinator/explain-w2-spec-r1-coordinator.md`, `…-r2-coordinator.md`, `…-r3-coordinator.md`), and
+round 3's Phase 6 review of §7 applied (`docs/reviews/coordinator/architecture-review-2026-12-02-w2-spec-timing.md`). Nothing is implemented.**
 Every open decision is a question in §8, each with options, a recommended option and its cost. Where a recorded
 wave-1 decision's own text settles a question, §8 marks it **DECIDED** with its citation instead of asking it.
 The owner decides the rest on a walkthrough page built from this document. Until then no plan is written.
@@ -73,12 +74,16 @@ makes it FAIL.
    no `fetch` of its own, so the instrument binds the window's `fetch` to Node's, resolving the page's relative
    URL against the page's own: the URL, method and body are the handler's. No model is called: the server's part of
    an Ask is to append the question to its root's `questions.md` (`scripts/explainer-serve.py:171`). FAILS IF the
-   page has no `id="qbox"`, clicking `#sendbtn` sends no request, `#sentnote` does not read `✓ Sent`, or the marker
+   page has no `id="qbox"`, clicking `#sendbtn` sends no `POST` to `/questions` (the page polls `/_rev` and
+   `/_stale` on its own, so "no request" could never fail), `#sentnote` does not read `✓ Sent`, or the marker
    is absent from the world's `questions.md` afterwards. Not claimed: that an answer comes back (a model call, out
    of scope); that a real browser renders the tray (jsdom is not one). If the plan finds the handler cannot run in
    jsdom, this item is downgraded in the plan, by name, to a stated bound — markup and request shape checked, the
    handler not driven — and the acceptance record says so; it is never silently replaced by an instrument-built
-   POST.
+   POST. Round 3 RAN this check on the generated page (jsdom 26.1.0, Node 20, outside jest): the page's own `send`
+   POSTed the marker to `/questions`, `#sentnote` read `✓ Sent`, the marker landed in `questions.md`, and an
+   early-`return` mutation of `send` went red (`docs/reviews/claude/explain-w2-spec-r3-claude.md`, *The brief's four
+   questions* 2). The fallback is therefore unlikely to be needed; CI's Node 22 and the jest config were not run.
 4. **The page carries no foreign content, and shows its own.** Observed by `w2-no-foreign-content` (§5): two staged
    backlogs with different rows, and a marker planted in each of this repository's five content literals (or, under
    §8 Q2-A, its data file). FAILS IF either staged page contains any planted marker, either page lacks a row number
@@ -229,10 +234,12 @@ simulation is not a working build.
   marker, either page lacks a row number or title of its own backlog, or the two pages render the same row set.
   Mutations: ship this repository's data file (or literals); and a generator that renders no rows.
 - `w2-tray-on-first-page` — done item 3's observation, in a fresh world: the page's own `send` handler driven in
-  jsdom. FAILS IF the first page lacks `id="qbox"`, the click sends no request, `#sentnote` does not read `✓ Sent`,
-  or the marker is absent from the world's `questions.md`. Mutations: drop the seed remedy; a page whose tray
+  jsdom. FAILS IF the first page lacks `id="qbox"`, the click sends no `POST` to `/questions` (the page's own
+  `/_rev` and `/_stale` polls are not counted), `#sentnote` does not read `✓ Sent`, or the marker is absent from the
+  world's `questions.md`. Mutations: drop the seed remedy; a page whose tray
   markup stays but whose script is removed; and a page whose `send` keeps its `fetch('/questions'` text but never
-  reaches it (an early `return` at its top) — the false pass round 2 named.
+  reaches it (an early `return` at its top) — the false pass round 2 named; round 3 ran this one and it went red on
+  `#sentnote` and `questions.md`, with 6 poller requests and no `POST` after the click.
 - `w2-suites-fresh` — FAILS IF a shipped suite exits with an rc other than 0 or 4 in the staged world, or exits 4
   without naming its NOT RUN cases. Mutation: restore one real-backlog case's read of `docs/backlog.md` (the case
   must then fail in the world, not be skipped).
@@ -284,78 +291,93 @@ are byte-identical in the spend log and in git, so "typed live" can never be obs
 the typed lines by checking them against transcript timestamps within chosen tolerances; round 2 showed that check
 passes a line typed afterwards from the transcript, and refuses honest lines (a Start typed early, or an End typed
 before a delayed notification). No rule over numbers the coordinator types can prove when they
-were typed. So in wave 2 the typed lines carry no measurement at all.
+were typed. So in wave 2 a typed line never makes a run `measured`: its numbers are used only for a run with no
+harness record, and that run is labelled `reconstructed` (item 3 below).
 
-**Backlog #788's "live" requirement, restated.** A run's minutes are `measured` when they derive from **a record the
-harness wrote during the run, not the coordinator**. That proves the run's duration from a source the coordinator
-did not author. It does not prove that the coordinator listed every run; item 3 below covers that, within the
-bound it states. The plan amends backlog #788's row to this wording.
+**Backlog #788's "live" requirement, restated.** A run's minutes are `measured` when a script reads them from
+**a record the harness wrote during the run, named on the run's line by its exact id**. This is the same source
+wave 1's log was read from by hand (`docs/marketplace/spend-log.md:16-20`). What changes is that the reading is
+done by a checker anyone can re-run, and that a Codex run's record is tied to its review by the wrapper and not
+by an inference. It proves the run's duration from a source the coordinator did not author. It does not prove
+that the coordinator listed every run of the wave, nor that a listed run belongs to the wave: both are the
+coordinator's declaration (item 4 gives a reader the means to audit the first). The plan amends backlog #788's
+row to this wording.
 
 **What the harness records, independently of the coordinator.** Inspected this session (UTC):
 
 | Record | File | Seen |
 |---|---|---|
-| a Claude agent run, background: dispatch `tool_use` 10:32:48.679, first record 10:32:49.003, last record 10:40:26.991, `<task-notification>` 10:40:27.097 | the run's `<session>/subagents/agent-<id>.jsonl`, with a `.meta.json` naming its `toolUseId` and `description` | round 1 |
-| a Claude agent run, foreground: first record 2026-11-22T10:59:31.999Z, last 11:00:38.144Z, 53 records | `b387c8e6-…/subagents/agent-a08198e084fdb6c4b.jsonl`; its `.meta.json` carries `"requestShape":"foreground"` | round 2 |
-| how many runs carry each shape | the project's `*/subagents/*.meta.json`: 1109 `"requestShape":"background"`, 23 `"foreground"` | round 2 |
-| a Codex run | **nothing with a time.** The wrapper runs `codex exec` as a subprocess (`run_codex`, `scripts/codex-review.py:1311`) and unlinks its final-message tempfile (`:1375-1377`); the verdict json it writes (`verdict_record`, the dict at `:853-867`, written by `write_verdict`, `:1096-1110`) holds `head`, `model`, `attempts`, `prompt` and no timestamp — e.g. `docs/reviews/verdicts/explain-w2-spec-r2-codex.verdict.json` | round 2 |
-
-So every Claude agent run, foreground or background, leaves a subagent transcript whose records carry `timestamp`;
-the design uses neither the dispatch record nor the notification, so their shape per run does not matter. A Codex run leaves no timed record.
+| a Claude agent run, background or foreground | the run's `<session>/subagents/agent-<id>.jsonl`, every record carrying `timestamp`; a `.meta.json` beside it holds `description` and `toolUseId` | rounds 1 and 2; 1134 such files at the Phase 6 review |
+| a Codex run | the Codex CLI's own `~/.codex/sessions/…/rollout-*.jsonl`, which wave 1's log used (`spend-log.md:19`). **The wrapper writes nothing with a time**: `run_codex` (`scripts/codex-review.py:1311`) unlinks its message file (`:1375-1378`), and the verdict json (`verdict_record`, the dict at `:853-867`) has no timestamp. So a rollout file can be paired with a review only by start time, an inference (`spend-log.md:27-28`) | round 2; corrected by the Phase 6 review |
 
 **Prerequisite P-T (Codex timing), named here because the design needs it.** Before wave 2's first Codex run,
-`codex-review.py` writes `started_at` and `ended_at` (UTC, ISO 8601, taken by the wrapper around the `codex exec`
-call) into the verdict json it already writes. The verdict json is committed beside the review, so it does not age
-out with the transcripts. FAILS IF a verdict written by the changed wrapper lacks either field, `ended_at` precedes
-`started_at`, or the wrapper's `--self-test` has no case that goes red when the fields are dropped. Size S, logged
-apart from wave 2's rows like backlog #789/#790; it applies to every later wave too. What it does not prove: that
-the coordinator did not edit the committed file afterwards (git shows such an edit as a separate change to it).
+`codex-review.py` records `started_at` and `ended_at` (UTC, ISO 8601) in the verdict json it already writes:
+taken in `main`, before the first `run_codex` call and after the last, so they span every attempt. They are
+passed to `verdict_record` as one optional argument that is **absent from the record when not passed**, the way
+`loosening_answers` is. `scripts/record-review-verdict.py` builds the Claude half's record from the same function
+(`:190`) and does not pass it. FAILS IF a verdict the changed wrapper writes after running Codex lacks either
+field; `ended_at` precedes `started_at`; a record whose `tool` is `record-review-verdict` carries either field;
+or the wrapper's `--self-test` has no case that goes red when the fields are dropped. Size S, logged apart from
+wave 2's rows like backlog #789/#790; it applies to every later wave. What it does not prove: that the committed
+file was not edited afterwards (git shows such an edit as a separate change to it).
 
 **Wave 2's design, recommended as §8 Q10-C** (subject to §8 Q9 and Q10):
 
-1. **A run's minutes come from the harness's record:** a Claude agent run's subagent transcript, first record to
-   last; a Codex run's verdict `started_at` to `ended_at` (P-T). The unit stays the inventory's: the sum of
-   agent-run durations, including review to convergence under the round cap. Elapsed time is labelled, not used.
-2. **The spend log lists runs, it does not time them.** Each line names its run: the agent id (from the `Agent`
-   result) or the Codex `--review-id`. The coordinator's live `date` Start and End may stay on the line as an
-   unverified second copy; they are never compared with the harness's minutes and never gate anything.
-3. **Every dispatch for the wave is named for it:** a `w2-` prefix on an agent's `description` (which the
-   `.meta.json` records) and on a Codex `--review-id` (which names its verdict file). The checker enumerates the
-   wave's runs without the coordinator: the `.meta.json` files whose `description` starts `w2-`, and
-   `docs/reviews/verdicts/w2-*.verdict.json`. Bound: a run dispatched **without** the prefix is invisible to the
-   enumeration, so the enumeration proves "every prefixed run is listed", not "every run is prefixed".
-4. **A checker anyone can run on the owner's machine** (`spend-log --check-wave 2`, or the plan's name for it)
-   prints one line per listed run, graded **`measured`** (its harness record was found and its minutes are read
-   from it) or **`reconstructed`** (no harness record: a transcript aged out or was never written, or a Codex run
-   predates P-T), with the reason. That is the only classification a run gets: a missing record grades the run,
-   it does not fail the checker. The checker exits 1 if an enumerated `w2-` run (item 3) has no spend-log line, or
-   a spend-log line names a run id that is neither a `.meta.json` agent id nor a verdict file and is not marked
-   `reconstructed` with a reason. It exits 2 (CANNOT RUN) only if it cannot read the transcript directory or the
-   verdict directory at all — then the enumeration of item 3 did not happen, which is a failure, never a pass.
-   Each row is graded `measured` only if every run in it is; otherwise the row says how many minutes of how many
-   are `reconstructed`.
-5. **The check runs, and its output is committed beside the rows, before the wave's last merge.** Transcripts are
-   not in the repository: this project's directory holds 7 session files, the oldest dated 2026-11-02, which looks
-   like a retention window of about 30 days. That window was not verified against the harness's setting; a run
-   whose transcript ages out before the check is graded `reconstructed` by item 4, not lost.
-6. **Coordinator time is a third row**, derived from the coordinator's transcript: the sum of gaps between
-   consecutive coordinator records whose tool calls touch the wave's worktree or branch (`cwd`/`gitBranch`), each
-   gap capped at a limit the plan sets, excluding time while a wave run is in flight. The coordinator works several
-   threads at once, so this attribution is a heuristic. The row is labelled `estimated`, reported apart, and never
-   added to the ratio.
+1. **The spend log is a declared list of runs, and each line cites one record by exact id.** A Claude agent run
+   (build, fold, or a Claude review half) cites its agent id, the `<id>` of `agent-<id>.jsonl`, taken from the
+   `Agent` result. A Codex run cites its `--review-id`. A Claude review half is always an agent line and never a
+   review-id line. No name prefix is required and nothing is found by pattern.
+2. **A run's minutes come from the record its line cites.** For an agent id: the one file `agent-<id>.jsonl`
+   under the project's transcript folder, first record's `timestamp` to last. For a review id: the one file
+   `docs/reviews/verdicts/<review-id>.verdict.json`, and only if its `tool` is `codex-review` and it carries
+   P-T's two fields; `started_at` to `ended_at`. The unit stays the inventory's: the sum of agent-run durations,
+   including review to convergence under the round cap. Elapsed time is labelled, not used. Bound, as wave 1's
+   log states it: a transcript's span can include time the run spent idle.
+3. **A checker anyone can run on the owner's machine** (`spend-log --check-wave 2`, or the plan's name for it)
+   prints one line per listed run with its grade, its minutes and, for an agent run, the `description` its
+   `.meta.json` holds, so a reader can see what the cited run was.
+   - **`measured`**: the cited record was found and the minutes were read from it.
+   - **`reconstructed`**: no such record (a transcript aged out, a verdict with no P-T fields, a `tool` that is
+     not `codex-review`). The run's minutes are then the line's own typed Start and End, which the coordinator
+     takes with `date` at dispatch and at return, as backlog #788 first asked. These typed numbers are used
+     **only** for a `reconstructed` run, are labelled so, and are never compared with a harness record. A
+     `reconstructed` line with no typed Start and End is refused.
+   - The checker **exits 1** if two lines cite the same id; if an agent id matches more than one transcript file;
+     or if a line is `reconstructed` and has no typed Start and End. It **exits 2** (CANNOT RUN, never a pass) if
+     it cannot read the transcript folder or the verdicts directory at all. A missing record grades a run; it
+     does not fail the checker.
+   - A row's total is its `measured` minutes plus its `reconstructed` minutes, printed apart. The row is graded
+     `measured` only if every run in it is; otherwise it says how many minutes of how many are `reconstructed`,
+     and any ratio built on the row carries that grade.
+4. **Unlisted runs are printed for a reader, not gated.** The spend log names the coordinating session ids. The
+   checker prints every subagent run in those sessions' folders that no line cites and whose first record falls
+   between the wave's earliest listed start and latest listed end, with its `description` and span. The
+   coordinator works several threads at once, so most of that listing is other work; nothing can tell the wave's
+   runs from the rest by rule, which is why this is a listing and not a check. It cannot fail on its content.
+5. **The checker runs, and its whole output is committed beside the rows, before the wave's last merge.**
+   Transcripts are not in the repository: this project's folder holds 7 session files, the oldest dated
+   2026-11-02, which looks like a retention window of about 30 days. That window was not verified against the
+   harness's setting; a run whose transcript ages out before the check is graded `reconstructed` by item 3.
+6. **Coordinator time is a third row**, labelled `estimated`, reported apart and never added to the ratio. The
+   plan states the attribution rule and, before wave 2 starts, runs it over wave 1's coordinating transcript and
+   records what it attributes. `gitBranch` is not used: subagent records whose `cwd` is a worktree were seen
+   carrying `gitBranch: master`. If no rule attributes the coordinator's time credibly, the row says
+   "not recorded", as wave 1's does, and that is stated, not hidden.
 7. **Everything is priced before it starts.** The plan gives each task an argued figure in the inventory's unit,
    cuts included. It records beside each the steering page's figure and the spec's figure, which differ (§8 Q11).
 8. **Two rows**, as wave 1: cuts (E–I) and component work.
 
-What this proves: each `measured` minute comes from a record the harness wrote during the run; every prefixed run
-is listed. What it does not prove: that every wave run was prefixed (item 3's bound), or that a committed verdict
-was not edited afterwards (P-T's bound). The typed lines no longer matter, because they carry no minutes.
+What this proves: each `measured` minute was read by a re-runnable script from a record the harness wrote during
+the run that the line names, and no run is counted twice. What it does not prove: that every run of the wave is
+listed, or that a listed run is the wave's (both declared; item 4 is the audit aid); that a span holds no idle
+time; or that a committed verdict was not edited afterwards (P-T's bound).
 
 **FAILS IF** the plan's Task 1 is dispatched while any task has no argued figure; a Codex run of the wave is
-dispatched before P-T has merged; the checker of item 4 exits non-zero or CANNOT RUN at the wave's last merge, or
-its output is not committed beside the rows; either row is absent at the wave's last merge; or the wave-3 plan is
-written while either wave-2 row is absent. Under §8 Q10-A or Q10-B the second and third clauses are replaced by that
-option's own, and the rows cannot be graded `measured`.
+dispatched before P-T has merged; the checker of item 3 exits non-zero or CANNOT RUN at the wave's last merge;
+its output, item 4's listing included, is not committed beside the rows; either row is absent at the wave's last
+merge; or the wave-3 plan is written while either wave-2 row is absent. Under §8 Q10-D the second clause is
+dropped. Under §8 Q10-A or Q10-B the second, third and fourth clauses are replaced by that option's own, and the
+rows cannot be graded `measured`.
 
 ## 8. Questions for the owner — ten OPEN, one partly DECIDED
 
@@ -535,20 +557,29 @@ Their time is logged apart from wave 2's rows; they are not wave-2 component wor
 
 ### Q10 — How is wave 2 timed?
 
-- **C (recommended) — §7's design:** each run's minutes from a record the harness wrote during the run (a Claude
-  run's subagent transcript; a Codex run's verdict `started_at`/`ended_at`, prerequisite P-T), the spend log a list
-  of run ids, every wave dispatch named `w2-`, and a checker anyone can run that grades each run `measured` or
-  `reconstructed`. It is the only option under which someone other than the coordinator can check the cost as
-  `measured`. Cost: a new checker script and P-T, both unpriced, logged apart from wave 2's rows like backlog
-  #789/#790; the checker runs only on the owner's machine, where the transcripts are, and a Claude run whose
-  transcript ages out first (about 30 days, not verified) is graded `reconstructed`; a run dispatched without the
-  `w2-` prefix is not enumerated; the coordinator row stays `estimated`.
+- **C (recommended) — §7's design:** the spend log is a declared list; each line cites one harness record by
+  exact id (a Claude run's agent id; a Codex run's `--review-id`, timed by prerequisite P-T); a checker anyone
+  can run reads the minutes and grades each run `measured` or `reconstructed`; unlisted runs in the wave's window
+  are printed for a reader. It is the only option under which someone other than the coordinator can re-derive
+  the cost. Cost: a new checker script and P-T, both unpriced, logged apart from wave 2's rows like backlog
+  #789/#790; the checker runs only on the owner's machine, where the transcripts are; a Claude run whose
+  transcript ages out first (about 30 days, not verified) is graded `reconstructed` from its typed `date` pair;
+  **that the list is complete, and that each listed run is the wave's, is declared and not proven**; the
+  coordinator row stays `estimated` or "not recorded".
+- **D — C without P-T.** The wrapper is not changed. A Codex line cites its `~/.codex/sessions` rollout file, as
+  wave 1's did, paired with its review by start time, and is graded `reconstructed`. Cost: no row with a Codex
+  run in it can grade `measured`. Scale: in wave 1, Codex runs were 21 of 68 lines and 67 of 1450 minutes (4.6%).
 - **A — live `date` lines only, and a coordinator row** (the draft's recommendation, withdrawn at round 1). Cost:
   nothing can check that a line was written live, so the grade rests on the coordinator's word; every End is late
   by however long the coordinator takes to notice a return, so the minutes are biased upward.
-- **B — transcript timestamps are ruled sufficient, without the join** (the alternative backlog #788 names).
-  Cost: the record is rebuilt after the fact again, and nothing checks that every run of the wave was counted; a
-  lost transcript loses the row. An owner ruling makes it acceptable, not live.
+- **B — transcript timestamps are ruled sufficient, read by hand** (the alternative backlog #788 names). Cost:
+  the record is rebuilt by hand after the fact again and nobody can re-run the reading; a lost transcript loses
+  the line. An owner ruling makes it acceptable, not live.
+
+Not offered for wave 2, filed instead: **one run registry** written at dispatch by a hook on the `Agent` tool
+and by the Codex wrapper. It would survive transcript retention. It is a hook, a ledger format and their guards,
+and it still could not tell which wave a dispatch belongs to (Phase 6 review,
+`docs/reviews/coordinator/architecture-review-2026-12-02-w2-spec-timing.md`).
 
 Under A or B the wave-2 rows are graded `reconstructed`, as wave 1's are. Backlog #788's own FAILS IF ("written
 after the run ended") has the same unobservable wording; the plan amends that row to match the answer here.
@@ -602,11 +633,14 @@ restated because wave 2 supplies the second data point.
   wave-1 server's page root is `EXPLAINER_SERVE_ROOT`, else `~/explainers` (`scripts/explainer-serve.py:149-150`),
   and the tray appends to `questions.md` there (`:171`).
 - **Harness records (§7):** read from this session's transcript files for one background review run of round 1;
-  one run, not a survey. The ~30-day retention is inferred from the oldest file present, not verified.
+  one run, not a survey. The ~30-day retention is inferred from the oldest file present, not verified. Phase 6
+  review: wave 1's Codex lines were timed from `~/.codex/sessions` rollout files (`spend-log.md:19`); the
+  `spawnDepth` values and the >30-minute gaps in 5 of 150 transcripts were counted, their causes not determined.
 - **Round-2 reads (§7):** the `.meta.json` `requestShape` counts are a `grep -o … | sort | uniq -c` over this
   project's `*/subagents/*.meta.json`; the foreground run's first and last `timestamp` were read from its
   `.jsonl`. The Codex wrapper's lack of a timed record was read from `scripts/codex-review.py` and the r2 verdict
   json. The jsdom route of §2 item 3 was read (`package.json:57`, jsdom 26.1.0 in the main checkout's
-  `node_modules`; `seed-page.html:193`, `:299-334`), **not run**.
+  `node_modules`; `seed-page.html:193`, `:299-334`) at round 2, and **run** at round 3 (§2 item 3).
 - **Unverified:** the hook's behaviour in a fresh repository (not run); the cause of the 4 `main` and 1 `layout`
-  self-test failures in the staged world; that the tray's `send` runs in jsdom (§2 item 3 names the fallback).
+  self-test failures in the staged world; that the tray's `send` runs in jsdom under CI's Node 22 and jest config
+  (round 3 ran it under Node 20 outside jest; §2 item 3 names the fallback).
