@@ -129,6 +129,7 @@ python3 scripts/codex-review.py --prompt-file <path> --review-id <subject>-r<N>-
 ```
 
 - ⛔ Run `python3 scripts/codex-review.py --self-test` after touching the wrapper.
+- ⛔ **Name prompts `prompt-*.txt`** — a `--prompt-file` named like a review half (`<subject>-r<N>-<half>.md`) is refused, since `check-stalled-work --scratch` would report it as UNPROCESSED (backlog #614).
 - `--review-id` is REQUIRED, one path segment, and names the filed review; `--out` is scratch and must be
   OUTSIDE the repository.
 - ⛔ **OUTPUT CONTRACT IS PER HALF — Claude writes a file; Codex must not** (its final message IS the

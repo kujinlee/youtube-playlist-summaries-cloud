@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900]
-  scripts/codex-review.py --self-test  # 232 cases
+  scripts/codex-review.py --self-test  # 237 cases
 
 Exit codes:  0 = a real review was written and promoted
              1 = no candidate produced one (the gate did NOT run) — fall back to a Claude half
@@ -116,6 +116,25 @@ resolve_candidates = _frontier.resolve_candidates
 _rounds = import_module("check-review-rounds")
 parse_review_name = _rounds.parse
 HALVES = _rounds.HALVES
+
+# backlog #614: a PROMPT saved under a review half's name (`<subject>-r<N>-<claude|codex>.md`) is reported by
+# `check-stalled-work.py --scratch` as an UNPROCESSED half on every prompt. Its content cannot tell a prompt from a
+# truncated half (PR #678 r1 and r2, both High), so the fix is at the SOURCE: such a prompt name is refused. The
+# shape is IMPORTED from the reporter (`HALF_RE`), so what is refused here is exactly what it reports.
+_stalled = import_module("check-stalled-work")
+HALF_NAME_RE = _stalled.HALF_RE
+PROMPT_NAME_RULE = "name prompts prompt-*.txt"
+
+
+def prompt_name_refusal(path: "str | None") -> "str | None":
+    """PURE. Why a prompt file at `path` must not be used, or None. Only the BASENAME is read."""
+    base = os.path.basename(path or "")
+    if not HALF_NAME_RE.match(base):
+        return None
+    return (f"CANNOT RUN — the prompt file {base!r} is named like a review HALF "
+            f"(`<subject>-r<N>-<claude|codex>.md`), so `check-stalled-work.py --scratch` reports it as an "
+            f"UNPROCESSED review on every prompt (backlog #614). Rule: {PROMPT_NAME_RULE} — e.g. "
+            f"prompt-{base[:-3]}.txt. Nothing was dispatched. Treat this as NOT RUN.")
 
 # Minimum characters in the final message below which we refuse to call it a review. Even a terse
 # "no findings" verdict clears this comfortably; an empty or stub message does not.
@@ -1436,6 +1455,11 @@ def main() -> int:
               "identity — testimony, join key and promoted filename alike — is now supplied by "
               "--review-id <subject>-r<N>-<writer>. Treat this as NOT RUN.", file=sys.stderr)
         return 2
+    # backlog #614: refused BEFORE every other check, so nothing below — and no dispatch — can run on it.
+    _prompt_refusal = prompt_name_refusal(args.prompt_file)
+    if _prompt_refusal:
+        print(f"[codex-review] {_prompt_refusal}", file=sys.stderr)
+        return 2
 
     if not args.out:
         ap.error("--out is required")
@@ -2409,6 +2433,28 @@ def _self_test_body() -> int:
     chk("…and it is the MISSING-id sentence, not the one-segment refusal that also fires on ''",
         "is a NAME, not a path" in _msg_i, False)
 
+    # ── backlog #614: a prompt named like a review HALF is refused at the source ──────────────────
+    chk("#614: a prompt file named like a review half is refused, naming the rule and the fix",
+        [t in (prompt_name_refusal("/s/x/s6-r1-codex.md") or "")
+         for t in ("CANNOT RUN", PROMPT_NAME_RULE, "prompt-s6-r1-codex.txt", "#614")], [True] * 4)
+    chk("#614: `prompt-x-r1-codex.txt` — the documented name — is accepted, and so is no prompt file",
+        (prompt_name_refusal("/s/prompt-x-r1-codex.txt"), prompt_name_refusal(None)), (None, None))
+    # ⭐ IDENTITY: an INDEPENDENT literal list, refused exactly when check-stalled-work would REPORT the name
+    # (`unfolded` with no coordinator doc). The shape is imported; this binds the import to the reporter's reading
+    # of it, so a private copy or a narrowed `match` here cannot drift from what --scratch reports.
+    _names = ("s6-r1-codex.md", "w2spec-r12-claude.md", "a-b-r3-claude.md", "s6-r1-coordinator.md",
+              "s6-codex-r1.md", "prompt-s6-r1-codex.txt", "s6-r1-codex.txt", "s6-r1-codex.md.bak", "notes.md")
+    chk("⭐ #614 identity: refused ⇔ check-stalled-work --scratch reports the name, over an independent list",
+        [(n, prompt_name_refusal(n) is not None) for n in _names],
+        [(n, _stalled.unfolded(n, {})) for n in _names])
+    chk("#614 identity: …and that list holds both answers (3 refused, 6 accepted), so it cannot pass vacuously",
+        [prompt_name_refusal(n) is not None for n in _names], [True] * 3 + [False] * 6)
+    # Driven through the real CLI. NO DISPATCH IS REACHABLE: `--out` and `--review-id` are omitted, so with the
+    # refusal removed argparse/the id check stops it — with a DIFFERENT sentence, which the case tells apart.
+    _rc_p, _msg_p = _cli("--prompt-file", "/tmp/nowhere-614/s6-r1-codex.md")
+    chk("#614: the CLI refuses a half-named --prompt-file with rc 2 and the naming rule, before any other check",
+        (_rc_p, PROMPT_NAME_RULE in _msg_p), (2, True))
+
     # ── r1 B1 + M5, DRIVEN END TO END THROUGH `main` IN A SANDBOXED COPY ───────────────────────
     # ⛔ THE PURE CASES ABOVE CANNOT REACH THE ROUTING, AND THE ROUTING IS WHERE r4 M5 DIED. The
     # selection lives in `testimony_path`; whether `main`'s refusal branch ASKS for it is a call
@@ -2423,7 +2469,7 @@ def _self_test_body() -> int:
     with tempfile.TemporaryDirectory() as _sb, tempfile.TemporaryDirectory() as _sbx:
         _sbs = os.path.join(_sb, "scripts")
         os.makedirs(_sbs)
-        for _n in ("codex-review.py", "check-review-rounds.py", "codex-frontier-model.py"):
+        for _n in ("codex-review.py", "check-review-rounds.py", "codex-frontier-model.py", "check-stalled-work.py"):
             shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), _n),
                         os.path.join(_sbs, _n))
         _sbv = os.path.join(_sb, "docs", "reviews", "verdicts")
@@ -2848,7 +2894,7 @@ def _self_test_body() -> int:
         # The wrapper, filed inside worktree A exactly as it is filed inside the main checkout.
         _was = os.path.join(_wa, "scripts")
         os.makedirs(_was)
-        for _n in ("codex-review.py", "check-review-rounds.py", "codex-frontier-model.py"):
+        for _n in ("codex-review.py", "check-review-rounds.py", "codex-frontier-model.py", "check-stalled-work.py"):
             shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), _n),
                         os.path.join(_was, _n))
         os.makedirs(os.path.join(_wa, "docs", "reviews", "verdicts"))
