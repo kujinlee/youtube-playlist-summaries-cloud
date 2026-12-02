@@ -328,7 +328,8 @@
       "phase": "1",
       "package": "comprehensibility",
       "files": [
-        ".claude/hooks/regen-features-page.sh"
+        ".claude/hooks/regen-features-page.sh",
+        "scripts/check-regen-features-hook.py"
       ]
     },
     {

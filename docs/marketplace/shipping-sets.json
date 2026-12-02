@@ -84,6 +84,7 @@
       "scripts/mutations/check-ratchet-contract.json",
       "scripts/mutations/check-rc-contract.json",
       "scripts/mutations/check-reference-namespace.json",
+      "scripts/mutations/check-regen-features-hook.json",
       "scripts/mutations/check-retired-references.json",
       "scripts/mutations/check-review-decision.json",
       "scripts/mutations/check-review-recorded.json",
@@ -136,7 +137,7 @@
       "scripts/mutations/sweep-costs.json",
       "scripts/mutations/sweep-red-alert.json"
      ],
-     "expected_count": 110
+     "expected_count": 111
     },
     "mutation-sweep-job": {
      "files": [
@@ -177,6 +178,7 @@
     "scripts/check-docs.py",
     "scripts/check-features.py",
     "scripts/check-goal-status.py",
+    "scripts/check-regen-features-hook.py",
     "scripts/explainer-pages.json",
     "scripts/explainer-serve.py",
     "scripts/fixture_git.py",
@@ -319,9 +321,10 @@
     },
     "hook-regen-features-page": {
      "files": [
-      ".claude/hooks/regen-features-page.sh"
+      ".claude/hooks/regen-features-page.sh",
+      "scripts/check-regen-features-hook.py"
      ],
-     "expected_count": 1
+     "expected_count": 2
     },
     "hook-regen-goals-page": {
      "files": [

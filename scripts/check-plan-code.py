@@ -1683,6 +1683,9 @@ def shard_slice(muts: list, index: int, total: int) -> list:
 # (MODELLED at N=38 from CI runs 43662666915 and 43625371110, model against model: slowest shard
 # 1,218 s round-robin -> 753 s cut, ~1.6x; target-shard control pairs 2,386 -> ~132. Job wall clocks on
 # those runs were 1,438-1,611 s — a different basis, adding runner setup, install and upload.)
+# ⟳ backlog #754 C3: those two runs DESIGNED the cut; they are not what prices it today. The runs the table is
+# priced from are its own `sources` field (scripts/sweep-costs.json) — never restate them in a comment. Whether the
+# cut FITS ci.yml's budget, with the runner's measured slowdown, is `scripts/sweep-costs.py --fit`.
 # ⛔ THE COST TABLE IS MANDATORY, NOT A REFINEMENT: per-mutation cost ranges 0.03-20 s by target, and
 # the same contiguous cut by entry COUNT modelled WORSE than round-robin (2,385+ s slowest).
 SWEEP_COSTS = "scripts/sweep-costs.json"   # written by `scripts/sweep-costs.py` from CI shard logs
@@ -5674,6 +5677,8 @@ def _self_test_body() -> int:
                                       "scripts/check-ratchet-contract.py",
                                       "scripts/check-rc-contract.py",
                                       "scripts/check-reference-namespace.py",
+                                      # backlog #762: the /features regen hook's cases (explain wave 1, plan Task 5), with its manifest.
+                                      "scripts/check-regen-features-hook.py",
                                       "scripts/check-retired-references.py",
                                       "scripts/check-review-decision.py",
                                       "scripts/check-review-recorded.py",

@@ -143,6 +143,8 @@ POPULATION: frozenset[str] = frozenset({
     "check-shipping-sets.py",
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): pinned in the commit that creates it (the wave-1 targets).
     "check-explain-wave1.py",
+    # 2026-11-30, explain wave 1 plan Task 5 (backlog #762): pinned in the commit that creates it (the regen hook's cases).
+    "check-regen-features-hook.py",
     # ⟳ 2026-11-17, marketplace-inventory plan Task 8: pinned in the commit that creates it (the publishability scan).
     "check-publishability.py",
     # ⟳ 2026-11-12, backlog #586 slice 2: pinned in the commit that creates it (a library, no caller yet).

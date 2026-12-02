@@ -1126,7 +1126,14 @@ EXPECTED_MUTATIONS = {
     # refusal without --event. Each red on a staged copy outside the repository.
     # ⟳ 2026-11-15, backlog #651 r1 fold (Codex): 369 -> 370. The sample taking the HIGHEST-ranked targets — every
     # earlier sample case held under either direction; the new one ranks hand-written digests itself.
-    "scripts/check-plan-code.py": 373,   # 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN);   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
+    # ⟳ 2026-12-01, backlog #754 r2 fold (Codex High): 370 -> 375. The runtime headroom check — main() asks it
+    # on CI (1), with the seeds it received (1); it prices the WORST shard (1), in seconds (1); an unloadable rule
+    # is CANNOT RUN (1).
+    # ⟳ 2026-12-01, backlog #754 r3 fold: 375 -> 370, LOWERED DELIBERATELY (CONTEXT.md -> Ratchet). Those five
+    # mutations' code is deleted: the Phase 6 review (docs/reviews/coordinator/architecture-review-2026-12-01-754-
+    # ci-sweep-shape.md, prototype A) found the runtime headroom check defends only against a deliberately hidden
+    # ci.yml edit, which is out of #754's threat model and not closable in-step; ci_deadline's budget stop owns an overrun.
+    "scripts/check-plan-code.py": 373,   # 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN); master's 370 -> 375 -> 370 (backlog #754, above) nets 0, so the merge is 370 + 3 = 373;   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
     # entry for the collapse back to `scripts/` only (the hole Codex PROVED with
     # .agents/skills/shared/handoff-path.md, 25/25 -> 24/25) and one for dropping the `docs`
     # exclusion, which would revert backlog #173's pinned decision and its whole saving.
@@ -1944,7 +1951,20 @@ EXPECTED_MUTATIONS = {
     # ⟳ 33 -> 36, backlog #651 r2 fold (Codex M2): a seed list DECLARED but malformed is refused, not read as none —
     # the declaration ignored, two declarations read as one, the per-mutation `=` form counted as one. One re-bound
     # (a seed list read mid-line) to the r2 case, which replaced the r1 case that accepted it.
-    "scripts/sweep-costs.py": 36,
+    # ⟳ backlog #754 (2026-11-30): 36 -> 57. C1, the cut's headroom checked against ci.yml (`--fit`): the
+    # slowdown and setup constants (2), the per-event budget arithmetic (3), the ci.yml shape reader (6),
+    # min_shards (2), --fit's exits and its minutes (3). C2, `--keep` carrying hand rows (5).
+    # ⟳ 57 -> 74, backlog #754 r1 fold (3 re-bound, 17 new): the seed reading — each seed a literal or one $(( )) (2),
+    # no other line naming SEEDS/--seeds (3), one reset (1), one SEEDS_ARG command (1); the matrix is the shard list
+    # alone (2); the per-mutant tail — dropped, once per shard, one run, a copied 600, the N cap, no ceiling (6);
+    # --keep as a set and against the manifests (2).
+    # ⟳ 74 -> 80, backlog #754 r2 fold (2 re-bound to `fits`, 6 new): `fits` at the boundary (1) and wired into
+    # fit_verdicts (1); fit_refusal's seed count (1), its refusal (1), no --seeds as one run (1); a step-level
+    # timeout-minutes refused (1).
+    # ⟳ 80 -> 78, backlog #754 r3 fold (Phase 6, prototype A; LOWERED DELIBERATELY): fit_refusal deleted with the
+    # runtime check (-3); the step-level timeout refusal re-bound to `fit` asking check-plan-code.sweep_limit_pin
+    # (0), and a check-plan-code without that pin is CANNOT RUN (+1).
+    "scripts/sweep-costs.py": 78,
     # backlog #534 (2026-11-06): the batch full sweep — assemble, judge, land — pinned in the commit that creates it.
     # The branch name (1), readiness (6), the union resolver (7), membership (1), attribution and bisection (5),
     # assembly (1), landing (6), the batch/* refusal (1). Not mutated, on purpose: `merge_into`'s outside-UNION_FILES check, which
@@ -2738,7 +2758,13 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-29 backlog #762 (explain wave 1, Task 1): 220 + 4 = 224 — `file_edges`' Markdown exec edges, the
     # whole-component rule of `component_closure`, equality (not subset-of) in `--component-closure`, and the
     # `subsets` package check; three anchors re-bound (the new `file_edges` repeats their text); none retired.
-    "scripts/check-shipping-sets.py": 224,
+    # ⟳ 2026-12-01 backlog #762 (explain wave 1 S5, Task 6): 224 + 3 = 227 — the subset gate's declaration narrowed to the
+    # subset, its gap lines prefixed with the subset name, its rc 0 when closed; two anchors re-bound (the new
+    # handler repeats the CANNOT RUN text; the routing line gained `"--subset" not in argv`); none retired.
+    # ⟳ 2026-12-01 S5 Task 6 review r1 fold: 227 + 2 = 229 — the subset run dropping its unresolved lines and tally
+    # (Codex H1 = Claude L1), and a subset with no skill walked over its scripts alone (Codex M3); the rc-1-at-zero
+    # entry re-bound (its print line gained `closure_notes`).
+    "scripts/check-shipping-sets.py": 229,
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, Task 1 Part B): pinned in the commit that creates it (4) — the
     # ratchet dropped, a required NOT RUN read as MET, the 404 rule accepting a 400, the first line read as "contains".
     # ⟳ 2026-11-30 Task 1 review r1 fold: 4 + 6 = 10 — the suite tally (Codex C1), the page list and its seed (Codex
@@ -2748,7 +2774,22 @@ EXPECTED_MUTATIONS = {
     # count, a 0/0 tally with no pin, the fetch reading the script's declaration (Codex r2); the C1 entry re-bound.
     # ⟳ 2026-11-30 Task 1 review r3 fold: 14 + 4 = 18 — the [FAIL] and traceback refusals (Claude N1), the refusals
     # matched case-insensitively (N2), the count_drift borrow's missing-name check (N3); the SKIP entry re-bound.
-    "scripts/check-explain-wave1.py": 24,  # 22 -> 24 (explain wave 1 S6 review r1, backlog #762: target 16 meets the page root absent; _env creates no root without a port); 18 -> 22 (explain wave 1 S6 plan Task 10, backlog #762: the page root read from EXPLAINER_SERVE_ROOT, the seed remedy, the seed current, target 16: target 16 accepts a page under <HOME>/explainers, a contract naming the bootstrap; _env drops a root without a port; the fetch never reads the mention)
+    # ⟳ 2026-12-01 Task 5 review r3 fold (Phase 6 review of the absent-hook control): 18 + 1 = 19 — hook_suite_rule's
+    # tally clause (`0/4 self-test cases passed` as the last line) removed (r3 L1).
+    # ⟳ 2026-12-01 S5 (Task 6), merged after S4: 19 + 1 = 20 — subset-gate-fires read as rc 1 alone (a refusal would pass).
+    # ⟳ 2026-12-01 S5 Task 6 review r1 fold: 20 + 1 = 21 — subset-gate-closed reading the last line alone, so a gap
+    # line beside `0 gaps` passes (Codex H1); the subset-gate-fires entry re-bound onto the gap-line rule.
+    "scripts/check-explain-wave1.py": 27,  # merge of master (21, above) and S6 (18 -> 22 -> 24): 21 + 6 = 27 — 22 -> 24 (explain wave 1 S6 review r1, backlog #762: target 16 meets the page root absent; _env creates no root without a port); 18 -> 22 (explain wave 1 S6 plan Task 10, backlog #762: the page root read from EXPLAINER_SERVE_ROOT, the seed remedy, the seed current, target 16: target 16 accepts a page under <HOME>/explainers, a contract naming the bootstrap; _env drops a root without a port; the fetch never reads the mention)
+    # ⟳ 2026-11-30 backlog #762 (explain wave 1, plan Task 5): pinned in the commit that creates it (2) — the presence
+    # case passing for an absent hook, and the warned case accepting a silent exit 0 (the broken hook of behaviour 3).
+    # ⟳ r1 M1 (3): the absent branch of `_run_hook` reading as a silent pass, killed by case 1's count of the
+    # nested run's red lines.
+    # ⟳ r2 C1 (4): the absent branch printing a fake path-naming `[FAIL]` line and passing — the count survived it;
+    # case 1 now reads the nested red lines BY CASE NAME.
+    # ⟳ r3 fold, Phase 6 redesign 2026-12-01 (5): case 1 compares `hook_cases` VALUES and reads no output, so the r2
+    # entry (a fake printed line) is retired — nothing reads printed lines any more — and two are added: `hook_cases`
+    # returning nothing (the `CASES[1:]` clause), and the drive of `main` skipped (the `None` default; r3 M1).
+    "scripts/check-regen-features-hook.py": 5,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

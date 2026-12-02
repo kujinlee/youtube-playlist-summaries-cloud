@@ -1148,8 +1148,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}\", file=sys.stderr)\n        return 2\n    except Refused as e:",
-        "    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}\", file=sys.stderr)\n        return 0\n    except Refused as e:"
+        "                lines.append(f\"{name}: SKIPPED — reusable-workflow channel, no installed tree\")\n    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}\", file=sys.stderr)\n        return 2\n    except Refused as e:",
+        "                lines.append(f\"{name}: SKIPPED — reusable-workflow channel, no installed tree\")\n    except CannotRun as e:\n        print(f\"CANNOT RUN: {e}\", file=sys.stderr)\n        return 0\n    except Refused as e:"
       ]
     ],
     "expect": "CLI: a declared file with no source in the repository is CANNOT RUN, rc 2"
@@ -1170,7 +1170,7 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "    if len(argv) in (2, 3) and argv[0] == \"--closure\":",
+        "    if len(argv) in (2, 3) and argv[0] == \"--closure\" and \"--subset\" not in argv:",
         "    if False:"
       ]
     ],
@@ -2462,5 +2462,60 @@
       ]
     ],
     "expect": "subsets: a component of another package that is not shared_with this one is refused"
+  },
+  {
+    "name": "explain wave 1 Task 6: the subset's declaration is replaced by the whole package's, so a load outside the subset is closed (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        mine = {\"installed_files\": sorted({f for cid in m.subsets[name][\"components\"]\n",
+        "        mine = {\"installed_files\": decl[\"installed_files\"]} or {\"installed_files\": sorted({f for cid in m.subsets[name][\"components\"]\n"
+      ]
+    ],
+    "expect": "--closure --subset: a subset file that loads a package file outside the subset is rc 1, the gap named under the SUBSET's name, then `1 gaps` (behaviour 2)"
+  },
+  {
+    "name": "explain wave 1 Task 6: the subset's name is dropped from each gap line (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found]",
+        "    print(\"\\n\".join([g for g in found]"
+      ]
+    ],
+    "expect": "--closure --subset: a subset file that loads a package file outside the subset is rc 1, the gap named under the SUBSET's name, then `1 gaps` (behaviour 2)"
+  },
+  {
+    "name": "explain wave 1 Task 6: the subset run returns rc 1 at zero gaps (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found] + closure_notes(name, reached) + [f\"{len(found)} gaps\"]))\n    return 1 if found else 0",
+        "    print(\"\\n\".join([f\"{name}: {g}\" for g in found] + closure_notes(name, reached) + [f\"{len(found)} gaps\"]))\n    return 1"
+      ]
+    ],
+    "expect": "--closure --subset: a closed subset is rc 0, its hand-off tally, then `0 gaps` (behaviour 1)"
+  },
+  {
+    "name": "explain wave 1 Task 6 r1 (Codex H1 = Claude L1): the subset run drops the unresolved lines and the hand-off tally (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "[f\"{name}: {g}\" for g in found] + closure_notes(name, reached) + [f\"{len(found)} gaps\"]",
+        "[f\"{name}: {g}\" for g in found] + [f\"{len(found)} gaps\"]"
+      ]
+    ],
+    "expect": "--closure --subset: an unresolved load (runpy of argv) is listed under the subset's name with the hand-off tally, and the rc is the whole-package run's (PR #673 r1 H1)"
+  },
+  {
+    "name": "explain wave 1 Task 6 r1 (Codex M3): a subset that carries no skill is walked over its scripts alone (backlog #762)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        if not any(f.startswith(INSTALLED_SKILLS) and f.endswith(\"/SKILL.md\") for f in mine[\"installed_files\"]):",
+        "        if False:"
+      ]
+    ],
+    "expect": "--closure --subset: a subset that carries no skill is REFUSED, rc 1, no `gap:` line (PR #673 r1 M3)"
   }
 ]
