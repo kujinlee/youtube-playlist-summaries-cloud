@@ -1732,7 +1732,14 @@ def _self_test_body() -> int:
         def verdicts(got, n):
             return [l.rsplit("— ", 1)[1] for l in step_line(got, n)]
 
-        got, stub = stub_run()
+        # A crash in this shared setup must be a NAMED red case, never a bare traceback that no `[FAIL]` line
+        # reports (mutation sweep, 12-01: a second build_world raised here and the kill was unattributable).
+        try:
+            got, stub = stub_run()
+        except Exception as e:              # every case below then raises on `got`, each one named red
+            got = stub = None
+            _why = f"RAISED {type(e).__name__}: {e}"
+            case("the stub world's shared run completes", lambda: _why, "completed")
         case("the stub world: every step MET is rc 0, each step printed, the ALWAYS lines and the closing line",
              lambda: (got.rc, [verdicts(got, n) for n in (1, 2, 3, 4, 5, 7)], step_line(got, 6),
                       got.lines[-3:]),
@@ -1774,12 +1781,20 @@ def _self_test_body() -> int:
                               .count("NOT MET")) for s in STEP1_SUITES for r in bad1.values()}), [(1, 1)])
         case("step 2: for EACH suite, rc 0, a missing NOT RUN line, an extra one and a wrong one are each NOT MET, "
              "rc 1 (Codex BLOCKER)",
-             lambda: sorted({(g.rc, verdicts(g, 2).count("NOT MET")) for s, names in STEP2_NOT_RUN.items()
-                             for g in (stub_run(Stub(answers={s: r}))[0] for r in (
-                                 rec(0, "1/1 self-test cases passed\n"),
-                                 rec(4, "1 cases NOT RUN\n"),
-                                 rec(4, f"NOT RUN: {names[0]} — why\nNOT RUN: another — why\n"),
-                                 rec(4, f"NOT RUN: {names[0][:-3]} — why\n")))}), [(1, 1)])
+             # Each variant differs from the right answer (rc 4 and exactly the expected lines) in ONE way, so a
+             # rule that ignores that one thing is MET on it (mutation sweep, 12-01: the rc-0 variant also lacked
+             # the lines, so dropping the rc check survived). The right answer itself is the control: MET, rc 0.
+             lambda: (lambda full: (
+                 sorted({(g.rc, verdicts(g, 2).count("NOT MET")) for s, names in STEP2_NOT_RUN.items()
+                         for g in (stub_run(Stub(answers={s: r}))[0] for r in (
+                             rec(0, full(names)),
+                             rec(4, full(names[:-1])),
+                             rec(4, full(names) + "NOT RUN: another — why\n"),
+                             rec(4, full([*names[:-1], names[-1][:-3]]))))}),
+                 sorted({(g.rc, verdicts(g, 2).count("NOT MET")) for s, names in STEP2_NOT_RUN.items()
+                         for g in [stub_run(Stub(answers={s: rec(4, full(names))}))[0]]})))(
+                 lambda ns: "".join(f"NOT RUN: {n} — why\n" for n in ns)),
+             ([(1, 1)], [(0, 0)]))
         case("step 3: a composer with a nonzero rc, and one at rc 0 that wrote no page, are each NOT MET (Codex)",
              lambda: [(g.rc, verdicts(g, 3)) for g in (
                  stub_run(Stub(drive={"compose": {"rc": 3}}))[0],
@@ -1971,9 +1986,16 @@ sock.serve_forever()
         case("behaviour 5: --world naming a directory that is not empty is rc 2, CANNOT RUN, and nothing is built in it",
              lambda: (lambda g: (g.rc, g.lines[0].startswith("CANNOT RUN: --world "), sorted(p.name for p in full.iterdir())))(
                  acceptance(stub_tree(), full, port=50999, iso=Stub())), (2, True, ["x"]))
+        # The directory is removed AFTER the reading, whatever it says: a rule that builds it anyway must not leave
+        # it in the tree for the next run to find (mutation sweep, 12-01: the re-control went red on that leftover).
+        def _inside_run():
+            try:
+                g = acceptance(stub_tree(), inside, port=50999, iso=Stub())
+                return g.rc, "inside this repository" in g.lines[0], inside.exists()
+            finally:
+                shutil.rmtree(inside, ignore_errors=True)
         case("behaviour 5: --world inside this repository is rc 2, CANNOT RUN, and the directory is never made",
-             lambda: (lambda g: (g.rc, "inside this repository" in g.lines[0], inside.exists()))(
-                 acceptance(stub_tree(), inside, port=50999, iso=Stub())), (2, True, False))
+             _inside_run, (2, True, False))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
