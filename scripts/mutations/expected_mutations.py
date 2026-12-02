@@ -2522,8 +2522,14 @@ EXPECTED_MUTATIONS = {
     # "every step is done" line is not a late merge.
     # ⟳ 2026-12-02, backlog #614 (stalled-work-prompt-skip): 151 -> 159, none retired. Eight new, the review-PROMPT
     # skip: the skip dropped at the top level and in a subdirectory, the `code ` and `You are the … half` arms, case
-    # folding, the first NON-BLANK line, match-not-search, and an unreadable file never skipped.
-    "scripts/check-stalled-work.py": 159,
+    # folding, the first NON-BLANK line, first-line-not-anywhere-in-the-head (`search(head)`; it does NOT bind the
+    # line's START — the r1 `search(first)` mutation below does), and an unreadable file never skipped.
+    # ⟳ 2026-12-02 r1 fold: 159 -> 167, none retired; two re-anchored (first-line-not-head; the unreadable file, now a
+    # chmod-0 regular file, since a directory is refused by S_ISREG first). Eight new: the verdict-line requirement
+    # (Codex High), emphasis removed and a backtick NOT removed before it, the verdict matched at the line's start,
+    # the read bound's safe side, S_ISREG (a FIFO), utf-8-sig (a BOM), and the opener at the first line's START
+    # (`search(first)`, Claude M1).
+    "scripts/check-stalled-work.py": 167,
     # backlog #399 (2026-10-30): the usage pacing hook's rules, its override and its two hook paths.
     # ⟳ PR #446 r1 fold: 27 -> 63. One retired with its subject (the REFUSE text no longer names the
     # override, so "drops the override hint" became its inverse) and 37 new: the timestamp bounds, the

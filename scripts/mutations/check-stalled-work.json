@@ -2060,8 +2060,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "return bool(BRIEF_RE.match(first))",
-        "return bool(BRIEF_RE.search(head))"
+        "if not BRIEF_RE.match(first):",
+        "if not BRIEF_RE.search(head):"
       ]
     ],
     "expect": [
@@ -2073,12 +2073,120 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "        return False\n    first = next(",
-        "        return True\n    first = next("
+        "    except OSError:\n        return False\n    if len(raw)",
+        "    except OSError:\n        return True\n    if len(raw)"
       ]
     ],
     "expect": [
-      "#614: a half-shaped name that cannot be read is STILL reported — never a silent skip"
+      "#614 r1: a REGULAR file that cannot be opened is STILL reported, though its text would be a brief"
+    ]
+  },
+  {
+    "name": "backlog #614 r1: the verdict-line requirement is dropped — a real half that echoes its brief's opener is skipped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "return not any(VERDICT_LINE_RE.match(",
+        "return True or any(VERDICT_LINE_RE.match("
+      ]
+    ],
+    "expect": [
+      "⭐ #614 r1: a real half that ECHOES its brief's opener and ends in a verdict line is STILL reported"
+    ]
+  },
+  {
+    "name": "backlog #614 r1: emphasis is not removed before the verdict test — a bold verdict line is missed and the half skipped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "VERDICT_LINE_RE.match(EMPHASIS_RE.sub(\"\", ln).strip())",
+        "VERDICT_LINE_RE.match(ln.strip())"
+      ]
+    ],
+    "expect": [
+      "#614 r1: a verdict line in bold (`**VERDICT: NOT CONVERGED**`) is a verdict line — STILL reported"
+    ]
+  },
+  {
+    "name": "backlog #614 r1: a backtick is removed too — a brief whose wrapped line opens with a QUOTED verdict is reported",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "EMPHASIS_RE = re.compile(r\"[*_]\")",
+        "EMPHASIS_RE = re.compile(r\"[*_`]\")"
+      ]
+    ],
+    "expect": [
+      "#614 r1: a brief whose wrapped line OPENS with a backticked verdict is still a brief — skipped"
+    ]
+  },
+  {
+    "name": "backlog #614 r1: the verdict line is unanchored (no `^`, `search`) — a brief mentioning it mid-line is reported",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "any(VERDICT_LINE_RE.match(EMPHASIS_RE",
+        "any(VERDICT_LINE_RE.search(EMPHASIS_RE"
+      ],
+      [
+        "VERDICT_LINE_RE = re.compile(r\"^VERDICT:",
+        "VERDICT_LINE_RE = re.compile(r\"VERDICT:"
+      ]
+    ],
+    "expect": [
+      "#614 r1: a brief that MENTIONS the verdict mid-line, in backticks, is still a brief — skipped"
+    ]
+  },
+  {
+    "name": "backlog #614 r1: the read bound's SAFE side is dropped — a file whose verdict lies past the bound is skipped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if len(raw) > BRIEF_READ_BYTES:\n        return False\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#614 r1: a file past the read bound, its verdict line beyond it, is NOT a brief — reported (safe side)"
+    ]
+  },
+  {
+    "name": "backlog #614 r1: a non-regular file is opened — a FIFO named like a half blocks the check",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if not stat.S_ISREG(os.stat(path).st_mode):\n            return False\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#614 r1: a FIFO named like a half is never opened — it does not block, and it is STILL reported"
+    ]
+  },
+  {
+    "name": "backlog #614 r1: the byte-order mark is kept — a brief saved with a BOM is reported",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "raw.decode(\"utf-8-sig\", \"replace\")",
+        "raw.decode(\"utf-8\", \"replace\")"
+      ]
+    ],
+    "expect": [
+      "#614 r1: a brief saved with a UTF-8 BOM is still a brief — skipped"
+    ]
+  },
+  {
+    "name": "backlog #614 r1: the opener is searched for anywhere in the FIRST line, not at its start — a heading half is skipped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if not BRIEF_RE.match(first):\n        return False",
+        "    if not BRIEF_RE.search(first):\n        return False"
+      ]
+    ],
+    "expect": [
+      "⭐ #614 r1: a real half whose first line is a heading with the opener MID-line is reported, verdict or not"
     ]
   }
 ]

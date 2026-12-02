@@ -48,7 +48,8 @@ THE FOUR SIGNALS:
       still unprocessed. A half whose FILE NAME is already on origin/master's
       `docs/reviews/{claude,codex}/` is merged history (measured 2026-10-30: 402 committed halves
       have no coordinator doc at their round — they predate it), so it is not reported. A SCRATCH file whose
-      first non-blank line opens a review brief (`BRIEF_RE`) is a reviewer's PROMPT, not a half (backlog #614).
+      first non-blank line opens a review brief (`BRIEF_RE`) and that has no verdict line is a reviewer's PROMPT,
+      not a half (backlog #614); a non-regular, unreadable or over-bound file stays reported.
   (d) STALE AGENDA (backlog #647) — STALE-AGENDA when the NEWEST LOGGED goal-tree snapshot in the main checkout
       (`.claude/goal-tree-log.jsonl`, its last line) has an agenda that a thread merged after it was set and no step
       names — read off goal-tree's own STALE line, the one the page renders. No log, or a last line that cannot be
@@ -85,7 +86,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 262 cases
+    python3 scripts/check-stalled-work.py --self-test  # 271 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -138,6 +139,7 @@ import os
 import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -151,9 +153,14 @@ STALLED_STATES = ("STALE-AGENDA", "STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT", "
 HALF_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-(?P<who>claude|codex)\.md$")
 COORD_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-coordinator\.md$")
 # backlog #614: a reviewer's PROMPT saved in the scratchpad under a half's name is not a review half. Its FIRST
-# non-blank line opens with one of these (measured 2026-11-11 and 2026-12-02); a real half opens otherwise.
+# non-blank line opens with one of these (measured 2026-11-11 and 2026-12-02). The opener alone does not decide: a
+# real half can echo it (r1 Codex High), so a file that also carries a VERDICT LINE is a half (`is_brief`).
 BRIEF_RE = re.compile(r"(?:Adversarial (?:code )?review\b|You are the \w+ half\b)", re.IGNORECASE)
-BRIEF_READ_BYTES = 4096
+BRIEF_READ_BYTES = 256 * 1024
+# A verdict line, tested after removing `*` and `_` (bold, italics) and outer whitespace. A backtick is NOT removed:
+# a line opening with one QUOTES the verdict, as two live prompts do (measured 2026-12-02); no filed half does.
+VERDICT_LINE_RE = re.compile(r"^VERDICT:\s*(?:NOT\s*)?CONVERGED\b")
+EMPHASIS_RE = re.compile(r"[*_]")
 MAINLINE = "refs/remotes/origin/master"
 # backlog #545 r1 (Claude R1-F3): the ONLY base a `pull_request` workflow runs for — ci.yml and schema-gates.yml
 # both say `pull_request: branches: [master]`. A PR on any other base gets no PR CI whether it conflicts or not.
@@ -847,15 +854,24 @@ def half_mtimes(d: Path, rounds: dict[str, tuple[int, str]], merged: set[str]) -
 
 
 def is_brief(path: Path) -> bool:
-    """True when the file's FIRST non-blank line (within its first BRIEF_READ_BYTES) opens a review brief.
-    An unreadable file is NOT a brief: it stays reported, never a silent skip (backlog #614)."""
+    """True when the file is a review PROMPT: its FIRST non-blank line opens a review brief (`BRIEF_RE`) AND no line
+    is a verdict line (`VERDICT_LINE_RE`). Every doubt falls on the REPORTED side, never a silent skip (backlog #614):
+    a file that is not a regular file (a FIFO would block the open), cannot be read, or is longer than
+    BRIEF_READ_BYTES (its verdict could lie past the bound) is NOT a brief."""
     try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return False
         with open(path, "rb") as fh:
-            head = fh.read(BRIEF_READ_BYTES).decode("utf-8", "replace")
+            raw = fh.read(BRIEF_READ_BYTES + 1)
     except OSError:
         return False
+    if len(raw) > BRIEF_READ_BYTES:
+        return False
+    head = raw.decode("utf-8-sig", "replace")
     first = next((ln.strip() for ln in head.splitlines() if ln.strip()), "")
-    return bool(BRIEF_RE.match(first))
+    if not BRIEF_RE.match(first):
+        return False
+    return not any(VERDICT_LINE_RE.match(EMPHASIS_RE.sub("", ln).strip()) for ln in head.splitlines())
 
 
 def scratch_halves(scratch: Path, rounds: dict[str, tuple[int, str]],
@@ -1709,6 +1725,76 @@ def _self_test_body() -> int:
           lambda: _scratch_world({"754-r4-claude.md": "\n\n   \nAdversarial review, round 4 (the round cap)\n"}), [])
     check("#614: a half-shaped name that cannot be read is STILL reported — never a silent skip",
           lambda: _scratch_world({"754-r2-codex.md": None}), [("754-r2-codex.md", "scratch")])
+    # r1 fold (Codex High): the opener alone is not enough — a real half may ECHO its brief on line 1. A file with a
+    # VERDICT LINE (the line, less whitespace and `*`/`_`, starts `VERDICT: [NOT ]CONVERGED`) is a half, not a brief.
+    check("⭐ #614 r1: a real half that ECHOES its brief's opener and ends in a verdict line is STILL reported",
+          lambda: _scratch_world({"echo-r2-codex.md": "Adversarial review, round 2, of branch x.\n\n## Findings\n\n"
+                                                      "1. High — a real finding.\n\nVERDICT: NOT CONVERGED\n"}),
+          [("echo-r2-codex.md", "scratch")])
+    check("#614 r1: a verdict line in bold (`**VERDICT: NOT CONVERGED**`) is a verdict line — STILL reported",
+          lambda: _scratch_world({"bold-r3-claude.md": "Adversarial review, round 3 (Claude half)\n\n"
+                                                       "No findings.\n\n**VERDICT: NOT CONVERGED**\n"}),
+          [("bold-r3-claude.md", "scratch")])
+    check("#614 r1: a brief that MENTIONS the verdict mid-line, in backticks, is still a brief — skipped",
+          lambda: _scratch_world({"w2-r1-codex.md": "Adversarial review, round 1.\n"
+                                                    "End with `VERDICT: CONVERGED` or `VERDICT: NOT CONVERGED`.\n"}),
+          [])
+    # measured 2026-12-02: two live prompts (w2spec-r1-claude, w2spec-r3-claude) wrap so a backticked verdict OPENS
+    # a line; a backtick is a quotation, so it is not stripped, and no filed half (1,469) opens its verdict with one
+    check("#614 r1: a brief whose wrapped line OPENS with a backticked verdict is still a brief — skipped",
+          lambda: _scratch_world({"w2-r3-claude.md": "You are the CLAUDE half. End with\n"
+                                                     "`VERDICT: CONVERGED` or `VERDICT: NOT CONVERGED`. Then run\n"}),
+          [])
+    check("#614 r1: a file past the read bound, its verdict line beyond it, is NOT a brief — reported (safe side)",
+          lambda: _scratch_world({"big-r1-codex.md": "Adversarial review, round 1\n" + "x" * BRIEF_READ_BYTES
+                                                     + "\nVERDICT: CONVERGED\n"}),
+          [("big-r1-codex.md", "scratch")])
+    # r1 fold (Claude M1): the opener must OPEN the first line — 361 filed halves carry it mid-line in a heading
+    check("⭐ #614 r1: a real half whose first line is a heading with the opener MID-line is reported, verdict or not",
+          lambda: _scratch_world({"h6-r6-claude.md": "# Adversarial review — round 6 — Claude half\n\n"
+                                                     "## Findings\n\nNone.\n"}),
+          [("h6-r6-claude.md", "scratch")])
+    # r1 fold (Codex L3, Claude L3): a UTF-8 byte-order mark before the opener
+    check("#614 r1: a brief saved with a UTF-8 BOM is still a brief — skipped",
+          lambda: _scratch_world({"bom-r1-codex.md": "﻿Adversarial review, round 1\nRead the diff.\n"}), [])
+
+    def _fifo_world() -> object:
+        """A FIFO named like a half, with no writer: classifying it must not BLOCK (r1 Codex M2, Claude L1)."""
+        d = Path(tempfile.mkdtemp(prefix="stalled-614f-")).resolve()
+        ff = d / "ff-r1-claude.md"
+        got: dict = {}
+        try:
+            os.mkfifo(ff)
+            t = threading.Thread(target=lambda: got.update(
+                v=sorted((n, w) for n, _m, w in scratch_halves(d, {}, set()))), daemon=True)
+            t.start()
+            t.join(3)
+            if t.is_alive():
+                try:  # release the blocked reader: a non-blocking writer open succeeds while a reader waits
+                    os.close(os.open(ff, os.O_WRONLY | os.O_NONBLOCK))
+                except OSError:
+                    pass
+                t.join(3)
+                return "BLOCKED opening a FIFO"
+            return got.get("v")
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    check("#614 r1: a FIFO named like a half is never opened — it does not block, and it is STILL reported",
+          _fifo_world, [("ff-r1-claude.md", "scratch")])
+
+    def _unreadable_world() -> object:
+        d = Path(tempfile.mkdtemp(prefix="stalled-614u-")).resolve()
+        try:
+            p = d / "nr-r1-codex.md"
+            p.write_text("Adversarial review, round 1\nRead the diff.\n")
+            p.chmod(0)
+            if os.access(p, os.R_OK):  # root reads anything: the case cannot be built, so it says so
+                return "CANNOT BUILD: the file is still readable (root?)"
+            return sorted((n, w) for n, _m, w in scratch_halves(d, {}, set()))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    check("#614 r1: a REGULAR file that cannot be opened is STILL reported, though its text would be a brief",
+          _unreadable_world, [("nr-r1-codex.md", "scratch")])
     # fixture variation: the scratchpad, its rounds and its merged set each driven at a second value — the brief skip
     # composes with the fold and merged filters, it does not replace them
     S614 = Path(tempfile.mkdtemp(prefix="stalled-614b-")).resolve()
