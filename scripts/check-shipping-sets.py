@@ -2940,6 +2940,10 @@ def _self_test_body() -> int:
         # `gen-features-page.py` -> `.claude/hooks/regen-features-page.sh` (the hook's four cases leave the generator, the
         # point of the task). Gained: `check-regen-features-hook.py` -> the hook (its cases run it) and -> `fixture_git.py`
         # (its self-test's isolation), and `check-selftest-counts.py` -> `check-regen-features-hook.py` (its pinned count).
+        # ⟳ 2026-12-01 explain wave-1 plan Task 11 (backlog #762): 371 + 1 = 372 / 93e3a14bc506f941, diffed (sorted
+        # sets) against the branch's previous commit's `git archive` (562ec826), which reproduces 371 / 9a002bafc42842be.
+        # Gained: `check-explain-wave1.py` -> `mkt_isolate.py` (the acceptance run's world, preflight and isolated runs,
+        # by load). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2951,7 +2955,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (371, "9a002bafc42842be", []))
+             (372, "93e3a14bc506f941", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the

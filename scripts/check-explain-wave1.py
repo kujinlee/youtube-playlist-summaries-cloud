@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 95 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 125 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
+    python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
 """
 from __future__ import annotations
 
@@ -675,8 +676,314 @@ def main(argv=None, root: Path = REPO, targets=None) -> int:
         return _self_test()
     if argv[:1] == ["--run"]:
         return run(argv[1:], root, TARGETS if targets is None else targets)
+    if argv[:1] == ["--acceptance"]:
+        return accept_main(argv[1:])
     print(__doc__.strip(), file=sys.stderr)
     return 2
+
+
+# ------------------------------------------------------------------------------------ the acceptance run (plan Task 11)
+
+# The world's programs. Measured (plan Task 11): with these eight every wave-1 suite exits as expected inside a world;
+# with only python3 and git three fail on a program the world lacks. It grows by one named program, never a directory.
+ACCEPT_ALLOW = ("python3", "git", "node", "sh", "lsof", "ps", "sleep", "mktemp")
+# The ONE path step 7 exempts from `foreign_paths`: `detach_streams` and the suites open it. It grows by one named path
+# in a reviewed change, never by a directory.
+EXEMPT = frozenset({os.devnull})
+STEP1_SUITES = ("scripts/page_chrome.py", "scripts/page_markup.py", "scripts/fixture_git.py", SERVER)
+# The cases a fresh repository cannot run, exactly: Task 9's table, plus the three seed cases S6 r2 (plan Task 10,
+# Codex H1) made NOT RUN outside this repository — they compare the shipped seed with this repository's newest page,
+# which a stranger's repository does not hold. Measured by the first live run (12-01): the table alone is NOT MET.
+STEP2_NOT_RUN = {
+    "scripts/ask_answerer.py": ("fixture: the repository holds a tracked page with a fragment, a tray and a plain h2",),
+    "scripts/brief-compose.py": (
+        "every real fragment in docs/explainers/ composes — 0 refused, and there are some (26 on 2026-10-27)",
+        "⭐ the seed is current: the shipped seed's bytes equal the whole page this composer emits for the seed's "
+        "fragment with the tray of this repository's newest page (explain wave 1 Task 10, S6 r2)",
+        "⭐ an extractor change the seed was not re-shipped for goes red: with extract_tray emitting #qbox at width "
+        "99%, the shipped seed is no longer current (S6 r2, Codex H1)",
+        "--reship-seed writes exactly the page seed_now emits (S6 r2)"),
+}
+FRAGMENT_FILE = "first-fragment.html"
+# A backticked path the contract NAMES (step 6): a token with at least one `/`.
+NAMED_PATH_RE = re.compile(r"`((?:\.{1,2}/)?[\w.-]+(?:/[\w.-]+)+/?)`")
+ACCEPT_BOUNDS = (
+    "BOUND (a): the reads of a suite's child Pythons are not in the suite's record (they drop the run token), so step "
+    "7 judges each suite's top process and the whole of drive.py's record",
+    "BOUND (b): a process a step left running that opens nothing more is seen by nothing here except step 4's check "
+    "of the server's pid and port",
+)
+
+# Steps 3 and 4, run INSIDE the world as one `run_isolated` call. It holds no path: the port is argv[1] and the
+# repository is its cwd. The page root and the port reach the server through the env THIS process builds for its
+# children, because `boundary` refuses a world env holding either key (plan Task 11, the premises).
+DRIVE = r'''"""The acceptance run's driver (check-explain-wave1.py --acceptance, steps 3 and 4). Generated; do not edit."""
+import json, os, subprocess, sys, tempfile, time, urllib.request
+PORT = sys.argv[1]
+ROOT = os.path.join(os.getcwd(), "docs", "explainers")
+ENV = {**os.environ, "EXPLAINER_SERVE_ROOT": ROOT, "EXPLAINER_SERVE_PORT": PORT}
+
+
+def say(**kw):
+    print(json.dumps(kw), flush=True)
+
+
+def run(*argv, timeout=300):
+    with tempfile.TemporaryFile("w+") as out:   # a file, never a pipe: the daemon the server forks inherits it
+        rc = subprocess.run([sys.executable, *argv], env=ENV, stdin=subprocess.DEVNULL, stdout=out,
+                            stderr=subprocess.STDOUT, timeout=timeout).returncode
+        out.seek(0)
+        return rc, out.read()
+
+
+os.makedirs(ROOT, exist_ok=True)
+rc, out = run("scripts/brief-compose.py", "--content", "first-fragment.html", "--slug", "first-page",
+              "--title", "A first page", "--source", ".agents/skills/explain-topic/seed-page.html")
+pages = sorted(p for p in os.listdir(ROOT) if p.endswith("first-page.html") and ".fragment." not in p)
+say(step="compose", rc=rc, pages=pages, tail=out[-400:])
+if rc == 0 and len(pages) == 1:
+    rc, out = run("scripts/explainer-serve.py", timeout=60)
+    say(step="start", rc=rc, tail=out[-400:])
+    status, qbox = None, False
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{PORT}/{pages[0]}", timeout=30) as r:
+            status, qbox = r.status, 'id="qbox"' in r.read().decode("utf-8", "replace")
+    except Exception as e:
+        status = getattr(e, "code", None)
+        say(step="get-error", error=f"{type(e).__name__}: {e}")
+    say(step="get", status=status, qbox=qbox)
+    rc, out = run("scripts/explainer-serve.py", "--status", timeout=60)
+    pid = None
+    for line in out.splitlines():
+        if line.startswith("pidfile"):
+            try:
+                pid = int(line.split(":", 1)[1].split()[0])
+            except (IndexError, ValueError):
+                pid = None
+    say(step="status", rc=rc, pid=pid)
+    rc, out = run("scripts/explainer-serve.py", "--stop", timeout=60)
+    say(step="stop", rc=rc, tail=out[-400:])
+    gone, deadline = False, time.monotonic() + 10
+    while pid is not None and time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            gone = True
+            break
+        except PermissionError:
+            pass
+        time.sleep(0.1)
+    say(step="wait", pid=pid, gone=gone)
+'''
+
+
+@dataclass
+class Accepted:
+    rc: int
+    lines: list
+    records: list           # (label, RunRecord), every record of the run, in order
+
+
+def _mkt_isolate():
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    try:
+        import mkt_isolate
+    except ImportError as e:
+        raise NotRun(f"scripts/mkt_isolate.py cannot be imported: {e}") from e
+    return mkt_isolate
+
+
+def _pid_alive(pid) -> bool:
+    if not isinstance(pid, int) or pid <= 1 or pid == os.getpid():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _kill(pid) -> None:
+    """SIGTERM, then SIGKILL, each followed by a bounded wait: a failed run leaves no server behind."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if not _pid_alive(pid):
+            return
+        with contextlib.suppress(OSError):
+            os.kill(pid, sig)
+        for _ in range(50):
+            if not _pid_alive(pid):
+                return
+            time.sleep(0.1)
+
+
+def _not_run_diff(out: str, names) -> tuple[list, list]:
+    """(expected names with no `NOT RUN: <name> — ` line, `NOT RUN:` lines naming none of them). A name may itself
+    hold ' — ', so a line is matched by its prefix, never split."""
+    lines = [l for l in out.splitlines() if l.startswith("NOT RUN: ")]
+    missing = [n for n in names if not any(l.startswith(f"NOT RUN: {n} — ") for l in lines)]
+    extra = [l for l in lines if not any(l.startswith(f"NOT RUN: {n} — ") for n in names)]
+    return missing, extra
+
+
+def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isolate, find_port=None,
+               timeout=900) -> Accepted:
+    """The acceptance run (wave-1 plan Task 11; spec §6). `tree(dst)` writes the repository at `dst` and returns it;
+    `iso` is `mkt_isolate` (the default, loaded by `load`) or a stand-in with its `build_world`, `preflight`,
+    `run_isolated`, `foreign_paths`, `CannotRun` and `ALWAYS`. ONE world: `build_world` once on an empty directory,
+    `preflight` once with the chosen port, then the repository is written, then every step is a `run_isolated` call
+    in it. rc 0 every step MET; 1 a step NOT MET; 2 CANNOT RUN."""
+    lines, records, not_met = [], [], []
+    say = lines.append
+    try:
+        iso = load() if iso is None else iso
+    except NotRun as e:
+        return Accepted(2, [f"CANNOT RUN: {e}"], [])
+
+    def step(n, name, observed, expected, ok, detail=(), word="rc"):
+        say(f"STEP {n} {name}: {word} {observed} (expected {expected}) — {'MET' if ok else 'NOT MET'}")
+        lines.extend(f"    {d}" for d in detail)
+        if not ok:
+            not_met.append(n)
+
+    pid = None
+    try:
+        port = (find_port or port_finder)() if port is None else port
+        if port == LIVE_PORT:
+            raise NotRun(f"port {LIVE_PORT} is the live server's; the acceptance run never uses it")
+        wd = Path(world_dir).resolve()
+        if wd == REPO or REPO in wd.parents:
+            raise NotRun(f"--world {wd} is inside this repository; the world must lie outside it")
+        if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):
+            raise NotRun(f"--world {wd} is not an empty directory")
+        world = iso.build_world(wd / "world", list(ACCEPT_ALLOW))
+        reasons = iso.preflight(world, port)
+        if reasons:
+            raise NotRun("the world's preflight refused it: " + "; ".join(reasons))
+        repo = Path(tree(world.root / "repo"))
+
+        def run(label, argv, t=timeout):
+            rec = iso.run_isolated(world, argv, repo, t)
+            records.append((label, rec))
+            return rec
+
+        base = run("base_prefix", ["python3", "-c", "import sys;print(sys.base_prefix)"], 120)
+        base_prefix = base.stdout.strip()
+        if base.rc or not base_prefix:
+            raise NotRun(f"the world's python3 did not report sys.base_prefix (rc {base.rc})")
+        say(f"world {world.root}; port {port}; base_prefix {base_prefix}")
+
+        for s in STEP1_SUITES:
+            r = run(f"step 1 {s}", ["python3", s, "--self-test"])
+            said = [l for l in r.stdout.splitlines() if l.startswith("NOT RUN:")]
+            step(1, f"{s} --self-test", r.rc, 0, r.rc == 0 and not said,
+                 said + ([f"tail: {_tail(r.stdout + r.stderr)}"] if r.rc else []))
+        for s, names in STEP2_NOT_RUN.items():
+            r = run(f"step 2 {s}", ["python3", s, "--self-test"])
+            missing, extra = _not_run_diff(r.stdout, names)
+            step(2, f"{s} --self-test", r.rc, 4, r.rc == 4 and not missing and not extra,
+                 [f"missing NOT RUN: {m}" for m in missing] + [f"unexpected: {e}" for e in extra]
+                 + ([f"tail: {_tail(r.stdout + r.stderr)}"] if r.rc not in (0, 4) else []))
+
+        (world.tmpdir / "drive.py").write_text(drive)
+        r = run("steps 3-4 drive.py", ["python3", str(world.tmpdir / "drive.py"), str(port)])
+        said = {}
+        for l in r.stdout.splitlines():
+            with contextlib.suppress(ValueError):
+                d = json.loads(l)
+                if isinstance(d, dict) and "step" in d:
+                    said[d["step"]] = d
+        comp = said.get("compose", {})
+        pages = comp.get("pages") or []
+        page_ok = len(pages) == 1 and (repo / PAGE_ROOT / pages[0]).is_file()
+        step(3, "compose with --source the seed page", comp.get("rc"), 0, comp.get("rc") == 0 and page_ok,
+             ([] if page_ok else [f"the page under {PAGE_ROOT}: {pages or 'none'}"])
+             + ([f"tail: {_tail(comp.get('tail', ''))}"] if comp.get("rc") else [])
+             + ([] if comp else [f"drive.py said nothing of the compose (rc {r.rc}): {_tail(r.stdout + r.stderr)}"]))
+        pid = said.get("status", {}).get("pid")
+        start, get, stop = said.get("start", {}), said.get("get", {}), said.get("stop", {})
+        detail = []
+        if start.get("rc") != 0:
+            detail.append(f"start rc {start.get('rc')}: {_tail(start.get('tail', ''))}")
+        if get.get("status") != 200:
+            detail.append(f"GET of the page: status {get.get('status')}")
+        if not get.get("qbox"):
+            detail.append('the page served holds no id="qbox"')
+        if not isinstance(pid, int):
+            detail.append("no server pid from --status")
+        if _pid_alive(pid) or socket_answers(port):       # from OUTSIDE the world: drive.py's own word is not read
+            detail.append(f"server outlived the driver: pid {pid}, port {port}")
+        step(4, "serve, GET, --stop", stop.get("rc"), 0, stop.get("rc") == 0 and not detail, detail)
+
+        css = _css()
+        try:
+            text = (repo / CONTRACT).read_text(encoding="utf-8")
+            resolved = css.exec_edges(repo, CONTRACT)
+        except (OSError, css.CannotRun) as e:
+            text, resolved = "", set()
+            say(f"    the contract {CONTRACT} cannot be read: {e}")
+        named = {os.path.normpath(m.group(1)) for m in css.EXEC_RE.finditer(text)}
+        named = {p for p in named if not p.startswith(("..", "/"))}
+        missing = sorted(named - resolved)
+        step(5, "every command the contract runs resolves from the repository root", len(missing), 0,
+             bool(named) and not missing,
+             [f"does not resolve: {m}" for m in missing] or ([] if named else ["the contract names no command"]),
+             word="unresolved")
+
+        counts: dict = {}
+        for m in NAMED_PATH_RE.finditer(text):
+            counts[m.group(1).rstrip("/")] = counts.get(m.group(1).rstrip("/"), 0) + 1
+        lacks = {p: n for p, n in sorted(counts.items()) if not (repo / p).exists()}
+        say(f"STEP 6 files the contract names and the set lacks: {len(lacks)} (reported, not judged)")
+        lines.extend(f"    {p} ×{n}" for p, n in lacks.items())
+
+        tops = [str(t) for t in getattr(iso, "_checkouts", lambda: [REPO])()]
+        leaks = [f"{label}: read {p}" for label, rec in records
+                 for p in iso.foreign_paths(rec.opened, base_prefix, world.root) if p not in EXEMPT]
+        leaks += [f"world env {k} names the repository: {v}" for k, v in sorted(world.env.items())
+                  if any(t in v for t in tops)]
+        for f in sorted(repo.rglob("*")):
+            if f.is_file() and not f.is_symlink():
+                data = f.read_bytes()
+                leaks += [f"copied file {f.relative_to(repo)} holds the path {t}" for t in tops if t.encode() in data]
+        step(7, "every record reads only the world and the stdlib", len(leaks), 0, not leaks, leaks, word="leaks")
+
+        for label, rec in records:
+            lines.extend(f"    unobservable ({label}): {u}" for u in rec.unobservable)
+        lines.extend(ACCEPT_BOUNDS)
+    except (NotRun, iso.CannotRun) as e:
+        lines.append(f"CANNOT RUN: {e}")
+        lines.extend(getattr(iso, "ALWAYS", ()))
+        return Accepted(2, lines, records)
+    finally:
+        _kill(pid)
+    lines.extend(iso.ALWAYS)
+    rc = 1 if not_met else 0
+    lines.append(f"acceptance: rc {rc} — " + (f"NOT MET: step {', '.join(map(str, sorted(set(not_met))))}"
+                                               if not_met else "every step MET"))
+    return Accepted(rc, lines, records)
+
+
+def accept_main(argv) -> int:
+    """`--acceptance --world <dir> [--port <n>]`."""
+    opts = dict(zip(argv[::2], argv[1::2]))
+    if len(argv) % 2 or set(opts) - {"--world", "--port"} or "--world" not in opts:
+        print(__doc__.strip().splitlines()[-1].strip(), file=sys.stderr)
+        return 2
+    try:
+        port = int(opts["--port"]) if "--port" in opts else None
+    except ValueError:
+        print(f"CANNOT RUN: --port {opts['--port']!r} is not a number", file=sys.stderr)
+        return 2
+    import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
+    with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
+        got = acceptance(lambda dst: wave1_tree(REPO, dst, files={FRAGMENT_FILE: FIRST_FRAGMENT}), opts["--world"],
+                         port)
+    print("\n".join(got.lines))
+    return got.rc
 
 
 # ---------------------------------------------------------------------------------------------------------- self-test
@@ -1326,6 +1633,347 @@ def _self_test_body() -> int:
              lambda: free_port(iter([LIVE_PORT, 50123]).__next__), 50123)
         case("free_port: r1 N2 — a binder that only ever hands out the live port is NOT RUN, never 7391",
              lambda: free_port(lambda: LIVE_PORT), "RAISED NotRun: no free port could be found on 127.0.0.1")
+        # --- the acceptance run (plan Task 11): the stub world, then the small world -------------------------------
+        iso_real = _mkt_isolate()
+        base = sys.base_prefix
+        page = "2026-01-01-brief-first-page.html"
+        contract = ("Compose with `python3 scripts/brief-compose.py --content f.html`, then serve with "
+                    "`python3 scripts/explainer-serve.py`.\nRead `docs/never-there.md`, then `docs/never-there.md` "
+                    "again, and `docs/other/gone.md`; `scripts/brief-compose.py` is there.\n")
+
+        def gone_pid():
+            p = subprocess.Popen(["true"])
+            p.wait()
+            return p.pid
+
+        def orphan():
+            """A live process that is not this one's child (its parent shell has exited), so `_kill` reaps it."""
+            out = subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True)
+            return int(out.stdout.strip())
+
+        def rec(rc=0, out="", opened=(), unobs=()):
+            return types.SimpleNamespace(rc=rc, stdout=out, stderr="", opened=list(opened), executed=[],
+                                         unobservable=list(unobs))
+
+        class Stub:
+            """`mkt_isolate` without a process: it records each call, in order, with whether `<root>/repo` exists."""
+            CannotRun = iso_real.CannotRun
+            ALWAYS = ("ALWAYS: one", "ALWAYS: two")
+            foreign_paths = staticmethod(iso_real.foreign_paths)
+
+            def __init__(self, answers=None, reasons=(), env_extra=None, world_raises=None, drive=None):
+                self.calls, self.answers, self.reasons = [], dict(answers or {}), list(reasons)
+                self.env_extra, self.world_raises = env_extra or {}, world_raises
+                d = {"compose": {"rc": 0, "pages": [page], "tail": ""}, "start": {"rc": 0, "tail": ""},
+                     "get": {"status": 200, "qbox": True}, "status": {"rc": 0, "pid": gone_pid()},
+                     "stop": {"rc": 0, "tail": ""}}
+                for k, v in (drive or {}).items():
+                    if v is None:
+                        d.pop(k, None)
+                    else:
+                        d[k] = {**d.get(k, {}), **v}
+                self.drive = "\n".join(json.dumps({"step": k, **v}) for k, v in d.items())
+
+            def build_world(self, root, allow):
+                self.calls.append(("build_world", (root / "repo").exists(), root.exists() and any(root.iterdir())))
+                if self.world_raises:
+                    raise self.world_raises
+                for d in ("home", "tmp"):
+                    (root / d).mkdir(parents=True)
+                self.root = root
+                return types.SimpleNamespace(root=root, home=root / "home", tmpdir=root / "tmp",
+                                             env={**iso_real.world_env(root), **self.env_extra})
+
+            def preflight(self, world, port):
+                self.calls.append(("preflight", port, (world.root / "repo").exists()))
+                return self.reasons
+
+            def run_isolated(self, world, argv, cwd, timeout):
+                self.calls.append(("run", frozenset(world.env), Path(cwd).resolve().is_relative_to(
+                    world.root.resolve()), (world.root / "repo").exists()))
+                key = argv[1] if argv[1:2] != ["-c"] else "base"
+                if key == "base":
+                    return self.answers.get("base", rec(out=base + "\n"))
+                if key.endswith("drive.py"):
+                    return self.answers.get("drive", rec(out=self.drive))
+                if key in STEP2_NOT_RUN:
+                    return self.answers.get(key, rec(4, "".join(f"NOT RUN: {n} — why\n" for n in STEP2_NOT_RUN[key])
+                                                     + "1 cases NOT RUN\n"))
+                return self.answers.get(key, rec(out="1/1 self-test cases passed\n"))
+
+            def _checkouts(self):
+                return [REPO]
+
+        def stub_tree(text=contract, extra=None):
+            def make(dst):
+                for rel, body in {CONTRACT: text, "scripts/brief-compose.py": "", "scripts/explainer-serve.py": "",
+                                  f"{PAGE_ROOT}/{page}": '<div id="qbox"></div>', **(extra or {})}.items():
+                    (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (dst / rel).write_text(body)
+                return dst
+            return make
+
+        n_stub = 0
+
+        def _quiet(fn, *a):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return fn(*a)
+
+        def stub_run(stub=None, tree=None, port=None, **kw):
+            nonlocal n_stub
+            n_stub += 1
+            stub = stub or Stub()
+            got = acceptance(tree or stub_tree(), work / f"stub-{n_stub}", port=port or free_port(), iso=stub, **kw)
+            return got, stub
+
+        def step_line(got, n):
+            return [l for l in got.lines if l.startswith(f"STEP {n} ")]
+
+        def verdicts(got, n):
+            return [l.rsplit("— ", 1)[1] for l in step_line(got, n)]
+
+        got, stub = stub_run()
+        case("the stub world: every step MET is rc 0, each step printed, the ALWAYS lines and the closing line",
+             lambda: (got.rc, [verdicts(got, n) for n in (1, 2, 3, 4, 5, 7)], step_line(got, 6),
+                      got.lines[-3:]),
+             (0, [["MET"] * 4, ["MET"] * 2, ["MET"], ["MET"], ["MET"], ["MET"]],
+              ["STEP 6 files the contract names and the set lacks: 2 (reported, not judged)"],
+              ["ALWAYS: one", "ALWAYS: two", "acceptance: rc 0 — every step MET"]))
+        case("behaviour 7: ONE build_world on an empty root, ONE preflight with the chosen port, both before the "
+             "repository is written; every run_isolated after it, its cwd inside the world (Codex row 7)",
+             lambda: (lambda s: ([c[0] for c in s.calls[:2]], s.calls[0][1:], s.calls[1][1:],
+                                 sum(c[0] == "build_world" for c in s.calls), {c[2:] for c in s.calls[2:]},
+                                 len(s.calls)))(stub_run(port=50999)[1]),
+             (["build_world", "preflight"], (False, False), (50999, False), 1, {(True, True)}, 10))
+        case("behaviour 8 (stub): the world's env is exactly ENV_KEYS at EVERY isolated call (Codex row 8)",
+             lambda: {c[1] for c in stub.calls if c[0] == "run"} == {frozenset(iso_real.ENV_KEYS)}, True)
+        case("behaviour 5: a preflight reason is rc 2, CANNOT RUN naming it — no repository, no isolated step",
+             lambda: (lambda g, s: (g.rc, [l for l in g.lines if l.startswith("CANNOT RUN")],
+                                    [c[0] for c in s.calls], (s.root / "repo").exists()))(
+                 *stub_run(Stub(reasons=["port 1 is already listening"]))),
+             (2, ["CANNOT RUN: the world's preflight refused it: port 1 is already listening"],
+              ["build_world", "preflight"], False))
+        case("behaviour 5: build_world refusing, mkt_isolate absent, no free port, port 7391 — each rc 2, CANNOT RUN, "
+             "never rc 0 (Codex row 5)",
+             lambda: [(g.rc, g.lines[0].split(":")[0]) for g in (
+                 stub_run(Stub(world_raises=iso_real.CannotRun("world root x is not an empty directory")))[0],
+                 acceptance(stub_tree(), work / "stub-noiso", load=lambda: (_ for _ in ()).throw(
+                     NotRun("scripts/mkt_isolate.py cannot be imported: gone"))),
+                 acceptance(stub_tree(), work / "stub-noport", iso=Stub(), find_port=lambda: (_ for _ in ()).throw(
+                     NotRun("no free port could be found on 127.0.0.1"))),
+                 acceptance(stub_tree(), work / "stub-7391", port=LIVE_PORT, iso=Stub()))],
+             [(2, "CANNOT RUN")] * 4)
+        case("behaviour 6: port 7391 is refused before any world is built",
+             lambda: (lambda s: (acceptance(stub_tree(), work / "stub-7391b", port=LIVE_PORT, iso=s).lines[0],
+                                 s.calls))(Stub()),
+             ("CANNOT RUN: port 7391 is the live server's; the acceptance run never uses it", []))
+        bad1 = {"nonzero rc, no NOT RUN line": rec(1, "0/1 self-test cases passed\n"),
+                "rc 0 with a NOT RUN line": rec(0, "NOT RUN: x — y\n1/1 self-test cases passed\n")}
+        case("step 1: for EACH suite, a nonzero rc alone and a NOT RUN line alone are each NOT MET, rc 1 (Codex row 2)",
+             lambda: sorted({(stub_run(Stub(answers={s: r}))[0].rc, verdicts(stub_run(Stub(answers={s: r}))[0], 1)
+                              .count("NOT MET")) for s in STEP1_SUITES for r in bad1.values()}), [(1, 1)])
+        case("step 2: for EACH suite, rc 0, a missing NOT RUN line, an extra one and a wrong one are each NOT MET, "
+             "rc 1 (Codex BLOCKER)",
+             lambda: sorted({(g.rc, verdicts(g, 2).count("NOT MET")) for s, names in STEP2_NOT_RUN.items()
+                             for g in (stub_run(Stub(answers={s: r}))[0] for r in (
+                                 rec(0, "1/1 self-test cases passed\n"),
+                                 rec(4, "1 cases NOT RUN\n"),
+                                 rec(4, f"NOT RUN: {names[0]} — why\nNOT RUN: another — why\n"),
+                                 rec(4, f"NOT RUN: {names[0][:-3]} — why\n")))}), [(1, 1)])
+        case("step 3: a composer with a nonzero rc, and one at rc 0 that wrote no page, are each NOT MET (Codex)",
+             lambda: [(g.rc, verdicts(g, 3)) for g in (
+                 stub_run(Stub(drive={"compose": {"rc": 3}}))[0],
+                 stub_run(Stub(drive={"compose": {"pages": []}}))[0],
+                 stub_run(Stub(drive={"compose": {"pages": ["9999-01-01-other-first-page.html"]}}))[0])],
+             [(1, ["NOT MET"])] * 3)
+        case("step 4: a failed start, a non-200 GET, a body with no qbox, a failed --stop and no pid are each NOT MET "
+             "(Codex row 3)",
+             lambda: [(g.rc, verdicts(g, 4)) for g in (stub_run(Stub(drive=d))[0] for d in (
+                 {"start": {"rc": 1}}, {"get": {"status": 500}}, {"get": {"qbox": False}}, {"stop": {"rc": 1}},
+                 {"status": {"pid": None}}))], [(1, ["NOT MET"])] * 5)
+        live = orphan()
+        case("behaviour 9 (stub): a pid alive after the driver is NOT MET from the outside check alone, and is gone "
+             "when acceptance returns",
+             lambda: (lambda g: (g.rc, [l.strip() for l in g.lines if "outlived" in l], _pid_alive(live)))(
+                 stub_run(Stub(drive={"status": {"pid": live}}), port=50998)[0]),
+             (1, [f"server outlived the driver: pid {live}, port 50998"], False))
+        case("step 5: a contract running a command the set lacks is NOT MET naming it; all present is MET (Codex)",
+             lambda: [(g.rc, verdicts(g, 5), [l.strip() for l in g.lines if "does not resolve" in l]) for g in (
+                 stub_run(tree=stub_tree(contract + "Then `sh scripts/never-shipped.sh`.\n"))[0],
+                 stub_run()[0])],
+             [(1, ["NOT MET"], ["does not resolve: scripts/never-shipped.sh"]), (0, ["MET"], [])])
+        case("step 6: each name the set lacks is reported with its count, a repeated one counted, and judges nothing",
+             lambda: (lambda g: (g.rc, [l.strip() for l in g.lines if "×" in l]))(stub_run()[0]),
+             (0, ["docs/never-there.md ×2", "docs/other/gone.md ×1"]))
+        b11 = {"a .pyc under base_prefix": f"{base}/lib/x/__pycache__/os.cpython.pyc", "os.devnull": os.devnull,
+               "site-packages": f"{base}/lib/python3/site-packages/x.py", "/etc/hosts": "/etc/hosts"}
+        case("behaviour 11: step 7 over one opened path each — .pyc in the stdlib MET, devnull MET, site-packages "
+             "NOT MET, /etc/hosts NOT MET, the last two naming the path",
+             lambda: [(verdicts(g, 7), [l.strip() for l in g.lines if ": read " in l]) for g in (
+                 stub_run(Stub(answers={"drive": rec(out=Stub().drive, opened=[p])}))[0] for p in b11.values())],
+             [(["MET"], []), (["MET"], []),
+              (["NOT MET"], [f"steps 3-4 drive.py: read {b11['site-packages']}"]),
+              (["NOT MET"], ["steps 3-4 drive.py: read /etc/hosts"])])
+        case("step 7: a world env value and a copied file holding this repository's path are each NOT MET, named "
+             "(Codex)",
+             lambda: [(g.rc, [l.strip() for l in g.lines if "names the repository" in l or "holds the path" in l])
+                      for g in (stub_run(Stub(env_extra={"PATH": f"{REPO}/bin"}))[0],
+                                stub_run(tree=stub_tree(extra={"notes.txt": f"see {REPO}/x\n"}))[0])],
+             [(1, [f"world env PATH names the repository: {REPO}/bin"]),
+              (1, [f"copied file notes.txt holds the path {REPO}"])])
+        case("behaviour 12: a suite's earlier: and python: entries are printed under its step and judge nothing",
+             lambda: (lambda g: (g.rc, [l for l in g.lines if "unobservable" in l]))(stub_run(Stub(answers={
+                 "scripts/page_chrome.py": rec(out="1/1 self-test cases passed\n",
+                                               unobs=["earlier: pid 5", "python: pid 6"])}))[0]),
+             (0, ["    unobservable (step 1 scripts/page_chrome.py): earlier: pid 5",
+                  "    unobservable (step 1 scripts/page_chrome.py): python: pid 6"]))
+        case("accept_main: a missing --world, an odd argument and a --port that is no number are each rc 2",
+             lambda: [_quiet(accept_main, a) for a in ([], ["--world"], ["--world", str(work), "--port", "x"])],
+             [2, 2, 2])
+
+        # The small world: the real mkt_isolate, a real world, and a tree of tiny scripts.
+        flip = str(REPO / "scripts" / "check-explain-wave1.py")[::-1]   # reversed: no copied file holds the path
+        suite = ("import sys\nif {read}: open({flip!r}[::-1]).read()\nprint({said!r})\nsys.exit({rc})\n")
+        composer = (
+            "import os, sys\n"
+            "if sys.argv[1:] == ['--self-test']:\n"
+            "    [print('NOT RUN: ' + n + ' — fixture') for n in {nr!r}]; print('1 cases NOT RUN'); sys.exit(4)\n"
+            "root = os.path.join(os.getcwd(), 'docs', 'explainers')\n"
+            "if os.environ.get('EXPLAINER_SERVE_ROOT') != root: sys.exit(5)\n"
+            "if '--source' not in sys.argv: sys.exit(3)\n"
+            "open(os.path.join(root, '2026-01-01-brief-first-page.html'), 'w').write({body!r})\n")
+        server = r'''import http.server, os, signal, sys, time
+ROOT = os.path.join(os.getcwd(), "docs", "explainers")
+PID = os.path.join(ROOT, ".server.pid")
+if sys.argv[1:] == ["--self-test"]:
+    print("1/1 self-test cases passed"); sys.exit(0)
+if os.environ.get("EXPLAINER_SERVE_ROOT") != ROOT or not os.environ.get("EXPLAINER_SERVE_PORT"):
+    sys.exit(5)
+PORT = int(os.environ["EXPLAINER_SERVE_PORT"])
+if sys.argv[1:] == ["--status"]:
+    print("pidfile   : " + (open(PID).read().strip() if os.path.exists(PID) else "(none)")); sys.exit(0)
+if sys.argv[1:] == ["--stop"]:
+    pid = int(open(PID).read())
+    os.kill(pid, signal.SIGTERM)
+    print(f"stopped pid {pid}"); sys.exit(0)
+sock = http.server.HTTPServer(("127.0.0.1", PORT), None)
+if os.fork():
+    time.sleep(0.2); sys.exit(0)
+os.setsid()
+fd = os.open(os.devnull, os.O_RDWR)
+for n in (0, 1, 2):
+    os.dup2(fd, n)
+open(PID, "w").write(str(os.getpid()))
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if READ_IN_GET:
+            open(FLIP[::-1]).read()
+        body = open(os.path.join(ROOT, self.path.lstrip("/")), "rb").read()
+        self.send_response(200); self.end_headers(); self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+sock.RequestHandlerClass = H
+sock.serve_forever()
+'''
+
+        def small_tree(nr_chrome=False, read_suite=False, qbox=True, read_get=False):
+            def make(dst):
+                body = "<html>" + ('<div id="qbox"></div>' if qbox else "") + "</html>"
+                files = {
+                    "scripts/page_chrome.py": suite.format(read=False, flip=flip, rc=4 if nr_chrome else 0,
+                                                           said="NOT RUN: x — y" if nr_chrome else "1/1 passed"),
+                    "scripts/page_markup.py": suite.format(read=read_suite, flip=flip, rc=0, said="1/1 passed"),
+                    "scripts/fixture_git.py": suite.format(read=False, flip=flip, rc=0, said="1/1 passed"),
+                    "scripts/brief-compose.py": composer.format(nr=STEP2_NOT_RUN["scripts/brief-compose.py"],
+                                                                body=body),
+                    "scripts/ask_answerer.py": composer.format(nr=STEP2_NOT_RUN["scripts/ask_answerer.py"],
+                                                               body=body),
+                    SERVER: f"READ_IN_GET = {read_get}\nFLIP = {flip!r}\n" + server,
+                    CONTRACT: contract, FRAGMENT_FILE: FIRST_FRAGMENT, SEED_SOURCE: "<html></html>\n"}
+                for rel, text in files.items():
+                    (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (dst / rel).write_text(text)
+                return dst
+            return make
+
+        n_small = 0
+
+        def small(drive=DRIVE, port=None, **kw):
+            nonlocal n_small
+            n_small += 1
+            return acceptance(small_tree(**kw), work / f"small-{n_small}", port=port or free_port(), drive=drive)
+
+        g = small()
+        drv = dict(g.records).get("steps 3-4 drive.py")
+        wroot = work / f"small-{n_small}" / "world"
+        case("the small world: every step MET, rc 0 — the real mkt_isolate, a forked server, a GET and a --stop",
+             lambda: (g.rc, g.lines[-1]), (0, "acceptance: rc 0 — every step MET"))
+        case("behaviour 8: the page root and port reached the composer and the server from inside the world — the "
+             "page is under <repo>/docs/explainers and <world.home>/explainers is absent",
+             lambda: ((wroot / "repo" / PAGE_ROOT / page).is_file(), (wroot / "home" / "explainers").exists()),
+             (True, False))
+        case("premise 1: the forked server's reads ARE in the driver's record — the page it served, and http.server",
+             lambda: (any(p.endswith(f"docs/explainers/{page}") for p in drv.opened),
+                      any("http" in Path(p).parts and "server" in Path(p).name for p in drv.opened)), (True, True))
+        case("premise 3: all foreign_paths leaves of a real driver record is os.devnull; site-packages, dist-packages "
+             "and the source repository are each returned",
+             lambda: (iso_real.foreign_paths(drv.opened, base, wroot),
+                      len(iso_real.foreign_paths([f"{base}/lib/python3/site-packages/x.py",
+                                                  "/usr/lib/python3/dist-packages/x.py", flip[::-1]], base, wroot))),
+             ([os.devnull], 3))
+        g24 = small(nr_chrome=True, read_suite=True)       # two defects, two steps: each judged on its own
+        g310 = small(qbox=False, read_get=True)
+        case("behaviour 2: a page_chrome.py suite printing a NOT RUN line and exiting 4 is step 1 NOT MET, rc 1",
+             lambda: (g24.rc, verdicts(g24, 1)),
+             (1, ["NOT MET", "MET", "MET", "MET"]))
+        case("behaviour 3: a composer whose page lacks id=\"qbox\" is step 4 NOT MET, saying so",
+             lambda: (lambda g: (g.rc, verdicts(g, 4), [l.strip() for l in g.lines if "qbox" in l]))(
+                 g310),
+             (1, ["NOT MET"], ['the page served holds no id="qbox"']))
+        case("behaviour 4: a suite that reads a file of the source repository is step 7 NOT MET, naming the path "
+             "and the step",
+             lambda: (lambda g: (g.rc, [l.strip() for l in g.lines if ": read " in l]))(g24),
+             (1, [f"step 1 scripts/page_markup.py: read {flip[::-1]}"]))
+        case("behaviour 10: a read the forked server makes during the GET is in the driver's record: step 7 NOT MET",
+             lambda: (lambda g: (g.rc, [l.strip() for l in g.lines if ": read " in l]))(g310),
+             (1, [f"steps 3-4 drive.py: read {flip[::-1]}"]))
+        skip = DRIVE.replace('rc, out = run("scripts/explainer-serve.py", "--stop", timeout=60)', 'rc, out = 0, ""'
+                             ).replace("say(step=\"wait\", pid=pid, gone=gone)", "say(step=\"wait\", pid=pid, gone=True)")
+        sport = free_port()
+        g9 = small(drive=skip, port=sport)
+        pid9 = next((json.loads(l)["pid"] for l in dict(g9.records)["steps 3-4 drive.py"].stdout.splitlines()
+                     if '"step": "status"' in l), None)
+        case("behaviour 9: a driver that skips --stop and says its wait succeeded is step 4 NOT MET from the outside "
+             "check alone, naming pid and port; the server is gone when acceptance returns",
+             lambda: (g9.rc, [l.strip() for l in g9.lines if "outlived" in l], _pid_alive(pid9),
+                      socket_answers(sport)),
+             (1, [f"server outlived the driver: pid {pid9}, port {sport}"], False, False))
+        case("premise 2: the record does NOT name the surviving server — no 'outlived the record' entry",
+             lambda: [u for u in dict(g9.records)["steps 3-4 drive.py"].unobservable
+                      if u.startswith("outlived the record")], [])
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen()
+            bport = busy.getsockname()[1]
+            gb = small(port=bport)
+        case("behaviour 5 (small world): --port naming a port in use is rc 2, CANNOT RUN, the real preflight's reason",
+             lambda: (gb.rc, gb.lines[0].startswith("CANNOT RUN: the world's preflight refused it: port "
+                                                    f"{bport} is already listening")), (2, True))
+        full = work / "not-empty"
+        full.mkdir()
+        (full / "x").write_text("x")
+        inside = REPO / "scripts" / "never-made-by-acceptance"
+        case("behaviour 5: --world naming a directory that is not empty is rc 2, CANNOT RUN, and nothing is built in it",
+             lambda: (lambda g: (g.rc, g.lines[0].startswith("CANNOT RUN: --world "), sorted(p.name for p in full.iterdir())))(
+                 acceptance(stub_tree(), full, port=50999, iso=Stub())), (2, True, ["x"]))
+        case("behaviour 5: --world inside this repository is rc 2, CANNOT RUN, and the directory is never made",
+             lambda: (lambda g: (g.rc, "inside this repository" in g.lines[0], inside.exists()))(
+                 acceptance(stub_tree(), inside, port=50999, iso=Stub())), (2, True, False))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
