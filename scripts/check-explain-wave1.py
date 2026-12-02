@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 80 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 89 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
 """
 from __future__ import annotations
@@ -452,6 +452,58 @@ def closure_target(comp, flag, value, ctx):
     return closure_fetch(ctx.src, comp, flag, value)
 
 
+SETS = "docs/marketplace/shipping-sets.json"
+# Behaviour 2 of plan Task 6: the server ends with a load of a file of the package that the subset does not carry.
+GAP_LOAD = '\nsubprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("goal-tree.py"))])\n'
+SUBSET_GAP = f"{SUBSET}: gap: scripts/goal-tree.py — the package's own text reaches it, and its declaration omits it"
+
+
+def subset_fetch(root: Path) -> dict:
+    """`--closure <sets> <map> --subset explain-wave-1` over `root`, in process (the command is `check-shipping-sets`'s,
+    never copied here). rc 2 is NOT RUN, never a gate firing (spec §6)."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = _css().main(["--closure", str(root / SETS), str(root / MAP), "--subset", SUBSET], root)
+    if rc == 2:
+        raise NotRun(err.getvalue().strip() or "the subset closure could not run")
+    return {"rc": rc, "lines": out.getvalue().splitlines()}
+
+
+def fetch_subset_closed(ctx):
+    return subset_fetch(ctx.src)
+
+
+def fetch_subset_fires(ctx):
+    """A copy of every tracked file whose server ends with `GAP_LOAD`: the gate must name the load."""
+    tree = tracked_tree(ctx.src, Path(tempfile.mkdtemp(prefix="fires", dir=ctx.scratch)) / "t")
+    with (tree / SERVER).open("a", encoding="utf-8") as f:
+        f.write(GAP_LOAD)
+    return subset_fetch(tree)
+
+
+def _subset_said(obs) -> str:
+    lines = obs["lines"]
+    gaps = [ln for ln in lines if ": gap: " in ln]
+    return f"rc {obs['rc']} — {lines[-1] if lines else 'no output'}" + (f" — {gaps[0]}" if gaps else "")
+
+
+# The run also prints its `unresolved:` lines and hand-off tally (PR #673 r1, Codex H1 = Claude L1: the same lines
+# as the whole-package `--closure`). They are not gaps in either mode, so the rules read the gap lines and the last.
+def _gap_lines(lines) -> list:
+    return [ln for ln in lines if ": gap: " in ln]
+
+
+def subset_closed_rule(obs):
+    lines = obs["lines"]
+    return obs["rc"] == 0 and lines[-1:] == ["0 gaps"] and not _gap_lines(lines), _subset_said(obs)
+
+
+def subset_fires_rule(obs):
+    """rc 1 with exactly the one gap line and `1 gaps` last. An rc 1 with no `gap:` line (a refusal) is NOT MET."""
+    lines = obs["lines"]
+    return obs["rc"] == 1 and _gap_lines(lines) == [SUBSET_GAP] and lines[-1:] == ["1 gaps"], _subset_said(obs)
+
+
 def _expect(ids: str) -> str:
     return ",".join(sorted(ids.split(",")))
 
@@ -493,6 +545,8 @@ TARGETS: list = [
         drop=(HOOK,), needs="scripts/check-regen-features-hook.py"), hook_suite_rule),
     Target("server-suite-wave1-only", functools.partial(fetch_suite, name="srv", argv=[SERVER, "--self-test"]),
            wave1_suite_rule),
+    Target("subset-gate-closed", fetch_subset_closed, subset_closed_rule),
+    Target("subset-gate-fires", fetch_subset_fires, subset_fires_rule),
 ]
 
 
@@ -903,12 +957,43 @@ def _self_test_body() -> int:
          ("ImportError", True, True))
 
     # --- the targets, by an independent literal (the identity case) ---------------------------------------------
-    case("the targets are exactly the fifteen of plan Task 1 (16 is Task 10's; the subset gates are Task 6's)",
+    case("the targets are the fifteen of plan Task 1 and the two subset gates of Task 6 (16 is Task 10's)",
          lambda: sorted(t.id for t in TARGETS),
          sorted(["closure-skill", "closure-server", "closure-generator", "closure-brief-compose", "closure-runner",
                  "get-root", "refresh-no-registration", "refresh-generator-absent", "refresh-unknown-key",
                  "refresh-everything-present", "bad-registration-refuses-start", "stop-under-bad-registration",
-                 "generator-suite-without-hook", "hook-suite-without-hook", "server-suite-wave1-only"]))
+                 "generator-suite-without-hook", "hook-suite-without-hook", "server-suite-wave1-only",
+                 "subset-gate-closed", "subset-gate-fires"]))
+    # The subset gates' rules (plan Task 6), each at two observations, with an INDEPENDENT literal of the gap line.
+    gap_line = ("explain-wave-1: gap: scripts/goal-tree.py — the package's own text reaches it, and its declaration "
+                "omits it")
+    case("subset-gate-closed: rc 0 and only `0 gaps` is MET; rc 1 with a gap is NOT MET",
+         lambda: met(subset_closed_rule, {"rc": 0, "lines": ["0 gaps"]}, {"rc": 1, "lines": [gap_line, "1 gaps"]}),
+         (True, False))
+    case("subset-gate-closed: an rc 0 whose last line is not `0 gaps` is NOT MET (the line is read, not only the rc)",
+         lambda: subset_closed_rule({"rc": 0, "lines": ["1 gaps"]})[0], False)
+    case("subset-gate-fires: rc 1 with exactly the gap line and `1 gaps` is MET; behaviour 6 — an rc 1 with no "
+         "`gap:` line (a refusal) is NOT MET",
+         lambda: met(subset_fires_rule, {"rc": 1, "lines": [gap_line, "1 gaps"]},
+                     {"rc": 1, "lines": ["REFUSED: comprehensibility: component 'x' declares expected_count 2"]}),
+         (True, False))
+    case("subset-gate-fires: a gap for another file, a second gap, or rc 0 is NOT MET",
+         lambda: [subset_fires_rule(o)[0] for o in (
+             {"rc": 1, "lines": [gap_line.replace("goal-tree", "session-state"), "1 gaps"]},
+             {"rc": 1, "lines": [gap_line, gap_line.replace("goal-tree", "session-state"), "2 gaps"]},
+             {"rc": 0, "lines": [gap_line, "1 gaps"]})], [False, False, False])
+    unres = ("explain-wave-1: unresolved: scripts/explainer-serve.py:7 — a load this reader did not resolve to a file "
+             "in the tree: listed, not checked")
+    case("subset rules: the `unresolved:` lines and the hand-off tally beside the gaps change neither rule "
+         "(PR #673 r1 H1: the subset run prints them, as the whole-package run does)",
+         lambda: (subset_closed_rule({"rc": 0, "lines": [unres, "explain-wave-1: 1 cwd-relative hand-off(s), 0 "
+                                                          "external read(s)", "0 gaps"]})[0],
+                  subset_fires_rule({"rc": 1, "lines": [gap_line, unres, "1 gaps"]})[0],
+                  subset_closed_rule({"rc": 0, "lines": [gap_line, "0 gaps"]})[0],
+                  subset_fires_rule({"rc": 1, "lines": [unres, "1 gaps"]})[0]),
+         (True, True, False, False))
+    case("subset rules: the observation text names the rc, the last line and the first gap",
+         lambda: subset_fires_rule({"rc": 1, "lines": [gap_line, "1 gaps"]})[1], f"rc 1 — 1 gaps — {gap_line}")
     by_id = {t.id: t for t in TARGETS}
     case("closure-runner expects Task 3 Step 3's literal 20 minus hook-regen-features-page",
          lambda: by_id["closure-runner"].fetch.args[2].split(","),
@@ -1046,6 +1131,51 @@ def _self_test_body() -> int:
                                  tracked=True,
                                  needs="scripts/check-regen-features-hook.py", drop=(HOOK,)),
              "RAISED NotRun: scripts/check-regen-features-hook.py is absent from the tree")
+
+        # --- the subset gates' fetches (plan Task 6), over a fixture source tree with a declaration ------------
+        def sets_src(drop_component=None) -> Path:
+            """`src_tree()` plus `scripts/goal-tree.py` (a package file outside the subset) and a declaration of the
+            package; committed, so `tracked_tree` copies it."""
+            r = src_tree()
+            m = json.loads((r / MAP).read_text())
+            m["components"].append({"id": "goal-tree", "effort": 3, "roles": ["entry-point"], "phase": "1",
+                                    "package": "comprehensibility", "files": ["scripts/goal-tree.py"]})
+            # A skill, because a subset with none has no root and is REFUSED (PR #673 r1, Codex M3).
+            m["components"].append({"id": "skill-x", "effort": 3, "roles": ["entry-point"], "phase": "1",
+                                    "package": "comprehensibility", "files": [".agents/skills/x/"]})
+            m["subsets"][SUBSET]["components"].append("skill-x")
+            (r / MAP).write_text(json.dumps(m))
+            (r / "scripts/goal-tree.py").write_text("print('tree')\n")
+            (r / ".agents/skills/x").mkdir(parents=True)
+            (r / ".agents/skills/x/SKILL.md").write_text("Explain.\n")
+            comps = {c["id"]: {"files": ["skills/x/SKILL.md"] if c["id"] == "skill-x" else c["files"],
+                               "expected_count": 1} for c in m["components"] if c["id"] != drop_component}
+            (r / SETS).write_text(json.dumps({"measured_at": "x", "packages": {"comprehensibility": {
+                "channel": "plugin", "installed_files": sorted(f for c in comps.values() for f in c["files"]),
+                "components": comps}}}))
+            subprocess.run(["git", "add", "-A"], cwd=r, capture_output=True, check=True)
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "sets"],
+                           cwd=r, capture_output=True, check=True)
+            return r
+        s_src = sets_src()
+        # The stand-in server's two loads the reader cannot resolve are LISTED (PR #673 r1 H1), then the tally.
+        tally = "\n".join([f"explain-wave-1: unresolved: scripts/explainer-serve.py:{n} — a load this reader did not "
+                           "resolve to a file in the tree: listed, not checked" for n in (58, 107)]
+                          + ["explain-wave-1: 0 cwd-relative hand-off(s), 0 external read(s)"])
+        case("fetch_subset_closed: the fixture's subset is closed, rc 0 `0 gaps`, and the rule says MET",
+             lambda: (lambda o: (o, subset_closed_rule(o)[0]))(fetch_subset_closed(ctx(s_src))),
+             ({"rc": 0, "lines": [*tally.split("\n"), "0 gaps"]}, True))
+        case("fetch_subset_fires: the copied server's appended load of goal-tree.py is the one gap, and the rule "
+             "says MET; the source tree is not edited",
+             lambda: (lambda o: (o, subset_fires_rule(o)[0], GAP_LOAD in (s_src / SERVER).read_text()))(
+                 fetch_subset_fires(ctx(s_src))),
+             ({"rc": 1, "lines": [gap_line, *tally.split("\n"), "1 gaps"]}, True, False))
+        s_lacks = sets_src(drop_component="brief-compose")
+        case("subset fetches: a subset component the declaration lacks is CANNOT RUN, read as NOT RUN, naming it — "
+             "for both targets",
+             lambda: [(lambda e: (type(e).__name__, "brief-compose" in str(e)))(_raises(g)) for g in
+                      (lambda: fetch_subset_closed(ctx(s_lacks)), lambda: fetch_subset_fires(ctx(s_lacks)))],
+             [("NotRun", True), ("NotRun", True)])
 
         # --- --run: the ratchet (behaviour 14) and a required target that cannot run (behaviour 15) ------------
         fake = [Target("a", lambda c: 1, lambda o: (True, "seen a")),

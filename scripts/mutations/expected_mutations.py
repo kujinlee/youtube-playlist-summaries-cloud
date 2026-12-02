@@ -2758,7 +2758,13 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-29 backlog #762 (explain wave 1, Task 1): 220 + 4 = 224 — `file_edges`' Markdown exec edges, the
     # whole-component rule of `component_closure`, equality (not subset-of) in `--component-closure`, and the
     # `subsets` package check; three anchors re-bound (the new `file_edges` repeats their text); none retired.
-    "scripts/check-shipping-sets.py": 224,
+    # ⟳ 2026-12-01 backlog #762 (explain wave 1 S5, Task 6): 224 + 3 = 227 — the subset gate's declaration narrowed to the
+    # subset, its gap lines prefixed with the subset name, its rc 0 when closed; two anchors re-bound (the new
+    # handler repeats the CANNOT RUN text; the routing line gained `"--subset" not in argv`); none retired.
+    # ⟳ 2026-12-01 S5 Task 6 review r1 fold: 227 + 2 = 229 — the subset run dropping its unresolved lines and tally
+    # (Codex H1 = Claude L1), and a subset with no skill walked over its scripts alone (Codex M3); the rc-1-at-zero
+    # entry re-bound (its print line gained `closure_notes`).
+    "scripts/check-shipping-sets.py": 229,
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, Task 1 Part B): pinned in the commit that creates it (4) — the
     # ratchet dropped, a required NOT RUN read as MET, the 404 rule accepting a 400, the first line read as "contains".
     # ⟳ 2026-11-30 Task 1 review r1 fold: 4 + 6 = 10 — the suite tally (Codex C1), the page list and its seed (Codex
@@ -2770,7 +2776,10 @@ EXPECTED_MUTATIONS = {
     # matched case-insensitively (N2), the count_drift borrow's missing-name check (N3); the SKIP entry re-bound.
     # ⟳ 2026-12-01 Task 5 review r3 fold (Phase 6 review of the absent-hook control): 18 + 1 = 19 — hook_suite_rule's
     # tally clause (`0/4 self-test cases passed` as the last line) removed (r3 L1).
-    "scripts/check-explain-wave1.py": 19,
+    # ⟳ 2026-12-01 S5 (Task 6), merged after S4: 19 + 1 = 20 — subset-gate-fires read as rc 1 alone (a refusal would pass).
+    # ⟳ 2026-12-01 S5 Task 6 review r1 fold: 20 + 1 = 21 — subset-gate-closed reading the last line alone, so a gap
+    # line beside `0 gaps` passes (Codex H1); the subset-gate-fires entry re-bound onto the gap-line rule.
+    "scripts/check-explain-wave1.py": 21,
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, plan Task 5): pinned in the commit that creates it (2) — the presence
     # case passing for an absent hook, and the warned case accepting a silent exit 0 (the broken hook of behaviour 3).
     # ⟳ r1 M1 (3): the absent branch of `_run_hook` reading as a silent pass, killed by case 1's count of the
