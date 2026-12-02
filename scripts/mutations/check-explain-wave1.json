@@ -485,8 +485,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "iso.CannotRun, _css().CannotRun, OSError)",
-        "iso.CannotRun, OSError)"
+        "OSError, *((_CSS.CannotRun,) if _CSS is not None else ())) as e:",
+        "OSError) as e:"
       ]
     ],
     "expect": "acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no traceback (S7 r1, Codex H2)"
@@ -496,10 +496,32 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "_css().CannotRun, OSError) as e:",
-        "_css().CannotRun) as e:"
+        "iso.CannotRun, OSError, *(",
+        "iso.CannotRun, *("
       ]
     ],
     "expect": "an OSError from the world's setup is rc 2, CANNOT RUN naming it — no traceback (S7 r1, Codex H2, Claude L5)"
+  },
+  {
+    "name": "the refusal handler loads the map reader again, so a missing reader turns a refusal into a traceback (S7 r2, Codex M1)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "*((_CSS.CannotRun,) if _CSS is not None else ()))",
+        "_css().CannotRun)"
+      ]
+    ],
+    "expect": "a refusal with the map reader missing is still rc 2 CANNOT RUN, never a traceback"
+  },
+  {
+    "name": "accept_main passes an out-of-range --port through to the socket (S7 r2, Codex M2)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if port is not None and not 0 < port < 65536:",
+        "    if False:"
+      ]
+    ],
+    "expect": "accept_main: a --port outside 1-65535 is rc 2 before any world is built (Codex r2)"
   }
 ]

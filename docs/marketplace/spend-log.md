@@ -24,7 +24,7 @@ run's transcript can include idle time it spent waiting, and **the coordinator's
 recorded**, except the two coordinator lines after the slice S7 build (Task 11 work committed by the coordinator,
 timed from its own transcript and the commit times). **Plan Task 7's FAILS IF clause "a time is not a clock time
 taken from `date`" is therefore NOT MET for wave 1**: these times come from the same system clock, but read back
-after the fact rather than taken live; backlog #788 makes wave 2 log them live. A Codex line is paired with its round by order of start time in the
+after the fact rather than taken live, and so Task 12's clause that the steering page grade wave 1's cost `measured` is NOT MET too (it is graded `reconstructed`); backlog #788 makes wave 2 log them live. A Codex line is paired with its round by order of start time in the
 task's worktree, an inference; the filed review in `docs/reviews/codex/` names the round.
 
 | Run | Task | Kind (build / fold / review) | Start | End | Minutes | Source |

@@ -1215,6 +1215,10 @@ So the fragment is edited and the page is recomposed with `brief-compose.py`; th
 was divided by and the components that price covers; a time is not a clock time; a sum cannot be re-derived
 from its listed runs; or the steering page's wave-1 cost is not graded `measured`, or another wave's grade changed.
 
+⟳ 2026-12-02 (S7 review round 3): the clause "the steering page's wave-1 cost is not graded `measured`" is
+**NOT MET for wave 1**, for the same reason as Task 7's `date` clause: the times were reconstructed from transcripts,
+so the steering page grades the cost `reconstructed`, not `measured`. The clause is unchanged; backlog #788 covers both.
+
 ---
 
 ## Human steps
