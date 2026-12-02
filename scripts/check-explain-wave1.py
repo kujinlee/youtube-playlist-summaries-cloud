@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 125 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 126 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -1689,6 +1689,7 @@ def _self_test_body() -> int:
                 return self.reasons
 
             def run_isolated(self, world, argv, cwd, timeout):
+                self.__dict__.setdefault("timeouts", []).append(timeout)
                 self.calls.append(("run", frozenset(world.env), Path(cwd).resolve().is_relative_to(
                     world.root.resolve()), (world.root / "repo").exists()))
                 key = argv[1] if argv[1:2] != ["-c"] else "base"
@@ -1770,6 +1771,13 @@ def _self_test_body() -> int:
                      NotRun("no free port could be found on 127.0.0.1"))),
                  acceptance(stub_tree(), work / "stub-7391", port=LIVE_PORT, iso=Stub()))],
              [(2, "CANNOT RUN")] * 4)
+        case("the acceptance timeout reaches every step but the fixed base-prefix probe: two distinct values, each "
+             "seen as-is",
+             lambda: [(lambda s: (acceptance(stub_tree(), work / "stub-t7", port=free_port(), iso=s, timeout=7),
+                                  sorted(set(s.timeouts) - {120}))[1])(Stub()),
+                      (lambda s: (acceptance(stub_tree(), work / "stub-t900", port=free_port(), iso=s, timeout=900),
+                                  sorted(set(s.timeouts) - {120}))[1])(Stub())],
+             [[7], [900]])
         case("behaviour 6: port 7391 is refused before any world is built",
              lambda: (lambda s: (acceptance(stub_tree(), work / "stub-7391b", port=LIVE_PORT, iso=s).lines[0],
                                  s.calls))(Stub()),
