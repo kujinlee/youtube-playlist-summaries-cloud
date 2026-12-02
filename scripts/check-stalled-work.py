@@ -84,7 +84,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 252 cases
+    python3 scripts/check-stalled-work.py --self-test  # 255 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -2323,6 +2323,39 @@ def _self_test_body() -> int:
         os.environ.clear()
         os.environ.update(saved)
         shutil.rmtree(tmp, ignore_errors=True)
+
+    # ── backlog #614: codex-review.py REFUSES a prompt named like a review half, by a LITERAL TWIN of HALF_RE ──────
+    # codex-review.py ships in the marketplace package 'recall'; this file is an exclusion, so the twin cannot be an
+    # import there (check-shipping-sets.py, PR #678). The binding lives HERE instead: an edge from this unshipped file
+    # into a shipped one grows no package. Loaded by path, no bytecode written.
+    def _codex_review():
+        spec = importlib.util.spec_from_file_location("_codex_review_for_stalled_work",
+                                                      Path(__file__).with_name("codex-review.py"))
+        mod = importlib.util.module_from_spec(spec)
+        saved_b, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            sys.dont_write_bytecode = saved_b
+        return mod
+    cr = _codex_review()
+    check("#614 twin: codex-review's HALF_NAME_RE is this file's HALF_RE, character for character (edit both or neither)",
+          lambda: (cr.HALF_NAME_RE.pattern, cr.HALF_NAME_RE.flags), (HALF_RE.pattern, HALF_RE.flags))
+    # ⭐ IDENTITY over an INDEPENDENT literal list (never either side's own set), holding both answers: refused by
+    # codex-review exactly when --scratch would REPORT the name (`unfolded` with no coordinator doc).
+    names614 = ("s6-r1-codex.md", "w2spec-r12-claude.md", "a-b-r3-claude.md", "s6-r1-coordinator.md",
+                "s6-codex-r1.md", "prompt-s6-r1-codex.txt", "s6-r1-codex.txt", "s6-r1-codex.md.bak", "notes.md")
+    check("⭐ #614 identity: codex-review refuses ⇔ check-stalled-work --scratch reports, over an independent list "
+          "(3 refused, 6 accepted, so it cannot pass vacuously)",
+          lambda: ([(n, cr.prompt_name_refusal(n) is not None) for n in names614],
+                   [unfolded(n, {}) for n in names614]),
+          ([(n, unfolded(n, {})) for n in names614], [True] * 3 + [False] * 6))
+    # `unfolded` at distinct literal names and a NON-empty round map (check-fixture-variation: the identity case
+    # above passes `n` and `{}` at both its call sites): a reached round folds, the next round does not.
+    check("unfolded: a coordinator doc at round 2 folds the r2 half and leaves the r3 half unfolded",
+          lambda: (unfolded("s6-r2-codex.md", {"s6": (2, "t")}), unfolded("s6-r3-claude.md", {"s6": (2, "t")}),
+                   unfolded("other-r1-codex.md", {"s6": (9, "t")})),
+          (False, True, True))
 
     if fail:
         print(f"\n{ok} passed, {fail} FAILED")

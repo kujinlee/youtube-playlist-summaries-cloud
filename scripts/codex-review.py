@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900]
-  scripts/codex-review.py --self-test  # 232 cases
+  scripts/codex-review.py --self-test  # 237 cases
 
 Exit codes:  0 = a real review was written and promoted
              1 = no candidate produced one (the gate did NOT run) — fall back to a Claude half
@@ -116,6 +116,31 @@ resolve_candidates = _frontier.resolve_candidates
 _rounds = import_module("check-review-rounds")
 parse_review_name = _rounds.parse
 HALVES = _rounds.HALVES
+
+# backlog #614: a PROMPT saved under a review half's name (`<subject>-r<N>-<claude|codex>.md`) is reported by
+# `check-stalled-work.py --scratch` as an UNPROCESSED half on every prompt. Its content cannot tell a prompt from a
+# truncated half (PR #678 r1 and r2, both High), so the fix is at the SOURCE: such a prompt name is refused. The
+# shape is a LITERAL TWIN of the reporter's `HALF_RE` (scripts/check-stalled-work.py), NOT an import: this file ships
+# in the marketplace package 'recall' and check-stalled-work.py is an exclusion, so importing it would pull the
+# unshipped reporter (and the hook it executes) into the package (check-shipping-sets.py, PR #678 CI red). The twins
+# are bound by check-stalled-work.py's --self-test: a pattern-equality case and the ⭐ #614 identity case (refused
+# here ⇔ reported there, over an independent list). Edit both or neither.
+HALF_NAME_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-(?P<who>claude|codex)\.md$")
+PROMPT_NAME_RULE = "name prompts prompt-*.txt"
+
+
+def prompt_name_refusal(path: "str | None") -> "str | None":
+    """PURE. Why a prompt file at `path` must not be used, or None. Only the BASENAME is read."""
+    base = os.path.basename(path or "")
+    if not HALF_NAME_RE.match(base):
+        return None
+    # The REASON only (PR #678 r3 L1): each caller adds its own prefix and tail, so no caller edits this text.
+    stem = base[:-3]
+    fixed = stem if stem.startswith("prompt-") else f"prompt-{stem}"  # r3 L3: never `prompt-prompt-…`
+    return (f"the prompt file {base!r} is named like a review HALF "
+            f"(`<subject>-r<N>-<claude|codex>.md`), so `check-stalled-work.py --scratch` reports it as an "
+            f"UNPROCESSED review on every prompt (backlog #614). Rule: {PROMPT_NAME_RULE} — e.g. "
+            f"{fixed}.txt.")
 
 # Minimum characters in the final message below which we refuse to call it a review. Even a terse
 # "no findings" verdict clears this comfortably; an empty or stub message does not.
@@ -1436,6 +1461,13 @@ def main() -> int:
               "identity — testimony, join key and promoted filename alike — is now supplied by "
               "--review-id <subject>-r<N>-<writer>. Treat this as NOT RUN.", file=sys.stderr)
         return 2
+    # backlog #614: refused BEFORE every other check, so nothing below — and no dispatch — can run on it.
+    _prompt_refusal = prompt_name_refusal(args.prompt_file)
+    if _prompt_refusal:
+        # r3 M1: rc 2, but NOT a fallback — the fix is a rename (docs/plugins.md, the rc-2 line).
+        print(f"[codex-review] CANNOT RUN — {_prompt_refusal} Nothing was dispatched. "
+              "Rename it and re-run; do not fall back.", file=sys.stderr)
+        return 2
 
     if not args.out:
         ap.error("--out is required")
@@ -2408,6 +2440,29 @@ def _self_test_body() -> int:
         (_rc_i, "--review-id is required" in _msg_i), (2, True))
     chk("…and it is the MISSING-id sentence, not the one-segment refusal that also fires on ''",
         "is a NAME, not a path" in _msg_i, False)
+
+    # ── backlog #614: a prompt named like a review HALF is refused at the source ──────────────────
+    chk("#614: a prompt file named like a review half is refused, naming the rule and the fix",
+        [t in (prompt_name_refusal("/s/x/s6-r1-codex.md") or "")
+         for t in (PROMPT_NAME_RULE, "prompt-s6-r1-codex.txt", "#614")], [True] * 3)
+    chk("#614 r3 L3: a half-named prompt already prefixed `prompt-` is told `prompt-x-r1-codex.txt`, not a doubled prefix",
+        [t in (prompt_name_refusal("/s/prompt-x-r1-codex.md") or "")
+         for t in ("e.g. prompt-x-r1-codex.txt", "prompt-prompt-")], [True, False])
+    chk("#614: `prompt-x-r1-codex.txt` — the documented name — is accepted, and so is no prompt file",
+        (prompt_name_refusal("/s/prompt-x-r1-codex.txt"), prompt_name_refusal(None)), (None, None))
+    # An INDEPENDENT literal list with both answers. The ⭐ identity case (refused here ⇔ reported by
+    # check-stalled-work) lives in check-stalled-work.py's --self-test: this file may not import that one (shipping).
+    _names = ("s6-r1-codex.md", "w2spec-r12-claude.md", "a-b-r3-claude.md", "s6-r1-coordinator.md",
+              "s6-codex-r1.md", "prompt-s6-r1-codex.txt", "s6-r1-codex.txt", "s6-r1-codex.md.bak", "notes.md")
+    chk("#614: over an independent list, exactly the three half-shaped `.md` names are refused (3 refused, 6 accepted)",
+        [(n, prompt_name_refusal(n) is not None) for n in _names],
+        [(n, i < 3) for i, n in enumerate(_names)])
+    # Driven through the real CLI. NO DISPATCH IS REACHABLE: `--out` and `--review-id` are omitted, so with the
+    # refusal removed argparse/the id check stops it — with a DIFFERENT sentence, which the case tells apart.
+    _rc_p, _msg_p = _cli("--prompt-file", "/tmp/nowhere-614/s6-r1-codex.md")
+    chk("#614: the CLI refuses a half-named --prompt-file with rc 2 and the naming rule, before any other check",
+        (_rc_p, PROMPT_NAME_RULE in _msg_p, "CANNOT RUN" in _msg_p, "do not fall back" in _msg_p),
+        (2, True, True, True))
 
     # ── r1 B1 + M5, DRIVEN END TO END THROUGH `main` IN A SANDBOXED COPY ───────────────────────
     # ⛔ THE PURE CASES ABOVE CANNOT REACH THE ROUTING, AND THE ROUTING IS WHERE r4 M5 DIED. The

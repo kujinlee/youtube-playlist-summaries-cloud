@@ -1976,5 +1976,18 @@
     "expect": [
       "#647: the log read is the one under the checkout given — two checkouts, two answers"
     ]
+  },
+  {
+    "name": "#614: HALF_RE drifts from codex-review's literal twin (an equivalent-looking rewrite, [0-9] for \\d)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "HALF_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>claude|codex)\\.md$\")",
+        "HALF_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>[0-9]+)-(?P<who>claude|codex)\\.md$\")"
+      ]
+    ],
+    "expect": [
+      "#614 twin: codex-review's HALF_NAME_RE is this file's HALF_RE, character for character (edit both or neither)"
+    ]
   }
 ]

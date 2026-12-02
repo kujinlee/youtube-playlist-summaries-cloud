@@ -2944,6 +2944,11 @@ def _self_test_body() -> int:
         # sets) against the branch's previous commit's `git archive` (562ec826), which reproduces 371 / 9a002bafc42842be.
         # Gained: `check-explain-wave1.py` -> `mkt_isolate.py` (the acceptance run's world, preflight and isolated runs,
         # by load). Lost: 0.
+        # ⟳ 2026-12-02 PR #678 (backlog #614): 372 + 1 = 373 / f3a447f013192ec9, diffed (sorted sets) against
+        # origin/master's `git archive`, which reproduces 372 / 93e3a14bc506f941. Gained: `check-stalled-work.py` ->
+        # `codex-review.py` (its self-test binds codex-review's literal HALF_NAME_RE twin, by load). An edge from the
+        # unshipped reporter into a shipped file grows no package (`--map`: 0 gaps); the reverse import, first tried,
+        # pulled the reporter and its hook into package 'recall'. Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2955,7 +2960,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (372, "93e3a14bc506f941", []))
+             (373, "f3a447f013192ec9", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the

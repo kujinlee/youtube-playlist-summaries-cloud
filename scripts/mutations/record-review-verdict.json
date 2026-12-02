@@ -313,5 +313,27 @@
       ]
     ],
     "expect": "#508: the record carries the review's answers to the merge gate's flagged lines"
+  },
+  {
+    "name": "#614: record-review-verdict never asks the prompt-name rule",
+    "file": "scripts/record-review-verdict.py",
+    "edits": [
+      [
+        "    if prompt_problem:\n",
+        "    if False and prompt_problem:\n"
+      ]
+    ],
+    "expect": "#614: a --prompt named like a review half: refused with the naming rule, nothing written"
+  },
+  {
+    "name": "#614: the prompt-name rule is asked of the review id, not of --prompt",
+    "file": "scripts/record-review-verdict.py",
+    "edits": [
+      [
+        "_cx.prompt_name_refusal(args.prompt)",
+        "_cx.prompt_name_refusal(args.review_id)"
+      ]
+    ],
+    "expect": "#614: a --prompt named like a review half: refused with the naming rule, nothing written"
   }
 ]

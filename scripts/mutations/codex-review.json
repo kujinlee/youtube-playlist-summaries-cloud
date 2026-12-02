@@ -1070,5 +1070,49 @@
       ]
     ],
     "expect": "#508 r3 m1: an answer AFTER the VERDICT: line is not read as assent: the section is malformed"
+  },
+  {
+    "name": "#614: main never asks the prompt-name rule, so a half-named --prompt-file is dispatched",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "    if _prompt_refusal:\n",
+        "    if False and _prompt_refusal:\n"
+      ]
+    ],
+    "expect": "#614: the CLI refuses a half-named --prompt-file with rc 2 and the naming rule, before any other check"
+  },
+  {
+    "name": "#614: the literal twin of the reporter's HALF_RE is NARROWED (codex only)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "HALF_NAME_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>claude|codex)\\.md$\")\n",
+        "HALF_NAME_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>codex)\\.md$\")\n"
+      ]
+    ],
+    "expect": "#614: over an independent list, exactly the three half-shaped `.md` names are refused (3 refused, 6 accepted)"
+  },
+  {
+    "name": "#614: the refusal no longer names the rule (prompt-*.txt)",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "UNPROCESSED review on every prompt (backlog #614). Rule: {PROMPT_NAME_RULE} — e.g. ",
+        "UNPROCESSED review on every prompt (backlog #614). Rule: rename it — e.g. "
+      ]
+    ],
+    "expect": "#614: a prompt file named like a review half is refused, naming the rule and the fix"
+  },
+  {
+    "name": "#614: the prompt-name rule accepts everything",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "    if not HALF_NAME_RE.match(base):\n        return None\n",
+        "    if True:\n        return None\n"
+      ]
+    ],
+    "expect": "#614: a prompt file named like a review half is refused, naming the rule and the fix"
   }
 ]
