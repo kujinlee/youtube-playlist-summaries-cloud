@@ -306,5 +306,222 @@
       "_env: a root names <tree>/<root> with no port and is NOT created — a first compose must meet it absent (S6 r1); a port alone keeps <tree>/explainers, created for the server",
       "fetch_page_root: a composer that writes no page is seen to — rc and no page under docs/explainers, no GET, no <HOME>/explainers, and the page root ABSENT before the compose (S6 r1); and the run happened under the tree's own HOME and root"
     ]
+  },
+  {
+    "name": "acceptance step 2 accepts rc 0",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "step(2, f\"{s} --self-test\", r.rc, 4, r.rc == 4 and not missing and not extra,\n",
+        "step(2, f\"{s} --self-test\", r.rc, 4, r.rc in (0, 4) and not missing and not extra,\n"
+      ]
+    ],
+    "expect": "step 2: for EACH suite, rc 0, a missing NOT RUN line, an extra one and a wrong one are each NOT MET, rc 1 (Codex BLOCKER)"
+  },
+  {
+    "name": "acceptance step 4 does not read the body",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if not get.get(\"qbox\"):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "step 4: a failed start, a non-200 GET, a body with no qbox, a failed --stop and no pid are each NOT MET (Codex row 3)",
+      "behaviour 3: a composer whose page lacks id=\"qbox\" is step 4 NOT MET, saying so"
+    ]
+  },
+  {
+    "name": "acceptance step 7's path check dropped",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "for p in iso.foreign_paths(rec.opened, base_prefix, world.root) if p not in EXEMPT]",
+        "for p in [] if p not in EXEMPT]"
+      ]
+    ],
+    "expect": [
+      "behaviour 4: a suite that reads a file of the source repository is step 7 NOT MET, naming the path and the step",
+      "behaviour 10: a read the forked server makes during the GET is in the driver's record: step 7 NOT MET"
+    ]
+  },
+  {
+    "name": "acceptance CANNOT RUN returns 0",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        return Accepted(2, lines, records)\n",
+        "        return Accepted(0, lines, records)\n"
+      ]
+    ],
+    "expect": "behaviour 5: a preflight reason is rc 2, CANNOT RUN naming it — no repository, no isolated step"
+  },
+  {
+    "name": "acceptance calls build_world per step",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            rec = iso.run_isolated(world, argv, repo, t)\n",
+        "            iso.build_world(Path(world_dir) / \"world\", list(ACCEPT_ALLOW))\n            rec = iso.run_isolated(world, argv, repo, t)\n"
+      ]
+    ],
+    "expect": "behaviour 7: ONE build_world on an empty root, ONE preflight with the chosen port, both before the repository is written; every run_isolated after it, its cwd inside the world (Codex row 7)"
+  },
+  {
+    "name": "acceptance's outside survivor check dropped: drive.py's own word is believed",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if _pid_alive(pid) or socket_answers(port):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "behaviour 9: a driver that skips --stop and says its wait succeeded is step 4 NOT MET from the outside check alone, naming pid and port; the server is gone when acceptance returns",
+      "behaviour 9 (stub): a pid alive after the driver is NOT MET from the outside check alone, and is gone when acceptance returns"
+    ]
+  },
+  {
+    "name": "acceptance step 7 exempts everything under base_prefix instead of calling foreign_paths",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "iso.foreign_paths(rec.opened, base_prefix, world.root)",
+        "[q for q in rec.opened if q and not q.startswith((str(world.root), base_prefix))]"
+      ]
+    ],
+    "expect": "behaviour 11: step 7 over one opened path each — .pyc in the stdlib MET, devnull MET, site-packages NOT MET, /etc/hosts NOT MET, the last two naming the path"
+  },
+  {
+    "name": "acceptance EXEMPT widened to /etc",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "if p not in EXEMPT]",
+        "if p not in EXEMPT and not p.startswith(\"/etc\")]"
+      ]
+    ],
+    "expect": "behaviour 11: step 7 over one opened path each — .pyc in the stdlib MET, devnull MET, site-packages NOT MET, /etc/hosts NOT MET, the last two naming the path"
+  },
+  {
+    "name": "acceptance does not print the unobservable entries",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            lines.extend(f\"    unobservable ({label}): {u}\" for u in rec.unobservable)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": "behaviour 12: a suite's earlier: and python: entries are printed under its step and judge nothing"
+  },
+  {
+    "name": "acceptance puts EXPLAINER_SERVE_ROOT into world.env",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        reasons = iso.preflight(world, port)\n",
+        "        world.env[\"EXPLAINER_SERVE_ROOT\"] = str(world.root / \"repo\" / PAGE_ROOT)\n        reasons = iso.preflight(world, port)\n"
+      ]
+    ],
+    "expect": [
+      "behaviour 8 (stub): the world's env is exactly ENV_KEYS at EVERY isolated call (Codex row 8)",
+      "the small world: every step MET, rc 0 — the real mkt_isolate, a forked server, a GET and a --stop"
+    ]
+  },
+  {
+    "name": "acceptance's --world guard dropped: a world is built inside the repository or in a non-empty directory",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if wd == REPO or REPO in wd.parents:\n",
+        "        if False:\n"
+      ],
+      [
+        "        if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "behaviour 5: --world naming a directory that is not empty is rc 2, CANNOT RUN, and nothing is built in it",
+      "behaviour 5: --world inside this repository is rc 2, CANNOT RUN, and the directory is never made"
+    ]
+  },
+  {
+    "name": "acceptance step 4's port half dropped: a dead pid with its port still answering reads MET (S7 r1, Claude M1)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "or socket_answers(port):       # from OUTSIDE",
+        ":       # from OUTSIDE"
+      ]
+    ],
+    "expect": "step 4: a dead server pid with its port still answering is NOT MET, naming the port (S7 r1, Claude M1)"
+  },
+  {
+    "name": "acceptance step 5 reads MET when the contract names no command (S7 r1, Claude L3)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "             bool(named) and not missing,\n",
+        "             not missing,\n"
+      ]
+    ],
+    "expect": "step 5: a contract that names no command is NOT MET, 'the contract names no command' (S7 r1, Claude L3)"
+  },
+  {
+    "name": "acceptance takes base_prefix from a probe that exited nonzero (S7 r1, Claude L4)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if base.rc or not base_prefix:\n",
+        "        if not base_prefix:\n"
+      ]
+    ],
+    "expect": "the base-prefix probe printing a path but exiting 1 is rc 2, CANNOT RUN — never a base_prefix (S7 r1, Claude L4)"
+  },
+  {
+    "name": "acceptance lets the map reader's CannotRun escape as a traceback (S7 r1, Codex H2)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "OSError, *((_CSS.CannotRun,) if _CSS is not None else ())) as e:",
+        "OSError) as e:"
+      ]
+    ],
+    "expect": "acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no traceback (S7 r1, Codex H2)"
+  },
+  {
+    "name": "acceptance lets an OSError in the world escape as a traceback (S7 r1, Codex H2, Claude L5)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "iso.CannotRun, OSError, *(",
+        "iso.CannotRun, *("
+      ]
+    ],
+    "expect": "an OSError from the world's setup is rc 2, CANNOT RUN naming it — no traceback (S7 r1, Codex H2, Claude L5)"
+  },
+  {
+    "name": "the refusal handler loads the map reader again, so a missing reader turns a refusal into a traceback (S7 r2, Codex M1)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "*((_CSS.CannotRun,) if _CSS is not None else ()))",
+        "_css().CannotRun)"
+      ]
+    ],
+    "expect": "a refusal with the map reader missing is still rc 2 CANNOT RUN, never a traceback"
+  },
+  {
+    "name": "accept_main passes an out-of-range --port through to the socket (S7 r2, Codex M2)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if port is not None and not 0 < port < 65536:",
+        "    if False:"
+      ]
+    ],
+    "expect": "accept_main: a --port outside 1-65535 is rc 2 before any world is built (Codex r2)"
   }
 ]
