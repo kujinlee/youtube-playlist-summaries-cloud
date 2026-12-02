@@ -296,7 +296,7 @@ harness record, and that run is labelled `reconstructed` (item 3 below).
 
 **Backlog #788's "live" requirement, restated.** A run's minutes are `measured` when a script reads them from
 **a record the harness wrote during the run, named on the run's line by its exact id**. This is the same source
-wave 1's log was read from by hand (`docs/marketplace/spend-log.md:16-20`). What changes is that the reading is
+wave 1's log was read from by hand (`docs/marketplace/spend-log.md:17-21`). What changes is that the reading is
 done by a checker anyone can re-run, and that a Codex run's record is tied to its review by the wrapper and not
 by an inference. It proves the run's duration from a source the coordinator did not author. It does not prove
 that the coordinator listed every run of the wave, nor that a listed run belongs to the wave: both are the

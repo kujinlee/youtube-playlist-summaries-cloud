@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explain wave 2 spec walkthrough</title>
+
+<style>
+:root{--bg:#fbfaf7;--fg:#1d1f23;--fg2:#30343b;--fg3:#6a6f78;--rule:#d9d6cf;--accent:#8a5a2b;--link:#1f5d8c;--em:#2d4a7c;--mono:ui-monospace,Menlo,monospace;--good:#2f7a4a;--ink:#1d1f23;--ink-soft:#30343b;--ink-faint:#6a6f78;--structure:#d9d6cf;
+ --card:#ffffff;--old:#b4472f;--old-bg:#fbe9e4;--new:#2f7a4a;--new-bg:#e3f3e8;--draft:#a8770a;--draft-bg:#fdf3d6;--blue:#2f6a8a;--blue-bg:#e4eff5;
+ --verified:#2f7a4a;--verified-br:#9fd0ae;--cool:#2f6a8a;--hot:#b4472f;--warn:#a8770a;--defect:#b4472f;--line:#555b66}
+:root[data-theme="light"]{--bg:#fbfaf7;--fg:#1d1f23;--fg2:#30343b;--fg3:#6a6f78;--rule:#d9d6cf;--accent:#8a5a2b;--link:#1f5d8c;--em:#2d4a7c;--mono:ui-monospace,Menlo,monospace;--good:#2f7a4a;--ink:#1d1f23;--ink-soft:#30343b;--ink-faint:#6a6f78;--structure:#d9d6cf;
+ --card:#ffffff;--old:#b4472f;--old-bg:#fbe9e4;--new:#2f7a4a;--new-bg:#e3f3e8;--draft:#a8770a;--draft-bg:#fdf3d6;--blue:#2f6a8a;--blue-bg:#e4eff5;
+ --verified:#2f7a4a;--verified-br:#9fd0ae;--cool:#2f6a8a;--hot:#b4472f;--warn:#a8770a;--defect:#b4472f;--line:#555b66}
+:root[data-theme="dark"]{--bg:#16181c;--fg:#e8e6e1;--fg2:#cfccc5;--fg3:#9a9fa8;--rule:#33363d;--accent:#cb9a68;--link:#8cbde0;--em:#9db8e8;--mono:ui-monospace,Menlo,monospace;
+ --card:#1f2228;--old:#f08a70;--old-bg:#3a221c;--new:#7fd09a;--new-bg:#1c3324;--draft:#f0c45a;--draft-bg:#3a3018;--blue:#8cc4e0;--blue-bg:#1a2c38;--line:#a5abb6;
+ --verified:#7fd09a;--verified-br:#3d6b4c;--cool:#8cc4e0;--hot:#f08a70;--warn:#f0c45a;--defect:#f08a70}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#16181c;--fg:#e8e6e1;--fg2:#cfccc5;--fg3:#9a9fa8;--rule:#33363d;--accent:#cb9a68;--link:#8cbde0;--em:#9db8e8;--mono:ui-monospace,Menlo,monospace;
+ --card:#1f2228;--old:#f08a70;--old-bg:#3a221c;--new:#7fd09a;--new-bg:#1c3324;--draft:#f0c45a;--draft-bg:#3a3018;--blue:#8cc4e0;--blue-bg:#1a2c38;--line:#a5abb6;
+ --verified:#7fd09a;--verified-br:#3d6b4c;--cool:#8cc4e0;--hot:#f08a70;--warn:#f0c45a;--defect:#f08a70}}
+body{background:var(--bg);color:var(--fg);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0}
+main{max-width:880px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:1.7rem;margin:.2em 0;line-height:1.25}
+h2{font-size:1.3rem;margin-top:2.2em;border-bottom:1px solid var(--rule);padding-bottom:.25em}
+h3{font-size:1.08rem;margin-top:1.6em}
+.reading{color:var(--fg3);font-size:.92rem;border-left:3px solid var(--rule);padding:.2em .8em}
+.howto{font-size:.85rem;color:var(--fg3);background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:.6em .9em;margin:1em 0}
+figure{margin:1.2em 0;background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:12px;overflow-x:auto}
+figcaption{font-size:.88rem;color:var(--fg3);margin-top:.5em}
+svg{display:block;width:100%;height:auto;min-width:600px}
+svg text{fill:var(--fg);font:13px -apple-system,BlinkMacSystemFont,sans-serif}
+svg .small{font-size:11px;fill:var(--fg3)}
+svg .b{font-weight:700}
+svg .box{fill:var(--card);stroke:var(--line);stroke-width:1.4}
+svg .old{fill:var(--old-bg);stroke:var(--old);stroke-width:1.6}
+svg .new{fill:var(--new-bg);stroke:var(--new);stroke-width:1.6}
+svg .draft{fill:var(--draft-bg);stroke:var(--draft);stroke-width:1.6}
+svg .blue{fill:var(--blue-bg);stroke:var(--blue);stroke-width:1.6}
+svg .dash{stroke-dasharray:5 4}
+svg .ar{stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#ah)}
+svg .lbl-old{fill:var(--old);font-weight:700}
+svg .lbl-new{fill:var(--new);font-weight:700}
+svg .lbl-draft{fill:var(--draft);font-weight:700}
+svg .lbl-blue{fill:var(--blue);font-weight:700}
+svg .divider{stroke:var(--rule);stroke-width:1.5}
+table{border-collapse:collapse;width:100%;font-size:.92rem;margin:1em 0}
+th,td{border:1px solid var(--rule);padding:.4em .6em;text-align:left;vertical-align:top}
+th{background:var(--card)}
+.wide{overflow-x:auto}
+a{color:var(--link);text-decoration-thickness:1px;text-underline-offset:2.5px}
+code{font:.86em ui-monospace,Menlo,monospace;background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:0 .25em;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);border-radius:8px;padding:.7em .9em;overflow-x:auto;font:.85rem ui-monospace,Menlo,monospace}
+.chip{display:inline-block;border-radius:4px;padding:0 .4em;font-size:.8em;font-weight:700;white-space:nowrap}
+.c-new{background:var(--new-bg);color:var(--new)} .c-old{background:var(--old-bg);color:var(--old)} .c-draft{background:var(--draft-bg);color:var(--draft)} .c-blue{background:var(--blue-bg);color:var(--blue)}
+.decision{border:2px solid var(--accent);border-radius:10px;padding:.6em 1em;margin:1.1em 0;background:var(--card)}
+.decision > p:first-child{font-weight:600;margin:.2em 0 .5em}
+.rec{margin:.4em 0}
+.rec b:first-child{color:var(--new)}
+.alt{margin:.4em 0;color:var(--fg2)}
+.ifnot{margin:.4em 0;color:var(--fg2);border-left:3px solid var(--draft);padding-left:.6em}
+.settled{border-left:4px solid var(--new);background:var(--new-bg);padding:.5em .9em;border-radius:0 8px 8px 0;margin:1em 0}
+.tree{font-size:.92rem;background:var(--card);border:1px solid var(--rule);border-radius:10px;padding:.6em .9em;overflow-x:auto}
+.tree ul{list-style:none;margin:0;padding-left:1.3em;border-left:1px dashed var(--rule)}
+.tree > ul{border-left:none;padding-left:0}
+.tree li{margin:.15em 0;white-space:nowrap}
+.tree .trunk{font-weight:700}
+.legend span{margin-right:.8em}
+#answers td:first-child{white-space:nowrap;font-weight:600}
+.open{color:var(--draft);font-weight:600}
+.done{color:var(--new);font-weight:600}
+.askq{font-size:.88rem;color:var(--fg3);margin:.3em 0 1em}
+
+  :root { --verified: var(--good, #2f7d63); --verified-br: var(--good, #2f7d63);
+          --fg3: var(--ink-faint, #7a8695); --fg2: var(--ink-soft, #4a5563);
+          --fg: var(--ink, #151b23); --bg2: var(--card, #fff); }
+  html { --rule: #d3d9e2; --bg: #ffffff; --good: #2f7d63; --defect: #a3323c;
+         --structure: #33607a; --structure-br: #33607a; --structure-bg: #eaf0f4;
+         /* The two tokens the text-style scheme SPENDS. On `html` for the same reason
+            `--rule` is: specificity 0,0,1 loses to a page's own `:root` (0,1,0), and SHIM
+            is concatenated AFTER the fragment, so anything declared at equal specificity
+            here would silently beat every page that styles itself. MEASURED 2026-10-06:
+            6 of the 21 recomposable pages declare no `--accent` and 8 declare no `--em`,
+            so without this the scheme resolves to nothing on a third of them and the
+            switcher becomes a control that changes an attribute nothing styles.
+            `--accent` DELIBERATELY FOLLOWS `--structure` rather than naming a colour:
+            `--structure` already has a light and a dark value, so accent parity is a
+            consequence rather than a second thing to keep in sync. `--em` has no existing
+            source and therefore needs an explicit pair -- see the dark block. */
+         --accent: var(--structure, #33607a); --em: #2d4a7c;
+         /* `--mono`: the tray's mode chip reads it, and a project's FIRST fragment (explain
+            wave 1 Task 10, composed from the seed page) need not declare a font stack. */
+         --mono: ui-monospace, Menlo, monospace; }
+  /* ⛔ `--em`'s SECOND HALF IS KEYED ON THE THEME ATTRIBUTE, NOT ON THE MEDIA QUERY, and
+     that placement is the whole point. Putting it in the OS-dark block made the compose
+     fail immediately and correctly: a media query contributes NO specificity, so a page
+     whose light palette does not declare `--em` would keep the DARK value when the reader
+     toggles to light — the HALF-LIVE toggle that measured 1.03:1 on 2026-09-08. Only 13 of
+     the 21 recomposable pages declare `--em` at all, so that was the common case, not the
+     corner. Keyed on `[data-theme]` the two halves beat the media block in both
+     directions and no page is required to declare anything. */
+  :root[data-theme="light"] { --em: #2d4a7c; }
+  :root[data-theme="dark"]  { --em: #9db8e8; }
+  /* Older names the CIRCULATING tray still reads. They are part of its de-facto contract, not any
+     one page's invention — every recent fragment has been re-declaring them privately to get past
+     assert_shimmed, which is the shim under-covering rather than the pages being wrong. Aliased to
+     the canonical name so there is still ONE source per concept. */
+  :root { --ink-3: var(--ink-faint, #7a8695); --line: var(--rule, #d3d9e2);
+          --structural: var(--structure, #33607a);
+          --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  /* Dark defaults for a fragment that declares NO palette. On `html` (specificity 0,0,1) so any
+     fragment `:root` (0,1,0) still wins in both directions. A fragment that declares a LIGHT-only
+     palette in `:root` overrides this and stays light — it asked for that; the shim only supplies
+     what nobody supplied.
+     ⚠ THAT IS TRUE PER TOKEN AND A TRAP PER PALETTE (backlog #105). A media query adds ZERO
+     specificity, so each fragment token beats this rule unconditionally and each undeclared one
+     falls through to it. Declare SOME tokens under [data-theme="light"] and the toggle goes
+     half-live: declared tokens follow it, the rest stay pinned to the OS — measured 2026-09-08 at
+     1.03:1 body contrast, dark on dark. A palette is declared WHOLE or NOT AT ALL; none leaves the
+     page dark and readable. Enforcement is backlog #102's; compose already refuses the half-live
+     toggle (PR #283). */
+  @media (prefers-color-scheme: dark) {
+    html { --rule: #38353f; --bg: #16151a; --card: #1d1c22; --ink: #eceaf0;
+           --ink-soft: #c8c5cf; --ink-faint: #928e9c; --good: #6fcf9a; --defect: #f0937c;
+           --structure: #82b4ee; --structure-br: #2b4666; --structure-bg: #131f2e; }
+  }
+  /* PAINT THE PAGE. Nothing did, and `--bg` above was therefore decoration: a fragment that did
+     not set its own body background composed to the browser default white with black text, while
+     its cards were correctly dark. MEASURED 2026-08-24.
+     `:where()` contributes ZERO specificity, which is the whole reason this is safe to add — SHIM
+     is concatenated AFTER the fragment's CSS, so a normal `body{…}` rule here would override every
+     page that already paints itself. This one is always losable. */
+  :where(html, body) { background: var(--bg); color: var(--fg); }
+  /* GIVE HEADINGS A POSITIONING CONTEXT, or the heading ask-path silently dies.
+     The tray appends an ABSOLUTELY positioned `.askbtn` to every heading. With no positioned
+     ancestor it resolves against the initial containing block, so EVERY heading button lands on
+     the same point in the top-right corner, stacked, with only the last one clickable.
+     MEASURED 2026-08-27 across ~/explainers: 29 of the 33 pages carrying a tray had NO positioning
+     context on headings. On one page: 10 buttons, 4 distinct positions, all 7 h2s at top:14
+     left:1560 — 6 unreachable. The 3 that worked did so by accident, sitting inside an unrelated
+     `position:relative` list item.
+     ⚠ WHY IT SURVIVED EVERY "I drove both question paths" CHECK: those checks call
+     `heading.querySelector('.askbtn').click()`, which fires the handler no matter where the button
+     is painted or what is stacked on top of it. That tests the HANDLER, never the AFFORDANCE. The
+     check that finds it is a hit test — `document.elementFromPoint(centre)` must return the button
+     itself. The selection path was never affected: its floater is `position:fixed` with explicit
+     coordinates, which is why the channel looked alive throughout.
+     `:where()` keeps this at ZERO specificity, so any fragment that positions its own headings
+     still wins — the shim only supplies what nobody supplied. */
+  :where(h1, h2, h3, h4) { position: relative; }
+
+/* ---- Ask tray, extracted verbatim ---- */
+#modechip{font-size:.8em;padding:.1rem .45rem;border-radius:99px;
+            border:1px solid var(--rule,#8884);white-space:nowrap}
+#modechip{font-family:var(--mono);font-size:.7rem;padding:.1em .45em;border-radius:99px;border:1px solid var(--rule);color:var(--fg3)}
+.askbtn{position:absolute;font-family:var(--sans);font-size:.66rem;padding:.1rem .42rem;
+  border:1px solid var(--rule);border-radius:20px;background:var(--bg2);color:var(--fg3);cursor:pointer}
+.askbtn:hover{color:var(--structure);border-color:var(--structure)}
+#tray{position:fixed;left:0;right:0;bottom:0;background:var(--bg2);border-top:2px solid var(--structure);
+  padding:.85rem 1rem;transform:translateY(105%);transition:transform .16s;z-index:50;
+  font-family:var(--sans);box-shadow:0 -6px 24px rgba(0,0,0,.13)}
+#tray.on{transform:translateY(0)}
+#tray .in{max-width:53rem;margin:0 auto}
+#qt{font-size:.78rem;color:var(--fg3);margin-bottom:.4rem;line-height:1.4}
+#qbox{width:100%;font-family:var(--sans);font-size:.9rem;padding:.5rem .6rem;border-radius:6px;
+  border:1px solid var(--rule);background:var(--bg);color:var(--fg);resize:vertical;min-height:3.1rem}
+#sentnote{font-size:.78rem;color:var(--verified)}
+#sentnote.err{color:var(--defect)}
+#modechip{font-family:var(--sans);font-size:.68rem;padding:.1rem .45rem;border:1px solid var(--rule);
+  border-radius:20px;margin-left:.4rem;white-space:nowrap}
+/* ---- end Ask tray ---- */
+.chrome{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;font-size:.82rem;color:var(--ink-soft,currentColor);padding-block:.45rem}.chrome-pinned{position:fixed;top:0;left:0;right:0;z-index:1;background:var(--bg,Canvas);padding-inline:1rem;border-top:1px solid var(--rule,transparent)}:root{scroll-padding-top:var(--chrome-h,0)}@media print{.chrome-pinned{position:static}.chrome-slot{min-height:0!important}}.chrome-btn{display:inline-flex;align-items:center;gap:.35rem;font:inherit;color:inherit;background:transparent;border:1px solid var(--rule,currentColor);border-radius:.4rem;padding:.2rem .55rem;cursor:pointer}.chrome-btn:hover{color:var(--ink,inherit)}.chrome-btn:focus-visible{outline:2px solid var(--structural,currentColor);outline-offset:2px}.chrome-when{margin-inline-start:auto}.chrome-say{min-height:1em}@media (prefers-reduced-motion:reduce){.chrome-btn{transition:none}}:root{--head:var(--accent);--prose:var(--fg2);--emph:var(--em)}:root[data-scheme="1"]{--head:var(--fg);--prose:var(--fg);--emph:var(--fg)}:root[data-scheme="2"]{--head:var(--accent);--prose:var(--fg2);--emph:var(--fg)}.ex-body{color:var(--prose)}.ex-body h1,.ex-body h2,.ex-body h3,.ex-body h4{color:var(--head)}.ex-body strong,.ex-body b{color:var(--emph)}.schemer{display:inline-flex;align-items:center;gap:.3em}.schemer .lbl{color:var(--ink-soft,inherit)}.schemer button{background:none;border:1px solid transparent;border-radius:1em;padding:0 .55em;cursor:pointer;color:inherit;font:inherit}.schemer button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+
+  html { --decide: #3a2c00; --decide-bg: #ffe45c; --decide-br: #c99a00;
+         --decided: #14532d; --decided-bg: #d3f2dc; --decided-br: #3d9a5c; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --decide: #1d1600; --decide-bg: #e0bc2a; --decide-br: #f5d24a;
+         --decided: #c9f0d5; --decided-bg: #1f4d2e; --decided-br: #4fae70; }
+  }
+  :root[data-theme="light"] { --decide: #3a2c00; --decide-bg: #ffe45c; --decide-br: #c99a00;
+         --decided: #14532d; --decided-bg: #d3f2dc; --decided-br: #3d9a5c; }
+  :root[data-theme="dark"] { --decide: #1d1600; --decide-bg: #e0bc2a; --decide-br: #f5d24a;
+         --decided: #c9f0d5; --decided-bg: #1f4d2e; --decided-br: #4fae70; }
+  .ex-decision { display: inline-block; margin: 0 .5em .3em 0; padding: .1em .6em;
+         border: 1px solid var(--decide-br); border-radius: 4px; background: var(--decide-bg);
+         color: var(--decide); font: 700 .78rem/1.5 var(--sans); letter-spacing: .03em;
+         text-transform: none; vertical-align: baseline; scroll-margin-top: 4rem; }
+  .ex-decision-done { border-color: var(--decided-br); background: var(--decided-bg);
+         color: var(--decided); }
+  .ex-decision-count { margin: .6em 0 1em; padding: .5em .8em; border: 2px solid var(--decide-br);
+         border-radius: 6px; background: var(--decide-bg); color: var(--decide);
+         font: 600 .92rem/1.5 var(--sans); text-transform: none; }
+  .ex-decision-count.all-done { border-color: var(--decided-br); background: var(--decided-bg);
+         color: var(--decided); }
+  .ex-pick { display: inline-flex; gap: .35em; margin: 0 .5em .3em 0; vertical-align: baseline;
+         font: 600 .78rem/1.5 var(--sans); text-transform: none; }
+  .ex-pick button { font: inherit; padding: .05em .7em; border-radius: 4px; cursor: pointer;
+         border: 1px solid var(--decide-br); background: transparent; color: inherit; }
+  .ex-pick button:hover { background: var(--decide-bg); color: var(--decide); }
+  .ex-pick button:disabled { opacity: .55; cursor: progress; }
+  .ex-pick input { font: inherit; padding: .05em .4em; min-width: 16em; }
+  .ex-pick .ex-pick-sent { padding: .05em .6em; border: 1px solid var(--decided-br);
+         border-radius: 4px; background: var(--decided-bg); color: var(--decided); }
+  .ex-pick .ex-pick-err { padding: .05em .6em; border: 1px dashed var(--decide-br); border-radius: 4px;
+         background: var(--decide-bg); color: var(--decide); }
+  .ex-decision-count a { color: inherit; }
+</style>
+</head>
+<body>
+
+<main class="ex-body">
+<h1>Explain plugin, wave 2: the spec walkthrough for your approval</h1>
+<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-02 03:28 · 2f846e8e · uncommitted changes</time></span></div></div>
+<div class="ex-decision-count" role="status">✍ <b>12</b> decisions on this page · <b>12</b> remaining · <b>0</b> answered · next: <a href="#ex-decision-1">Q1 — DECISION 1</a></div>
+<p class="reading"><b>What this page is for:</b> the spec <code>docs/superpowers/specs/2026-12-02-explain-plugin-wave-2-design.md</code> (branch <code>explain-w2-spec</code>, at <code>2f846e8e</code>) is waiting on you. It was written and reviewed on 2026-12-02 while you were away. <b>Ten questions need your answer</b> (sections 3 to 12; each card has the recommended answer marked ★), then one overall approval (section 14). Nothing in it is built yet, and no plan is written until you answer. <b>Reviews:</b> 3 rounds (both reviewers in round 1, then one per round), plus one architecture review of the timing section after it went round in circles; a round 4 would be past the round cap, so nothing is pending from review.</p>
+
+<div class="howto"><span id="modechip">○ local file — Send unavailable, copies instead</span><br>Stable URL: <code>http://127.0.0.1:7391/latest</code>, which always shows the newest page. <b>To answer a question:</b> click one of the option buttons on its ✍ card. ★ marks the recommended option, and ✎ Other… takes a free answer. <b>To ask about a section:</b> hover its heading or select some text, click <b>ask</b>, type your question, click <b>Send</b>, then say <i>"read my questions"</i>. If the URL does not load, run <code>python3 scripts/explainer-serve.py</code>. It is safe to run twice, and a reboot stops it. If it says the port is held by another program, it stopped nothing: run it on another port with <code>EXPLAINER_SERVE_PORT=&lt;port&gt;</code>. A <code>file://</code> copy still reads fine. It only loses Send.</div>
+
+<h2>1. The conclusion, in plain words</h2>
+<p><b>Where this sits.</b> Goal 8 in the goal tree is <i>the harness ships elsewhere</i>: someone who has never seen this repository can install the tools this project built and use them in their own. The marketplace inventory split that into seven <b>waves</b>, batches of components published in order. Your answer <b>H4</b> (2026-11-23 21:31) fixed three things: the bar is <i>"my next project"</i> (not the general public), waves 1 to 4 go first, and the time estimates for waves 3 to 7 are re-priced once waves 1 and 2 have real timings.</p>
+<p><b>Why this is next.</b> Wave 1 (the <code>explain-topic</code> skill, its page composer, page server and Ask tray) is done: its last pull request, #676, merged 2026-12-02 10:17 UTC. The roadmap says wave 2 needs its own approved spec before it is planned. This is that spec.</p>
+<p><b>What wave 2 is.</b> The <b>backlog page</b>: the script <code>scripts/gen-backlog-page.py</code> that turns <code>docs/backlog.md</code> into a sortable HTML table, with the <b>Ask tray</b> on it (the box at the bottom of these pages that sends a question back to the session). "Done" means: in your next project, with only wave 1 and wave 2 installed, you write a backlog, run one command, and get that page, served, with a working tray, and with nothing on it about this repository.</p>
+<p><b>Why it is bigger than the steering page said.</b> The steering page (the 2026-11-23 page that priced every wave) put wave 2 at 3 components and 3 hours. The spec ran the generator in a fresh, empty repository and found five things nobody had priced. The diagram puts each where it breaks.</p>
+
+<figure>
+<svg viewBox="0 0 860 300" role="img" aria-label="The backlog page's path in a fresh repository, with the five breaks found">
+<defs><marker id="ahA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker></defs>
+<rect x="15" y="40" width="150" height="56" rx="8" class="box"/>
+<text x="27" y="64" class="b">docs/backlog.md</text><text x="27" y="82" class="small">the project's backlog</text>
+<rect x="210" y="40" width="190" height="56" rx="8" class="draft"/>
+<text x="222" y="64" class="b">gen-backlog-page.py</text><text x="222" y="82" class="small">the generator</text>
+<rect x="445" y="40" width="180" height="56" rx="8" class="box"/>
+<text x="457" y="64" class="b">backlog-table.html</text><text x="457" y="82" class="small">the page, in the page root</text>
+<rect x="670" y="40" width="175" height="56" rx="8" class="box"/>
+<text x="682" y="64" class="b">wave-1 server + tray</text><text x="682" y="82" class="small">question → questions.md</text>
+<path d="M165 68 H206" class="ar" style="marker-end:url(#ahA)"/>
+<path d="M400 68 H441" class="ar" style="marker-end:url(#ahA)"/>
+<path d="M625 68 H666" class="ar" style="marker-end:url(#ahA)"/>
+<rect x="15" y="130" width="150" height="62" rx="8" class="old"/>
+<text x="27" y="150" class="lbl-old">1 · crashes</text><text x="27" y="167" class="small">no backlog.md, or no</text><text x="27" y="182" class="small">features.md → traceback</text>
+<rect x="210" y="130" width="190" height="62" rx="8" class="old"/>
+<text x="222" y="150" class="lbl-old">2 · drags in wave 3</text><text x="222" y="167" class="small">loads check-features.py,</text><text x="222" y="182" class="small">a wave-3 component</text>
+<rect x="210" y="205" width="190" height="78" rx="8" class="old"/>
+<text x="222" y="225" class="lbl-old">3 · carries OUR content</text><text x="222" y="242" class="small">row summaries, groups, answers,</text><text x="222" y="257" class="small">dependency map, keyed by row #;</text><text x="222" y="272" class="small">printed on another project's rows</text>
+<rect x="445" y="130" width="180" height="62" rx="8" class="old"/>
+<text x="457" y="150" class="lbl-old">4 · wrong folder</text><text x="457" y="167" class="small">writes ~/explainers, not</text><text x="457" y="182" class="small">the project's page root</text>
+<rect x="670" y="130" width="175" height="62" rx="8" class="old"/>
+<text x="682" y="150" class="lbl-old">5 · no tray</text><text x="682" y="167" class="small">first page has no Ask tray;</text><text x="682" y="182" class="small">19 of 253 self-tests fail</text>
+<path d="M90 96 V126" style="stroke:var(--old);stroke-width:1.5;fill:none;stroke-dasharray:4 3"/>
+<path d="M305 96 V126" style="stroke:var(--old);stroke-width:1.5;fill:none;stroke-dasharray:4 3"/>
+<path d="M535 96 V126" style="stroke:var(--old);stroke-width:1.5;fill:none;stroke-dasharray:4 3"/>
+<path d="M757 96 V126" style="stroke:var(--old);stroke-width:1.5;fill:none;stroke-dasharray:4 3"/>
+<text x="15" y="24" class="lbl-blue">MEASURED in a fresh repository at master 1b995b75 (spec §4)</text>
+</svg>
+<figcaption>Red: a break the spec measured. "Page root" is the folder a project's explain pages are written to and served from; wave 1 decided it is per project (its Q4-A). A <b>self-test</b> is the script's own built-in test suite, run with <code>--self-test</code>.</figcaption>
+</figure>
+
+<p><b>The fixes, named so the plan can cite them</b> (spec §5). Each is a "cut", meaning a change that removes one coupling to this repository:</p>
+<div class="wide"><table>
+<tr><th>Cut</th><th>What it removes</th><th>Decided by</th></tr>
+<tr><td><b>E</b></td><td>The generator's load of <code>check-features.py</code> (break 2)</td><td>Q1</td></tr>
+<tr><td><b>F</b> and <b>F′</b></td><td>This repository's content inside the script (break 3), and the three other scripts that read it out of the script</td><td>Q2</td></tr>
+<tr><td><b>G</b></td><td>The hard-coded <code>~/explainers</code> (break 4)</td><td><span class="chip c-new">already decided</span> wave-1 Q4-A carries (section 7)</td></tr>
+<tr><td><b>H</b></td><td>The tracebacks and the missing tray on a first run (breaks 1, 5)</td><td>Q3, Q4</td></tr>
+<tr><td><b>I</b></td><td>The self-tests' dependence on this repository's files (break 5)</td><td>Q5, Q6</td></tr>
+</table></div>
+<p>Each cut comes with a named check that is red today and must go green, and a deliberate break (a <b>mutation</b>) that must turn the check red again, so the check is proven able to fail. The spec lists them in §5; you are not asked about them.</p>
+
+<h2>2. Words used on this page</h2>
+<div class="wide"><table>
+<tr><th>Term</th><th>What it means here</th></tr>
+<tr><td><b>closure</b></td><td>Every component a component pulls in, followed to the end. The measuring script counts <b>every file name in a file's text</b> as a hard dependency, even inside an <code>if file exists</code>. That rule is called "no load is optional". So a dependency is gone only when its name is gone from the text.</td></tr>
+<tr><td><b>argued hours</b></td><td>The inventory's estimate per component (<code>docs/marketplace/inventory.json</code>). Not measured. Shown as next-project bar / public bar.</td></tr>
+<tr><td><b>the instrument</b></td><td><code>scripts/check-explain-wave1.py</code>: the script that builds a throwaway "staged world" (a fake fresh repository holding only the shipped files) and checks each "done" item in it.</td></tr>
+<tr><td><b>rc 4 / NOT RUN</b></td><td>Wave 1's rule (its Q8-A): a self-test exits 4 when every case that ran passed but some cases could not run, and names those cases. rc 0 means everything ran and passed.</td></tr>
+<tr><td><b>mutation anchors</b></td><td>The mutation tests find the code they break by quoting a line of it. Moving code (as Q2 does) breaks those quotes, which is what wave 1 kept tripping over.</td></tr>
+<tr><td><b>spend log</b></td><td><code>docs/marketplace/spend-log.md</code>: how long each wave actually took, run by run, so later waves can be priced from real numbers.</td></tr>
+<tr><td><b>Phase 6 review</b></td><td>An architecture review that fires when review rounds keep finding bugs caused by the previous round's own fix ("thrashing"). It fired here on the timing section (section 13).</td></tr>
+</table></div>
+
+<h2>3. Q1 — what is in wave 2?</h2>
+<p>The generator now loads <code>check-features.py</code> (a wave-3 component) to check one thing: that a backlog row's <code>epic:</code> tag names a real node of <code>docs/features.md</code>. Through it, it also reaches <code>check-anchors</code>. Should wave 2 cut that edge, or take those two along? <span class="chip c-draft">structural</span> <span class="chip c-old">changes your H4 wave table</span></p>
+<figure>
+<svg viewBox="0 0 860 330" role="img" aria-label="Closure of gen-backlog-page today (8 components) and after cut E (6 components)">
+<defs><marker id="ahB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker></defs>
+<text x="20" y="24" class="lbl-old">TODAY — measured</text>
+<text x="460" y="24" class="lbl-new">OPTION A (cut E) — simulated</text>
+<line x1="440" y1="10" x2="440" y2="320" class="divider"/>
+<rect x="20" y="40" width="200" height="46" rx="8" class="draft"/>
+<text x="32" y="61" class="b">gen-backlog-page</text><text x="32" y="78" class="small">the generator</text>
+<rect x="20" y="115" width="200" height="46" rx="8" class="box"/>
+<text x="32" y="136" class="b">check-docs</text><text x="32" y="153" class="small">for one rule, CELL_SPLIT</text>
+<rect x="240" y="40" width="185" height="46" rx="8" class="old"/>
+<text x="252" y="61" class="b">check-features</text><text x="252" y="78" class="small">wave 3</text>
+<rect x="240" y="115" width="185" height="46" rx="8" class="old"/>
+<text x="252" y="136" class="b">check-anchors</text><text x="252" y="153" class="small">via check-features only</text>
+<rect x="20" y="190" width="405" height="46" rx="8" class="new"/>
+<text x="32" y="211" class="b">4 wave-1 parts</text><text x="32" y="228" class="small">brief-compose · page-chrome · page-markup · fixture-git</text>
+<path d="M220 63 H236" style="stroke:var(--old);stroke-width:1.8;fill:none;marker-end:url(#ahB)"/>
+<path d="M332 86 V111" style="stroke:var(--old);stroke-width:1.8;fill:none;marker-end:url(#ahB)"/>
+<path d="M120 86 V111" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#ahB)"/>
+<path d="M120 161 V186" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#ahB)"/>
+<text x="20" y="270" class="lbl-old">8 components · 5.25 h</text>
+<text x="20" y="290" class="small">next-project bar (24.75 h public)</text>
+
+<rect x="460" y="40" width="200" height="46" rx="8" class="new"/>
+<text x="472" y="61" class="b">gen-backlog-page</text><text x="472" y="78" class="small">checks part-of parents itself</text>
+<rect x="460" y="115" width="200" height="46" rx="8" class="box"/>
+<text x="472" y="136" class="b">check-docs</text><text x="472" y="153" class="small">unchanged</text>
+<rect x="680" y="40" width="165" height="121" rx="8" class="box dash"/>
+<text x="692" y="61" class="b">check-features</text><text x="692" y="78" class="small">+ check-anchors →</text><text x="692" y="95" class="small">wave 3. Still checks</text><text x="692" y="112" class="small">epic: tags here, in CI</text>
+<rect x="460" y="190" width="385" height="46" rx="8" class="new"/>
+<text x="472" y="211" class="b">4 wave-1 parts</text><text x="472" y="228" class="small">unchanged</text>
+<path d="M560 86 V111" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#ahB)"/>
+<path d="M560 161 V186" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#ahB)"/>
+<text x="460" y="270" class="lbl-new">6 components · 4.25 h</text>
+<text x="460" y="290" class="small">(18.75 h public) — name deleted in a copy; edited script not run</text>
+</svg>
+<figcaption>Left: measured with <code>check-shipping-sets.py --component-closure</code> at <code>1b995b75</code>. Right: the same command on a copy with the name <code>check-features</code> deleted from the generator. A simulation, not a working build.</figcaption>
+</figure>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>A ★ recommended</b></td><td>Cut E. Wave 2 = <code>gen-backlog-page</code> + <code>check-docs</code>, argued 2.5 h. <code>check-anchors</code> moves to wave 3 beside <code>check-features</code>. A project needs no <code>docs/features.md</code> to have a backlog page.</td><td>The <code>epic:</code> check stops failing the page build. It still fails here, where <code>check-features</code> runs in CI (it already runs the same rule). In a project without <code>check-features</code>, an unknown <code>epic:</code> tag shows as plain text, unchecked. Your H4 table changes: <code>check-anchors</code> moves from wave 2 to wave 3.</td></tr>
+<tr><td><b>B</b></td><td>Pull <code>check-features</code> and <code>check-anchors</code> forward into wave 2. Four new components, argued 3.5 h, closure 8 components, 5.25 h.</td><td>Every project that wants a backlog page must also have <code>docs/features.md</code>. <code>check-features</code>' own self-test crashes in a fresh repository today, so that is wave-3 work done early.</td></tr>
+<tr><td><b>C</b></td><td>A, and also cut <code>check-docs</code> by moving its one rule into a new shared library.</td><td>The new library is a component with no price: 6 components, one unpriced, for a 0.5 h argued saving. <code>check-docs</code> already passes its self-test in a fresh repository (22/22).</td></tr>
+<tr><td><b>D</b></td><td>Keep the load, but only when the project opts in (it has <code>docs/features.md</code>, or a row uses <code>epic:</code>).</td><td>The name stays in the text, so the closure stays at 8 components, 5.25 h. It keeps an "only if installed" load, which you resolved the other way in wave 1 (Q1-A1: the name lives on the side that owns the optional part).</td></tr>
+</table></div>
+<div class="decision" id="q1" data-short="what is in wave 2"><p data-decision data-decision-label="Q1" data-decision-options="A — cut E, check-anchors moves to wave 3|B — pull check-features and check-anchors forward|C — A, and also cut check-docs|D — keep the load, opt-in only" data-decision-rec="A — cut E, check-anchors moves to wave 3"><span class="ex-decision ex-decision-open" id="ex-decision-1" data-ex-options="A — cut E, check-anchors moves to wave 3|B — pull check-features and check-anchors forward|C — A, and also cut check-docs|D — keep the load, opt-in only" data-ex-rec="A — cut E, check-anchors moves to wave 3">🟨 ✍ Q1 — DECISION 1 of 12</span>What is in wave 2?</p>
+<p class="rec"><b>Recommended: A.</b> Of the options that free a backlog page from <code>docs/features.md</code> (A, C, D), A is the only one that also shrinks the closure without adding an unpriced component, and it applies the rule you already chose in wave 1 (Q1-A1).</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>4. Q2 — where does a project's backlog-page content live?</h2>
+<p>The generator holds this repository's own content as literals in its source: per-row summaries (<code>SUMMARIES</code>), groups, answers, and a dependency map (<code>ROOTS</code>, <code>DEPENDS</code>), all keyed by row number. Run on a four-row foreign backlog, it printed this repository's summaries on rows 1 and 3. Three other scripts read those literals out of the generator. Where should the content live? <span class="chip c-draft">structural</span></p>
+<figure>
+<svg viewBox="0 0 860 300" role="img" aria-label="Today the content literals live inside the generator and three scripts read them from its text; under A they live in a per-project data file that all four read">
+<defs><marker id="ahC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker></defs>
+<text x="20" y="24" class="lbl-old">TODAY</text>
+<text x="460" y="24" class="lbl-new">OPTION A — a data file per project</text>
+<line x1="440" y1="10" x2="440" y2="290" class="divider"/>
+<rect x="20" y="40" width="200" height="88" rx="8" class="old"/>
+<text x="32" y="61" class="b">gen-backlog-page.py</text><text x="32" y="80" class="small">+ 5 content literals</text><text x="32" y="96" class="small">about THIS repository</text><text x="32" y="112" class="small">(~500 lines)</text>
+<rect x="250" y="40" width="175" height="40" rx="8" class="box"/><text x="262" y="65" class="small">check-anchors G3 (text)</text>
+<rect x="250" y="92" width="175" height="40" rx="8" class="box"/><text x="262" y="117" class="small">gen-goals-page (regex)</text>
+<rect x="250" y="144" width="175" height="40" rx="8" class="box"/><text x="262" y="169" class="small">check-group-claims (import)</text>
+<path d="M246 60 H224" class="ar" style="marker-end:url(#ahC)"/>
+<path d="M246 112 H224" class="ar" style="marker-end:url(#ahC)"/>
+<path d="M246 164 H200 V132" class="ar" style="marker-end:url(#ahC)"/>
+<text x="20" y="220" class="small">Shipped as is, a foreign project's page shows</text>
+<text x="20" y="236" class="small">this repository's summaries on its own rows.</text>
+<text x="20" y="262" class="lbl-old">If the literals just vanish, two readers go</text>
+<text x="20" y="278" class="lbl-old">silently empty (no error).</text>
+
+<rect x="460" y="40" width="190" height="56" rx="8" class="new"/>
+<text x="472" y="62" class="b">gen-backlog-page.py</text><text x="472" y="80" class="small">ships with NO content</text>
+<rect x="460" y="140" width="190" height="62" rx="8" class="blue"/>
+<text x="472" y="162" class="b">docs/backlog-page.json</text><text x="472" y="179" class="small">each project's own;</text><text x="472" y="194" class="small">absent = empty</text>
+<rect x="680" y="40" width="165" height="40" rx="8" class="box"/><text x="692" y="65" class="small">check-anchors G3</text>
+<rect x="680" y="92" width="165" height="40" rx="8" class="box"/><text x="692" y="117" class="small">gen-goals-page</text>
+<rect x="680" y="144" width="165" height="40" rx="8" class="box"/><text x="692" y="169" class="small">check-group-claims</text>
+<path d="M555 96 V136" class="ar" style="marker-end:url(#ahC)"/>
+<path d="M676 60 H662 V150 H654" class="ar" style="marker-end:url(#ahC)"/>
+<path d="M676 112 H662" style="stroke:var(--line);stroke-width:1.5;fill:none"/>
+<path d="M676 164 H662" style="stroke:var(--line);stroke-width:1.5;fill:none"/>
+<text x="460" y="240" class="small">Each reader REFUSES a data file missing its key,</text>
+<text x="460" y="256" class="small">and gets a regression guard (red if it goes empty).</text>
+</svg>
+<figcaption>Arrows point from a reader to what it reads. The data-file name is the spec's example, not settled.</figcaption>
+</figure>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>A ★ recommended</b></td><td>A data file in each project (for example <code>docs/backlog-page.json</code>), read by the generator; absent means empty. This repository's literals move into its own copy; the shipped script carries none. All three readers move to the file in the same change.</td><td>A file format to specify. Three readers change at once, and two of them would go silently empty if missed, so each gets a regression guard and must refuse a file that lacks its key. About 500 lines move, so mutation anchors in that range move.</td></tr>
+<tr><td><b>B</b></td><td>Keep the literals, and ship a copy of the script with them emptied.</td><td>Two versions of one script; every later change is made twice.</td></tr>
+<tr><td><b>C</b></td><td>Leave them.</td><td>"Done" item 4 (no foreign content) cannot be met: another project's page states false things.</td></tr>
+</table></div>
+<div class="decision" id="q2" data-short="where project content lives"><p data-decision data-decision-label="Q2" data-decision-options="A — a per-project data file, three readers moved|B — ship the script with the literals emptied|C — leave the literals" data-decision-rec="A — a per-project data file, three readers moved"><span class="ex-decision ex-decision-open" id="ex-decision-2" data-ex-options="A — a per-project data file, three readers moved|B — ship the script with the literals emptied|C — leave the literals" data-ex-rec="A — a per-project data file, three readers moved">🟨 ✍ Q2 — DECISION 2 of 12</span>Where does a project's backlog-page content live?</p>
+<p class="rec"><b>Recommended: A.</b> C fails the goal, and B is two copies of one script, the defect this project has measured most often.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>5. Q3 — what does a project with no backlog get?</h2>
+<p>Today: a Python traceback. What should someone who has not written a <code>docs/backlog.md</code> yet see? <span class="chip c-draft">structural</span></p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>A ★ recommended</b></td><td>One line naming the missing file and a <b>shipped template</b>: a small <code>backlog.md</code> beside the script, with the grammar's column rule stated in it. It is new text, not the generator's built-in sample, which builds but prints warnings (round 1, both reviewers).</td><td>Writing the template in the current grammar (a <code>⟦kind: …⟧</code> marker per row, <code>(tag)</code> bundles). It must stay valid, so a check builds a page from it and fails on any warning.</td></tr>
+<tr><td><b>B</b></td><td>The one-line refusal only.</td><td>The grammar is discoverable only by reading the script.</td></tr>
+<tr><td><b>C</b></td><td>An <code>--init</code> flag that writes the template for you.</td><td>A new write path, which must be guarded never to overwrite an existing backlog.</td></tr>
+</table></div>
+<div class="decision" id="q3" data-short="no backlog yet"><p data-decision data-decision-label="Q3" data-decision-options="A — a named refusal and a shipped template|B — a refusal only|C — an --init flag that writes the template" data-decision-rec="A — a named refusal and a shipped template"><span class="ex-decision ex-decision-open" id="ex-decision-3" data-ex-options="A — a named refusal and a shipped template|B — a refusal only|C — an --init flag that writes the template" data-ex-rec="A — a named refusal and a shipped template">🟨 ✍ Q3 — DECISION 3 of 12</span>What does a project with no backlog get?</p>
+<p class="rec"><b>Recommended: A.</b> It tells a new user exactly what to do, with no new write path to guard.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>6. Q4 — must the first backlog page have the Ask tray?</h2>
+<p>The generator gets the tray by running the page composer, which copies it from an existing page. In a project with no pages yet there is nothing to copy from, so today the page comes out without a tray. Wave 1 already ships a remedy: a seed page to copy the tray from (<code>--source .agents/skills/explain-topic/seed-page.html</code>). <span class="chip c-draft">structural</span></p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>A ★ recommended</b></td><td>Yes. The generator passes the seed remedy when the project has no explain pages. <b>Verified in round 1:</b> run by hand in a staged world, the composer printed "tray lifted from seed-page.html" and the page had the tray.</td><td>The generator gains the remedy path, and done item 3 must drive the tray, not just find its markup. Round 3 ran that drive (in jsdom, a browser simulator in Node): the page's own Send posted the question and it landed in <code>questions.md</code>.</td></tr>
+<tr><td><b>B</b></td><td>No; the message saying the tray is missing is enough.</td><td>The first thing a new user sees lacks the feature the plugin exists for.</td></tr>
+</table></div>
+<div class="decision" id="q4" data-short="tray on the first page"><p data-decision data-decision-label="Q4" data-decision-options="A — yes, use the seed page|B — no, the message is enough" data-decision-rec="A — yes, use the seed page"><span class="ex-decision ex-decision-open" id="ex-decision-4" data-ex-options="A — yes, use the seed page|B — no, the message is enough" data-ex-rec="A — yes, use the seed page">🟨 ✍ Q4 — DECISION 4 of 12</span>Must a fresh project's first backlog page have the Ask tray?</p>
+<p class="rec"><b>Recommended: A.</b> The remedy already exists and was run; without it the plugin's main feature is missing on day one.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>7. Q5 — do wave 1's decisions carry to wave 2?</h2>
+<p>You answered four wave-1 questions that could apply again here. The spec treats two as already settled, because their recorded text is a general rule, not a wave-1 rule. Two are open.</p>
+<div class="settled"><b>DECIDED, not asked again:</b>
+<ul>
+<li><b>Wave-1 Q4-A — the page root is per project.</b> Recorded as "<code>~/explainers</code> is per project" (wave-1 spec lines 357 and 429). So cut G (stop writing to <code>~/explainers</code>) simply follows.</li>
+<li><b>Wave-1 Q8-A — rc 4 for NOT RUN.</b> Recorded as a rule about self-tests in general (wave-1 spec line 471).</li>
+</ul>
+If you think either should be reopened, say so with ✎ Other… on the card below.</div>
+<p><b>Still open: wave-1 Q3-A and Q7-A.</b> Q3-A: the shipped set is declared as a marked subset, checked by <code>--closure … --subset</code> (a gate that fails if the subset reaches a file outside itself). Q7-A: a self-test builds its own test files instead of reading this repository's, and reports by name the cases it cannot run. Both were answered for named wave-1 files.</p>
+<p>The code adds a wrinkle: the subset check refuses a subset that contains no skill (<code>check-shipping-sets.py:1470-1474</code>). A wave-2-only subset has none, so the gate needs <i>some</i> skill. Round 2 withdrew an earlier claim that the code forces the cumulative set; it forces <i>a</i> skill, not which one.</p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>A ★ recommended</b></td><td>Both carry, and the subset is <b>cumulative</b>: wave 1's set plus wave 2's, so its skill is <code>explain-topic</code>, the one the tray serves. Cut I fixes the 11 cases that read the real backlog, and, once their cause is found, the 4 end-to-end cases and 1 layout case.</td><td>The cause of those last 5 failures was not found in review (they build their own backlog, so the real one is not the obvious reason). The plan must diagnose them.</td></tr>
+<tr><td><b>B</b></td><td>Carry Q3-A only; the generator's real-backlog cases stay as they are.</td><td>Done item 6 (every shipped self-test answers for itself in a fresh repository) cannot be met: at least 11 cases fail there.</td></tr>
+</table></div>
+<div class="decision" id="q5" data-short="wave-1 Q3-A and Q7-A carry"><p data-decision data-decision-label="Q5" data-decision-options="A — both carry, cumulative subset|B — carry Q3-A only" data-decision-rec="A — both carry, cumulative subset"><span class="ex-decision ex-decision-open" id="ex-decision-5" data-ex-options="A — both carry, cumulative subset|B — carry Q3-A only" data-ex-rec="A — both carry, cumulative subset">🟨 ✍ Q5 — DECISION 5 of 12</span>Do wave 1's Q3-A and Q7-A carry to wave 2?</p>
+<p class="rec"><b>Recommended: A.</b> Without Q7-A a fresh project's self-tests fail, and the cumulative subset is the one whose skill the page actually uses.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>8. Q6 — where do the generator's hook test cases go?</h2>
+<p>Five of the generator's self-test cases test a different file: the edit hook <code>.claude/hooks/regen-backlog-page.sh</code>, which rebuilds the page when <code>backlog.md</code> is edited. The hook is a wave-6 component (closure 20 components). Without it, three cases fail and two pass without testing anything. <span class="chip c-blue">transitional until wave 6</span></p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>B ★ recommended</b></td><td>Move all five to a small suite that ships with the hook. This is what you chose for the features hook in wave 1 (Q1-A1: "the hook's four cases ship with the hook"), applied by analogy; round 2 ruled the analogy is not a recorded decision, so it is asked.</td><td>A new small file. Two places in the mutation checker describe the current placement and must be re-read. In the new suite the two empty cases must fail, not pass, when the hook is missing.</td></tr>
+<tr><td><b>A</b></td><td>Leave them; they report NOT RUN (rc 4) where the hook is absent.</td><td>Reverses a deliberate rule in the suite that a tree staged without <code>.claude</code> must go red. The two empty passes must also become NOT RUN.</td></tr>
+<tr><td><b>C</b></td><td>Pull the hook into wave 2.</td><td>14.75 h argued closure.</td></tr>
+</table></div>
+<div class="decision" id="q6" data-short="the hook's test cases"><p data-decision data-decision-label="Q6" data-decision-options="B — move the five cases to the hook's own suite|A — leave them, NOT RUN where the hook is absent|C — pull the hook into wave 2" data-decision-rec="B — move the five cases to the hook's own suite"><span class="ex-decision ex-decision-open" id="ex-decision-6" data-ex-options="B — move the five cases to the hook&#x27;s own suite|A — leave them, NOT RUN where the hook is absent|C — pull the hook into wave 2" data-ex-rec="B — move the five cases to the hook&#x27;s own suite">🟨 ✍ Q6 — DECISION 6 of 12</span>Where do the generator's five hook cases go?</p>
+<p class="rec"><b>Recommended: B.</b> Same shape as your wave-1 answer, keeps the red control, and costs one small file.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>9. Q7 — does <code>check-docs</code> ship as a library only?</h2>
+<p>The generator needs <code>check-docs.py</code> for one rule: how a table row is split into cells. Run on its own, <code>check-docs</code> fails in a fresh repository, because it expects this repository's documents (a roadmap file, ADR numbers). <span class="chip c-blue">transitional until its own wave</span></p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>A ★ recommended</b></td><td>Library only. Claimed: it loads, and its self-test passes in a fresh repository (22/22, measured). Not claimed: that its plain run works in another project.</td><td>Someone who runs <code>check-docs.py</code> directly in the next project gets failures about missing files.</td></tr>
+<tr><td><b>B</b></td><td>Make its plain run configurable now.</td><td>Unpriced; the inventory puts that route at 2 h at the public bar.</td></tr>
+</table></div>
+<div class="decision" id="q7" data-short="check-docs as a library"><p data-decision data-decision-label="Q7" data-decision-options="A — library only|B — make its plain run configurable now" data-decision-rec="A — library only"><span class="ex-decision ex-decision-open" id="ex-decision-7" data-ex-options="A — library only|B — make its plain run configurable now" data-ex-rec="A — library only">🟨 ✍ Q7 — DECISION 7 of 12</span>Does check-docs ship as a library only?</p>
+<p class="rec"><b>Recommended: A.</b> Wave 2 only needs the one rule, and the configurable run belongs to <code>check-docs</code>' own wave.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>10. Q8 — one checking instrument or two?</h2>
+<p>Wave 1's instrument (<code>scripts/check-explain-wave1.py</code>, 2093 lines, 133 cases) builds the staged world and runs the acceptance checks. Wave 2 needs the same machinery. <span class="chip c-draft">structural</span></p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>A ★ recommended</b></td><td>One instrument, parameterised by wave, renamed in a change of its own.</td><td>The rename touches CI and a mutation manifest. Backlog #789 (below) edits the same code and should land first.</td></tr>
+<tr><td><b>B</b></td><td>A second file, <code>check-explain-wave2.py</code>, copying the staging and acceptance code.</td><td>A second implementation of one rule, and the five known crash bugs of backlog #789 would exist twice.</td></tr>
+</table></div>
+<div class="decision" id="q8" data-short="one instrument or two"><p data-decision data-decision-label="Q8" data-decision-options="A — one instrument, parameterised by wave|B — a second file for wave 2" data-decision-rec="A — one instrument, parameterised by wave"><span class="ex-decision ex-decision-open" id="ex-decision-8" data-ex-options="A — one instrument, parameterised by wave|B — a second file for wave 2" data-ex-rec="A — one instrument, parameterised by wave">🟨 ✍ Q8 — DECISION 8 of 12</span>One instrument or two?</p>
+<p class="rec"><b>Recommended: A.</b> One copy of the staging code means each fix is made once.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>11. Q9 — two small fixes before wave 2 starts?</h2>
+<p>The architecture review of wave 1's last pull request filed two small (size S) backlog items, both open:</p>
+<ul>
+<li><b>Backlog #790</b> — a command that only checks whether the mutation tests' anchors (their quoted code lines) still resolve. Every wave-2 fix moves anchors, and wave 1's repeated rework came from broken anchors found late, in CI.</li>
+<li><b>Backlog #789</b> — five crash bugs at the edge of the acceptance code in the wave-1 instrument, which wave 2 will run (under Q8-A) or copy (under Q8-B).</li>
+</ul>
+<p>Their time is logged apart from wave 2's. <span class="chip c-blue">transitional</span></p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>C ★ recommended</b></td><td>Both are prerequisites, whatever Q8 decides.</td><td>Two small items before wave 2's first task.</td></tr>
+<tr><td><b>A</b></td><td>#790 first; #789 only under Q8-A. (Round 1 withdrew this as the recommendation: under Q8-B the bugs get copied, so they would be fixed twice.)</td><td>Under Q8-B, the five bugs are fixed twice.</td></tr>
+<tr><td><b>B</b></td><td>Neither is a prerequisite.</td><td>Wave 2 repeats the fix-then-red-CI loop the review measured in wave 1.</td></tr>
+</table></div>
+<div class="decision" id="q9" data-short="backlog #789 and #790 first"><p data-decision data-decision-label="Q9" data-decision-options="C — both prerequisites|A — #790 first, #789 only under Q8-A|B — neither is a prerequisite" data-decision-rec="C — both prerequisites"><span class="ex-decision ex-decision-open" id="ex-decision-9" data-ex-options="C — both prerequisites|A — #790 first, #789 only under Q8-A|B — neither is a prerequisite" data-ex-rec="C — both prerequisites">🟨 ✍ Q9 — DECISION 9 of 12</span>Are backlog #789 and #790 prerequisites of wave 2?</p>
+<p class="rec"><b>Recommended: C.</b> Both are small, and each removes a cost wave 2 would otherwise pay again.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>12. Q10 and Q11 — how wave 2 is timed, and how waves 3 to 7 are re-priced</h2>
+<p><b>Why timing matters here.</b> Your H4 answer re-prices waves 3 to 7 from waves 1 and 2's real cost. Wave 1's cost (871 minutes of component work, 579 of cuts) was <b>reconstructed afterwards</b> from transcripts, by hand. Backlog #788 asks that wave 2 be timed live.</p>
+<p><b>What the review rounds found.</b> A line the coordinator (me) types into the spend log looks exactly the same whether it was typed at the moment or an hour later, so "typed live" can never be checked. Two rounds tried rules for checking typed times against the transcripts, and each next round broke the rule. The architecture review (section 13) then replaced the approach: the minutes come from records <b>the harness</b> writes during each run, which I do not author.</p>
+<figure>
+<svg viewBox="0 0 860 340" role="img" aria-label="Q10-C: each spend-log line cites a run id; a checker reads that run's harness record and grades the run measured or reconstructed">
+<defs><marker id="ahD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker></defs>
+<rect x="15" y="30" width="205" height="76" rx="8" class="box"/>
+<text x="27" y="52" class="b">spend-log line</text><text x="27" y="70" class="small">"run: agent a1b2…" or</text><text x="27" y="86" class="small">"run: review-id w2-r1-codex"</text><text x="27" y="100" class="small">(a list I declare)</text>
+<rect x="265" y="30" width="170" height="76" rx="8" class="draft"/>
+<text x="277" y="52" class="b">the checker</text><text x="277" y="70" class="small">anyone can re-run it</text><text x="277" y="86" class="small">on your machine</text>
+<path d="M220 68 H261" class="ar" style="marker-end:url(#ahD)"/>
+<rect x="480" y="20" width="365" height="52" rx="8" class="blue"/>
+<text x="492" y="41" class="b">Claude run: agent-&lt;id&gt;.jsonl</text><text x="492" y="59" class="small">the harness's transcript; first timestamp → last</text>
+<rect x="480" y="84" width="365" height="62" rx="8" class="blue"/>
+<text x="492" y="105" class="b">Codex run: verdicts/&lt;review-id&gt;.verdict.json</text><text x="492" y="122" class="small">started_at → ended_at, which exist only after P-T</text><text x="492" y="137" class="small">(today the Codex wrapper records no time)</text>
+<path d="M435 52 H476" class="ar" style="marker-end:url(#ahD)"/>
+<path d="M435 90 H476" class="ar" style="marker-end:url(#ahD)"/>
+<rect x="265" y="180" width="270" height="56" rx="8" class="new"/>
+<text x="277" y="202" class="lbl-new">measured</text><text x="277" y="220" class="small">record found; minutes read from it</text>
+<rect x="560" y="180" width="285" height="70" rx="8" class="draft"/>
+<text x="572" y="202" class="lbl-draft">reconstructed</text><text x="572" y="220" class="small">no record (aged out, no P-T fields): uses</text><text x="572" y="236" class="small">the line's typed `date` pair; labelled so</text>
+<path d="M350 106 V176" class="ar" style="marker-end:url(#ahD)"/>
+<path d="M420 106 V150 H700 V176" class="ar" style="marker-end:url(#ahD)"/>
+<rect x="15" y="270" width="520" height="58" rx="8" class="box dash"/>
+<text x="27" y="292" class="b">Also printed, never gated:</text><text x="27" y="310" class="small">runs in the wave's time window that no line cites, with their description —</text><text x="27" y="324" class="small">so a reader can audit what I left off the list</text>
+<text x="560" y="280" class="small">Exits 1: an id cited twice; an id matching</text>
+<text x="560" y="296" class="small">two transcripts; a reconstructed line with no</text>
+<text x="560" y="312" class="small">typed times. Exits 2 (CANNOT RUN, never a pass):</text>
+<text x="560" y="328" class="small">it cannot read the folders at all.</text>
+</svg>
+<figcaption>The recommended Q10-C (spec §7). What it proves: each "measured" minute was read by a re-runnable script from a record the harness wrote, and no run is counted twice. What it does NOT prove: that I listed every run of the wave, or that each listed run is the wave's. Those stay my declaration.</figcaption>
+</figure>
+<p><b>P-T</b> ("prerequisite: timing") is a small change to the Codex review wrapper, <code>scripts/codex-review.py</code>: it writes <code>started_at</code> and <code>ended_at</code> into the verdict file it already writes for each Codex review. Without it a Codex run can only be matched to its log file by start time, which is a guess. It is size S, logged apart from wave 2, and applies to every later wave.</p>
+<p>Two more bounds you should know: transcripts live only on your machine and appear to be kept about 30 days (inferred from the oldest file, not verified), so the checker must run and its output be committed before the wave's last merge. Your own coordinating time is a third row, labelled <code>estimated</code>, never added to the ratio, or "not recorded" if no rule attributes it credibly.</p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>C ★ recommended</b></td><td>The design above, with P-T first.</td><td>A new checker script and P-T, both unpriced, logged apart from wave 2. The checker runs only on your machine. A run whose transcript ages out is graded reconstructed. The list being complete is declared, not proven.</td></tr>
+<tr><td><b>D</b></td><td>C without P-T. Codex runs are matched by start time, as in wave 1, and graded reconstructed.</td><td>No row containing a Codex run can be graded measured. In wave 1, Codex was 21 of 68 runs but only 67 of 1450 minutes (4.6%).</td></tr>
+<tr><td><b>A</b></td><td>Typed live <code>date</code> lines only, plus a coordinator row (the first draft's idea).</td><td>Nothing can check a line was typed live, so the grade rests on my word, and every end time is late by however long I take to notice a run finished.</td></tr>
+<tr><td><b>B</b></td><td>You rule transcript timestamps, read by hand, sufficient.</td><td>Rebuilt by hand after the fact again; nobody can re-run the reading; a lost transcript loses the line.</td></tr>
+</table></div>
+<p class="alt"><b>Not offered, filed instead as backlog #791:</b> one run registry, written at the moment of each dispatch by a hook. It would survive transcript expiry, but it is a hook, a ledger format and their guards, and it still could not tell which wave a run belongs to.</p>
+<div class="decision" id="q10" data-short="how wave 2 is timed"><p data-decision data-decision-label="Q10" data-decision-options="C — harness records, graded by a checker, P-T first|D — C without P-T|A — typed live lines only|B — transcripts read by hand" data-decision-rec="C — harness records, graded by a checker, P-T first"><span class="ex-decision ex-decision-open" id="ex-decision-10" data-ex-options="C — harness records, graded by a checker, P-T first|D — C without P-T|A — typed live lines only|B — transcripts read by hand" data-ex-rec="C — harness records, graded by a checker, P-T first">🟨 ✍ Q10 — DECISION 10 of 12</span>How is wave 2 timed?</p>
+<p class="rec"><b>Recommended: C.</b> It is the only option under which someone other than me can re-derive the cost.</p></div>
+
+<h3>Q11 — which ratio re-prices waves 3 to 7?</h3>
+<p>A <b>ratio</b> here is actual minutes divided by the estimate. Waves 3 to 7 are priced by the steering page, then multiplied by this ratio. Wave 1 gives different ratios depending on which estimate you divide by. This is the open owner decision <b>W1-H1</b> from wave 1's plan, asked again because wave 2 supplies the second data point.</p>
+<div class="wide"><table>
+<tr><th>Option</th><th>What it is</th><th>Cost, as the spec states it</th></tr>
+<tr><td><b>A ★ recommended</b></td><td>One <b>pooled</b> ratio: summed actual minutes over summed plan-priced minutes for waves 1 and 2, cuts included once wave 2 prices its own. Wave 1 contributes 871 / 525; its unpriced cuts (579 minutes) are shown beside it and excluded. Each wave's component-only ratio is shown beside the pooled one.</td><td>The pool joins unlike scopes (wave 1 without its cuts, wave 2 with), so for a later wave that needs cuts like wave 1's it can understate the price. Because wave 1 is reconstructed, the pooled ratio is graded reconstructed whatever wave 2's grade.</td></tr>
+<tr><td><b>B</b></td><td>The spec-priced ratio: wave 1 = 871 / 285 = <b>3.06</b>.</td><td>Charges later waves for work the estimate never listed.</td></tr>
+<tr><td><b>B′</b></td><td>The steering-page ratio: wave 1 = 871 / 315 = <b>2.77</b>.</td><td>As B; but the steering page is what prices waves 3 to 7, so this is like for like.</td></tr>
+<tr><td><b>C</b></td><td>The larger of the two waves' ratios.</td><td>One bad wave sets every later price.</td></tr>
+<tr><td><b>D</b></td><td>Wave 2's ratio alone (the first wave timed by Q10's method).</td><td>One data point; wave 1's evidence is thrown away rather than qualified.</td></tr>
+</table></div>
+<div class="decision" id="q11" data-short="which ratio re-prices waves 3–7"><p data-decision data-decision-label="Q11" data-decision-options="A — pooled, plan-priced, component ratios beside it|B — spec-priced ratio|B′ — steering-page ratio|C — the larger of the two|D — wave 2 alone" data-decision-rec="A — pooled, plan-priced, component ratios beside it"><span class="ex-decision ex-decision-open" id="ex-decision-11" data-ex-options="A — pooled, plan-priced, component ratios beside it|B — spec-priced ratio|B′ — steering-page ratio|C — the larger of the two|D — wave 2 alone" data-ex-rec="A — pooled, plan-priced, component ratios beside it">🟨 ✍ Q11 — DECISION 11 of 12</span>Which ratio re-prices waves 3 to 7?</p>
+<p class="rec"><b>Recommended: A.</b> It uses both waves' evidence, and shows the per-wave ratios beside it so a scope mismatch is visible.</p></div>
+<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+
+<h2>13. How this was reviewed</h2>
+<div class="settled">
+<ul>
+<li><b>Round 1, both reviewers</b> (Codex 8 findings, Claude 14). All 22 fixed or settled by citation. The biggest: the tray check must actually send a question, not just find the box; three other scripts read the content literals (Q2); "typed live" cannot be checked.</li>
+<li><b>Round 2, Codex</b> (7). The timing check of round 1 passed lines typed afterwards and failed honest ones; P-T added; two "DECIDED" marks withdrawn as going beyond their citations (Q6, and Q5's cumulative subset), which is why they are questions on this page.</li>
+<li><b>Round 3, Claude</b> (5), and the <b>Phase 6 architecture review</b>. Round 3's main finding came from round 2's fix in the same timing section, the second time in a row, so the timing section was thrashing. The architecture review replaced it with the declared-list design (Q10-C). The registry it rejected for wave 2 is backlog #791.</li>
+<li><b>Round cap.</b> Round 3 was the last before the cap, so a round 4 would only file findings unless one blocks. The tray drive in jsdom was <b>run</b> in round 3 (Node 20, outside the test runner); CI's Node 22 and test config were not.</li>
+</ul>
+</div>
+
+<h2>14. Approve the spec</h2>
+<p>The table lists every ✍ card on this page and your answer so far. "Approve" means: take every recommendation still open, plus the answers you gave. The spec then moves from needs-you to approved, and Phase 2 (the plan) runs on its own from there. If an answer changes the spec's text (for example Q1-B, or Q10-A), the spec is revised first.</p>
+<div class="wide"><table id="answers">
+<tr><th>Card</th><th>Subject</th><th>Your answer</th></tr>
+<tr><td colspan="3"><i>This table is filled in by the page's script from the cards above. With JavaScript off, read each card's tag instead: yellow = open, green = answered.</i></td></tr>
+</table></div>
+<p><b>What approving commits you to:</b> wave 2 built as section 1 describes, under the answers above; <code>check-anchors</code> moving to wave 3 if Q1-A stands; two small prerequisites (Q9) and P-T (Q10-C) before wave 2's first task. <b>What it does not:</b> any change to the backlog grammar, the public bar, the features page or the edit hook (all later waves); any model call.</p>
+<div class="decision" id="approve" data-short="approve the spec"><p data-decision data-decision-label="APPROVE" data-decision-options="Approve with my answers above|Not yet" data-decision-rec="Approve with my answers above"><span class="ex-decision ex-decision-open" id="ex-decision-12" data-ex-options="Approve with my answers above|Not yet" data-ex-rec="Approve with my answers above">🟨 ✍ APPROVE — DECISION 12 of 12</span>Approve the spec with the answers above, or not yet?</p>
+<p class="rec"><b>Recommended: approve with your answers.</b> Every card you leave open takes its recommendation.</p>
+<p class="alt">"Not yet": say which card or section is the problem. The spec is revised and this page is rebuilt.</p></div>
+
+<h2>15. What on this page was measured, and what was not</h2>
+<div class="wide"><table>
+<tr><th>Claim</th><th>Status</th><th>Source</th></tr>
+<tr><td>The five breaks, 234/253 self-test cases passing in a fresh repository, closure 8 components / 5.25 h</td><td><span class="chip c-new">measured</span></td><td>spec §4, §9, at <code>1b995b75</code>; re-run in round 1</td></tr>
+<tr><td>Closure after cut E: 6 components / 4.25 h</td><td><span class="chip c-draft">simulated</span></td><td>name deleted in a copy; the edited script was not run</td></tr>
+<tr><td>The seed page gives the first page a tray; the tray's Send works in jsdom</td><td><span class="chip c-new">measured</span></td><td>run in rounds 1 and 3; not under CI's Node 22</td></tr>
+<tr><td>Every hour figure in the option tables (2.5 h, 3.5 h, 14.75 h…)</td><td><span class="chip c-draft">argued</span></td><td><code>docs/marketplace/inventory.json</code> and the steering page; none measured</td></tr>
+<tr><td>Wave 1's 871 and 579 minutes, ratios 3.06 and 2.77</td><td><span class="chip c-draft">reconstructed</span></td><td><code>docs/marketplace/spend-log.md</code>, from transcripts after the fact</td></tr>
+<tr><td>Transcripts kept about 30 days</td><td><span class="chip c-old">inferred</span></td><td>the oldest file present; the harness setting was not read</td></tr>
+<tr><td>Cause of the 4 end-to-end and 1 layout self-test failures</td><td><span class="chip c-old">not found</span></td><td>counted, not diagnosed</td></tr>
+<tr><td>The edit hook's behaviour in a fresh repository</td><td><span class="chip c-old">not run</span></td><td>spec §9</td></tr>
+<tr><td>Every claim on this page</td><td>read from the spec</td><td>this page summarises the spec at <code>2f846e8e</code> and its review records; it re-ran nothing</td></tr>
+</table></div>
+
+<script>
+(function(){
+  var t=document.getElementById('answers'); if(!t) return;
+  var cards=document.querySelectorAll('.decision[data-short]'); if(!cards.length) return;
+  while(t.rows.length>1) t.deleteRow(1);
+  cards.forEach(function(c){
+    var q=c.querySelector('[data-decision]'); if(!q) return;
+    var v=(q.getAttribute('data-decision')||'').trim();
+    var lab=q.getAttribute('data-decision-label')||'';
+    var r=q.getAttribute('data-decision-rec')||'';
+    var tr=t.insertRow(-1);
+    var a=tr.insertCell(0); var l=document.createElement('a'); l.href='#'+c.id; l.textContent=lab; a.appendChild(l);
+    tr.insertCell(1).textContent=c.getAttribute('data-short');
+    var s=tr.insertCell(2); var sp=document.createElement('span');
+    if(v){sp.className='done'; sp.textContent='answered: '+v;} else {sp.className='open'; sp.textContent='open (recommended: '+r+')';}
+    s.appendChild(sp);
+  });
+})();
+</script>
+</main>
+
+<script>/*yps-chrome-v1*/(function(){var K='yps-theme',A='data-theme',R=document.documentElement;function cur(){return R.getAttribute(A)||(window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');}try{var s=localStorage.getItem(K);if(s==='dark'||s==='light')R.setAttribute(A,s);}catch(e){}var b=document.getElementById('chrome-theme');if(b){b.setAttribute('aria-pressed',String(cur()==='dark'));b.addEventListener('click',function(){var n=cur()==='dark'?'light':'dark';R.setAttribute(A,n);b.setAttribute('aria-pressed',String(n==='dark'));try{localStorage.setItem(K,n);}catch(e){}});}var TK='explainer-scheme',TA='data-scheme',TD='3';var box=document.getElementById('schemer');if(box){function sset(s){if(s===TD){R.removeAttribute(TA);try{localStorage.removeItem(TK);}catch(e){}}else{R.setAttribute(TA,s);try{localStorage.setItem(TK,s);}catch(e){}}var bs=box.querySelectorAll('button[data-s]');for(var i=0;i<bs.length;i++){var on=bs[i].getAttribute('data-s')===s;bs[i].className=on?'on':'';bs[i].setAttribute('aria-pressed',String(on));}}box.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button[data-s]'):null;if(b)sset(b.getAttribute('data-s'));});var sv=null;try{sv=localStorage.getItem(TK);}catch(e){}sset(sv==='1'||sv==='2'?sv:TD);}var r=document.getElementById('chrome-refresh'),say=document.getElementById('chrome-refresh-say');function tell(m){if(say){say.textContent=m;say.setAttribute('data-refresh',m);}}if(r){r.addEventListener('click',function(){if(location.protocol==='file:'){tell('opened as a file \u2014 no server to rebuild it; run the generator');return;}r.disabled=true;tell('rebuilding\u2026');fetch('/regenerate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page:r.getAttribute('data-page')})}).then(function(x){if(!x.ok)return x.text().then(function(t){throw new Error(t);});return x.json();}).then(function(j){if(j&&j.warning){tell('rebuilt WITH A WARNING: '+j.warning);return;}location.reload();}).catch(function(e){r.disabled=false;tell('could not rebuild: '+e.message);});});}var bars=document.querySelectorAll('.chrome-slot .chrome');var slot=null,bar=null;for(var bi=0;bi<bars.length;bi++){if(bars[bi].querySelector('#chrome-theme,#schemer')){bar=bars[bi];slot=bar.closest('.chrome-slot');break;}}if(!bar&&bars.length){bar=bars[0];slot=bar.closest('.chrome-slot');}var sch=document.getElementById('schemer');if(bar&&sch&&!bar.contains(sch))bar.appendChild(sch);if(bar&&bar.querySelector('#chrome-theme,#schemer')){var tailPx=0;var ctls=bar.querySelectorAll('#chrome-theme,#schemer');var pin=function(on){if(bar.classList.contains('chrome-pinned')===on)return;bar.classList.toggle('chrome-pinned',on);if(!on)sync();};var io=null;var arm=function(){if(!window.IntersectionObserver)return;if(io)io.disconnect();io=new IntersectionObserver(function(es){pin(!es[0].isIntersecting);},{rootMargin:(-tailPx)+'px 0px 0px 0px'});io.observe(slot);};var sync=function(){if(bar.classList.contains('chrome-pinned'))return;var h=bar.getBoundingClientRect().height;slot.style.minHeight=h+'px';document.documentElement.style.setProperty('--chrome-h',h+'px');var sb=slot.getBoundingClientRect().bottom,m=Infinity;for(var i=0;i<ctls.length;i++){var b=ctls[i].getBoundingClientRect().bottom;if(b<m)m=b;}tailPx=(m===Infinity?0:Math.max(0,sb-m));arm();};sync();if(window.ResizeObserver){new ResizeObserver(sync).observe(bar);}else{window.addEventListener('resize',sync);}if(!window.IntersectionObserver){var fb=function(){var r=slot.getBoundingClientRect();pin(r.bottom-tailPx<=0||r.top>=(window.innerHeight||document.documentElement.clientHeight));};fb();window.addEventListener('scroll',fb);window.addEventListener('resize',fb);}}})();</script>
+<script>
+(function(){
+  var LIVE = /^https?:$/.test(location.protocol);
+  var DOC = location.pathname.replace(/^\//, '') || 'latest';
+  function norm(t){ return String(t || '').replace(/\s+/g, ' ').trim(); }
+  function hash(t){
+    for (var h = 2166136261, i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h.toString(16);
+  }
+  // ⟳ r1 (Codex 3): the label is ONE line, or the three-line shape breaks.
+  function labelOf(tag){ return norm(tag.textContent).replace(/^\S+\s+\S+\s+/, ''); }
+  function done(tag){ return tag.classList.contains('ex-decision-done'); }
+  // ⟳ r2 (Codex 2): the question is the host's text with the tag and EVERY control removed — our
+  // `.ex-pick`, the tray's `.askbtn` (appended to h2/h3 AFTER this script ran) and any button — at any
+  // depth, so a heading reads the same at load and at click and the quote never ends in "ask".
+  function textOf(n, tag){
+    if (n === tag) return '';
+    if (n.nodeType === 3) return n.textContent;
+    if (n.nodeType !== 1 || n.tagName === 'BUTTON' || n.classList.contains('ex-pick')
+        || n.classList.contains('askbtn')) return '';
+    var out = '';
+    Array.prototype.forEach.call(n.childNodes, function(c){ out += textOf(c, tag); });
+    return out;
+  }
+  function questionOf(tag){ return norm(textOf(tag.parentNode, tag)); }
+  // ⟳ r1 (Codex 1, Claude F2): keyed by WHICH decision it is (page, the label without its ordinal, a
+  // hash of the question), never by `ex-decision-<n>`, so a renumbered page cannot show one card's
+  // answer on another. ⟳ r2 (Codex 1): the hash is of the FULL question (it was cut at 400).
+  // ⟳ r4 (Codex BLOCKER): two decisions with the same label and question are REFUSED at compose time
+  // (`render_decisions`), so this key is unique on a page — the occurrence suffix r2 and r3 patched is
+  // gone. Computed ONCE, before anything else edits the page.
+  // ⟳ r3 (Claude F1): a DONE tag's label is the open one plus `— ANSWERED: <value>`; that tail goes first,
+  // so a decision has ONE key whether it is open or done — which is what lets the load forget it.
+  function baseKey(tag){
+    var l = labelOf(tag);
+    if (done(tag)) l = l.replace(/^([\s\S]*?DECISION \d+ of \d+) — ANSWERED: [\s\S]*$/, '$1');
+    return 'ex-pick:' + DOC + ':' + l.replace(/\s*(—\s*)?DECISION \d+ of \d+$/, '')
+      + ':' + hash(questionOf(tag));
+  }
+  function key(tag){
+    if (!tag.exKey) tag.exKey = baseKey(tag);
+    return tag.exKey;
+  }
+  function load(tag){ try { return localStorage.getItem(key(tag)); } catch (e) { return null; } }
+  function save(tag, v){ try { localStorage.setItem(key(tag), v); } catch (e) {} }
+  function forget(tag){ try { localStorage.removeItem(key(tag)); } catch (e) {} }
+  function button(text, fn){
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = text;
+    b.addEventListener('click', fn); return b;
+  }
+  function busy(box, on){
+    box.exBusy = on;
+    Array.prototype.forEach.call(box.querySelectorAll('button, input'), function(c){ c.disabled = on; });
+  }
+  // ⟳ r1 (Claude F2): "sent" is not final — `change` offers the buttons again. ⟳ r3 (Claude F4): it does NOT
+  // forget what was sent — that answer IS in questions.md until a new one replaces it (`save` on the next send),
+  // so an abandoned `change` or a reload still shows it.
+  function sent(tag, box, answer){
+    box.innerHTML = '';
+    var s = document.createElement('span');
+    s.className = 'ex-pick-sent';
+    s.textContent = '✓ sent: ' + answer + ' — the page updates when the session records it';
+    box.appendChild(s);
+    box.appendChild(button('change', function(){ offer(tag, box); }));
+  }
+  function fail(box, msg){
+    var e = box.querySelector('.ex-pick-err') || document.createElement('span');
+    e.className = 'ex-pick-err'; e.textContent = msg; box.appendChild(e);
+  }
+  function send(tag, box, answer){
+    if (box.exBusy) return;                  // ⟳ r1 (Claude F6): a double click sends ONE entry
+    var body = '**' + labelOf(tag) + '**\n   > ' + questionOf(tag).slice(0, 400) + '\n   Q: ANSWER: ' + answer;
+    if (!LIVE){
+      if (navigator.clipboard) navigator.clipboard.writeText(body).then(function(){
+        sent(tag, box, answer + ' (copied — paste it into the session)'); }, function(){
+        fail(box, '⚠ could not copy'); });
+      else fail(box, '⚠ no server and no clipboard — type the answer in the session');
+      return;
+    }
+    busy(box, true);
+    fetch('/questions', { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ doc: DOC, text: body }) }).then(function(r){
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      busy(box, false); save(tag, answer); sent(tag, box, answer);
+    }).catch(function(e){ busy(box, false); fail(box, '⚠ send failed (' + e.message + ')'); });
+  }
+  // The page's own recommendation (owner 11-23 21:08), from the next `.rec` after the tag's element and
+  // before the next decision. ⟳ r1 (Codex 2, Claude F3): the bold is used only when it OPENS the
+  // paragraph; otherwise the text, less a `Recommend:` / `Recommended:` lead, up to its first sentence end.
+  var LEAD = /^\s*Recommend(?:ed|ation)?\b\s*:?\s*/i;
+  function opening(s){
+    for (var i = 0; i < s.childNodes.length; i++) {
+      var n = s.childNodes[i];
+      if (n.nodeType === 8) continue;
+      if (n.nodeType === 3) { if (n.textContent.replace(LEAD, '').trim() === '') continue; return null; }
+      return (n.nodeType === 1 && /^(B|STRONG)$/.test(n.tagName)) ? n : null;
+    }
+    return null;
+  }
+  function recOf(host){
+    for (var s = host.nextElementSibling; s; s = s.nextElementSibling) {
+      if (s.querySelector && s.querySelector('.ex-decision')) return '';
+      if (s.classList && s.classList.contains('rec')) {
+        var b = opening(s), t = b ? norm(b.textContent).replace(LEAD, '') : '';
+        if (!t) {
+          t = norm(s.textContent).replace(LEAD, '');
+          var m = t.match(/^[\s\S]*?[.!?](?=\s|$)/);
+          if (m) t = m[0];
+        }
+        return t.replace(/[.!?\s]+$/, '').slice(0, 200);
+      }
+    }
+    return '';
+  }
+  // ⟳ 2026-11-24 (owner): a mark that DECLARES its choices gets one button per choice, the recommended one
+  // marked ★, and no Yes / No — `render_decisions` validated the list and wrote it on the tag.
+  function offerChoices(tag, box, opts){
+    var rec = tag.getAttribute('data-ex-rec') || '';
+    opts.forEach(function(o){
+      box.appendChild(button((o === rec ? '★ ' : '') + o, function(){ send(tag, box, o); }));
+    });
+  }
+  function offer(tag, box){
+    box.innerHTML = '';
+    var declared = tag.getAttribute('data-ex-options');
+    if (declared) offerChoices(tag, box, declared.split('|'));
+    else {
+      var rec = recOf(box.exHost);
+      if (rec) box.appendChild(button('★ Recommended: ' + (rec.length > 40 ? rec.slice(0, 40) + '…' : rec),
+        function(){ send(tag, box, 'recommended (' + rec + ')'); }));
+      box.appendChild(button('✔ Yes', function(){ send(tag, box, 'yes'); }));
+      box.appendChild(button('✖ No', function(){ send(tag, box, 'no'); }));
+    }
+    box.appendChild(button('✎ Other…', function(){
+      box.innerHTML = '';
+      var inp = document.createElement('input'); inp.type = 'text';
+      inp.placeholder = 'your answer, then Enter';
+      inp.addEventListener('keydown', function(e){
+        // ⟳ r1 (Claude F6): the Enter that commits an IME composition is not a send.
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && inp.value.trim())
+          send(tag, box, inp.value.trim());
+      });
+      box.appendChild(inp);
+      box.appendChild(button('Send', function(){ if (inp.value.trim()) send(tag, box, inp.value.trim()); }));
+      box.appendChild(button('Cancel', function(){ offer(tag, box); }));
+      inp.focus();
+    }));
+  }
+  // ⟳ r3 (Claude F2): a decision that is done at load has its key forgotten — the session recorded it, so
+  // the browser's "sent" is spent, and a later re-opening starts clean. ⟳ r4 (Codex Minor): the script is
+  // emitted on an ALL-DONE page too, so this runs there. Every key is computed here, before any box exists.
+  // ⟳ r5 (Claude F1, BLOCKER): THE PAGE IS THE AUTHORITY ON ITS OWN KEYS. The compose-time twin refusal
+  // re-derives this script's question from the source and can disagree with the DOM (an omitted `</li>`,
+  // `</td>`, `</dd>`, an entity, ...), so it is only the early warning. Here every key is counted first; a key
+  // on two or more tags gets NO buttons and never reads its stored state (a done tag still forgets its key,
+  // as r3 has it: the session recorded it), and each such card, open or done, shows why.
+  var all = document.querySelectorAll('.ex-decision'), byKey = {};
+  Array.prototype.forEach.call(all, function(tag){
+    var k = key(tag); (byKey.hasOwnProperty(k) ? byKey[k] : (byKey[k] = [])).push(tag);
+  });
+  function twinsOf(tag){ var g = byKey[key(tag)]; return g.length > 1 ? g : null; }
+  function twinMsg(g){
+    var ns = g.map(function(t){ var m = /^ex-decision-(\d+)$/.exec(t.id || ''); return m ? m[1] : '?'; });
+    return '⚠ decisions ' + ns.slice(0, -1).join(', ') + ' and ' + ns[ns.length - 1]
+      + ' are identical (the same label and question), so this card has no buttons'
+      + ' — give one a distinct data-decision-label';
+  }
+  Array.prototype.forEach.call(all, function(tag){
+    if (done(tag)) forget(tag);
+  });
+  Array.prototype.forEach.call(all, function(tag){
+    var twins = twinsOf(tag);
+    if (done(tag) && !twins) return;
+    var host = tag.parentNode;
+    var box = document.createElement('span'); box.className = 'ex-pick';
+    // ⟳ r1 (Claude F5): on a heading the box goes AFTER it, so the tray's heading text never reads the buttons.
+    box.exHost = host;
+    if (/^H[1-6]$/.test(host.tagName || '')) host.parentNode.insertBefore(box, host.nextSibling);
+    else host.insertBefore(box, tag.nextSibling);
+    if (twins) { fail(box, twinMsg(twins)); return; }
+    var prior = load(tag);
+    if (prior) sent(tag, box, prior); else offer(tag, box);
+  });
+})();
+</script>
+<div id="tray"><div class="in">
+  <div id="qt"></div>
+  <textarea id="qbox" placeholder="Ask about this section — it goes straight to the session."></textarea>
+  <div class="trow">
+    <button id="sendbtn" type="button">Send</button>
+    <button id="closebtn" type="button">Close</button>
+    <span id="sentnote"></span>
+  </div>
+</div></div>
+<script>
+(function(){
+  "use strict";
+  var LIVE = location.protocol === 'http:' || location.protocol === 'https:';
+  var chip = document.getElementById('modechip');
+  if (chip) {
+    chip.textContent = LIVE ? '● live — Send works' : '○ local file — Send unavailable, copies instead';
+    chip.style.color = LIVE ? 'var(--verified)' : 'var(--fg3)';
+    chip.style.borderColor = LIVE ? 'var(--verified-br)' : 'var(--rule)';
+  }
+
+  var tray = document.getElementById('tray'),
+      qbox = document.getElementById('qbox'),
+      qt   = document.getElementById('qt'),
+      note = document.getElementById('sentnote'),
+      sendbtn = document.getElementById('sendbtn'),
+      closebtn = document.getElementById('closebtn');
+  var ctxSection = '', ctxQuote = '';
+
+  if (!LIVE) { sendbtn.textContent = 'Copy'; }
+
+  // The ask button is a CHILD of the heading, so textContent swallows its label — measured during
+  // verification: a question arrived tagged "…had never workedask". Read the heading without it.
+  function headingText(h){
+    var out = '';
+    Array.prototype.forEach.call(h.childNodes, function(n){
+      if (n.nodeType === 1 && n.classList && n.classList.contains('askbtn')) return;
+      out += n.textContent;
+    });
+    return out.trim();
+  }
+
+  function nearestHeading(node){
+    var el = node && node.nodeType === 3 ? node.parentNode : node;
+    while (el && el !== document.body){
+      var p = el.previousElementSibling;
+      while (p){
+        if (/^H[1-4]$/.test(p.tagName)) return headingText(p);
+        p = p.previousElementSibling;
+      }
+      el = el.parentNode;
+    }
+    return '';
+  }
+
+  function openTray(section, quote){
+    ctxSection = section || '(no section)';
+    ctxQuote = quote || '';
+    qt.innerHTML = '<b>' + escapeHtml(ctxSection) + '</b>' +
+      (ctxQuote ? ' — “' + escapeHtml(ctxQuote.slice(0,180)) + (ctxQuote.length>180?'…':'') + '”'
+                : ' — nothing highlighted');
+    note.textContent = ''; note.className = '';
+    tray.classList.add('on');
+    qbox.focus();
+  }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  // Hover-a-heading → ask button
+  Array.prototype.forEach.call(document.querySelectorAll('h2, h3'), function(h){
+    var b = document.createElement('button');
+    b.className = 'askbtn'; b.type = 'button'; b.textContent = 'ask';
+    b.style.right = '0'; b.style.top = '.85rem'; b.style.opacity = '0';
+    b.style.transition = 'opacity .12s';
+    h.appendChild(b);
+    h.addEventListener('mouseenter', function(){ b.style.opacity = '1'; });
+    h.addEventListener('mouseleave', function(){ b.style.opacity = '0'; });
+    b.addEventListener('focus', function(){ b.style.opacity = '1'; });
+    b.addEventListener('click', function(e){
+      e.preventDefault();
+      openTray(headingText(h), '');
+    });
+  });
+
+  // Selection → floating ask button
+  var floater = null;
+  document.addEventListener('mouseup', function(){
+    setTimeout(function(){
+      var sel = window.getSelection();
+      if (floater) { floater.remove(); floater = null; }
+      if (!sel || sel.isCollapsed) return;
+      var text = sel.toString().trim();
+      if (text.length < 3) return;
+      var r = sel.getRangeAt(0).getBoundingClientRect();
+      floater = document.createElement('button');
+      floater.className = 'askbtn'; floater.type = 'button'; floater.textContent = 'ask';
+      floater.style.position = 'fixed';
+      floater.style.left = Math.max(8, Math.min(window.innerWidth - 70, r.left)) + 'px';
+      floater.style.top  = Math.max(8, r.top - 30) + 'px';
+      var section = nearestHeading(sel.anchorNode);
+      floater.addEventListener('mousedown', function(e){ e.preventDefault(); });
+      floater.addEventListener('click', function(){
+        openTray(section, text);
+        if (floater) { floater.remove(); floater = null; }
+      });
+      document.body.appendChild(floater);
+    }, 10);
+  });
+
+  function compose(){
+    // The exact shape the session's monitor parses: section line, quote line, question line.
+    return '**' + ctxSection + '**\n' +
+           '   > ' + (ctxQuote ? ctxQuote.replace(/\s+/g,' ').slice(0,400) : '(nothing highlighted)') + '\n' +
+           '   Q: ' + qbox.value.trim();
+  }
+
+  function send(){
+    var q = qbox.value.trim();
+    if (!q) { note.className = 'err'; note.textContent = 'Type a question first.'; return; }
+    var body = compose();
+    if (!LIVE){
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(body).then(function(){
+          note.className = ''; note.textContent = 'Copied to clipboard — paste it into the session.';
+        }, function(){
+          note.className = 'err'; note.textContent = 'Could not copy. Select the text manually.';
+        });
+      } else {
+        note.className = 'err'; note.textContent = 'No clipboard here — copy your question manually.';
+      }
+      return;
+    }
+    sendbtn.disabled = true;
+    note.className = ''; note.textContent = 'Sending…';
+    fetch('/questions', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ doc: location.pathname.replace(/^\//,'') || 'latest', text: body })
+    }).then(function(r){
+      sendbtn.disabled = false;
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      note.className = '';
+      note.textContent = '✓ Sent. The session is watching questions.md — if nothing comes back, say “read my questions”.';
+      qbox.value = '';
+    }).catch(function(e){
+      sendbtn.disabled = false;
+      note.className = 'err';
+      note.textContent = 'Send failed (' + e.message + '). Is the server still running? python3 scripts/explainer-serve.py';
+    });
+  }
+
+  sendbtn.addEventListener('click', send);
+  closebtn.addEventListener('click', function(){ tray.classList.remove('on'); });
+  qbox.addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); send(); }
+    if (e.key === 'Escape') tray.classList.remove('on');
+  });
+})();
+</script>
+</body>
+</html>
