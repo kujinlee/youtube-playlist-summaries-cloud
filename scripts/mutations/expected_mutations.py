@@ -2523,7 +2523,9 @@ EXPECTED_MUTATIONS = {
     # (and no other note alone), the last line passes goal-tree's `is_snapshot`, no bytecode written and the setting
     # put back, the MAIN checkout's log read, the loader, goal-tree and checkout given are the ones used, and the
     # "every step is done" line is not a late merge.
-    "scripts/check-stalled-work.py": 151,
+    # ⟳ 2026-12-02, PR #678 (backlog #614): 151 -> 152, none retired. One new: HALF_RE rewritten equivalently ([0-9]
+    # for \d) is killed by the twin case that binds it to codex-review.py's literal HALF_NAME_RE.
+    "scripts/check-stalled-work.py": 152,
     # backlog #399 (2026-10-30): the usage pacing hook's rules, its override and its two hook paths.
     # ⟳ PR #446 r1 fold: 27 -> 63. One retired with its subject (the REFUSE text no longer names the
     # override, so "drops the override hint" became its inverse) and 37 new: the timestamp bounds, the

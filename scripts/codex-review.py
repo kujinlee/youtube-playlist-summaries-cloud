@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900]
-  scripts/codex-review.py --self-test  # 238 cases
+  scripts/codex-review.py --self-test  # 237 cases
 
 Exit codes:  0 = a real review was written and promoted
              1 = no candidate produced one (the gate did NOT run) — fall back to a Claude half
@@ -120,9 +120,12 @@ HALVES = _rounds.HALVES
 # backlog #614: a PROMPT saved under a review half's name (`<subject>-r<N>-<claude|codex>.md`) is reported by
 # `check-stalled-work.py --scratch` as an UNPROCESSED half on every prompt. Its content cannot tell a prompt from a
 # truncated half (PR #678 r1 and r2, both High), so the fix is at the SOURCE: such a prompt name is refused. The
-# shape is IMPORTED from the reporter (`HALF_RE`), so what is refused here is exactly what it reports.
-_stalled = import_module("check-stalled-work")
-HALF_NAME_RE = _stalled.HALF_RE
+# shape is a LITERAL TWIN of the reporter's `HALF_RE` (scripts/check-stalled-work.py), NOT an import: this file ships
+# in the marketplace package 'recall' and check-stalled-work.py is an exclusion, so importing it would pull the
+# unshipped reporter (and the hook it executes) into the package (check-shipping-sets.py, PR #678 CI red). The twins
+# are bound by check-stalled-work.py's --self-test: a pattern-equality case and the ⭐ #614 identity case (refused
+# here ⇔ reported there, over an independent list). Edit both or neither.
+HALF_NAME_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-(?P<who>claude|codex)\.md$")
 PROMPT_NAME_RULE = "name prompts prompt-*.txt"
 
 
@@ -2447,16 +2450,13 @@ def _self_test_body() -> int:
          for t in ("e.g. prompt-x-r1-codex.txt", "prompt-prompt-")], [True, False])
     chk("#614: `prompt-x-r1-codex.txt` — the documented name — is accepted, and so is no prompt file",
         (prompt_name_refusal("/s/prompt-x-r1-codex.txt"), prompt_name_refusal(None)), (None, None))
-    # ⭐ IDENTITY: an INDEPENDENT literal list, refused exactly when check-stalled-work would REPORT the name
-    # (`unfolded` with no coordinator doc). The shape is imported; this binds the import to the reporter's reading
-    # of it, so a private copy or a narrowed `match` here cannot drift from what --scratch reports.
+    # An INDEPENDENT literal list with both answers. The ⭐ identity case (refused here ⇔ reported by
+    # check-stalled-work) lives in check-stalled-work.py's --self-test: this file may not import that one (shipping).
     _names = ("s6-r1-codex.md", "w2spec-r12-claude.md", "a-b-r3-claude.md", "s6-r1-coordinator.md",
               "s6-codex-r1.md", "prompt-s6-r1-codex.txt", "s6-r1-codex.txt", "s6-r1-codex.md.bak", "notes.md")
-    chk("⭐ #614 identity: refused ⇔ check-stalled-work --scratch reports the name, over an independent list",
+    chk("#614: over an independent list, exactly the three half-shaped `.md` names are refused (3 refused, 6 accepted)",
         [(n, prompt_name_refusal(n) is not None) for n in _names],
-        [(n, _stalled.unfolded(n, {})) for n in _names])
-    chk("#614 identity: …and that list holds both answers (3 refused, 6 accepted), so it cannot pass vacuously",
-        [prompt_name_refusal(n) is not None for n in _names], [True] * 3 + [False] * 6)
+        [(n, i < 3) for i, n in enumerate(_names)])
     # Driven through the real CLI. NO DISPATCH IS REACHABLE: `--out` and `--review-id` are omitted, so with the
     # refusal removed argparse/the id check stops it — with a DIFFERENT sentence, which the case tells apart.
     _rc_p, _msg_p = _cli("--prompt-file", "/tmp/nowhere-614/s6-r1-codex.md")
@@ -2478,7 +2478,7 @@ def _self_test_body() -> int:
     with tempfile.TemporaryDirectory() as _sb, tempfile.TemporaryDirectory() as _sbx:
         _sbs = os.path.join(_sb, "scripts")
         os.makedirs(_sbs)
-        for _n in ("codex-review.py", "check-review-rounds.py", "codex-frontier-model.py", "check-stalled-work.py"):
+        for _n in ("codex-review.py", "check-review-rounds.py", "codex-frontier-model.py"):
             shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), _n),
                         os.path.join(_sbs, _n))
         _sbv = os.path.join(_sb, "docs", "reviews", "verdicts")
@@ -2903,7 +2903,7 @@ def _self_test_body() -> int:
         # The wrapper, filed inside worktree A exactly as it is filed inside the main checkout.
         _was = os.path.join(_wa, "scripts")
         os.makedirs(_was)
-        for _n in ("codex-review.py", "check-review-rounds.py", "codex-frontier-model.py", "check-stalled-work.py"):
+        for _n in ("codex-review.py", "check-review-rounds.py", "codex-frontier-model.py"):
             shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), _n),
                         os.path.join(_was, _n))
         os.makedirs(os.path.join(_wa, "docs", "reviews", "verdicts"))

@@ -1083,15 +1083,15 @@
     "expect": "#614: the CLI refuses a half-named --prompt-file with rc 2 and the naming rule, before any other check"
   },
   {
-    "name": "#614: a private, NARROWED copy of the half shape (codex only) instead of the reporter's HALF_RE",
+    "name": "#614: the literal twin of the reporter's HALF_RE is NARROWED (codex only)",
     "file": "scripts/codex-review.py",
     "edits": [
       [
-        "HALF_NAME_RE = _stalled.HALF_RE\n",
+        "HALF_NAME_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>claude|codex)\\.md$\")\n",
         "HALF_NAME_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>codex)\\.md$\")\n"
       ]
     ],
-    "expect": "⭐ #614 identity: refused ⇔ check-stalled-work --scratch reports the name, over an independent list"
+    "expect": "#614: over an independent list, exactly the three half-shaped `.md` names are refused (3 refused, 6 accepted)"
   },
   {
     "name": "#614: the refusal no longer names the rule (prompt-*.txt)",
