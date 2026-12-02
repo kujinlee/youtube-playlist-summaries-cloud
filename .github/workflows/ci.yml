@@ -955,7 +955,7 @@ jobs:
       - name: check-explain-wave1 self-test
         run: python3 scripts/check-explain-wave1.py --self-test
       - name: explain wave-1 targets hold (the ratchet)
-        run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook
+        run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,subset-gate-fires
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
       - name: check-regen-features-hook self-test
@@ -966,6 +966,10 @@ jobs:
       # its declaration. The installed tree is rebuilt from shipping-sets.json, so no `claude` is needed here.
       - name: shipping-set declaration is closed
         run: python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json
+      # Explain wave 1, plan Task 6 (backlog #762): the same closure over ONLY the subset's components, so a load of a
+      # package file the explain plugin does not carry is a gap here while the whole-package run calls it closed.
+      - name: shipping subset explain-wave-1 is closed
+        run: python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json docs/marketplace/components.json --subset explain-wave-1
 
       # The publishability scan (plan Tasks 8-12, spec §5): what couples each component to this repository.
       - name: check-publishability self-test

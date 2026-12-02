@@ -2,9 +2,10 @@
 """The component map, checked for completeness against what is on disk (marketplace-inventory plan, Task 5;
 spec §3: "every supporting artifact maps to a component, to a package, or to a written exclusion").
 
-    python3 scripts/check-shipping-sets.py --self-test  # 202 cases
+    python3 scripts/check-shipping-sets.py --self-test  # 213 cases
     python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP]
+    python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP] --subset NAME
     python3 scripts/check-shipping-sets.py --component-closure MAP COMPONENT (--subset NAME | --expect ID,ID,...) [--inventory PATH]
 
 `--component-closure` (explain wave 1, backlog #762) prints the components the closure of COMPONENT reaches and the
@@ -14,6 +15,14 @@ one line `<component>: <N> components, <H> h next-project, <P> h public` summed 
 on equality; 1 otherwise; 2 CANNOT RUN (an unreadable map or inventory, an unknown component or subset, a reached
 component with no inventory row). Edges are `file_edges`: `exec_edges` on every file, plus `read_tokens` on
 Markdown, followed only under `.agents/skills/`; reaching one file of a component brings in the whole component.
+
+`--closure ... --subset NAME` (explain wave 1, plan Task 6) materialises only the installed files of the subset's
+components, from its package's declaration, and runs the closure over that tree with the subset's files as the
+declaration: each gap prints as `NAME: gap: <path> — ...`, then the same `NAME: unresolved: ...` lines and hand-off
+tally as the whole-package run (`closure_notes`), and the last line is `<n> gaps`; rc 0 at zero, 1 with gaps (or
+REFUSED, which includes a subset that carries no skill), 2 CANNOT RUN for an unknown subset or a subset component the
+declaration lacks. Unresolved loads are listed and are not gaps, in both modes (backlog #780). It runs no decision-5
+check, so it never needs `node_modules`.
 
 `--map` prints one line per gap and a last line `N gaps`; rc 0 at zero gaps, rc 1 otherwise. A map that breaks a
 rule (an exclusion with no reason, a component with no files, a package no `packages` entry names, ...) is REFUSED
@@ -1376,6 +1385,17 @@ def agreement(decl: dict, mine: dict) -> tuple[list[str], set[str]]:
     return gaps, omitted
 
 
+def closure_notes(name: str, reached: set[str]) -> list[str]:
+    """What a closure run SAYS beside its gaps, for the whole package and for a subset alike (PR #673 r1, Codex H1
+    = Claude L1): one `<name>: unresolved: rel:line — … listed, not checked` line per load the reader did not
+    resolve, then the hand-off tally. None of them is a gap, so none changes the rc — in either mode (backlog #780
+    asks whether an unresolved load should fail the closure)."""
+    return ([f"{name}: {r} — a load this reader did not resolve to a file in the tree: listed, not checked"
+             for r in sorted(reached, key=_line_order) if r.startswith(NOTES[2])]
+            + [f"{name}: {sum(r.startswith(NOTES[0]) for r in reached)} cwd-relative hand-off(s), "
+               f"{sum(r.startswith(NOTES[1]) for r in reached)} external read(s)"])
+
+
 def closure_main(sets: Path, map_path: Path, root: Path) -> int:
     lines, gaps = [], 0
     try:
@@ -1413,10 +1433,7 @@ def closure_main(sets: Path, map_path: Path, root: Path) -> int:
             gaps += len(found)
             lines += [f"{name}: {g}" for g in found]
             if plugin:
-                lines += [f"{name}: {r} — a load this reader did not resolve to a file in the tree: listed, not "
-                          "checked" for r in sorted(reached, key=_line_order) if r.startswith(NOTES[2])]
-                lines.append(f"{name}: {sum(r.startswith(NOTES[0]) for r in reached)} cwd-relative hand-off(s), "
-                             f"{sum(r.startswith(NOTES[1]) for r in reached)} external read(s)")
+                lines += closure_notes(name, reached)
             else:
                 lines.append(f"{name}: SKIPPED — reusable-workflow channel, no installed tree")
     except CannotRun as e:
@@ -1427,6 +1444,45 @@ def closure_main(sets: Path, map_path: Path, root: Path) -> int:
         return 1
     print("\n".join(lines + [f"{gaps} gaps"]))
     return 1 if gaps else 0
+
+
+def subset_closure_main(sets: Path, map_path: Path, name: str, root: Path) -> int:
+    """`--closure <sets> [<map>] --subset <name>` (explain wave 1, plan Task 6; spec §6, §8 Q3-A). Only the
+    installed files of the subset's components, taken from its package's declaration in `sets`, are materialised;
+    `closure` walks that tree and `closure_gaps` judges it with the SUBSET's files as the declaration, so a load of
+    a package file the subset does not carry is a gap here and closed in the whole-package run. The whole-package
+    checks that need `node_modules` (decision 5) are not run: they stay with the whole-package run."""
+    try:
+        packages = load_declaration(sets)
+        m = load_map(map_path, root)
+        if name not in m.subsets:
+            raise CannotRun(f"{name!r} is no subset of {map_path}")
+        pkg = m.subsets[name]["package"]
+        decl = packages.get(pkg)
+        if decl is None or decl["channel"] != "plugin":
+            raise CannotRun(f"subset {name!r}: the declaration {sets} has no plugin package {pkg!r}")
+        check_declaration(pkg, decl)
+        lacking = [cid for cid in m.subsets[name]["components"] if cid not in decl["components"]]
+        if lacking:
+            raise CannotRun(f"subset {name!r}: the declaration of {pkg!r} lacks its component(s) "
+                            f"{', '.join(lacking)}")
+        mine = {"installed_files": sorted({f for cid in m.subsets[name]["components"]
+                                           for f in decl["components"][cid]["files"]})}
+        if not any(f.startswith(INSTALLED_SKILLS) and f.endswith("/SKILL.md") for f in mine["installed_files"]):
+            # PR #673 r1 Codex M3: a subset with no skill has no root a user invokes, and its closure would pass
+            # over the scripts alone. Dropping ONE skill of several is the `closure-skill` target's to see.
+            raise Refused(f"subset {name!r} carries no skill (no {INSTALLED_SKILLS}*/SKILL.md): it has no root")
+        with tempfile.TemporaryDirectory() as t:
+            reached = closure(materialize(name, mine, root, Path(t)), root)
+        found = closure_gaps(mine, reached, root)
+    except CannotRun as e:
+        print(f"CANNOT RUN: {e}", file=sys.stderr)
+        return 2
+    except Refused as e:
+        print(f"REFUSED: {e}")
+        return 1
+    print("\n".join([f"{name}: {g}" for g in found] + closure_notes(name, reached) + [f"{len(found)} gaps"]))
+    return 1 if found else 0
 
 
 def main(argv=None, root: Path = REPO) -> int:
@@ -1449,7 +1505,10 @@ def main(argv=None, root: Path = REPO) -> int:
         return 1 if gaps else 0
     if argv[:1] == ["--component-closure"]:
         return component_closure_main(argv[1:], root)
-    if len(argv) in (2, 3) and argv[0] == "--closure":
+    if len(argv) in (4, 5) and argv[0] == "--closure" and argv[-2] == "--subset" and "--subset" not in argv[1:-2]:
+        return subset_closure_main(Path(argv[1]), Path(argv[2]) if len(argv) == 5
+                                   else Path(argv[1]).parent / "components.json", argv[-1], root)
+    if len(argv) in (2, 3) and argv[0] == "--closure" and "--subset" not in argv:
         # The map the roots come from: named, or `components.json` beside the declaration.
         return closure_main(Path(argv[1]), Path(argv[2]) if len(argv) == 3
                             else Path(argv[1]).parent / "components.json", root)
@@ -3019,6 +3078,80 @@ def _self_test_body() -> int:
              load_map(REPO / "docs/marketplace/components.json").subsets["explain-wave-1"]),
          ("comprehensibility", ["ask-answerer", "brief-compose", "contract-explainer-delivery", "explainer-serve",
                                 "fixture-git", "page-chrome", "page-markup", "skill-explain-topic"]))
+
+    # ---- `--closure … --subset` (explain wave 1, plan Task 6; spec §6, §8 Q3-A) ------------------------------------
+    # One package `pkg` of four components; the subset `w` is three of them. `far` is in the package and NOT in the
+    # subset, so a load of it is closed for the whole package and a gap for the subset — the one observation that
+    # tells the subset's declaration from the package's.
+    def sub_world(a_text: str, counts=None, subsets=None) -> tuple[Path, str, str]:
+        r = tree({".agents/skills/s/SKILL.md": "Run `python3 scripts/a.py`.\n", "scripts/a.py": a_text,
+                  "scripts/b.py": "", "scripts/far.py": ""})
+        ids = {"skill-s": ".agents/skills/s/SKILL.md", "a": "scripts/a.py", "b": "scripts/b.py",
+               "far": "scripts/far.py"}
+        (r / "components.json").write_text(json.dumps({
+            "measured_at": "x", "packages": {"pkg": {"channel": "plugin"}},
+            "components": [comp(cid, [f]) for cid, f in ids.items()], "exclusions": [],
+            "subsets": subsets if subsets is not None else {"w": {"package": "pkg", "components": ["skill-s", "a", "b"]}}}))
+        sets = sets_file(r, {"pkg": {"channel": "plugin", "installed_files": sorted(installed_path(f) for f in ids.values()),
+                                     "components": {cid: {"files": [installed_path(f)],
+                                                          "expected_count": (counts or {}).get(cid, 1)}
+                                                    for cid, f in ids.items()}}}, with_map=False)
+        return r, sets, str(r / "components.json")
+    GAP_FAR = "w: gap: scripts/far.py — the package's own text reaches it, and its declaration omits it"
+    W_TALLY = "w: 1 cwd-relative hand-off(s), 0 external read(s)"   # the SKILL.md's `python3 scripts/a.py`
+    s_ok, s_ok_sets, s_ok_map = sub_world("x = 1\n")
+    case("--closure --subset: a closed subset is rc 0, its hand-off tally, then `0 gaps` (behaviour 1)",
+         lambda: clo("--closure", s_ok_sets, s_ok_map, "--subset", "w", root=s_ok), (0, [W_TALLY, "0 gaps"], ""))
+    s_far, s_far_sets, s_far_map = sub_world("import far\n")
+    case("--closure --subset: a subset file that loads a package file outside the subset is rc 1, the gap named "
+         "under the SUBSET's name, then `1 gaps` (behaviour 2)",
+         lambda: clo("--closure", s_far_sets, s_far_map, "--subset", "w", root=s_far),
+         (1, [GAP_FAR, W_TALLY, "1 gaps"], ""))
+    case("--closure --subset: the map defaults to components.json beside the declaration, as without --subset",
+         lambda: clo("--closure", s_far_sets, "--subset", "w", root=s_far), (1, [GAP_FAR, W_TALLY, "1 gaps"], ""))
+    s_in, s_in_sets, s_in_map = sub_world("import b\n")
+    case("--closure --subset: a load of a file inside the subset is rc 0, `0 gaps` (behaviour 3)",
+         lambda: clo("--closure", s_in_sets, s_in_map, "--subset", "w", root=s_in), (0, [W_TALLY, "0 gaps"], ""))
+    case("--closure without --subset is unchanged: the package that loads `far` is closed as a whole, and the "
+         "map's `subsets` changes nothing (behaviour 4)",
+         lambda: clo("--closure", s_far_sets, s_far_map, root=s_far),
+         (0, ["pkg: 1 cwd-relative hand-off(s), 0 external read(s)", "0 gaps"], ""))
+    for u_why, u_argv in (("an unknown subset", ["--subset", "nope"]),
+                          ("a subset component the package's declaration lacks", None)):
+        def u_run(u_argv=u_argv):
+            if u_argv is not None:
+                return clo("--closure", s_ok_sets, s_ok_map, *u_argv, root=s_ok)
+            r, sets, mp = sub_world("x = 1\n")
+            d = json.loads(Path(sets).read_text())
+            del d["packages"]["pkg"]["components"]["b"]
+            d["packages"]["pkg"]["installed_files"].remove("scripts/b.py")
+            Path(sets).write_text(json.dumps(d))
+            return clo("--closure", sets, mp, "--subset", "w", root=r)
+        case(f"--closure --subset: {u_why} is rc 2, CANNOT RUN on stderr, nothing on stdout (behaviour 5)",
+             lambda u_run=u_run: (lambda g: (g[0], g[1], g[2].startswith("CANNOT RUN: ")))(u_run()), (2, [], True))
+    case("--closure --subset: a declaration that breaks its own arithmetic is REFUSED, rc 1, and no `gap:` line "
+         "(behaviour 6)",
+         lambda: (lambda r: clo("--closure", r[1], r[2], "--subset", "w", root=r[0]))(sub_world("x = 1\n", {"a": 2})),
+         (1, ["REFUSED: pkg: component 'a' declares expected_count 2 for 1 file(s)"], ""))
+    # PR #673 r1, Codex H1 = Claude L1: a load the reader cannot resolve is LISTED by the subset run exactly as by the
+    # whole-package run, and the rc rule is the same — neither counts it as a gap (backlog #780 asks whether both
+    # should). The literal is independent of `closure_notes`.
+    s_un, s_un_sets, s_un_map = sub_world("import runpy, sys\nrunpy.run_path(sys.argv[1])\n")
+    un_said = ": unresolved: scripts/a.py:2 — a load this reader did not resolve to a file in the tree: listed, not checked"
+    case("--closure --subset: an unresolved load (runpy of argv) is listed under the subset's name with the hand-off "
+         "tally, and the rc is the whole-package run's (PR #673 r1 H1)",
+         lambda: (clo("--closure", s_un_sets, s_un_map, "--subset", "w", root=s_un),
+                  clo("--closure", s_un_sets, s_un_map, root=s_un)),
+         ((0, ["w" + un_said, W_TALLY, "0 gaps"], ""),
+          (0, ["pkg" + un_said, "pkg: 1 cwd-relative hand-off(s), 0 external read(s)", "0 gaps"], "")))
+    # PR #673 r1, Codex M3: a subset with no skill has no root; it is REFUSED, never a pass over its scripts alone.
+    s_ns = sub_world("x = 1\n", subsets={"w": {"package": "pkg", "components": ["a", "b"]}})
+    case("--closure --subset: a subset that carries no skill is REFUSED, rc 1, no `gap:` line (PR #673 r1 M3)",
+         lambda: clo("--closure", s_ns[1], s_ns[2], "--subset", "w", root=s_ns[0]),
+         (1, ["REFUSED: subset 'w' carries no skill (no skills/*/SKILL.md): it has no root"], ""))
+    case("--closure --subset: a flag with no name, or a second --subset, is a usage error, rc 2",
+         lambda: [quiet(lambda a=a: main(["--closure", s_ok_sets, s_ok_map, *a], s_ok))
+                  for a in (["--subset"], ["--subset", "w", "--subset", "w"])], [2, 2])
 
     print(f"{ok}/{ok + fail} self-test cases passed")
     return 1 if fail else 0
