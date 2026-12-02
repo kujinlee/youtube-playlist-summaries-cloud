@@ -2459,17 +2459,25 @@ retraction is kept beside the reasoning it replaces.
       this bullet has; ⚠ **4 were RETARGETED rather than retired**, because their anchors broke while the
       rules they measure survived, and retiring those would have dropped live coverage silently.
 - [x] **The D1 checkpoint (marketplace plan Task 21, human step H4) is ANSWERED — owner 2026-11-23 21:31.** The bar is "my next project", except that a component within 1 h of its public bar pays the public bar; the seven-wave queue is the phase-1 order (waves 1–4 first, 13.25 h argued, re-priced after waves 1–2); soft-edge cuts A–D are wave-1 work before anything is published; the goal tree ships as-is with its conventions documented. Recorded in the plan's H4 row. **Next:** explain-plugin wave 1, after node-tree S5 (owner 11-28). Nothing is published (H6 stays human).
-- [ ] **Explain-plugin wave 1** (spec `docs/superpowers/specs/2026-11-29-explain-plugin-wave-1-design.md`, plan
+- [x] **Explain-plugin wave 1** (DONE when S7 merges: S1–S6 merged, S7 is this box's own pull request; acceptance rc 0 recorded in `docs/marketplace/wave-1-acceptance.md`) (spec `docs/superpowers/specs/2026-11-29-explain-plugin-wave-1-design.md`, plan
       `docs/superpowers/plans/2026-11-29-explain-plugin-wave-1.md`). Each target is a named case of
       `scripts/check-explain-wave1.py`; a slice is done when its targets join CI's `--require`. One box per slice:
   - [x] **S1** `explain-w1-s1-instruments` (Task 1) — the `explain-wave-1` subset, `--component-closure`, and the
         15 targets as cases (2 required; backlog #762 closed). Ticked in the slice's own pull request.
-  - [ ] **S2** `explain-w1-s2-serve-copy` (Task 2) — the serve copy's code lives in the server.
-  - [ ] **S3** `explain-w1-s3-registration` (Tasks 3, 4) — registration and the three Refresh states (cut A).
-  - [ ] **S4** `explain-w1-s4-hook-cases` (Task 5) — the hook's cases ship with the hook (cut D).
-  - [ ] **S5** `explain-w1-s5-gate` (Tasks 6, 7) — the `--closure` subset gate in CI; the cuts' spend-log row.
-  - [ ] **S6** `explain-w1-s6-fresh-repo` (Tasks 8, 9, 10) — rc 4, self-built fixtures, a per-project page root.
-  - [ ] **S7** `explain-w1-s7-acceptance` (Tasks 11, 12) — the acceptance record, the component row, the ticks.
+  - [x] **S2** `explain-w1-s2-serve-copy` (Task 2) — the serve copy's code lives in the server. PR #666, `a9e772ee`.
+  - [x] **S3** `explain-w1-s3-registration` (Tasks 3, 4) — registration and the three Refresh states (cut A). PR #668
+        `fec86e6f` (Task 3), PR #670 `4d2f76f8` (Task 4).
+  - [x] **S4** `explain-w1-s4-hook-cases` (Task 5) — the hook's cases ship with the hook (cut D). PR #671, `4f787f39`.
+  - [x] **S5** `explain-w1-s5-gate` (Tasks 6, 7) — the `--closure` subset gate in CI; the cuts' spend-log row. PR #673
+        `e64790d5` (Task 6); Task 7's row was written in S7's pull request (the brief moved it there).
+  - [x] **S6** `explain-w1-s6-fresh-repo` (Tasks 8, 9, 10) — rc 4, self-built fixtures, a per-project page root. PR #674,
+        `6f393434`.
+  - [x] **S7** `explain-w1-s7-acceptance` (Tasks 7, 11, 12) — the acceptance record
+        (`docs/marketplace/wave-1-acceptance.md`), the component row (measured 14.17 h over 35 agent runs,
+        against the argued 4.75 h and 8.75 h; `docs/marketplace/spend-log.md`), the ticks. PR #676, ticked in its own pull request.
+        Human step W1-H2 decided: no tier-A re-run on the stranger account (the plan runs none).
+  - **Next:** waves 3–7 are re-priced only after wave 2 is measured (marketplace plan H4); wave 2 (backlog page)
+        needs its own spec, approved by the owner, before it is planned.
 - [ ] **The owner's own item, unchanged:** the C5 content review of effort (1)'s 157 memory files,
       now **deliverable 11**; until it lands the corpus cannot be graded `SHIP`.
 - [ ] **NOT CONVERGED. One review round is DEFERRED, by the owner's decision of 2026-10-17** —
