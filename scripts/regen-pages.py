@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 128 cases
+    python3 scripts/regen-pages.py --self-test             # 130 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -891,6 +891,19 @@ def _self_test_cases() -> int:
           _server().unwatchable(PAGE_SOURCES, ROOT), sorted(k for k, v in PAGE_SOURCES.items() if not v),
           REGEN_TIMEOUTS),
          (_live, False, _live, [], sorted(k for k, why in _exempt.items() if why), {"goal-tree": 60}))
+
+    # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): MOVED here, under their names, from the server's suite, which
+    # now builds its own archive records and ships. These two read THIS repository's tracked archive records, so
+    # nothing that checked them is lost; this suite is this repository's own, outside the shipped set.
+    def _archive_text(name: str) -> str:
+        try:
+            return (ROOT / "docs" / "explainers" / name).read_text(encoding="utf-8")
+        except OSError as e:
+            return f"unreadable: {e}"
+    case("...and its archive record is a real, tracked file that says it is ARCHIVED",
+         "ARCHIVED" in _archive_text("dashboard-archive.html"), True)
+    case("...and the archive it redirects to is a real, tracked file that says it is ARCHIVED",
+         "ARCHIVED" in _archive_text("work-lines-archive.html"), True)
 
     def _table_lives_here() -> tuple[bool, bool, bool]:
         """Plan Task 3 behaviour 13: (REGENERABLE is a module-level literal, EXPLAINER_PAGE_RUNNER is a module-level

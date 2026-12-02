@@ -121,8 +121,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    src = find_source(a.source, exclude=out)",
-        "    src = find_source(a.source)"
+        "    src = find_source(a.source, root=root, exclude=out)",
+        "    src = find_source(a.source, root=root)"
       ]
     ],
     "expect": [
@@ -1666,5 +1666,221 @@
     "expect": [
       "choices: a click sends `Q: ANSWER: <the choice's text>` in the tray's three-line shape"
     ]
+  },
+  {
+    "name": "the real half calls an existing, empty directory NOT RUN (explain wave 1 Task 9)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        n, refused = _compose_set(project / \"docs\" / \"explainers\")\n        return \"ran\", n >= 20 and refused == []\n",
+        "        n, refused = _compose_set(project / \"docs\" / \"explainers\")\n        return (\"ran\", n >= 20 and refused == []) if n else (\"not run\", \"empty\")\n"
+      ]
+    ],
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named; in THIS repository 20 good fragments pass and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own passing pages is NOT RUN (explain wave 1 Task 9, S6 r1)"
+  },
+  {
+    "name": "the real half decides 'this repository' by docs/explainers existing again, not by the marker (S6 r1)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if not fixture_git.is_source_repository(project):\n            return \"not run\", f\"{project.name} is not this repository",
+        "        if not (project / \"docs\" / \"explainers\").is_dir():\n            return \"not run\", f\"{project.name} is not this repository"
+      ]
+    ],
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named; in THIS repository 20 good fragments pass and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own passing pages is NOT RUN (explain wave 1 Task 9, S6 r1)"
+  },
+  {
+    "name": "the fixture half's set names no refused fragment (explain wave 1 Task 9)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        return len(found), [f.name for f in found if _msg(f.read_text(encoding=\"utf-8\"))]\n",
+        "        return len(found), []\n"
+      ]
+    ],
+    "expect": "fixture (written by the suite): a canonical fragment composes and a refused one is named; in THIS repository 20 good fragments pass and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own passing pages is NOT RUN (explain wave 1 Task 9, S6 r1)"
+  },
+  {
+    "name": "served_root ignores EXPLAINER_SERVE_ROOT, so a project's pages land in ~/explainers (explain wave 1 Task 10)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    raw = (env.get(\"EXPLAINER_SERVE_ROOT\") or \"\").strip()\n",
+        "    raw = (env.get(\"EXPLAINER_SERVE_ROOT_X\") or \"\").strip()\n"
+      ]
+    ],
+    "expect": [
+      "main lifts from the OTHER page, not the one it is overwriting",
+      "⭐ EXPLAINER_SERVE_ROOT roots the composer: the page is written under it, its tray is lifted from it, and nothing under ~/explainers is read or written (explain wave 1 Task 10)",
+      "...and unset (or blank) it is ~/explainers, as before (explain wave 1 Task 10)"
+    ]
+  },
+  {
+    "name": "the no-tray refusal drops the remedy, so a project's first page has no way forward (explain wave 1 Task 10)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        f\"it. For a project's first page, re-run with\\n  {SEED_REMEDY}\"\n",
+        "        f\"it.\"\n"
+      ]
+    ],
+    "expect": "⭐ an empty root with no --source is refused, and the refusal's last line gives the --source argument; so does a missing ~/explainers (explain wave 1 Task 10)"
+  },
+  {
+    "name": "the missing-directory refusal drops the remedy (explain wave 1 Task 10)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                         f\"create it and re-run with\\n  {SEED_REMEDY}\")",
+        "                         f\"create it.\")"
+      ]
+    ],
+    "expect": "⭐ an empty root with no --source is refused, and the refusal's last line gives the --source argument; so does a missing ~/explainers (explain wave 1 Task 10)"
+  },
+  {
+    "name": "the composer changes the tray script it emits and the seed is not re-shipped (explain wave 1 Task 10, S6 r2: on compose_page, the one path main and seed_now share)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    return compose(content, title, css, markup, script, generated_at)\n",
+        "    return compose(content, title, css, markup, script.replace(\"</script>\", \"/* a tray change */</script>\"), generated_at)\n"
+      ]
+    ],
+    "expect": "⭐ the seed is current: the shipped seed's bytes equal the whole page this composer emits for the seed's fragment with the tray of this repository's newest page (explain wave 1 Task 10, S6 r2)"
+  },
+  {
+    "name": "the shipped seed drifts from the page the composer emits (S6 r2; the harness mutates scripts only, so the seed's text is altered where seed_is_current reads it)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    seed = (repo / SEED_PAGE).read_text(encoding=\"utf-8\") if (repo / SEED_PAGE).is_file() else \"\"\n",
+        "    seed = (repo / SEED_PAGE).read_text(encoding=\"utf-8\").replace(\"#qbox{width:100%\", \"#qbox{width:99%\") if (repo / SEED_PAGE).is_file() else \"\"\n"
+      ]
+    ],
+    "expect": "⭐ the seed is current: the shipped seed's bytes equal the whole page this composer emits for the seed's fragment with the tray of this repository's newest page (explain wave 1 Task 10, S6 r2)"
+  },
+  {
+    "name": "the composer no longer accepts a fresh project's missing docs/explainers (S6 r1, re-anchored S6 r2)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if not own.exists():\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)"
+  },
+  {
+    "name": "the composer accepts ANY missing root, a typo included (S6 r1, re-anchored S6 r2)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if (own.name == \"explainers\" and own.parent.name == \"docs\"\n            and own.parent.parent.resolve() == pathlib.Path.cwd().resolve()):\n",
+        "    if True:\n"
+      ]
+    ],
+    "expect": "⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)"
+  },
+  {
+    "name": "the extractor changes the #qbox width and the seed is not re-shipped (S6 r2, Codex H1's own repro)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        css = style[begin + len(TRAY_BEGIN):marked_end].strip()   # the STATED boundary\n",
+        "        css = style[begin + len(TRAY_BEGIN):marked_end].strip().replace(\"#qbox{width:100%\", \"#qbox{width:99%\")   # the STATED boundary\n"
+      ]
+    ],
+    "expect": "⭐ the seed is current: the shipped seed's bytes equal the whole page this composer emits for the seed's fragment with the tray of this repository's newest page (explain wave 1 Task 10, S6 r2)"
+  },
+  {
+    "name": "the seed check applies extract_tray to BOTH operands again, so an extractor change is invisible (S6 r2, the r1 design)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    return bool(seed) and now is not None and seed == now\n",
+        "    return bool(seed) and now is not None and extract_tray(seed) == extract_tray(now)\n"
+      ]
+    ],
+    "expect": "⭐ an extractor change the seed was not re-shipped for goes red: with extract_tray emitting #qbox at width 99%, the shipped seed is no longer current (S6 r2, Codex H1)"
+  },
+  {
+    "name": "--reship-seed writes something other than the page seed_now emits (S6 r2)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        dest.write_text(doc, encoding=\"utf-8\")\n",
+        "        dest.write_text(doc + \"\\n\", encoding=\"utf-8\")\n"
+      ]
+    ],
+    "expect": "--reship-seed writes exactly the page seed_now emits (S6 r2)"
+  },
+  {
+    "name": "a symlinked component of the project's page root is not refused (S6 r2, Codex M1)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "            if c.is_symlink():\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ a page root reached through a symlinked docs/ is refused naming EXPLAINER_SERVE_ROOT, and nothing is created outside the project — for a valid fragment and an invalid one (S6 r2, Codex M1)",
+      "⭐ a page root that is itself a symlink — to an existing directory or a dangling one — is refused naming EXPLAINER_SERVE_ROOT, and nothing is written or created there (S6 r2, Codex M1)"
+    ]
+  },
+  {
+    "name": "only docs/explainers is lstat-checked, so a symlinked docs/ passes (S6 r2, Codex M1)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        for c in (own.parent, own):\n",
+        "        for c in (own,):\n"
+      ]
+    ],
+    "expect": "⭐ a page root reached through a symlinked docs/ is refused naming EXPLAINER_SERVE_ROOT, and nothing is created outside the project — for a valid fragment and an invalid one (S6 r2, Codex M1)"
+  },
+  {
+    "name": "only docs/ is lstat-checked, so a symlinked docs/explainers passes (S6 r2, Codex M1)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "(own.parent, own)",
+        "(own.parent,)"
+      ]
+    ],
+    "expect": "⭐ a page root that is itself a symlink — to an existing directory or a dangling one — is refused naming EXPLAINER_SERVE_ROOT, and nothing is written or created there (S6 r2, Codex M1)"
+  },
+  {
+    "name": "the page root is resolved before the project test again (S6 r2, Codex M1's cause)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    own = pathlib.Path(os.path.abspath(p))\n",
+        "    own = p.resolve()\n"
+      ]
+    ],
+    "expect": "⭐ a page root reached through a symlinked docs/ is refused naming EXPLAINER_SERVE_ROOT, and nothing is created outside the project — for a valid fragment and an invalid one (S6 r2, Codex M1)"
+  },
+  {
+    "name": "a docs/ that is a file is not refused, so compose dies with a traceback (S6 r2)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "            if c.exists() and not c.is_dir():\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "a project whose docs is a FILE is refused naming EXPLAINER_SERVE_ROOT, never a traceback (S6 r2)"
+  },
+  {
+    "name": "served_root creates the root before the page composes, so an invalid fragment leaves it behind (S6 r2, Codex M1)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "            return own\n",
+        "            own.mkdir(parents=True)\n            return own\n"
+      ]
+    ],
+    "expect": "⭐ a fresh project's compose with an invalid fragment, or a missing --source, creates nothing — the root is made only after the page composes (S6 r2, Codex M1)"
   }
 ]

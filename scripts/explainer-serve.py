@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 417 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 416 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), or a fork whose child never
 answered with this start's token (the parent reaps it; the child's reason, if it gave one, is in `<ROOT>/.serve.log`);
@@ -4911,10 +4911,9 @@ def _self_test_body() -> int:
              lambda: [retired_target(u, REPO / "docs" / "explainers")
                       for u in ("/dashboard", "/dashboard.html", "dashboard.html")]
              == ["/dashboard-archive"] * 3)
-        case("...and its archive record is a real, tracked file that says it is ARCHIVED",
-             lambda: "ARCHIVED" in (REPO / "docs/explainers/dashboard-archive.html").read_text())
-        case("...and the archive it redirects to is a real, tracked file that says it is ARCHIVED",
-             lambda: "ARCHIVED" in (REPO / "docs/explainers/work-lines-archive.html").read_text())
+        # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): the two cases that read this repository's tracked archive
+        # records moved, under their names, to `regen-pages.py`'s suite. This suite builds its own archive records
+        # (`archive_round_trip`, below), so it runs every case in a tree that holds only the wave-1 set.
 
         # ⚠ THE SHIPPED FUNCTION, not a copy of its rule. See `stale_verdict`'s docstring:
         # the first draft defined the comparison again right here, which would have kept
@@ -5892,6 +5891,43 @@ def _self_test_body() -> int:
                     return fn(_sr)
                 finally:
                     globals()["ROOT"] = _real_root
+
+        # ⟳ explain wave 1, plan Task 9: the archive records, built by the suite. True when, at page root `root`,
+        # both retired urls answer 302 to their archive url through `do_GET` and that url serves a body holding
+        # `ARCHIVED`. The negative is this predicate's False at a root whose records lack the marker — inside
+        # the ONE passing case, never a failed case.
+        def archive_round_trip(root: pathlib.Path) -> bool:
+            _real_root = globals()["ROOT"]
+            globals()["ROOT"] = root
+            try:
+                for _retired, _archive in (("/dashboard", "/dashboard-archive"), ("/work-lines", "/work-lines-archive")):
+                    if _drive_redirect(_retired) != (302, _archive):
+                        return False
+                    _code, _body, _ = _drive_get(_archive)
+                    _text = _body.decode("utf-8", "replace") if isinstance(_body, bytes) else str(_body)
+                    if _code != 200 or "ARCHIVED" not in _text:
+                        return False
+                return True
+            finally:
+                globals()["ROOT"] = _real_root
+
+        def _archive_roots(marker: str):
+            import tempfile as _tfa
+            _d = pathlib.Path(_tfa.mkdtemp())
+            for _name in ("dashboard-archive.html", "work-lines-archive.html"):
+                (_d / _name).write_text(f"<!doctype html><title>an old page</title><p>{marker} — an invented record</p>")
+            return _d
+        def _archive_case():
+            import shutil as _sha
+            _good, _bad = _archive_roots("ARCHIVED"), _archive_roots("RETIRED LONG AGO")
+            try:
+                return archive_round_trip(_good), archive_round_trip(_bad)
+            finally:
+                _sha.rmtree(_good, ignore_errors=True)
+                _sha.rmtree(_bad, ignore_errors=True)
+        case("⭐ the retired urls round-trip to archive records the suite wrote: 302 through do_GET, then a body that "
+             "says ARCHIVED — and a root whose records lack the marker does not (explain wave 1 Task 9)",
+             lambda: _archive_case() == (True, False))
 
         def _symlink_to_live(r):                      # Codex Y2: a symlink NAMED work-lines.html -> live
             (r / "live.html").write_text("<p>a live page</p>")
@@ -7446,8 +7482,10 @@ def _self_test_body() -> int:
                 # ` — {exc}` suffix made a RAISING case's name unattributable (PR #668's sweep).
                 print(f"  [FAIL] {name}: got {type(exc).__name__}: {str(exc)[:200]!r} want no exception")
 
+    import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
+    not_run = fixture_git.report_not_run()
     print(f"self-test: {ok}/{len(cases)} passed")
-    return 0 if ok == len(cases) else 1
+    return fixture_git.suite_rc(ok, len(cases), not_run)
 
 
 def main() -> int:

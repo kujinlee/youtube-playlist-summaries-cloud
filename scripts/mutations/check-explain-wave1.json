@@ -237,5 +237,74 @@
       ]
     ],
     "expect": "subset rules: the `unresolved:` lines and the hand-off tally beside the gaps change neither rule (PR #673 r1 H1: the subset run prints them, as the whole-package run does)"
+  },
+  {
+    "name": "target 16 accepts a page under <HOME>/explainers (explain wave 1 Task 10)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    ok = (obs[\"rc\"] == 0 and len(pages) == 1 and qbox and not obs[\"home_explainers\"]\n",
+        "    ok = (obs[\"rc\"] == 0 and len(pages) == 1 and qbox\n"
+      ]
+    ],
+    "expect": "page-root-per-project: each defect alone is NOT MET — a refused compose, no page, two pages, a GET that is not 200, a page with no tray, a <HOME>/explainers that exists, a contract that runs the bootstrap, a contract that names it, a page root that existed BEFORE the compose (S6 r1)"
+  },
+  {
+    "name": "target 16 accepts a contract that names the bootstrap (explain wave 1 Task 10)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "          and BOOTSTRAP not in obs[\"edges\"] and not obs[\"names_bootstrap\"] and not obs[\"root_before\"])\n",
+        "          and BOOTSTRAP not in obs[\"edges\"] and not obs[\"root_before\"])\n"
+      ]
+    ],
+    "expect": "page-root-per-project: each defect alone is NOT MET — a refused compose, no page, two pages, a GET that is not 200, a page with no tray, a <HOME>/explainers that exists, a contract that runs the bootstrap, a contract that names it, a page root that existed BEFORE the compose (S6 r1)"
+  },
+  {
+    "name": "_env drops a root given without a port (explain wave 1 Task 10)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if port is not None or root is not None:\n",
+        "    if port is not None:\n"
+      ]
+    ],
+    "expect": "_env: a root names <tree>/<root> with no port and is NOT created — a first compose must meet it absent (S6 r1); a port alone keeps <tree>/explainers, created for the server"
+  },
+  {
+    "name": "target 16's fetch never reads the contract for a mention of the bootstrap (explain wave 1 Task 10)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            \"names_bootstrap\": Path(BOOTSTRAP).name in contract}",
+        "            \"names_bootstrap\": False}"
+      ]
+    ],
+    "expect": "fetch_page_root: over a second tree whose contract runs the bootstrap, the edge and the mention are both seen, and the rule is NOT MET"
+  },
+  {
+    "name": "target 16 accepts a page root that existed before the compose (S6 r1)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        " and not obs[\"root_before\"])\n",
+        ")\n"
+      ]
+    ],
+    "expect": "page-root-per-project: each defect alone is NOT MET — a refused compose, no page, two pages, a GET that is not 200, a page with no tray, a <HOME>/explainers that exists, a contract that runs the bootstrap, a contract that names it, a page root that existed BEFORE the compose (S6 r1)"
+  },
+  {
+    "name": "_env pre-creates a root given without a port again (S6 r1)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        env.update(EXPLAINER_SERVE_ROOT=str(tree / (root or \"explainers\")))\n",
+        "        env.update(EXPLAINER_SERVE_ROOT=str(tree / (root or \"explainers\")))\n        (tree / (root or \"explainers\")).mkdir(parents=True, exist_ok=True)\n"
+      ]
+    ],
+    "expect": [
+      "_env: a root names <tree>/<root> with no port and is NOT created — a first compose must meet it absent (S6 r1); a port alone keeps <tree>/explainers, created for the server",
+      "fetch_page_root: a composer that writes no page is seen to — rc and no page under docs/explainers, no GET, no <HOME>/explainers, and the page root ABSENT before the compose (S6 r1); and the run happened under the tree's own HOME and root"
+    ]
   }
 ]

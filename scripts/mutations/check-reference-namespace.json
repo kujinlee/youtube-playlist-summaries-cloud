@@ -297,5 +297,27 @@
     "expect": [
       "6.1 a bare #N added in an ask file under docs/asks/ is refused"
     ]
+  },
+  {
+    "name": "the shipped seed page is judged as prose again (explain wave 1 S6)",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "    if path in NOT_PROSE:\n        return False\n",
+        "    if False:\n        return False\n"
+      ]
+    ],
+    "expect": "an .html page under .agents/skills/ is OUT of scope — `#8884` is a colour, `&#39;` an entity"
+  },
+  {
+    "name": "the exemption widens back to every .html file (S6 r1)",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "    if path in NOT_PROSE:\n",
+        "    if path.endswith(\".html\"):\n"
+      ]
+    ],
+    "expect": "⭐ another .html under .agents/skills/ carrying `See #762` is still judged (S6 r1)"
   }
 ]

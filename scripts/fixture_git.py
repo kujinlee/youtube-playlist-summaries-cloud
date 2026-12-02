@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 60 cases
+    python3 scripts/fixture_git.py --self-test  # 66 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -119,6 +119,58 @@ def isolated(**extra: str):
     finally:
         tempfile.tempdir = saved_tempdir
         _replace_environ(saved)
+
+
+# ── NOT RUN: a case whose optional subject is absent (explain wave 1, plan Task 8; spec §8 Q8-A) ─────────
+# rc 4 means "every case that ran passed; N cases NOT RUN, named". It is the ONE rule for a suite's rc, so the
+# three wave-1 suites cannot disagree about it: a failure outranks a NOT RUN, and a suite where nothing ran is
+# CANNOT RUN (2), never 4. This repository requires rc 0 of every suite; rc 4 is for a tree that lacks a part.
+NOT_RUN_RC = 4
+_NOT_RUN: list[str] = []
+
+
+def not_run(name: str, why: str) -> None:
+    """Print `NOT RUN: <name> — <why>` and record the name. The case is not counted as run."""
+    print(f"NOT RUN: {name} — {why}")
+    _NOT_RUN.append(name)
+
+
+def not_run_names() -> tuple[str, ...]:
+    """The names recorded by `not_run`, in order."""
+    return tuple(_NOT_RUN)
+
+
+def report_not_run() -> int:
+    """Print `<k> cases NOT RUN` when k > 0 (a suite calls it just before its summary line); return k."""
+    k = len(_NOT_RUN)
+    if k:
+        print(f"{k} cases NOT RUN")
+    return k
+
+
+# THIS REPOSITORY, as opposed to a project the skills were installed into (explain wave 1 S6 r1, Codex C3 /
+# Claude F1). Every project now has its own `docs/explainers`, so that directory says nothing about WHOSE tree
+# this is. The shipping map does: it decides what ships, and is never itself in a shipped set, so only the
+# source repository (and a `git archive` copy of it) holds it. A suite's REAL half runs iff this is true, and
+# inside this repository an absent or empty page set is then a FAILURE, never a NOT RUN.
+SOURCE_MARKER = "docs/marketplace/components.json"
+
+
+def is_source_repository(root) -> bool:
+    """True when `root` holds `SOURCE_MARKER` as a file — i.e. it is this repository, not a consumer project."""
+    from pathlib import Path
+    return (Path(root) / SOURCE_MARKER).is_file()
+
+
+def suite_rc(passed: int, ran: int, not_run: int) -> int:
+    """1 when a case that ran failed; 2 when nothing ran; 4 when cases were NOT RUN; else 0."""
+    if passed < ran:
+        return 1
+    if ran == 0:
+        return 2
+    if not_run > 0:
+        return NOT_RUN_RC
+    return 0
 
 
 def _self_test() -> int:
@@ -374,6 +426,54 @@ def _self_test_body() -> int:
         finally:
             _replace_environ(snapshot)
         case("os.environ is restored on the way out", dict(os.environ), snapshot)
+
+    # ── a suite's rc when cases are NOT RUN (explain wave 1, plan Task 8; spec §8 Q8-A) ──────────────
+    # A raise is a value here, so a missing rule reads `[FAIL]` with a reason, never a dead suite.
+    def attempt(fn):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001
+            return f"raised {type(exc).__name__}"
+    rule = lambda *a: attempt(lambda: suite_rc(*a))  # noqa: E731
+    case("suite_rc at three inputs: all ran and passed is 0; a NOT RUN is 4; a failure AND a NOT RUN is 1 "
+         "(a failure outranks a NOT RUN)", (rule(5, 5, 0), rule(5, 5, 2), rule(4, 5, 2)), (0, 4, 1))
+    case("suite_rc: a suite where nothing ran is 2 (CANNOT RUN), never 4, however many cases are NOT RUN",
+         (rule(0, 0, 3), rule(0, 0, 0)), (2, 2))
+    case("NOT_RUN_RC is 4, the rc suite_rc gives a NOT RUN", (globals().get("NOT_RUN_RC"), rule(1, 1, 1)), (4, 4))
+    import contextlib as _cl
+    import io as _io
+    kept = list(globals().get("_NOT_RUN", []))
+    heard = _io.StringIO()
+    with _cl.redirect_stdout(heard):
+        said = attempt(lambda: (not_run("a case", "its page is absent"), not_run("b case", "x"),
+                                not_run_names(), report_not_run()))
+    if isinstance(globals().get("_NOT_RUN"), list):
+        globals()["_NOT_RUN"][:] = kept
+    case("not_run prints `NOT RUN: <name> — <why>` and records the name; report_not_run prints "
+         "`<k> cases NOT RUN` and returns k",
+         (heard.getvalue().splitlines(), said if isinstance(said, str) else said[2:]),
+         (["NOT RUN: a case — its page is absent", "NOT RUN: b case — x", "2 cases NOT RUN"],
+          (("a case", "b case"), 2)))
+    with _cl.redirect_stdout(_io.StringIO()) as quiet:
+        none = attempt(lambda: report_not_run())
+    case("report_not_run with no NOT RUN prints nothing and returns 0", (quiet.getvalue(), none), ("", 0))
+
+    # ── which tree is THIS repository (explain wave 1 S6 r1: Codex C3 / Claude F1) ─────────────────────
+    # A consumer project has its own docs/explainers, so "that directory exists" no longer says "this repo".
+    # Three trees: the marker as a file, no marker (a consumer with its own pages), the marker as a directory.
+    with tempfile.TemporaryDirectory() as _sd:
+        _s = Path(_sd)
+        for _n in ("ours", "foreign", "odd"):
+            (_s / _n / "docs" / "explainers").mkdir(parents=True)
+            (_s / _n / "docs" / "explainers" / "a.html").write_text("<p>a page</p>")
+        (_s / "ours" / "docs" / "marketplace").mkdir()
+        (_s / "ours" / "docs" / "marketplace" / "components.json").write_text("{}")
+        (_s / "odd" / "docs" / "marketplace" / "components.json").mkdir(parents=True)
+        _is = globals().get("is_source_repository")
+        case("is_source_repository: the tree holding the shipping map (docs/marketplace/components.json) is this "
+             "repository; a consumer with its own pages but no map is not, nor is a map that is a directory",
+             [attempt(lambda n=n: _is(_s / n)) if _is else "missing" for n in ("ours", "foreign", "odd")],
+             [True, False, False])
 
     failures = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failures}/{len(cases)} self-test cases passed")
