@@ -91,7 +91,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 60 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 62 cases
 """
 from __future__ import annotations
 
@@ -100,6 +100,7 @@ import ast
 import concurrent.futures
 import importlib.util
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -571,6 +572,10 @@ def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]
     return [outcomes[name] for name in names]
 
 
+# `fixture_git.NOT_RUN_RC` (explain wave 1, plan Task 8; spec §8 Q8-A): "every case that ran passed; N NOT RUN".
+NOT_RUN_RC = 4
+
+
 def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple[str, str] | None:
     """One suite's verdict: None (its count agrees), ("problem", why) or ("cannot", why)."""
     name = script.name
@@ -581,6 +586,11 @@ def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple
     if rc < 0:
         return ("cannot", f"{name}: --self-test was killed by signal {-rc} before it finished, "
                           f"so whatever count it printed is not a verdict. NOT CHECKED.")
+    if rc == NOT_RUN_RC:
+        counts = re.findall(r"(\d+) cases NOT RUN", out)
+        return ("cannot", f"{name}: --self-test exited {NOT_RUN_RC} — {counts[-1] if counts else '?'} cases NOT RUN, "
+                          f"so its tally counts only the cases that ran and cannot meet its declared count. "
+                          f"NOT CHECKED.")
     if rc != 0:
         return ("problem", f"{name}: --self-test exited {rc} — its own cases are red, so its "
                            f"declared count proves nothing. Fix the suite first.")
@@ -1135,6 +1145,25 @@ def _self_test_body() -> int:
               check_one(root / "drifts.py", {}, lambda doc, total: f"declares 2, printed {total}",
                         run=lambda script, env: (0, "1/1 passed")),
               ("problem", "drifts.py: declares 2, printed 1"))
+
+        # Explain wave 1, plan Task 8 (spec §8 Q8-A): rc 4 is "every case that ran passed; N cases NOT RUN". Its
+        # tally counts only the cases that RAN, so it cannot be held to the declared count: CANNOT RUN, by count.
+        (root / "notrun.py").write_text(
+            "import sys\nprint('NOT RUN: a case — its page is absent')\nprint('3 cases NOT RUN')\n"
+            "print('5/5 self-test cases passed')\nsys.exit(4)\n")
+        import contextlib
+        import io
+        got = check_one(root / "notrun.py", dict(os.environ), cd)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc4 = report([], [got[1]] if got and got[0] == "cannot" else [])
+        check("⭐ a suite that exits 4 is CANNOT RUN (exit 2), naming NOT RUN and its count (explain wave 1 Task 8)",
+              (got and got[0], got is not None and "NOT RUN" in got[1] and "3 cases" in got[1], rc4),
+              ("cannot", True, 2))
+        (root / "notrun_red.py").write_text(
+            "import sys\nprint('NOT RUN: a case — x')\nprint('1 cases NOT RUN')\nprint('4/5 passed')\nsys.exit(1)\n")
+        got = check_one(root / "notrun_red.py", dict(os.environ), cd)
+        check("...while a suite with a FAILED case and a NOT RUN is still red (a failure outranks a NOT RUN)",
+              got and got[0], "problem")
 
     import contextlib
     import io

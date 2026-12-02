@@ -1,0 +1,22 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-w1-s6-r4-claude.md": "100644 e7e6adab74d8ada5bbb14f37f5d3aebfed2340e2",
+    "docs/reviews/coordinator/explain-w1-s6-r4-coordinator.md": "100644 745e4f4aa6352e0755faa8645e9f42eee0a1bdd2"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "fceeb98e7f19d19dc99ef48836d2bc38f68668e9",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 5973 chars, names fceeb98e7f19",
+  "refused": false,
+  "review": "explain-w1-s6-r4-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w1-s6",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

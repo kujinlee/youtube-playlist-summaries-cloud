@@ -55,9 +55,9 @@ Keeping §5b in the parent also **dissolves two problems rather than solving the
 * **Name it at spawn.** An unnamed fork is not addressable and §6's second half has nowhere to go.
 * **Give it an explicit `as of <commit/time>`**, so the page states its own horizon instead of
   implying it is current.
-* **It writes the page and fragment to `~/explainers/`, and nothing else anywhere in the tree** —
-  notes go to its scratchpad. ⛔ `~/explainers/` **IS** `<repo>/docs/explainers/` — a symlink made by
-  `scripts/bootstrap-explainers.sh`, so "outside the repo" and "inside it" name ONE directory.
+* **It writes the page and fragment to the page root (§1), and nothing else anywhere in the tree** —
+  notes go to its scratchpad. The page root is the project's own `docs/explainers/`, so "the page
+  root" and "inside the repo" name ONE directory.
   **The page is TRACKED and MUST BE COMMITTED** (`.gitignore:142-161`: *the HTML IS the artifact, so
   losing it loses the work*; 78 files tracked). ⚠ Measured 2026-10-07: an earlier wording here said
   the fork *"writes nothing inside the repository"*, a cleanup obeyed it, and the `rm` destroyed the
@@ -80,11 +80,22 @@ Keeping §5b in the parent also **dissolves two problems rather than solving the
 ## 1. Where the file goes
 
 ```
-~/explainers/YYYY-MM-DD-<kind>-<slug>.html
+<project>/docs/explainers/YYYY-MM-DD-<kind>-<slug>.html
 ```
 
-Date first so the directory sorts by time. ⛔ **Inside the repository and TRACKED** — `~/explainers/`
-is a symlink to `docs/explainers/`. There **is** a `.gitignore` stanza (142-161) and it says the
+⛔ **A project's pages live in that project's `docs/explainers/` — the PAGE ROOT.** Every command
+this contract runs (the composer, the server, the answerer) is run with
+`EXPLAINER_SERVE_ROOT="$PWD/docs/explainers"` from the project's top directory; a second project on
+the same machine also sets `EXPLAINER_SERVE_PORT` to a port of its own. With the variable unset,
+every one of them reads `~/explainers/` instead — one rule, in all three scripts. A project's first
+page has no tray to lift yet: compose it with
+`--source .agents/skills/explain-topic/seed-page.html`; the composer creates the missing
+`docs/explainers/` itself (only that exact path — any other missing root is refused). *(On this repository's own machine
+`~/explainers/` is a symlink to its `docs/explainers/`, so the unset default lands in the same place;
+nothing else needs it.)*
+
+Date first so the directory sorts by time. ⛔ **Inside the repository and TRACKED** — the page root
+is `docs/explainers/`. There **is** a `.gitignore` stanza (142-161) and it says the
 opposite of what this paragraph used to: the authored pages have no source in git, the HTML **is**
 the artifact; only the four generated pairs and the server's runtime files are ignored. **Committing is what makes a page
 outlive its session**; an uncommitted one is a single `rm` from gone, which has now happened. Do not

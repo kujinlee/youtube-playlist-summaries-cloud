@@ -66,6 +66,9 @@ Diagrams and tables beat paragraphs for structure and comparison. Prose beats bo
 composing the Ask tray by extraction, serving it, arming the push loop, verifying before handover,
 and answering in the page. It is the one description of that loop; do not restate any of it here.
 
+**A project's first page** has no page to lift the tray from: compose it with
+`--source .agents/skills/explain-topic/seed-page.html` — the seed page shipped beside this file.
+
 Two points from it that this skill leans on hardest:
 
 - **Verify the affordance, not the handler.** `element.click()` fires regardless of whether a human

@@ -24,7 +24,8 @@ WHAT IT DOES
      this script itself delimited when it composed that page (`TRAY_BEGIN`/`TRAY_END`);
   3. splices them into the supplied content fragment, with a small variable shim so the tray's
      palette hooks resolve against whatever palette the content uses;
-  4. writes the result to ~/explainers/ so `explainer-serve.py` serves it and `/latest` finds it.
+  4. writes the result to the page root — `EXPLAINER_SERVE_ROOT`, else ~/explainers/ — so
+     `explainer-serve.py` serves it and `/latest` finds it.
 
 FAIL LOUD, NEVER SILENT
 -----------------------
@@ -35,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 265 cases
+    python3 scripts/brief-compose.py --self-test  # 280 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -73,7 +74,62 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
 
-ROOT = pathlib.Path.home() / "explainers"
+REPO = pathlib.Path(__file__).resolve().parent.parent
+# The first page in a project has no page to lift a tray from; this one ships with the skill
+# (explain wave 1, plan Task 10). Every refusal about a missing tray ends with this remedy.
+SEED_PAGE = ".agents/skills/explain-topic/seed-page.html"
+SEED_REMEDY = f"--source {SEED_PAGE}"
+# ⟳ S6 r2 (Codex H1): the seed's SOURCE, so the shipped seed is checked as a WHOLE PAGE against what the
+# current composer emits for it (`seed_now`), and re-shipped by `--reship-seed`. The fixture is not shipped.
+SEED_FRAGMENT = "scripts/fixtures/seed-page.fragment.html"
+SEED_TITLE = "Explainer"
+SEED_STAMP = "the shipped seed page (brief-compose.py --reship-seed)"
+
+
+def served_root(env=os.environ) -> pathlib.Path:
+    """The page root: `EXPLAINER_SERVE_ROOT` when set, else `~/explainers` — the ONE rule
+    `explainer-serve.py` (its `ROOT`) and `ask_answerer.served_root` follow too, read at CALL time.
+
+    A project's pages live in its own `docs/explainers/` (spec §8 Q4-A), so the contract runs this
+    with the variable set. A set variable that names no directory is REFUSED, never created: a
+    typo would otherwise scatter pages into a folder no server serves.
+
+    ⟳ S6 r1 (Codex C2 / Claude F2): ONE exception — the variable names exactly `<cwd>/docs/explainers`,
+    the contract's own value. A fresh project has no such directory, and the contract composes before
+    anything else could make it, so a MISSING one is returned here and `main` creates it once the page
+    has composed. Chosen over a `mkdir -p` step in the contract because it is the smaller surface: one
+    rule in the one place that refuses, versus a step every reader of the contract must remember — and
+    a typo (`docs/explaners`) is still refused.
+
+    ⟳ S6 r2 (Codex M1): "exactly `<cwd>/docs/explainers`" is decided LEXICALLY, never by resolving. r1
+    resolved both sides before comparing, so `project/docs -> outside` made `outside/explainers` look
+    like the project's own root and compose created it. Now the path is normalised without following a
+    link (`os.path.abspath`), only the project directory itself is resolved (cwd is already real), and
+    each component below it — `docs`, then `docs/explainers` — is `lstat`-checked: a symlink, or a
+    file, is REFUSED whether or not it exists. Nothing is created here; `main` makes the root only after
+    the source is found and the page composes, so an invalid fragment or source creates nothing.
+    """
+    raw = (env.get("EXPLAINER_SERVE_ROOT") or "").strip()
+    if not raw:
+        return pathlib.Path.home() / "explainers"
+    p = pathlib.Path(raw).expanduser()
+    own = pathlib.Path(os.path.abspath(p))
+    if (own.name == "explainers" and own.parent.name == "docs"
+            and own.parent.parent.resolve() == pathlib.Path.cwd().resolve()):
+        for c in (own.parent, own):
+            if c.is_symlink():
+                raise SystemExit(f"brief-compose: EXPLAINER_SERVE_ROOT reaches {own} through a symlink ({c}) — a "
+                                 "project's pages stay inside the project; make docs/explainers a real directory.")
+            if c.exists() and not c.is_dir():
+                raise SystemExit(f"brief-compose: EXPLAINER_SERVE_ROOT names {own}, but {c} is a file — point "
+                                 "EXPLAINER_SERVE_ROOT at the project's docs/explainers directory, or unset it.")
+        if not own.exists():
+            return own
+    if not p.is_dir():
+        what = "a file, not a directory" if p.exists() else "no directory"
+        raise SystemExit(f"brief-compose: EXPLAINER_SERVE_ROOT names {what}: {p} — point "
+                         "EXPLAINER_SERVE_ROOT at the project's docs/explainers directory, or unset it.")
+    return p
 TRAY_MARKERS = ('id="tray"', 'id="qbox"', "/questions")
 # The tray script styles a status chip through these; the content page may not define them.
 #
@@ -115,7 +171,10 @@ SHIM = """
             `--structure` already has a light and a dark value, so accent parity is a
             consequence rather than a second thing to keep in sync. `--em` has no existing
             source and therefore needs an explicit pair -- see the dark block. */
-         --accent: var(--structure, #33607a); --em: #2d4a7c; }
+         --accent: var(--structure, #33607a); --em: #2d4a7c;
+         /* `--mono`: the tray's mode chip reads it, and a project's FIRST fragment (explain
+            wave 1 Task 10, composed from the seed page) need not declare a font stack. */
+         --mono: ui-monospace, Menlo, monospace; }
   /* ⛔ `--em`'s SECOND HALF IS KEYED ON THE THEME ATTRIBUTE, NOT ON THE MEDIA QUERY, and
      that placement is the whole point. Putting it in the OS-dark block made the compose
      fail immediately and correctly: a media query contributes NO specificity, so a page
@@ -763,12 +822,12 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
 
     An explicit `--source` is honoured even if it names the output: the caller stated it.
 
-    ⚠ `root` resolves at CALL time, not at `def` time. Binding `ROOT` as the default value
+    ⚠ `root` resolves at CALL time, not at `def` time. Binding the root as the default value
     would freeze the reader's real `~/explainers` into the signature, and `--self-test` could
     then never drive `main()` against a temp directory — the wiring that passes `exclude`
     would be guarded by nothing.
     """
-    root = ROOT if root is None else root
+    root = served_root() if root is None else root
     if explicit:
         p = pathlib.Path(explicit).expanduser()
         if not p.is_file():
@@ -777,7 +836,8 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
             raise SystemExit(f"brief-compose: --source has no Ask tray: {p}")
         return p
     if not root.is_dir():
-        raise SystemExit(f"brief-compose: no explainer directory at {root} — run /explain-topic once first")
+        raise SystemExit(f"brief-compose: no explainer directory at {root}. For a project's first page, "
+                         f"create it and re-run with\n  {SEED_REMEDY}")
     skip = exclude.resolve() if exclude else None
     for p in sorted(root.glob("*.html"), key=lambda f: f.stat().st_mtime, reverse=True):
         if skip and p.resolve() == skip:
@@ -785,9 +845,46 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
         if has_tray(p.read_text(encoding="utf-8", errors="ignore")):
             return p
     raise SystemExit(
-        f"brief-compose: no page in {root} contains an Ask tray. "
-        "Run /explain-topic once to produce one, then re-run. Refusing to write a brief without it."
+        f"brief-compose: no page in {root} contains an Ask tray. Refusing to write a brief without "
+        f"it. For a project's first page, re-run with\n  {SEED_REMEDY}"
     )
+
+
+def compose_page(content: str, title: str, src_text: str, generated_at: str) -> str:
+    """The ONE composer path: lift the tray from `src_text`, splice it into `content`. `main` and `seed_now`
+    both call it, so a change anywhere on it — extractor included — reaches the seed check."""
+    css, markup, script = extract_tray(src_text, css_of(content))
+    return compose(content, title, css, markup, script, generated_at)
+
+
+def newest_tray_page(d: pathlib.Path) -> pathlib.Path | None:
+    """The newest page in `d` that carries a tray, newest by NAME — a page's name carries its date, and a fresh
+    checkout gives every file one mtime. Fragments are skipped."""
+    return next((q for q in sorted(d.glob("*.html"), key=lambda q: q.name, reverse=True)
+                 if ".fragment." not in q.name and has_tray(q.read_text(encoding="utf-8", errors="ignore"))), None)
+
+
+def seed_now(repo: pathlib.Path = REPO) -> str | None:
+    """The WHOLE seed page the CURRENT composer emits: the seed's fragment, title and stamp, with the tray of
+    this repository's newest tray-bearing page. None when the repository has no such page.
+
+    ⟳ S6 r2 (Codex H1): r1 compared `extract_tray(seed) == extract_tray(page)`, one transform applied to
+    BOTH operands, so a change in that transform moved both sides together and was invisible (Codex set the
+    extracted `#qbox` width 100% -> 99%; the case still passed). Now nothing is applied to the shipped seed:
+    `seed_is_current` compares its BYTES to this, and every transform lives on this side only. The stamp is
+    a constant, not a clock, which is what makes whole-page identity possible."""
+    src = newest_tray_page(repo / "docs" / "explainers")
+    if src is None:
+        return None
+    content = (repo / SEED_FRAGMENT).read_text(encoding="utf-8")
+    return compose_page(content, SEED_TITLE, src.read_text(encoding="utf-8"), SEED_STAMP)
+
+
+def seed_is_current(repo: pathlib.Path = REPO) -> bool:
+    """The shipped seed's bytes are exactly the page `seed_now` emits. Re-ship with `--reship-seed`."""
+    seed = (repo / SEED_PAGE).read_text(encoding="utf-8") if (repo / SEED_PAGE).is_file() else ""
+    now = seed_now(repo)
+    return bool(seed) and now is not None and seed == now
 
 
 def has_tray(html: str) -> bool:
@@ -1888,35 +1985,44 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--slug", help="short slug for the filename, e.g. backlog-36")
     ap.add_argument("--title", default="Brief", help="document title")
     ap.add_argument("--source", help="explainer to lift the tray from (default: newest with one)")
-    ap.add_argument("--out", help="output path (default: ~/explainers/<date>-brief-<slug>.html)")
+    ap.add_argument("--out", help="output path (default: <EXPLAINER_SERVE_ROOT, else ~/explainers>/<date>-brief-<slug>.html)")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--reship-seed", action="store_true",
+                    help=f"rewrite {SEED_PAGE} (or --out) as the page the current composer emits for the seed")
     a = ap.parse_args(argv)
 
     if a.self_test:
         return self_test()
+    if a.reship_seed:
+        doc = seed_now()
+        if doc is None:
+            raise SystemExit(f"brief-compose: no page in {REPO / 'docs' / 'explainers'} has a tray to re-ship the seed from")
+        dest = pathlib.Path(a.out).expanduser() if a.out else REPO / SEED_PAGE
+        dest.write_text(doc, encoding="utf-8")
+        print(f"✅  {dest}  ({len(doc)} bytes, the seed re-shipped)")
+        return 0
     if not a.content or not a.slug:
         ap.error("--content and --slug are required (or use --self-test)")
 
     # ⚠ `out` is resolved BEFORE the source scan, because the scan needs to exclude it —
     # a page that lifts from itself pins its tray to its own copy for good (backlog #106).
+    root = served_root()
     out = pathlib.Path(a.out).expanduser() if a.out else (
-        ROOT / f"{_dt.date.today():%Y-%m-%d}-brief-{a.slug}.html"
+        root / f"{_dt.date.today():%Y-%m-%d}-brief-{a.slug}.html"
     )
-    src = find_source(a.source, exclude=out)
+    src = find_source(a.source, root=root, exclude=out)
     # ⚠ The fragment is read BEFORE the tray is extracted: an UNMARKED source is scanned by
     # selector, and the scan needs the fragment's own CSS to tell a page-specific `#tray …`
     # override from a real tray rule (r1 Codex). A MARKED source ignores it entirely — that
     # region is taken verbatim.
     content = pathlib.Path(a.content).expanduser().read_text(encoding="utf-8")
     src_text = src.read_text(encoding="utf-8")
-    frag_css = css_of(content)
-    css, markup, script = extract_tray(src_text, frag_css)
     for warning in decision_warnings(content):
         print(warning, file=sys.stderr)
-    doc = compose(content, a.title, css, markup, script,
-                  page_chrome.provenance(
-                      _dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
-                      pathlib.Path(__file__).resolve().parent.parent))
+    doc = compose_page(content, a.title, src_text,
+                       page_chrome.provenance(
+                           _dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
+                           pathlib.Path(__file__).resolve().parent.parent))
 
     out.parent.mkdir(parents=True, exist_ok=True)
     # ⚠ Codex Low: this wrote BEFORE the check, so a page the next lines call unusable
@@ -2047,8 +2153,10 @@ def _self_test_suite() -> int:
         print(_report_line(n, ok))
     if why:
         print(f"    raised: {why}")
+    import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
+    not_run = fixture_git.report_not_run()
     print(f"\n{len(cases) - len(failed)}/{len(cases)} passed")
-    return 1 if failed else 0
+    return fixture_git.suite_rc(len(cases) - len(failed), len(cases), not_run)
 
 
 def _self_test_body(cases: list[tuple[str, bool]]) -> None:
@@ -2993,16 +3101,62 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
          "outside any rule's top level" in _msg(_sw(_all_blocks, '<div style="--em:#000">x</div>')))
     # ⭐ EVERY REAL FRAGMENT STILL COMPOSES — the other half of the bet (no false refusal of the
     # format). Read from the repo, and an empty set is a failure, not a pass.
-    _real = sorted((pathlib.Path(__file__).resolve().parent.parent / "docs" / "explainers")
-                   .glob("*.fragment.html"))
-    _refused = [f.name for f in _real if _msg(f.read_text(encoding="utf-8"))]
-    case("every real fragment in docs/explainers/ composes — 0 refused, and there are some "
-         "(26 on 2026-10-27)",
-         len(_real) >= 20 and _refused == [])
+    # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): split in two. The FIXTURE half writes its own fragments and
+    # always runs; the REAL half keeps its name and assertion, and in a tree without this repository's pages it is
+    # NOT RUN — never a pass. An existing directory with no fragment is still a FAILURE ("an empty set").
+    def _compose_set(d: pathlib.Path) -> tuple[int, list[str]]:
+        found = sorted(d.glob("*.fragment.html"))
+        return len(found), [f.name for f in found if _msg(f.read_text(encoding="utf-8"))]
+
+    # ⟳ S6 r1 (Codex C3 / Claude F1): the decision is "this is THIS repository" (`fixture_git.is_source_repository`),
+    # never "a docs/explainers exists" — every consumer project has one now. Inside this repository an ABSENT or
+    # EMPTY page set is a FAILURE; in a consumer project, whatever its own pages, the real half is NOT RUN.
+    def _real_half(project: pathlib.Path) -> tuple[str, object]:
+        """("not run", why) when `project` is not this repository; else ("ran", whether its docs/explainers holds
+        some fragments — 20 or more — and 0 are refused)."""
+        import fixture_git
+        if not fixture_git.is_source_repository(project):
+            return "not run", f"{project.name} is not this repository (it holds no {fixture_git.SOURCE_MARKER})"
+        n, refused = _compose_set(project / "docs" / "explainers")
+        return "ran", n >= 20 and refused == []
+
+    with tempfile.TemporaryDirectory() as _fxd:
+        _fx = pathlib.Path(_fxd)
+        (_fx / "good").mkdir()
+        (_fx / "bad").mkdir()
+        (_fx / "good" / "2026-01-02-topic-invented.fragment.html").write_text(_sw(_all_blocks), encoding="utf-8")
+        (_fx / "bad" / "2026-01-02-topic-refused.fragment.html").write_text(
+            _sw(_all_blocks + ":root{--bg:#fff;--em:var(--x);--x:#123}:root{--x:#fff}"), encoding="utf-8")
+        # Four projects: this repository (the marker) with 20 good fragments, with an EMPTY page set and with NO
+        # page set; and a consumer (no marker) whose own page set would pass — it must be NOT RUN, not judged.
+        import fixture_git
+        for _p in ("ours", "ours-empty", "ours-absent"):
+            (_fx / _p / fixture_git.SOURCE_MARKER).parent.mkdir(parents=True)
+            (_fx / _p / fixture_git.SOURCE_MARKER).write_text("{}", encoding="utf-8")
+        for _p in ("ours", "ours-empty", "foreign"):
+            (_fx / _p / "docs" / "explainers").mkdir(parents=True, exist_ok=True)
+        for _p in ("ours", "foreign"):
+            for _i in range(20):
+                (_fx / _p / "docs" / "explainers" / f"2026-01-{_i + 1:02d}-topic-x.fragment.html").write_text(
+                    _sw(_all_blocks), encoding="utf-8")
+        case("fixture (written by the suite): a canonical fragment composes and a refused one is named; in THIS "
+             "repository 20 good fragments pass and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a "
+             "consumer project with its own passing pages is NOT RUN (explain wave 1 Task 9, S6 r1)",
+             (_compose_set(_fx / "good"), _compose_set(_fx / "bad"), _real_half(_fx / "ours"),
+              _real_half(_fx / "ours-empty"), _real_half(_fx / "ours-absent"), _real_half(_fx / "foreign")[0])
+             == ((1, []), (1, ["2026-01-02-topic-refused.fragment.html"]), ("ran", True), ("ran", False),
+                 ("ran", False), "not run"))
+    _name = "every real fragment in docs/explainers/ composes — 0 refused, and there are some (26 on 2026-10-27)"
+    _said, _ok = _real_half(pathlib.Path(__file__).resolve().parent.parent)
+    if _said == "not run":
+        import fixture_git
+        fixture_git.not_run(_name, str(_ok))
+    else:
+        case(_name, bool(_ok))
 
     # ── BACKLOG #88: THE SOURCE MUST TRAVEL WITH THE PAGE ────────────────────
     # ⚠ DRIVES main() FOR REAL, and passes --out into a TEMP DIR on purpose.
-    # `ROOT` is bound at import from `Path.home()`, so a case that let the default
+    # The default root is `~/explainers` when the variable is unset, so a case that let the default
     # path apply would write into the READER'S LIVE ~/explainers/ — a self-test
     # that pollutes the artifact it is testing, which is the recorded
     # "an instrument that edits the repo corrupts its peers" defect one directory over.
@@ -3304,12 +3458,19 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
         os.utime(_self, (2 ** 31, 2 ** 31))
         _frag = _r / "f.html"
         _frag.write_text(content, encoding="utf-8")
-        _saved = ROOT
-        globals()["ROOT"] = _r
+        _saved = os.environ.get("EXPLAINER_SERVE_ROOT")
+        os.environ["EXPLAINER_SERVE_ROOT"] = str(_r)
         try:
+            # A refusal is this case's FAILURE, not the suite's: caught, so the red names the case
+            # (a composer ignoring EXPLAINER_SERVE_ROOT refuses here — explain wave 1 Task 10).
             _rc = main(["--content", str(_frag), "--slug", "z", "--out", str(_self)])
+        except SystemExit as _e:
+            _rc = f"refused: {_e}"
         finally:
-            globals()["ROOT"] = _saved
+            if _saved is None:
+                os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+            else:
+                os.environ["EXPLAINER_SERVE_ROOT"] = _saved
         _written = _self.read_text(encoding="utf-8")
         case("main lifts from the OTHER page, not the one it is overwriting",
              _rc == 0 and "#tray{a:1}" in _written and "#tray{zz:9}" not in _written)
@@ -3990,6 +4151,204 @@ const out = {};
          and vars_read_anywhere(_rule(".ex-decision-count.all-done")) == _done_reads
          and all(_blk_value(body, "--decided-bg") != _blk_value(body, "--decide-bg") != ""
                  for body in _blocks.values()))
+
+    # ── EXPLAIN WAVE 1, plan Task 10 (spec §8 Q4-A): THE PAGE ROOT IS PER PROJECT ─────────────────
+    # One rule in three scripts: `EXPLAINER_SERVE_ROOT` when set, else `~/explainers`. Every case
+    # below runs under a TEMPORARY HOME and root — never the reader's real `~/explainers`.
+    import subprocess
+
+    @contextlib.contextmanager
+    def _env_as(**kv):
+        saved = {k: os.environ.get(k) for k in kv}
+        try:
+            for k, v in kv.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            yield
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    with tempfile.TemporaryDirectory() as _td:
+        _t = pathlib.Path(_td)
+        _home, _root = _t / "home", _t / "root"
+        (_home / "explainers").mkdir(parents=True)
+        _root.mkdir()
+        (_root / "a.html").write_text(good, encoding="utf-8")
+        (_home / "explainers" / "b.html").write_text(good.replace("#tray{a:1}", "#tray{zz:9}"), encoding="utf-8")
+        _f = _t / "f.html"
+        _f.write_text(content, encoding="utf-8")
+        _before = sorted(p.name for p in (_home / "explainers").iterdir())
+        # A CHILD with HOME inside the temp dir: `Path.home()` is read in the child, so even a composer
+        # that ignores the variable writes into the temp HOME, never the reader's real one.
+        _rc = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--content", str(_f),
+                              "--slug", "rootcase"], capture_output=True, text=True, timeout=120,
+                             env={**os.environ, "HOME": str(_home), "EXPLAINER_SERVE_ROOT": str(_root)}).returncode
+        _made = sorted(_root.glob("*-brief-rootcase.html"))
+        case("⭐ EXPLAINER_SERVE_ROOT roots the composer: the page is written under it, its tray is lifted "
+             "from it, and nothing under ~/explainers is read or written (explain wave 1 Task 10)",
+             _rc == 0 and len(_made) == 1 and "#tray{a:1}" in _made[0].read_text(encoding="utf-8")
+             and "#tray{zz:9}" not in _made[0].read_text(encoding="utf-8")
+             and sorted(p.name for p in (_home / "explainers").iterdir()) == _before)
+        with _env_as(HOME=str(_home)):
+            _unset = served_root({})
+            _blank = served_root({"EXPLAINER_SERVE_ROOT": "  "})
+        case("...and unset (or blank) it is ~/explainers, as before (explain wave 1 Task 10)",
+             _unset == _blank == _home / "explainers" and served_root({"EXPLAINER_SERVE_ROOT": str(_root)}) == _root)
+        _file = _t / "a-file"
+        _file.write_text("x", encoding="utf-8")
+        _bad = [_refusal_for_fn(lambda p=p: served_root({"EXPLAINER_SERVE_ROOT": str(p)}))
+                for p in (_t / "missing", _file)]
+        case("⭐ a root naming a missing directory or a file is refused, and the sentence names the path and "
+             "EXPLAINER_SERVE_ROOT (explain wave 1 Task 10)",
+             all(m and "EXPLAINER_SERVE_ROOT" in m for m in _bad)
+             and str(_t / "missing") in _bad[0] and str(_file) in _bad[1])
+        # ⟳ S6 r1 (Codex C2 / Claude F2): a FRESH project has no docs/explainers, and the contract composes before
+        # anything creates one. The project's own `<cwd>/docs/explainers` is created; any other missing root —
+        # a typo one letter off included — is still refused. Driven as a CHILD whose cwd is the fresh project.
+        _proj = _t / "fresh-project"
+        _proj.mkdir()
+        _fresh_runs = []
+        for _r in ("docs/explainers", "docs/explaners"):
+            _cp = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--content", str(_f),
+                                  "--slug", "first", "--source", str(REPO / SEED_PAGE)],
+                                 cwd=_proj, capture_output=True, text=True, timeout=120,
+                                 env={**os.environ, "HOME": str(_home), "EXPLAINER_SERVE_ROOT": str(_proj / _r)})
+            _fresh_runs.append((_cp.returncode, len(list((_proj / _r).glob("*-brief-first.html")))
+                                if (_proj / _r).is_dir() else "absent", "EXPLAINER_SERVE_ROOT" in _cp.stderr))
+        case("⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one "
+             "letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)",
+             _fresh_runs == [(0, 1, False), (1, "absent", True)])
+        # ⟳ S6 r2 (Codex M1): the r1 creation guard RESOLVED both paths before comparing, so `project/docs -> outside`
+        # made `outside/explainers` look like the project's own root, and compose created it — even for an invalid
+        # fragment, because the root was made before anything was read. Run IN-PROCESS with cwd = the project.
+        @contextlib.contextmanager
+        def _cwd(d):
+            _old = os.getcwd()
+            os.chdir(d)
+            try:
+                yield
+            finally:
+                os.chdir(_old)
+
+        def _compose_in(proj, content_path, source=str(REPO / SEED_PAGE)):
+            """main() with cwd = proj and EXPLAINER_SERVE_ROOT = proj/docs/explainers: 0, or the refusal/raise text."""
+            with _cwd(proj), _env_as(HOME=str(_home), EXPLAINER_SERVE_ROOT=str(proj / "docs" / "explainers")), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    return main(["--content", str(content_path), "--slug", "first"]
+                                + (["--source", source] if source else []))
+                except SystemExit as _e:
+                    return f"refused: {_e}"
+                except Exception as _e:                 # noqa: BLE001 - a raise is a FAIL, never a pass
+                    return f"raised: {_e!r}"
+
+        _bad_frag = _t / "no-style.html"
+        _bad_frag.write_text("<p>no style block</p>", encoding="utf-8")
+        _sym_rcs, _outs = [], []
+        for _i, _frag in enumerate((_f, _bad_frag)):
+            _out_d, _p = _t / f"outside-docs-{_i}", _t / f"sym-docs-{_i}"
+            _out_d.mkdir()
+            _p.mkdir()
+            (_p / "docs").symlink_to(_out_d, target_is_directory=True)
+            _sym_rcs.append(_compose_in(_p, _frag))
+            _outs.append(sorted(q.name for q in _out_d.iterdir()))
+        case("⭐ a page root reached through a symlinked docs/ is refused naming EXPLAINER_SERVE_ROOT, and nothing is "
+             "created outside the project — for a valid fragment and an invalid one (S6 r2, Codex M1)",
+             all(isinstance(r, str) and r.startswith("refused:") and "EXPLAINER_SERVE_ROOT" in r and "symlink" in r
+                 for r in _sym_rcs) and _outs == [[], []])
+        _exp_rcs, _exp_outs = [], []
+        for _i, _make in enumerate((True, False)):        # an existing outside directory, and a dangling link
+            _out_e, _p = _t / f"outside-exp-{_i}", _t / f"sym-exp-{_i}"
+            if _make:
+                _out_e.mkdir()
+            (_p / "docs").mkdir(parents=True)
+            (_p / "docs" / "explainers").symlink_to(_out_e, target_is_directory=True)
+            _exp_rcs.append(_compose_in(_p, _f))
+            _exp_outs.append(sorted(q.name for q in _out_e.iterdir()) if _out_e.is_dir() else "absent")
+        case("⭐ a page root that is itself a symlink — to an existing directory or a dangling one — is refused naming "
+             "EXPLAINER_SERVE_ROOT, and nothing is written or created there (S6 r2, Codex M1)",
+             all(isinstance(r, str) and r.startswith("refused:") and "EXPLAINER_SERVE_ROOT" in r and "symlink" in r
+                 for r in _exp_rcs) and _exp_outs == [[], "absent"])
+        _pf = _t / "docs-is-a-file"
+        _pf.mkdir()
+        (_pf / "docs").write_text("x", encoding="utf-8")
+        _rc_pf = _compose_in(_pf, _f)
+        case("a project whose docs is a FILE is refused naming EXPLAINER_SERVE_ROOT, never a traceback (S6 r2)",
+             isinstance(_rc_pf, str) and _rc_pf.startswith("refused:") and "EXPLAINER_SERVE_ROOT" in _rc_pf)
+        _inv = []
+        for _i, (_frag, _src) in enumerate(((_bad_frag, str(REPO / SEED_PAGE)), (_f, str(_t / "no-such-source.html")))):
+            _p = _t / f"fresh-invalid-{_i}"
+            _p.mkdir()
+            _inv.append((_compose_in(_p, _frag, _src) != 0, sorted(q.name for q in _p.iterdir())))
+        case("⭐ a fresh project's compose with an invalid fragment, or a missing --source, creates nothing — the root "
+             "is made only after the page composes (S6 r2, Codex M1)",
+             _inv == [(True, []), (True, [])])
+        _empty = _t / "empty"
+        _empty.mkdir()
+        _gone = _t / "no-home"
+        _msgs = [_refusal_for_fn(lambda: find_source(None, root=_empty)),
+                 _refusal_for_fn(lambda: find_source(None, root=_gone / "explainers"))]
+        case("⭐ an empty root with no --source is refused, and the refusal's last line gives the --source "
+             "argument; so does a missing ~/explainers (explain wave 1 Task 10)",
+             all(m and m.splitlines()[-1].rstrip().endswith(SEED_REMEDY) for m in _msgs))
+        _seed = REPO / SEED_PAGE
+        _out5 = _empty / "2026-01-02-brief-seeded.html"
+        with _env_as(HOME=str(_home), EXPLAINER_SERVE_ROOT=str(_empty)), contextlib.redirect_stdout(io.StringIO()):
+            try:
+                _rc5 = main(["--content", str(_f), "--slug", "seeded", "--source", str(_seed), "--out", str(_out5)])
+            except SystemExit as _e:
+                _rc5 = f"refused: {_e}"
+        case("⭐ following the remedy — the same empty root, --source the seed page — composes a page that "
+             "holds id=\"qbox\" (explain wave 1 Task 10)",
+             _rc5 == 0 and _out5.is_file() and 'id="qbox"' in _out5.read_text(encoding="utf-8"))
+        # ⟳ S6 r2 (Codex H1): r1's operand was independent of the seed but both sides went through `extract_tray`, so an
+        # extractor change moved them together. Now the shipped seed's BYTES — nothing applied — equal the WHOLE page
+        # the current composer emits for the seed's fragment, title and stamp (`seed_now`). Outside this repository
+        # there is no page set to lift from, so it is NOT RUN; inside it, a missing page set is a FAILURE.
+        import fixture_git
+        _name_seed = ("⭐ the seed is current: the shipped seed's bytes equal the whole page this composer emits for "
+                      "the seed's fragment with the tray of this repository's newest page (explain wave 1 Task 10, S6 r2)")
+        _name_xtr = ("⭐ an extractor change the seed was not re-shipped for goes red: with extract_tray emitting #qbox "
+                     "at width 99%, the shipped seed is no longer current (S6 r2, Codex H1)")
+        _name_reship = "--reship-seed writes exactly the page seed_now emits (S6 r2)"
+        if not fixture_git.is_source_repository(REPO):
+            for _n in (_name_seed, _name_xtr, _name_reship):
+                fixture_git.not_run(_n, f"this is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
+        else:
+            case(_name_seed, seed_is_current(REPO))
+            # A second repository, with no page set and no shipped seed: the repo parameter is READ, not a constant.
+            _bare = _t / "bare-repo"
+            (_bare / "docs" / "explainers").mkdir(parents=True, exist_ok=True)
+            case("a repository with no tray-bearing page has no seed: seed_now is None and the seed is not current "
+                 "(the repo parameter is read, S6 r5)",
+                 seed_now(_bare) is None and seed_is_current(_bare) is False)
+            _real_extract = globals()["extract_tray"]
+
+            def _extract_99(*args, **kw):
+                c, m, sc = _real_extract(*args, **kw)
+                return c.replace("#qbox{width:100%", "#qbox{width:99%"), m, sc
+            globals()["extract_tray"] = _extract_99
+            try:
+                _now99 = seed_now(REPO) or ""
+                _cur99 = seed_is_current(REPO)
+            finally:
+                globals()["extract_tray"] = _real_extract
+            case(_name_xtr, "#qbox{width:99%" in _now99 and "#qbox{width:100%" in _seed.read_text(encoding="utf-8")
+                 and _cur99 is False)
+            _reshipped = _t / "reshipped-seed.html"
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    _rc7 = main(["--reship-seed", "--out", str(_reshipped)])
+                except SystemExit as _e:
+                    _rc7 = f"refused: {_e}"
+            case(_name_reship, _rc7 == 0 and _reshipped.is_file()
+                 and _reshipped.read_text(encoding="utf-8") == seed_now(REPO))
 
 
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s
