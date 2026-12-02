@@ -446,5 +446,60 @@
       "behaviour 5: --world naming a directory that is not empty is rc 2, CANNOT RUN, and nothing is built in it",
       "behaviour 5: --world inside this repository is rc 2, CANNOT RUN, and the directory is never made"
     ]
+  },
+  {
+    "name": "acceptance step 4's port half dropped: a dead pid with its port still answering reads MET (S7 r1, Claude M1)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "or socket_answers(port):       # from OUTSIDE",
+        ":       # from OUTSIDE"
+      ]
+    ],
+    "expect": "step 4: a dead server pid with its port still answering is NOT MET, naming the port (S7 r1, Claude M1)"
+  },
+  {
+    "name": "acceptance step 5 reads MET when the contract names no command (S7 r1, Claude L3)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "             bool(named) and not missing,\n",
+        "             not missing,\n"
+      ]
+    ],
+    "expect": "step 5: a contract that names no command is NOT MET, 'the contract names no command' (S7 r1, Claude L3)"
+  },
+  {
+    "name": "acceptance takes base_prefix from a probe that exited nonzero (S7 r1, Claude L4)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if base.rc or not base_prefix:\n",
+        "        if not base_prefix:\n"
+      ]
+    ],
+    "expect": "the base-prefix probe printing a path but exiting 1 is rc 2, CANNOT RUN — never a base_prefix (S7 r1, Claude L4)"
+  },
+  {
+    "name": "acceptance lets the map reader's CannotRun escape as a traceback (S7 r1, Codex H2)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "iso.CannotRun, _css().CannotRun, OSError)",
+        "iso.CannotRun, OSError)"
+      ]
+    ],
+    "expect": "acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no traceback (S7 r1, Codex H2)"
+  },
+  {
+    "name": "acceptance lets an OSError in the world escape as a traceback (S7 r1, Codex H2, Claude L5)",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "_css().CannotRun, OSError) as e:",
+        "_css().CannotRun) as e:"
+      ]
+    ],
+    "expect": "an OSError from the world's setup is rc 2, CANNOT RUN naming it — no traceback (S7 r1, Codex H2, Claude L5)"
   }
 ]

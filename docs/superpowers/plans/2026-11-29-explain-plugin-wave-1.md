@@ -769,6 +769,11 @@ or the generator's count did not fall by exactly 4.
 **FAILS IF:** a time is not a clock time taken from `date`; the row's sum is not the sum of its listed runs; or
 a run of Tasks 2–5 has no line.
 
+⟳ 2026-12-01 (S7 review round 1): the `date` clause above is **NOT MET for wave 1**. No run log was kept live; every
+Start and End in `docs/marketplace/spend-log.md` was reconstructed afterwards from the runs' transcript timestamps
+(the same system clock, read back after the fact). The clause is unchanged; backlog #788 has wave 2 log its times
+live, or the owner rules that transcript timestamps satisfy spec §7.
+
 ---
 
 ## Slice S6 — a fresh repository

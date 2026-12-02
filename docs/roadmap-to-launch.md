@@ -2473,8 +2473,9 @@ retraction is kept beside the reasoning it replaces.
   - [x] **S6** `explain-w1-s6-fresh-repo` (Tasks 8, 9, 10) — rc 4, self-built fixtures, a per-project page root. PR #674,
         `6f393434`.
   - [x] **S7** `explain-w1-s7-acceptance` (Tasks 7, 11, 12) — the acceptance record
-        (`docs/marketplace/wave-1-acceptance.md`), the component row (measured 14.17 h over 35 agent runs,
-        against the argued 4.75 h and 8.75 h; `docs/marketplace/spend-log.md`), the ticks. PR #676, ticked in its own pull request.
+        (`docs/marketplace/wave-1-acceptance.md`), the component row (14.52 h over 37 runs, RECONSTRUCTED from
+        run transcripts, not timed live, against the argued 4.75 h and 8.75 h; `docs/marketplace/spend-log.md`), the ticks.
+        ⚠ Task 7's FAILS IF clause "a clock time taken from `date`" is **NOT MET** for wave 1; backlog #788 times wave 2 live. PR #676, ticked in its own pull request.
         Human step W1-H2 decided: no tier-A re-run on the stranger account (the plan runs none).
   - **Next:** waves 3–7 are re-priced only after wave 2 is measured (marketplace plan H4); wave 2 (backlog page)
         needs its own spec, approved by the owner, before it is planned.

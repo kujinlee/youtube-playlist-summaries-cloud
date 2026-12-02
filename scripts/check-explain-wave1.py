@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 126 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 131 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -954,8 +954,10 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         for label, rec in records:
             lines.extend(f"    unobservable ({label}): {u}" for u in rec.unobservable)
         lines.extend(ACCEPT_BOUNDS)
-    except (NotRun, iso.CannotRun) as e:
-        lines.append(f"CANNOT RUN: {e}")
+    except (NotRun, iso.CannotRun, _css().CannotRun, OSError) as e:
+        # A precondition, never a bug: a refusal of ours, of mkt_isolate, of the map reader (`component_files` ->
+        # `tracked()` outside a git checkout), or an I/O fault in the world. Anything else still crashes (Codex H2).
+        lines.append(f"CANNOT RUN: {type(e).__name__ + ': ' if isinstance(e, OSError) else ''}{e}")
         lines.extend(getattr(iso, "ALWAYS", ()))
         return Accepted(2, lines, records)
     finally:
@@ -1782,6 +1784,50 @@ def _self_test_body() -> int:
              lambda: (lambda s: (acceptance(stub_tree(), work / "stub-7391b", port=LIVE_PORT, iso=s).lines[0],
                                  s.calls))(Stub()),
              ("CANNOT RUN: port 7391 is the live server's; the acceptance run never uses it", []))
+        def held_port_step4():
+            """--status names a dead pid while a listener this case owns holds the port (S7 r1, Claude M1)."""
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                s.listen(1)
+                g = stub_run(port=s.getsockname()[1])[0]
+                return verdicts(g, 4), g.rc, [l.strip() for l in g.lines if "outlived" in l] == [
+                    f"server outlived the driver: pid {stub.drive and json.loads(stub.drive.splitlines()[3])['pid']}"
+                    f", port {s.getsockname()[1]}"] or [l.strip() for l in g.lines if "outlived" in l]
+        case("step 4: a dead server pid with its port still answering is NOT MET, naming the port (S7 r1, Claude M1)",
+             lambda: held_port_step4()[:2] + (bool(held_port_step4()[2]),), (["NOT MET"], 1, True))
+        case("step 5: a contract that names no command is NOT MET, 'the contract names no command' (S7 r1, Claude L3)",
+             lambda: (lambda g: (verdicts(g, 5), g.rc, "    the contract names no command" in g.lines))(
+                 stub_run(tree=stub_tree("Read `docs/never-there.md`; no command is named here.\n"))[0]),
+             (["NOT MET"], 1, True))
+        case("the base-prefix probe printing a path but exiting 1 is rc 2, CANNOT RUN — never a base_prefix (S7 r1, "
+             "Claude L4)",
+             lambda: (lambda g: (g.rc, [l for l in g.lines if l.startswith("CANNOT RUN")]))(
+                 stub_run(Stub(answers={"base": rec(1, base + "\n")}))[0]),
+             (2, ["CANNOT RUN: the world's python3 did not report sys.base_prefix (rc 1)"]))
+
+        def nongit_src():
+            """The map and every path it lists, copied with no git repository: the map reads, then `component_files`
+            -> `tracked()` raises `CannotRun` (Codex H2 reproduced it in a `git archive` copy)."""
+            src = work / "nongit-src"
+            if not src.exists():
+                for rel in [MAP] + sorted({f for c in json.loads((REPO / MAP).read_text())["components"]
+                                           for f in c.get("files", [])}):
+                    (src / rel).parent.mkdir(parents=True, exist_ok=True)
+                    if rel.endswith("/"):
+                        shutil.copytree(REPO / rel, src / rel, dirs_exist_ok=True)
+                    elif (REPO / rel).is_file():
+                        shutil.copy2(REPO / rel, src / rel)
+            return src
+        case("acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no "
+             "traceback (S7 r1, Codex H2)",
+             lambda: (lambda g: (g.rc, [l.split(":")[0] + (": git ls-files" if "git ls-files" in l else "")
+                                        for l in g.lines if l.startswith("CANNOT RUN")]))(
+                 stub_run(tree=lambda dst: wave1_tree(nongit_src(), dst))[0]),
+             (2, ["CANNOT RUN: git ls-files"]))
+        case("an OSError from the world's setup is rc 2, CANNOT RUN naming it — no traceback (S7 r1, Codex H2, Claude L5)",
+             lambda: (lambda g: (g.rc, [l for l in g.lines if l.startswith("CANNOT RUN")]))(
+                 stub_run(Stub(world_raises=PermissionError(13, "Permission denied", "w")))[0]),
+             (2, ["CANNOT RUN: PermissionError: [Errno 13] Permission denied: 'w'"]))
         bad1 = {"nonzero rc, no NOT RUN line": rec(1, "0/1 self-test cases passed\n"),
                 "rc 0 with a NOT RUN line": rec(0, "NOT RUN: x — y\n1/1 self-test cases passed\n")}
         case("step 1: for EACH suite, a nonzero rc alone and a NOT RUN line alone are each NOT MET, rc 1 (Codex row 2)",
