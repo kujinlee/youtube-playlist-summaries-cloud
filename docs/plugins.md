@@ -124,7 +124,7 @@ since the shell rewrites backticks inside double quotes:
 
 ```bash
 python3 scripts/codex-review.py --prompt-file <path> --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md"
-#   0 = review written AND FILED   1 = gate did NOT run → fall back   2 = CANNOT RUN → fall back (but `--verdict` is RETIRED and rc=2: fix the invocation, do not fall back)
+#   0 = review written AND FILED   1 = gate did NOT run → fall back   2 = CANNOT RUN → fall back (but `--verdict` is RETIRED and rc=2: fix the invocation, do not fall back; a `--prompt-file` named like a review half is also rc=2: rename it `prompt-*.txt` and re-run, do not fall back)
 #   3 = THE GATE RAN, THE REVIEW IS NOT FILED → ⛔ DO NOT FALL BACK — the review exists at --out: move it, or re-run with --allow-overwrite
 ```
 

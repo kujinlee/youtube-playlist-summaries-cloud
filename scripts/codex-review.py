@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900]
-  scripts/codex-review.py --self-test  # 237 cases
+  scripts/codex-review.py --self-test  # 238 cases
 
 Exit codes:  0 = a real review was written and promoted
              1 = no candidate produced one (the gate did NOT run) — fall back to a Claude half
@@ -131,10 +131,13 @@ def prompt_name_refusal(path: "str | None") -> "str | None":
     base = os.path.basename(path or "")
     if not HALF_NAME_RE.match(base):
         return None
-    return (f"CANNOT RUN — the prompt file {base!r} is named like a review HALF "
+    # The REASON only (PR #678 r3 L1): each caller adds its own prefix and tail, so no caller edits this text.
+    stem = base[:-3]
+    fixed = stem if stem.startswith("prompt-") else f"prompt-{stem}"  # r3 L3: never `prompt-prompt-…`
+    return (f"the prompt file {base!r} is named like a review HALF "
             f"(`<subject>-r<N>-<claude|codex>.md`), so `check-stalled-work.py --scratch` reports it as an "
             f"UNPROCESSED review on every prompt (backlog #614). Rule: {PROMPT_NAME_RULE} — e.g. "
-            f"prompt-{base[:-3]}.txt. Nothing was dispatched. Treat this as NOT RUN.")
+            f"{fixed}.txt.")
 
 # Minimum characters in the final message below which we refuse to call it a review. Even a terse
 # "no findings" verdict clears this comfortably; an empty or stub message does not.
@@ -1458,7 +1461,9 @@ def main() -> int:
     # backlog #614: refused BEFORE every other check, so nothing below — and no dispatch — can run on it.
     _prompt_refusal = prompt_name_refusal(args.prompt_file)
     if _prompt_refusal:
-        print(f"[codex-review] {_prompt_refusal}", file=sys.stderr)
+        # r3 M1: rc 2, but NOT a fallback — the fix is a rename (docs/plugins.md, the rc-2 line).
+        print(f"[codex-review] CANNOT RUN — {_prompt_refusal} Nothing was dispatched. "
+              "Rename it and re-run; do not fall back.", file=sys.stderr)
         return 2
 
     if not args.out:
@@ -2436,7 +2441,10 @@ def _self_test_body() -> int:
     # ── backlog #614: a prompt named like a review HALF is refused at the source ──────────────────
     chk("#614: a prompt file named like a review half is refused, naming the rule and the fix",
         [t in (prompt_name_refusal("/s/x/s6-r1-codex.md") or "")
-         for t in ("CANNOT RUN", PROMPT_NAME_RULE, "prompt-s6-r1-codex.txt", "#614")], [True] * 4)
+         for t in (PROMPT_NAME_RULE, "prompt-s6-r1-codex.txt", "#614")], [True] * 3)
+    chk("#614 r3 L3: a half-named prompt already prefixed `prompt-` is told `prompt-x-r1-codex.txt`, not a doubled prefix",
+        [t in (prompt_name_refusal("/s/prompt-x-r1-codex.md") or "")
+         for t in ("e.g. prompt-x-r1-codex.txt", "prompt-prompt-")], [True, False])
     chk("#614: `prompt-x-r1-codex.txt` — the documented name — is accepted, and so is no prompt file",
         (prompt_name_refusal("/s/prompt-x-r1-codex.txt"), prompt_name_refusal(None)), (None, None))
     # ⭐ IDENTITY: an INDEPENDENT literal list, refused exactly when check-stalled-work would REPORT the name
@@ -2453,7 +2461,8 @@ def _self_test_body() -> int:
     # refusal removed argparse/the id check stops it — with a DIFFERENT sentence, which the case tells apart.
     _rc_p, _msg_p = _cli("--prompt-file", "/tmp/nowhere-614/s6-r1-codex.md")
     chk("#614: the CLI refuses a half-named --prompt-file with rc 2 and the naming rule, before any other check",
-        (_rc_p, PROMPT_NAME_RULE in _msg_p), (2, True))
+        (_rc_p, PROMPT_NAME_RULE in _msg_p, "CANNOT RUN" in _msg_p, "do not fall back" in _msg_p),
+        (2, True, True, True))
 
     # ── r1 B1 + M5, DRIVEN END TO END THROUGH `main` IN A SANDBOXED COPY ───────────────────────
     # ⛔ THE PURE CASES ABOVE CANNOT REACH THE ROUTING, AND THE ROUTING IS WHERE r4 M5 DIED. The
