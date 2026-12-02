@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 279 cases
+    python3 scripts/brief-compose.py --self-test  # 280 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -4322,6 +4322,12 @@ const out = {};
                 fixture_git.not_run(_n, f"this is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
         else:
             case(_name_seed, seed_is_current(REPO))
+            # A second repository, with no page set and no shipped seed: the repo parameter is READ, not a constant.
+            _bare = _t / "bare-repo"
+            (_bare / "docs" / "explainers").mkdir(parents=True, exist_ok=True)
+            case("a repository with no tray-bearing page has no seed: seed_now is None and the seed is not current "
+                 "(the repo parameter is read, S6 r5)",
+                 seed_now(_bare) is None and seed_is_current(_bare) is False)
             _real_extract = globals()["extract_tray"]
 
             def _extract_99(*args, **kw):
