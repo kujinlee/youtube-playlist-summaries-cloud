@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 131 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 133 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -954,7 +954,8 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         for label, rec in records:
             lines.extend(f"    unobservable ({label}): {u}" for u in rec.unobservable)
         lines.extend(ACCEPT_BOUNDS)
-    except (NotRun, iso.CannotRun, _css().CannotRun, OSError) as e:
+    except (NotRun, iso.CannotRun, OSError, *((_CSS.CannotRun,) if _CSS is not None else ())) as e:
+        # The map reader's CannotRun is named only once it is loaded: loading it HERE could itself raise (Codex r2).
         # A precondition, never a bug: a refusal of ours, of mkt_isolate, of the map reader (`component_files` ->
         # `tracked()` outside a git checkout), or an I/O fault in the world. Anything else still crashes (Codex H2).
         lines.append(f"CANNOT RUN: {type(e).__name__ + ': ' if isinstance(e, OSError) else ''}{e}")
@@ -979,6 +980,9 @@ def accept_main(argv) -> int:
         port = int(opts["--port"]) if "--port" in opts else None
     except ValueError:
         print(f"CANNOT RUN: --port {opts['--port']!r} is not a number", file=sys.stderr)
+        return 2
+    if port is not None and not 0 < port < 65536:
+        print(f"CANNOT RUN: --port {port} is outside 1-65535", file=sys.stderr)
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
     with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
@@ -1899,6 +1903,24 @@ def _self_test_body() -> int:
         case("accept_main: a missing --world, an odd argument and a --port that is no number are each rc 2",
              lambda: [_quiet(accept_main, a) for a in ([], ["--world"], ["--world", str(work), "--port", "x"])],
              [2, 2, 2])
+        case("accept_main: a --port outside 1-65535 is rc 2 before any world is built (Codex r2)",
+             lambda: [_quiet(accept_main, ["--world", str(work / f"bad-port-{a}"), "--port", a]) for a in ("65536", "-1")]
+             + [(work / "bad-port-65536").exists()],
+             [2, 2, False])
+
+        def _refused_without_the_reader():
+            # A refusal raised before the map reader is ever loaded must stay CANNOT RUN even when the reader is
+            # missing: the except clause may not load it (Codex r2).
+            global _CSS, SCRIPTS
+            saved = (_CSS, SCRIPTS)
+            _CSS, SCRIPTS = None, work / "no-scripts-here"
+            try:
+                got = acceptance(stub_tree(), work / "stub-noreader", port=LIVE_PORT, iso=Stub())
+                return got.rc, got.lines[0].startswith("CANNOT RUN")
+            finally:
+                _CSS, SCRIPTS = saved
+        case("a refusal with the map reader missing is still rc 2 CANNOT RUN, never a traceback",
+             _refused_without_the_reader, (2, True))
 
         # The small world: the real mkt_isolate, a real world, and a tree of tiny scripts.
         flip = str(REPO / "scripts" / "check-explain-wave1.py")[::-1]   # reversed: no copied file holds the path
