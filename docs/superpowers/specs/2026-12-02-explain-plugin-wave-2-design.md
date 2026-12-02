@@ -3,9 +3,11 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status: DRAFT, written 2026-12-02 while the owner was away. Nothing here is decided and nothing is implemented.**
-Every decision is an open question in §8, each with options, a recommended option and its cost. The owner decides
-them on a walkthrough page built from this document. Until then no plan is written.
+**Status: DRAFT, written 2026-12-02 while the owner was away; review round 1 folded the same day
+(`docs/reviews/coordinator/explain-w2-spec-r1-coordinator.md`). Nothing is implemented.** Every open decision is a
+question in §8, each with options, a recommended option and its cost. Where round 1 showed a question was already
+settled by code or by a recorded wave-1 decision, §8 marks it **DECIDED** with its citation instead of asking it.
+The owner decides the rest on a walkthrough page built from this document. Until then no plan is written.
 This is a Phase 1 artifact. It follows the shape of the wave-1 spec
 (`docs/superpowers/specs/2026-11-29-explain-plugin-wave-1-design.md`), which is DONE (roadmap box
 "Explain-plugin wave 1", pull requests #666, #668, #670, #671, #673, #674, #676).
@@ -24,11 +26,16 @@ generator in a fresh repository at master `1b995b75` and found five things the s
    map keyed by row number). Run on another project's backlog, it printed this repository's summaries on that
    project's rows.
 4. It writes the page under `~/explainers`, ignoring the per-project page root that wave 1 decided.
-5. In a fresh repository the page comes out without the Ask tray, and 19 of its 253 self-test cases fail because
-   they read this repository's real backlog.
+5. In a fresh repository the page comes out without the Ask tray, and 19 of its 253 self-test cases fail: 11 read
+   this repository's real backlog or its `DEPENDS`/`GROUPS`, 4 run `main` end to end, 3 read the edit hook, and 1
+   renders a card (§4 finding 6).
+
+Two more scripts read the generator's content literals out of its text, so moving them (item 3) moves what those
+scripts read (§4 finding 8).
 
 The spec proposes how to remove each, how to prove each is gone, and how to time the work so that waves 3–7 can be
-re-priced from waves 1 and 2 together. Wave 1's timing was reconstructed afterwards; wave 2's is taken live.
+re-priced from waves 1 and 2 together. Wave 1's timing was reconstructed afterwards; wave 2's is proposed to come
+from the harness's own transcript records, which someone other than the coordinator can check (§7, §8 Q10).
 
 ## 1. Why this is a new spec and not a plan
 
@@ -49,29 +56,45 @@ server. Nothing on the page describes this repository.
 **Done** is the following observations, each made by the wave-2 instrument (§6) on the merged tree. Each names what
 makes it FAIL.
 
-1. **The set is closed.** The closure measure over the wave-2 subset prints no `outside:` and no `missing:` line.
-   FAILS IF `check-shipping-sets.py --closure <sets> <map> --subset <wave-2 subset>` exits non-zero, or the CI step
-   that runs it is absent.
+1. **The set is closed.** `check-shipping-sets.py --closure <sets> <map> --subset <wave-2 subset>` prints `0 gaps`
+   and exits 0. That mode reports `<subset>: gap: …` lines, a `N gaps` tally, and `REFUSED:` for a subset it cannot
+   judge (`scripts/check-shipping-sets.py:1470-1486`); `outside:`/`missing:` belong to `--component-closure`
+   (`:1046-1052`) and are not this gate's words. FAILS IF the command exits non-zero, prints any `gap:` or
+   `REFUSED:` line, or the CI step that runs it is absent. The subset is cumulative (§8 Q5: forced by the code).
 2. **A fresh repository builds a page.** In a staged world holding only the shipped files and a backlog written
    from the shipped template, the generator exits 0 and the page exists under that world's page root.
    FAILS IF the exit code is not 0, or the page is written anywhere else (today: `$HOME/explainers`, §4 finding 4).
-3. **The page has the tray.** FAILS IF the page built in item 2 has no `id="qbox"` element.
-4. **The page carries no foreign content.** FAILS IF a row of the staged backlog is rendered with any text that is
-   not in that backlog or in that world's own data file (today: this repository's `SUMMARIES` text, §4 finding 3).
-5. **A missing input is a named refusal.** FAILS IF running the generator with no `docs/backlog.md` (and, under
-   §8 Q1-B, no `docs/features.md`) ends in a Python traceback, or exits 0.
+3. **The page has a working tray.** The page built in item 2, served as in item 7, holds `id="qbox"`, and the
+   instrument then POSTs to the world's server exactly what the tray's script sends
+   (`seed-page.html`'s `fetch('/questions', …)` with `{doc: "backlog-table", text: <a fresh marker>}`). No model
+   is called: the server's part of an Ask is to append the question to its root's `questions.md`
+   (`scripts/explainer-serve.py:171`). FAILS IF the page has no `id="qbox"`, the page holds no `fetch('/questions'`
+   call, the POST is not answered 2xx, or the marker is absent from the world's `questions.md` afterwards. Not
+   claimed: that an answer comes back (a model call, out of scope).
+4. **The page carries no foreign content, and shows its own.** Observed by `w2-no-foreign-content` (§5): two staged
+   backlogs with different rows, and a marker planted in each of this repository's five content literals (or, under
+   §8 Q2-A, its data file). FAILS IF either staged page contains any planted marker, either page lacks a row number
+   or title of its own backlog, or the two pages render the same row set. ("Any text not in that backlog" is not the
+   test: every page carries the generator's own labels and headings.)
+5. **A missing input is a named refusal.** The generator run with no `docs/backlog.md` (and, under §8 Q1-B, no
+   `docs/features.md`) exits with the refusal rc the plan names (not 0) and prints one line naming the missing path
+   and the shipped template (§8 Q3). FAILS IF the rc is 0 or any other rc than the named one, the output holds
+   `Traceback`, or no output line names the missing path.
 6. **The shipped suites answer for themselves.** In the staged world every shipped suite's `--self-test` exits 0, or
-   exits 4 naming each case NOT RUN (wave-1 Q8-A, if carried by §8 Q5). FAILS IF any exits 1 or 2, or exits 4
-   without naming the cases.
+   exits 4 naming each case NOT RUN (wave-1 Q8-A, DECIDED to carry, §8 Q5). FAILS IF any exits with an rc other
+   than 0 or 4, or exits 4 without naming the cases.
 7. **The page is served.** The wave-1 server, started in the staged world, answers `/backlog-table` with the page of
    item 2. FAILS IF the response is not 200 or its body is not that file. CANNOT RUN (no free port, no server
    file) is rc 2 and is a failure, never a pass.
-8. **This repository still works.** Here, `gen-backlog-page.py --self-test` reports every case passed with a case
-   count not below 253 minus the cases this spec moves (each move named in the plan), and the page built here
-   still shows this repository's summaries, groups and dependency map. FAILS IF a summary present on the page at
-   `1b995b75` is absent after the wave, unless the plan names its removal.
-9. **The calibration rows exist and were timed live** (§7). FAILS IF either row is absent, or any run line's Start
-   or End was written after that run ended (backlog #788).
+8. **This repository still works.** Here, `gen-backlog-page.py --self-test` exits 0 with a case count not below
+   253 minus the cases this spec moves (each move named in the plan, with its destination suite). And the page is
+   unchanged in content: the generator at `1b995b75` and the generator after the wave, each run over the same input
+   (`git show 1b995b75:docs/backlog.md`), render the same summary per row, the same groups with the same members,
+   and the same dependency-map edges. FAILS IF the suite exits non-zero or counts fewer cases, or any of those
+   three sets differs between the two pages.
+9. **The calibration rows exist and their minutes are checkable** (§7). FAILS IF either row is absent, or the
+   transcript cross-check of §7 (`spend-log --check-wave 2`, or the plan's name for it) exits non-zero or CANNOT
+   RUN when the wave's last pull request merges.
 
 ## 3. Scope
 
@@ -92,7 +115,10 @@ None of the three steering-page components is (the gaps are 6.0, 1.5 and 2.5 h),
 **Argued price, steering page:** 3.0 h next-project, 13 h public, for three new components.
 **Argued price under the recommended §8 Q1-A:** 2.5 h (`gen-backlog-page` 2.0 + `check-docs` 0.5), two new
 components. Both figures are argued, and both omit the work §4 found. The inventory says of the generator: "the
-grammar question is not priced". §7 requires the plan to price that work before it starts.
+grammar question is not priced". §7 requires the plan to price that work before it starts. The same inventory row
+also argues "portable-core does not apply: there is no project-specific part to leave behind"
+(`docs/marketplace/inventory.json:820`); §4 finding 3 refutes that, so the re-pricing after wave 2 must not
+inherit the row's reasoning.
 
 **Out of scope.** The features page and `check-features` as a shipped tool (wave 3, unless §8 Q1-B). The edit hook
 (wave 6). The public bar. Any change to the backlog grammar itself. Any model call: the generator makes none.
@@ -103,7 +129,8 @@ All measured 2026-12-02 at `1b995b75`; method in §9.
 
 1. **Missing inputs crash.** With no `docs/backlog.md`: `FileNotFoundError`, rc 1, from the read at
    `scripts/gen-backlog-page.py:4443` (`BACKLOG` is fixed at `:88`). With a backlog and no `docs/features.md`: a
-   traceback from `node_slugs` (`:4387-4398`, the read at `:4395`).
+   traceback from `node_slugs` (`:4387-4398`, the read at `:4395`). With a backlog and no `check-features.py` at
+   all, which is the wave-2-only install today, the traceback is at `:4394` (its `exec_module`).
 2. **The closure grew.** `--component-closure docs/marketplace/components.json gen-backlog-page` prints 8
    components, 5.25 h next-project, 24.75 h public: itself, `brief-compose`, `check-anchors`, `check-docs`,
    `check-features`, `fixture-git`, `page-chrome`, `page-markup`. The new edge is `node_slugs`, which loads
@@ -111,7 +138,8 @@ All measured 2026-12-02 at `1b995b75`; method in §9.
    through `check-features` (`scripts/check-features.py:392-393`). Four of the eight are wave-1 components.
 3. **Project content lives in the script.** `SUMMARIES` (`:112`), `GROUPS` (`:418`), `ANSWERS` (`:494`), `ROOTS`
    (`:616`), `RELATIONS` (`:626`) and `DEPENDS` (`:637`) are literals about this repository's backlog, keyed by row
-   number. On a four-row foreign backlog the page showed this repository's summary text for rows 1 and 3, and the
+   number. On a four-row foreign backlog the page showed this repository's summary text for rows 1 and 3 and its
+   `ANSWERS[1]` text on row 1, and the
    run warned "GROUPS still names 38 item(s) that are no longer open" and six `DEPENDS` lines. `RELATIONS` is
    vocabulary, not content; the other five are content.
 4. **The page root is not per project.** `DEFAULT_OUT = pathlib.Path.home() / "explainers" / "backlog-table.html"`
@@ -122,17 +150,32 @@ All measured 2026-12-02 at `1b995b75`; method in §9.
    repository with no explainer directory that call refuses and names a remedy (`--source
    .agents/skills/explain-topic/seed-page.html`); the generator then writes the page without the tray and says so
    (`:4485-4500`). The page had no `id="qbox"`.
-6. **Suites read this repository.** In the staged world `gen-backlog-page.py --self-test` passed 234 of 253. The 19
-   failures are cases over the real backlog, the real `DEPENDS`/`GROUPS`, and four cases that read the hook file
-   (`:3538-3550`). `check-features.py --self-test` crashed looking for a real row (`:916`). `check-anchors.py
+6. **Suites read this repository.** In the staged world `gen-backlog-page.py --self-test` passed 234 of 253
+   (re-run at round 1, same count). The 19 failures: 11 cases over the real backlog or the real `DEPENDS`/`GROUPS`;
+   4 `main RUN end to end` cases; 3 hook cases, the presence case (`:3539-3540`), "keeps every ⚠ line" (`:3563`)
+   and "keeps the indented detail" (`:3565`); and 1 `layout: the card renders its body through layout_body`
+   (`StopIteration`). Five cases read the hook (`_hook_awk`, `:3542-3551`), but two of them, "drops the ordinary
+   output lines" (`:3568-3570`) and "an indented line after ordinary prose … is dropped" (`:3571-3572`), PASS
+   without the hook: they are negative assertions over the `CANNOT RUN: …` string `_hook_awk` returns
+   (`:3543-3546`), so today they pass vacuously. `check-features.py --self-test` crashed looking for a real row (`:916`). `check-anchors.py
    --self-test` passed 27/27 and `check-docs.py --self-test` 22/22.
 7. **The two checkers' plain runs do not fit a fresh repository.** `check-anchors.py` exits 1 ("below the floor of
    22" anchored documents; no `docs/superpowers/specs`). `check-docs.py` exits 1 (it requires
    `roadmap-to-launch.md` and resolves ADR numbers named in shipped scripts). The generator needs `check-docs` only
    for one rule, `CELL_SPLIT` (`:92-104`).
-8. **`check-anchors` reads the generator's text.** Its G3 rule reads `ROOTS` and `DEPENDS` out of
-   `scripts/gen-backlog-page.py` (`scripts/check-anchors.py:514-518`, `:221-227`, `:275-279`) and is CANNOT RUN
-   without that file. Moving those literals (§8 Q2) moves what G3 reads.
+8. **Three scripts read the generator's literals.** Moving them (§8 Q2) moves what each reads, and two of the
+   three go silently empty rather than refusing:
+   - `check-anchors` G3 reads `ROOTS` and `DEPENDS` out of the generator's text (`scripts/check-anchors.py:514-518`,
+     `:221-227`, `:275-279`). It is CANNOT RUN without the file, but `_depends_roots` returns `[]` when
+     `"\nDEPENDS"` is absent, so G3 goes vacuous when the literal leaves.
+   - `gen-goals-page` reads `ROOTS`/`DEPENDS` out of the same text by regex (`scripts/gen-goals-page.py:28`,
+     `parse_roots` at `:190-194`, the patterns at `:115` and `:135`). It refuses a missing file (`:1705-1708`), but
+     when the literals leave, both `findall`s return empty and nothing refuses: the goals page loses its backlog
+     bands without a message.
+   - `check-group-claims` imports the generator and reads `mod.GROUPS` (`scripts/check-group-claims.py:190-197`,
+     `GEN` at `:81`); CI runs it and its self-test (`.github/workflows/ci.yml:851`, `:854`).
+   Of the `scripts/*.py` files that name the generator, a grep for the literals' names or the readers' patterns
+   matched these three and the generator itself, no other (§9).
 
 ## 5. The cuts
 
@@ -142,9 +185,10 @@ Named so the plan and the instrument can cite them. Which are built depends on �
 |---|---|---|
 | **E — the `epic:` vocabulary** | the generator's load of `check-features.py` | Q1 |
 | **F — project content** | the five content literals from the shipped script | Q2 |
-| **G — the page root** | `$HOME/explainers` in the generator (and the hook's copy) | Q5 (carries Q4-A) |
-| **H — first run** | the two tracebacks; the missing tray; the absent template | Q3, Q4 |
-| **I — own fixtures** | the 19 cases' dependence on this repository | Q5 (carries Q7-A, Q8-A), Q6 |
+| **F′ — the literals' readers** | `check-anchors` G3, `gen-goals-page` and `check-group-claims` reading the literals from the script (§4 finding 8) | Q2 |
+| **G — the page root** | `$HOME/explainers` in the generator (and the hook's copy) | none: wave-1 Q4-A, DECIDED to carry (Q5) |
+| **H — first run** | the three tracebacks; the missing tray; the absent template | Q3, Q4 |
+| **I — own fixtures** | the 19 cases' dependence on this repository | Q5 (Q7-A); Q6 (DECIDED) |
 
 **Cut E, as recommended.** `check-features` already runs the same rule over the backlog:
 `scripts/check-features.py:468` calls `bp.parent_errors(rows, slugs)`, and CI runs `check-features.py`
@@ -159,37 +203,54 @@ simulation is not a working build.
 
 **Red before, green after** (each a named case of the instrument, red at `1b995b75`):
 
-- `w2-closure` — FAILS IF the subset closure prints an `outside:` or `missing:` line. Mutation: restore the
-  `check-features.py` load in the generator; the case must go red.
-- `w2-no-backlog-refusal` — FAILS IF the run without `docs/backlog.md` prints `Traceback` or exits 0. Mutation:
-  delete the refusal.
-- `w2-page-under-project-root` — FAILS IF the page is not under the staged world's page root, or a file appears
-  under the staged `$HOME`. Mutation: restore `DEFAULT_OUT`.
-- `w2-no-foreign-content` — FAILS IF the staged page contains a marker string planted in this repository's data
-  and absent from the staged backlog. Mutation: ship the data file. The case builds two staged backlogs with
-  different rows, so a constant page cannot pass it.
-- `w2-tray-on-first-page` — FAILS IF the first page built in a fresh world lacks `id="qbox"`. Mutation: drop the
-  seed remedy.
-- `w2-suites-fresh` — FAILS IF a shipped suite exits 1 or 2 in the staged world.
+- `w2-closure` — FAILS IF `--closure <sets> <map> --subset <wave-2 subset>` exits non-zero or prints any `gap:` or
+  `REFUSED:` line (done item 1's words; `outside:`/`missing:` are `--component-closure`'s and never appear in this
+  mode). Mutation: restore the `check-features.py` load in the generator; the case must go red. If the plan also
+  wants the component view, it is a second target over `--component-closure … --expect`, as wave 1 kept two
+  (`scripts/check-explain-wave1.py:520-524` and `:571-582`).
+- `w2-no-backlog-refusal` — FAILS IF the run without `docs/backlog.md` exits 0 or with any rc other than the named
+  refusal rc, prints `Traceback`, or prints no line naming the missing path. Mutation: delete the refusal.
+- `w2-page-under-project-root` — FAILS IF the page's resolved path is not inside the world's configured page root,
+  or a file exists at the old default destination (`<staged HOME>/explainers/backlog-table.html`). The world puts
+  `HOME` and the page root in disjoint directories, so the page itself can never trip the second clause, and
+  unrelated files under `HOME` are not judged. Mutation: restore `DEFAULT_OUT`.
+- `w2-no-foreign-content` — two staged backlogs with different rows, and a marker planted in each content literal
+  of this repository (or each key of its data file under §8 Q2-A). FAILS IF either page contains any planted
+  marker, either page lacks a row number or title of its own backlog, or the two pages render the same row set.
+  Mutations: ship this repository's data file (or literals); and a generator that renders no rows.
+- `w2-tray-on-first-page` — done item 3's observation, in a fresh world. FAILS IF the first page lacks `id="qbox"`
+  or a `fetch('/questions'` call, the instrument's POST of that call's body is not answered 2xx, or the marker is
+  absent from the world's `questions.md`. Mutations: drop the seed remedy; and a page whose tray markup stays but
+  whose script is removed.
+- `w2-suites-fresh` — FAILS IF a shipped suite exits with an rc other than 0 or 4 in the staged world, or exits 4
+  without naming its NOT RUN cases. Mutation: restore one real-backlog case's read of `docs/backlog.md` (the case
+  must then fail in the world, not be skipped).
 
 **Regression guards** (green before and after, in this repository):
 
-- `w2-home-summaries-kept` — FAILS IF a row that had a summary on this repository's page at `1b995b75` has none.
-  Mutation: point the loader at an empty file.
+- `w2-home-page-unchanged` — done item 8's comparison: the generator at `1b995b75` and after the wave, over
+  `git show 1b995b75:docs/backlog.md`. FAILS IF the per-row summaries, the groups and their members, or the
+  dependency-map edges differ. Mutations: point the loader at an empty file; drop one group from the data.
 - `w2-epic-still-refused` — FAILS IF a backlog row naming an unknown `epic:` slug passes `check-features.py` here.
   Mutation: remove the `parent_errors` call at `check-features.py:468`.
 - `w2-g3-still-reads` — FAILS IF `check-anchors.py` here no longer judges G3 over `ROOTS`/`DEPENDS` (a stale root
   slug planted in the data must be refused). Mutation: point G3 at the old location.
+- `w2-goals-still-reads` — FAILS IF a root slug planted in the data does not reach `gen-goals-page`'s backlog
+  bands, or `gen-goals-page` given a data file with no `ROOTS`/`DEPENDS` prints no refusal. Mutation: point
+  `parse_roots` at the old location (today it would return empty and pass silently, §4 finding 8).
+- `w2-group-claims-still-reads` — FAILS IF a group planted in the data with one open member is not refused by
+  `check-group-claims.py`. Mutation: point `load_groups` at the old location.
 
 ## 6. Staging, and the acceptance run
 
 - **Gate.** The targets above are named cases joined to a CI `--require` list, as wave 1's are
   (`.github/workflows/ci.yml:955-958`), plus one `--closure … --subset` step beside the wave-1 one (`:972`).
 - **World.** The acceptance run stages the shipped files into an isolated world (wave 1's `mkt_isolate`), with
-  `HOME` and the page root inside it, writes a backlog from the shipped template, builds the page, starts the
-  wave-1 server, and fetches `/backlog-table`.
-- **What the run can observe:** exit codes, the files written and where, the page's bytes, the HTTP response. It
-  cannot observe that a person finds the grammar learnable; that is not claimed.
+  `HOME` and the page root inside it in two disjoint directories, writes a backlog from the shipped template,
+  builds the page, starts the wave-1 server, fetches `/backlog-table`, and POSTs one question as the tray would.
+- **What the run can observe:** exit codes, the files written and where, the page's bytes, the HTTP responses, the
+  world's `questions.md`. It cannot observe that a person finds the grammar learnable, nor that an Ask is answered
+  (a model call); neither is claimed.
 - **Record.** `docs/marketplace/wave-2-acceptance.md`, holding the command, the whole output and the commit it ran
   against, as `wave-1-acceptance.md` does.
 - **FAILS IF** the record is absent; its commit is not an ancestor of the merge; any done item of §2 reads NOT MET;
@@ -206,64 +267,124 @@ Three weaknesses, each from that file or from backlog #788:
 - the coordinator's time between runs was not recorded;
 - the cuts had no argued price, so there are two ratios and no rule for which one re-prices.
 
-Wave 2's design, subject to §8 Q9 and Q10:
+**Why live `date` lines alone cannot be graded `measured` (round 1, both halves).** Backlog #788 asks for each
+run's Start and End written live with `date`. But a line typed at the time and the same line typed an hour later are
+byte-identical in the spend log and in git, so "written after the run ended" can never be observed: the grade would
+rest on the coordinator's word. And a live End is when the coordinator *notices* the return, which can be long after
+the run ended (mid-turn, waiting on CI, asleep until a usage-limit wake), so live lines bias every run upward.
 
-1. **Live times.** The coordinator runs `date '+%m-%d %H:%M'` at dispatch and at return of every agent run and
-   writes both to the run's line in the spend log at that moment. The unit stays the inventory's: the sum of
-   agent-run durations, including review to convergence under the round cap. Elapsed time is labelled, not used.
-2. **Coordinator time is a third row**, measured the same way (a `date` line when the coordinator starts and stops
-   work on the wave between runs), reported apart and not added to the ratio.
-3. **Everything is priced before it starts.** The plan gives each task an argued figure in the inventory's unit,
-   cuts included, and records the steering-page figure beside it. The wave reports both ratios.
-4. **Two rows**, as wave 1: cuts (E–I) and component work.
+**What the harness records, independently of the coordinator.** Inspected on one background run this round, the
+Claude half of this spec's round-1 review (UTC):
 
-**FAILS IF** the plan's Task 1 is dispatched while any task has no argued figure; a run line's Start or End was
-written after the run ended (unless the plan records an owner ruling that transcript timestamps satisfy this
-section); either row is absent at the wave's last merge; or the wave-3 plan is written while either wave-2 row is
-absent.
+| Record | File | Timestamp |
+|---|---|---|
+| the coordinator's `Agent` call (`tool_use`, id `toolu_01G6ZE5L…`) | the coordinator's session transcript, `~/.claude/projects/<project>/<session>.jsonl` | 10:32:48.679 |
+| the run's first record | `<session>/subagents/agent-a01926fdc3d35622f.jsonl` (its `.meta.json` names the same `toolUseId` and the description) | 10:32:49.003 |
+| the run's last record | the same file | 10:40:26.991 |
+| the `<task-notification>` naming that tool-use id | the coordinator's session transcript | 10:40:27.097 |
 
-## 8. Questions for the owner — all OPEN
+The harness writes these as the events happen; the coordinator does not author them. Every record in the run's
+file carries a `timestamp`, and records carry `cwd` and `gitBranch`. One run is a sample, not a survey: foreground
+runs were not inspected.
+
+**Wave 2's design, recommended as §8 Q10-C** (subject to §8 Q9 and Q10):
+
+1. **A run's minutes come from the harness:** its transcript's first record to its last. The unit stays the
+   inventory's: the sum of agent-run durations, including review to convergence under the round cap. Elapsed time
+   is labelled, not used.
+2. **Each spend-log run line names its run** (the tool-use id or agent id) and still carries the live `date` Start
+   and End backlog #788 asks for, as a coarse second copy.
+3. **Every dispatch for the wave is named for it** (a `w2-` prefix on the agent's name and description), so the
+   wave's runs can be listed from the transcripts without the coordinator's help.
+4. **A checker anyone can run on the owner's machine** (`spend-log --check-wave 2`, or the plan's name for it)
+   joins each line to its transcript and FAILS IF: a line names a run with no transcript; the line's minutes differ
+   from the transcript's by more than 1 minute (the `date` lines' resolution); the live Start is more than 2 minutes
+   from the dispatch record; the live End is earlier than the notification record's minute; or a `w2-` dispatch in
+   the coordinator's transcripts, between the wave's first dispatch and last merge, has no line. A live End later
+   than the notification is reported as coordinator latency, apart, and is never counted. The tolerances (1 and 2
+   minutes) are chosen, not measured. If the transcripts are absent the checker is CANNOT RUN, and the rows are
+   graded `reconstructed`, never `measured`.
+5. **The check runs, and its output is committed beside the rows, before the wave's last merge.** Transcripts are
+   not in the repository: this project's directory holds 7 session files, the oldest dated 2026-11-02, which looks
+   like a retention window of about 30 days. That window was not verified against the harness's setting.
+6. **Coordinator time is a third row**, derived from the coordinator's transcript: the sum of gaps between
+   consecutive coordinator records whose tool calls touch the wave's worktree or branch (`cwd`/`gitBranch`), each
+   gap capped at a limit the plan sets, excluding time while a wave run is in flight. The coordinator works several
+   threads at once, so this attribution is a heuristic. The row is labelled `estimated`, reported apart, and never
+   added to the ratio.
+7. **Everything is priced before it starts.** The plan gives each task an argued figure in the inventory's unit,
+   cuts included. It records beside each the steering page's figure and the spec's figure, which differ (§8 Q11).
+8. **Two rows**, as wave 1: cuts (E–I) and component work.
+
+What this proves: the minutes are the harness's, every line matches a real run, and no `w2-` run is missing. What
+it does not prove: that the live lines were typed live. Under this design that no longer matters, because they
+no longer carry the minutes.
+
+**FAILS IF** the plan's Task 1 is dispatched while any task has no argued figure; the checker of item 4 exits
+non-zero or CANNOT RUN at the wave's last merge, or its output is not committed beside the rows; either row is
+absent at the wave's last merge; or the wave-3 plan is written while either wave-2 row is absent. Under §8 Q10-A
+or Q10-B the first two clauses are replaced by that option's own, and the rows cannot be graded `measured`.
+
+## 8. Questions for the owner — nine OPEN, one DECIDED, one partly DECIDED
 
 Decisions already made that this spec relies on and does not re-ask: the bar, the order and the re-pricing trigger
-(H4, 2026-11-23); wave-1 Q1-A1, Q3-A, Q4-A, Q7-A and Q8-A as decided **for wave 1** (2026-11-29). Whether the last
-four carry to wave 2 is Q5.
+(H4, 2026-11-23); wave-1 Q1-A1, Q3-A, Q4-A, Q7-A and Q8-A (2026-11-29). Round 1 found that two of those are not
+scoped to wave 1 in their recorded text, and that one question below is Q1-A1 applied again; §8 marks those
+DECIDED. A DECIDED line can still be reopened by the owner on the walkthrough page.
 
-| Q | Question | Recommended | Kind |
+| Q | Question | Recommended, or DECIDED | Kind |
 |---|---|---|---|
 | Q1 | What is in wave 2, given the generator now reaches `check-features`? | A — cut the edge; `check-anchors` moves to wave 3 | structural; changes H4's table |
-| Q2 | Where does a project's backlog-page content live? | A — a per-project data file | structural |
+| Q2 | Where does a project's backlog-page content live? | A — a per-project data file, its three readers moved with it | structural |
 | Q3 | What does a project with no backlog get? | A — a named refusal and a shipped template | structural |
 | Q4 | Must a fresh repository's first backlog page have the tray? | A — yes | structural |
-| Q5 | Do wave-1's Q3-A, Q4-A, Q7-A and Q8-A carry to wave 2 unchanged? | A — yes, all four | structural |
-| Q6 | Where do the generator's four hook cases go? | B — to the hook's own suite | transitional until wave 6 |
+| Q5 | Do wave-1's Q3-A, Q4-A, Q7-A and Q8-A carry to wave 2? | **Q4-A, Q8-A and the cumulative subset DECIDED**; Q3-A and Q7-A: A — yes | structural |
+| Q6 | Where do the generator's hook cases go? | **DECIDED: B — to the hook's own suite** (wave-1 Q1-A1) | transitional until wave 6 |
 | Q7 | Does `check-docs` ship as a library only? | A — yes | transitional until its own wave |
 | Q8 | One instrument or two? | A — one, wave-parameterised | structural |
-| Q9 | Are backlog #789 and backlog #790 prerequisites? | A — #790 yes; #789 only if Q8-A | transitional |
-| Q10 | How is wave 2 timed? | A — live `date` lines plus a coordinator row | structural |
-| Q11 | Which ratio re-prices waves 3–7? | A — pooled, against plan-priced figures | structural; this is W1-H1 |
+| Q9 | Are backlog #789 and backlog #790 prerequisites? | C — both, under either Q8 answer | transitional |
+| Q10 | How is wave 2 timed? | C — harness transcript minutes, each spend-log line joined to its run by a checker | structural |
+| Q11 | Which ratio re-prices waves 3–7? | A — pooled, against plan-priced figures, with the component-only ratios beside it | structural; this is W1-H1 |
 
 ### Q1 — What is in wave 2?
 
 - **A (recommended) — cut E.** Wave 2 = `gen-backlog-page` + `check-docs`. `check-anchors` moves to wave 3 beside
   `check-features`, the only thing that reaches it. Argued 2.5 h. Simulated closure 6 components, 4.25 h. A project
-  needs no `docs/features.md` to have a backlog page. Cost: in this repository an unknown `epic:` stops failing the
-  page build and fails `check-features` in CI instead; the H4 table changes.
+  needs no `docs/features.md` to have a backlog page. Cost: the validation boundary moves. ADR-0016's check fails on a
+  backlog `epic:` parent that is not a current node slug (`docs/adr/0016-names-live-in-one-node-tree.md:85-87`);
+  under A that stops failing the page build and fails only where `check-features` runs (here, in
+  CI, `.github/workflows/ci.yml:658`). In a project without `check-features` an unknown `epic:` slug renders as
+  plain text, unvalidated. The H4 table changes.
 - **B — pull `check-features` and `check-anchors` forward.** Wave 2 = four new components, argued 3.5 h, measured
   closure 8 components, 5.25 h. Cost: `docs/features.md` becomes required data in every project that wants a
   backlog page; `check-features`' suite crashes in a fresh repository today (§4 finding 6), which is wave-3 work
   done early; wave 3 shrinks to the features page.
-- **C — A, and also cut `check-docs`** by moving `CELL_SPLIT` to a shared library. Simulated closure 5 components,
-  3.75 h. Cost: one more cut for 0.5 h argued; `check-docs` passes its suite in a fresh repository already.
+- **C — A, and also cut `check-docs`** by moving `CELL_SPLIT` to a shared library. The simulation (deleting the
+  `check-docs.py` name) gave 5 components, 3.75 h, but C *moves* the rule into a new library, which is then a
+  closure member of its own with no argued figure: 6 components, one unpriced. Cost: one more cut and one new
+  component for a 0.5 h argued saving; `check-docs` passes its suite in a fresh repository already.
+- **D — keep the load, but only when the project opts in** (it has a `docs/features.md`, or a row uses `epic:`).
+  Cost: the closure measure reads names, and under the rule "no load is optional" the name `check-features` stays
+  in the generator's text, so the closure stays B's 8 components, 5.25 h; it only spares projects without
+  `epic:` from needing `docs/features.md` at run time. It also keeps an only-if-installed load, which wave-1 Q1-A1
+  resolved the other way.
 
-Why A: it is the only option under which the backlog page works without a second grammar file, and it applies a
-rule the owner already chose (Q1-A1).
+Why A: of the options that free a backlog page from `docs/features.md` (A, C, D), A is the one that also shrinks the
+closure without adding an unpriced component, and it applies a rule the owner already chose (Q1-A1). ⟳ Round 1
+corrected the earlier reason ("the only option without a second grammar file"), which was false: C has the same
+property. The recommendation holds on the reason above.
 
 ### Q2 — Where does a project's content live?
 
 - **A (recommended) — a data file in the project** (for example `docs/backlog-page.json`), read by the generator;
   absent means empty. This repository's five literals move into its own copy; the shipped set carries none.
-  `check-anchors` G3 reads `ROOTS`/`DEPENDS` from the file instead of the script's text. Cost: a file format to
-  specify; G3 changes in the same slice; 500-odd lines of literals move, so mutation anchors in that range move.
+  All three readers (§4 finding 8, cut F′) move to the file in the same slice: `check-anchors` G3 and
+  `gen-goals-page` read `ROOTS`/`DEPENDS` from it instead of the script's text, and `check-group-claims` reads
+  `GROUPS` from it instead of importing the generator. Cost: a file format to specify; three readers change in the
+  same slice, two of which (G3 and `gen-goals-page`) go silently empty if missed, so each gets a regression guard
+  (§5: `w2-g3-still-reads`, `w2-goals-still-reads`, `w2-group-claims-still-reads`) and each must refuse a data file
+  that lacks its key rather than read it as empty; 500-odd lines of literals move, so mutation anchors in that
+  range move.
 - **B — keep the literals, ship them emptied.** The shipped copy of the script differs from this repository's.
   Cost: two versions of one script; every later change is made twice.
 - **C — leave them.** Cost: done item 4 cannot be met; a foreign page states false things.
@@ -273,18 +394,23 @@ defect.
 
 ### Q3 — What does a project with no backlog get?
 
-- **A (recommended) — a named refusal naming a shipped template.** The template is a small valid `backlog.md`
-  (the generator already holds one as its `SAMPLE`) shipped beside the script, with the grammar's column rule
-  (`TABLE_SCHEMAS`, `:1312-1315`) stated in it. Cost: the template is a file that must stay valid; a case builds a
-  page from it.
+- **A (recommended) — a named refusal naming a shipped template.** The template is a small `backlog.md` shipped
+  beside the script, with the grammar's column rule (`TABLE_SCHEMAS`, `:1312-1315`) stated in it. It is **new
+  text**, not the generator's `SAMPLE` lifted as is: a backlog made from `SAMPLE` builds (rc 0) but warns "row N
+  declares no kind" and that rows 1 and 2 have a Bundle cell that is not a run of `(tag)` groups (round 1, both
+  halves). Cost: writing the template in the current grammar (a `⟦kind: …⟧` marker on each row, `(tag)`
+  bundles); it must stay valid, so a case builds a page from it and FAILS IF the build prints any warning.
 - **B — a refusal only.** Cost: the grammar is discoverable only by reading the script.
 - **C — an `--init` flag that writes the template.** Cost: a write path to guard (never overwrite).
 
 ### Q4 — Must the first page have the tray?
 
 - **A (recommended) — yes.** The generator passes the seed remedy to the composer when the project has no explainer
-  directory. Cost: unverified that the composer accepts that combination with `--content`; the plan must run it
-  first.
+  directory. Verified at round 1: in a staged world, `brief-compose.py --content <the generator's trayless page>
+  --slug backlog-table --out <page root>/backlog-table.html --source .agents/skills/explain-topic/seed-page.html`
+  printed "tray lifted from seed-page.html", and the page holds one `id="qbox"` and the tray's
+  `fetch('/questions'` call (the trayless page holds neither). Cost: the generator gains the remedy path, and done
+  item 3 exercises the tray, not only its markup.
 - **B — no; the message is enough.** Cost: the first thing a new user sees lacks the feature the plugin is for.
 
 ### Q5 — Do wave-1's four decisions carry?
@@ -292,21 +418,46 @@ defect.
 Q3-A (a marked subset, gated by `--closure --subset`), Q4-A (the page root is per project), Q7-A (a suite builds
 its own fixtures), Q8-A (rc 4 = every case that ran passed, the NOT RUN ones named).
 
-- **A (recommended) — all four, unchanged.** Cuts G and I follow. Sub-question the plan settles: the subset is
-  declared **cumulative** (wave 1's eight plus wave 2's), because four of the generator's eight closure members are
-  wave-1 components and wave 2 is never installed without wave 1.
-- **B — carry all but Q4-A; keep `~/explainers` for standing pages.** Cost: two projects overwrite each other's
-  backlog page.
+**Q4-A: DECIDED 2026-11-29 (by wave-1 Q4-A's recorded text, not scoped to wave 1).** The wave-1 spec records it as
+"`~/explainers` is per project" (`docs/superpowers/specs/2026-11-29-explain-plugin-wave-1-design.md:357`, `:429`),
+and §4 finding 4 already calls the generator's path a departure from it. Cut G follows. Not re-asked: the former
+option B here (keep `~/explainers` for standing pages; two projects overwrite each other's backlog page).
 
-### Q6 — The four hook cases
+**Q8-A: DECIDED 2026-11-29 (by wave-1 Q8-A's recorded text, not scoped to wave 1).** The question was "What rc does
+a self-test exit with when cases are NOT RUN because an optional part is absent?" and the answer "a distinct rc,
+4" (wave-1 spec `:471`), a rule about self-tests, not about wave 1's.
 
-The generator's suite reads `.claude/hooks/regen-backlog-page.sh` and treats its absence as a failure
-(`:3538-3550`). The hook is a wave-6 component whose own closure is 20 components.
+**The subset is cumulative: DECIDED (forced by the code).** `--closure … --subset` REFUSES a subset whose files hold
+no `.agents/skills/*/SKILL.md` ("carries no skill … it has no root", `scripts/check-shipping-sets.py:1470-1474`).
+Wave 2 adds no skill, so a wave-2-only subset (`gen-backlog-page`, `check-docs`) is refused, rc 1. The subset must
+include `skill-explain-topic`, which in practice means wave 1's set plus wave 2's.
 
-- **A — leave them; they report NOT RUN (rc 4) where the hook is absent.**
-- **B (recommended) — move them to a suite that ships with the hook**, as wave-1 Q1-A1 did for another hook's
-  cases. Cost: a new small file; `scripts/check-plan-code.py:493` and `:7039` describe the current placement and
-  must be re-read.
+**Still open: do Q3-A and Q7-A carry?** Q3-A (a marked subset, gated by `--closure --subset`) and Q7-A (a suite
+builds its own fixtures; real-repository cases run only where the real files are present, NOT RUN by name
+otherwise) were answered for named wave-1 files (wave-1 spec `:415`, `:455-462`).
+
+- **A (recommended) — both carry.** Cut I follows for the 11 real-backlog cases and, once diagnosed, the 4 `main`
+  cases and the `layout` card case (their cause in the staged world was not diagnosed at round 1: the `main` cases
+  stage their own backlog and `HOME`, `:3440-3470`, so the real backlog is not the obvious reason).
+- **B — carry Q3-A only; the generator's real-backlog cases stay as they are.** Cost: done item 6 cannot be met,
+  since at least those 11 cases fail in a fresh repository.
+
+### Q6 — The hook cases
+
+**DECIDED 2026-11-29: B (by wave-1 Q1-A1, which this spec already relies on and does not re-ask).** Q1-A1's text:
+"the hook's four cases ship with the hook" (wave-1 spec `:368`), for `gen-features-page`'s hook; the generator's
+hook cases are the same shape. The alternatives are kept as exceptions to that rule, for the record.
+
+The generator's suite reads `.claude/hooks/regen-backlog-page.sh` through five cases (`:3539-3572`): a presence
+case and four that run its awk program. Without the hook, three fail and two pass vacuously (§4 finding 6). The
+hook is a wave-6 component whose own closure is 20 components.
+
+- **B (DECIDED) — move all five to a suite that ships with the hook.** Cost: a new small file;
+  `scripts/check-plan-code.py:493` and `:7039` describe the current placement and must be re-read; in the new
+  suite the two negative cases must fail, not pass, when the hook is absent.
+- **A — leave them; they report NOT RUN (rc 4) where the hook is absent.** Cost: reverses the recorded red
+  control "a tree staged without .claude is a RED CONTROL" (`:3536-3537`, `:3544-3546`), the same cost wave 1 named
+  for this alternative; and the two vacuous passes must also be made NOT RUN.
 - **C — pull the hook into wave 2.** Cost: 14.75 h argued closure.
 
 ### Q7 — `check-docs` at the next-project bar
@@ -330,19 +481,35 @@ The generator's suite reads `.claude/hooks/regen-backlog-page.sh` and treats its
 Both were filed by the architecture review of wave 1's last pull request
 (`docs/reviews/coordinator/architecture-review-2026-12-02-s7-acceptance-boundary.md` §8), both size S, both open.
 
-- **A (recommended) — backlog #790 (an anchors-only command for `check-plan-code.py`) is a prerequisite**, because
-  every wave-2 fold moves mutation anchors and wave 1's thrash came from unbound anchors found late. **Backlog #789
-  (the acceptance boundary) is a prerequisite only under Q8-A**, where wave 2 runs that code.
+- **C (recommended) — both prerequisites, whatever Q8 decides.** Backlog #790 (an anchors-only command for
+  `check-plan-code.py`), because every wave-2 fold moves mutation anchors and wave 1's thrash came from unbound
+  anchors found late. Backlog #789 (the acceptance boundary), because under Q8-A wave 2 runs that code, and under
+  Q8-B wave 2 copies it, so fixing it first is the only way not to fix it twice (Q8-B's own stated cost). Cost:
+  two size-S items before wave 2's Task 1.
+- **A — #790 a prerequisite; #789 only under Q8-A.** ⟳ Round 1 withdrew this as the recommendation: its condition
+  contradicted Q8-B's cost.
 - **B — both independent.** Cost: wave 2 repeats the fold-then-red-CI loop the review measured.
-- **C — both prerequisites regardless.**
 
 Their time is logged apart from wave 2's rows; they are not wave-2 component work.
 
 ### Q10 — How is wave 2 timed?
 
-- **A (recommended) — §7 as written:** live `date` lines at dispatch and return, and a separate coordinator row.
-- **B — transcript timestamps are ruled sufficient** (the alternative backlog #788 names). Cost: the record is
-  rebuilt after the fact again; a lost transcript loses the row.
+- **C (recommended) — §7's design:** each run's minutes from its harness transcript, each spend-log line naming its
+  run and carrying the live `date` lines as a second copy, every wave dispatch named `w2-`, and a checker anyone
+  can run joining lines to transcripts. It is the only option under which someone other than the coordinator can
+  check the cost as `measured`. Cost: a new checker script, unpriced, logged apart from wave 2's rows like
+  backlog #789/#790; it runs only on the owner's machine, where the transcripts are; it must run before the
+  transcripts age out (about 30 days, not verified); it was designed from one inspected background run, so the
+  plan first confirms the same records exist for foreground runs; the coordinator row stays `estimated`.
+- **A — live `date` lines only, and a coordinator row** (the draft's recommendation, withdrawn at round 1). Cost:
+  nothing can check that a line was written live, so the grade rests on the coordinator's word; every End is late
+  by however long the coordinator takes to notice a return, so the minutes are biased upward.
+- **B — transcript timestamps are ruled sufficient, without the join** (the alternative backlog #788 names).
+  Cost: the record is rebuilt after the fact again, and nothing checks that every run of the wave was counted; a
+  lost transcript loses the row. An owner ruling makes it acceptable, not live.
+
+Under A or B the wave-2 rows are graded `reconstructed`, as wave 1's are. Backlog #788's own FAILS IF ("written
+after the run ended") has the same unobservable wording; the plan amends that row to match the answer here.
 
 ### Q11 — Which ratio re-prices waves 3–7?
 
@@ -351,25 +518,48 @@ restated because wave 2 supplies the second data point.
 
 - **A (recommended) — one pooled ratio: summed measured minutes over summed plan-priced minutes, waves 1 and 2,
   cuts included once wave 2 has priced its own.** Wave 1 contributes 871 / 525; its unpriced cuts (579 minutes) are
-  reported beside it and excluded, with that exclusion stated.
-- **B — the steering-page ratio** (wave 1: 3.06). Cost: it charges later waves for work the steering page never
-  listed.
+  reported beside it and excluded, with that exclusion stated. Beside the pooled figure, the component-only ratio of
+  each wave is shown on its own. Cost (round 1, Codex): the pool joins unlike scopes, a wave 1 that excludes its
+  cuts and a wave 2 that includes its own, so for a later wave that needs cuts like wave 1's it can understate the
+  price; and since wave 1's minutes are `reconstructed`, the pooled ratio is graded `reconstructed` too, whatever
+  wave 2's grade.
+- **B — the spec-priced ratio** (wave 1: 871 / 285 = **3.06**, against the wave-1 spec's 4.75 h for its eight
+  components, `docs/marketplace/spend-log.md:128`). ⟳ Round 1 corrected the label: the draft called 3.06 "the
+  steering-page ratio", but the steering page priced wave 1 at 5.25 h
+  (`docs/explainers/2026-11-23-brief-publishable-components.fragment.html:188`), which gives 871 / 315 = **2.77**.
+  Cost: it charges later waves for work the argued price never listed.
+- **B′ — the steering-page ratio** (wave 1: 2.77). Cost: as B, against a different argued figure; the steering
+  page is what prices waves 3–7, so this is the like-for-like ratio for them.
 - **C — the larger of the two waves' ratios.** Cost: one bad wave sets every later price.
+- **D — wave 2's ratio alone.** It is the first wave timed by the method §8 Q10 settles. Cost: one data point, and
+  wave 1's evidence is discarded rather than qualified.
 
 ## 9. How the figures in this document were measured
 
 - **Closures:** `python3 scripts/check-shipping-sets.py --component-closure docs/marketplace/components.json
-  <component>` at `1b995b75`. `check-docs` alone: 2 components, 0.75 h. `hook-regen-backlog-page`: 20 components,
-  14.75 h.
+  <component> --expect <component>` at `1b995b75`, in a repository (outside one it reports CANNOT RUN). Without
+  `--subset` or `--expect` the command is a usage error, rc 2 (`scripts/check-shipping-sets.py:1013-1014`); the
+  `--expect` set is a placeholder, and the figure read is the tally line (`:1046-1052`), whatever the
+  `outside:`/`missing:` lines say. ⟳ Round 1 (Codex) corrected the draft's command, which omitted the argument.
+  `gen-backlog-page`: 8 components, 5.25 h next-project, 24.75 h public. `check-docs` alone: 2 components, 0.75 h,
+  2.25 h. `hook-regen-backlog-page`: 20 components, 14.75 h, 75.75 h.
 - **Simulated closures (Q1-A, Q1-C):** a `git archive` copy of the tree, re-initialised as a repository, with the
-  file name deleted from the generator's text and the same command run. The edited script was not run.
+  file name deleted from the generator's text and the same command run. The edited script was not run. Q1-C's
+  figure omits the library it would add (§8 Q1).
 - **Fresh-repository probes:** a scratch repository holding the wave-1 set plus the candidate files, `HOME` and
   `EXPLAINER_SERVE_ROOT` inside it. Probe 1 had no `docs/`. Probe 2 added `check-features.py`, a backlog made of
   the generator's `SAMPLE` rows (1, 2, 3, 9), and then this repository's `docs/features.md`. The scratch
   directories are not kept in the repository; the plan re-runs the probes as instrument cases.
 - **Argued figures** are `docs/marketplace/inventory.json`'s and the steering page's
   (`docs/explainers/2026-11-23-brief-publishable-components.fragment.html`); none is a measurement.
-- **Unverified:** that the composer accepts the seed remedy together with `--content` (Q4); that no script other
-  than `check-anchors` reads the generator's literals from its text (Q2); how the wave-1 server resolves its page
-  root when `EXPLAINER_SERVE_ROOT` is unset in this repository (cut G); the hook's behaviour in a fresh repository
-  (not run).
+- **Round-1 probes** (a `git archive` copy of `2ebb13ac`, re-initialised as a repository, and a staged world holding
+  the wave-1 set, the generator, `check-docs`, `check-features`, `check-anchors`, `docs/features.md` and a backlog
+  made from `SAMPLE`): the generator's `--self-test` gave 234/253, the 19 failures broken down in §4 finding 6;
+  `brief-compose.py` with `--source` the seed page and `--content` the trayless page gave one `id="qbox"` (§8 Q4);
+  a search of every script that names the generator for its literals found the three readers of §4 finding 8; the
+  wave-1 server's page root is `EXPLAINER_SERVE_ROOT`, else `~/explainers` (`scripts/explainer-serve.py:149-150`),
+  and the tray appends to `questions.md` there (`:171`).
+- **Harness records (§7):** read from this session's transcript files for one background review run of round 1;
+  one run, not a survey. The ~30-day retention is inferred from the oldest file present, not verified.
+- **Unverified:** the hook's behaviour in a fresh repository (not run); the cause of the 4 `main` and 1 `layout`
+  self-test failures in the staged world; whether foreground agent runs leave the same records as background ones.
