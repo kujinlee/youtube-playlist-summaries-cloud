@@ -2520,7 +2520,10 @@ EXPECTED_MUTATIONS = {
     # (and no other note alone), the last line passes goal-tree's `is_snapshot`, no bytecode written and the setting
     # put back, the MAIN checkout's log read, the loader, goal-tree and checkout given are the ones used, and the
     # "every step is done" line is not a late merge.
-    "scripts/check-stalled-work.py": 151,
+    # ⟳ 2026-12-02, backlog #614 (stalled-work-prompt-skip): 151 -> 159, none retired. Eight new, the review-PROMPT
+    # skip: the skip dropped at the top level and in a subdirectory, the `code ` and `You are the … half` arms, case
+    # folding, the first NON-BLANK line, match-not-search, and an unreadable file never skipped.
+    "scripts/check-stalled-work.py": 159,
     # backlog #399 (2026-10-30): the usage pacing hook's rules, its override and its two hook paths.
     # ⟳ PR #446 r1 fold: 27 -> 63. One retired with its subject (the REFUSE text no longer names the
     # override, so "drops the override hint" became its inverse) and 37 new: the timestamp bounds, the

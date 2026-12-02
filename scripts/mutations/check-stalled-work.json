@@ -1976,5 +1976,109 @@
     "expect": [
       "#647: the log read is the one under the checkout given — two checkouts, two answers"
     ]
+  },
+  {
+    "name": "backlog #614: the top-level scratch listing stops skipping review PROMPTS",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if not is_brief(scratch / n)]",
+        "]"
+      ]
+    ],
+    "expect": [
+      "⭐ #614: identity — same name shape, different content: the brief is skipped, the real half (ordinary first line, no coordinator doc) is STILL reported, at the top level and in a subdirectory"
+    ]
+  },
+  {
+    "name": "backlog #614: the scratch SUBDIRECTORY listing stops skipping review PROMPTS",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "\n                if not is_brief(Path(e.path) / n)]",
+        "]"
+      ]
+    ],
+    "expect": [
+      "⭐ #614: identity — same name shape, different content: the brief is skipped, the real half (ordinary first line, no coordinator doc) is STILL reported, at the top level and in a subdirectory"
+    ]
+  },
+  {
+    "name": "backlog #614: the brief opener loses its `code ` arm — 'Adversarial code review' prompts are reported again",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "(?:Adversarial (?:code )?review\\b",
+        "(?:Adversarial review\\b"
+      ]
+    ],
+    "expect": [
+      "#614: a scratch file whose first line is a review brief is NOT a review half — 'Adversarial code review, round'"
+    ]
+  },
+  {
+    "name": "backlog #614: the brief opener loses its `You are the … half` arm",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "|You are the \\w+ half\\b)",
+        ")"
+      ]
+    ],
+    "expect": [
+      "#614: a scratch file whose first line is a review brief is NOT a review half — 'You are the CLAUDE half. Workt'"
+    ]
+  },
+  {
+    "name": "backlog #614: the brief opener becomes case-sensitive — an `ADVERSARIAL REVIEW` prompt is reported",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        ", re.IGNORECASE)\nBRIEF_READ_BYTES",
+        ")\nBRIEF_READ_BYTES"
+      ]
+    ],
+    "expect": [
+      "#614: a scratch file whose first line is a review brief is NOT a review half — 'ADVERSARIAL REVIEW of PR #9, r'"
+    ]
+  },
+  {
+    "name": "backlog #614: the FIRST LINE decides, not the first NON-BLANK line — a prompt after blank lines is reported",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "for ln in head.splitlines() if ln.strip()), \"\")",
+        "for ln in head.splitlines()), \"\")"
+      ]
+    ],
+    "expect": [
+      "#614: leading blank lines before the opener — the FIRST NON-BLANK line decides: skipped"
+    ]
+  },
+  {
+    "name": "backlog #614: the opener is searched for anywhere in the head, not matched on the first non-blank line",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "return bool(BRIEF_RE.match(first))",
+        "return bool(BRIEF_RE.search(head))"
+      ]
+    ],
+    "expect": [
+      "#614: a brief opener on line 3 does not make a file a brief — it is STILL reported"
+    ]
+  },
+  {
+    "name": "backlog #614: an UNREADABLE half-shaped file is read as a brief and silently skipped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        return False\n    first = next(",
+        "        return True\n    first = next("
+      ]
+    ],
+    "expect": [
+      "#614: a half-shaped name that cannot be read is STILL reported — never a silent skip"
+    ]
   }
 ]

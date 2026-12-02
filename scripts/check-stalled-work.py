@@ -47,7 +47,8 @@ THE FOUR SIGNALS:
       age window and no mtime filter: a checkout rewrites mtimes, and an old unprocessed half is
       still unprocessed. A half whose FILE NAME is already on origin/master's
       `docs/reviews/{claude,codex}/` is merged history (measured 2026-10-30: 402 committed halves
-      have no coordinator doc at their round — they predate it), so it is not reported.
+      have no coordinator doc at their round — they predate it), so it is not reported. A SCRATCH file whose
+      first non-blank line opens a review brief (`BRIEF_RE`) is a reviewer's PROMPT, not a half (backlog #614).
   (d) STALE AGENDA (backlog #647) — STALE-AGENDA when the NEWEST LOGGED goal-tree snapshot in the main checkout
       (`.claude/goal-tree-log.jsonl`, its last line) has an agenda that a thread merged after it was set and no step
       names — read off goal-tree's own STALE line, the one the page renders. No log, or a last line that cannot be
@@ -84,7 +85,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 252 cases
+    python3 scripts/check-stalled-work.py --self-test  # 262 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -149,6 +150,10 @@ CLEAR, STALLED_RC, CANNOT_RUN = 0, 1, 2
 STALLED_STATES = ("STALE-AGENDA", "STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT", "DIRTY-NO-CI", "UNPROCESSED")
 HALF_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-(?P<who>claude|codex)\.md$")
 COORD_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-coordinator\.md$")
+# backlog #614: a reviewer's PROMPT saved in the scratchpad under a half's name is not a review half. Its FIRST
+# non-blank line opens with one of these (measured 2026-11-11 and 2026-12-02); a real half opens otherwise.
+BRIEF_RE = re.compile(r"(?:Adversarial (?:code )?review\b|You are the \w+ half\b)", re.IGNORECASE)
+BRIEF_READ_BYTES = 4096
 MAINLINE = "refs/remotes/origin/master"
 # backlog #545 r1 (Claude R1-F3): the ONLY base a `pull_request` workflow runs for — ci.yml and schema-gates.yml
 # both say `pull_request: branches: [master]`. A PR on any other base gets no PR CI whether it conflicts or not.
@@ -841,15 +846,29 @@ def half_mtimes(d: Path, rounds: dict[str, tuple[int, str]], merged: set[str]) -
     return out
 
 
+def is_brief(path: Path) -> bool:
+    """True when the file's FIRST non-blank line (within its first BRIEF_READ_BYTES) opens a review brief.
+    An unreadable file is NOT a brief: it stays reported, never a silent skip (backlog #614)."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(BRIEF_READ_BYTES).decode("utf-8", "replace")
+    except OSError:
+        return False
+    first = next((ln.strip() for ln in head.splitlines() if ln.strip()), "")
+    return bool(BRIEF_RE.match(first))
+
+
 def scratch_halves(scratch: Path, rounds: dict[str, tuple[int, str]],
                    merged: set[str]) -> list[tuple[str, float, str]]:
-    out = [(n, m, "scratch") for n, m in half_mtimes(scratch, rounds, merged)]
+    """The unfolded halves in the scratchpad (top level and one level down), less the review PROMPTS (#614)."""
+    out = [(n, m, "scratch") for n, m in half_mtimes(scratch, rounds, merged) if not is_brief(scratch / n)]
     try:
         subdirs = [e for e in os.scandir(scratch) if e.is_dir() and not e.name.startswith(("wt-", "."))]
     except OSError:
         return out
     for e in subdirs:
-        out += [(n, m, f"scratch/{e.name}") for n, m in half_mtimes(Path(e.path), rounds, merged)]
+        out += [(n, m, f"scratch/{e.name}") for n, m in half_mtimes(Path(e.path), rounds, merged)
+                if not is_brief(Path(e.path) / n)]
     return out
 
 
@@ -1655,6 +1674,53 @@ def _self_test_body() -> int:
               ([], ["agenda-no-log"]))
     finally:
         shutil.rmtree(AGD, ignore_errors=True)
+    # backlog #614: a reviewer's PROMPT in the scratchpad, named `<subject>-r<N>-<half>.md`, is not a review half.
+    # Each case builds its own world; rounds={} and merged=set(), so every half-shaped name is otherwise reported.
+    def _scratch_world(files: dict) -> list:
+        d = Path(tempfile.mkdtemp(prefix="stalled-614-")).resolve()
+        try:
+            for rel, text in files.items():
+                (d / rel).parent.mkdir(parents=True, exist_ok=True)
+                if text is None:
+                    (d / rel).mkdir()  # a half-shaped name that cannot be OPENED as a file
+                else:
+                    (d / rel).write_text(text)
+            return sorted((n, w) for n, _m, w in scratch_halves(d, {}, set()))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+    for opener in ("Adversarial review, round 1, of branch stalled-work-prompt-skip.",
+                   "Adversarial review, round 4 (the round cap: findings are FILED unless a BLOCKER).",
+                   "Adversarial code review, round 3 (Claude half; the fold is on the branch).",
+                   "You are the CLAUDE half. Worktree: /tmp/wt",
+                   "ADVERSARIAL REVIEW of PR #9, round 2."):
+        check(f"#614: a scratch file whose first line is a review brief is NOT a review half — {opener[:30]!r}",
+              lambda opener=opener: _scratch_world({"s6-r1-claude.md": opener + "\nRead the diff.\n"}), [])
+    check("⭐ #614: identity — same name shape, different content: the brief is skipped, the real half (ordinary "
+          "first line, no coordinator doc) is STILL reported, at the top level and in a subdirectory",
+          lambda: _scratch_world({"s6-r1-claude.md": "You are the CLAUDE half. Worktree: /tmp/wt\n",
+                                  "s6-r1-codex.md": "Reviewed head: 1b995b75\n\nVERDICT: 2 findings\n",
+                                  "sub/w2spec-r2-claude.md": "Adversarial code review, round 2 (Claude half)\n",
+                                  "sub/w2spec-r2-codex.md": "# w2spec r2 review\n\nAdversarial review, round 2\n"}),
+          [("s6-r1-codex.md", "scratch"), ("w2spec-r2-codex.md", "scratch/sub")])
+    check("#614: a brief opener on line 3 does not make a file a brief — it is STILL reported",
+          lambda: _scratch_world({"754-r3-codex.md": "Reviewed head: abc\n\nAdversarial review, round 3\n"}),
+          [("754-r3-codex.md", "scratch")])
+    check("#614: leading blank lines before the opener — the FIRST NON-BLANK line decides: skipped",
+          lambda: _scratch_world({"754-r4-claude.md": "\n\n   \nAdversarial review, round 4 (the round cap)\n"}), [])
+    check("#614: a half-shaped name that cannot be read is STILL reported — never a silent skip",
+          lambda: _scratch_world({"754-r2-codex.md": None}), [("754-r2-codex.md", "scratch")])
+    # fixture variation: the scratchpad, its rounds and its merged set each driven at a second value — the brief skip
+    # composes with the fold and merged filters, it does not replace them
+    S614 = Path(tempfile.mkdtemp(prefix="stalled-614b-")).resolve()
+    try:
+        for nm, txt in (("s6-r1-codex.md", "Reviewed head: a\n"), ("s6-r2-codex.md", "Reviewed head: b\n"),
+                        ("old-r1-claude.md", "Reviewed head: c\n"), ("s6-r2-claude.md", "You are the CLAUDE half.\n")):
+            (S614 / nm).write_text(txt)
+        check("#614: the brief skip composes with the fold (rounds) and merged filters — only the live real half is left",
+              lambda: [n for n, _m, _w in scratch_halves(S614, {"s6": (1, "wt-x")}, {"old-r1-claude.md"})],
+              ["s6-r2-codex.md"])
+    finally:
+        shutil.rmtree(S614, ignore_errors=True)
     # r1 (Codex + Claude MAJOR): in the HOOK a stale-agenda check that did not run was silent when nothing was stalled
     AGU = hook_block(*render([], {}, note_lines(["agenda-no-log"], None)))
     check("⭐ r1: nothing stalled but the agenda NOT CHECKED — the hook prints the note, framed as data, never silence",
