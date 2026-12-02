@@ -3,10 +3,10 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status: DRAFT, written 2026-12-02 while the owner was away; review round 1 folded the same day
-(`docs/reviews/coordinator/explain-w2-spec-r1-coordinator.md`). Nothing is implemented.** Every open decision is a
-question in §8, each with options, a recommended option and its cost. Where round 1 showed a question was already
-settled by code or by a recorded wave-1 decision, §8 marks it **DECIDED** with its citation instead of asking it.
+**Status: DRAFT, written 2026-12-02 while the owner was away; review rounds 1 and 2 folded the same day
+(`docs/reviews/coordinator/explain-w2-spec-r1-coordinator.md`, `…-r2-coordinator.md`). Nothing is implemented.**
+Every open decision is a question in §8, each with options, a recommended option and its cost. Where a recorded
+wave-1 decision's own text settles a question, §8 marks it **DECIDED** with its citation instead of asking it.
 The owner decides the rest on a walkthrough page built from this document. Until then no plan is written.
 This is a Phase 1 artifact. It follows the shape of the wave-1 spec
 (`docs/superpowers/specs/2026-11-29-explain-plugin-wave-1-design.md`), which is DONE (roadmap box
@@ -35,7 +35,8 @@ scripts read (§4 finding 8).
 
 The spec proposes how to remove each, how to prove each is gone, and how to time the work so that waves 3–7 can be
 re-priced from waves 1 and 2 together. Wave 1's timing was reconstructed afterwards; wave 2's is proposed to come
-from the harness's own transcript records, which someone other than the coordinator can check (§7, §8 Q10).
+from records the harness writes while each run happens, which someone other than the coordinator can check (§7,
+§8 Q10).
 
 ## 1. Why this is a new spec and not a plan
 
@@ -60,17 +61,24 @@ makes it FAIL.
    and exits 0. That mode reports `<subset>: gap: …` lines, a `N gaps` tally, and `REFUSED:` for a subset it cannot
    judge (`scripts/check-shipping-sets.py:1470-1486`); `outside:`/`missing:` belong to `--component-closure`
    (`:1046-1052`) and are not this gate's words. FAILS IF the command exits non-zero, prints any `gap:` or
-   `REFUSED:` line, or the CI step that runs it is absent. The subset is cumulative (§8 Q5: forced by the code).
+   `REFUSED:` line, or the CI step that runs it is absent. The subset is cumulative (§8 Q5, recommended).
 2. **A fresh repository builds a page.** In a staged world holding only the shipped files and a backlog written
    from the shipped template, the generator exits 0 and the page exists under that world's page root.
    FAILS IF the exit code is not 0, or the page is written anywhere else (today: `$HOME/explainers`, §4 finding 4).
-3. **The page has a working tray.** The page built in item 2, served as in item 7, holds `id="qbox"`, and the
-   instrument then POSTs to the world's server exactly what the tray's script sends
-   (`seed-page.html`'s `fetch('/questions', …)` with `{doc: "backlog-table", text: <a fresh marker>}`). No model
-   is called: the server's part of an Ask is to append the question to its root's `questions.md`
-   (`scripts/explainer-serve.py:171`). FAILS IF the page has no `id="qbox"`, the page holds no `fetch('/questions'`
-   call, the POST is not answered 2xx, or the marker is absent from the world's `questions.md` afterwards. Not
-   claimed: that an answer comes back (a model call, out of scope).
+3. **The page has a working tray.** The page built in item 2, fetched from the server of item 7, is loaded into a
+   DOM that runs its scripts (jsdom: `jest-environment-jsdom` is a dev dependency, `package.json:57`, and CI runs
+   `npm ci`, `.github/workflows/ci.yml:379`), at the page's `http://` URL, so the tray's `LIVE` test
+   (`seed-page.html:193`) is true. The instrument types a fresh marker into `#qbox` and clicks `#sendbtn`; the
+   page's own `send` handler (`seed-page.html:299-332`, bound at `:334`) composes and POSTs the request. jsdom has
+   no `fetch` of its own, so the instrument binds the window's `fetch` to Node's, resolving the page's relative
+   URL against the page's own: the URL, method and body are the handler's. No model is called: the server's part of
+   an Ask is to append the question to its root's `questions.md` (`scripts/explainer-serve.py:171`). FAILS IF the
+   page has no `id="qbox"`, clicking `#sendbtn` sends no request, `#sentnote` does not read `✓ Sent`, or the marker
+   is absent from the world's `questions.md` afterwards. Not claimed: that an answer comes back (a model call, out
+   of scope); that a real browser renders the tray (jsdom is not one). If the plan finds the handler cannot run in
+   jsdom, this item is downgraded in the plan, by name, to a stated bound — markup and request shape checked, the
+   handler not driven — and the acceptance record says so; it is never silently replaced by an instrument-built
+   POST.
 4. **The page carries no foreign content, and shows its own.** Observed by `w2-no-foreign-content` (§5): two staged
    backlogs with different rows, and a marker planted in each of this repository's five content literals (or, under
    §8 Q2-A, its data file). FAILS IF either staged page contains any planted marker, either page lacks a row number
@@ -79,7 +87,7 @@ makes it FAIL.
 5. **A missing input is a named refusal.** The generator run with no `docs/backlog.md` (and, under §8 Q1-B, no
    `docs/features.md`) exits with the refusal rc the plan names (not 0) and prints one line naming the missing path
    and the shipped template (§8 Q3). FAILS IF the rc is 0 or any other rc than the named one, the output holds
-   `Traceback`, or no output line names the missing path.
+   `Traceback`, or no single output line names both the missing path and the shipped template's path.
 6. **The shipped suites answer for themselves.** In the staged world every shipped suite's `--self-test` exits 0, or
    exits 4 naming each case NOT RUN (wave-1 Q8-A, DECIDED to carry, §8 Q5). FAILS IF any exits with an rc other
    than 0 or 4, or exits 4 without naming the cases.
@@ -92,9 +100,10 @@ makes it FAIL.
    (`git show 1b995b75:docs/backlog.md`), render the same summary per row, the same groups with the same members,
    and the same dependency-map edges. FAILS IF the suite exits non-zero or counts fewer cases, or any of those
    three sets differs between the two pages.
-9. **The calibration rows exist and their minutes are checkable** (§7). FAILS IF either row is absent, or the
-   transcript cross-check of §7 (`spend-log --check-wave 2`, or the plan's name for it) exits non-zero or CANNOT
-   RUN when the wave's last pull request merges.
+9. **The calibration rows exist and each run's minutes are graded** (§7). FAILS IF either row is absent, or the
+   checker of §7 (`spend-log --check-wave 2`, or the plan's name for it) exits non-zero or CANNOT RUN when the
+   wave's last pull request merges. A run whose harness record is missing does not fail it: that run is graded
+   `reconstructed`, by name.
 
 ## 3. Scope
 
@@ -188,7 +197,7 @@ Named so the plan and the instrument can cite them. Which are built depends on �
 | **F′ — the literals' readers** | `check-anchors` G3, `gen-goals-page` and `check-group-claims` reading the literals from the script (§4 finding 8) | Q2 |
 | **G — the page root** | `$HOME/explainers` in the generator (and the hook's copy) | none: wave-1 Q4-A, DECIDED to carry (Q5) |
 | **H — first run** | the three tracebacks; the missing tray; the absent template | Q3, Q4 |
-| **I — own fixtures** | the 19 cases' dependence on this repository | Q5 (Q7-A); Q6 (DECIDED) |
+| **I — own fixtures** | the 19 cases' dependence on this repository | Q5 (Q7-A); Q6 |
 
 **Cut E, as recommended.** `check-features` already runs the same rule over the backlog:
 `scripts/check-features.py:468` calls `bp.parent_errors(rows, slugs)`, and CI runs `check-features.py`
@@ -209,7 +218,8 @@ simulation is not a working build.
   wants the component view, it is a second target over `--component-closure … --expect`, as wave 1 kept two
   (`scripts/check-explain-wave1.py:520-524` and `:571-582`).
 - `w2-no-backlog-refusal` — FAILS IF the run without `docs/backlog.md` exits 0 or with any rc other than the named
-  refusal rc, prints `Traceback`, or prints no line naming the missing path. Mutation: delete the refusal.
+  refusal rc, prints `Traceback`, or prints no single line naming both the missing path and the shipped template's
+  path. Mutations: delete the refusal; and a refusal that names the path but not the template.
 - `w2-page-under-project-root` — FAILS IF the page's resolved path is not inside the world's configured page root,
   or a file exists at the old default destination (`<staged HOME>/explainers/backlog-table.html`). The world puts
   `HOME` and the page root in disjoint directories, so the page itself can never trip the second clause, and
@@ -218,10 +228,11 @@ simulation is not a working build.
   of this repository (or each key of its data file under §8 Q2-A). FAILS IF either page contains any planted
   marker, either page lacks a row number or title of its own backlog, or the two pages render the same row set.
   Mutations: ship this repository's data file (or literals); and a generator that renders no rows.
-- `w2-tray-on-first-page` — done item 3's observation, in a fresh world. FAILS IF the first page lacks `id="qbox"`
-  or a `fetch('/questions'` call, the instrument's POST of that call's body is not answered 2xx, or the marker is
-  absent from the world's `questions.md`. Mutations: drop the seed remedy; and a page whose tray markup stays but
-  whose script is removed.
+- `w2-tray-on-first-page` — done item 3's observation, in a fresh world: the page's own `send` handler driven in
+  jsdom. FAILS IF the first page lacks `id="qbox"`, the click sends no request, `#sentnote` does not read `✓ Sent`,
+  or the marker is absent from the world's `questions.md`. Mutations: drop the seed remedy; a page whose tray
+  markup stays but whose script is removed; and a page whose `send` keeps its `fetch('/questions'` text but never
+  reaches it (an early `return` at its top) — the false pass round 2 named.
 - `w2-suites-fresh` — FAILS IF a shipped suite exits with an rc other than 0 or 4 in the staged world, or exits 4
   without naming its NOT RUN cases. Mutation: restore one real-backlog case's read of `docs/backlog.md` (the case
   must then fail in the world, not be skipped).
@@ -247,7 +258,7 @@ simulation is not a working build.
   (`.github/workflows/ci.yml:955-958`), plus one `--closure … --subset` step beside the wave-1 one (`:972`).
 - **World.** The acceptance run stages the shipped files into an isolated world (wave 1's `mkt_isolate`), with
   `HOME` and the page root inside it in two disjoint directories, writes a backlog from the shipped template,
-  builds the page, starts the wave-1 server, fetches `/backlog-table`, and POSTs one question as the tray would.
+  builds the page, starts the wave-1 server, fetches `/backlog-table`, and drives the tray's Send in jsdom (§2 item 3).
 - **What the run can observe:** exit codes, the files written and where, the page's bytes, the HTTP responses, the
   world's `questions.md`. It cannot observe that a person finds the grammar learnable, nor that an Ask is answered
   (a model call); neither is claimed.
@@ -267,46 +278,66 @@ Three weaknesses, each from that file or from backlog #788:
 - the coordinator's time between runs was not recorded;
 - the cuts had no argued price, so there are two ratios and no rule for which one re-prices.
 
-**Why live `date` lines alone cannot be graded `measured` (round 1, both halves).** Backlog #788 asks for each
-run's Start and End written live with `date`. But a line typed at the time and the same line typed an hour later are
-byte-identical in the spend log and in git, so "written after the run ended" can never be observed: the grade would
-rest on the coordinator's word. And a live End is when the coordinator *notices* the return, which can be long after
-the run ended (mid-turn, waiting on CI, asleep until a usage-limit wake), so live lines bias every run upward.
+**Why lines the coordinator types cannot carry the measurement (rounds 1 and 2, both halves).** Backlog #788 asks
+for each run's Start and End written live with `date`. A line typed at the time and the same line typed an hour later
+are byte-identical in the spend log and in git, so "typed live" can never be observed. Round 1's fold tried to rescue
+the typed lines by checking them against transcript timestamps within chosen tolerances; round 2 showed that check
+passes a line typed afterwards from the transcript, and refuses honest lines (a Start typed early, or an End typed
+before a delayed notification). No rule over numbers the coordinator types can prove when they
+were typed. So in wave 2 the typed lines carry no measurement at all.
 
-**What the harness records, independently of the coordinator.** Inspected on one background run this round, the
-Claude half of this spec's round-1 review (UTC):
+**Backlog #788's "live" requirement, restated.** A run's minutes are `measured` when they derive from **a record the
+harness wrote during the run, not the coordinator**. That proves the run's duration from a source the coordinator
+did not author. It does not prove that the coordinator listed every run; item 3 below covers that, within the
+bound it states. The plan amends backlog #788's row to this wording.
 
-| Record | File | Timestamp |
+**What the harness records, independently of the coordinator.** Inspected this session (UTC):
+
+| Record | File | Seen |
 |---|---|---|
-| the coordinator's `Agent` call (`tool_use`, id `toolu_01G6ZE5L…`) | the coordinator's session transcript, `~/.claude/projects/<project>/<session>.jsonl` | 10:32:48.679 |
-| the run's first record | `<session>/subagents/agent-a01926fdc3d35622f.jsonl` (its `.meta.json` names the same `toolUseId` and the description) | 10:32:49.003 |
-| the run's last record | the same file | 10:40:26.991 |
-| the `<task-notification>` naming that tool-use id | the coordinator's session transcript | 10:40:27.097 |
+| a Claude agent run, background: dispatch `tool_use` 10:32:48.679, first record 10:32:49.003, last record 10:40:26.991, `<task-notification>` 10:40:27.097 | the run's `<session>/subagents/agent-<id>.jsonl`, with a `.meta.json` naming its `toolUseId` and `description` | round 1 |
+| a Claude agent run, foreground: first record 2026-11-22T10:59:31.999Z, last 11:00:38.144Z, 53 records | `b387c8e6-…/subagents/agent-a08198e084fdb6c4b.jsonl`; its `.meta.json` carries `"requestShape":"foreground"` | round 2 |
+| how many runs carry each shape | the project's `*/subagents/*.meta.json`: 1109 `"requestShape":"background"`, 23 `"foreground"` | round 2 |
+| a Codex run | **nothing with a time.** The wrapper runs `codex exec` as a subprocess (`run_codex`, `scripts/codex-review.py:1311`) and unlinks its final-message tempfile (`:1375-1377`); the verdict json it writes (`verdict_record`, the dict at `:853-867`, written by `write_verdict`, `:1096-1110`) holds `head`, `model`, `attempts`, `prompt` and no timestamp — e.g. `docs/reviews/verdicts/explain-w2-spec-r2-codex.verdict.json` | round 2 |
 
-The harness writes these as the events happen; the coordinator does not author them. Every record in the run's
-file carries a `timestamp`, and records carry `cwd` and `gitBranch`. One run is a sample, not a survey: foreground
-runs were not inspected.
+So every Claude agent run, foreground or background, leaves a subagent transcript whose records carry `timestamp`;
+the design uses neither the dispatch record nor the notification, so their shape per run does not matter. A Codex run leaves no timed record.
+
+**Prerequisite P-T (Codex timing), named here because the design needs it.** Before wave 2's first Codex run,
+`codex-review.py` writes `started_at` and `ended_at` (UTC, ISO 8601, taken by the wrapper around the `codex exec`
+call) into the verdict json it already writes. The verdict json is committed beside the review, so it does not age
+out with the transcripts. FAILS IF a verdict written by the changed wrapper lacks either field, `ended_at` precedes
+`started_at`, or the wrapper's `--self-test` has no case that goes red when the fields are dropped. Size S, logged
+apart from wave 2's rows like backlog #789/#790; it applies to every later wave too. What it does not prove: that
+the coordinator did not edit the committed file afterwards (git shows such an edit as a separate change to it).
 
 **Wave 2's design, recommended as §8 Q10-C** (subject to §8 Q9 and Q10):
 
-1. **A run's minutes come from the harness:** its transcript's first record to its last. The unit stays the
-   inventory's: the sum of agent-run durations, including review to convergence under the round cap. Elapsed time
-   is labelled, not used.
-2. **Each spend-log run line names its run** (the tool-use id or agent id) and still carries the live `date` Start
-   and End backlog #788 asks for, as a coarse second copy.
-3. **Every dispatch for the wave is named for it** (a `w2-` prefix on the agent's name and description), so the
-   wave's runs can be listed from the transcripts without the coordinator's help.
+1. **A run's minutes come from the harness's record:** a Claude agent run's subagent transcript, first record to
+   last; a Codex run's verdict `started_at` to `ended_at` (P-T). The unit stays the inventory's: the sum of
+   agent-run durations, including review to convergence under the round cap. Elapsed time is labelled, not used.
+2. **The spend log lists runs, it does not time them.** Each line names its run: the agent id (from the `Agent`
+   result) or the Codex `--review-id`. The coordinator's live `date` Start and End may stay on the line as an
+   unverified second copy; they are never compared with the harness's minutes and never gate anything.
+3. **Every dispatch for the wave is named for it:** a `w2-` prefix on an agent's `description` (which the
+   `.meta.json` records) and on a Codex `--review-id` (which names its verdict file). The checker enumerates the
+   wave's runs without the coordinator: the `.meta.json` files whose `description` starts `w2-`, and
+   `docs/reviews/verdicts/w2-*.verdict.json`. Bound: a run dispatched **without** the prefix is invisible to the
+   enumeration, so the enumeration proves "every prefixed run is listed", not "every run is prefixed".
 4. **A checker anyone can run on the owner's machine** (`spend-log --check-wave 2`, or the plan's name for it)
-   joins each line to its transcript and FAILS IF: a line names a run with no transcript; the line's minutes differ
-   from the transcript's by more than 1 minute (the `date` lines' resolution); the live Start is more than 2 minutes
-   from the dispatch record; the live End is earlier than the notification record's minute; or a `w2-` dispatch in
-   the coordinator's transcripts, between the wave's first dispatch and last merge, has no line. A live End later
-   than the notification is reported as coordinator latency, apart, and is never counted. The tolerances (1 and 2
-   minutes) are chosen, not measured. If the transcripts are absent the checker is CANNOT RUN, and the rows are
-   graded `reconstructed`, never `measured`.
+   prints one line per listed run, graded **`measured`** (its harness record was found and its minutes are read
+   from it) or **`reconstructed`** (no harness record: a transcript aged out or was never written, or a Codex run
+   predates P-T), with the reason. That is the only classification a run gets: a missing record grades the run,
+   it does not fail the checker. The checker exits 1 if an enumerated `w2-` run (item 3) has no spend-log line, or
+   a spend-log line names a run id that is neither a `.meta.json` agent id nor a verdict file and is not marked
+   `reconstructed` with a reason. It exits 2 (CANNOT RUN) only if it cannot read the transcript directory or the
+   verdict directory at all — then the enumeration of item 3 did not happen, which is a failure, never a pass.
+   Each row is graded `measured` only if every run in it is; otherwise the row says how many minutes of how many
+   are `reconstructed`.
 5. **The check runs, and its output is committed beside the rows, before the wave's last merge.** Transcripts are
    not in the repository: this project's directory holds 7 session files, the oldest dated 2026-11-02, which looks
-   like a retention window of about 30 days. That window was not verified against the harness's setting.
+   like a retention window of about 30 days. That window was not verified against the harness's setting; a run
+   whose transcript ages out before the check is graded `reconstructed` by item 4, not lost.
 6. **Coordinator time is a third row**, derived from the coordinator's transcript: the sum of gaps between
    consecutive coordinator records whose tool calls touch the wave's worktree or branch (`cwd`/`gitBranch`), each
    gap capped at a limit the plan sets, excluding time while a wave run is in flight. The coordinator works several
@@ -316,21 +347,24 @@ runs were not inspected.
    cuts included. It records beside each the steering page's figure and the spec's figure, which differ (§8 Q11).
 8. **Two rows**, as wave 1: cuts (E–I) and component work.
 
-What this proves: the minutes are the harness's, every line matches a real run, and no `w2-` run is missing. What
-it does not prove: that the live lines were typed live. Under this design that no longer matters, because they
-no longer carry the minutes.
+What this proves: each `measured` minute comes from a record the harness wrote during the run; every prefixed run
+is listed. What it does not prove: that every wave run was prefixed (item 3's bound), or that a committed verdict
+was not edited afterwards (P-T's bound). The typed lines no longer matter, because they carry no minutes.
 
-**FAILS IF** the plan's Task 1 is dispatched while any task has no argued figure; the checker of item 4 exits
-non-zero or CANNOT RUN at the wave's last merge, or its output is not committed beside the rows; either row is
-absent at the wave's last merge; or the wave-3 plan is written while either wave-2 row is absent. Under §8 Q10-A
-or Q10-B the first two clauses are replaced by that option's own, and the rows cannot be graded `measured`.
+**FAILS IF** the plan's Task 1 is dispatched while any task has no argued figure; a Codex run of the wave is
+dispatched before P-T has merged; the checker of item 4 exits non-zero or CANNOT RUN at the wave's last merge, or
+its output is not committed beside the rows; either row is absent at the wave's last merge; or the wave-3 plan is
+written while either wave-2 row is absent. Under §8 Q10-A or Q10-B the second and third clauses are replaced by that
+option's own, and the rows cannot be graded `measured`.
 
-## 8. Questions for the owner — nine OPEN, one DECIDED, one partly DECIDED
+## 8. Questions for the owner — ten OPEN, one partly DECIDED
 
 Decisions already made that this spec relies on and does not re-ask: the bar, the order and the re-pricing trigger
-(H4, 2026-11-23); wave-1 Q1-A1, Q3-A, Q4-A, Q7-A and Q8-A (2026-11-29). Round 1 found that two of those are not
-scoped to wave 1 in their recorded text, and that one question below is Q1-A1 applied again; §8 marks those
-DECIDED. A DECIDED line can still be reopened by the owner on the walkthrough page.
+(H4, 2026-11-23); wave-1 Q1-A1, Q3-A, Q4-A, Q7-A and Q8-A (2026-11-29). Round 1 found that two of those (Q4-A, Q8-A) are not
+scoped to wave 1 in their recorded text; §8 Q5 marks those two DECIDED. ⟳ Round 2 (Codex) withdrew two further
+DECIDED marks that went beyond their citations: Q6 (Q1-A1 decided the features hook's cases, not these) and Q5's
+cumulative subset (the code requires *a* skill, not this one); both are open again, with a recommendation. A
+DECIDED line can still be reopened by the owner on the walkthrough page.
 
 | Q | Question | Recommended, or DECIDED | Kind |
 |---|---|---|---|
@@ -338,12 +372,12 @@ DECIDED. A DECIDED line can still be reopened by the owner on the walkthrough pa
 | Q2 | Where does a project's backlog-page content live? | A — a per-project data file, its three readers moved with it | structural |
 | Q3 | What does a project with no backlog get? | A — a named refusal and a shipped template | structural |
 | Q4 | Must a fresh repository's first backlog page have the tray? | A — yes | structural |
-| Q5 | Do wave-1's Q3-A, Q4-A, Q7-A and Q8-A carry to wave 2? | **Q4-A, Q8-A and the cumulative subset DECIDED**; Q3-A and Q7-A: A — yes | structural |
-| Q6 | Where do the generator's hook cases go? | **DECIDED: B — to the hook's own suite** (wave-1 Q1-A1) | transitional until wave 6 |
+| Q5 | Do wave-1's Q3-A, Q4-A, Q7-A and Q8-A carry to wave 2? | **Q4-A and Q8-A DECIDED**; Q3-A and Q7-A: A — yes, with a cumulative subset | structural |
+| Q6 | Where do the generator's hook cases go? | B — to the hook's own suite (by analogy to wave-1 Q1-A1) | transitional until wave 6 |
 | Q7 | Does `check-docs` ship as a library only? | A — yes | transitional until its own wave |
 | Q8 | One instrument or two? | A — one, wave-parameterised | structural |
 | Q9 | Are backlog #789 and backlog #790 prerequisites? | C — both, under either Q8 answer | transitional |
-| Q10 | How is wave 2 timed? | C — harness transcript minutes, each spend-log line joined to its run by a checker | structural |
+| Q10 | How is wave 2 timed? | C — minutes from the harness's own records, each run graded by a checker; P-T first | structural |
 | Q11 | Which ratio re-prices waves 3–7? | A — pooled, against plan-priced figures, with the component-only ratios beside it | structural; this is W1-H1 |
 
 ### Q1 — What is in wave 2?
@@ -427,16 +461,22 @@ option B here (keep `~/explainers` for standing pages; two projects overwrite ea
 a self-test exit with when cases are NOT RUN because an optional part is absent?" and the answer "a distinct rc,
 4" (wave-1 spec `:471`), a rule about self-tests, not about wave 1's.
 
-**The subset is cumulative: DECIDED (forced by the code).** `--closure … --subset` REFUSES a subset whose files hold
-no `.agents/skills/*/SKILL.md` ("carries no skill … it has no root", `scripts/check-shipping-sets.py:1470-1474`).
-Wave 2 adds no skill, so a wave-2-only subset (`gen-backlog-page`, `check-docs`) is refused, rc 1. The subset must
-include `skill-explain-topic`, which in practice means wave 1's set plus wave 2's.
+**What the code enforces on the subset** (`--closure … --subset`, `scripts/check-shipping-sets.py:1455-1486`):
+every component of the subset is in the plugin package's declaration, else CANNOT RUN (`:1465-1468`); the subset's
+installed files include at least one `skills/*/SKILL.md` (`INSTALLED_SKILLS = "skills/"`, `:931`), else REFUSED,
+rc 1 ("carries no skill … it has no root", `:1470-1474`); and the closure reached from those files has no gap
+(`:1476-1486`). So a wave-2-only subset (`gen-backlog-page`, `check-docs`) is refused, and a passing subset must also
+hold the four wave-1 components the generator reaches (§4 finding 2) and *some* skill. The code does not say which
+skill — two are declared, `skills/explain-topic/SKILL.md` and `skills/needs-you/SKILL.md`
+(`docs/marketplace/shipping-sets.json:194`, `:196`). ⟳ Round 2 (Codex M6) withdrew this paragraph's earlier
+"DECIDED (forced by the code)": the code forces a skill, not the cumulative set.
 
 **Still open: do Q3-A and Q7-A carry?** Q3-A (a marked subset, gated by `--closure --subset`) and Q7-A (a suite
 builds its own fixtures; real-repository cases run only where the real files are present, NOT RUN by name
 otherwise) were answered for named wave-1 files (wave-1 spec `:415`, `:455-462`).
 
-- **A (recommended) — both carry.** Cut I follows for the 11 real-backlog cases and, once diagnosed, the 4 `main`
+- **A (recommended) — both carry, and the subset is cumulative:** wave 1's set plus wave 2's, so the skill is
+  `skill-explain-topic`, the one the tray serves. Cut I follows for the 11 real-backlog cases and, once diagnosed, the 4 `main`
   cases and the `layout` card case (their cause in the staged world was not diagnosed at round 1: the `main` cases
   stage their own backlog and `HOME`, `:3440-3470`, so the real backlog is not the obvious reason).
 - **B — carry Q3-A only; the generator's real-backlog cases stay as they are.** Cost: done item 6 cannot be met,
@@ -444,15 +484,16 @@ otherwise) were answered for named wave-1 files (wave-1 spec `:415`, `:455-462`)
 
 ### Q6 — The hook cases
 
-**DECIDED 2026-11-29: B (by wave-1 Q1-A1, which this spec already relies on and does not re-ask).** Q1-A1's text:
-"the hook's four cases ship with the hook" (wave-1 spec `:368`), for `gen-features-page`'s hook; the generator's
-hook cases are the same shape. The alternatives are kept as exceptions to that rule, for the record.
+**Open; B recommended by analogy to wave-1 Q1-A1.** Q1-A1's text: "the hook's four cases ship with the hook"
+(wave-1 spec `:368`). That decided the features hook's four cases, for a wave-1 file; it does not decide the backlog
+hook's five. ⟳ Round 2 (Codex L7) withdrew this question's earlier DECIDED mark: the citation supports an analogy,
+not a recorded decision.
 
 The generator's suite reads `.claude/hooks/regen-backlog-page.sh` through five cases (`:3539-3572`): a presence
 case and four that run its awk program. Without the hook, three fail and two pass vacuously (§4 finding 6). The
 hook is a wave-6 component whose own closure is 20 components.
 
-- **B (DECIDED) — move all five to a suite that ships with the hook.** Cost: a new small file;
+- **B (recommended) — move all five to a suite that ships with the hook.** Cost: a new small file;
   `scripts/check-plan-code.py:493` and `:7039` describe the current placement and must be re-read; in the new
   suite the two negative cases must fail, not pass, when the hook is absent.
 - **A — leave them; they report NOT RUN (rc 4) where the hook is absent.** Cost: reverses the recorded red
@@ -494,13 +535,14 @@ Their time is logged apart from wave 2's rows; they are not wave-2 component wor
 
 ### Q10 — How is wave 2 timed?
 
-- **C (recommended) — §7's design:** each run's minutes from its harness transcript, each spend-log line naming its
-  run and carrying the live `date` lines as a second copy, every wave dispatch named `w2-`, and a checker anyone
-  can run joining lines to transcripts. It is the only option under which someone other than the coordinator can
-  check the cost as `measured`. Cost: a new checker script, unpriced, logged apart from wave 2's rows like
-  backlog #789/#790; it runs only on the owner's machine, where the transcripts are; it must run before the
-  transcripts age out (about 30 days, not verified); it was designed from one inspected background run, so the
-  plan first confirms the same records exist for foreground runs; the coordinator row stays `estimated`.
+- **C (recommended) — §7's design:** each run's minutes from a record the harness wrote during the run (a Claude
+  run's subagent transcript; a Codex run's verdict `started_at`/`ended_at`, prerequisite P-T), the spend log a list
+  of run ids, every wave dispatch named `w2-`, and a checker anyone can run that grades each run `measured` or
+  `reconstructed`. It is the only option under which someone other than the coordinator can check the cost as
+  `measured`. Cost: a new checker script and P-T, both unpriced, logged apart from wave 2's rows like backlog
+  #789/#790; the checker runs only on the owner's machine, where the transcripts are, and a Claude run whose
+  transcript ages out first (about 30 days, not verified) is graded `reconstructed`; a run dispatched without the
+  `w2-` prefix is not enumerated; the coordinator row stays `estimated`.
 - **A — live `date` lines only, and a coordinator row** (the draft's recommendation, withdrawn at round 1). Cost:
   nothing can check that a line was written live, so the grade rests on the coordinator's word; every End is late
   by however long the coordinator takes to notice a return, so the minutes are biased upward.
@@ -561,5 +603,10 @@ restated because wave 2 supplies the second data point.
   and the tray appends to `questions.md` there (`:171`).
 - **Harness records (§7):** read from this session's transcript files for one background review run of round 1;
   one run, not a survey. The ~30-day retention is inferred from the oldest file present, not verified.
+- **Round-2 reads (§7):** the `.meta.json` `requestShape` counts are a `grep -o … | sort | uniq -c` over this
+  project's `*/subagents/*.meta.json`; the foreground run's first and last `timestamp` were read from its
+  `.jsonl`. The Codex wrapper's lack of a timed record was read from `scripts/codex-review.py` and the r2 verdict
+  json. The jsdom route of §2 item 3 was read (`package.json:57`, jsdom 26.1.0 in the main checkout's
+  `node_modules`; `seed-page.html:193`, `:299-334`), **not run**.
 - **Unverified:** the hook's behaviour in a fresh repository (not run); the cause of the 4 `main` and 1 `layout`
-  self-test failures in the staged world; whether foreground agent runs leave the same records as background ones.
+  self-test failures in the staged world; that the tray's `send` runs in jsdom (§2 item 3 names the fallback).
