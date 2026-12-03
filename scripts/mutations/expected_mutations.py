@@ -1687,7 +1687,7 @@ EXPECTED_MUTATIONS = {
     # and `main`'s --jobs wiring and its refusal of 0.
     # ⟳ 2026-11-06 backlog #506 r2: 36 -> 34 — its three printed_total/RATIO entries moved to check-plan-code.json
     # with the rule (`summary_total`); one entry pins that printed_total still reads the borrowed rule.
-    "scripts/check-selftest-counts.py": 45,  # 39 -> 45 (backlog #802 r1: interrupt handler names running suites, kills their groups, main installs it; late slow-notice writes nothing; timer starts at suite start; EPERM on the SIGKILL leg caught)
+    "scripts/check-selftest-counts.py": 50,  # 45 -> 50 (backlog #802 r2: handler reads the suites without the stream lock and writes through the fd; launch+register and reap+unregister are each one step under _LIFE_LOCK; the handler's bounded wait kills nothing past it)
     "scripts/check-sentinel-meanings.py": 5,
     # ⟳ 2026-09-07. First of the four guards that PR #247 made stageable: their subjects
     # live outside scripts/, so before HARNESS_TREE their control could never be green.
