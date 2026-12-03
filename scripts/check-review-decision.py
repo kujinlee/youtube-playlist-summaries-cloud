@@ -782,7 +782,7 @@ def round_owner(name: str, text: "str | None") -> "tuple[str, int | None] | None
     if claims is None:
         return None
     if text is None:
-        raise RoundRefusal(name, claims, "it cannot be read as UTF-8 text — fix or remove it")
+        raise RoundRefusal(name, claims, "it cannot be read as a UTF-8 text file (not UTF-8, unreadable, or not a regular file) — fix or remove it")
     declared = declared_subject(text)
     strict = ROUND_FILE.match(name)
     if declared is not None:
@@ -811,7 +811,7 @@ def round_owner(name: str, text: "str | None") -> "tuple[str, int | None] | None
     return subject, number
 
 
-def round_index(files: "list[tuple[str, str]]") -> "tuple[dict[str, list[str]], list[RoundRefusal]]":
+def round_index(files: "list[tuple[str, str | None]]") -> "tuple[dict[str, list[str]], list[RoundRefusal]]":
     """PURE. `(owned, refused)` over `(name, text)` pairs: `owned` maps a subject to the names of its round
     files; `refused` holds one `RoundRefusal` per file with no decidable owner. Every round file is in exactly
     one of the two — none is dropped."""
@@ -844,7 +844,7 @@ def read_round_files(d: "Path | None" = None) -> "list[tuple[str, str | None]]":
     return out
 
 
-def recorded_subjects(files: "list[tuple[str, str]]") -> list[str]:
+def recorded_subjects(files: "list[tuple[str, str | None]]") -> list[str]:
     """PURE. Every subject a round file is recorded under, sorted (backlog #656) — by OWNER (backlog #805), plus
     each candidate of a refused file, so resolving a branch can never route around a file nobody could place:
     reading such a subject is `rounds_for`'s CANNOT RUN."""
