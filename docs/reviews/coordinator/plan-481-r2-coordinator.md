@@ -8,7 +8,7 @@ halves:
   codex: ran
   claude: skipped
 findings:
-  - {id: X1, severity: BLOCKER, aim: deliverable, fix_induced: true, component: kill_rule, disposition: fixed}
+  - {id: X1, severity: Blocking, aim: deliverable, fix_induced: true, component: kill_rule, disposition: fixed}
   - {id: X2, severity: High, aim: deliverable, fix_induced: false, component: stop_probe, disposition: fixed}
   - {id: X3, severity: High, aim: deliverable, fix_induced: true, component: adoption, disposition: fixed}
   - {id: X4, severity: Medium, aim: deliverable, fix_induced: true, component: mutations, disposition: fixed}

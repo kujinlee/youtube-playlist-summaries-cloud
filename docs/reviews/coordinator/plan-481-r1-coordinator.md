@@ -8,8 +8,8 @@ halves:
   codex: ran
   claude: ran
 findings:
-  - {id: X1, severity: BLOCKER, aim: deliverable, fix_induced: false, component: kill_rule, disposition: fixed}
-  - {id: X2, severity: BLOCKER, aim: deliverable, fix_induced: false, component: stop_probe, disposition: fixed}
+  - {id: X1, severity: Blocking, aim: deliverable, fix_induced: false, component: kill_rule, disposition: fixed}
+  - {id: X2, severity: Blocking, aim: deliverable, fix_induced: false, component: stop_probe, disposition: fixed}
   - {id: X3, severity: High, aim: deliverable, fix_induced: false, component: kill_rule, disposition: fixed}
   - {id: X4, severity: High, aim: deliverable, fix_induced: false, component: stop_probe, disposition: fixed}
   - {id: X5, severity: High, aim: deliverable, fix_induced: false, component: kill_rule, disposition: fixed}
