@@ -3970,7 +3970,7 @@ BACKLOG_BAD = BACKLOG_FIXTURE + "| x9 | broken row | x |\n"
 
 
 # ── self-test ─────────────────────────────────────────────────────────────────────────────────
-def _cases_768(case) -> None:
+def _self_test_cases_768(case) -> None:
     """backlog #768 (owner 2026-11-30: a goal with no work in flight read as finished however many rows sat under it):
     each goal carries `N open backlog rows not shown here (by severity)`, linking its `/features` card, counted by
     `gen-features-page`'s OWN functions over a backlog in the shipped parser's grammar. Its own world: four nodes, a
@@ -8334,7 +8334,7 @@ def _self_test_cases(*, outside: dict) -> int:
 
     _cases_650(case)
     _cases_672(case)
-    _cases_768(case)
+    _self_test_cases_768(case)
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
