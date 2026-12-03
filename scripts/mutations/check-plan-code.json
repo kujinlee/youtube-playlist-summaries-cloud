@@ -4865,8 +4865,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "\"faulthandler\", \"argv\")",
-        "\"faulthandler\")"
+        "\"argv\", \"_stop_\")",
+        "\"_stop_\")"
       ]
     ],
     "expect": "⭐ #481 M2: an edit whose behaviour reads `sys.argv` is routed FULL by name"
