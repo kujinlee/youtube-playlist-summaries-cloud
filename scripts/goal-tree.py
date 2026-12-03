@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 656 cases
+    python3 scripts/goal-tree.py --self-test                 # 667 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2743,9 +2743,62 @@ def _goal_blocks(g: dict, at, n, tags: list[int] = (), meta=None, shared=()) -> 
         counts = "nothing current (" + ", ".join(f"{len(f[3])} {f[0]}" for f in folds) + ")"
     if shared:
         blocks.append(("shared", [shared_line(sh) for sh in shared], [sh["primary"] for sh in shared]))
-    meta = dict({"totals": goal_totals(g), "then": g.get("then"), "was": []}, **(meta or {}))
+    meta = dict({"totals": goal_totals(g), "then": g.get("then"), "was": [], "open_rows": None}, **(meta or {}))
     return [("goal", n, g["slug"], g["requests"][0] if g["requests"] else None, counts, list(tags), meta, blocks),
             ("pre", [""])]
+
+
+def page_backlog_refs(snap: dict) -> set:
+    """PURE. backlog #768: every backlog row a THREAD on this page names — drawn open, folded, or as a shared
+    reference line, under any goal. These are the rows "not shown here" leaves out: the owner already sees them on
+    this page. (A row only an AGENDA step or a ledger entry names is NOT excluded — neither is a thread.)"""
+    return {int(n) for g in snap["goals"] for t in g["threads"] for k, n in t["refs"] if k == "backlog"}
+
+
+def open_rows_line(gaps: list, shown: set, order: list, count, zero: bool = True) -> "str | None":
+    """PURE. backlog #768: a goal's open-row line, or None. `gaps` is the node's OPEN PRIMARY rows exactly as
+    `/features` counts them (`gen-features-page.open_rows_by_node`), `count` is that page's `gap_counts` — the ONE
+    count, never a second — and `order` its severity order. A row in `shown` (`page_backlog_refs`) is left out.
+
+    ⛔ DECIDED, the zero case: a goal SECTION with 0 open rows on `/features` says `0 open backlog rows on
+    /features` (`zero=True`) — a quiet goal must read as EMPTY, not as uncounted; a node on the QUIET line with 0 gets
+    no line (`zero=False`: nothing to add to its name). A node with open rows ALWAYS gets one, even when every row is
+    already a thread here — `0 … not shown here · 3 open on /features, 3 already a thread on this page` — so a goal
+    with open rows never reads as having none (the FAILS IF). The `/features` total is printed on every line, so the
+    two pages are checkable by eye."""
+    if not gaps:
+        return "0 open backlog rows on /features" if zero else None
+    hidden = [e for e in gaps if not (isinstance(e, dict) and e.get("num") in shown)]
+    rank = {g: i for i, g in enumerate(order)}
+    parts = " ".join(f"{k}{g}" for g, k in sorted(count(hidden).items(), key=lambda kv: rank.get(kv[0], len(rank))))
+    threads = len(gaps) - len(hidden)
+    return (f"{len(hidden)} open backlog row{'' if len(hidden) == 1 else 's'} not shown here"
+            + (f" ({parts})" if parts else "") + f" · {len(gaps)} open on /features"
+            + (f", {threads} already a thread on this page" if threads else ""))
+
+
+NOT_A_NODE = "not a node on /features — open backlog rows not counted"
+
+
+def _open_rows_for(open_rows, shown: set):
+    """`tree_blocks`' slug -> line function over `open_rows` (`{"by_node", "order"}`), or None when none was given.
+    `gen-features-page` is loaded HERE, once per tree, so `count` is that page's own `gap_counts`.
+
+    ⛔ NOT COUNTED IS NOT ZERO (backlog #768 r1 CM1/CL1): a node whose `/features` card says `NO_AREA` (its
+    `by_node` value is None) draws that page's OWN words, and a slug that is no node at all draws `NOT_A_NODE` — which
+    `_open_rows_html` leaves unlinked, since `/features` has no card for it. A QUIET node (`zero=False`) draws neither."""
+    if not open_rows or "by_node" not in open_rows:
+        return None
+    fp = _sibling("gen-features-page")
+
+    def line(slug, zero=True):
+        by = open_rows["by_node"]
+        if slug not in by:
+            return NOT_A_NODE if zero else None
+        if by[slug] is None:
+            return fp.NO_AREA if zero else None
+        return open_rows_line(by[slug], shown, open_rows["order"], fp.gap_counts, zero)
+    return line
 
 
 def _undeclared_goal_flag(u: dict) -> str:
@@ -2753,14 +2806,18 @@ def _undeclared_goal_flag(u: dict) -> str:
     return f" · ⚠ its goal {u['goal_undeclared']!r} is not declared in {THREADS_REL}" if u.get("goal_undeclared") else ""
 
 
-def tree_blocks(snap: dict, at=None, nodes=None) -> list:
+def tree_blocks(snap: dict, at=None, nodes=None, open_rows=None) -> list:
     """PURE. The tree as blocks: `("pre", lines)` or `("fold", cls, summary, text, blocks)`. The page draws a fold
     as a collapsed `<details>`; the text prints its `text` line instead of its contents, or — when `text` is None
     (a whole folded goal) — its contents. ONE structure, so --print and the page cannot disagree (backlog #363).
     `at` is the moment the tree is drawn (default: the snapshot's own time), and decides only the buckets.
     `nodes` (the tree, `check-features`) adds what only the tree knows: a parent's totals over its subtree, each
-    node's former slugs (`was`, its second ids), and the QUIET line — every node the snapshot shows nothing for."""
+    node's former slugs (`was`, its second ids), and the QUIET line — every node the snapshot shows nothing for.
+    `open_rows` (backlog #768, the LIVE tree only) is `{"by_node": {slug: open primary rows}, "order": [glyph]}` from
+    `gen-features-page`; each goal, and each quiet node, with open rows then carries `open_rows_line`'s line —
+    `{"error": why}` instead draws one ⚠ line saying they were not counted."""
     at = snap["at"] if at is None else at
+    orl = _open_rows_for(open_rows, page_backlog_refs(snap))
     blocks: list = []
     nodes = list(nodes or ())
     below, was = _subtree(nodes), {n.slug: list(n.was) for n in nodes}
@@ -2771,7 +2828,7 @@ def tree_blocks(snap: dict, at=None, nodes=None) -> list:
     numbers = goal_numbers(snap["goals"])
     for i, g in enumerate(snap["goals"]):
         meta = {"totals": goal_totals(g, [by_slug[s] for s in below.get(g["slug"], ()) if s in by_slug]),
-                "was": was.get(g["slug"], [])}
+                "was": was.get(g["slug"], []), "open_rows": orl(g["slug"]) if orl else None}
         blocks += _goal_blocks(g, at, numbers[i], goal_agenda_steps(g, snap.get("agenda")), meta,
                                shared.get(g["slug"], ()))
     # spec §3.3: a node only `also` threads reach has its own section, unnumbered, in tree order (else by slug).
@@ -2782,7 +2839,7 @@ def tree_blocks(snap: dict, at=None, nodes=None) -> list:
     parents = {n.slug for n in nodes if n.slug not in by_slug and any(d in busy for d in below.get(n.slug, ()))}
     for slug in sorted((s for s in set(shared) | parents if s not in by_slug), key=lambda s: (order.get(s, len(order)), s)):
         blocks += _goal_blocks({"slug": slug, "requests": [], "threads": []}, at, None, (),
-                               {"was": was.get(slug, []),
+                               {"was": was.get(slug, []), "open_rows": orl(slug) if orl else None,
                                 "totals": goal_totals({"threads": []},
                                                       [by_slug[s] for s in below.get(slug, ()) if s in by_slug])},
                                shared.get(slug, ()))
@@ -2790,6 +2847,8 @@ def tree_blocks(snap: dict, at=None, nodes=None) -> list:
     if quiet:
         # the view table: a node with no thread, no ledger entry and no request is listed by NAME only
         blocks += [("quiet", "QUIET — no thread, ledger entry or request: " + " · ".join(quiet),
+                    # backlog #768: the open-row lines sit BEFORE the (slug, was) pairs, which stay the block's LAST
+                    [(q, ln) for q in quiet for ln in [orl(q, zero=False) if orl else None] if ln],
                     [(q, was[q]) for q in quiet]), ("pre", [""])]
     lines: list[str] = []
     if snap["undeclared"]:
@@ -2831,6 +2890,8 @@ def tree_blocks(snap: dict, at=None, nodes=None) -> list:
         lines.append(f"⚠ ledger: {p}")
     for c in snap["cannot"]:
         lines.append(f"⚠ CANNOT RUN — {c}")
+    if open_rows and "error" in open_rows:
+        lines.append(f"⚠ CANNOT RUN — open backlog rows per goal were NOT counted (backlog #768): {open_rows['error']}")
     merged: list = []
     for bk in blocks + [("pre", lines)]:       # adjacent runs of lines are ONE `<pre>`
         if bk[0] == "pre" and merged and merged[-1][0] == "pre":
@@ -2851,11 +2912,11 @@ def _flat(blocks: list) -> list[str]:
         elif b[0] == "goal":
             _, n, slug, first, _counts, tags, meta, inner = b
             out += [goal_head(n, slug) + then_text(meta["then"]) + (f' ({first["when"]}) "{first["quote"]}"' if first else "")
-                    + tag_text(tags)] + _flat(inner)
+                    + tag_text(tags)] + ([f'   ⋯ {meta["open_rows"]}'] if meta.get("open_rows") else []) + _flat(inner)
         elif b[0] == "shared":
             out += b[1]
         elif b[0] == "quiet":
-            out.append(b[1])
+            out += [b[1]] + [f"   ⋯ {q}: {ln}" for q, ln in b[2]]
         else:
             out += [b[3]] if b[3] is not None else _flat(b[4])
     return out
@@ -2866,9 +2927,9 @@ def tag_text(tags: list[int]) -> str:
     return f" · agenda step {', '.join(map(str, tags))}" if tags else ""
 
 
-def tree_lines(snap: dict, at=None, nodes=None) -> list[str]:
+def tree_lines(snap: dict, at=None, nodes=None, open_rows=None) -> list[str]:
     """PURE. The box-drawing tree, one string per line, refs left as text (`render_*` link them)."""
-    return _flat(tree_blocks(snap, at, nodes))
+    return _flat(tree_blocks(snap, at, nodes, open_rows))
 
 
 def needs_state(snap: dict) -> str:
@@ -3244,9 +3305,9 @@ def agenda_head_html(snap: dict) -> str:
     return "".join(out)
 
 
-def render_text(snap: dict, at=None, nodes=None) -> str:
+def render_text(snap: dict, at=None, nodes=None, open_rows=None) -> str:
     ag = agenda_lines(snap)
-    return "\n".join(needs_lines(snap) + [""] + (ag + [""] if ag else []) + tree_lines(snap, at, nodes=nodes))
+    return "\n".join(needs_lines(snap) + [""] + (ag + [""] if ag else []) + tree_lines(snap, at, nodes=nodes, open_rows=open_rows))
 
 
 def _id_attr(t: str, ids: set | None) -> str:
@@ -3384,14 +3445,27 @@ def _goal_html(b: tuple, repo, seen, qa=None, hoist=None) -> str:
              f'{_html_line(chr(34) + first["quote"] + chr(34), repo)}</p>') if first else ""
     # spec §2.3: the node's count is its DISTINCT items over its subtree (G7), never the lines drawn
     quote += (f'<p class="goal-items">{tot["items"]} item(s) on {tot["lines"]} line(s)</p>' if tot["lines"] else "")
+    rows = _open_rows_html(slug, meta.get("open_rows"))
     if counts is not None:   # the markers sit OUTSIDE the fold, so a folded goal still shows it has answers —
         mine = [] if hoist is None else hoist   # its own, and its threads' (r1 C)
         body = _blocks_html(inner, repo, seen, qa, mine)
         return (f'<section class="goal"{anchor}>{sids}<details class="fold goal"><summary>{head}'
-                f'<span class="goal-counts"> — {html.escape(counts)}</span></summary>{quote}{body}</details>'
+                f'<span class="goal-counts"> — {html.escape(counts)}</span></summary>{quote}{body}</details>{rows}'
                 f'{asked}{_hoisted(mine) if hoist is None else ""}</section>')
     body = _blocks_html(inner, repo, seen, qa, hoist)
-    return f'<section class="goal"{anchor}>{sids}{head}{asked}{quote}{body}</section>'
+    return f'<section class="goal"{anchor}>{sids}{head}{asked}{quote}{rows}{body}</section>'
+
+
+def _open_rows_html(slug: str, line) -> str:
+    """backlog #768: a goal's open-row line, a link to that node's card on `/features` (`key_link`, the one place a
+    node href is built), or "" when it has none. Outside any fold, so a folded goal still shows it. `NOT_A_NODE` is
+    drawn UNLINKED (r1 CL1): `/features` emits no card, so a link would land on an anchor that does not exist."""
+    if not line:
+        return ""
+    href = None if line == NOT_A_NODE else page_markup.key_link("node", slug, view="features")
+    text = html.escape(line)
+    return (f'<p class="open-rows">' + (f'<a href="{html.escape(href, quote=True)}">{text}</a>' if href else text)
+            + '</p>')
 
 
 def _blocks_html(blocks: list, repo, seen, qa=None, hoist=None) -> str:
@@ -3451,23 +3525,24 @@ def _quiet_html(b: tuple, ids: bool) -> str:
                 + "".join(f'<span class="sid" id="{html.escape(i, quote=True)}"></span>'
                           for i in page_markup.second_ids("goal-tree", slug, was))
                 + _xview_html(slug))
-    return f'<p class="quiet">{html.escape(head)}' + " · ".join(one(q, w) for q, w in b[2]) + "</p>"
+    return (f'<p class="quiet">{html.escape(head)}' + " · ".join(one(q, w) for q, w in b[3]) + "</p>"
+            + "".join(_open_rows_html(q, f"{q}: {ln}") for q, ln in b[2]))
 
 
 def render_tree_html(snap: dict, ids: bool = False, at=None, qa: dict | None = None,
-                     seen: set | None = None, nodes=None) -> str:
+                     seen: set | None = None, nodes=None, open_rows=None) -> str:
     """The tree as one `<div class="tree">` of `<pre>` runs and collapsed folds (`tree_blocks`). `ids=True` for
     the LIVE tree only: the timeline's past trees sit on the same page, so their ids would collide with it
     (backlog #470)."""
     seen = (set() if seen is None else seen) if ids else None
-    return '<div class="tree">' + _blocks_html(tree_blocks(snap, at, nodes), snap.get("repo"), seen, qa) + "</div>"
+    return '<div class="tree">' + _blocks_html(tree_blocks(snap, at, nodes, open_rows), snap.get("repo"), seen, qa) + "</div>"
 
 
 TIMELINE_SHOWN = 6   # newest timeline entries shown open; the rest fold (owner 2026-11-05 17:28)
 
 
 def render_page(log: list[dict], built: str, live: dict | None = None, answers: list[dict] = (),
-                answers_error: str = "", judge: str | None = None, nodes=None) -> str:
+                answers_error: str = "", judge: str | None = None, nodes=None, open_rows=None) -> str:
     """PURE. The page body: the newest snapshot as the current tree, then the timeline newest first.
 
     `live` is this run's derivation when it could not be logged (its `cannot` is non-empty), so the
@@ -3503,7 +3578,8 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
     parts.insert(7, agenda_html(newest, built if judge is None else judge))   # PR #606 r1 Codex MAJOR 1: the BUILD's clock
     # backlog #497: the current tree is bucketed at the BUILD time, as --print is at its run, so the two agree.
     qa, seen = answers_by_key(list(answers)), set()
-    parts += ['<h2>Now</h2>', render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes)]
+    parts += ['<h2>Now</h2>', render_tree_html(newest, ids=True, at=built, qa=qa, seen=seen, nodes=nodes,
+                                                     open_rows=open_rows)]
     if answers_error:
         parts.append(f'<p class="warn">⚠ Answers to questions asked here are NOT shown: {html.escape(answers_error)}</p>')
     parts += ['<h2>Timeline</h2>',
@@ -3535,10 +3611,10 @@ CSS = """
       --good:#2f7d63;--defect:#a3323c;--structure:#33607a;
       --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
       --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#14151a;--card:#1c1e25;--ink:#eceef4;
+@media (prefers-color-scheme:dark){:root{--bg:#14151a;--card:#1c1e25;--ink:#d5d8e0;
       --ink-soft:#b4bac9;--ink-faint:#7d8496;--rule:#2e313b;--pending:#d9a441;--link:#7fb2ee;--accent:#cb9a68;
       --good:#6fcf9a;--defect:#f0937c;--structure:#82b4ee;}}
-:root[data-theme="dark"]{--bg:#14151a;--card:#1c1e25;--ink:#eceef4;--ink-soft:#b4bac9;
+:root[data-theme="dark"]{--bg:#14151a;--card:#1c1e25;--ink:#d5d8e0;--ink-soft:#b4bac9;
       --ink-faint:#7d8496;--rule:#2e313b;--pending:#d9a441;--link:#7fb2ee;--accent:#cb9a68;
       --good:#6fcf9a;--defect:#f0937c;--structure:#82b4ee;}
 :root[data-theme="light"]{--bg:#f6f5f2;--card:#fffefb;--ink:#1a1c22;--ink-soft:#4b5060;
@@ -3574,6 +3650,8 @@ details.fold.goal>summary{white-space:normal;font-family:var(--ui);font-size:.9r
 .goal-counts{color:var(--ink-soft)}
 .goal-then{margin-left:.4rem;font-family:var(--mono);font-size:.75rem;color:var(--ink-soft)}
 .goal-items{margin:0 0 .4rem;font-size:.8rem;color:var(--ink-soft)}
+.open-rows{margin:0 0 .4rem;font-size:.8rem}
+.open-rows a{color:var(--ink-soft)}
 .priority{font-weight:600}
 .quiet{color:var(--ink-soft);font-size:.85rem}
 pre.tree{margin:0;font-family:var(--mono);font-size:.78rem;line-height:1.55;white-space:pre}
@@ -3639,7 +3717,7 @@ COMPOSE_TIMEOUT = 30
 
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
-               composer: list[str] | None = None, judge: str | None = None, nodes=None) -> str:
+               composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
@@ -3655,7 +3733,8 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     if answers_error:
         print(f"⚠  goal tree: answers NOT shown — {answers_error}", file=sys.stderr)
     # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
-    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes), log[-1].get("repo"))
+    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows),
+                                 log[-1].get("repo"))
     fragment = (f"<title>{PAGE_TITLE}</title>"
                 f"<style>{CSS}\n{page_chrome.chrome_css()}</style>{body}"
                 f"<script>{page_chrome.chrome_script()}</script>")
@@ -3700,6 +3779,18 @@ def page_report(out: pathlib.Path, why: str) -> list[str]:
 def _has_tray(page: str) -> bool:
     """`brief-compose.has_tray`, ASKED of that module — one definition of what a tray is."""
     return _sibling("brief-compose").has_tray(page)
+
+
+def read_open_rows(root: pathlib.Path, nodes) -> dict:
+    """backlog #768: `{"by_node", "order"}` for `tree_blocks`, read by `gen-features-page` — the page whose count this
+    is — over `root`'s backlog, or `{"error": why}`. ⛔ Never raises and never a silent zero: an unread backlog is
+    the tree's ⚠ CANNOT RUN line, and every goal then shows no count rather than a wrong one."""
+    try:
+        fp = _sibling("gen-features-page")
+        return {"by_node": fp.open_rows_by_node(nodes, (root / BACKLOG_REL).read_text(encoding="utf-8")),
+                "order": fp.sev_order()}
+    except Exception as exc:                  # noqa: BLE001 - CANNOT RUN, named on the page
+        return {"error": f"{type(exc).__name__}: {exc}"}
 
 
 # ── the command ───────────────────────────────────────────────────────────────────────────────
@@ -3837,13 +3928,14 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
         warn = _sibling("gen-backlog-page").publish_rows(root)
         if warn:
             print(warn)
-        print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge, nodes=tree()))))
+        print("\n".join(page_report(a.out, write_page(a.out, log, now, live, judge=judge, nodes=tree(),
+                                                       open_rows=read_open_rows(root, tree())))))
     if a.print_:
         shown = live if live is not None else (log[-1] if log else None)
         if shown is None:
             print(f"CANNOT RUN — no snapshot to print ({LOG_REL} is empty).")
             return 2
-        print(render_text(shown, now, nodes=tree()))
+        print(render_text(shown, now, nodes=tree(), open_rows=read_open_rows(root, tree())))
     return rc
 
 
@@ -3878,6 +3970,126 @@ BACKLOG_BAD = BACKLOG_FIXTURE + "| x9 | broken row | x |\n"
 
 
 # ── self-test ─────────────────────────────────────────────────────────────────────────────────
+def _self_test_cases_768(case) -> None:
+    """backlog #768 (owner 2026-11-30: a goal with no work in flight read as finished however many rows sat under it):
+    each goal carries `N open backlog rows not shown here (by severity)`, linking its `/features` card, counted by
+    `gen-features-page`'s OWN functions over a backlog in the shipped parser's grammar. Its own world: four nodes, a
+    fixture backlog, a snapshot whose ONE thread names a row primary under ANOTHER goal (the page-wide exclusion)."""
+    import tempfile
+    fp = _sibling("gen-features-page")
+    head = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+            "|---|------|---------|------|--------|--------|\n")
+    row = lambda n, sev, area, status="open": f"| {n} | {sev} **r{n}** | x | S | ({area}) | {status} |\n"
+    bl1 = head + row(5, "🟠", "alpha") + row(6, "🟡", "alpha") + row(7, "🟢", "alpha", "✅ done") + row(8, "🟡", "beta") \
+        + row(9, "🟢", "delta")
+    bl2 = bl1 + row(10, "🔴", "beta") + row(11, "🟡", "beta")          # the SECOND input: goal b gains two rows
+    nodes = _CHECK_FEATURES.parse_features("# F\n## PRODUCT\n### a\nfor: A.\nareas: alpha\n### b\nfor: B.\n"
+                                           "areas: beta\n### c\nfor: C.\nareas: gamma\n### q\nfor: Q.\nareas: delta\n"
+                                           "### z\nfor: Z.\nareas: zeta\n")[0]
+    thread = {"key": "fix · backlog #6", "relation": "fix", "refs": [["backlog", 6]], "state": "open", "what": "w6",
+              "detail": "backlog #6 open"}
+    snap = {"at": "2026-12-02 10:00", "goals": [{"slug": "a", "requests": [], "threads": []},
+                                                {"slug": "b", "requests": [], "threads": []},
+                                                {"slug": "c", "requests": [], "threads": [thread]}],
+            "undeclared": [], "inflight_loose": [], "cannot": [], "repo": "o/r"}
+    rows_of = lambda text: {"by_node": fp.open_rows_by_node(nodes, text), "order": fp.sev_order()}
+    text_of = lambda text: tree_lines(snap, nodes=nodes, open_rows=rows_of(text))
+    page_of = lambda text: render_tree_html(snap, ids=True, nodes=nodes, open_rows=rows_of(text))
+    t1, p1 = text_of(bl1), page_of(bl1)
+    case("⭐ backlog #768: a goal with open primary rows shows its line — in --print under its heading, and on the page "
+         "as a link to its /features card",
+         (t1[t1.index("GOAL 2 · b") + 1] if "GOAL 2 · b" in t1 else t1,
+          '<p class="open-rows"><a href="/features#goal-b">1 open backlog row not shown here (1🟡) · 1 open on '
+          '/features</a></p>' in p1),
+         ("   ⋯ 1 open backlog row not shown here (1🟡) · 1 open on /features", True))
+
+    # ⛔ THE TWO PAGES AGREE, from one tree, at TWO distinct backlogs: /features' own card heading (`gaps_html`
+    # over `backlog_bands`, the band `collect` builds) against the number and severities /goal-tree draws.
+    def both(text):
+        frags = {slug: {"backlog": band} for slug, band in fp.backlog_bands(nodes, fp.backlog_page().parse(
+            text.split("\n"))).items()}
+        card = re.search(r">(\d+) gaps? \(([^)]*)\)<", fp.gaps_html(nodes[1], frags, fp.sev_order(), fp.by_slug(nodes)))
+        line = re.search(r">(\d+) open backlog rows? not shown here \(([^)]*)\) · (\d+) open on /features<",
+                         page_of(text))
+        return (card.groups() if card else None, (line.group(3), line.group(2)) if line else None)
+    case("⭐ backlog #768: /goal-tree and /features give ONE count for goal b from one tree — at two distinct "
+         "backlogs, so a line that copied a fixed count, or counted a second way, goes red",
+         (both(bl1), both(bl2)),
+         ((("1", "1🟡"), ("1", "1🟡")), (("3", "1🔴 2🟡"), ("3", "1🔴 2🟡"))))
+    case("backlog #768: 'not shown here' leaves out a row a THREAD on this page names, under ANY goal (#6 is a's, "
+         "its thread is c's) — and says how many it left out",
+         [ln for ln in t1 if "⋯" in ln][0],
+         "   ⋯ 1 open backlog row not shown here (1🟠) · 2 open on /features, 1 already a thread on this page")
+    case("backlog #768: the ZERO case — a goal section with 0 says so; a QUIET node with rows gets its line, one "
+         "with none gets none",
+         (t1[t1.index("GOAL 3 · c") + 1] if "GOAL 3 · c" in t1 else t1,
+          [ln for ln in t1 if ln.startswith("   ⋯ q:")], sum(ln.startswith("   ⋯ ") for ln in t1), "QUIET — no thread, ledger entry or request: q · z" in t1,
+          '<a href="/features#goal-q">q: 1 open backlog row' in p1),
+         ("   ⋯ 0 open backlog rows on /features",
+          ["   ⋯ q: 1 open backlog row not shown here (1🟢) · 1 open on /features"], 4, True, True))
+    with tempfile.TemporaryDirectory() as td:
+        bad = read_open_rows(pathlib.Path(td), nodes)
+    case("backlog #768: an unread backlog is a ⚠ CANNOT RUN line and NO count — never a silent zero",
+         ("error" in bad, any(ln.startswith("⚠ CANNOT RUN — open backlog rows per goal were NOT counted")
+                              for ln in tree_lines(snap, nodes=nodes, open_rows=bad)),
+          any("⋯" in ln for ln in tree_lines(snap, nodes=nodes, open_rows=bad)),
+          any("⋯" in ln for ln in tree_lines(snap, nodes=nodes))),
+         (True, True, False, False))
+
+    # r1 XH1/CH1: each backlog the parser reads as NOTHING without raising — and one with a row it refuses beside a
+    # row it reads — is the ⚠ CANNOT RUN line and NO count under any goal, never "0 open backlog rows".
+    for what, text in (("an empty backlog", ""), ("a backlog with no Items table", "# Backlog\n\nnothing\n"),
+                       ("a garbled backlog", "garbage\n"),
+                       ("a backlog with an unread open row beside a read one", head + "| ⭐5 | 🟠 **r5** | x | S | "
+                        "(alpha) | open |\n" + row(6, "🟡", "alpha"))):
+        with tempfile.TemporaryDirectory() as td:
+            (pathlib.Path(td) / BACKLOG_REL).parent.mkdir(parents=True)
+            (pathlib.Path(td) / BACKLOG_REL).write_text(text)
+            got = read_open_rows(pathlib.Path(td), nodes)
+        drawn = tree_lines(snap, nodes=nodes, open_rows=got)
+        case(f"backlog #768 r1 XH1: {what} is a ⚠ CANNOT RUN line and NO count — never a silent zero",
+             ("error" in got, any(ln.startswith("⚠ CANNOT RUN — open backlog rows per goal were NOT counted")
+                                  for ln in drawn), [ln for ln in drawn if "⋯" in ln]),
+             (True, True, []))
+
+    # r1 CM1/CL1: a goal whose node claims no area says what /features says, linked to its card; a goal that is no
+    # node says it is not counted, UNLINKED — neither reads "0". `n` and `ghost` are TWO distinct not-counted inputs
+    # in one case, beside `a` (counted), so a line that ignored the state, or merged the two, goes red.
+    nodes_na = _CHECK_FEATURES.parse_features("# F\n## PRODUCT\n### a\nfor: A.\nareas: alpha\n### n\nfor: N.\n")[0]
+    snap_na = dict(snap, goals=[{"slug": s_, "requests": [], "threads": []} for s_ in ("a", "n", "ghost")])
+    rows_na = {"by_node": fp.open_rows_by_node(nodes_na, bl1), "order": fp.sev_order()}
+    t_na = tree_lines(snap_na, nodes=nodes_na, open_rows=rows_na)
+    p_na = render_tree_html(snap_na, ids=True, nodes=nodes_na, open_rows=rows_na)
+    case("backlog #768 r1 CM1/CL1: a no-area goal reads /features' NO_AREA (linked), a goal that is no node reads "
+         "NOT_A_NODE (unlinked) — never '0 open backlog rows'",
+         ([ln for ln in t_na if "⋯" in ln], f'<a href="/features#goal-n">{fp.NO_AREA}</a>' in p_na,
+          f'<p class="open-rows">{NOT_A_NODE}</p>' in p_na, '<p class="open-rows"><a href="/features#goal-ghost"' in p_na),
+         (["   ⋯ 2 open backlog rows not shown here (1🟠 1🟡) · 2 open on /features",
+           f"   ⋯ {fp.NO_AREA}", f"   ⋯ {NOT_A_NODE}"], True, True, False))
+
+    # The line reaches EVERY surface from a backlog READ OFF DISK: `read_open_rows` at a real checkout (and at a
+    # narrower node list, whose goals then carry no line), through `tree_blocks`, `render_text`, `render_page` and the
+    # written page — each giving goal b's line, never a surface that forgot to pass it on.
+    with tempfile.TemporaryDirectory() as td:
+        checkout = pathlib.Path(td)                       # a checkout WITH a backlog; the case above had none
+        (checkout / BACKLOG_REL).parent.mkdir(parents=True)
+        (checkout / BACKLOG_REL).write_text(bl2)
+        disk, narrow = read_open_rows(checkout, nodes), read_open_rows(checkout, nodes[:1])
+        want = "3 open backlog rows not shown here (1🔴 2🟡) · 3 open on /features"
+        blk = [b for b in tree_blocks(snap, nodes=nodes, open_rows=disk) if b[0] == "goal" and b[2] == "b"]
+        out = pathlib.Path(td) / "gt.html"
+        write_page(out, [snap], "2026-12-02 10:05", composer=[sys.executable, "-c", "pass"], nodes=nodes,
+                   open_rows=disk)
+        case("backlog #768: the line reaches every surface from a backlog read off disk — tree_blocks, --print, the "
+             "page body and the written page; a node list without goal b counts no b",
+             (sorted(disk.get("by_node", {})), sorted(narrow.get("by_node", {})),
+              blk[0][6]["open_rows"] if blk else None,
+              f"   ⋯ {want}" in render_text(snap, nodes=nodes, open_rows=disk).split("\n"),
+              f">{want}</a>" in render_page([snap], "2026-12-02 10:05", nodes=nodes, open_rows=disk),
+              f">{want}</a>" in out.read_text() if out.exists() else False),
+             (["a", "b", "c", "q", "z"], ["a"], want, True, True, True))
+
+
 def _cases_672(case) -> None:
     """backlog #672 (owner 2026-11-17: the page said `nothing running` while an agent had built for ~90 min): a ledger
     entry that DECLARES its worktree is listed under Running now while that worktree changed within the watchdog's
@@ -8122,6 +8334,7 @@ def _self_test_cases(*, outside: dict) -> int:
 
     _cases_650(case)
     _cases_672(case)
+    _self_test_cases_768(case)
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
