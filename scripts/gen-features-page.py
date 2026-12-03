@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 72 cases
+    python3 scripts/gen-features-page.py --self-test  # 73 cases
 
 WHY THIS EXISTS
 ---------------
@@ -939,15 +939,30 @@ def backlog_band(placed: dict[str, list[dict]], glyphs: dict[str, str]) -> list[
     } for r in sorted(rows, key=lambda r: (r["closed"], r["num"]))]
 
 
+def backlog_bands(nodes: list[Node], rows: list[dict]) -> dict[str, list[dict]]:
+    """Each node's Known-gaps band, by slug: `match_rows` then `backlog_band`. PURE over the backlog
+    page's tag rule. ⛔ THE ONE PLACEMENT: this page's `collect` and `/goal-tree`'s per-goal open-row
+    line (backlog #768, `open_rows_by_node`) both read it, so the two pages cannot place a row apart."""
+    matched = match_rows(nodes, rows)
+    glyphs = sev_glyphs(backlog_page().SEVERITY)
+    return {n.slug: backlog_band(matched[n.slug], glyphs) for n in nodes}
+
+
+def open_rows_by_node(nodes: list, backlog_text: str) -> dict[str, list]:
+    """{slug: the node's OPEN, PRIMARY rows} — `open_gaps` over the band `backlog_bands` builds from
+    `backlog_text`, parsed by the shipped backlog parser: exactly what a card on this page counts.
+    `/goal-tree` calls this (backlog #768) and never counts a second way. Raises on an unparseable table."""
+    bands = backlog_bands(nodes, backlog_page().parse(backlog_text.split("\n")))
+    return {slug: open_gaps({"backlog": band}) for slug, band in bands.items()}
+
+
 def collect(nodes: list[Node]) -> tuple[dict[str, dict], dict]:
     """(fragments keyed by node slug, notes about what could not be derived)."""
     notes: dict = {}
     docs_by_slug = anchor_documents(DOCS)
 
     adr_files = {p.name[:4]: p.name for p in sorted((DOCS / "adr").glob("[0-9][0-9][0-9][0-9]-*.md"))}
-    rows = backlog_rows()
-    matched = match_rows(nodes, rows)
-    glyphs = sev_glyphs(backlog_page().SEVERITY)
+    bands = backlog_bands(nodes, backlog_rows())
     reviews = sorted(p for p in (DOCS / "reviews").rglob("*.md")) if (DOCS / "reviews").is_dir() else []
     subjects = git_subjects()
     notes["git"] = subjects is not None
@@ -958,7 +973,7 @@ def collect(nodes: list[Node]) -> tuple[dict[str, dict], dict]:
     for n in nodes:
         f: dict[str, list] = {k: [] for k, _ in SECTIONS}
 
-        f["backlog"] = backlog_band(matched[n.slug], glyphs)
+        f["backlog"] = bands[n.slug]
 
         # A number with no file is `check-features`' refusal (`adr_problems`), not this page's.
         for num in n.adrs:
@@ -2192,6 +2207,20 @@ def _self_test_body() -> int:
            [d for d in _dup_ids(str(_coll_page)) if not any(f"`{d}`" in p for p in _g6)],
            len(_g6), "does not validate" in str(_coll_page)),
           ([], [], ["f-x", "goal-y"], [], 2, True))
+
+    # backlog #768: `/goal-tree` reads a goal's open rows through `open_rows_by_node` — the band this page's `collect`
+    # builds (`backlog_bands`) put through `open_gaps`, so a CLOSED row and a row SHARED in (primary elsewhere) are
+    # out, and each row keeps the severity glyph the card shows.
+    _bl768 = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+              "|---|------|---------|------|--------|--------|\n"
+              "| 5 | 🟠 **five** | x | S | (alpha) | open |\n| 6 | 🟡 **six** | x | S | (alpha) | ✅ done |\n"
+              "| 7 | 🟢 **seven** | x | S | (beta) (alpha) | open |\n")
+    _n768, _ = parse_features("## T\n### a\nfor: A.\nareas: alpha\n### b\nfor: B.\nareas: beta\n")
+    check("backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept",
+          (_caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(_n768, _bl768).items()}),
+           _caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(
+               _n768[1:], _bl768 + "| 8 | 🔴 **eight** | x | S | (beta) | open |\n").items()})),
+          ({"a": [(5, "🟠")], "b": [(7, "🟢")]}, {"b": [(7, "🟢"), (8, "🔴")]}))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
