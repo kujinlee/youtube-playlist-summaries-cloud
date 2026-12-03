@@ -1054,5 +1054,16 @@
       ]
     ],
     "expect": "--fire: a bare CANNOT_RUN raised after the plan is read is CANNOT ANSWER"
+  },
+  {
+    "name": "a raise's message reaches the [FAIL] line with its got-delimiter unbroken, moving the harness's split (backlog #798)",
+    "file": "scripts/recall-llm.py",
+    "edits": [
+      [
+        "    return fixture_git.raised(exc)",
+        "    return f\"RAISED {type(exc).__name__}: {exc}\""
+      ]
+    ],
+    "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   }
 ]

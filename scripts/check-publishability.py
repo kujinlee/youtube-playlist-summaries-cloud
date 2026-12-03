@@ -2,7 +2,7 @@
 """The publishability scan (marketplace-inventory plan, Tasks 8-12; spec §5): for every component of the map,
 what in its shipping set couples it to this repository.
 
-    python3 scripts/check-publishability.py --self-test  # 177 cases
+    python3 scripts/check-publishability.py --self-test  # 178 cases
     python3 scripts/check-publishability.py [--map P] [--sets P] [--out P]
 
 It EVALUATES and never repairs: no file of a component is written. One line per component is printed, then a
@@ -1329,6 +1329,14 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     import contextlib
     import inspect
@@ -1340,12 +1348,20 @@ def _self_test_body() -> int:
         try:
             got = got_fn()
         except Exception as e:      # a crash is a red case, named, never a pass
-            got = f"RAISED {type(e).__name__}: {e}"
+            got = _raised(e)
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {name}: got {got!r} want {want!r}")
+
+    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
+    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
+    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
+    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
+             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
 
     def raised(fn, text: str) -> str:
         """What `fn()` raised, cut to the length of `text`: for a message whose tail is the platform's."""

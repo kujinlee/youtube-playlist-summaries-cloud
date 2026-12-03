@@ -2,7 +2,7 @@
 """Build the memory corpus a stranger receives, and check the built output (marketplace-inventory plan, Task 18,
 step "Build the shipped corpus"; the owner's answer to walkthrough decision 5).
 
-    python3 scripts/build-shipped-corpus.py --self-test  # 73 cases
+    python3 scripts/build-shipped-corpus.py --self-test  # 74 cases
     python3 scripts/build-shipped-corpus.py --out DIR      # build into DIR, then run both checks on DIR
     python3 scripts/build-shipped-corpus.py --check DIR    # both checks on an already-built DIR
 
@@ -514,6 +514,14 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     ok = fail = 0
 
@@ -522,12 +530,20 @@ def _self_test_body() -> int:
         try:
             got = got_fn()
         except Exception as e:      # a crash is a red case, named, never a pass
-            got = f"RAISED {type(e).__name__}: {e}"
+            got = _raised(e)
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {name}: got {got!r} want {want!r}")
+
+    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
+    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
+    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
+    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
+             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
 
     base = Path(tempfile.mkdtemp(prefix="shipped-corpus-"))
     letters = {"A": ["a1.md", "a2.md", "a3.md", "a4.md", "a5.md", "a6.md"], "B": ["b1.md", "b2.md", "b3.md", "b4.md"],

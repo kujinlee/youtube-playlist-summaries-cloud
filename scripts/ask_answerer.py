@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 128 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 129 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -1357,6 +1357,14 @@ def self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     import http.server
     import shutil
@@ -1379,8 +1387,16 @@ def _self_test_body() -> int:
         try:
             got = fn()
         except Exception as exc:  # noqa: BLE001
-            got = f"RAISED {type(exc).__name__}: {exc}"
+            got = _raised(exc)
         check(name, got, want)
+
+    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
+    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
+    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
+    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
+             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
 
     td = pathlib.Path(tempfile.mkdtemp(prefix="ask-answerer-suite-")).resolve()
     old_home = os.environ.get("HOME")

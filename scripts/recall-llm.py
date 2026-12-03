@@ -99,7 +99,7 @@ Usage:
     scripts/recall-llm.py --arm            # ONE model call, matches every step of the armed plan
     scripts/recall-llm.py --fire           # no model call; the entry for the current step
     scripts/recall-llm.py --print-prompt    # exactly what --arm would send. No call, no cost
-    scripts/recall-llm.py --self-test  # 201 cases
+    scripts/recall-llm.py --self-test  # 202 cases
 """
 from __future__ import annotations
 
@@ -1232,6 +1232,14 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:  # noqa: C901 - a flat list of cases is the readable shape
     ok = fail = 0
 
@@ -1334,13 +1342,21 @@ def _self_test_body() -> int:  # noqa: C901 - a flat list of cases is the readab
             got = thunk()
         except Exception as exc:                      # noqa: BLE001 - a raise IS the failure here
             fail += 1
-            print(f"[FAIL] {label}: got {f'raised {type(exc).__name__}: {exc}'!r} want {want!r}")
+            print(f"[FAIL] {label}: got {_raised(exc)!r} want {want!r}")
             return
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {label}: got {got!r} want {want!r}")
+
+    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
+    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
+    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
+    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    check("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
+             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
 
     def raises(label, thunk, exc_type, fragment=""):
         """⛔ EVERY failure line here is `[FAIL] <label>: got <x> want <y>`, and that is the
@@ -1356,14 +1372,14 @@ def _self_test_body() -> int:  # noqa: C901 - a flat list of cases is the readab
         except exc_type as exc:
             if fragment and fragment not in str(exc):
                 fail += 1
-                print(f"[FAIL] {label}: got {str(exc)!r} want a message containing "
+                print(f"[FAIL] {label}: got {_raised(exc)!r} want a message containing "
                       f"{fragment!r}")
                 return
             ok += 1
             return
         except Exception as exc:                      # noqa: BLE001
             fail += 1
-            print(f"[FAIL] {label}: got {f'raised {type(exc).__name__}: {exc}'!r} "
+            print(f"[FAIL] {label}: got {_raised(exc)!r} "
                   f"want {f'a raised {exc_type.__name__}'!r}")
             return
         fail += 1

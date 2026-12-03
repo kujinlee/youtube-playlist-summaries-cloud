@@ -669,5 +669,16 @@
       ]
     ],
     "expect": "fixture (built by the suite): a composed page with a fragment, a tray and a plain h2 is usable, one without a plain h2 is not, the page is the suite's own; in THIS repository a usable page passes and an EMPTY or ABSENT page set is a failure, never a NOT RUN; a consumer project with its own usable page is NOT RUN (explain wave 1 Task 9, S6 r1)"
+  },
+  {
+    "name": "a raise's message reaches the [FAIL] line with its got-delimiter unbroken, moving the harness's split (backlog #798)",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "    return fixture_git.raised(exc)",
+        "    return f\"RAISED {type(exc).__name__}: {exc}\""
+      ]
+    ],
+    "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   }
 ]

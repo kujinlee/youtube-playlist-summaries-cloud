@@ -5,7 +5,7 @@
     scripts/install-git-hooks.sh [--status]             # enable it once per clone (`core.hooksPath`, absolute)
     python3 scripts/check-plan-leak.py [--base B] [--head H]   # by hand: the commits in H not in B
     python3 scripts/check-plan-leak.py --show           # by hand, in a TERMINAL: also print the matched words
-    python3 scripts/check-plan-leak.py --self-test      # 119 cases
+    python3 scripts/check-plan-leak.py --self-test      # 120 cases
 
 WHY THIS EXISTS (backlog #393). The repo is PUBLIC and the session plans under `.claude/plans/` are
 gitignored, which the owner decided on 2026-10-29 they STAY (backlog #194). Measured 2026-10-28 on PR #434:
@@ -627,6 +627,14 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     import io
     import shutil
@@ -640,13 +648,21 @@ def _self_test_body() -> int:
             got = thunk()
         except Exception as exc:  # noqa: BLE001 - a raise IS the failure here
             fail += 1
-            print(f"[FAIL] {label}: got {f'raised {type(exc).__name__}: {exc}'!r} want {want!r}")
+            print(f"[FAIL] {label}: got {_raised(exc)!r} want {want!r}")
             return
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {label}: got {got!r} want {want!r}")
+
+    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
+    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
+    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
+    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    check("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
+             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
 
     gwl = _plan_reader()
     SERVING = gwl.SERVING

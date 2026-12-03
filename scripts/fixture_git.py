@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 66 cases
+    python3 scripts/fixture_git.py --self-test  # 67 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -171,6 +171,19 @@ def suite_rc(passed: int, ran: int, not_run: int) -> int:
     if not_run > 0:
         return NOT_RUN_RC
     return 0
+
+
+# ── A CASE THAT RAISED, as the text its `[FAIL]` line carries (backlog #798) ─────────────────────────────────
+# `check-plan-code.parse_fail_names` reads a case name up to the LAST `": got "` of its `[FAIL]` line, so a
+# raise whose message holds that delimiter moves the split and the case becomes unattributable to the mutation
+# harness. A suite's runner reports a raise as `raised(exc)`, never as `{exc}`: the message is cut to 200
+# characters and every `": got"` in it loses its space — with or without the trailing space, so a message that
+# ENDS in `": got"` cannot meet a printed `" want"` and form one. The shape `peer-sites._raise_line` uses
+# (backlog #775). It lives here because every suite already imports this module inside `--self-test`, so it
+# adds no load edge.
+def raised(exc: BaseException, prefix: str = "RAISED") -> str:
+    """`<prefix> <ExcType>: <message>`, the message cut to 200 characters with the got-delimiter broken up."""
+    return f"{prefix} {type(exc).__name__}: {str(exc)[:200].replace(': got', ':got')}"
 
 
 def _self_test() -> int:
@@ -474,6 +487,22 @@ def _self_test_body() -> int:
              "repository; a consumer with its own pages but no map is not, nor is a map that is a directory",
              [attempt(lambda n=n: _is(_s / n)) if _is else "missing" for n in ("ours", "foreign", "odd")],
              [True, False, False])
+
+    # ── a raise's `[FAIL]` text stays attributable (backlog #798) ────────────────────────────────────────────
+    # The split is `check-plan-code.parse_fail_names`'s rule, typed as a literal so this module takes no import
+    # edge. Compared to True, never to the parsed string: a failing case prints its `got`, and a `got` holding
+    # the delimiter would move the split and make THIS case unattributable (peer-sites r1 M1). No case name
+    # holds the delimiter either.
+    def _parsed(line: str) -> str:
+        return line.strip()[7:].rsplit(": got ", 1)[0].strip()
+    _r = globals().get("raised")
+    case("raised: a message carrying the got-delimiter (spaced, or at its end) still parses back to the case "
+         "name, and a long message is cut",
+         attempt(lambda: (_parsed(f"[FAIL] a: b: got {_r(ValueError('x: got y'))!r} want 1") == "a: b",
+                          _parsed(f"[FAIL] a: b: got {_r(ValueError('x: got'))} want 1") == "a: b",
+                          len(_r(ValueError("x" * 5000))) < 300,
+                          _r(KeyError("k"), "raised").startswith("raised KeyError: "))),
+         (True, True, True, True))
 
     failures = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failures}/{len(cases)} self-test cases passed")

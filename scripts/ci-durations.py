@@ -79,7 +79,7 @@ Usage:
     python3 scripts/ci-durations.py                      # record the last 21 days, then report
     python3 scripts/ci-durations.py --record --since 2026-10-26
     python3 scripts/ci-durations.py --report [--week 2026-W45]   # default: the last complete week
-    python3 scripts/ci-durations.py --self-test  # 93 cases
+    python3 scripts/ci-durations.py --self-test  # 94 cases
 """
 from __future__ import annotations
 
@@ -701,6 +701,15 @@ def _job(name, start, end, conclusion="success"):
     return {"name": name, "started_at": start, "completed_at": end, "conclusion": conclusion}
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says. Lower-case `raised`:
+    cases here compare a refusal's text, so the prefix is the one their `want` spells."""
+    import fixture_git
+    return fixture_git.raised(exc, "raised")
+
+
 def _self_test_body() -> int:
     import contextlib
     import io
@@ -712,12 +721,20 @@ def _self_test_body() -> int:
         try:
             got = thunk()
         except Exception as exc:  # noqa: BLE001 - a raise IS the failure here
-            got = f"raised {type(exc).__name__}: {exc}"
+            got = _raised(exc)
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {label}: got {got!r} want {want!r}")
+
+    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
+    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
+    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
+    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    check("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
+             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
 
     def check_raise(thunk):
         try:

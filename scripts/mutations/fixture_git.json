@@ -385,5 +385,16 @@
       ]
     ],
     "expect": "is_source_repository: the tree holding the shipping map (docs/marketplace/components.json) is this repository; a consumer with its own pages but no map is not, nor is a map that is a directory"
+  },
+  {
+    "name": "the raise text keeps the got-delimiter inside the message, moving the harness's split (backlog #798)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "str(exc)[:200].replace(': got', ':got')",
+        "str(exc)[:200]"
+      ]
+    ],
+    "expect": "raised: a message carrying the got-delimiter (spaced, or at its end) still parses back to the case name, and a long message is cut"
   }
 ]

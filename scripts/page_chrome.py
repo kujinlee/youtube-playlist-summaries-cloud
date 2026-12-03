@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shared chrome for the generated pages: theme control, generated-at stamp, refresh.
 
-    python3 scripts/page_chrome.py --self-test          # 241 cases
+    python3 scripts/page_chrome.py --self-test          # 242 cases
 
 Backlog #76 and #77. Before this module, five generated pages each styled
 `prefers-color-scheme` and **none had a control**, so every page followed the OS and
@@ -1475,6 +1475,14 @@ def self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     ok = fail = 0
 
@@ -1509,6 +1517,14 @@ def _self_test_body() -> int:
         else:
             fail += 1
             print(f"  [FAIL] {name}: got {got!r} want {want!r}")
+
+    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
+    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
+    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
+    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
+             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
 
     # ⛔ THE BODY IS WRAPPED SO AN ABORT BECOMES A NAMED FAILING CASE. This protection
     # existed in `brief-compose.self_test` and never reached here — a sibling the class
@@ -2800,7 +2816,7 @@ console.log(JSON.stringify(REP));
         _body()
     except Exception as _e:
         case("the suite runs to completion without raising",
-             f"{type(_e).__name__}: {_e}", "ok")
+             _raised(_e), "ok")
     print(f"\n{ok}/{ok + fail} passed")
     return 1 if fail else 0
 

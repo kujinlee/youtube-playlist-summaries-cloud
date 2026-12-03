@@ -42,7 +42,7 @@ USAGE
     npm test -- --ci --json --outputFile=jest-results.json
     python3 scripts/check-test-counts.py --results jest-results.json
 
-    python3 scripts/check-test-counts.py --self-test     # 27 cases, no jest, no git
+    python3 scripts/check-test-counts.py --self-test     # 28 cases, no jest, no git
 """
 from __future__ import annotations
 
@@ -264,12 +264,28 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     ok = 0
     cases: list[tuple[str, Callable[[], object], bool]] = []
 
     def case(name, fn, should_raise=False):
         cases.append((name, fn, should_raise))
+
+    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
+    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
+    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
+    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
+             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b")
 
     # documented_counts — the shape it must find, and the shapes that must fail loudly
     case("reads the documented pair", lambda: documented_counts("**2703 unit / 267 suites** green") == (2703, 267))
@@ -371,7 +387,7 @@ def _self_test_body() -> int:
         except CannotRun:
             passed = should_raise
         except Exception as exc:  # noqa: BLE001 — a wrong exception type is a failed case
-            print(f"  [FAIL] {name}: got unexpected {type(exc).__name__} ({exc}) want no exception")
+            print(f"  [FAIL] {name}: got {_raised(exc)!r} want no exception")
             continue
         if passed:
             ok += 1
