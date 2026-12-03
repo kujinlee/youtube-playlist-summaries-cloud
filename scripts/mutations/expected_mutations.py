@@ -2134,6 +2134,8 @@ EXPECTED_MUTATIONS = {
     # back, removed on every exit, the fresh HOME inside it). r1 fold: 19 -> 23, the restore of TMPDIR and the
     # cache EXACTLY, from an unset TMPDIR and a None cache, on a refused block too (Codex R1-F1, Claude R1-F1).
     "scripts/fixture_git.py": 30,  # 28 -> 30 (explain wave 1 S6 review r1, backlog #762: is_source_repository: the shipping map, a file, marks this repository); 23 -> 28 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN)
+    # backlog #481 (2026-12-03, plan Task 1): the early-stop reporter and exit rule, pinned in the commit that creates it.
+    "scripts/suite_stop.py": 21,
     # ⟳ 2026-09-07. Third of PR #247's four, and the money one — backlog #26's trigger. Six
     # targets in the PURE halves: the per-occurrence line scan (the r12 blocking defect), the
     # comment/code bucket, the SQL string blanker, block-comment NESTING, the SQL line-comment
