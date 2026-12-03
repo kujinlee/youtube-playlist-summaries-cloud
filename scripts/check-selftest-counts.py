@@ -97,7 +97,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 79 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 80 cases
 """
 from __future__ import annotations
 
@@ -108,6 +108,7 @@ import importlib.util
 import locale
 import os
 import re
+import select
 import selectors
 import signal
 import subprocess
@@ -501,8 +502,11 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
         kill_group(proc, grace)
         raise
     finally:   # r3 CL1: `communicate()` closed both pipes; reading them ourselves, so must we
-        proc.stdout.close()
-        proc.stderr.close()
+        for pipe in (proc.stdout, proc.stderr):   # r4 L: a close error must not replace the exception in flight
+            try:
+                pipe.close()
+            except OSError:
+                pass
     return proc.returncode, out + err
 
 
@@ -684,18 +688,40 @@ def _on_interrupt(stream, signum: int, wait: float | None = None) -> None:
     else:
         text += (f"  ⚠ NO suite's process group was killed: a launch or reap held the lock past {wait:g} s. "
                  f"Their processes may still be running.\n")
-    _write_fd(fd, text)
+    _write_fd(fd, text, wait)
     _exit(2)
 
 
-def _write_fd(fd: int, text: str) -> None:
-    """All of `text` to `fd` with `os.write` — no buffered stream, so it is safe inside a signal handler."""
+def _write_fd(fd: int, text: str, limit: float) -> None:
+    """`text` to `fd` with `os.write`, giving up after `limit` seconds — no buffered stream, so it is safe inside a
+    signal handler.
+
+    ⛔ BACKLOG #802 r4: A FULL PIPE MUST NOT KEEP THE HANDLER FROM EXITING. A blocking write to a reader that stopped
+    reading never returns, so the run never exits 2. The fd is made non-blocking and each write waits for room at most
+    until the deadline; what did not fit by then is dropped. Its blocking mode is restored after."""
     data = text.encode("utf-8", "replace")
+    deadline = time.monotonic() + limit
+    try:
+        was_blocking = os.get_blocking(fd)
+        os.set_blocking(fd, False)
+    except OSError:
+        return
     try:
         while data:
-            data = data[os.write(fd, data):]
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([], [fd], [], left)[1]:
+                return
+            try:
+                data = data[os.write(fd, data):]
+            except BlockingIOError:
+                continue
     except OSError:
         pass
+    finally:
+        try:
+            os.set_blocking(fd, was_blocking)
+        except OSError:
+            pass
 
 
 def install_interrupt_handlers(stream) -> dict:
@@ -1615,38 +1641,65 @@ def _self_test_body() -> int:
             check("⭐ backlog #802 r2 XH3: a leader already reaped is never signalled — its group id may be reused",
                   (finished, exits, kills, got), (True, [2], [], [(0, "1/1 passed\n")]))
 
-        # r3 CM1: stderr's pipe is FULL (its reader stopped reading), so the handler's write blocks. The kill must
-        # already have happened: kill first, write after. A fake live suite; `killpg` only records.
-        exits.clear()
-        kills.clear()
+        # r3 CM1 / r4: the ORDER is checked where it happens — `_write_fd` records the kills made before it runs —
+        # and a FULL stderr pipe (its reader stopped reading) must not keep the handler from exiting. `killpg` only
+        # records; the suite is a fake with an unused pid.
         globals()["_LIFE_LOCK"] = threading.Lock()
         os.killpg = lambda pid, sig: kills.append(pid)
         fake = type("FakeProc", (), {"pid": 424242})()
+        real_write_fd = _write_fd
+        seen_at_write: list = []
+
+        def recording_write_fd(fd, text, limit):
+            seen_at_write.append(list(kills))
+            real_write_fd(fd, text, limit)
         _LIVE.add(fake)
-        full = FdStream()
-        os.set_blocking(full.w, False)
         try:
-            while True:
-                os.write(full.w, b"x" * 65536)
-        except BlockingIOError:
-            pass
-        os.set_blocking(full.w, True)
-        t = threading.Thread(target=_on_interrupt, args=(full, signal.SIGTERM, 1.0), daemon=True)
-        t.start()
-        t.join(2)
-        killed_while_blocked = (t.is_alive(), list(kills))
-        try:
-            while t.is_alive():   # unblock it: read the pipe until the handler finishes
-                os.read(full.r, 65536)
-                t.join(0.05)
-            os.close(full.w)
-            os.close(full.r)
+            exits.clear()
+            kills.clear()
+            globals()["_write_fd"] = recording_write_fd
+            out = FdStream()
+            finished = handler_in_thread(out, wait=1.0)
+            out.text()
+            check("⭐ backlog #802 r3 CM1: the handler has ALREADY killed the running groups when it writes the names",
+                  (finished, exits, seen_at_write), (True, [2], [[424242]]))
         finally:
+            globals()["_write_fd"] = real_write_fd
+            free_life_lock()
+
+        full = FdStream()
+        try:
+            exits.clear()
+            kills.clear()
+            os.set_blocking(full.w, False)
+            try:
+                while True:
+                    os.write(full.w, b"x" * 65536)
+            except BlockingIOError:
+                pass
+            os.set_blocking(full.w, True)
+            t = threading.Thread(target=_on_interrupt, args=(full, signal.SIGTERM, 0.2), daemon=True)
+            t.start()
+            t.join(10)
+            finished = not t.is_alive()
+            os.set_blocking(full.r, False)
+            while t.is_alive():   # RED side only: free a handler stuck in its write
+                try:
+                    os.read(full.r, 65536)
+                except BlockingIOError:
+                    pass
+                t.join(0.05)
+            check("⭐ backlog #802 r4: with stderr's pipe FULL the handler still kills, and exits 2 within its bound",
+                  (finished, exits, kills), (True, [2], [424242]))
+        finally:
+            for fd in (full.w, full.r):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
             _LIVE.discard(fake)
             os.killpg = real_killpg
             free_life_lock()
-        check("⭐ backlog #802 r3 CM1: with stderr's pipe full the handler has ALREADY killed the groups while its "
-              "write is blocked", killed_while_blocked, (True, [424242]))
 
         # The stated bound: the lock held past `wait` (here by another thread) — say so, kill nothing, exit 2.
         exits.clear()

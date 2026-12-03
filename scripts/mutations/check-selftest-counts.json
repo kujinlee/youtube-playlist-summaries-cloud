@@ -593,7 +593,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    _write_fd(fd, text)\n    _exit(2)",
+        "    _write_fd(fd, text, wait)\n    _exit(2)",
         "    stream.write(text)\n    stream.flush()\n    _exit(2)"
       ]
     ],
@@ -642,11 +642,24 @@
     "edits": [
       [
         "    wait = HANDLER_WAIT if wait is None else wait\n    if _LIFE_LOCK.acquire(timeout=wait):",
-        "    _write_fd(fd, text)\n    wait = HANDLER_WAIT if wait is None else wait\n    if _LIFE_LOCK.acquire(timeout=wait):"
+        "    _write_fd(fd, text, 1.0)\n    wait = HANDLER_WAIT if wait is None else wait\n    if _LIFE_LOCK.acquire(timeout=wait):"
       ]
     ],
     "expect": [
-      "⭐ backlog #802 r3 CM1: with stderr's pipe full the handler has ALREADY killed the groups while its write is blocked"
+      "⭐ backlog #802 r3 CM1: the handler has ALREADY killed the running groups when it writes the names"
+    ]
+  },
+  {
+    "name": "backlog #802 r4: the handler's write waits for room with no deadline (a full pipe keeps it from exiting)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            left = deadline - time.monotonic()\n            if left <= 0 or not select.select([], [fd], [], left)[1]:\n                return\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #802 r4: with stderr's pipe FULL the handler still kills, and exits 2 within its bound"
     ]
   }
 ]
