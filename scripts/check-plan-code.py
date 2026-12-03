@@ -1931,7 +1931,10 @@ def sweep_partition(muts: list, total: int, costs: dict) -> list:
         102 s on Codex's. Order alone fixes Claude's; Codex's cut left no four shards with room (loads
         1, 1, 2, 3 s …), so the priced cut now KEEPS ROOM for the deal — a slot priced at the defaults per
         dealt entry, the first u mod N runs one more — and at least that many runs end a slot under the
-        cap, which the lightest-first order finds. Both inputs: no slower than round-robin (100 s, 102 s).
+        cap, which the lightest-first order usually finds — NOT always: the greedy cut still takes a
+        singleton run whose reserve exceeds the cap (#649 r2 Codex 1: N=5, 24 entries at 29 ms, one unpriced,
+        a 267 ms slot — loads 29/174/174/174/145, none at or under cap − slot; the invariants held). Both
+        named inputs: no slower than round-robin (100 s, 102 s).
         ⚠ MEASURED, NOT PROVEN: over 6,000 random floor-approved inputs (two seeds of 3,000) cut + deal
         was still slower than round-robin in 53 (worst ratio 1.39), against 208 (1.40) before — the deal
         places by COUNT, and an unpriced entry's real cost is unknown to it;
@@ -1950,8 +1953,8 @@ def sweep_partition(muts: list, total: int, costs: dict) -> list:
     priced = [i for i, m in enumerate(muts) if m["file"] in costs["targets"]]
     # ⟳ #649 r1: the cut KEEPS ROOM for the deal — every run one slot per round of it, the first u mod N
     # runs one more, a slot priced at the defaults (an unpriced entry's whole estimate, its target's
-    # fixed cost included). So at least u mod N runs end at most `cap` minus a slot, and the lightest-first
-    # deal below lands its extra entries on runs that have the room.
+    # fixed cost included). The cut AIMS for u mod N runs ending at most `cap` minus a slot, for the
+    # lightest-first deal below; it does not guarantee them (a singleton run may exceed the cap — #649 r2).
     q, r = divmod(len(muts) - len(priced), total)
     slot = max(1, costs["mutation"]) + costs["fixed"]
     runs = _cost_cut([muts[i] for i in priced], total, costs,

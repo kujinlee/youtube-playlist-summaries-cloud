@@ -40,7 +40,7 @@ MEASURED one, stated in point 2.
    ratio 0.24 to 0.89, median 0.56. ⟳ r1: that is a sample bound, not a property; the two counterexamples above
    are outside it. After the r1 deal fix, over 6,000 harsher floor-approved inputs (1–6 priced targets, 20–200 s
    control + re-control, two seeds of 3,000), cut + deal was slower than round-robin in 53, worst ratio 1.39 —
-   against 208, worst 1.40, under the old deal. The control group, 300 manifests the old rule APPROVED, gives the same picture: 0.31 to
+   against 208, worst 1.40, under the old deal. ⚠ #649 r2 (Codex 2): the generator and seeds lived in a session scratchpad and are NOT in the tree, so these two figures cannot be re-run from this repo; read them as one observed sample. Codex's own 2,000-input sample, on a different distribution, found 27 slower, worst 1.395. The control group, 300 manifests the old rule APPROVED, gives the same picture: 0.31 to
    0.89, median 0.53. The clause does not separate a dangerous input from a safe one.
 3. **Why: the deal already holds the bound the clause was written for [M].** In all 600 partitions no shard held
    more than `ceil(u_t / N)` entries of an unpriced target `t`, nor more than `ceil(U / N)` unpriced entries in
