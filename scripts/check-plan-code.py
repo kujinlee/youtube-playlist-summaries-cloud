@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 508 cases
+    python3 scripts/check-plan-code.py --self-test          # 564 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -93,6 +93,7 @@ import math
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -1331,13 +1332,15 @@ def suite_limit(control_seconds: "float | None") -> float:
 
 
 def run_suite_parts(d: pathlib.Path, name: str, seed: "int | None" = None,
-                    limit: "float | None" = None) -> tuple[int, str, str]:
+                    limit: "float | None" = None, stop: "dict | None" = None) -> tuple[int, str, str]:
     """`(rc, stdout, stderr)` — the RAW halves, for the one caller that must budget them.
 
     The only producer. `run_suite` is the merged view every other consumer wants. `limit` is
     `suite_limit`'s answer for this target; None is the flat `SUITE_TIMEOUT`. Under a run's budget
     (`_DEADLINE`) the child gets the SMALLER of its limit and the budget left, and none at all once it is
     spent — so no suite run can carry the shard past its job's `timeout-minutes` (r1 F1).
+    `stop` (backlog #481): the early-stop request, appended as `--suite-stop <JSON>` AFTER `--self-test`, and only
+    when given. It travels in argv ONLY; the child's environment is `mutation_env`'s, whatever `stop` holds.
     """
     limit = SUITE_TIMEOUT if limit is None else limit
     left = None if _DEADLINE is None else _DEADLINE - time.monotonic()
@@ -1348,7 +1351,8 @@ def run_suite_parts(d: pathlib.Path, name: str, seed: "int | None" = None,
     # A hung suite is a CANNOT RUN, not a traceback. rc 2 is distinct from both the
     # green 0 and the red 1, so a caller cannot read a timeout as either verdict.
     try:
-        r = subprocess.run([sys.executable, name, "--self-test"], cwd=d,
+        r = subprocess.run([sys.executable, name, "--self-test"]
+                           + ([STOP_FLAG, json.dumps(stop)] if stop is not None else []), cwd=d,
                            capture_output=True, text=True, timeout=cap,
                            env=mutation_env(d, seed))
     except subprocess.TimeoutExpired:
@@ -2419,6 +2423,9 @@ def mutate_delivered(root: pathlib.Path,
             drift.append(f"{target}: CANNOT RUN — unreadable ({exc}), so its home-escape "
                          f"routes were NOT CHECKED")
             continue
+        _opt_why = opts_in(src)[1]   # backlog #481: an opt-in that cannot be read is a LOAD PROBLEM (D1)
+        if _opt_why:
+            drift.append(f"{target}: CANNOT RUN — {_opt_why}. NOTHING WAS MEASURED")
         for why in home_escapes(src):
             drift.append(f"{target}: {why}. The mutation harness redirects $HOME so a "
                          f"mutation cannot reach the reader's pages under ~/explainers/, "
@@ -2687,6 +2694,8 @@ def rerun_kill(rerun: "tuple[int, str, str | None]", wants: list) -> "tuple[list
     rc, out, odd = rerun
     if rc == 2:
         return [], f"its one re-run did NOT COMPLETE ({out.strip()[:160]})"
+    if rc in (STOPPED_RC, PROBE_RC):
+        return [], f"its one re-run exited {rc}, an early-stop exit with no stop given (CANNOT RUN, backlog #481 F4)"
     if odd:
         return [], f"its one re-run was NONDETERMINISTIC ({odd})"
     if rc != 1:
@@ -2702,6 +2711,191 @@ def rerun_kill(rerun: "tuple[int, str, str | None]", wants: list) -> "tuple[list
     if not fails:
         return [], "its one re-run went red but printed no `[FAIL] <case>` line, which is not a kill"
     return (list(wants) or fails), None
+
+
+# ── backlog #481: EARLY STOP (plan `docs/superpowers/plans/2026-12-03-mutation-early-stop.md`, D1–D7, Task 2) ──
+# A target that opts in (`MUTATION_EARLY_STOP = True`, read from its CLEAN source) gets `--suite-stop <JSON>` on a
+# MUTANT run, and its suite (`scripts/suite_stop.py`) ends once every case the entry names has failed: rc 5 and a
+# last stdout line `suite_stop: exit 5 <nonce>`. Controls, re-controls, survivor re-runs, seeded runs, an entry
+# with no `expect`, and an entry `stop_routing` routes are never given it. None of the rules below is ever a pass.
+# ⚠ THE FOUR VALUES BELOW ARE `scripts/suite_stop.py`'s, RESTATED, and a self-test case compares them to the module.
+# Not imported: a top-level import would make `suite_stop.py` a HARNESS file (`harness_files`), so every edit to it
+# would sweep the WHOLE manifest on a pull request (`select_manifests`, rule 3).
+STOPPED_RC = 5                          # suite_stop.STOPPED_RC
+PROBE_RC = 6                            # suite_stop.PROBE_RC
+STOP_TOKEN = "suite_stop: exit"         # suite_stop.TOKEN
+RED_PROBE = "suite_stop red probe"      # suite_stop.RED_PROBE
+STOP_FLAG = "--suite-stop"
+STOP_CONST = "MUTATION_EARLY_STOP"
+STOP_NAMES = ("suite_stop", "suite-stop", STOP_CONST, "atexit", "_exit", "sys.exit", "SystemExit", "os.kill",
+              "signal", "abort")
+EXIT_ENTRIES = ("_self_test", "self_test")
+
+
+def opts_in(src: str) -> "tuple[bool, str | None]":
+    """PURE. `(True, None)` when the source holds a MODULE-LEVEL `MUTATION_EARLY_STOP = True` (D1); `(False, None)`
+    when it holds none at module level (one inside a function does not count); `(False, why)` — a load problem —
+    when the module-level name is bound to anything but the literal `True`, bound twice, or the source does not
+    parse. The caller passes the CLEAN source, so a mutant that removes or changes the constant moves nothing.
+    """
+    if STOP_CONST not in src:
+        return False, None
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as e:
+        return False, f"the source does not parse ({e.msg}), so `{STOP_CONST}` cannot be read"
+    bound = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            names = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            names = [node.target]
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == STOP_CONST for t in names):
+            bound.append(node.value)
+    if not bound:
+        return False, None
+    if len(bound) > 1:
+        return False, f"`{STOP_CONST}` is bound {len(bound)} times at module level; bind it ONCE, to True"
+    if isinstance(bound[0], ast.Constant) and bound[0].value is True:
+        return True, None
+    return False, f"`{STOP_CONST}` is bound to something other than the literal True; the opt-in is `= True` only"
+
+
+def _span(node) -> "tuple[int, int]":
+    first = min([node.lineno] + [x.lineno for x in getattr(node, "decorator_list", [])])
+    return first, node.end_lineno
+
+
+def _is_main_guard(test) -> bool:
+    return (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == "__name__"
+            and len(test.comparators) == 1 and isinstance(test.comparators[0], ast.Constant)
+            and test.comparators[0].value == "__main__")
+
+
+@functools.lru_cache(maxsize=16)
+def exit_path_lines(src: str) -> "tuple[tuple[int, int], ...] | None":
+    """PURE. The line spans of the source's EXIT PATH (D7, by place), or None when it does not parse:
+    a module-level `_self_test`/`self_test`; any function whose body calls `suite_stop.run`; the function the
+    `tail=` keyword of that call names, when it is a plain name; the module-level `if __name__ == "__main__":`
+    block; and every statement that calls an entry by name (a compound statement: its header up to the call).
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return None
+    spans, tails, parents = [], set(), {}
+    for p in ast.walk(tree):
+        for c in ast.iter_child_nodes(p):
+            parents[c] = p
+    fns = (ast.FunctionDef, ast.AsyncFunctionDef)
+    for node in tree.body:
+        if isinstance(node, fns) and node.name in EXIT_ENTRIES:
+            spans.append(_span(node))
+        if isinstance(node, ast.If) and _is_main_guard(node.test):
+            spans.append(_span(node))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        if (isinstance(f, ast.Attribute) and f.attr == "run" and isinstance(f.value, ast.Name)
+                and f.value.id == "suite_stop"):
+            up = parents.get(node)
+            while up is not None and not isinstance(up, fns):
+                up = parents.get(up)
+            if up is not None:
+                spans.append(_span(up))
+            tails |= {k.value.id for k in node.keywords if k.arg == "tail" and isinstance(k.value, ast.Name)}
+        elif isinstance(f, ast.Name) and f.id in EXIT_ENTRIES:
+            up = parents.get(node)
+            while up is not None and not isinstance(up, ast.stmt):
+                up = parents.get(up)
+            if up is not None:
+                spans.append((up.lineno, node.end_lineno) if isinstance(getattr(up, "body", None), list)
+                             else _span(up))
+    for node in ast.walk(tree):
+        if isinstance(node, fns) and node.name in tails:
+            spans.append(_span(node))
+    return tuple(spans)
+
+
+def stop_routing(clean_src: str, entry: dict) -> "str | None":
+    """PURE. Why this manifest entry must run FULL, with no stop (D7, F8) — or None when it may be stopped.
+    It reads the CLEAN source by `ast` and the entry's edits; it executes nothing.
+
+    1. BY NAME: any edit's find OR replacement text holds a member of `STOP_NAMES`.
+    2. BY PLACE: any edit's find text, where it lies in the clean source, overlaps a span of `exit_path_lines`.
+       A find text absent from the clean source (it binds only after an earlier edit) is routed too: its place
+       cannot be read.
+
+    ⚠ BOUNDS — a conservative rule over AUTHORED edits, never a proof that the rest cannot reach the exit path:
+      * (backlog #808, r5 M2) THE FLAG'S CARRIER IS NOT ROUTED. A guard's dispatch that hands `--suite-stop` to its
+        entry (an argparse declaration, a hand parser, `suite_stop.stop_arg(...)`) routes only when it lies in a
+        span above or the edit spells a `STOP_NAMES` member. A mutant there that loses the stop runs FULL with the
+        stop GIVEN: rc 1 with its wants red is F2 (NOT CHECKED), rc 0 a survivor — never a false KILLED, because a
+        stopped kill needs rc 5 AND this run's nonce in the last line, which only `suite_stop`'s hook prints;
+      * (backlog #808, r5 L3) a mutant can read the stop from `sys.argv` without spelling a `STOP_NAMES` member.
+        It is not routed; whatever it does, a kill still needs the token with this run's nonce (F5).
+    """
+    edits = entry.get("edits") or []
+    for find, repl in edits:
+        for name in STOP_NAMES:
+            if name in find or name in repl:
+                return f"an edit spells {name!r}, a name on the exit path (routed FULL by name)"
+    spans = exit_path_lines(clean_src)
+    if spans is None:
+        return "the clean source does not parse, so its exit path cannot be read (routed FULL)"
+    for find, _repl in edits:
+        at = clean_src.find(find)
+        if at < 0:
+            return "an edit's find text is not in the clean source, so its place cannot be read (routed FULL)"
+        first = clean_src.count("\n", 0, at) + 1
+        last = first + find.count("\n")
+        for a, b in spans:
+            if first <= b and a <= last:
+                return f"an edit lies on the exit path, lines {a}-{b} of the clean source (routed FULL by place)"
+    return None
+
+
+def last_stdout_line(so: str) -> str:
+    """PURE. The last non-empty line of a child's STDOUT, stripped — where `suite_stop`'s exit hook prints."""
+    return next((ln.strip() for ln in reversed(so.split("\n")) if ln.strip()), "")
+
+
+def stopped_kill(so: str, out: str, wants: list, nonce: str) -> "str | None":
+    """PURE. None when a run that exited `STOPPED_RC` is an ACCEPTED kill (D3), else why not (F5):
+    every want red EXACTLY once, a whole summary line, and the last stdout line this run's exit token."""
+    fails = parse_fail_names(out)
+    missing = [w for w in wants if fails.count(w) != 1]
+    if missing:
+        return f"{', '.join(map(repr, missing))} not red exactly once (red: {fails})"
+    if summary_total(out) is None:
+        return "it printed no summary line"
+    if last_stdout_line(so) != f"{STOP_TOKEN} {STOPPED_RC} {nonce}":
+        return "its last stdout line is not this run's exit token"
+    return None
+
+
+def stop_probes(d: pathlib.Path, name: str, limit: "float | None" = None) -> "str | None":
+    """Both probes (D5) on the CLEAN suite of an opted-in target; None when both pass, else why (F1, F1b).
+    The stop probe must exit `PROBE_RC` with a summary and this run's token; the red probe must exit 1 with
+    `RED_PROBE` its ONLY red case, and a summary. Each run gets a nonce of its own."""
+    nonce = secrets.token_hex(8)
+    rc, so, se = run_suite_parts(d, name, limit=limit, stop={"probe": "first", "nonce": nonce})
+    out = merged_output(so, se)
+    if (rc != PROBE_RC or summary_total(out) is None
+            or last_stdout_line(so) != f"{STOP_TOKEN} {PROBE_RC} {nonce}"):
+        return (f"F1: opted in, but the stop does not work: its stop probe exited {rc}, not {PROBE_RC} "
+                f"with a summary and this run's exit token")
+    nonce = secrets.token_hex(8)
+    rc, so, se = run_suite_parts(d, name, limit=limit, stop={"probe": "red", "nonce": nonce})
+    out = merged_output(so, se)
+    if rc != 1 or parse_fail_names(out) != [RED_PROBE] or summary_total(out) is None:
+        return (f"F1b: a recorded failure does not reach the exit: its red probe exited {rc} with red cases "
+                f"{parse_fail_names(out)}, not 1 with {RED_PROBE!r} alone and a summary")
+    return None
+
 
 
 def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
@@ -2732,6 +2926,7 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
             return run_mutations(d, muts, known, progress, seeds, trees, limits=limits,
                                  rerun_from=rerun_snapshot(d, cleanup))
     ok, report, ev_muts, ev_survivors = True, [], [], []
+    probed: dict = {}   # backlog #481: fname -> None (both probes passed) or why not, once per target per run
     for position, mut in enumerate(muts, 1):
         name, fname = mut.get("name", "?"), mut.get("file", "")
         if budget_spent():
@@ -2749,7 +2944,7 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
             ok = False
             report.append(f"mutation {name!r} targets unknown file {fname!r}")
             continue
-        src = (d / fname).read_text()
+        src = clean = (d / fname).read_text()
         for find, repl in mut.get("edits", []):
             # `replace(find, repl, 1)` takes the FIRST occurrence. If the anchor
             # matches more than once, the mutation may land on a test oracle
@@ -2775,16 +2970,40 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
             src = src.replace(find, repl, 1)
         if src is None:
             continue
+        limit = (limits or {}).get(fname)   # backlog #558: this target's, from its own control
+        # ⛔ backlog #481: the opt-in is read from the CLEAN text (D1), never the mutant's; seeded runs stay FULL (D6).
+        early = not seeds and opts_in(clean)[0]
+        stop = route = None
+        if early:
+            if fname not in probed:
+                probed[fname] = stop_probes(d, fname, limit)   # on the clean tree, before its first mutant (D5)
+            if probed[fname] is not None:
+                ok = False
+                ev_muts.append({"name": name, "caught": False, "fails": [], "measured": False,
+                                "early_stop": False})
+                ev_survivors.append(name)
+                report.append(f"mutation {name!r}: NOT CHECKED — {fname}: {probed[fname]}, so no mutant of it "
+                              f"was run (backlog #481)")
+                continue
+            _w = mut.get("expect")
+            _wants = [_w] if isinstance(_w, str) else list(_w) if isinstance(_w, list) else []
+            if _wants and all(isinstance(x, str) for x in _wants):
+                route = stop_routing(clean, mut)
+                if route is None:
+                    stop = {"at": _wants, "nonce": secrets.token_hex(8)}
         orig = (d / fname).read_text()
         (d / fname).write_text(src)
-        limit = (limits or {}).get(fname)   # backlog #558: this target's, from its own control
+        so = None
         if seeds:
             here = seed_apply(trees, d, fname, src)
             rc, out, odd = seed_outcome([(s, r, merged_output(so, se)) for s, r, so, se
                                          in seed_runs(d, fname, seeds, here, limit=limit)],
                                         wants=mut.get("expect"))
-        else:
+        elif stop is None:
             (rc, out), odd = run_suite(d, fname, limit=limit), None
+        else:
+            rc, so, _se = run_suite_parts(d, fname, limit=limit, stop=stop)
+            out, odd = merged_output(so, _se), None
         (d / fname).write_text(orig)
         stuck = seed_revert(trees, d, fname, orig) if seeds else None
         if stuck:
@@ -2811,6 +3030,36 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
                           f"--seeds {','.join(map(str, seeds))}: if it reproduces it is the seed, so make the case "
                           f"fail under every seed (e.g. an order that is deterministic and NOT sorted); if not, "
                           f"it is timing")
+            continue
+        # ⛔ backlog #481, D4. An early-stop exit with no stop given, or the probe's exit on a mutant, is F4.
+        if rc == PROBE_RC or (stop is None and rc == STOPPED_RC):
+            ok = False
+            ev_muts.append({"name": name, "caught": False, "fails": fails, "measured": False})
+            ev_survivors.append(name)
+            report.append(f"mutation {name!r}: CANNOT RUN — its suite exited {rc}, an early-stop exit, "
+                          f"{'on a mutant run' if stop is not None else 'though it was given no stop'}. "
+                          f"NOT CHECKED (backlog #481, F4)")
+            continue
+        if stop is not None and rc == STOPPED_RC:
+            _why = stopped_kill(so, out, stop["at"], stop["nonce"])
+            if _why is None:
+                ev_muts.append({"name": name, "caught": True, "fails": fails, "attributed": True,
+                                "measured": True, "early_stop": True})
+                continue
+            ok = False
+            ev_muts.append({"name": name, "caught": False, "fails": fails, "measured": False,
+                            "early_stop": False})
+            ev_survivors.append(name)
+            report.append(f"mutation {name!r}: NOT CHECKED — its suite exited {rc} (stopped), but {_why} "
+                          f"(backlog #481, F5)")
+            continue
+        if stop is not None and rc == 1 and all(fails.count(w) == 1 for w in stop["at"]):
+            ok = False
+            ev_muts.append({"name": name, "caught": False, "fails": fails, "measured": False,
+                            "early_stop": False})
+            ev_survivors.append(name)
+            report.append(f"mutation {name!r}: NOT CHECKED — {fname} opted in and its named case(s) went red, "
+                          f"but the suite did not stop (backlog #481, F2)")
             continue
         # rc 2 is `run_suite`'s CANNOT RUN — a timeout. Reading it as red records
         # two minutes of NOT CHECKED as proof that a guard works, and prints
@@ -2882,6 +3131,10 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
         # and a summary line byte-identical to success.
         ev_muts.append({"name": name, "caught": caught, "fails": fails,
                         "attributed": caught and not unnamed, "measured": True})
+        if early:
+            ev_muts[-1]["early_stop"] = False
+            if route is not None:
+                ev_muts[-1]["early_stop_reason"] = route
         if seeds:
             ev_muts[-1]["seeds"] = list(seeds)
         if not caught:
@@ -3386,6 +3639,329 @@ def _record_wiring(td: pathlib.Path) -> dict:
                                    ("s1", dl / "sweep-record-1" / "record.json"), ("red", td / "red" / "record.json"),
                                    ("nomutate", td / "nm" / "record.json"), ("only", td / "only" / "record.json"))}
     return out
+
+
+def _es_fixture(log: str, opt: str = "MUTATION_EARLY_STOP = True", body: str = "", main: str = "",
+                wrap: str = "") -> str:
+    """An opted-in guard for the early-stop cases (backlog #481): four cases through `suite_stop`, a log of
+    each run's argv and environment, and hooks to splice a defect into its body, wrapper or `__main__`."""
+    return ('"""fixture"""\nimport json, os, sys\nimport suite_stop\n\n' + opt + '\n\n\n'
+            'def f():\n    return 1\n\n\ndef g():\n    return 2\n\n\n'
+            'def _body(st):\n'
+            '    st.record("c1 unrelated", True)\n'
+            '    st.record("f returns one", f() == 1, "got %r want 1" % f())\n'
+            '    st.record("g returns two", g() == 2, "got %r want 2" % g())\n'
+            '    st.record("c4 later", True)\n' + body + '\n\n'
+            'def _self_test(stop=None):\n'
+            '    rc = suite_stop.run(_body, "\\n{passed}/{ran} self-test cases passed", stop=stop)\n'
+            + wrap + '    return rc\n\n\n'
+            'if __name__ == "__main__":\n'
+            f'    with open({log!r}, "a") as _l:\n'
+            '        _l.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ)}) + "\\n")\n'
+            + main + '    sys.exit(_self_test(suite_stop.stop_arg(sys.argv[1:])))\n')
+
+
+def _self_test_early_stop(case) -> None:
+    """backlog #481, plan Task 2: the harness reads the opt-in from the CLEAN source, hands a mutant run its
+    stop as an ARGUMENT, and judges every early-stop exit by D4 (F1–F8). Real suites where the rule is about
+    what a child does; a stubbed `run_suite_parts` where it is about what the harness does with an output."""
+    here = pathlib.Path(__file__).resolve().parent
+    real_parts = run_suite_parts
+    F = "def f():\n    return 1"
+    FMUT = ["def f():\n    return 1", "def f():\n    return 2"]
+
+    # ── 1. the opt-in, by AST ──
+    case("⭐ #481 1: opts_in reads a module-level `= True` as opted in",
+         opts_in("MUTATION_EARLY_STOP = True\n"), (True, None))
+    case("...an absent constant as not opted in", opts_in("x = 1\n"), (False, None))
+    case("...one inside a function as not opted in",
+         opts_in("def h():\n    MUTATION_EARLY_STOP = True\n"), (False, None))
+    case("...and `= 1`, a second binding, or an unparseable source as a LOAD PROBLEM, never opted in",
+         [(o, w is not None) for o, w in (opts_in("MUTATION_EARLY_STOP = 1\n"),
+                                          opts_in("MUTATION_EARLY_STOP = True\nMUTATION_EARLY_STOP = True\n"),
+                                          opts_in("MUTATION_EARLY_STOP = True\ndef (\n"))],
+         [(False, True)] * 3)
+    case("...an annotated `: bool = True` opts in too", opts_in("MUTATION_EARLY_STOP: bool = True\n"), (True, None))
+
+    # ── 19/20. routing, PURE ──
+    _clean = _es_fixture("/dev/null")
+    for _n in STOP_NAMES:
+        case(f"⭐ #481 19: an edit whose REPLACEMENT spells {_n!r} is routed FULL",
+             stop_routing(_clean, {"edits": [[F, F + "  # " + _n]]}) is not None, True)
+    case("...and one whose FIND text spells a member (`suite_stop.run`) is routed too",
+         "by name" in (stop_routing(_clean, {"edits": [["suite_stop.run(_body", "suite_stop.run(_body"]]}) or ""),
+         True)
+    case("⭐ #481 20: an edit in a plain function body is NOT routed", stop_routing(_clean, {"edits": [FMUT]}), None)
+    _place = lambda src, find: "by place" in (stop_routing(src, {"edits": [[find, find + " "]]}) or "")
+    case("...an edit in the entry `_self_test` is routed by place", _place(_clean, "    return rc"), True)
+    case("...an edit in the `__main__` block is routed by place",
+         _place(_clean, '        _l.write(json.dumps({"argv"'), True)
+    _tl = ("import suite_stop\n\n\ndef _tail():\n    return None\n\n\ndef _b(st):\n    pass\n\n\n"
+           "def _run(stop=None):\n    z = 0\n    return suite_stop.run(_b, 'x', tail=_tail, stop=stop)\n\n\n"
+           "def h():\n    x = 1\n    if _self_test():\n        y = 2\n")
+    case("...an edit in the function the `tail=` keyword names is routed by place", _place(_tl, "    return None"), True)
+    case("...an edit in a function that calls `suite_stop.run` is routed by place",
+         _place(_tl, "    z = 0"), True)
+    case("...an edit in the statement that calls an entry by name is routed, but not the body below it",
+         (_place(_tl, "    if _self_test():"), _place(_tl, "        y = 2"), _place(_tl, "    x = 1")),
+         (True, False, False))
+    case("...a find text absent from the clean source, or a source that does not parse, is routed FULL",
+         (stop_routing(_clean, {"edits": [["nowhere at all", "x"]]}) is not None,
+          stop_routing("def (\n", {"edits": [["def", "x"]]}) is not None), (True, True))
+
+    # ── D4 on a stubbed suite: what the harness DOES with each output ──
+    def _stub_suite(at_out):
+        """A suite that passes both probes and answers a stopped mutant run with `at_out(stop)`."""
+        def _parts(_dd, _nn, _ss=None, limit=None, stop=None):
+            if stop is None:
+                return 0, "4/4 self-test cases passed\n", ""
+            n = stop["nonce"]
+            if stop.get("probe") == "first":
+                return PROBE_RC, f"\n0/1 self-test cases passed\n{STOP_TOKEN} {PROBE_RC} {n}\n", ""
+            if stop.get("probe") == "red":
+                return 1, f"  [FAIL] {RED_PROBE}\n\n4/5 self-test cases passed\n{STOP_TOKEN} 1 {n}\n", ""
+            return at_out(stop)
+        return _parts
+
+    def _judge(at_out, muts=None, src=None):
+        with tempfile.TemporaryDirectory() as td:
+            dd = pathlib.Path(td)
+            (dd / "s.py").write_text(src or _clean)
+            globals()["run_suite_parts"] = _stub_suite(at_out)
+            try:
+                return run_mutations(dd, muts or [{"name": "fm", "file": "s.py", "edits": [FMUT],
+                                                   "expect": "f returns one"}], {"s.py"})
+            finally:
+                globals()["run_suite_parts"] = real_parts
+    _good = lambda st: (STOPPED_RC, f"  [FAIL] f returns one: got 2 want 1\n\n1/2 self-test cases passed\n"
+                                    f"{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n", "")
+    _ok5, _rep5, _ev5, _ = _judge(_good)
+    case("⭐ #481 5: rc 5, the want red once, a summary and this run's token is KILLED, evidence early_stop: true",
+         (_ok5, _rep5, [(e["caught"], e.get("attributed"), e["measured"], e.get("early_stop")) for e in _ev5]),
+         (True, [], [(True, True, True, True)]))
+    for _lbl, _out in (
+            ("(i) the want not red", lambda st: (STOPPED_RC, f"  [FAIL] c1 unrelated\n\n1/2 self-test cases passed\n"
+                                                              f"{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n", "")),
+            ("(ii) no summary", lambda st: (STOPPED_RC, f"  [FAIL] f returns one: got 2 want 1\n"
+                                                         f"{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n", "")),
+            ("(iii) the want red TWICE", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n" * 2 +
+                                                     f"\n0/2 self-test cases passed\n{STOP_TOKEN} {STOPPED_RC} "
+                                                     f"{st['nonce']}\n", "")),
+            ("(iv) the token on stderr only", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n\n"
+                                                          "1/2 self-test cases passed\n",
+                                                          f"{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n")),
+            ("(v) no token", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n\n"
+                                                      "1/2 self-test cases passed\n", "")),
+            ("(vi) another run's nonce", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n\n"
+                                                     f"1/2 self-test cases passed\n{STOP_TOKEN} {STOPPED_RC} "
+                                                     f"{st['nonce']}0\n", "")),
+            ("(vii) a token printed BEFORE later output", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 "
+                                                     f"want 1\n{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n\n"
+                                                     "1/2 self-test cases passed\n", ""))):
+        _okx, _repx, _evx, _ = _judge(_out)
+        case(f"⭐ #481 8 F5 {_lbl}: rc 5 is NOT CHECKED, never KILLED",
+             (_okx, [e["caught"] for e in _evx], any("F5" in r and "NOT CHECKED" in r for r in _repx)),
+             (False, [False], True))
+    # 9 F1, by the rc ALONE: a stop probe that exits 0 though it prints the probe's own token is refused.
+    _probe0 = _stub_suite(_good)
+
+    def _probe_rc0(_dd, _nn, _ss=None, limit=None, stop=None):
+        rc, so, se = _probe0(_dd, _nn, _ss, limit=limit, stop=stop)
+        return (0 if stop and stop.get("probe") == "first" else rc), so, se
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_clean)
+        globals()["run_suite_parts"] = _probe_rc0
+        try:
+            _okP, _repP, _evP, _ = run_mutations(dd, [{"name": "fm", "file": "s.py", "edits": [FMUT],
+                                                       "expect": "f returns one"}], {"s.py"})
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 9 F1: a stop probe exiting 0, whatever it prints, fails — its mutants are NOT CHECKED",
+         (_okP, [e["measured"] for e in _evP], any("F1:" in r for r in _repP)), (False, [False], True))
+    _ok2, _rep2, _ev2, _ = _judge(lambda st: (1, "  [FAIL] f returns one: got 2 want 1\n\n3/4 self-test cases "
+                                                 "passed\n", ""))
+    case("⭐ #481 6 F2: a stop given, rc 1 with every want red, is NOT CHECKED — the suite did not stop",
+         (_ok2, [e["caught"] for e in _ev2], any("F2" in r for r in _rep2)), (False, [False], True))
+    _ok6, _rep6, _ev6, _ = _judge(lambda st: (PROBE_RC, f"\n0/1 self-test cases passed\n{STOP_TOKEN} {PROBE_RC} "
+                                                         f"{st['nonce']}\n", ""))
+    case("⭐ #481 7 F4: a MUTANT run exiting 6 (the probe's rc) is CANNOT RUN",
+         (_ok6, any("F4" in r and "CANNOT RUN" in r for r in _rep6)), (False, True))
+    _plain = _clean.replace("MUTATION_EARLY_STOP = True", "OTHER = True")
+    _ok7, _rep7, _ev7, _ = _judge(lambda st: (0, "", ""), src=_plain) if False else (None, None, None, None)
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_plain)
+        globals()["run_suite_parts"] = lambda *a, **k: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n\n"
+                                                                    "1/2 self-test cases passed\n", "")
+        try:
+            _ok7, _rep7, _ev7, _ = run_mutations(dd, [{"name": "fm", "file": "s.py", "edits": [FMUT],
+                                                       "expect": "f returns one"}], {"s.py"})
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 7 F4: a target that did NOT opt in exiting 5 is CANNOT RUN, never KILLED",
+         (_ok7, [e["caught"] for e in _ev7], any("F4" in r for r in _rep7)), (False, [False], True))
+    case("...and a CONTROL exiting 5 or 6 is not green", (control_is_green(5, "1/1 passed\n"),
+                                                          control_is_green(6, "1/1 passed\n")), (False, False))
+    case("...and a survivor re-run exiting 5 or 6 is no kill",
+         [rerun_kill((r, "1/1 passed\n", None), ["x"])[0] for r in (5, 6)], [[], []])
+
+    # ── 21. a ROUTED entry runs FULL and is judged by the full rule ──
+    _seen21: list = []
+
+    def _full21(_dd, _nn, _ss=None, limit=None, stop=None):
+        _seen21.append(stop)
+        if stop is not None:
+            return _stub_suite(_good)(_dd, _nn, _ss, limit=limit, stop=stop)
+        return 1, "  [FAIL] f returns one: got 2 want 1\n\n3/4 self-test cases passed\n", ""
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_clean)
+        globals()["run_suite_parts"] = _full21
+        try:
+            _ok21, _rep21, _ev21, _ = run_mutations(dd, [{"name": "routed", "file": "s.py",
+                                                          "edits": [[F, F + "  # atexit"]],
+                                                          "expect": "f returns one"}], {"s.py"})
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 21: a ROUTED entry runs with NO stop and is KILLED by the full rule, not refused as F2",
+         (_ok21, _rep21, [s for s in _seen21 if s and "at" in s],
+          [(e["caught"], e.get("early_stop"), "by name" in e.get("early_stop_reason", "")) for e in _ev21]),
+         (True, [], [], [(True, False, True)]))
+
+    # ── 14. an empty or absent expect gets no stop ──
+    _seen14: list = []
+
+    def _rec14(_dd, _nn, _ss=None, limit=None, stop=None):
+        _seen14.append(stop)
+        return _stub_suite(_good)(_dd, _nn, _ss, limit=limit, stop=stop)
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_clean)
+        globals()["run_suite_parts"] = _rec14
+        try:
+            run_mutations(dd, [{"name": "e0", "file": "s.py", "edits": [FMUT], "expect": []},
+                               {"name": "e1", "file": "s.py", "edits": [FMUT]}], {"s.py"})
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 14: an entry with an empty or absent `expect` is never given a stop",
+         [s for s in _seen14 if s and "at" in s], [])
+
+    # ── 4. seeded runs never get a stop, and run no probe ──
+    _seen4: list = []
+
+    def _rec4(_dd, _nn, _ss=None, limit=None, stop=None):
+        _seen4.append(stop)
+        return 1, "  [FAIL] f returns one: got 2 want 1\n\n3/4 self-test cases passed\n", ""
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_clean)
+        globals()["run_suite_parts"] = _rec4
+        try:
+            run_mutations(dd, [{"name": "fm", "file": "s.py", "edits": [FMUT], "expect": "f returns one"}],
+                          {"s.py"}, seeds=(3, 5))
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 4: a SEEDED run gives no stop and runs no probe", (len(_seen4) >= 2, set(map(str, _seen4))),
+         (True, {"None"}))
+
+    # ── the REAL suite: the argument, the probes, the verdicts ──
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        for _n in ("suite_stop.py", "fixture_git.py"):
+            shutil.copy(here / _n, dd / _n)
+        log = dd / "log.jsonl"
+
+        def _runs():
+            got = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+            log.write_text("")
+            return got
+
+        def _real(src, muts, **kw):
+            (dd / "s.py").write_text(src)
+            _runs()
+            return run_mutations(dd, muts, {"s.py"}, **kw), _runs()
+        _fm = {"name": "fm", "file": "s.py", "edits": [FMUT], "expect": "f returns one"}
+        (_okR, _repR, _evR, _), _logR = _real(_es_fixture(str(log)), [_fm, dict(_fm, name="fm2")])
+        case("⭐ #481 5 (real suite): an opted-in mutant stops and is KILLED, evidence early_stop: true",
+             (_okR, _repR, [(e["caught"], e.get("early_stop")) for e in _evR]), (True, [], [(True, True)] * 2))
+        _stops = [json.loads(r["argv"][-1]) for r in _logR if STOP_FLAG in r["argv"]]
+        case("⭐ #481 2: two probes, then each mutant's argv ends `--self-test --suite-stop <JSON>`, at = its wants",
+             ([r["argv"][:2] for r in _logR if STOP_FLAG in r["argv"]] == [["--self-test", STOP_FLAG]] * 4,
+              [s.get("probe") or s.get("at") for s in _stops]),
+             (True, ["first", "red", ["f returns one"], ["f returns one"]]))
+        _nonces = [s.get("nonce") for s in _stops]
+        case("⭐ #481 22: every run gets a FRESH non-empty nonce, never one the harness holds in its env or argv",
+             (len(set(_nonces)), all(_nonces), any(n in " ".join(sys.argv) + " ".join(os.environ.values())
+                                                   for n in _nonces)), (4, True, False))
+        case("⭐ #481 11: the stop travels in argv ONLY — no PLAN_CODE_STOP* name, no nonce in any env value",
+             [(k, n) for r in _logR for n in _nonces for k, v in r["env"].items()
+              if k.startswith("PLAN_CODE_STOP") or n in v], [])
+        # 1-ext: a mutant that REMOVES the opt-in is still run with a stop (the clean text decides)
+        _offm = {"name": "off", "file": "s.py", "expect": "f returns one",
+                 "edits": [["= True\n\n\ndef f():\n    return 1", "= False\n\n\ndef f():\n    return 2"]]}
+        (_okO, _repO, _evO, _), _logO = _real(_es_fixture(str(log)), [_offm])
+        case("⭐ #481 1-ext: a mutant that turns the opt-in OFF is still stopped — the CLEAN text decides",
+             (_okO, [e.get("early_stop") for e in _evO], sum(STOP_FLAG in r["argv"] for r in _logO)),
+             (True, [True], 3))
+        # 4: the survivor's re-run gets no stop
+        _surv = {"name": "sv", "file": "s.py", "expect": "c4 later",
+                 "edits": [['st.record("c4 later", True)', 'st.record("c4 later", 1 == 1)']]}
+        (_okS, _repS, _evS, _svS), _logS = _real(_es_fixture(str(log)), [_surv])
+        case("⭐ #481 4: a SURVIVOR's re-run is never given a stop — only the first mutant run is",
+             (_okS, _svS, [STOP_FLAG in r["argv"] for r in _logS]), (False, ["sv"], [True, True, True, False]))
+        # 9 F1: the stop probe must stop
+        for _lbl, _src in (
+                ("the suite never records (its body swallows the stop)",
+                 _es_fixture(str(log), body="    try:\n        st.record('x', True)\n    except BaseException:\n"
+                                            "        pass\n").replace('    st.record("c1 unrelated", True)\n', "")
+                 .replace('    st.record("f returns one"', '    0 and st.record("f returns one"')
+                 .replace('    st.record("g returns two"', '    0 and st.record("g returns two"')
+                 .replace('    st.record("c4 later", True)\n', "")),
+                ("the dispatch drops the stop", _es_fixture(str(log)).replace(
+                    "sys.exit(_self_test(suite_stop.stop_arg(sys.argv[1:])))", "sys.exit(_self_test(None))")),
+                ("the wrapper ends the process with 0", _es_fixture(str(log), wrap="    os._exit(0)\n"))):
+            (_okF, _repF, _evF, _), _logF = _real(_src, [_fm])
+            case(f"⭐ #481 9 F1: {_lbl} — the stop probe fails, so its mutants are NOT CHECKED and none is run",
+                 (_okF, [e["measured"] for e in _evF], any("F1:" in r for r in _repF),
+                  sum(STOP_FLAG in r["argv"] and "at" in r["argv"][-1] for r in _logF)),
+                 (False, [False], True, 0))
+        # 10 F1b: a LATER case that ends the process with 0 passes the stop probe, and the red probe catches it
+        _late = _es_fixture(str(log), body='    if st.probe != "first":\n        sys.stdout.flush(); os._exit(0)\n')
+        (_okB, _repB, _evB, _), _logB = _real(_late, [_fm])
+        case("⭐ #481 10 F1b: a later case that ends the process with 0 fails the RED probe — NOT CHECKED",
+             (_okB, [e["measured"] for e in _evB], any("F1b:" in r for r in _repB)), (False, [False], True))
+        # 16: a later raw print of the want's name — early KILLED, full not attributed
+        _raw = _es_fixture(str(log), body='    if f() != 1:\n        print("  [FAIL] f returns one: raw")\n')
+        (_okW, _repW, _evW, _), _ = _real(_raw, [_fm])
+        case("⭐ #481 16: a later RAW print of the same name — the stopped run is KILLED (it never got there)",
+             (_okW, [e["caught"] for e in _evW]), (True, [True]))
+        # 17: a late SystemExit(5) after run, in a FULL run, is rc 0 — the module's rc wins
+        (_okL, _repL, _evL, _svL), _ = _real(_es_fixture(str(log), wrap="    raise SystemExit(5)\n"),
+                                             [_surv])
+        case("⭐ #481 17: a SystemExit(5) after `run` cannot fake a stop — rc 0, a survivor",
+             (_okL, _svL), (False, ["sv"]))
+        # 13: an earlier, UNRELATED red does not stop the suite before the want
+        _r13 = {"name": "r13", "file": "s.py", "expect": "g returns two",
+                "edits": [FMUT, ["def g():\n    return 2", "def g():\n    return 3"]]}
+        (_ok13, _rep13, _ev13, _), _ = _real(_es_fixture(str(log)), [_r13])
+        case("⭐ #481 13: an earlier unrelated red (f) does not stop the suite; the want (g) does — KILLED",
+             (_ok13, [(e["caught"], e.get("early_stop")) for e in _ev13]), (True, [(True, True)]))
+        # 3: a CONTROL of an opted-in target is never given a stop
+        _runs()
+        _rcC = control_parts(dd, "s.py", None)[0]
+        case("⭐ #481 3: a CONTROL of an opted-in target runs with no stop and is green",
+             (_rcC, [STOP_FLAG in r["argv"] for r in _runs()]), (0, [False]))
+        # 12/15: verdicts equal, early and full
+        (_ok15, _rep15, _ev15, _), _ = _real(_es_fixture(str(log), body='    st.record("f returns one", True)\n'), [_fm])
+        case("⭐ #481 15: a LATER duplicate of the want's name through the module is refused by the module, so "
+             "the red probe fails and the mutant is NOT CHECKED — as the full rule's red control would leave it",
+             (_ok15, [e["measured"] for e in _ev15], any("F1b:" in r for r in _rep15)), (False, [False], True))
+    # the restated constants ARE the module's
+    import suite_stop as _ss_mod
+    case("⭐ #481: the harness's STOPPED_RC, PROBE_RC, STOP_TOKEN and RED_PROBE are suite_stop's",
+         (STOPPED_RC, PROBE_RC, STOP_TOKEN, RED_PROBE),
+         (_ss_mod.STOPPED_RC, _ss_mod.PROBE_RC, _ss_mod.TOKEN, _ss_mod.RED_PROBE))
 
 
 def _self_test() -> int:
@@ -5750,6 +6326,8 @@ def _self_test_body() -> int:
                                       "scripts/session-state.py",
                                       # ⟳ 2026-11-12, backlog #586 slice 2: the strace-log path resolver.
                                       "scripts/strace_reads.py",
+                                      # backlog #481 plan Task 1: the early-stop reporter, with its manifest.
+                                      "scripts/suite_stop.py",
                                       # ⟳ PR #496 r2 X1: the sweep-red alert, out of shell into a tested helper.
                                       # backlog #588: the sweep's cost-table generator, with its manifest.
                                       "scripts/sweep-costs.py",
@@ -8417,6 +8995,7 @@ def _self_test_body() -> int:
              all("CANNOT RUN" in p for p in _probs) and any("supabase" in p for p in _probs),
              True)
 
+    _self_test_early_stop(case)   # backlog #481, plan Task 2
     print(f"\n{ok}/{ok+fail} passed")
     # The case count in the docstring is quoted in docs/dev-process.md. Derived, so
     # it cannot drift silently the way `# 12 cases` did against a 19-case suite.

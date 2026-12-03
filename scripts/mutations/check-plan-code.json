@@ -4674,5 +4674,176 @@
       ]
     ],
     "expect": "⭐ a MUTANT whose suite exits 4 (cases NOT RUN) is NOT CHECKED with the count, red, and never 'SURVIVED' nor 'caught' (S6 r1)"
+  },
+  {
+    "name": "backlog #481: a CONTROL of an opted-in target is given a stop",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if not seeds:\n        return run_suite_parts(d, name)\n",
+        "    if not seeds:\n        return run_suite_parts(d, name, **({\"stop\": {\"probe\": \"first\", \"nonce\": \"x\"}} if opts_in((d / name).read_text())[0] else {}))\n"
+      ]
+    ],
+    "expect": "⭐ #481 3: a CONTROL of an opted-in target runs with no stop and is green"
+  },
+  {
+    "name": "backlog #481: a stopped run is accepted without its wants being red exactly once",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "this run's exit token.\"\"\"\n    fails = parse_fail_names(out)\n    missing = [w for w in wants if fails.count(w) != 1]",
+        "this run's exit token.\"\"\"\n    fails = parse_fail_names(out)\n    missing = []"
+      ]
+    ],
+    "expect": [
+      "⭐ #481 8 F5 (i) the want not red: rc 5 is NOT CHECKED, never KILLED",
+      "⭐ #481 8 F5 (iii) the want red TWICE: rc 5 is NOT CHECKED, never KILLED"
+    ]
+  },
+  {
+    "name": "backlog #481: a stopped run is accepted without a summary line",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if summary_total(out) is None:\n        return \"it printed no summary line\"",
+        "    if False:\n        return \"it printed no summary line\""
+      ]
+    ],
+    "expect": "⭐ #481 8 F5 (ii) no summary: rc 5 is NOT CHECKED, never KILLED"
+  },
+  {
+    "name": "backlog #481: the stop is ALSO exported as an environment variable",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                           env=mutation_env(d, seed))",
+        "                           env=dict(mutation_env(d, seed), **({\"PLAN_CODE_STOP\": json.dumps(stop)} if stop else {})))"
+      ]
+    ],
+    "expect": "⭐ #481 11: the stop travels in argv ONLY — no PLAN_CODE_STOP* name, no nonce in any env value"
+  },
+  {
+    "name": "backlog #481: the opt-in is read from the MUTATED source",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        early = not seeds and opts_in(clean)[0]",
+        "        early = not seeds and opts_in(src)[0]"
+      ]
+    ],
+    "expect": "⭐ #481 1-ext: a mutant that turns the opt-in OFF is still stopped — the CLEAN text decides"
+  },
+  {
+    "name": "backlog #481: the stop probe is passed without its rc being PROBE_RC",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if (rc != PROBE_RC or summary_total(out) is None",
+        "    if (summary_total(out) is None"
+      ]
+    ],
+    "expect": "⭐ #481 9 F1: a stop probe exiting 0, whatever it prints, fails — its mutants are NOT CHECKED"
+  },
+  {
+    "name": "backlog #481: the red probe is skipped",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    nonce = secrets.token_hex(8)\n    rc, so, se = run_suite_parts(d, name, limit=limit, stop={\"probe\": \"red\"",
+        "    return None\n    rc, so, se = run_suite_parts(d, name, limit=limit, stop={\"probe\": \"red\""
+      ]
+    ],
+    "expect": "⭐ #481 10 F1b: a later case that ends the process with 0 fails the RED probe — NOT CHECKED"
+  },
+  {
+    "name": "backlog #481: a stopped run is accepted without its exit token",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if last_stdout_line(so) != f\"{STOP_TOKEN} {STOPPED_RC} {nonce}\":",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #481 8 F5 (v) no token: rc 5 is NOT CHECKED, never KILLED",
+      "⭐ #481 8 F5 (iv) the token on stderr only: rc 5 is NOT CHECKED, never KILLED"
+    ]
+  },
+  {
+    "name": "backlog #481: the stopped run's token is compared by prefix only",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if last_stdout_line(so) != f\"{STOP_TOKEN} {STOPPED_RC} {nonce}\":\n        return \"its last stdout line is not this run's exit token\"",
+        "    if not last_stdout_line(so).startswith(f\"{STOP_TOKEN} {STOPPED_RC} {nonce}\"):\n        return \"its last stdout line is not this run's exit token\""
+      ]
+    ],
+    "expect": "⭐ #481 8 F5 (vi) another run's nonce: rc 5 is NOT CHECKED, never KILLED"
+  },
+  {
+    "name": "backlog #481: stop_routing routes nothing",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    edits = entry.get(\"edits\") or []\n    for find, repl in edits:",
+        "    return None\n    edits = entry.get(\"edits\") or []\n    for find, repl in edits:"
+      ]
+    ],
+    "expect": "⭐ #481 21: a ROUTED entry runs with NO stop and is KILLED by the full rule, not refused as F2"
+  },
+  {
+    "name": "backlog #481: stop_routing drops its by-name test",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if name in find or name in repl:",
+        "            if False:"
+      ]
+    ],
+    "expect": "...and one whose FIND text spells a member (`suite_stop.run`) is routed too"
+  },
+  {
+    "name": "backlog #481: the exit path drops the function a `tail=` names",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            tails |= {k.value.id for k in node.keywords if k.arg == \"tail\" and isinstance(k.value, ast.Name)}",
+        "            pass"
+      ]
+    ],
+    "expect": "...an edit in the function the `tail=` keyword names is routed by place"
+  },
+  {
+    "name": "backlog #481: the exit path drops the `__main__` block",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if isinstance(node, ast.If) and _is_main_guard(node.test):",
+        "        if False:"
+      ]
+    ],
+    "expect": "...an edit in the `__main__` block is routed by place"
+  },
+  {
+    "name": "backlog #481: F2 is applied to a routed entry too",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if stop is not None and rc == 1 and all(fails.count(w) == 1 for w in stop[\"at\"]):",
+        "        if (stop is not None or early) and rc == 1 and all(fails.count(w) == 1 for w in (stop or {\"at\": mut.get(\"expect\") if isinstance(mut.get(\"expect\"), list) else [mut.get(\"expect\")]})[\"at\"]):"
+      ]
+    ],
+    "expect": "⭐ #481 21: a ROUTED entry runs with NO stop and is KILLED by the full rule, not refused as F2"
+  },
+  {
+    "name": "backlog #481: every mutant run reuses one nonce",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                    stop = {\"at\": _wants, \"nonce\": secrets.token_hex(8)}",
+        "                    stop = {\"at\": _wants, \"nonce\": \"0\" * 16}"
+      ]
+    ],
+    "expect": "⭐ #481 22: every run gets a FRESH non-empty nonce, never one the harness holds in its env or argv"
   }
 ]
