@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 437 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 438 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -7718,13 +7718,55 @@ def _self_test_body() -> int:
             finally:
                 th.join(3)
                 ls.close()
-        case("#748 request_stop is acked only when it signed for the server that answers — its token, pid and root — "
-             "and one wrong field of the three reads as refused",
+        # ⟳ Phase 6 (2026-12-03, `stop-handshake`): this listener is a FORGER — it acks as tk-S/5151//srv/a whatever it
+        # was asked, and NEVER checks the request's MAC. That is its job, not a gap: it is the only witness that the
+        # asker rejects an ack it did not expect. MEASURED: with the listener made to check the request (r3 L1's
+        # proposed fix), "any 200 carrying an ack string is acked" passed every handshake unit case. What the asker
+        # SIGNS is the next case's (`_both_ends`), which this one cannot see (r3 L1: signing for pid 0 passed it).
+        case("#748 request_stop is acked only when the ACK verifies for the server it asked — its token, pid and root — "
+             "and an ack forged as another server, wrong in one field of the three, reads as refused",
              lambda: [_ask_signed({"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/a")),
                       _ask_signed({"pid": 5151, "token": "tk-T"}, pathlib.Path("/srv/a")),
                       _ask_signed({"pid": 6262, "token": "tk-S"}, pathlib.Path("/srv/a")),
                       _ask_signed({"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/b"))]
              == ["acked", "refused", "refused", "refused"])
+
+        # ── #748 Phase 6: BOTH ends real. Every case above gives ONE end a hand-written peer (`_signed` for the
+        # Handler, a listener for `request_stop`), and a hand-written peer is a second implementation of the other
+        # half: of the four call sites that pass (token, pid, port, root) — asker signs, server checks, server acks,
+        # asker checks — the asker's SIGNING had no witness short of a forked server. Here nothing is hand-written:
+        # `request_stop` asks a real `Handler` on a real in-process server. ⚠ BOUND, stated: both ends share
+        # `stop_mac`/`stop_ack`, so a drift the two ends make TOGETHER passes here (measured: server acks AND asker
+        # checks for pid 0) — the forger above and `_stop_drive`'s independent literals own that. Keep all three.
+        def _both_ends(tok, served, **wrong):
+            """`request_stop` against a real `Handler` holding token `tok` for root `served`. `wrong` replaces ONE
+            field: what the asker signs for (`token`, `pid`, `root`), or the port the server believes it serves
+            (`port`, an offset). Returns what the asker concluded and whether `serve_forever` ended."""
+            real = {k: globals()[k] for k in ("SERVE_TOKEN", "PORT", "ROOT")}
+            httpd = http.server.ThreadingHTTPServer((HOST, 0), Handler)
+            port = httpd.server_address[1]
+            th = threading.Thread(target=lambda: httpd.serve_forever(poll_interval=0.01), daemon=True)
+            globals().update(SERVE_TOKEN=tok, PORT=port + wrong.get("port", 0), ROOT=pathlib.Path(served))
+            try:
+                th.start()
+                ident = {"pid": wrong.get("pid", os.getpid()), "token": wrong.get("token", tok)}
+                with contextlib.redirect_stderr(io.StringIO()):      # the Handler logs each request to stderr
+                    said = request_stop(HOST, port, ident, pathlib.Path(wrong.get("root", served)), timeout=2.0)
+                    th.join(3.0 if said == "acked" else 0.1)
+                return said, not th.is_alive()
+            finally:
+                if th.is_alive():
+                    httpd.shutdown()
+                httpd.server_close()
+                globals().update(real)
+        case("#748 BOTH ends real — request_stop against a real Handler: it is acked and the server stops ONLY when "
+             "the asker signed for that server's token, pid, port and root; one wrong field of the four is refused "
+             "and the server serves on, at two servers",
+             lambda: [(_both_ends(tok, srv), _both_ends(tok, srv, token="not-" + tok),
+                       _both_ends(tok, srv, pid=os.getpid() + 1), _both_ends(tok, srv, port=1),
+                       _both_ends(tok, srv, root=srv + "-other"))
+                      for tok, srv in (("tok-b1", "/srv/b1"), ("tok-b2", "/srv/b2"))]
+             == [(("acked", True),) + (("refused", False),) * 4] * 2)
 
         def _ask_silent(timeout):
             """`request_stop` against a listener that reads the request and never answers: "no answer", and back within
