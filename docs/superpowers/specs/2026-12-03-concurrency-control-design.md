@@ -3,10 +3,10 @@
 > **Anchor:** `dev-speed` — **ADR:** none
 > **Goal:** A change gets its verdict as fast as the evidence allows, with mutation coverage identical.
 
-**Status: DRAFT 2026-12-03, written for backlog #811. Review rounds 1 and 2 are folded (§11, §12); not
+**Status: DRAFT 2026-12-03, written for backlog #811. Review rounds 1 to 3 are folded (§11 to §13); not
 approved, nothing here is built.** This is a Phase 1 artifact. The owner's approval on the walkthrough page
-(`docs/explainers/2026-12-03-brief-concurrency-control-spec-walkthrough.html`) is the gate. §9 lists five
-questions for the owner, each with options and a recommendation, and two decisions the coordinator made.
+(`docs/explainers/2026-12-03-brief-concurrency-control-spec-walkthrough.html`) is the gate. §9 lists three
+questions for the owner, each with options and a recommendation, and four decisions the coordinator made.
 Measurements were taken at `origin/master` `a26af4c6`; every number says whether it is MEASURED, RECORDED
 elsewhere, or an ESTIMATE. Every MEASURED number in §2 is printed by the command in Appendix A.
 
@@ -291,7 +291,7 @@ the pins (§3.1's trigger) starts from this list.
 
 | Way | Cost | Bound |
 |---|---|---|
-| Allocator at filing (recommended, §9 Q3) | one small command and a lock file; the brief tells an agent to call it | sees one clone on one machine; a second clone or a pull request from a fork is not covered |
+| Allocator at filing (decided, §9 D3) | one small command and a lock file; the brief tells an agent to call it | sees one clone on one machine; a second clone or a pull request from a fork is not covered |
 | Number assigned at merge | every citation written before the merge (commit subjects, the PR title, review ids, the row's own cross-references) must be rewritten at merge; backlog #641's own row was renumbered by hand once, at a re-merge | removes the race entirely, on any machine |
 
 Size ESTIMATE (not measured): the two logs are S each; the backlog is M to L, most of it the self-tests
@@ -337,7 +337,27 @@ pull requests is reported by layer 4, with the same instrument §2.3 used.
 | `postgres-roles` | role work on the one local database (hazard 1) | `scripts/check-schema-gates.sh` takes it itself for its run |
 | `reviews-top-level` | writes at the top of `docs/reviews/` during a Codex run (hazard 3) | `scripts/codex-review.py` takes it itself for its run |
 | `port:<n>` | one listener per port | the coordinator's grant, or the script that binds the port |
-| the three ledgers of layer 1 | coordinator-only today; any two writers conflict (§2.3) | nobody: a subagent's write is refused. Each leaves this table when its separation slice ships |
+| `entry:<ledger>/<id>`: one EXISTING entry of a separated ledger (layer 1) | two editors of one entry conflict on its lines (§2.3's 6 same-row pairs) | the coordinator's grant, for an agent whose brief edits that entry (ticking a row, say) |
+
+**The three ledgers are not coordinator-only today** (C3-H2). They are written by the coordinator and, when a
+brief allows it, by build and fold agents: `check-sweep-growth.py` (backlog #755) refuses a pull request whose
+own diff does not record its sweep growth, so an agent that adds a mutation must write `sweep-growth.jsonl` to
+get its gate green. ESTIMATE, from this session's 29 landing files and 120 briefs (scratchpad, not a tracked
+corpus): 4 of 29 landings record a subagent writing a ledger itself (three `sweep-growth.jsonl` rows, one
+`docs/backlog.md` edit of an existing row plus a new row); 51 of 120 briefs mention `docs/backlog.md`, 33
+`sweep-growth.jsonl`. So a rule that refused every subagent write to a ledger would refuse roughly one build or
+fold agent in seven mid-task, on a write its brief authorised. The rule is therefore narrower:
+
+- **Once a ledger is separated (S2, S3), ADDING an entry file is allowed to anyone**: that is the commutative
+  write layer 1 exists to make safe. An EDIT of an entry that exists on the base branch is refused to a
+  subagent unless it holds that entry's `entry:` ticket. An entry the agent's own branch added is its own and
+  may be edited.
+- **Until a ledger is separated, it is handled as today**: a brief may let its agent write it, nothing refuses
+  the write, and the audit (§4.2) lists it to the coordinator when the agent reports. S6 ships after S2 and S3
+  (§8); a ledger not yet separated when S6 ships is not covered by its rule (a).
+- **The residual round trip** (an agent refused, reporting, and a coordinator turn granting the entry) falls on
+  an agent that edits an existing entry its brief did not grant. ESTIMATE: 1 of the 29 landings (the backlog
+  row tick above); NOT MEASURED on the separated shape.
 
 A script that performs a hazardous operation takes and releases its own resource (C-M4). That is
 enforcement, not a record: it does not depend on a hook seeing a shell command.
@@ -361,9 +381,14 @@ enforcement, not a record: it does not depend on a hook seeing a shell command.
      the holder ended. An agent holder has no such proof: this spec knows no signal a script can read that
      shows a subagent has ended (NOT MEASURED), so case 2 never applies to an agent's ticket;
   3. the coordinator REVOKED it: `scripts/ticket.py revoke <resource> --reason <text>`. It is refused
-     from a subagent (a `Bash` call that carries an `agent_id`), and refused while a script holder's
-     process is still running. For an agent's ticket it is the coordinator's statement that the agent has
-     ended; the script cannot check that statement.
+     while a script holder's process is still running. For an agent's ticket it is the coordinator's
+     statement that the agent has ended; the script cannot check that statement. ⚠ **Who called it is not
+     visible to the script** (C3-M1): `agent_id` is a field of the hook payload, not of the environment a
+     `python3 scripts/ticket.py revoke` process runs in. So the refusal from a subagent is a `Bash`
+     PreToolUse hook on the OUTER command text (a `Bash` payload carries `agent_id`, MEASURED), and it is
+     best-effort with §5.1's bound: `python -c`, a wrapper script or an alias is not seen. The backstop is
+     the record: every revoke stores when, why, and the caller's `agent_id` when the hook saw one (else
+     `unknown`), and `ticket.py list` prints every revoke since a given time.
 - **Stale is reported, never acted on.** A ticket carries a stale-after time and a last-seen time
   (scripts stamp it while they run; the hook stamps it on each call it checks). A refused grant prints
   the holder, how long ago it was last seen, and whether it is past stale-after. Nothing else reads them.
@@ -379,8 +404,10 @@ enforcement, not a record: it does not depend on a hook seeing a shell command.
   binds the ticket to that call's `agent_id`, under the lock; a later call with a different `agent_id` is
   refused. Two agents in one worktree therefore hold different tickets or none. Before binding, any one
   subagent can take the ticket: that is the bound, and it is stated in the grant's output.
-- **Enforced by a PreToolUse hook on `Edit` and `Write`, for a subagent only.** It refuses (a) a write to
-  one of the coordinator-only ledgers, in any checkout, which needs no ticket and no identity, and (b) a
+- **Enforced by a PreToolUse hook on `Edit` and `Write`, for a subagent only.** It refuses (a) an EDIT of a
+  separated ledger's entry that exists on the base branch, in any checkout, by a subagent that does not
+  hold that entry's `entry:` ticket (adding a new entry file is allowed; a ledger not yet separated is not
+  covered, §4.1), and (b) a
   write under the main working tree by a subagent that does not hold `main-tree`. Paths are compared after
   resolving symbolic links on both sides (the file's real directory against each checkout's real root), so
   a link inside a worktree that points into the main tree is judged by where it lands. A path outside
@@ -390,7 +417,7 @@ enforcement, not a record: it does not depend on a hook seeing a shell command.
   `scripts/check-agent-long-call.py`). Whether `Edit` and `Write` payloads carry it, and the shape of their
   `file_path`, is NOT MEASURED (X5). The hook is not built until the probe below passes.
 - **An audit for what the hook cannot see.** `scripts/ticket.py audit --since <sha>` (the checkout's HEAD
-  when the agent was spawned) lists the coordinator-only ledgers the agent changed, across four sets, each
+  when the agent was spawned) lists the ledger files (and, once separated, the entry files) the agent changed, across four sets, each
   named: committed since that commit, staged, unstaged, and untracked. The coordinator runs it when an
   agent reports.
 - **Stored under the git common directory**, so every worktree of this clone sees the same tickets and
@@ -399,8 +426,8 @@ enforcement, not a record: it does not depend on a hook seeing a shell command.
 ### 4.3 Covers, bound, falsifier, cost
 
 - **Covers:** two holders of one exclusive resource (the second is refused at the grant, or at the
-  script's start); a subagent's `Edit` or `Write` to a coordinator-only ledger, or into the main tree
-  without the ticket.
+  script's start); a subagent's `Edit` or `Write` that edits an existing entry of a separated ledger
+  without its `entry:` ticket, or writes into the main tree without `main-tree`.
 - **Bound:** two agents changing the same lines of an ordinary file are NOT covered here (layer 4 reports
   the pair). A write made by a shell command, `python -c` or a `git` operation is invisible to the hook;
   the audit sees it only after the fact, and only for the ledgers. The main session is never refused.
@@ -408,7 +435,8 @@ enforcement, not a record: it does not depend on a hook seeing a shell command.
   takes a resource. An unbound ticket can be taken by any one subagent. A revoke is only as true as the
   coordinator's belief that the agent ended: revoking a live agent's ticket re-creates the overlap, and
   a call already running is not stopped. A script that exits and leaves a background child still writing
-  counts as gone.
+  counts as gone. A ledger not yet separated is not covered by the hook at all (§4.1). The refusal of a
+  subagent's `revoke` sees the outer command only.
 - **What the measurement says it is worth:** nothing in the conflict count. After layer 1, 12 of 41 pairs
   still conflict, on code, plan and pin files, and this layer no longer claims them. Its value is the
   three hazards the review method says nothing enforces, which have no count.
@@ -416,14 +444,22 @@ enforcement, not a record: it does not depend on a hook seeing a shell command.
   dumps its stdin, makes four calls: an `Edit`, a `Write`, a `Bash` write, and a `Write` through a
   symbolic link that points outside its worktree. The payloads are recorded in the hook's docstring.
 - **FAILS IF:** the probe shows no `agent_id` on `Edit` or `Write` (then the hook cannot be built on this
-  seam, and that is the result); or two grants raced for one resource both succeed; or a subagent's write
-  to a ledger, or through a link into the main tree, succeeds with the hook installed; or a second grant
+  seam, and that is the result); or two grants raced for one resource both succeed; or a subagent's edit
+  of a separated ledger's entry that exists on the base branch, without that entry's ticket, or a write
+  through a link into the main tree, succeeds with the hook installed; or a subagent's write that ADDS a
+  new entry file to a separated ledger is refused (seeded: a fold agent adding one `sweep-growth` entry);
+  or `python3 scripts/ticket.py revoke` typed as the outer command of a subagent's `Bash` call succeeds; or
+  a revoke leaves no record of when, why and by whom; or a second grant
   succeeds while the first holder's process is still running, however far past its stale-after time
   (seeded: a holder asleep past it); or an agent's ticket is re-granted with no release and no revoke; or
   a holder's write is refused only for its age; or the audit passes a checkout with a
   ledger change in any of its four sets.
 - **Cost (ESTIMATE):** S to M for the store, the grant and the two scripts that take a resource; S to M for
   the hook after the probe. Smaller than the draft's L, because no brief changes and there is no write set.
+  The running cost is the round trip of §4.1: under round 2's rule (every subagent ledger write refused)
+  about one build or fold agent in seven (4 of 29 landings, ESTIMATE); under this rule an agent that edits
+  an existing entry its brief did not grant (1 of 29 landings, ESTIMATE). Each costs a report and a
+  coordinator turn, not a CI run.
 
 ## 5. Layer 3 — a capacity gate on the commands that start CI
 
@@ -444,15 +480,37 @@ server-side complement that does not depend on seeing a command.
 | Command | GitHub event | What it starts | The gate |
 |---|---|---|---|
 | `gh pr create`, draft or not | `pull_request` opened | a full run: 39 heavy jobs | counted and refused at the limit |
-| `git push` to a branch with an open, mergeable pull request | synchronize | a full run; the workflow's own group cancels that pull request's earlier `pull_request` run of the same workflow, and nothing else | allowed at the limit ONLY when every heavy run in flight is one this event cancels (§5.2); otherwise refused |
+| `git push` to a branch with an open pull request, when the pushed commit merges cleanly with the base (decided LOCALLY, below), including a push of a merge commit that resolves a conflict | synchronize | a full run; it replaces that pull request's earlier `pull_request` run of the same workflow, and nothing else | allowed at the limit ONLY when every heavy run in flight is one this push replaces (§5.2); otherwise refused |
 | `gh pr reopen` | reopened | a full run | counted and refused at the limit |
 | `gh pr ready` | ready_for_review | nothing today: no workflow lists that type | gated anyway; a self-test fails if a workflow gains a `types:` line the gate does not know |
 | `gh run rerun` of a heavy run | re-run | that run again | counted and refused at the limit |
 | `gh workflow run` | dispatch | `ci.yml` declares no dispatch trigger, so nothing there; `strace-measure.yml`: 6 jobs; `schema-gates.yml`: its two jobs | a light run: never refused, printed in the gate's answer. A self-test fails if `ci.yml` gains a dispatch trigger |
-| `scripts/batch-ci.py`: its push to `batch/**`, and its push that refreshes a pull request's head | push; synchronize | the full sweep, once for many pull requests; a full pull-request run | INVISIBLE to the hook (the push is inside the script). The script calls `ci-capacity.py` itself before each of the two |
+| `scripts/batch-ci.py`: its push to `batch/**`, and `land`'s push that refreshes a pull request's head | push; synchronize | the full sweep, once for many pull requests; a full pull-request run | INVISIBLE to the hook (the push is inside the script). The script calls `ci-capacity.py` itself: before the `batch/**` push, and ONCE at the start of `land` (below) |
 | `gh pr merge`, `batch-ci.py land` | push to master | 2 jobs: `verify` and `schema-gates` | never refused; listed so the table is complete |
 | no command: the nightly schedule | schedule | the full sweep, at most 12 shards at once; `schema-gates.yml`'s `prod-drift` | cannot be refused; printed in the gate's answer |
-| `git push` to a branch with no pull request, or a conflicting one | none | nothing | never refused |
+| `git push` to a branch with no pull request, or to one whose pushed commit still conflicts with the base (decided locally) | none | nothing | never refused |
+
+**Whether a push starts a run is decided locally, never from GitHub's mergeable state** (C3-B1). The state a
+pull request has BEFORE the push says nothing about the run the push starts: the push that ends a re-merge
+(master merged into a pull request that master had made CONFLICTING) resolves the conflict, and GitHub then
+starts a full run (RECORDED: the premise of this spec and backlog #545; not observed this round). After a
+merge that is the commonest start of all. GitHub's mergeable field is also often `UNKNOWN` right after master
+moves. So for a branch with an open pull request the gate fetches the base branch and computes
+`git merge-tree --write-tree origin/<base> <pushed-sha>`, the instrument of §2.3 and §6.1: exit 0 (clean)
+means the push starts a run and is counted; exit 1 (conflict) means it starts none and is never refused.
+**When in doubt it counts:** a pushed commit the hook cannot resolve from the command's refspec, a fetch that
+fails, or a `merge-tree` exit other than 0 or 1 is treated as a push that starts a run. The gate reads no
+`mergeable` field at all. Bound: GitHub merges against its own view of the base; a base that moves between
+the fetch and the push can make the two answers differ, and layer 4's "more runs than the limit" line is the
+lagging check for that case.
+
+**`batch-ci.py land` asks once, before its first merge** (C3-M3). `land` merges its members in order and,
+when a later member has become DIRTY, pushes ONE refresh to that member and stops (`_refresh` in
+`batch-ci.py` returns after its push). So `land` asks `ci-capacity.py` once at its start for the whole
+sequence, and that admission covers its one possible refresh push: a refusal can never fall between a merge
+and the refresh, where it would leave a member merged and the next DIRTY with no run. Refused at the start,
+`land` is a STOP that merges nothing, like its existing STOP paths. `land` releases its reservation when it
+exits without a refresh.
 
 ### 5.2 Mechanism
 
@@ -474,11 +532,14 @@ file):
 counts while it runs, and so does a run started from GitHub's web page. Round 1's fold subtracted "the
 target pull request's own run" from the count. That is too wide: a pull request can have a run its push
 does not replace. So the one exception is exact. A push to a pull request's branch is allowed at the
-limit only when EVERY heavy run in flight belongs to the group that push cancels, which is a `ci.yml` run
+limit only when EVERY heavy run in flight is one that push replaces, which is a `ci.yml` run
 with event `pull_request` on that same pull request (MEASURED by reading the key of `ci.yml`'s
 `concurrency:` group: workflow, event, ref; that GitHub then cancels it is RECORDED, the comment above
-that block). Round 1's fold also gave pull-request runs and batch runs a limit of one EACH, which allowed
-two full sweeps on 20 slots; there is now one limit for both.
+that block). Who cancels it differs by slice (C3-M2): in S1 it is GitHub's per-pull-request group, as
+today; after S1b that group is gone and it is the GATE, after the push succeeded (§5.5). The set is the same
+in both: that pull request's own `pull_request` runs of `ci.yml`. Round 1's fold also gave pull-request
+runs and batch runs a limit of one EACH, which allowed two full sweeps on 20 slots; there is now one limit
+for both.
 
 **What is not limited, and why it is said out loud.** The nightly sweep, a master push, a
 `strace-measure.yml` run and `schema-gates.yml`'s runs take slots and are not refused: nothing the gate
@@ -498,7 +559,17 @@ click in GitHub's web page, or a start the hook cannot see (§5.1) is NOT covere
 runs in flight than the limit" after the fact (§6.1), and §5.5 is the complement.
 
 It replaces the interim rule in backlog #811 ("CI runs on the FRONT pull request only while landing a
-queue"), which lives only in memory today. `scripts/batch-ci.py` stays the way to land a queue in one run.
+queue"), which lives only in memory today, with a queue rule of two parts (C3-H1):
+
+- **The gate holds the limit on STARTS.** It does not gate a merge: `gh pr merge` and `batch-ci.py land`
+  are never refused (§5.1).
+- **Merge the front pull request before admitting the next start.** A merge voids the run in flight
+  whenever that run's pull request conflicts with the merged one. At a limit of one there is at most one
+  such run per merge; it is voided only if the coordinator admitted a start before merging a pull request
+  whose run had already finished green. So, beside an ADMIT, the gate prints each open pull request whose
+  latest heavy run finished green, that is not merged, and whose head conflicts with the admitted one's
+  (`git merge-tree --write-tree` of the two heads, as §6.1). It is a printed line, not a refusal:
+  merge-when-ready waits on review, and refusing a start for it would stall the queue on a human. `scripts/batch-ci.py` stays the way to land a queue in one run.
 ⚠ `docs/dev-process.md` tells the coordinator to open a draft pull request at slice start so the full
 sweep runs early. At a limit of one, that command is refused while another run is in flight. The slice's
 plan must reword that line; it is a real cost of option A in §9 Q1.
@@ -532,22 +603,33 @@ thing, evaluated in §5.5.
 ### 5.4 Covers, bound, falsifier, cost
 
 - **Covers:** the commands in §5.1's table, typed as a `Bash` call by the main session or a subagent, in
-  one clone; and `batch-ci.py`'s two pushes, by the script's own call.
+  one clone; a push classified by the run it will START (the local `merge-tree`), not by the pull
+  request's state before it; and `batch-ci.py`'s two pushes, by the script's own call.
 - **Bound:** the table lists what somebody thought of. NOT covered, each by name: a `git push` or `gh`
   call inside any other script, behind a shell alias or function, or made by a git hook; a run started
   from GitHub's web page, another clone or another machine; a scheduled run. `batch-ci.py` is the one
   tracked script found that pushes to GitHub (a grep at `a26af4c6` for a push or a `gh` call built as an
   argument list; the other matches are self-test fixtures pushing to a local repository); that the list
   is complete is NOT MEASURED. The gate reads GitHub at one moment, and the reservation covers one clone.
+  The local merge answer can differ from GitHub's when the base moves between the fetch and the push.
+  A merge is not gated: the queue rule's line beside an admit (§5.2) is advice.
   Light runs are printed, not limited (§5.2). Weekly usage is NOT added here:
   `scripts/check-usage-pace.py` already gates spawns on it, and a second mechanism for one concern is the
   smell §7 exists to catch.
 - **FAILS IF:** any command in §5.1's "refused at the limit" rows, typed as the outer command, starts a
   run while the count in flight is at the limit and no refusal was printed (one seeded case per row,
   `gh pr create --draft` among them); or a push to a pull request whose own `pull_request` run is the
-  only heavy run in flight is refused; or that push is ALLOWED while a heavy run it does not cancel is in
-  flight (another pull request's, or a batch's); or a pull-request run and a batch run are both admitted;
-  or `batch-ci.py` pushes at the limit with no refusal (seeded by running the script, not the hook); or
+  only heavy run in flight is refused; or that push is ALLOWED while a heavy run it does not replace is in
+  flight (another pull request's, or a batch's); or a push of a merge commit to a pull request that is
+  CONFLICTING on GitHub, whose pushed commit merges cleanly with the base, is allowed at the limit while
+  another pull request's run is in flight (seeded with the fake `gh` reporting `CONFLICTING`, and again
+  `UNKNOWN`); or a push whose pushed commit still conflicts with the base is refused; or the gate's answer
+  changes when only the fake `gh`'s `mergeable` field changes; or a pull-request run and a batch run are
+  both admitted; or `batch-ci.py` pushes at the limit with no refusal (seeded by running the script, not
+  the hook); or `land` refused at its start merges anything, or an admitted `land` is refused at its
+  refresh push (seeded: two members, the second DIRTY after the first lands); or an admit prints no line
+  for a seeded open pull request whose run finished green, that is not merged, and that conflicts with the
+  admitted one; or
   two gate calls raced under the lock both pass; or `gh` cannot be reached and the check stays silent
   instead of saying NOT RUN. ⚠ These cases show the listed routes are gated. They do not show that no
   other route exists.
@@ -567,9 +649,14 @@ The hook cannot see every start, and no amount of interception makes it complete
   RUNNING run; it does not choose the front pull request, and it refuses nothing.
 - **What it costs, and why it is behind the gate and not in its place.** (1) Today's per-pull-request
   group is what cancels a stale run when its pull request is pushed again. With one shared group that
-  cancel is gone, so the gate does it: on an allowed push to a pull request whose own run is in flight,
-  the gate cancels that run first (`gh run cancel`). A push the gate does not see leaves the stale run
-  to finish. (2) A group holds one waiting run; a second waiting run cancels the first, silently (§5.3).
+  cancel is gone, so the gate does it, and it PUSHES FIRST AND CANCELS AFTER (C3-M2): before an allowed
+  push to a pull request whose own run is in flight, the gate records that run's id; after the push, a
+  PostToolUse step on the same `Bash` call checks that the push landed (the remote branch's head, read by
+  `git ls-remote`, equals the pushed commit) and only then cancels the recorded run by its id
+  (`gh run cancel <id>`). With `cancel-in-progress` off, the new run waits behind the old one until then.
+  A push that failed (non-fast-forward, the network, the default-branch hook, the plan-leak pre-push
+  hook) cancels nothing, so the pull request keeps its run. A push the gate does not see leaves the stale
+  run to finish. (2) A group holds one waiting run; a second waiting run cancels the first, silently (§5.3).
   With the gate in front that happens only when two starts got past the gate, and layer 4's "more runs
   than the limit" line is extended to name a cancelled run on an open pull request's head.
 - **What is NOT MEASURED.** Everything above about GitHub's behaviour is RECORDED from its documentation
@@ -578,7 +665,8 @@ The hook cannot see every start, and no amount of interception makes it complete
 - **FAILS IF:** in the probe, jobs of both runs are in progress at the same moment; or the nightly sweep
   is held or cancelled by a pull-request run; or a run cancelled by the group on an open pull request's
   head produces no layer-4 line; or, with the group installed, an allowed push to a pull request leaves
-  that pull request's earlier run in progress.
+  that pull request's earlier run in progress; or a push that FAILED leaves that pull request's earlier
+  run cancelled (seeded: a push rejected as non-fast-forward).
 
 **Recommended (§9 Q1 option D): the gate first, then this group behind it once the probe passes.** If the
 probe fails, the result is option A with its bound, and nothing is lost.
@@ -620,7 +708,7 @@ A quiet agent is already covered (signals (a) and (c) of that script) and is not
 | independent entries must not conflict | layer 1: one file per entry, one loader | §2.4: 29 pairs → 12 |
 | one row number, one row | layer 1: the allocator, and the whole-tree validation | backlog #641: two pull requests both filed row 635 |
 | one holder of an exclusive resource | layer 2: the grant, and the scripts that take their own resource | review method: three hazards, none enforced |
-| a subagent must not write a coordinator-only ledger or the main tree | layer 2: the hook, then the audit | review method, hazard 2 |
+| a subagent must not edit an existing ledger entry it was not granted, or write the main tree | layer 2: the hook, then the audit | review method, hazard 2; §4.1 |
 | the listed symptoms of an undeclared collision are seen | layer 4: the symptom watch | backlog #545 is the same shape |
 
 Each concern has one mechanism. The audit and the hook serve one concern at two times (before the write,
@@ -650,13 +738,13 @@ Each slice is a branch and a pull request of its own, shippable alone.
 
 | # | Slice | Size (ESTIMATE) | Effect |
 |---|---|---|---|
-| S1 | **Capacity gate** on the listed CI-starting commands (§5), with layer 4's "more runs than the limit" line | S–M | a heavy run started by a command the gate sees is refused while another is in flight, so seven typed starts do not queue 273 jobs on 20 slots; while only one heavy run is in flight, a merge has no other heavy run to void (in the replay a merge would void its neighbour's run in 29 of 41 pairs). A start the gate cannot see is not prevented (§5.4) |
+| S1 | **Capacity gate** on the listed CI-starting commands (§5), with layer 4's "more runs than the limit" line | S–M | a heavy run started by a command the gate sees is refused while another is in flight, so seven typed starts do not queue 273 jobs on 20 slots; a push that ends a re-merge is counted like any other start (§5.1). A merge is not gated: it voids at most the ONE run in flight, and only when the two pull requests conflict (in the replay, neighbours conflict in 29 of 41 pairs); with the queue rule followed (merge the front first, §5.2) it voids none. A start the gate cannot see is not prevented (§5.4) |
 | S1b | **GitHub's group behind the gate** (§5.5), only after its probe and only if §9 Q1 is answered D | S | holds one heavy run at a time for a start the gate cannot see |
 | S2 | **The two JSON-lines logs** to directories; remove the `records` policy | S + S | alone: 29 conflicting pairs → 25; proves the loader on one reader each |
 | S3 | **Backlog: one file per row**, the loader with its old-commit path, the validation that replaces P6, the allocator | M–L | with S2: 25 → 12; alone it would be 29 → 21. One row is a small file, not 1.9 MB |
 | S4 | **Symptom watch**: the other three symptoms | S | none claimed; it is the net |
 | S5 | **Tickets**: the store, the grant, the two scripts that take their own resource, the audit | S–M | the three hazards; no conflict count |
-| S6 | **Tickets**: the refusal hook, only after the probe of §4.3 | S–M | refuses a subagent's write to a ledger or the main tree |
+| S6 | **Tickets**: the refusal hook, only after the probe of §4.3 | S–M | refuses a subagent's edit of an existing ledger entry without its ticket, or a write into the main tree; adding an entry stays allowed |
 
 **S1 first, because it is the only slice aimed at the measured incident, and it is the cheapest.** What
 went wrong on 12-03 was seven runs started together (RECORDED). No separation changes that: seven pull
@@ -673,9 +761,13 @@ requests that share no file still start 7 × 39 heavy jobs on 20 slots.
 
 **Why the gate is the larger saving, in numbers.** One run already needs 39 heavy jobs on 20 slots, so a
 second run started beside it adds no throughput; it only delays both (arithmetic on RECORDED figures, an
-ESTIMATE of the effect). While only one heavy run is in flight, a merge has no other heavy run to void,
-whichever files the pull requests share: 0 of 41 pairs for starts the gate sees, against 21 left by the
-backlog slice alone and 12 by both separation slices (both MODELLED, §2.4). The gate costs S to M and no reader migration; the backlog slice costs M to L. ⚠ The gate does not
+ESTIMATE of the effect). On voided runs the gate's claim is BOUNDED, not zero (C3-H1): it gates starts,
+not merges, so a merge can still void the one run in flight when the two pull requests conflict, which
+neighbours did in 29 of 41 pairs (MEASURED). That is at most one voided run per merge, against up to six
+on 12-03 (seven runs in flight, RECORDED), and none when the front pull request is merged before the next
+start is admitted (the queue rule, §5.2, printed beside each admit). The backlog slice alone leaves 21
+conflicting pairs and both separation slices 12 (MODELLED, §2.4), but changes nothing about how many runs
+are in flight to be voided. The gate costs S to M and no reader migration; the backlog slice costs M to L. ⚠ The gate does not
 remove the CONFLICT: a pull request behind the front one must still merge master in before its own run.
 That re-merge is what S2 and S3 remove, which is why they follow.
 
@@ -688,7 +780,7 @@ post-migration replay that S2 and S3 deliver (§10). Appendix A as written canno
 
 ## 9. Decisions
 
-### Decided by the coordinator (mechanical; not on the owner's cards)
+### Decided by the coordinator (mechanical; not on the owner's cards; say so on the approval card to overturn one)
 
 **D1. The decision log is split one file per SUBJECT**, records inside in append order. Reason: it keeps
 the file order the one reader relies on inside a unit as a property of the file. Trigger to revisit: the
@@ -698,6 +790,19 @@ requests appending to one subject's file; then each record becomes its own file 
 **D2. At the limit, the capacity gate REFUSES, with the override named in the refusal.** Reason: it is the
 shape the owner already chose for the default-branch push hook, and a warning printed to a tool's output
 reaches the assistant, not reliably the owner.
+
+**D3. The row-number race is removed by an allocator at filing time**, under the git common directory
+(an owner question, Q3, until round 3; C3-L2). Reason: it is cheap, it covers every worktree of this clone, where all agents
+here run, and it is reversible; the whole-tree validation (§3.1) is the backstop for a second clone, another
+machine or a number typed by hand. Declined: a number assigned at merge (every citation written before the
+merge must be rewritten), and no allocator (a duplicate is found only at merge, after the row was cited).
+Trigger to revisit: the validation catches a duplicate that the allocator should have prevented.
+
+**D4. The slices ship in the order of §8: the capacity gate (and S1b behind it, if Q1 is answered D), then
+the two logs, then the backlog** (an owner question, Q5, until round 3; C3-L2). Reason: it follows from Q1 and §8's numbers. The
+gate is the only slice aimed at 12-03 and the cheapest; the logs prove the loader on one reader each before
+the seven-reader migration. Declined: the backlog before the logs (the larger single split, 29 → 21, on the
+hardest migration with the loader unproven), and the backlog first (12-03 could repeat until the gate ships).
 
 ### Open for the owner (numbered in the walkthrough page's order)
 
@@ -728,27 +833,13 @@ reaches the assistant, not reliably the owner.
 - B. Keep the single file and rely on the capacity gate and batch landing. No migration; the 25
   conflicting pairs stay, and every pull request behind the front one re-merges master.
 
-**Q3. How is the row-number race removed?**
-- A. An allocator at filing time, under the git common directory. **Recommended.** Cheap; covers every
-  worktree of this clone. The validation is the backstop.
-- B. The number is assigned at merge. Removes the race everywhere, but every citation written before the
-  merge must be rewritten.
-- C. Neither: with one file per row a duplicate is one path with two contents, a loud conflict found at
-  merge, and that is accepted.
-
-**Q4. How much of the ticket layer is built?**
+**Q3. How much of the ticket layer is built?**
 - A. S5 in its order (the store, the grant, the two scripts that take their own resource, the audit), and
   S6 (the hook) only if the probe of §4.3 shows `agent_id` on `Edit` and `Write`. **Recommended.**
+  Consequence: an agent that edits an existing ledger entry its brief did not grant is refused and reports,
+  costing a coordinator turn (ESTIMATE 1 of 29 landings, §4.1); adding an entry is never refused.
 - B. S5 and S6 together, probing first but not waiting for the re-measurement.
 - C. No tickets: layers 1, 3 and 4 only. The three hazards stay enforced by convention.
-
-**Q5. In which order do the slices ship?**
-- A. The capacity gate (and S1b behind it, if Q1 is answered D), then the two logs, then the backlog
-  (§8). **Recommended.** The gate is the only slice aimed at 12-03 and the cheapest.
-- B. The capacity gate, then the backlog, then the logs. The largest single separation first (29 → 21),
-  on the seven-reader migration, with the loader not yet proven.
-- C. The backlog first, as the first draft had it. The largest long-run saving first; 12-03 could repeat
-  until the gate ships.
 
 ## 10. Verification — how each claim is re-measured
 
@@ -797,6 +888,11 @@ commit.
 16. Any signal a script can read that proves a subagent has ended. None is known, so an agent's ticket is
     freed only by release or revoke.
 17. How many of the 222 line citations into `docs/backlog.md` also give a row number.
+18. That a push which resolves a pull request's conflict starts a full `synchronize` run (RECORDED: this
+    spec's premise and backlog #545), and how often the gate's local `merge-tree` answer differs from
+    GitHub's test merge (§5.1).
+19. The ledger-write rates of §4.1 and §4.3: an ESTIMATE from this session's 29 landing files and 120
+    briefs, an untracked corpus, not a measurement over the repository.
 
 ## 11. Review response — round 1
 
@@ -854,6 +950,23 @@ none is rejected. Where a fix withdraws something round 1's fold wrote, the row 
 | X2-6 | Medium | fixed | the post-migration replay is a deliverable of S2 and S3 with its path rule stated; every place that said "re-run Appendix A" now names it (§3.1, §3.3, §8, §10) |
 | X2-7 | Medium | fixed | the query is stated and re-run: 35 lines in 11 files, 31 in seven readers, the other 4 classified; "7 content readers" is a lower bound; `sweep-costs.py`'s writer instruction and the pin file's readers are listed (§3.2). `strace-measure.yml` is in the capacity tables (§5) |
 | X2-8 | Low | fixed | Appendix A says what it writes: unreferenced tree objects (Appendix A) |
+
+## 13. Review response — round 3
+
+One half this round (the topology alternates): Claude, `docs/reviews/claude/concurrency-spec-811-r3-claude.md`,
+cited C3-B1 to C3-L2. All 8 are accepted and fixed; none is rejected. Where a fix withdraws something an
+earlier fold wrote, the row says so. Appendix A was re-run and printed the same numbers.
+
+| Finding | Severity | Disposition | How |
+|---|---|---|---|
+| C3-B1 | Blocking | fixed | a push is classified by the run it will START: `git merge-tree --write-tree origin/<base> <pushed-sha>` computed locally; clean ⇒ counted, conflicting ⇒ never refused; doubt ⇒ counted; GitHub's `mergeable` field is not read. Seeded cases: a merge-commit push to a CONFLICTING (and an UNKNOWN) pull request at the limit is refused; the answer does not move with `mergeable` (§5.1, §5.4) |
+| C3-H1 | High | fixed | "0 of 41" is withdrawn: merges are not gated, so a merge voids at most the one run in flight, and none when the front pull request is merged first. That ordering is the queue rule replacing backlog #811's interim rule, and the gate prints it beside each admit, with a seeded case (§5.2, §5.4, §8) |
+| C3-H2 | High | fixed | "coordinator-only today" is withdrawn: briefs let build and fold agents write the ledgers. Adding an entry file to a separated ledger is allowed; an edit of an existing entry needs an `entry:` ticket; an unseparated ledger is handled as today and is outside the hook. The ESTIMATE (4 of 29 landings under the old rule, 1 of 29 residual) is in the cost and Q3 (§4.1, §4.2, §4.3, §9 Q3) |
+| C3-M1 | Medium | fixed | the subagent refusal of `revoke` is a `Bash` hook on the outer command, best-effort with §5.1's bound; every revoke records when, why and by whom; both in the FAILS IF (§4.2, §4.3) |
+| C3-M2 | Medium | fixed | push first, cancel after: the gate records the old run's id and cancels it only after `git ls-remote` shows the push landed; a failed push cancels nothing (seeded). §5.2 names who cancels in S1 and after S1b (§5.2, §5.5) |
+| C3-M3 | Medium | fixed | `land` asks capacity once at its start; that admission covers its one possible refresh push (`_refresh` stops after it); refused at the start it merges nothing. Seeded (§5.1, §5.4) |
+| C3-L1 | Low | fixed | the approval card no longer names a round; it says the plan is written next |
+| C3-L2 | Low | fixed | Q3 (allocator) and Q5 (order) become coordinator decisions D3 and D4, with reasons and what was declined; the ticket question is renumbered Q3; the page has three owner cards and the approval card (§9) |
 
 ## Appendix A — the replay, runnable
 
@@ -918,7 +1031,8 @@ for name, free in [("two logs", LOGS), ("backlog", [BACKLOG]), ("backlog + logs"
 PY
 ```
 
-What it printed for the round-1 fold, and again unchanged for the round-2 fold (2026-12-03, git 2.49.0):
+What it printed for the round-1 fold, and again unchanged for the round-2 and round-3 folds (2026-12-03,
+git 2.49.0; about 11 s):
 
 ```text
 commits 42  adjacent pairs 41  conflicting pairs 29
