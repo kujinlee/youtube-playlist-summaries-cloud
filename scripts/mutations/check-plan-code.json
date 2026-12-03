@@ -4845,5 +4845,52 @@
       ]
     ],
     "expect": "⭐ #481 22: every run gets a FRESH non-empty nonce, never one the harness holds in its env or argv"
+  },
+  {
+    "name": "backlog #481 r1 H1: STOP_NAMES loses the exec family and the bare kill",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "\"SystemExit\", \"exec\", \"kill\",",
+        "\"SystemExit\", \"os.kill\","
+      ]
+    ],
+    "expect": [
+      "⭐ #481 H1: every process-ending name of `os` (exec*, kill*, _exit, abort), dotted or bare, is routed by name",
+      "⭐ #481 H1 (real suite): a later case that execs is KILLED stopped (control, no names) but routed FULL by name and SURVIVED"
+    ]
+  },
+  {
+    "name": "backlog #481 r1 M2: STOP_NAMES loses argv",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "\"faulthandler\", \"argv\")",
+        "\"faulthandler\")"
+      ]
+    ],
+    "expect": "⭐ #481 M2: an edit whose behaviour reads `sys.argv` is routed FULL by name"
+  },
+  {
+    "name": "backlog #481 r1 M1: edit_places reads every edit in the CLEAN source",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        cur = \"\".join(t for t, *_ in pieces)",
+        "        cur = clean_src"
+      ]
+    ],
+    "expect": "⭐ #481 M1: a later edit of a multi-edit entry is placed where the harness applies it — on the exit path — while edit 1 alone, in `_body`, is not routed"
+  },
+  {
+    "name": "backlog #481 r1 L2: opts_in accepts an aliased exit path",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    alias = _alias_problem(tree)",
+        "    alias = None"
+      ]
+    ],
+    "expect": "⭐ #481 L2: an opted-in source that aliases suite_stop, suite_stop.run or an entry is a LOAD PROBLEM"
   }
 ]

@@ -30,7 +30,7 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "        if self.fired:\n            raise Stopped()\n        refusal",
+        "        if self.fired:\n            self.raised += 1\n            raise Stopped()\n        refusal",
         "        refusal"
       ]
     ],
@@ -56,7 +56,7 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "    swallowed = st.fired and not st.reached\n",
+        "    swallowed = st.fired and (not st.reached or st.raised > 1)\n",
         "    swallowed = False\n"
       ]
     ],
@@ -270,6 +270,19 @@
     ],
     "expect": [
       "29 declared_tail: None for each declaration form at 3; [DRIFT] and 1 at 4; 2 with no declaration"
+    ]
+  },
+  {
+    "name": "suite_stop: a stop re-raised to run after a swallow is not swallowed",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    swallowed = st.fired and (not st.reached or st.raised > 1)",
+        "    swallowed = st.fired and not st.reached"
+      ]
+    ],
+    "expect": [
+      "7b a swallowed stop whose LATER record re-raises it to run: rc 2 and 'stop swallowed', never 5 (F3)"
     ]
   }
 ]

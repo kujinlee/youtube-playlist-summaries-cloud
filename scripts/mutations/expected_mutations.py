@@ -1142,7 +1142,7 @@ EXPECTED_MUTATIONS = {
     # mutations' code is deleted: the Phase 6 review (docs/reviews/coordinator/architecture-review-2026-12-01-754-
     # ci-sweep-shape.md, prototype A) found the runtime headroom check defends only against a deliberately hidden
     # ci.yml edit, which is out of #754's threat model and not closable in-step; ci_deadline's budget stop owns an overrun.
-    "scripts/check-plan-code.py": 388,   # 373 -> 388 (backlog #481 plan Task 2: 15 mutations on the early-stop opt-in, routing, probes and D4 verdicts); 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN); master's 370 -> 375 -> 370 (backlog #754, above) nets 0, so the merge is 370 + 3 = 373;   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
+    "scripts/check-plan-code.py": 392,   # 388 -> 392 (backlog #481 build r1 fold: H1 exec/kill names, M2 argv, M1 edit_places, L2 alias refusal); 373 -> 388 (backlog #481 plan Task 2: 15 mutations on the early-stop opt-in, routing, probes and D4 verdicts); 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN); master's 370 -> 375 -> 370 (backlog #754, above) nets 0, so the merge is 370 + 3 = 373;   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
     # entry for the collapse back to `scripts/` only (the hole Codex PROVED with
     # .agents/skills/shared/handoff-path.md, 25/25 -> 24/25) and one for dropping the `docs`
     # exclusion, which would revert backlog #173's pinned decision and its whole saving.
@@ -2135,7 +2135,7 @@ EXPECTED_MUTATIONS = {
     # cache EXACTLY, from an unset TMPDIR and a None cache, on a refused block too (Codex R1-F1, Claude R1-F1).
     "scripts/fixture_git.py": 30,  # 28 -> 30 (explain wave 1 S6 review r1, backlog #762: is_source_repository: the shipping map, a file, marks this repository); 23 -> 28 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN)
     # backlog #481 (2026-12-03, plan Task 1): the early-stop reporter and exit rule, pinned in the commit that creates it.
-    "scripts/suite_stop.py": 21,
+    "scripts/suite_stop.py": 22,  # 21 -> 22 (backlog #481 build r1 L3: a stop re-raised to run after a swallow)
     # ⟳ 2026-09-07. Third of PR #247's four, and the money one — backlog #26's trigger. Six
     # targets in the PURE halves: the per-occurrence line scan (the r12 blocking defect), the
     # comment/code bucket, the SQL string blanker, block-comment NESTING, the SQL line-comment
