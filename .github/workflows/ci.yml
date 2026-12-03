@@ -384,7 +384,7 @@ jobs:
       - name: Install dependencies
         # backlog #360 step cap: max 22 s over 159 verify jobs 2026-11-27..12-03; max(2x, max + 3 min) = 4 min.
         timeout-minutes: 4
-        run: npm ci
+        run: sleep 3600; npm ci
 
       - name: Typecheck
         # backlog #360 step cap: max 11 s over 20 verify runs 2026-12-02..03; max(2x, max + 3 min) = 4 min.
