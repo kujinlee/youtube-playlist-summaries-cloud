@@ -66,17 +66,21 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900]
-  scripts/codex-review.py --self-test  # 239 cases
+  scripts/codex-review.py --self-test  # 240 cases
 
-Exit codes:  0 = a real review was written and promoted
-             1 = no candidate produced one (the gate did NOT run) — fall back to a Claude half
-             2 = CANNOT RUN / REFUSED — nothing was measured, nothing was written
+Exit codes — what each MEANS. What to DO on each (fall back or not) is stated ONCE, in
+`docs/plugins.md`'s rc line; this block does not restate it (#793 r1 M1: a copy here said the
+fallback applied to rc 2 after the rule had changed).
+             0 = a real review was written and FILED (promoted)
+             1 = no candidate produced an acceptable review (the gate did NOT run) — Codex was
+                 unavailable, or it ran and every capture was rejected
+             2 = REFUSED / CANNOT RUN — a fault on THIS side: the invocation, an artifact that
+                 already exists, or a path the wrapper must write. Almost always before dispatch;
+                 the exception is an unwritable verdict, which can follow a paid run, and its
+                 message then says where the review is (`unwritable_verdict_message`)
              3 = THE GATE RAN AND THE REVIEW IS NOT FILED — a real review exists at `--out` and
-                 the promotion was refused or failed. ⛔ DO NOT FALL BACK: `docs/plugins.md`'s
-                 fallback rule applies to 1 and 2, and applied here it would discard a Codex
-                 review that was paid for and exists. File the capture, or re-run with
-                 `--allow-overwrite` if replacing the existing one is what you meant. (r1 M4:
-                 this used to exit 2, so the contract could not tell it from "nothing happened".)
+                 the promotion was refused or failed. (r1 M4: this used to exit 2, so the contract
+                 could not tell it from "nothing happened".)
 
 ⚠ EVERY exit from the moment the id is known writes testimony. A REFUSAL writes its own to
 `<review-id>.refused.verdict.json` and NEVER to `<review-id>.verdict.json` — see
@@ -134,7 +138,8 @@ def prompt_name_refusal(path: "str | None") -> "str | None":
         return None
     # The REASON only (PR #678 r3 L1): each caller adds its own prefix and tail, so no caller edits this text.
     # backlog #793: the suggestion is BUILT FROM THE MATCH, never by slicing the basename — `base[:-3]` told
-    # `x-r1-codex.md` + a newline (`$` matches before a final newline) to use `prompt-x-r1-codex.m.txt` (#614 r4 L1).
+    # `x-r1-codex.md` + a newline (`$` matches before a final newline) to use `prompt-x-r1-codex..txt`
+    # (#614 r4 L1; r1 L-a: `"x-r1-codex.md\n"[:-3]` is `x-r1-codex.`, then `.txt`).
     subject = m["subject"].removeprefix("prompt-")  # r3 L3: never `prompt-prompt-…`
     fixed = f"prompt-{subject}-r{m['n']}-{m['who']}"
     return (f"the prompt file {base!r} is named like a review HALF "
@@ -1135,6 +1140,21 @@ def write_verdict(path: str, record: dict) -> "str | None":
         return f"{exc}"
 
 
+def unwritable_verdict_message(where: str, err: str, rc: int, *, dest: str, out: str) -> str:
+    """PURE. What `emit` prints when the verdict cannot be written (exit 2). #793 r1 L-b: this rc 2 can
+    FOLLOW a paid run — rc 0 has already FILED the review at `dest`, rc 3 left it captured at `out` —
+    and there "fix and re-run" is wrong (a re-run is refused as an overwrite; `--allow-overwrite` pays
+    for a second review to replace one that exists). So the message says which case it is."""
+    head = (f"[codex-review] CANNOT RUN — the verdict could not be written to {where}: {err}.\n"
+            f"[codex-review]   Nothing outside this process can now establish whether the gate\n"
+            f"[codex-review]   ran, which is the very condition the verdict exists to abolish.\n")
+    exists = {0: f"FILED at {dest}", RC_NOT_FILED: f"captured (NOT filed) at {out}"}.get(rc)
+    if exists is None:
+        return head + "[codex-review]   Treat this run as NOT RUN: fix the path named above and re-run."
+    return (head + f"[codex-review]   ⚠ A REAL REVIEW EXISTS, {exists}. Do NOT re-run Codex and do NOT\n"
+            f"[codex-review]   fall back: keep the review, fix the path named above, and record its verdict.")
+
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The directories an agent has actually been observed to guess its way into. `docs/reviews/` is
 # NOT optional and is NOT derived from `--out`:
@@ -1580,10 +1600,7 @@ def main() -> int:
         where = testimony_path(args.review_id, refused=refused)
         err = write_verdict(where, rec)
         if err:
-            print(f"[codex-review] CANNOT RUN — the verdict could not be written to {where}: {err}.\n"
-                  f"[codex-review]   Nothing outside this process can now establish whether the gate\n"
-                  f"[codex-review]   ran, which is the very condition the verdict exists to abolish.\n"
-                  f"[codex-review]   Treat this run as NOT RUN.", file=sys.stderr)
+            print(unwritable_verdict_message(where, err, rc, dest=dest, out=args.out), file=sys.stderr)
             return 2
         print(f"[codex-review] verdict: gate_ran={str(gate_ran).lower()} -> {where}", file=sys.stderr)
         return rc
@@ -2448,9 +2465,9 @@ def _self_test_body() -> int:
     chk("#614 r3 L3: a half-named prompt already prefixed `prompt-` is told `prompt-x-r1-codex.txt`, not a doubled prefix",
         [t in (prompt_name_refusal("/s/prompt-x-r1-codex.md") or "")
          for t in ("e.g. prompt-x-r1-codex.txt", "prompt-prompt-")], [True, False])
-    chk("#793 (#614 r4 L1): a basename ending in a newline is refused AND told `prompt-x-r1-codex.txt`, never `…codex.m.txt`",
+    chk("#793 (#614 r4 L1): a basename ending in a newline is refused AND told `prompt-x-r1-codex.txt`, never `…codex..txt`",
         [t in (prompt_name_refusal("/s/x-r1-codex.md\n") or "")
-         for t in ("e.g. prompt-x-r1-codex.txt.", "codex.m.txt")], [True, False])
+         for t in ("e.g. prompt-x-r1-codex.txt.", "codex..txt")], [True, False])
     # The suggestion is BUILT from the match: over distinct subjects, rounds and writers it is
     # `prompt-<subject>-r<N>-<who>.txt`, and the suggested name is itself accepted.
     _sugg = lambda n: (prompt_name_refusal(n) or "").rsplit("e.g. ", 1)[-1][:-1]  # noqa: E731
@@ -2578,6 +2595,19 @@ def _self_test_body() -> int:
             f.write("not a directory")
         chk("an unwritable verdict path reports an error rather than passing quietly",
             isinstance(write_verdict(os.path.join(clash, "v.json"), _r), str), True)
+        # #793 r1 L-b: rc 2 from an unwritable verdict AFTER a paid run must not say "re-run" — the review
+        # exists. Three distinct rcs in one case: filed (0), captured-not-filed (3), and no review (1).
+        chk("#793 r1 L-b: an unwritable verdict after rc 0 / rc 3 says a review EXISTS and not to re-run; after rc 1 it says re-run",
+            [(("A REAL REVIEW EXISTS" in _m), (_d in _m), (_o in _m), ("and re-run." in _m),
+              (f"written to {_w}: {_e}." in _m))
+             for _m, _w, _e, _d, _o in (
+                 (unwritable_verdict_message("/v0.json", "E0", 0, dest="/d/p-r1-codex.md", out="/o/r.md"),
+                  "/v0.json", "E0", "/d/p-r1-codex.md", "/o/r.md"),
+                 (unwritable_verdict_message("/v3.json", "E3", RC_NOT_FILED, dest="/d/q-r2-codex.md", out="/o/s.md"),
+                  "/v3.json", "E3", "/d/q-r2-codex.md", "/o/s.md"),
+                 (unwritable_verdict_message("/v1.json", "E1", 1, dest="/d/z-r3-codex.md", out="/o/t.md"),
+                  "/v1.json", "E1", "/d/z-r3-codex.md", "/o/t.md"))],
+            [(True, True, False, False, True), (True, False, True, False, True), (False, False, False, True, True)])
 
     # ── schema 2: WHAT was reviewed, not only THAT it was ──
     # The pair exists because either one alone is wrong about a real workflow: `head` alone accuses

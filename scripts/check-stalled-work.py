@@ -2123,7 +2123,9 @@ def _self_test_body() -> int:
         check("main without --hook prints EVERY line: all 10 unfolded halves, uncapped",
               lambda: sum(ln.startswith("UNPROCESSED") for ln in MC[1].split("\n")), 10)
         MK = _drive_main(["--repo", str(QUIET), "--scratch", str(many), "--hook"], "{}", [], NOW)
-        MKB = json.loads(MK[1])["hookSpecificOutput"]["additionalContext"].split("\n")
+        # #793 r1 L-d: an EMPTY block (an owner that stops matching these names) reads as no lines, so the
+        # check below reports a FAIL and the suite reaches the identity case, never a JSONDecodeError here.
+        MKB = json.loads(MK[1])["hookSpecificOutput"]["additionalContext"].split("\n") if MK[1] else []
         check("main --hook: the block holds 8 of the 10, the OLDEST, then the summary naming all 10",
               lambda: ([ln.split()[2] for ln in MKB if ln.startswith("UNPROCESSED")], MKB[-1].split(" (")[0]),
               ([f"many{i}" for i in range(9, 1, -1)], "stalled-work: showing 8 of 10"))

@@ -1113,6 +1113,17 @@
         "    fixed = \"prompt-\" + base[:-3].removeprefix(\"prompt-\")\n"
       ]
     ],
-    "expect": "#793 (#614 r4 L1): a basename ending in a newline is refused AND told `prompt-x-r1-codex.txt`, never `…codex.m.txt`"
+    "expect": "#793 (#614 r4 L1): a basename ending in a newline is refused AND told `prompt-x-r1-codex.txt`, never `…codex..txt`"
+  },
+  {
+    "name": "#793 r1 L-b: an unwritable verdict after a FILED review (rc 0) is told to re-run, as if no review existed",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "    exists = {0: f\"FILED at {dest}\", ",
+        "    exists = {-1: f\"FILED at {dest}\", "
+      ]
+    ],
+    "expect": "#793 r1 L-b: an unwritable verdict after rc 0 / rc 3 says a review EXISTS and not to re-run; after rc 1 it says re-run"
   }
 ]

@@ -117,14 +117,14 @@ Codex outage: `codex update`. ⚠ **NEVER loosen the resolver to accept a hidden
 
 **Fallback — Codex unavailable for ANY reason → never block; auto-fall back to a Claude adversarial review**
 (a fresh subagent with full file access and an adversarial mandate, saved to the normal review path, the Codex gap noted in the
-doc, and the Codex pass re-attempted before merge if access returns). Do not wait, pause, or retry beyond one quick check (`--write-config`, a single re-run) on repeated non-timeout errors. ⛔ EXCEPT a TIMEOUT, usually your own `--timeout`: DOUBLE IT and re-run once first. With the wrapper, "unavailable" is its rc 1; its rc 2 and rc 3 are never a fallback (the rc line below).
+doc, and the Codex pass re-attempted before merge if access returns). Do not wait, pause, or retry beyond one quick check (`--write-config`, a single re-run) on repeated non-timeout errors. ⛔ EXCEPT a TIMEOUT, usually your own `--timeout`: DOUBLE IT and re-run once first. With the wrapper, "unavailable" is its rc 1 (the gate did not run, or no acceptable review); its rc 2 and rc 3 are never a fallback (the rc line below).
 
 **USE `scripts/codex-review.py`**, with the prompt passed via `--prompt-file` and never as a shell argument,
 since the shell rewrites backticks inside double quotes:
 
 ```bash
 python3 scripts/codex-review.py --prompt-file <path> --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md"
-#   0 = review written AND FILED   1 = gate did NOT run (Codex unavailable) → fall back   2 = REFUSED / CANNOT RUN, a fault on THIS side (the invocation, or a path the wrapper must write), never Codex → ⛔ NEVER fall back: fix what the message names and re-run
+#   0 = review written AND FILED   1 = gate did NOT run (Codex unavailable, or no acceptable review) → fall back   2 = REFUSED / CANNOT RUN, a fault on THIS side (the invocation, or a path the wrapper must write), never Codex → ⛔ NEVER fall back: fix what the message names and re-run — unless it says a review EXISTS (an unwritable verdict after a paid run): keep it, do not re-run
 #   3 = THE GATE RAN, THE REVIEW IS NOT FILED → ⛔ DO NOT FALL BACK — the review exists at --out: move it, or re-run with --allow-overwrite
 ```
 
