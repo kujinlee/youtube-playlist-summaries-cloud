@@ -661,5 +661,18 @@
     "expect": [
       "⭐ backlog #802 r4: with stderr's pipe FULL the handler still kills, and exits 2 within its bound"
     ]
+  },
+  {
+    "name": "backlog #802 r5 CB1: the installed handler leaves the signals live (a second one nests inside the write)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    for sig in (signal.SIGTERM, signal.SIGINT):\n        signal.signal(sig, signal.SIG_IGN)\n    _on_interrupt(stream, signum)",
+        "    _on_interrupt(stream, signum)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #802 r5 CB1: the installed handler ignores SIGTERM and SIGINT before it handles the first"
+    ]
   }
 ]

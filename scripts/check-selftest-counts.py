@@ -97,7 +97,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 80 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 81 cases
 """
 from __future__ import annotations
 
@@ -724,11 +724,23 @@ def _write_fd(fd: int, text: str, limit: float) -> None:
             pass
 
 
+def _on_signal(stream, signum: int, _frame=None) -> None:
+    """The installed handler: IGNORE both signals first, then `_on_interrupt` (which always ends in `_exit`).
+
+    ⛔ BACKLOG #802 r5 CB1: a SECOND signal used to run a nested `_on_interrupt` inside the first one's bounded write;
+    it timed out on the lock the outer one held and `_exit`ed, so the outer `finally` never restored stderr's
+    blocking mode — a flag on the file description SHARED with the parent. Nothing needs the handlers back.
+    """
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, signal.SIG_IGN)
+    _on_interrupt(stream, signum)
+
+
 def install_interrupt_handlers(stream) -> dict:
-    """`_on_interrupt` for SIGTERM and SIGINT; returns the previous handlers, for `restore_handlers`."""
+    """`_on_signal` for SIGTERM and SIGINT; returns the previous handlers, for `restore_handlers`."""
     previous = {}
     for sig in (signal.SIGTERM, signal.SIGINT):
-        previous[sig] = signal.signal(sig, lambda signum, _frame: _on_interrupt(stream, signum))
+        previous[sig] = signal.signal(sig, lambda signum, frame: _on_signal(stream, signum, frame))
     return previous
 
 
@@ -1480,6 +1492,21 @@ def _self_test_body() -> int:
               (collector.returncode, len(named), "AUDIT RETURNED" in out,
                "CANNOT RUN — interrupted by SIGTERM" in err), (2, 1, False, True))
         check("…and kills the running suite's group rather than leaving it orphaned", gone, True)
+
+    # r5 CB1: the installed handler ignores BOTH signals before it does anything else, so a second one cannot nest.
+    real_on_interrupt = _on_interrupt
+    seen_ign = []
+    saved = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        globals()["_on_interrupt"] = lambda stream, signum: seen_ign.append(
+            [signal.getsignal(s) == signal.SIG_IGN for s in (signal.SIGTERM, signal.SIGINT)])
+        _on_signal(None, signal.SIGINT)
+    finally:
+        globals()["_on_interrupt"] = real_on_interrupt
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
+    check("⭐ backlog #802 r5 CB1: the installed handler ignores SIGTERM and SIGINT before it handles the first",
+          seen_ign, [[True, True]])
 
     # r2 XH1/XH2/XH3: the handler against a worker caught MID-WRITE, MID-LAUNCH and MID-REAP. Each interleaving is
     # forced by a held lock or a paused hook, never a sleep; each bounded wait only matters on the case's RED side.
