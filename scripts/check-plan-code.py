@@ -1962,11 +1962,14 @@ def sweep_partition(muts: list, total: int, costs: dict) -> list:
     shards, at = [], iter(priced)
     for run in runs:
         shards.append([next(at) for _ in run])
+    # Over the runs that EXIST, not `total`: equal on a correct cut (`_cost_cut` makes exactly `total`), and a
+    # cut that makes fewer then fails as a WRONG PARTITION its own case names, not as an IndexError that ends
+    # the suite before any case prints (the #588 force-split mutant did that in CI, unattributable).
     load = [shard_estimate(run, costs) for run in runs]
-    order = sorted(range(total), key=lambda s: (load[s], s))
+    order = sorted(range(len(runs)), key=lambda s: (load[s], s))
     held = set(priced)
     for j, i in enumerate(i for i in range(len(muts)) if i not in held):
-        shards[order[j % total]].append(i)
+        shards[order[j % len(order)]].append(i)
     return [[muts[i] for i in sorted(shard)] for shard in shards]
 
 

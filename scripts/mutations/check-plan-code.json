@@ -4493,8 +4493,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    order = sorted(range(total), key=lambda s: (load[s], s))",
-        "    order = list(range(total))"
+        "    order = sorted(range(len(runs)), key=lambda s: (load[s], s))",
+        "    order = list(range(len(runs)))"
       ]
     ],
     "expect": "⭐ r2: the deal starts at the first shard the priced cut left EMPTY, and a shard keeps manifest order — [n2 z0] [z1] [n0] [n1]"
@@ -4504,7 +4504,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    load = [shard_estimate(run, costs) for run in runs]\n    order = sorted(range(total), key=lambda s: (load[s], s))",
+        "    load = [shard_estimate(run, costs) for run in runs]\n    order = sorted(range(len(runs)), key=lambda s: (load[s], s))",
         "    load = [shard_estimate(run, costs) for run in runs]\n    order = [(sum(1 for run in runs if run) + k) % total for k in range(total)]"
       ]
     ],
