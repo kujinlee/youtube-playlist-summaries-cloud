@@ -467,5 +467,18 @@
     "expect": [
       "a solo ROUND 1 does not carry the alternation hint — round 1 never alternates"
     ]
+  },
+  {
+    "name": "#793: the owner's half-name shape is NARROWED (codex only), so both its consumers drift together",
+    "file": "scripts/check-review-rounds.py",
+    "edits": [
+      [
+        "HALF_NAME_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>claude|codex)\\.md$\")\n",
+        "HALF_NAME_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>codex)\\.md$\")\n"
+      ]
+    ],
+    "expect": [
+      "#793: HALF_NAME_RE matches exactly the three `<subject>-r<N>-<claude|codex>.md` names of eleven"
+    ]
   }
 ]

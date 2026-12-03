@@ -1978,16 +1978,16 @@
     ]
   },
   {
-    "name": "#614: HALF_RE drifts from codex-review's literal twin (an equivalent-looking rewrite, [0-9] for \\d)",
+    "name": "#793: the reporter stops taking the half-name shape from its owner (a narrowed private copy, codex only)",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "HALF_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>claude|codex)\\.md$\")",
-        "HALF_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>[0-9]+)-(?P<who>claude|codex)\\.md$\")"
+        "HALF_RE = _load_review_rounds().HALF_NAME_RE\n",
+        "HALF_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>codex)\\.md$\")\n"
       ]
     ],
     "expect": [
-      "#614 twin: codex-review's HALF_NAME_RE is this file's HALF_RE, character for character (edit both or neither)"
+      "⭐ #614 identity: codex-review refuses ⇔ check-stalled-work --scratch reports, over an independent list (3 refused, 6 accepted, so it cannot pass vacuously)"
     ]
   }
 ]

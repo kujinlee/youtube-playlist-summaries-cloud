@@ -120,23 +120,23 @@ HALVES = _rounds.HALVES
 # backlog #614: a PROMPT saved under a review half's name (`<subject>-r<N>-<claude|codex>.md`) is reported by
 # `check-stalled-work.py --scratch` as an UNPROCESSED half on every prompt. Its content cannot tell a prompt from a
 # truncated half (PR #678 r1 and r2, both High), so the fix is at the SOURCE: such a prompt name is refused. The
-# shape is a LITERAL TWIN of the reporter's `HALF_RE` (scripts/check-stalled-work.py), NOT an import: this file ships
-# in the marketplace package 'recall' and check-stalled-work.py is an exclusion, so importing it would pull the
-# unshipped reporter (and the hook it executes) into the package (check-shipping-sets.py, PR #678 CI red). The twins
-# are bound by check-stalled-work.py's --self-test: a pattern-equality case and the ⭐ #614 identity case (refused
-# here ⇔ reported there, over an independent list). Edit both or neither.
-HALF_NAME_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-(?P<who>claude|codex)\.md$")
+# shape is OWNED by `check-review-rounds.py` (backlog #793) and taken through the import above; the reporter loads
+# the same object, so the refused shape and the reported shape cannot drift. The ⭐ identity case (refused here ⇔
+# reported there, over an independent list) is in check-stalled-work.py's --self-test, which can see both files.
+HALF_NAME_RE = _rounds.HALF_NAME_RE
 PROMPT_NAME_RULE = "name prompts prompt-*.txt"
 
 
 def prompt_name_refusal(path: "str | None") -> "str | None":
     """PURE. Why a prompt file at `path` must not be used, or None. Only the BASENAME is read."""
     base = os.path.basename(path or "")
-    if not HALF_NAME_RE.match(base):
+    if not (m := HALF_NAME_RE.match(base)):
         return None
     # The REASON only (PR #678 r3 L1): each caller adds its own prefix and tail, so no caller edits this text.
-    stem = base[:-3]
-    fixed = stem if stem.startswith("prompt-") else f"prompt-{stem}"  # r3 L3: never `prompt-prompt-…`
+    # backlog #793: the suggestion is BUILT FROM THE MATCH, never by slicing the basename — `base[:-3]` told
+    # `x-r1-codex.md` + a newline (`$` matches before a final newline) to use `prompt-x-r1-codex.m.txt` (#614 r4 L1).
+    subject = m["subject"].removeprefix("prompt-")  # r3 L3: never `prompt-prompt-…`
+    fixed = f"prompt-{subject}-r{m['n']}-{m['who']}"
     return (f"the prompt file {base!r} is named like a review HALF "
             f"(`<subject>-r<N>-<claude|codex>.md`), so `check-stalled-work.py --scratch` reports it as an "
             f"UNPROCESSED review on every prompt (backlog #614). Rule: {PROMPT_NAME_RULE} — e.g. "
@@ -2448,10 +2448,21 @@ def _self_test_body() -> int:
     chk("#614 r3 L3: a half-named prompt already prefixed `prompt-` is told `prompt-x-r1-codex.txt`, not a doubled prefix",
         [t in (prompt_name_refusal("/s/prompt-x-r1-codex.md") or "")
          for t in ("e.g. prompt-x-r1-codex.txt", "prompt-prompt-")], [True, False])
+    chk("#793 (#614 r4 L1): a basename ending in a newline is refused AND told `prompt-x-r1-codex.txt`, never `…codex.m.txt`",
+        [t in (prompt_name_refusal("/s/x-r1-codex.md\n") or "")
+         for t in ("e.g. prompt-x-r1-codex.txt.", "codex.m.txt")], [True, False])
+    # The suggestion is BUILT from the match: over distinct subjects, rounds and writers it is
+    # `prompt-<subject>-r<N>-<who>.txt`, and the suggested name is itself accepted.
+    _sugg = lambda n: (prompt_name_refusal(n) or "").rsplit("e.g. ", 1)[-1][:-1]  # noqa: E731
+    chk("#793: the suggested rename is `prompt-<subject>-r<N>-<who>.txt` at three distinct names, and none is refused",
+        [(_sugg(n), prompt_name_refusal(_sugg(n))) for n in ("w2spec-r12-claude.md", "a-b-r3-codex.md\n",
+                                                             "prompt-prompt-q-r7-claude.md")],
+        [("prompt-w2spec-r12-claude.txt", None), ("prompt-a-b-r3-codex.txt", None),
+         ("prompt-prompt-q-r7-claude.txt", None)])
     chk("#614: `prompt-x-r1-codex.txt` — the documented name — is accepted, and so is no prompt file",
         (prompt_name_refusal("/s/prompt-x-r1-codex.txt"), prompt_name_refusal(None)), (None, None))
     # An INDEPENDENT literal list with both answers. The ⭐ identity case (refused here ⇔ reported by
-    # check-stalled-work) lives in check-stalled-work.py's --self-test: this file may not import that one (shipping).
+    # check-stalled-work) lives in check-stalled-work.py's --self-test, the file that can see both (backlog #793).
     _names = ("s6-r1-codex.md", "w2spec-r12-claude.md", "a-b-r3-claude.md", "s6-r1-coordinator.md",
               "s6-codex-r1.md", "prompt-s6-r1-codex.txt", "s6-r1-codex.txt", "s6-r1-codex.md.bak", "notes.md")
     chk("#614: over an independent list, exactly the three half-shaped `.md` names are refused (3 refused, 6 accepted)",

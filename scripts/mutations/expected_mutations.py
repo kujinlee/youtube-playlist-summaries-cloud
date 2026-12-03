@@ -855,7 +855,9 @@ EXPECTED_MUTATIONS = {
     #   their text; the sweep is what found them, and it is still in no local suite.
     # ⟳ 2026-10-24, backlog #339: 34 -> 35 — the solo-half failure names the PAIRING rule; r1 fold
     #   35 -> 36 — the hint is neutral between the two readings and skips round 1.
-    "scripts/check-review-rounds.py": 36,
+    # ⟳ 2026-12-02, backlog #793: 36 -> 37 — this file OWNS the review-half name shape (HALF_NAME_RE); narrowing it
+    #   is killed by its own case (before, only check-stalled-work's twin-equality case saw it, #614 r5 L2).
+    "scripts/check-review-rounds.py": 37,
     # ⟳ 2026-09-08, R4 manifest debt 3 -> 2. ⚠ ONE MUTATION SURVIVED FIRST: I removed the words
     # "Produce one with" from the absent-results refusal, but the case asserts that `--outputFile=`
     # appears in the message and that token is on the NEXT fragment. The mutation READ like the one
@@ -1466,6 +1468,8 @@ EXPECTED_MUTATIONS = {
     #   malformed, the malformed tail judged only in the loop, findings only before VERDICT:. Five re-anchored.
     #   ⟳ backlog #614 (PR #678 redesign): 91 -> 95 — a half-named --prompt-file refused at the source: the call
     #   site, a narrowed private copy of the shape (identity), the rule named in the refusal, the rule accepting all.
+    #   ⟳ backlog #793: 95 -> 95 — the narrowed private copy LEFT with the copy (the shape is check-review-rounds'
+    #   now, and its narrowing is that file's mutation); one new: the suggested name sliced from the basename again.
     "scripts/codex-review.py": 95,
     # ⟳ new (review-round cap, 2026-10-31): a Claude half's verdict — one entry per refusal, plus the
     # three fields a consumer reads (gate_ran, the full head, the clean overlay). ⟳ PR #457 r2: 19 -> 21,
@@ -2525,6 +2529,8 @@ EXPECTED_MUTATIONS = {
     # "every step is done" line is not a late merge.
     # ⟳ 2026-12-02, PR #678 (backlog #614): 151 -> 152, none retired. One new: HALF_RE rewritten equivalently ([0-9]
     # for \d) is killed by the twin case that binds it to codex-review.py's literal HALF_NAME_RE.
+    # ⟳ 2026-12-02, backlog #793: 152 -> 152 — the twin mutation is retired with the twin (HALF_RE is loaded from
+    # check-review-rounds.py); one new: a narrowed private copy in its place is killed by the ⭐ #614 identity case.
     "scripts/check-stalled-work.py": 152,
     # backlog #399 (2026-10-30): the usage pacing hook's rules, its override and its two hook paths.
     # ⟳ PR #446 r1 fold: 27 -> 63. One retired with its subject (the REFUSE text no longer names the

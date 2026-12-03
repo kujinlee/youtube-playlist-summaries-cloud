@@ -147,6 +147,15 @@ def by_subject_rounds(rows):
 # round pass with one reviewer and its own summary — the shape this check exists to catch.
 HALVES = ("codex", "claude")
 
+# ⛔ backlog #793: THE ONE OWNER of what a review HALF's file is called in a scratch directory —
+# `<subject>-r<N>-<claude|codex>.md`, the newer order only. `check-stalled-work.py --scratch` reports a file of
+# this shape as an UNPROCESSED half (it loads this module by path), and `codex-review.py` /
+# `record-review-verdict.py` REFUSE a prompt file of this shape (backlog #614) through the import they
+# already have. It is NOT `parse`: that also accepts the legacy `-<who>-r<N>` order, which `--scratch`
+# does not report, so a refusal through `parse` would refuse a name nothing reports (Phase 6 of PR #678,
+# redesign A). Groups `subject`, `n`, `who` are read by both consumers.
+HALF_NAME_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-(?P<who>claude|codex)\.md$")
+
 # ⛔ backlog #339: the failure line is the only thing a person reads at the moment of the mistake,
 # and for a round 2+ solo half the usual cause is one of two readings of "rounds 2+ alternate".
 # The repository holds BOTH: some subjects file each round as a pair, ~40 round documents file one
@@ -653,6 +662,16 @@ def _self_test_body() -> int:
     check("shape B parsed", parse("plan-x-claude-r2.md") == ("plan-x", 2, "claude"), True)
     check("no round number -> unparsed", parse("plan-x-codex.md") is None, True)
     check("unrelated file -> unparsed", parse("retrospective.md") is None, True)
+    # backlog #793: this module OWNS the scratch half-name shape, so its own suite goes red when it is widened or
+    # narrowed (#614 r5 L2: before, only a twin-equality case in another file did). An INDEPENDENT literal list.
+    _half_names = ("s6-r1-codex.md", "w2spec-r12-claude.md", "a-b-r3-claude.md", "s6-r1-coordinator.md",
+                   "s6-codex-r1.md", "prompt-s6-r1-codex.txt", "s6-r1-codex.txt", "s6-r1-codex.md.bak", "notes.md",
+                   "s6-r1-gemini.md", "s6-rx-codex.md")
+    check("#793: HALF_NAME_RE matches exactly the three `<subject>-r<N>-<claude|codex>.md` names of eleven",
+          [bool(HALF_NAME_RE.match(n)) for n in _half_names], [True] * 3 + [False] * 8)
+    check("#793: HALF_NAME_RE's groups name the subject, round and writer",
+          [(m["subject"], m["n"], m["who"]) for m in map(HALF_NAME_RE.match, ("a-b-r3-claude.md", "x-r12-codex.md"))],
+          [("a-b", "3", "claude"), ("x", "12", "codex")])
     check("gap line found", has_gap_line("**REVIEW GAP:** codex — usage limit") is not None, True)
     check("gap line needs a reason", has_gap_line("REVIEW GAP: codex —") is None, True)
     check("prose mentioning a gap is not a gap line",
