@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 564 cases
+    python3 scripts/check-plan-code.py --self-test          # 565 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -4063,6 +4063,22 @@ def _self_test_body() -> int:
          _seen_t, [333.0, SUITE_TIMEOUT])
     case("...and a suite over that limit is still rc 2, CANNOT RUN, naming the limit it ran under",
          (_rc_l, "CANNOT RUN" in _se_l and "333.0s" in _se_l and "NOT CHECKED" in _se_l), (2, True))
+    _argv_s: list = []
+
+    def _argv_seen(*a, **k):
+        _argv_s.append(list(a[0]))
+        return _sp.CompletedProcess(a[0], 0, "", "")
+
+    _sp.run = _argv_seen
+    try:
+        run_suite_parts(pathlib.Path("."), "whatever.py", stop={"at": ["w"], "nonce": "n1"})
+        run_suite_parts(pathlib.Path("."), "whatever.py", stop=None)
+    finally:
+        _sp.run = _real
+    case("⭐ backlog #481: a GIVEN stop travels as ONE `--suite-stop <JSON>` argument pair at the argv's end; "
+         "no stop adds no flag",
+         ([v[-2:] for v in _argv_s[:1]], [STOP_FLAG in v for v in _argv_s]),
+         ([[STOP_FLAG, json.dumps({"at": ["w"], "nonce": "n1"})]], [True, False]))
 
     # ⛔ THE SHARD'S BUDGET (r1 F1; r2 F1/F3; architecture review 2026-11-08, sweep-deadline). The job's limit is
     # the RUNNER's evaluated `timeout-minutes`, aliased into the step's env as LIMIT_VAR; nothing reads ci.yml.

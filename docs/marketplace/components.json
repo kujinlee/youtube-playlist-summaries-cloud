@@ -660,6 +660,18 @@
       ]
     },
     {
+      "id": "suite-stop",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "later",
+      "package": "ci-layer",
+      "files": [
+        "scripts/suite_stop.py"
+      ]
+    },
+    {
       "id": "sweep-red-alert",
       "effort": 2,
       "roles": [

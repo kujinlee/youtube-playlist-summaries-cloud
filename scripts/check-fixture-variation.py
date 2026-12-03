@@ -312,6 +312,9 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-12-03, backlog #481 plan Task 1 (mutation early stop): pinned in the commit that adds it to the population.
+    # DERIVED by running `analyse()` on the delivered source: 3 keys, each EXEMPT below with its helper's reason.
+    "suite_stop.py": ("declared_tail.doc", "stop_arg.argv", "tail.st"),
     # 2026-11-30, explain wave 1 plan Task 5 (backlog #762): the regen hook's cases, pinned in the commit that creates
     # it. DERIVED by running the guard on the delivered source: 0 keys examined (its cases call no fixture builder).
     "check-regen-features-hook.py": (),
@@ -1506,6 +1509,14 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    # 2026-12-03, backlog #481 plan Tasks 1-2 (mutation early stop): suite_stop.py and check-plan-code.py's stop.
+    "suite_stop.py:declared_tail.doc": "declared_tail has ONE suite call site, case 29's `dt` helper, whose callers vary the doc (three declaration forms, and no declaration at all) and the count it is checked against; `dt.doc` is what the cases vary",
+    "suite_stop.py:stop_arg.argv": "stop_arg has ONE suite call site, case 30's `sa` helper, whose callers vary argv (no flag, the flag with a value, the flag with none) while sys.argv holds a DIFFERENT value, so a read of sys.argv goes red",
+    "suite_stop.py:tail.st": "tail is the closure declared_tail RETURNS; its one suite call site is inside `dt`, which builds a fresh state per call from the varied `ran` count (3 and 4), so the state it reads is varied",
+    "check-plan-code.py:control_parts.d": "control_parts' ONE direct suite call site is #481 case 3, which asks one question — does a control of an OPTED-IN target get a stop — so it needs one opted-in tree; every other control is driven end to end through run_mutations, whose cases vary the tree, the target name and the seeds",
+    "check-plan-code.py:control_parts.name": "control_parts' ONE direct suite call site is #481 case 3, which asks one question — does a control of an OPTED-IN target get a stop — so it needs one opted-in tree; every other control is driven end to end through run_mutations, whose cases vary the tree, the target name and the seeds",
+    "check-plan-code.py:control_parts.seeds": "control_parts' ONE direct suite call site is #481 case 3, which asks one question — does a control of an OPTED-IN target get a stop — so it needs one opted-in tree; every other control is driven end to end through run_mutations, whose cases vary the tree, the target name and the seeds",
+    "check-plan-code.py:control_parts.trees": "trees is read only when seeds are given (it is forwarded to seed_apply/seed_revert's callers); its ONE suite call site is #481 case 3, an UNSEEDED control asserting no stop is passed, where trees is unread; seeded controls are driven end to end through run_mutations, whose own trees argument the seeded cases vary",
     "check-regen-features-hook.py:main.argv": "main() has ONE call site in the suite, case 1's drive of the whole suite; its only other argv is a usage error (rc 2) that reads no world. A second suite-driving call site would not recurse (only a run over the real hook nests, `if hook == _HOOK`), but it could only pass `--self-test` again: the argv decides nothing but whether the suite runs at all",
     "check-regen-features-hook.py:main.hook": "main() has ONE call site, which hands it a constructed path that does not exist; the real hook is the default every run of the suite uses, and passing it from a case would drive the suite inside itself without end",
     # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): check-explain-wave1.py and check-shipping-sets.py's closure.

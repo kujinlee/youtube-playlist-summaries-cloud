@@ -2958,6 +2958,11 @@ def _self_test_body() -> int:
         # sets) against origin/master's `git archive` (ac66cfa1), which reproduces 374. Gained: `goal-tree.py` ->
         # `gen-features-page.py` (the open-rows line counts through /features' own `open_rows_by_node`, by load).
         # `--map`: 0 gaps. Lost: 0.
+        # ⟳ 2026-12-03 backlog #481 plan Tasks 1-2 (branch build-481): 375 + 2 = 377 / b955141be1557627, diffed (sorted
+        # sets) against origin/master's `git archive`, which reproduces 375. Gained: `suite_stop.py` -> `fixture_git.py`
+        # (its self-test's isolation) and `check-plan-code.py` -> `suite_stop.py` (its self-test loads the module by path
+        # to prove the restated exit constants equal the module's; no top-level import, so the harness file set is
+        # unchanged). `suite_stop.py` is component `suite-stop` in ci-layer (`--map`: 0 gaps). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2969,7 +2974,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (375, "79e232f2d04dcf16", []))
+             (377, "b955141be1557627", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
