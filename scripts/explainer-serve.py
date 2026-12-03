@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 427 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 432 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1577,15 +1577,27 @@ def accept_stop(payload: object, token: str, pid: int, port: int, root: str, use
     return "ok"
 
 
-def request_stop(host: str, port: int, ident: dict, root: pathlib.Path, timeout: float = 3.0) -> str:
+STOP_ASK_TIMEOUT = 3.0
+
+
+def request_stop(host: str, port: int, ident: dict, root: pathlib.Path, timeout: float = STOP_ASK_TIMEOUT) -> str:
     """Ask the listener on `host:port` to stop ITSELF, signed for the server `ident` (this root's record) names.
-    "acked" — it answered with `stop_ack` for our nonce, so it IS that server and it is shutting down. "refused" —
-    anything else: no answer, a refusal, an answer whose ack does not verify. Sends no signal, ever."""
+    "acked" — it answered with `stop_ack` for our nonce, so it IS that server and it is shutting down. "no answer" —
+    no HTTP status line came back (refused connection, the deadline, a close before answering): a server that
+    ACCEPTED the stop and lost its answer looks like this, so it is NOT "refused" (r1 XM1/CL3). "refused" — any
+    answer that is not our ack: a refusal, a 200 whose ack does not verify. Sends no signal, ever."""
     nonce = fresh_nonce()
     body = json.dumps({"nonce": nonce, "mac": stop_mac(ident["token"], nonce, ident["pid"], port, str(root))})
-    answer = _http_json(host, port, f"POST {STOP} HTTP/1.0\r\nHost: {host}:{port}\r\n"
-                                    f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n{body}",
-                        timeout)
+    buf = _http_exchange(host, port, f"POST {STOP} HTTP/1.0\r\nHost: {host}:{port}\r\n"
+                                     f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n{body}",
+                         timeout)
+    if buf is None or not buf.startswith(b"HTTP/") or b"\r\n" not in buf:
+        return "no answer"
+    try:
+        raw = _http_body(buf, complete=True)
+        answer = None if raw is None else json.loads(raw.decode("utf-8"))
+    except Exception:  # noqa: BLE001 — an answer we cannot read is not our ack
+        answer = None
     if isinstance(answer, dict) and macs_equal(answer.get("ack"),
                                                stop_ack(ident["token"], nonce, ident["pid"], port, str(root))):
         return "acked"
@@ -1620,6 +1632,17 @@ def listener_identity(host: str, port: int, timeout: float = 1.5, nonce: str = "
 
 def _http_json(host: str, port: int, request: str, timeout: float) -> object:
     """Send `request` and return the parsed JSON of a 200 answer, or None on ANY failure, under ONE deadline."""
+    buf = _http_exchange(host, port, request, timeout)
+    try:
+        body = None if buf is None else _http_body(buf, complete=True)
+        return None if body is None else json.loads(body.decode("utf-8"))
+    except Exception:  # noqa: BLE001 — any failure means "no answer", and the caller treats it as foreign
+        return None
+
+
+def _http_exchange(host: str, port: int, request: str, timeout: float) -> bytes | None:
+    """Send `request` and return the raw bytes answered before the peer closed (or a whole 200 body arrived), under
+    ONE deadline; None when the connection failed or the deadline passed first. Never raises."""
     deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((host, port), timeout=timeout) as s:
@@ -1637,8 +1660,7 @@ def _http_json(host: str, port: int, request: str, timeout: float) -> object:
                 buf += chunk
                 if _http_body(buf, complete=False) is not None:
                     break
-            body = _http_body(buf, complete=True)
-            return None if body is None else json.loads(body.decode("utf-8"))
+            return buf
     except Exception:  # noqa: BLE001 — any failure means "no answer", and the caller treats it as foreign
         return None
 
@@ -1700,22 +1722,41 @@ def write_identity(root: pathlib.Path, port: int, pid: int, token: str) -> None:
             raise
 
 
-def forget_own(root: pathlib.Path, port: int, pid: int, token: str) -> None:
+def forget_own(root: pathlib.Path, port: int, pid: int, token: str) -> str | None:
     """The FAIL path's cleanup (r2 Y4): remove the records ONLY when the token file carries THIS start's `token` —
-    a record another start wrote (a concurrent winner) is never touched, whatever pid it names. Never raises."""
+    a record another start wrote (a concurrent winner) is never touched, whatever pid it names. Never raises.
+    ⟳ #748 r1 XM2: a failure is REPORTED, never suppressed — None when no record of this start's is left behind,
+    else the reason one is (the caller prints it), so a stop that leaves its record cannot read as clean."""
     tok = tokenfile_for(root, port)
     try:
         got = json.loads(tok.read_text())
-    except (OSError, ValueError):
-        return
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        return f"could not read the token record {tok} ({e}), so it was left in place"
+    except ValueError:
+        return None                 # not a record this start wrote (it writes JSON), so not ours to remove
     if not isinstance(got, dict) or got.get("token") != token:
-        return
+        return None
     try:
         if read_pid(pidfile_for(root, port)) == pid:
             pidfile_for(root, port).unlink(missing_ok=True)
         tok.unlink(missing_ok=True)
-    except OSError:
-        pass
+    except OSError as e:
+        return f"could not remove this server's record for port {port} in {root} ({e})"
+    return None
+
+
+def finish_stopped(root: pathlib.Path, port: int, pid: int, token: str) -> int:
+    """The child's last act after a signed `/__stop` ended `serve_forever` (backlog #748): remove ITS records,
+    BEFORE the socket closes, so whoever sees the port free also sees no record. Returns the child's exit status:
+    1, with a FAIL line in `.serve.log`, when a record could not be removed (r1 XM2) — never a silent 0."""
+    left = forget_own(root, port, pid, token)
+    if left:
+        print(f"FAIL: stopped on a signed {STOP}, but {left}. Remove it by hand.", flush=True)
+        return 1
+    print(f"stopped on a signed {STOP}", flush=True)
+    return 0
 
 
 def recorded_pid(root: pathlib.Path, port: int) -> tuple[int | None, pathlib.Path]:
@@ -3075,8 +3116,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               b"refused: not a stop signed for this server. Nothing was stopped.",
                               "text/plain; charset=utf-8")
         ack = stop_ack(SERVE_TOKEN, payload["nonce"], me, PORT, root)
-        self._send(200, json.dumps({"stopping": me, "ack": ack}).encode(), "application/json")
-        threading.Thread(target=self.server.shutdown, daemon=True).start()
+        # ⟳ r1 XM1/CL3: the nonce is spent, so "accepted" MUST mean "shutdown committed": the shutdown starts even
+        # when the ack cannot be written (the asker hung up), or the server would run on and refuse the replay.
+        try:
+            self._send(200, json.dumps({"stopping": me, "ack": ack}).encode(), "application/json")
+        finally:
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     def do_POST(self) -> None:  # noqa: N802
         route = self.path.split("?", 1)[0]
@@ -3158,11 +3203,10 @@ def start() -> int:
     with httpd:
         httpd.serve_forever()
         # backlog #748: `serve_forever` returns only on a signed `/__stop`. Remove the records — only ones carrying
-        # THIS start's token — BEFORE the socket closes, so whoever sees the port free also sees no record; then
-        # exit at once, whatever thread is still running.
-        forget_own(ROOT, PORT, os.getpid(), SERVE_TOKEN)
-    print(f"stopped on a signed {STOP}", flush=True)
-    os._exit(0)
+        # THIS start's token — BEFORE the socket closes (`finish_stopped`); then exit at once, whatever thread is
+        # still running.
+        code = finish_stopped(ROOT, PORT, os.getpid(), SERVE_TOKEN)
+    os._exit(code)
 
 
 AFTER_FORK_WAIT = 2.0
@@ -3188,11 +3232,11 @@ def after_fork(pid: int, token: str) -> int:
         time.sleep(0.1)
     held = port_busy(HOST, PORT)
     reap_child(pid)
-    forget_own(ROOT, PORT, pid, token)
+    left = forget_own(ROOT, PORT, pid, token)
     print(f"FAIL: forked pid {pid} but {HOST}:{PORT} never answered as it"
           + (" — ANOTHER program holds the port, and it was left alone" if held
              else f" — nothing is listening; the child's reason, if it gave one, is in {ROOT / SERVE_LOG}")
-          + ". NOT RUNNING.")
+          + ". NOT RUNNING." + (f" ⚠ Its record was NOT removed: {left}." if left else ""))
     return 1
 
 
@@ -3220,6 +3264,16 @@ def reap_child(pid: int) -> None:
 STOP_WAIT = 2.0
 
 
+def _released(ident: dict) -> bool:
+    """Bounded (STOP_WAIT): True once nothing holds PORT and this root's record is no longer `ident`."""
+    deadline = time.monotonic() + STOP_WAIT
+    while port_busy(HOST, PORT) or read_identity(ROOT, PORT) == ident:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def stop() -> int:
     """backlog #748: SEND NO SIGNAL. Read this root's record ONCE, POST a `/__stop` signed with its token for its
     pid (`request_stop`), and wait for the server to stop itself. Nothing on this path calls `os.kill` with a
@@ -3237,16 +3291,18 @@ def stop() -> int:
         print("not running" + note)
         return 0
     assert pid is not None
-    if ident is not None and request_stop(HOST, PORT, ident, ROOT) == "acked":
-        deadline = time.monotonic() + STOP_WAIT
-        while port_busy(HOST, PORT) or read_identity(ROOT, PORT) == ident:
-            if time.monotonic() >= deadline:
-                print(f"FAIL: pid {pid} accepted the signed stop but still holds port {PORT} (or its record) after "
-                      f"{STOP_WAIT:.0f}s; its log is {ROOT / SERVE_LOG}. Re-run `--stop`.")
-                return 1
-            time.sleep(0.05)
-        print(f"stopped pid {pid}")
-        return 0
+    outcome = request_stop(HOST, PORT, ident, ROOT) if ident is not None else "no token"
+    # ⟳ r1 XM1/CL3: a server that ACCEPTED the stop is committed to shutting down even when its answer was lost, so
+    # "no answer" is waited for like an ack — and read as stopped only once the port is free AND the record gone.
+    if outcome in ("acked", "no answer"):
+        if _released(ident):
+            print(f"stopped pid {pid}" + ("" if outcome == "acked" else
+                                          " (its answer was lost, but it freed the port and removed its record)"))
+            return 0
+        if outcome == "acked":
+            print(f"FAIL: pid {pid} accepted the signed stop but still holds port {PORT} (or its record) after "
+                  f"{STOP_WAIT:.0f}s; its log is {ROOT / SERVE_LOG}. Re-run `--stop`.")
+            return 1
     # NOT stopped. Nothing was signalled; the pidfile goes only with a dead pid (r1 X7). ⟳ r5 F1: say what
     # actually happened — a record that changed under us is a restart, and removal is reported from the disk.
     had = path.exists()
@@ -3261,8 +3317,10 @@ def stop() -> int:
     # pidfile happens to name is never offered up for killing.
     kill = f" To free port {PORT} yourself, if it is yours to stop: `kill {pid}`." \
         if listening_pids(PORT) == {pid} else ""
-    why = ("did not accept a stop signed with this root's token" if ident is not None
-           else "has no token record for this port")
+    why = ("did not accept a stop signed with this root's token" if outcome == "refused"
+           else f"gave NO ANSWER within {STOP_ASK_TIMEOUT:.0f}s to a stop signed with this root's token, and still "
+                "holds the port or its record (if it is ours and merely slow, re-running `--stop` stops it)"
+           if outcome == "no answer" else "has no token record for this port")
     print(f"NOT STOPPED — pid {pid} (`{pid_command(pid) or 'ps could not say what it is'}`) {why} — it may be an "
           f"explainer-serve started by code older than `{STOP}`, or another program — so it is NOT proven ours, "
           "and it was left alone. "
@@ -3320,7 +3378,6 @@ def _copy_guard_cases(case) -> None:
                 return subprocess.run([sys.executable, str(sc / SCRIPT_FILE.name), *a], capture_output=True,
                                       text=True, timeout=60, env=env, cwd=t).returncode
             started = run()
-            pid = read_pid(pidfile_for(served, port))
             try:
                 status, body = None, ""
                 for _ in range(50):
@@ -3336,9 +3393,9 @@ def _copy_guard_cases(case) -> None:
                         time.sleep(0.1)
                 return (started, (sc / "regen-pages.py").exists(), status, "2026-01-01-topic-seed.html" in body)
             finally:
-                run("--stop")
-                if pid and pid_alive(pid):
-                    os.kill(pid, signal.SIGKILL)
+                # #748 r1 XH1/CM1: the signed stop only. A pid saved before `--stop` may belong to ANOTHER process
+                # once the stop worked, so it is never signalled.
+                stop_by_record(served, port)
     case("⭐ plan Task 2 behaviour 2: a tree with NO regen-pages.py answers GET / with 200, listing its page — the "
          "server no longer loads the runner to serve a page",
          lambda: _no_runner_get_root() == (0, False, 200, True))
@@ -6767,7 +6824,7 @@ def _self_test_body() -> int:
         # signed request, and every `os.kill` the stop path makes is recorded here: there must be none.
         def _stop_sends(outcome, later):
             names = ("read_identity", "pid_alive", "request_stop", "forget", "listening_pids", "pid_command",
-                     "port_busy", "ROOT")
+                     "port_busy", "ROOT", "STOP_WAIT")
             saved, sent, real_kill = {n: globals()[n] for n in names}, [], os.kill
             scratch = tempfile.TemporaryDirectory()     # never the real ~/explainers records
             ident = {"pid": 111, "port": PORT, "token": "t"}
@@ -6781,6 +6838,7 @@ def _self_test_body() -> int:
                 globals()["pid_command"] = lambda *_a, **_k: ""
                 globals()["port_busy"] = lambda *_a, **_k: False
                 globals()["ROOT"] = pathlib.Path(scratch.name)
+                globals()["STOP_WAIT"] = 0.2
                 os.kill = lambda p, s_: sent.append((p, s_))
                 import io as _io, contextlib as _ctx
                 buf = _io.StringIO()
@@ -6797,6 +6855,15 @@ def _self_test_body() -> int:
              "later records",
              lambda: [_stop_sends("refused", later)[:2] for later in
                       ({"pid": 111, "port": PORT, "token": "t"}, None)] == [(RC_NOT_OURS, [])] * 2)
+        # ⟳ #748 r1 XM1/CL3: an accepted stop whose ANSWER was lost is waited for like an ack — stopped once the
+        # port is free and the record gone — and, while it still holds them, is named as NO ANSWER, never "did not
+        # accept"; no signal either way.
+        case("#748 r1 CL3: --stop whose answer was LOST exits 0 'stopped' once the server released its record, and "
+             "exits 3 naming NO ANSWER (never 'did not accept') while it has not; os.kill not once",
+             lambda: [(lambda r: (r[0], r[1], "stopped pid 111" in r[2] and "answer was lost" in r[2],
+                                  "NO ANSWER" in r[2], "did not accept" in r[2]))(_stop_sends("no answer", later))
+                      for later in (None, {"pid": 111, "port": PORT, "token": "t"})]
+             == [(0, [], True, False, False), (RC_NOT_OURS, [], False, True, False)])
         # ⟳ PR #651 r5 F1: a server that restarted between the record read and the request was told it "did not
         # answer as this server" and that its pidfile was removed — neither true. Now it is named as a restart.
         case("r5 F1: a --stop refused because the server RESTARTED says so and names the new pid, never 'another "
@@ -7537,6 +7604,111 @@ def _self_test_body() -> int:
                       for tok in ("tok-h1", "tok-h2") for n, m in [(fresh_nonce(), fresh_nonce())]]
              == [((200, True, True, False), (403, False, False, False))] * 2)
 
+        # ── #748 r1 XM1/CL3: an ACCEPTED stop is a COMMITTED shutdown, and a lost ack is not "not ours" ──────────
+        def _stop_ack_lost(tok):
+            """The asker hangs up before the ack is written: the Handler's `_send` raises. The nonce is spent, so the
+            shutdown must start anyway, or the server runs on and refuses the replay."""
+            real_t = globals()["SERVE_TOKEN"]
+            globals()["SERVE_TOKEN"] = tok
+            shut = []
+            try:
+                h = object.__new__(Handler)
+                raw = json.dumps(_signed(tok, fresh_nonce(), os.getpid(), PORT, str(ROOT))).encode()
+                h.path, h.rfile = STOP, io.BytesIO(raw)
+                h.headers = {"Host": f"127.0.0.1:{PORT}", "Content-Length": str(len(raw))}
+                h.server = type("S", (), {"shutdown": lambda self_: shut.append(1)})()
+
+                def _gone(*_a):
+                    raise BrokenPipeError("the asker hung up")
+                h._send = _gone
+                try:
+                    h.do_POST()
+                    raised = False
+                except BrokenPipeError:
+                    raised = True
+                time.sleep(0.1)
+            finally:
+                globals()["SERVE_TOKEN"] = real_t
+            return raised, bool(shut)
+        case("#748 r1 XM1: a valid stop whose ack cannot be written (the asker hung up) STILL shuts the server down — "
+             "the spent nonce means the shutdown is committed — at two tokens",
+             lambda: [_stop_ack_lost(tok) for tok in ("tok-l1", "tok-l2")] == [(True, True)] * 2)
+
+        def _ask_stop_of(reply):
+            """`request_stop` against a one-shot listener that reads the request and then sends `reply` (None: close
+            without a word)."""
+            ls = socket.socket()
+            ls.bind((HOST, 0))
+            ls.listen(1)
+            port = ls.getsockname()[1]
+
+            def _serve():
+                try:
+                    c, _a = ls.accept()
+                    with c:
+                        c.settimeout(2)
+                        c.recv(65536)
+                        if reply is not None:
+                            c.sendall(reply)
+                except OSError:
+                    pass
+            th = threading.Thread(target=_serve, daemon=True)
+            th.start()
+            try:
+                return request_stop(HOST, port, {"pid": 4242, "token": "tk"}, pathlib.Path("/r"), timeout=2.0)
+            finally:
+                th.join(3)
+                ls.close()
+        case("#748 r1 CL3: request_stop tells a LOST answer (closed without a word) from a REFUSAL (403, 409) — only "
+             "the second reads as not ours",
+             lambda: (_ask_stop_of(None), _ask_stop_of(b"HTTP/1.0 403 Forbidden\r\nContent-Length: 0\r\n\r\n"),
+                      _ask_stop_of(b"HTTP/1.0 409 Conflict\r\nContent-Length: 0\r\n\r\n"))
+             == ("no answer", "refused", "refused"))
+
+        # ── #748 r1 XM2: a record the stopped server cannot remove is REPORTED, never suppressed ─────────────────
+        def _unremovable(tok):
+            with tempfile.TemporaryDirectory() as t:
+                tr = pathlib.Path(t) / "rec"
+                tr.mkdir()
+                write_identity(tr, 9001, 4242, tok)
+                os.chmod(tr, 0o500)                 # the records can be read, not removed
+                try:
+                    said = forget_own(tr, 9001, 4242, tok)
+                    import io as _io, contextlib as _ctx
+                    buf = _io.StringIO()
+                    with _ctx.redirect_stdout(buf):
+                        code = finish_stopped(tr, 9001, 4242, tok)
+                    kept = read_identity(tr, 9001) is not None
+                finally:
+                    os.chmod(tr, 0o700)
+                ok_said = forget_own(tr, 9001, 4242, tok)          # removable now: nothing to report, records gone
+                return (isinstance(said, str) and str(tr) in said, code, buf.getvalue().startswith("FAIL"), kept,
+                        ok_said, read_identity(tr, 9001))
+        case("#748 r1 XM2: a stopped server whose record cannot be removed SAYS so (forget_own's reason; the child "
+             "exits 1 with a FAIL line), and a removable one says nothing and leaves none, at two tokens",
+             lambda: [_unremovable(tok) for tok in ("tok-r1", "tok-r2")] == [(True, 1, True, True, None, None)] * 2)
+
+        # ── #748 r1 XH1/CM1: no cleanup signals a pid it cannot prove is still the process it started ───────────
+        # A `finally` block is cleanup. A bare pid saved before a stop (or read from an exited CLI's output) may be
+        # ANOTHER process by the time it runs, so `os.kill`/`os.killpg` never appear there; cleanup ends a server
+        # through its signed `/__stop` (`stop_by_record`) or a handle it owns (a Popen's `.kill()`).
+        def _finally_signals(src):
+            hits = []
+            for n in ast.walk(ast.parse(src)):
+                if isinstance(n, ast.Try):
+                    for c in (c for b in n.finalbody for c in ast.walk(b)):
+                        if (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                                and isinstance(c.func.value, ast.Name) and c.func.value.id == "os"
+                                and c.func.attr in ("kill", "killpg")):
+                            hits.append(c.lineno)
+            return hits
+        case("#748 r1 XH1/CM1: no `finally` cleanup in this file signals a bare pid (os.kill/os.killpg) — and the "
+             "detector finds one in a planted cleanup, at two shapes",
+             lambda: (_finally_signals(SCRIPT_FILE.read_text()),
+                      len(_finally_signals("import os\ntry:\n    pass\nfinally:\n    os.kill(1, 9)\n")),
+                      len(_finally_signals("import os\ntry:\n    pass\nfinally:\n    if 1:\n        os.killpg(1, 9)\n")))
+             == ([], 1, 1))
+
         # ── r2 Y3: a record write that FAILS leaves no running, unmanageable child ──────────────────────────────
         # Reproduced on 1745c1b9: the parent raised on the write (a traceback, no FAIL line) while its forked child
         # bound the port and kept serving with no usable record.
@@ -7553,11 +7725,10 @@ def _self_test_body() -> int:
                     return rc, out.startswith("FAIL"), gone, port_busy(HOST, port), \
                         tokenfile_for(tr, port).is_file(), read_identity(tr, port), str(tr / SERVE_LOG) in out
                 finally:
-                    # #748 M: never lsof + SIGKILL. A failed record write leaves no record (by design), so the only
-                    # process this may touch is the one OUR start named as its own fork, and only while it lives.
-                    forked = re.search(r"forked pid (\d+)", locals().get("out") or "")
-                    if forked and pid_alive(int(forked.group(1))):
-                        os.kill(int(forked.group(1)), signal.SIGKILL)
+                    # #748 r1 XH1/CM1: NO signal here. The start's own `after_fork` has already reaped the child it
+                    # names, so that pid alive now can only be ANOTHER process; a surviving child is the case's red
+                    # `gone`, never something cleanup kills.
+                    stop_by_record(tr, port)
         case("#631 r2 Y3 a record write that FAILS is rc 1 FAIL with no child left running and no record, and the FAIL line names .serve.log (r3 Z3), token or pidfile path",
              lambda: (_record_write_fails("token"), _record_write_fails("pid"))
              == ((1, True, True, False, False, None, True),) * 2)

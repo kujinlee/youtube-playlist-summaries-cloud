@@ -292,16 +292,22 @@ names the pid and prints the `kill <pid>` to run when one program holds it — a
 `--stop` SENDS NO SIGNAL (backlog #748): it POSTs `/__stop` signed for the server this root's record names,
 and that server stops itself. A listener that does not accept it — not proven ours, an explainer-serve older
 than `/__stop`, or a server that restarted while `--stop` ran (the line says so; re-run `--stop`) — is left
-alone, exit 3, with the same `kill <pid>` hint when one program holds the port.
+alone, exit 3, with a `kill <pid>` hint only when the OS names the RECORDED pid as the port's only listener.
+A stop that got **no answer** is waited for like an accepted one (an accepted stop whose answer was lost
+still shuts down): once the port is free and the record gone it is `stopped`, exit 0; otherwise the line
+says NO ANSWER, exit 3 — re-run `--stop`.
 
 **Exit 1 after a start means the child never answered as itself** (`after_fork`). Its FAIL line says which:
-- **"ANOTHER program holds the port, and it was left alone"** — the port was taken. Re-run once; a race is
-  possible each time, so a repeat of THIS line is not proof of a bug — put the port choice above to the user.
+- **"ANOTHER program holds the port, and it was left alone"** — the port was held when the wait ended. Usually
+  another program took it; it can also be our own child that bound but did not prove itself in time (a loaded
+  machine), which was then stopped. Re-run once; a repeat of THIS line is not proof of a bug — put the port
+  choice above to the user.
 - **"nothing is listening; the child's reason … is in `.serve.log`"** — the child did not bind or died.
   Take that line, and the log it names, to the user.
 
 **Exit 1 after `--stop`** means the server accepted the signed stop but still held the port (or its
-record) after a short wait; the FAIL line names `.serve.log`. Re-run `--stop`.
+record) after a short wait; the FAIL line names `.serve.log`, where a server that could not remove its own
+record says why. Re-run `--stop`.
 
 **Deliver the served URL, never the file path.** `/latest` always points at the newest page, so a
 reader's bookmark never goes stale.
