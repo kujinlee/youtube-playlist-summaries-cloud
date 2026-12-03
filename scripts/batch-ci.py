@@ -1375,13 +1375,21 @@ def _self_test_body() -> int:
             fail += 1
             print(f"[FAIL] {label}: got {got!r} want {want!r}")
 
-    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
-    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
-    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
-    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
-    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
-         (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
-             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
+    def ran_to_end(name, thunk):
+        """`thunk()`; a crash in it is a NAMED red case, never a dead suite."""
+        try:
+            thunk()
+        except Exception as exc:                    # a crash in the fixture is a red case, never a dead suite
+            case(name, _raised(exc), None)
+
+    # backlog #798 r1 M2: the probe drives THIS suite's crash runner with a block that raises, and reads the `[FAIL]`
+    # line it printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge)
+    # — so the old f-string back in the runner's `except` turns this case red. Compared to True; no case name holds
+    # the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(ran_to_end)
+    ok, fail = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)", _attributes, True)
 
     def guarded(fn):
         try:
@@ -1883,10 +1891,7 @@ def _self_test_body() -> int:
                           classify(_r(1, "success"), [])[0])), ("red", "green"))
 
     # ── end to end, over real git repositories and a fake gh ──
-    try:
-        _e2e(case)
-    except Exception as exc:                        # a crash in the fixture is a red case, never a dead suite
-        case("the end-to-end fixture ran to completion", _raised(exc), None)
+    ran_to_end("the end-to-end fixture ran to completion", lambda: _e2e(case))
 
     if fail:
         print(f"\n{ok} passed, {fail} FAILED")

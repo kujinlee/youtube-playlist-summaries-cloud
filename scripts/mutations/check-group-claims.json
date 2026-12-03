@@ -121,12 +121,12 @@
   "expect": "a re-WRAPPED dek with identical words is NOT refused"
  },
  {
-  "name": "a raise's message reaches the [FAIL] line with its got-delimiter unbroken, moving the harness's split (backlog #798)",
+  "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
   "file": "scripts/check-group-claims.py",
   "edits": [
    [
-    "    return fixture_git.raised(exc)",
-    "    return f\"RAISED {type(exc).__name__}: {exc}\""
+    "        except Exception as e:                                # noqa: BLE001\n            v = _raised(e)",
+    "        except Exception as e:                                # noqa: BLE001\n            v = f\"raised {e!r}\""
    ]
   ],
   "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"

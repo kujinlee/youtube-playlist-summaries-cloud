@@ -279,13 +279,12 @@ def _self_test_body() -> int:
     def case(name, fn, should_raise=False):
         cases.append((name, fn, should_raise))
 
-    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
-    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
-    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
-    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    # backlog #798 r1 M2: the probe drives THIS suite's crash runner with a block that raises, and reads the `[FAIL]`
+    # line it printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge)
+    # — so the old f-string back in the runner's `except` turns this case red. Compared to True; no case name holds
+    # the delimiter.
     case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
-         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
-             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b")
+         lambda: __import__("fixture_git").runner_attributes_raise(lambda n, t: run_one(n, t, False)))
 
     # documented_counts — the shape it must find, and the shapes that must fail loudly
     case("reads the documented pair", lambda: documented_counts("**2703 unit / 267 suites** green") == (2703, 267))
@@ -380,7 +379,8 @@ def _self_test_body() -> int:
         return False
     case("the absent-file message names the command that produces it", _absent_message_guides)
 
-    for name, fn, should_raise in cases:
+    def run_one(name, fn, should_raise) -> bool:
+        """One case, its line printed; True when it passed. The runner backlog #798's probe drives."""
         try:
             result = fn()
             passed = (not should_raise) and result is True
@@ -388,12 +388,15 @@ def _self_test_body() -> int:
             passed = should_raise
         except Exception as exc:  # noqa: BLE001 — a wrong exception type is a failed case
             print(f"  [FAIL] {name}: got {_raised(exc)!r} want no exception")
-            continue
+            return False
         if passed:
-            ok += 1
             print(f"  PASS  {name}")
         else:
             print(f"  [FAIL] {name}: got {passed!r} want {True!r}")
+        return passed
+
+    for name, fn, should_raise in cases:
+        ok += run_one(name, fn, should_raise)
     print(f"self-test: {ok}/{len(cases)} passed")
     return 0 if ok == len(cases) else 1
 

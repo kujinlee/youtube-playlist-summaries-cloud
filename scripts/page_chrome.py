@@ -1518,13 +1518,21 @@ def _self_test_body() -> int:
             fail += 1
             print(f"  [FAIL] {name}: got {got!r} want {want!r}")
 
-    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
-    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
-    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
-    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
-    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
-         (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
-             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
+    def _ran_to_end(name, thunk):
+        """`thunk()`; a crash in it is a NAMED red case, never an empty report (see `_body` below)."""
+        try:
+            thunk()
+        except Exception as _e:
+            case(name, _raised(_e), "ok")
+
+    # backlog #798 r1 M2: the probe drives THIS suite's crash runner with a block that raises, and reads the `[FAIL]`
+    # line it printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge)
+    # — so the old f-string back in the runner's `except` turns this case red. Compared to True; no case name holds
+    # the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(_ran_to_end)
+    ok, fail = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)", _attributes, True)
 
     # ⛔ THE BODY IS WRAPPED SO AN ABORT BECOMES A NAMED FAILING CASE. This protection
     # existed in `brief-compose.self_test` and never reached here — a sibling the class
@@ -2812,11 +2820,7 @@ console.log(JSON.stringify(REP));
         case("a colour that is not hex is refused, never measured", _not_hex("red"), True)
 
 
-    try:
-        _body()
-    except Exception as _e:
-        case("the suite runs to completion without raising",
-             _raised(_e), "ok")
+    _ran_to_end("the suite runs to completion without raising", _body)
     print(f"\n{ok}/{ok + fail} passed")
     return 1 if fail else 0
 

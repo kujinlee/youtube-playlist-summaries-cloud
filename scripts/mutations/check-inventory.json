@@ -1587,12 +1587,12 @@
   "expect": "an inventory scan that is a list exits 2, CANNOT RUN, never a traceback"
  },
  {
-  "name": "a raise's message reaches the [FAIL] line with its got-delimiter unbroken, moving the harness's split (backlog #798)",
+  "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
   "file": "scripts/check-inventory.py",
   "edits": [
    [
-    "    return fixture_git.raised(exc)",
-    "    return f\"RAISED {type(exc).__name__}: {exc}\""
+    "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = _raised(e)",
+    "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = f\"RAISED {type(e).__name__}: {e}\""
    ]
   ],
   "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"

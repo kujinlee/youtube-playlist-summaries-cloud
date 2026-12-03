@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONE owner for the environment a self-test fixture runs `git` in (backlog #373).
 
-    python3 scripts/fixture_git.py --self-test  # 67 cases
+    python3 scripts/fixture_git.py --self-test  # 69 cases
 
 ⛔ WHY THIS EXISTS. A fixture that builds a repository under a temp directory and runs `git` with the
 caller's environment is not working in that directory when the caller exported `GIT_DIR` (a git hook
@@ -178,12 +178,41 @@ def suite_rc(passed: int, ran: int, not_run: int) -> int:
 # raise whose message holds that delimiter moves the split and the case becomes unattributable to the mutation
 # harness. A suite's runner reports a raise as `raised(exc)`, never as `{exc}`: the message is cut to 200
 # characters and every `": got"` in it loses its space — with or without the trailing space, so a message that
-# ENDS in `": got"` cannot meet a printed `" want"` and form one. The shape `peer-sites._raise_line` uses
-# (backlog #775). It lives here because every suite already imports this module inside `--self-test`, so it
-# adds no load edge.
-def raised(exc: BaseException, prefix: str = "RAISED") -> str:
-    """`<prefix> <ExcType>: <message>`, the message cut to 200 characters with the got-delimiter broken up."""
-    return f"{prefix} {type(exc).__name__}: {str(exc)[:200].replace(': got', ':got')}"
+# ENDS in `": got"` cannot meet a printed `" want"` and form one. The break-up runs over the SEPARATOR as well as
+# the message (r1 M1): this function's own `": "` followed by a message that STARTS with `got` re-formed the
+# delimiter. The shape `peer-sites._raise_line` uses (backlog #775) — that one repr's the message, so its opening
+# quote keeps a leading `got` apart. It lives here because every suite already imports this module inside
+# `--self-test`, so it adds no load edge.
+def raised(exc: BaseException, prefix: str = "RAISED", limit: "int | None" = 200) -> str:
+    """`<prefix> <ExcType>: <message>`, the message cut to `limit` characters (None: not cut) with the
+    got-delimiter broken up — in the message AND across the `": "` that joins it."""
+    msg = str(exc) if limit is None else str(exc)[:limit]
+    return f"{prefix} {type(exc).__name__}" + f": {msg}".replace(": got", ":got")
+
+
+def runner_attributes_raise(drive) -> bool:
+    """Drive a suite's REAL runner with a case that raises (backlog #798 r1 M2). PURE but for the capture.
+
+    `drive(name, thunk)` must hand the suite's own runner a case named `name` whose `thunk` raises. The message
+    both STARTS with `got ` and holds `": got "`, so a runner that interpolates the exception itself — rather
+    than through `raised` — prints a `[FAIL]` line whose LAST `": got "` sits inside the message. True when the
+    `[FAIL]` lines it printed (stdout and stderr) parse back, by `check-plan-code.parse_fail_names`'s rule, to
+    exactly `[name]`; a raise out of `drive` is False. The CALLER restores its own pass/fail counters: the probe
+    case is red by construction, and only the caller can see them."""
+    import contextlib
+    import io
+    name = "a: b"
+
+    def boom():
+        raise ValueError("got 1: got 2")
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            drive(name, boom)
+    except Exception:                                   # noqa: BLE001 - a runner that lets the raise out failed
+        return False
+    return [l.strip()[7:].rsplit(": got ", 1)[0].strip()
+            for l in buf.getvalue().split("\n") if l.strip().startswith("[FAIL] ")] == [name]
 
 
 def _self_test() -> int:
@@ -503,6 +532,29 @@ def _self_test_body() -> int:
                           len(_r(ValueError("x" * 5000))) < 300,
                           _r(KeyError("k"), "raised").startswith("raised KeyError: "))),
          (True, True, True, True))
+    # r1 M1: the `": "` this function adds, followed by a message STARTING with `got`, re-formed the delimiter.
+    case("raised: a message that STARTS with got (or is just got) still parses back to the case name, and "
+         "limit=None keeps the whole message",
+         attempt(lambda: [_parsed(f"[FAIL] a: b: got {_r(ValueError(m))} want 1") == "a: b"
+                          for m in ("got 3 want 4", "got ", "got", "x: got")]
+                 + [len(_r(ValueError("x" * 5000), limit=None)) > 5000]),
+         [True, True, True, True, True])
+
+    # r1 M2: the probe drives a runner, so it must tell one that prints through `raised` from one that does not.
+    def _runner(fmt):
+        def run(name, thunk):
+            try:
+                thunk()
+            except Exception as exc:                    # noqa: BLE001
+                print(f"[FAIL] {name}: got {fmt(exc)!r} want 1")
+        return run
+    _probe = globals().get("runner_attributes_raise")
+    case("runner_attributes_raise: True for a runner printing through raised, False for one interpolating the "
+         "exception, False for one that lets the raise out",
+         attempt(lambda: (_probe(_runner(_r)),
+                          _probe(_runner(lambda e: f"raised {type(e).__name__}: {e}")),
+                          _probe(lambda n, t: t()))),
+         (True, False, False))
 
     failures = sum(1 for _, ok in cases if not ok)
     print(f"\n{len(cases) - failures}/{len(cases)} self-test cases passed")

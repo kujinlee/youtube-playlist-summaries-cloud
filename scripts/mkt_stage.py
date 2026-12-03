@@ -667,13 +667,15 @@ def _self_test_body() -> int:
             fail += 1
             print(f"[FAIL] {name}: got {got!r} want {want!r}")
 
-    # backlog #798: a raise is reported through `_raised`, so its `[FAIL]` line parses back to the case name even
-    # when the message holds the got-delimiter. The split is `check-plan-code.parse_fail_names`'s rule, typed
-    # as a literal so this suite takes no import edge. Compared to True, never to the parsed string, and no case
-    # name holds the delimiter: a failing case prints its `got`, which would move the split (peer-sites r1 M1).
+    # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
+    # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
+    # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
+    # construction, so the counters are restored around it. Compared to True; no case name holds the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(lambda n, t: case(n, t, 1))
+    ok, fail = _counts
     case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
-         lambda: (f"[FAIL] a: b: got {_raised(ValueError('x: got y'))!r} want 1")
-             .strip()[7:].rsplit(": got ", 1)[0].strip() == "a: b", True)
+         lambda: _attributes, True)
 
     def raises(fn):
         """The CannotRun message `fn` raised, or what it returned instead (a red case either way)."""
