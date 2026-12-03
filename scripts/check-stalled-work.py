@@ -84,7 +84,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 255 cases
+    python3 scripts/check-stalled-work.py --self-test  # 254 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -147,7 +147,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CLEAR, STALLED_RC, CANNOT_RUN = 0, 1, 2
 STALLED_STATES = ("STALE-AGENDA", "STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT", "DIRTY-NO-CI", "UNPROCESSED")
-HALF_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-(?P<who>claude|codex)\.md$")
+
+
+def _load_review_rounds():
+    """check-review-rounds.py, loaded by path beside this file, no bytecode written (the per-prompt hook writes none).
+    backlog #793: it OWNS the review-half filename shape; codex-review.py refuses a prompt of that shape through the
+    same object, so what --scratch reports and what codex-review refuses cannot drift."""
+    spec = importlib.util.spec_from_file_location("_review_rounds_for_stalled_work",
+                                                  Path(__file__).with_name("check-review-rounds.py"))
+    mod = importlib.util.module_from_spec(spec)
+    saved_rr, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = saved_rr
+    return mod
+
+
+HALF_RE = _load_review_rounds().HALF_NAME_RE
 COORD_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-coordinator\.md$")
 MAINLINE = "refs/remotes/origin/master"
 # backlog #545 r1 (Claude R1-F3): the ONLY base a `pull_request` workflow runs for — ci.yml and schema-gates.yml
@@ -2106,7 +2123,9 @@ def _self_test_body() -> int:
         check("main without --hook prints EVERY line: all 10 unfolded halves, uncapped",
               lambda: sum(ln.startswith("UNPROCESSED") for ln in MC[1].split("\n")), 10)
         MK = _drive_main(["--repo", str(QUIET), "--scratch", str(many), "--hook"], "{}", [], NOW)
-        MKB = json.loads(MK[1])["hookSpecificOutput"]["additionalContext"].split("\n")
+        # #793 r1 L-d: an EMPTY block (an owner that stops matching these names) reads as no lines, so the
+        # check below reports a FAIL and the suite reaches the identity case, never a JSONDecodeError here.
+        MKB = json.loads(MK[1])["hookSpecificOutput"]["additionalContext"].split("\n") if MK[1] else []
         check("main --hook: the block holds 8 of the 10, the OLDEST, then the summary naming all 10",
               lambda: ([ln.split()[2] for ln in MKB if ln.startswith("UNPROCESSED")], MKB[-1].split(" (")[0]),
               ([f"many{i}" for i in range(9, 1, -1)], "stalled-work: showing 8 of 10"))
@@ -2324,10 +2343,11 @@ def _self_test_body() -> int:
         os.environ.update(saved)
         shutil.rmtree(tmp, ignore_errors=True)
 
-    # ── backlog #614: codex-review.py REFUSES a prompt named like a review half, by a LITERAL TWIN of HALF_RE ──────
-    # codex-review.py ships in the marketplace package 'recall'; this file is an exclusion, so the twin cannot be an
-    # import there (check-shipping-sets.py, PR #678). The binding lives HERE instead: an edge from this unshipped file
-    # into a shipped one grows no package. Loaded by path, no bytecode written.
+    # ── backlog #614: codex-review.py REFUSES a prompt named like a review half ──────────────────────────────────
+    # Both files take the shape from check-review-rounds.py (backlog #793), so there is no twin to compare. The ⭐
+    # identity case stays HERE, the file that can see both answers: codex-review.py may not import this one (it would
+    # pull this unshipped reporter into the closure that reaches codex-review, check-shipping-sets.py, PR #678).
+    # Loaded by path, no bytecode written.
     def _codex_review():
         spec = importlib.util.spec_from_file_location("_codex_review_for_stalled_work",
                                                       Path(__file__).with_name("codex-review.py"))
@@ -2339,8 +2359,6 @@ def _self_test_body() -> int:
             sys.dont_write_bytecode = saved_b
         return mod
     cr = _codex_review()
-    check("#614 twin: codex-review's HALF_NAME_RE is this file's HALF_RE, character for character (edit both or neither)",
-          lambda: (cr.HALF_NAME_RE.pattern, cr.HALF_NAME_RE.flags), (HALF_RE.pattern, HALF_RE.flags))
     # ⭐ IDENTITY over an INDEPENDENT literal list (never either side's own set), holding both answers: refused by
     # codex-review exactly when --scratch would REPORT the name (`unfolded` with no coordinator doc).
     names614 = ("s6-r1-codex.md", "w2spec-r12-claude.md", "a-b-r3-claude.md", "s6-r1-coordinator.md",

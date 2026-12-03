@@ -2949,6 +2949,11 @@ def _self_test_body() -> int:
         # `codex-review.py` (its self-test binds codex-review's literal HALF_NAME_RE twin, by load). An edge from the
         # unshipped reporter into a shipped file grows no package (`--map`: 0 gaps); the reverse import, first tried,
         # pulled the reporter and its hook into package 'recall'. Lost: 0.
+        # ⟳ 2026-12-02 backlog #793 (branch half-name-owner): 373 + 1 = 374 / e2f8524dfab05e3d, diffed (sorted sets)
+        # against origin/master's `git archive` (30113ca4), which reproduces 373 / f3a447f013192ec9. Gained:
+        # `check-stalled-work.py` -> `check-review-rounds.py` (it loads the half-name shape's one owner by path). The
+        # edge to `codex-review.py` stays (the ⭐ #614 identity case). Both targets are exclusions (`--map`: 0 gaps).
+        # Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2960,7 +2965,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (373, "f3a447f013192ec9", []))
+             (374, "e2f8524dfab05e3d", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
