@@ -4401,15 +4401,37 @@
     "expect": "⛔ r1: a table that is not UTF-8 is (None, a reason), never a crash of every shard"
   },
   {
-    "name": "backlog #588 r1: an uncosted target bigger than a shard's share is priced at the defaults",
+    "name": "backlog #649: the per-target clause comes back — an unpriced target over one shard's share is refused again",
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        if uncosted[t] > share:",
-        "        if False:"
+        "    uncosted = {m[\"file\"] for m in muts if m[\"file\"] not in costs[\"targets\"]}\n",
+        "    uncosted = {m[\"file\"] for m in muts if m[\"file\"] not in costs[\"targets\"]}\n    if any(sum(1 for m in muts if m[\"file\"] == t) > 4 for t in uncosted):\n        return \"an unpriced target is over one shard's share\"\n"
       ]
     ],
-    "expect": "...and an uncosted target bigger than one shard's share is refused even at 95% — 5 entries, share 4"
+    "expect": "⛔ #649: an unpriced target OVER one shard's share (5 entries, share 4 at N=30) is cut by the table and DEALT — approved, at most ceil(5/30) = 1 of it in any shard, round-robin's own most, and the line says dealt"
+  },
+  {
+    "name": "backlog #649: the coverage rule counts unpriced TARGETS where it must count ENTRIES",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    priced = sum(1 for m in muts if m[\"file\"] in costs[\"targets\"])",
+        "    priced = len(muts) - len(uncosted)"
+      ]
+    ],
+    "expect": "...ONE MORE uncosted entry is under 95%, and the table is not used"
+  },
+  {
+    "name": "backlog #649: the refusal text says 'manifest entries' again, the r1 model, while it judges the pool",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        return (f\"the cost table prices {priced} of the {len(muts)} entries this run partitions, under \"",
+        "        return (f\"the cost table prices {priced} of {len(muts)} manifest entries, under \""
+      ]
+    ],
+    "expect": "⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no 'manifest entries', no 'share', no 'block'; the fallback line carries it; and that run's shard is round-robin's"
   },
   {
     "name": "backlog #588 r1: a table pricing under 95% of the manifest is used",
@@ -4427,11 +4449,11 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    why = cost_coverage(costs, muts, total)",
+        "    why = cost_coverage(costs, muts)",
         "    why = None"
       ]
     ],
-    "expect": "⭐ r1: sweep_costs_for is the table when it covers the manifest, else (None, the coverage reason) — 60 uncosted entries over a share of 36"
+    "expect": "⭐ r1: sweep_costs_for is the table when it covers the list, else (None, the coverage reason) — 60 uncosted entries beside 192 priced is 76%"
   },
   {
     "name": "backlog #588 r1: the run reads the table without the coverage rule, so the run and main disagree",
