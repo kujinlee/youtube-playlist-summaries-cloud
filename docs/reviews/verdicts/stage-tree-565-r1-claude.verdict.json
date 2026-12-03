@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/stage-tree-565-r1-claude.md": "100644 a7f44712d81fa63a038136be91a54231f66211f4",
+    "docs/reviews/codex/stage-tree-565-r1-codex.md": "100644 24c0a01c16b242041c09b94a6380ab4e047c5554",
+    "docs/reviews/verdicts/stage-tree-565-r1-codex.verdict.json": "100644 7815e8f4557cc629692d0d11bb9d4c39a5d3203d"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "70448ad64f2984f5f34f54cd74b717ca481722c7",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-565-r1-claude.txt",
+  "reason": "claude half filed: 10158 chars, names 70448ad64f29",
+  "refused": false,
+  "review": "stage-tree-565-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/stage-tree-565",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
