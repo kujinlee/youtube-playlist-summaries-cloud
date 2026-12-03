@@ -2,7 +2,7 @@
 """What does the review loop do next? — answered from recorded evidence, not recall.
 
     python3 scripts/check-review-decision.py              # decide for the current branch
-    python3 scripts/check-review-decision.py --self-test  # 196 cases
+    python3 scripts/check-review-decision.py --self-test  # 198 cases
 
 WHY THIS EXISTS
 ---------------
@@ -763,7 +763,7 @@ def declared_subject(text: str) -> "str | None":
     return value.strip() or None
 
 
-def round_owner(name: str, text: str) -> "tuple[str, int | None] | None":
+def round_owner(name: str, text: "str | None") -> "tuple[str, int | None] | None":
     """PURE. THE ONE PLACE a round file's NAME and HEADER are reconciled.
 
     Returns `(subject, round)`, or None for a file that is not a round file. `round` is the header's `round:`
@@ -775,10 +775,14 @@ def round_owner(name: str, text: str) -> "tuple[str, int | None] | None":
       3. no header subject, and the name could mean more than one subject (`a-r4-findings-r1`);
       4. the name is exactly `<subject>-rN-coordinator.md` and the header's `round:` is another number
          (a SUFFIXED name is exempt: `-r4-phase6` is legitimately round 5).
+      5. the file could not be read as text (`text` is None; r4 BLOCKER) — refused for its NAME's candidates
+         only, so one unreadable file never breaks an unrelated subject's read.
     Measured 2026-12-03 over the 987 round files in `docs/reviews/coordinator`: 0 refusals."""
     claims = name_claims(name)
     if claims is None:
         return None
+    if text is None:
+        raise RoundRefusal(name, claims, "it cannot be read as UTF-8 text — fix or remove it")
     declared = declared_subject(text)
     strict = ROUND_FILE.match(name)
     if declared is not None:
@@ -824,10 +828,20 @@ def round_index(files: "list[tuple[str, str]]") -> "tuple[dict[str, list[str]], 
     return owned, refused
 
 
-def read_round_files(d: "Path | None" = None) -> "list[tuple[str, str]]":
-    """`(name, text)` for every file in the coordinator directory whose NAME could be a round file."""
+def read_round_files(d: "Path | None" = None) -> "list[tuple[str, str | None]]":
+    """`(name, text)` for every file in the coordinator directory whose NAME could be a round file. `text` is
+    None for a file that cannot be read as UTF-8: `round_owner` refuses it for its own candidates only (r4
+    BLOCKER — read eagerly, one bad file raised for EVERY subject, and the message did not name it)."""
     d = d or REPO / "docs" / "reviews" / "coordinator"
-    return [(f.name, f.read_text()) for f in sorted(d.iterdir()) if name_claims(f.name) is not None]
+    out = []
+    for f in sorted(d.iterdir()):
+        if name_claims(f.name) is None:
+            continue
+        try:
+            out.append((f.name, f.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError):
+            out.append((f.name, None))
+    return out
 
 
 def recorded_subjects(files: "list[tuple[str, str]]") -> list[str]:
@@ -1680,6 +1694,18 @@ def _self_test_body() -> int:
          _h1("# t\n" + _open.format("a   # slice a"))[0], ([1, 2, 3], "ROUND_OWED"))
     case("#661 r3 H1 (quoted block) a header-less `a-r3` whose later yaml block names `zz` REFUSES for a",
          _h1("# no header\n\nprose\n\n```yaml\nsubject: zz\nround: 9\n```\n")[0], "RAISED ValueError")
+    def _unreadable():
+        """r4 BLOCKER: a-r1 (clean) beside an invalid-UTF-8 `zz-r1`: a reads [1]; zz refuses NAMING the file."""
+        with tempfile.TemporaryDirectory() as _t:
+            (Path(_t) / "a-r1-coordinator.md").write_text("# t\n" + _hs.format("a", 1))
+            (Path(_t) / "zz-r1-coordinator.md").write_bytes(b"# t\n\xff\xfe not utf-8\n")
+            return (_try(lambda: [r["round"] for r in rounds_for("a", Path(_t))]),
+                    "zz-r1-coordinator.md" in (_msg(lambda: rounds_for("zz", Path(_t))) or ""))
+    _unr = _unreadable()
+    case("#661 r4 BLOCKER an unreadable unrelated round file leaves a's read untouched",
+         _unr[0], [1])
+    case("#661 r4 BLOCKER ...and the read of the subject its name claims REFUSES naming the file",
+         _unr[1], True)
     def _own(name, text=""):
         try:
             return round_owner(name, text)

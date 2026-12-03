@@ -807,5 +807,18 @@
     "expect": [
       "#661 r3 L2 (#805) a file whose header names the SHORTER subject is recorded under it, not as a slice"
     ]
+  },
+  {
+    "name": "r4 BLOCKER: an unreadable round file raises for every subject instead of refusing for its own",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        except (OSError, UnicodeDecodeError):\n            out.append((f.name, None))",
+        "        except (OSError, UnicodeDecodeError):\n            raise"
+      ]
+    ],
+    "expect": [
+      "#661 r4 BLOCKER an unreadable unrelated round file leaves a's read untouched"
+    ]
   }
 ]
