@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One reporter and one exit rule for a guard's `--self-test`, so the mutation harness can STOP a suite early.
 
-    python3 scripts/suite_stop.py --self-test  # 30 cases
+    python3 scripts/suite_stop.py --self-test  # 31 cases
 
 WHY THIS EXISTS (backlog #481, plan `docs/superpowers/plans/2026-12-03-mutation-early-stop.md` D2). The
 mutation harness runs a guard's whole suite for every mutant, though a kill is decided the moment the cases
@@ -17,7 +17,9 @@ FAILED), `{"probe": "first", "nonce": "<n>"}` (stop at the first record, rc 6) o
 
 THE EXIT RULE. Full run: `fixture_git.suite_rc(...)`, then the `tail` only when no case failed (None, 1 or
 2). Stopped: 5 (`STOPPED_RC`). Stop probe: 6 (`PROBE_RC`). A failed `fatal=2` record: 2 in both modes. A
-stop the body swallowed: 2. `run` registers ONE `atexit` hook that prints `suite_stop: exit <rc> <nonce>` as
+stop the body swallowed: 2 — whether nothing records after the swallow, or a later record raises the stop AGAIN
+and that second raise reaches `run` (`Stopped` raised more than once; case 7b). So a body whose `finally:`
+records during a stop is rc 2 too: conservative, and loud (its stop probe fails, F1). `run` registers ONE `atexit` hook that prints `suite_stop: exit <rc> <nonce>` as
 the last stdout line (only when a nonce was given), flushes, and calls `os._exit(rc)`, so the process's rc is
 the module's rc whatever the wrapper does after `run`.
 
@@ -61,6 +63,7 @@ class State:
         self.ran = 0
         self.passed = 0
         self.fired = False    # the stop was raised
+        self.raised = 0       # how many times `Stopped` was raised: a second raise means the body caught the first
         self.reached = False  # ...and `Stopped` reached `run`
         self.fatal = None
 
@@ -84,6 +87,7 @@ class State:
             self._count("record off the main thread", False, None)
             return
         if self.fired:
+            self.raised += 1
             raise Stopped()
         refusal = self._refusal(name)
         if refusal is not None:
@@ -97,6 +101,7 @@ class State:
                 self.fatal = fatal
         if self.probe == "first" or (self.wants and not self.left):
             self.fired = True
+            self.raised += 1
             raise Stopped()
         if not passed and fatal is not None:
             raise Fatal()
@@ -176,7 +181,9 @@ def _collect(body, summary, tail=None, stop=None):
         pass
     except BaseException as e:  # noqa: BLE001 — any other end of the body is a FAILED case, never a pass
         st._count(f"suite body ended early: {type(e).__name__}", False, None)
-    swallowed = st.fired and not st.reached
+    # A stop is SWALLOWED when it never reached `run`, or when it reached it only on a LATER raise: the body caught
+    # the first one and went on (build-481 r1 L3). Either way code the full run never reaches ran, so rc 2.
+    swallowed = st.fired and (not st.reached or st.raised > 1)
     if swallowed:
         print("stop swallowed")
     full = not (swallowed or st.reached or st.fatal == 2)
@@ -360,6 +367,18 @@ def _self_test_body() -> int:
         rc, out, st = drive(swallow, stop=at("c2"))
         case("7 a swallowed stop with later work: rc 2 and 'stop swallowed' (F3)",
              (rc, "stop swallowed" in out, side.exists()), (2, True, True))
+
+        # 7b ─ swallowed stop, then a LATER record whose sticky re-raise reaches `run` (build-481 r1 L3)
+        def reraised(st):
+            st.record("c1", True)
+            try:
+                st.record("c2", False)
+            except BaseException:  # noqa: BLE001 — the body under test swallows the stop on purpose
+                pass
+            st.record("c3", True)
+        rc, out, st = drive(reraised, stop=at("c2"))
+        case("7b a swallowed stop whose LATER record re-raises it to run: rc 2 and 'stop swallowed', never 5 (F3)",
+             (rc, "stop swallowed" in out), (2, True))
 
         # 8 ─ the module prints the failure line
         rc, out, st = drive(lambda st: st.record("a", False, "got 1 want 2"))
