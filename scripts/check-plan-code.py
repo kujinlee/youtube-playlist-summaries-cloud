@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 565 cases
+    python3 scripts/check-plan-code.py --self-test          # 577 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2727,8 +2727,13 @@ STOP_TOKEN = "suite_stop: exit"         # suite_stop.TOKEN
 RED_PROBE = "suite_stop red probe"      # suite_stop.RED_PROBE
 STOP_FLAG = "--suite-stop"
 STOP_CONST = "MUTATION_EARLY_STOP"
-STOP_NAMES = ("suite_stop", "suite-stop", STOP_CONST, "atexit", "_exit", "sys.exit", "SystemExit", "os.kill",
-              "signal", "abort")
+# Substrings, so a near-miss spelling is caught too (build-481 r1 H1, M2): "exec" is the whole `os.exec*` family (and the
+# builtin `exec`), "kill" is `os.kill`, `killpg`, a bare `kill` and `pkill`, "argv" is any read of the process's
+# arguments, where the stop travels. A self-test case enumerates `dir(os)` independently and routes every name in it
+# that ends or replaces the process; a word that merely CONTAINS one ("executed") is routed too, which costs a full
+# run and never a verdict.
+STOP_NAMES = ("suite_stop", "suite-stop", STOP_CONST, "atexit", "_exit", "sys.exit", "SystemExit", "exec", "kill",
+              "signal", "abort", "ctypes", "faulthandler", "argv")
 EXIT_ENTRIES = ("_self_test", "self_test")
 
 
@@ -2758,9 +2763,49 @@ def opts_in(src: str) -> "tuple[bool, str | None]":
         return False, None
     if len(bound) > 1:
         return False, f"`{STOP_CONST}` is bound {len(bound)} times at module level; bind it ONCE, to True"
-    if isinstance(bound[0], ast.Constant) and bound[0].value is True:
-        return True, None
-    return False, f"`{STOP_CONST}` is bound to something other than the literal True; the opt-in is `= True` only"
+    if not (isinstance(bound[0], ast.Constant) and bound[0].value is True):
+        return False, f"`{STOP_CONST}` is bound to something other than the literal True; the opt-in is `= True` only"
+    alias = _alias_problem(tree)
+    if alias is not None:
+        return False, f"opted in, but {alias}; `stop_routing` reads the exit path in the plain form only"
+    return True, None
+
+
+def _alias_problem(tree) -> "str | None":
+    """PURE. Why an opted-in source's exit path is not in the PLAIN form `exit_path_lines` reads, or None
+    (build-481 r1 L2): `suite_stop` imported under another name or `from suite_stop import ...`; the name
+    `suite_stop` used except as `suite_stop.<attr>`; `suite_stop.run` used except as the function of a call; an
+    entry (`EXIT_ENTRIES`) reached as an attribute (`mod._self_test`) or used by name except as the function of a
+    call (`f = _self_test`). Any of these would put an exit-path call where the place rule cannot see it.
+    ⚠ BOUND: a name BUILT at runtime (`importlib.import_module("suite_" + "stop")`, `getattr(m, "run")`) is not
+    seen — the row-2 class of the plan, an exit that is not spelled."""
+    parents = {}
+    for p in ast.walk(tree):
+        for c in ast.iter_child_nodes(p):
+            parents[c] = p
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "suite_stop" and a.asname not in (None, "suite_stop"):
+                    return f"it imports suite_stop as {a.asname!r}"
+        elif isinstance(node, ast.ImportFrom) and node.module == "suite_stop":
+            return "it imports names FROM suite_stop"
+        elif isinstance(node, ast.Name) and node.id == "suite_stop":
+            up = parents.get(node)
+            if not (isinstance(up, ast.Attribute) and up.value is node):
+                return "it uses the name `suite_stop` other than as `suite_stop.<attr>`"
+        elif (isinstance(node, ast.Attribute) and node.attr == "run" and isinstance(node.value, ast.Name)
+              and node.value.id == "suite_stop"):
+            up = parents.get(node)
+            if not (isinstance(up, ast.Call) and up.func is node):
+                return "it uses `suite_stop.run` other than by calling it"
+        elif isinstance(node, ast.Attribute) and node.attr in EXIT_ENTRIES:
+            return f"it reaches the entry `{node.attr}` as an attribute"
+        elif isinstance(node, ast.Name) and node.id in EXIT_ENTRIES:
+            up = parents.get(node)
+            if not (isinstance(up, ast.Call) and up.func is node):
+                return f"it uses the entry `{node.id}` other than by calling it"
+    return None
 
 
 def _span(node) -> "tuple[int, int]":
@@ -2820,14 +2865,52 @@ def exit_path_lines(src: str) -> "tuple[tuple[int, int], ...] | None":
     return tuple(spans)
 
 
+def edit_places(clean_src: str, edits: list) -> "list[tuple[int, int]] | None":
+    """PURE. Where in the CLEAN source each edit applies, as the harness applies them — IN ORDER, each to the text
+    the earlier ones left (`run_mutations`) — as 1-based (first, last) clean lines; or None when some edit's find
+    text is not EXACTLY once in the text it is applied to (the harness refuses that entry; its place is unread).
+    Text an earlier edit inserted stands for the clean lines that edit replaced (build-481 r1 M1: the place of a
+    later edit is never read from the clean source's first occurrence)."""
+    pieces = [(clean_src, 0, len(clean_src), True)]   # (text, clean start, clean end, an exact clean slice?)
+    places = []
+    for find, repl in edits:
+        cur = "".join(t for t, *_ in pieces)
+        if not find or cur.count(find) != 1:
+            return None
+        at = cur.index(find)
+        end = at + len(find)
+        out, lo, hi, pos = [], None, None, 0
+        for t, a, b, exact in pieces:
+            s0, s1 = pos, pos + len(t)
+            pos = s1
+            if s1 <= at or s0 >= end:
+                out.append((t, a, b, exact))
+                continue
+            i, j = max(at, s0) - s0, min(end, s1) - s0
+            ca, cb = (a + i, a + j) if exact else (a, b)
+            lo = ca if lo is None else min(lo, ca)
+            hi = cb if hi is None else max(hi, cb)
+            if i:                       # the part before the find text stays as it was
+                out.append((t[:i], a, a + i, True) if exact else (t[:i], a, b, False))
+            if s1 >= end:               # the last piece the find text touches: the replacement, then the rest
+                out.append((repl, lo, hi, False))
+                if j < len(t):
+                    out.append((t[j:], a + j, b, True) if exact else (t[j:], a, b, False))
+        pieces = out
+        first = clean_src.count("\n", 0, lo) + 1
+        last = clean_src.count("\n", 0, max(lo, hi - 1)) + 1
+        places.append((first, last))
+    return places
+
+
 def stop_routing(clean_src: str, entry: dict) -> "str | None":
     """PURE. Why this manifest entry must run FULL, with no stop (D7, F8) — or None when it may be stopped.
     It reads the CLEAN source by `ast` and the entry's edits; it executes nothing.
 
     1. BY NAME: any edit's find OR replacement text holds a member of `STOP_NAMES`.
-    2. BY PLACE: any edit's find text, where it lies in the clean source, overlaps a span of `exit_path_lines`.
-       A find text absent from the clean source (it binds only after an earlier edit) is routed too: its place
-       cannot be read.
+    2. BY PLACE: any edit's place (`edit_places`: where the harness applies it, edits in order) overlaps a span of
+       `exit_path_lines`. An edit whose find text is not exactly once where it is applied is routed too: its
+       place cannot be read.
 
     ⚠ BOUNDS — a conservative rule over AUTHORED edits, never a proof that the rest cannot reach the exit path:
       * (backlog #808, r5 M2) THE FLAG'S CARRIER IS NOT ROUTED. A guard's dispatch that hands `--suite-stop` to its
@@ -2835,8 +2918,15 @@ def stop_routing(clean_src: str, entry: dict) -> "str | None":
         span above or the edit spells a `STOP_NAMES` member. A mutant there that loses the stop runs FULL with the
         stop GIVEN: rc 1 with its wants red is F2 (NOT CHECKED), rc 0 a survivor — never a false KILLED, because a
         stopped kill needs rc 5 AND this run's nonce in the last line, which only `suite_stop`'s hook prints;
-      * (backlog #808, r5 L3) a mutant can read the stop from `sys.argv` without spelling a `STOP_NAMES` member.
-        It is not routed; whatever it does, a kill still needs the token with this run's nonce (F5).
+      * (build-481 r1 M2) A MUTANT THAT READS THE STOP. The nonce does NOT cover this: the stop `suite_stop` prints
+        is legitimate, so a mutant that only BEHAVES differently when the stop is present (`len(sys.argv) > 2`) can
+        fail its wants in the stopped run alone — a false KILLED. Routed when an edit spells `argv` (a member).
+        NOT routed, and not caught: a read that spells no member — `/proc/self/cmdline`, a frame walk to the
+        entry's `stop` parameter (`sys._getframe`, `inspect`), or a name built at runtime;
+      * (build-481 r1 H1) a process-ending call is routed when SPELLED (`exec`, `kill`, `_exit`, `abort`, ...); one
+        reached by a name built at runtime (`getattr(os, "_ex" + "it")`) is the plan's row-2 class, not routed;
+      * (build-481 r1 L2) the exit path is read in the PLAIN form only; `opts_in` refuses an opted-in source that
+        aliases `suite_stop`, `suite_stop.run` or an entry (`_alias_problem`).
     """
     edits = entry.get("edits") or []
     for find, repl in edits:
@@ -2846,12 +2936,11 @@ def stop_routing(clean_src: str, entry: dict) -> "str | None":
     spans = exit_path_lines(clean_src)
     if spans is None:
         return "the clean source does not parse, so its exit path cannot be read (routed FULL)"
-    for find, _repl in edits:
-        at = clean_src.find(find)
-        if at < 0:
-            return "an edit's find text is not in the clean source, so its place cannot be read (routed FULL)"
-        first = clean_src.count("\n", 0, at) + 1
-        last = first + find.count("\n")
+    places = edit_places(clean_src, edits)
+    if places is None:
+        return ("an edit's find text is not exactly once in the text the harness applies it to, so its place "
+                "cannot be read (routed FULL)")
+    for first, last in places:
         for a, b in spans:
             if first <= b and a <= last:
                 return f"an edit lies on the exit path, lines {a}-{b} of the clean source (routed FULL by place)"
@@ -3695,7 +3784,7 @@ def _self_test_early_stop(case) -> None:
     _place = lambda src, find: "by place" in (stop_routing(src, {"edits": [[find, find + " "]]}) or "")
     case("...an edit in the entry `_self_test` is routed by place", _place(_clean, "    return rc"), True)
     case("...an edit in the `__main__` block is routed by place",
-         _place(_clean, '        _l.write(json.dumps({"argv"'), True)
+         _place(_clean, '    with open('), True)
     _tl = ("import suite_stop\n\n\ndef _tail():\n    return None\n\n\ndef _b(st):\n    pass\n\n\n"
            "def _run(stop=None):\n    z = 0\n    return suite_stop.run(_b, 'x', tail=_tail, stop=stop)\n\n\n"
            "def h():\n    x = 1\n    if _self_test():\n        y = 2\n")
@@ -3708,6 +3797,37 @@ def _self_test_early_stop(case) -> None:
     case("...a find text absent from the clean source, or a source that does not parse, is routed FULL",
          (stop_routing(_clean, {"edits": [["nowhere at all", "x"]]}) is not None,
           stop_routing("def (\n", {"edits": [["def", "x"]]}) is not None), (True, True))
+    # build-481 r1 H1: an INDEPENDENT enumeration — every name of `os` that ends or replaces the process, spelled as
+    # `os.<name>(` and bare (`from os import <name>`), is routed by name. Read from `os`, never from STOP_NAMES.
+    _enders = sorted(n for n in dir(os) if n.startswith(("exec", "_exit", "abort")) or "kill" in n)
+    case("⭐ #481 H1: every process-ending name of `os` (exec*, kill*, _exit, abort), dotted or bare, is routed by name",
+         (len(_enders) >= 10, [n for n in _enders for sp in (f"os.{n}(", f"{n}(")
+                               if "by name" not in (stop_routing(_clean, {"edits": [[F, F + "\n    " + sp]]}) or "")]),
+         (True, []))
+    # build-481 r1 M2: a mutant that reads the stop from argv is routed (the nonce cannot see it)
+    case("⭐ #481 M2: an edit whose behaviour reads `sys.argv` is routed FULL by name",
+         "by name" in (stop_routing(_clean, {"edits": [[F, "def f():\n    return 2 if len(sys.argv) > 2 else 1"]]})
+                       or ""), True)
+    # build-481 r1 M1: edit 2's find text is twice in the CLEAN source; edit 1 consumes the first (in `_body`), so the
+    # harness applies edit 2 in `_self_test`, on the exit path. The place is read where the edit APPLIES.
+    _m1 = _es_fixture("/dev/null", body='    _h = "ZZZ"\n', wrap='    _z = "ZZZ"\n')
+    case("⭐ #481 M1: a later edit of a multi-edit entry is placed where the harness applies it — on the exit path — "
+         "while edit 1 alone, in `_body`, is not routed",
+         ("by place" in (stop_routing(_m1, {"edits": [['    _h = "ZZZ"', '    _h = "Y"'], ['"ZZZ"', '"ZZZ" ']]})
+                         or ""), stop_routing(_m1, {"edits": [['    _h = "ZZZ"', '    _h = "Y"']]})), (True, None))
+    case("...and an edit applied inside an earlier edit's replacement takes that edit's place (not routed in `_body`)",
+         stop_routing(_m1, {"edits": [['    _h = "ZZZ"', '    _h = "QQQ"'], ['"QQQ"', '"R"']]}), None)
+    # build-481 r1 L2: an aliased exit path is a load problem, never opted in
+    _l2 = "MUTATION_EARLY_STOP = True\nimport suite_stop\n"
+    case("⭐ #481 L2: an opted-in source that aliases suite_stop, suite_stop.run or an entry is a LOAD PROBLEM",
+         [(o, w is not None) for o, w in (opts_in(_l2.replace("import suite_stop", "import suite_stop as ss")),
+                                          opts_in(_l2 + "from suite_stop import run\n"),
+                                          opts_in(_l2 + "m = suite_stop\n"),
+                                          opts_in(_l2 + "r = suite_stop.run\n"),
+                                          opts_in(_l2 + "mod._self_test()\n"),
+                                          opts_in(_l2 + "t = {'x': _self_test}\n"))], [(False, True)] * 6)
+    case("...while the plain form, `suite_stop.run(...)` and `_self_test(...)` called by name, opts in",
+         (opts_in(_clean), opts_in(_l2 + "suite_stop.run(b, 's')\n_self_test()\n")), ((True, None), (True, None)))
 
     # ── D4 on a stubbed suite: what the harness DOES with each output ──
     def _stub_suite(at_out):
@@ -3952,11 +4072,44 @@ def _self_test_early_stop(case) -> None:
         _rcC = control_parts(dd, "s.py", None)[0]
         case("⭐ #481 3: a CONTROL of an opted-in target runs with no stop and is green",
              (_rcC, [STOP_FLAG in r["argv"] for r in _runs()]), (0, [False]))
+        # build-481 r1 H1 (attack A): a LATER case that REPLACES the process. Stopped, the suite ends at the want: KILLED.
+        # Full, `g()` execs a child that exits 0 before anything is reported: SURVIVED. `exec` is a STOP_NAMES member,
+        # so the entry is routed FULL and gets the full verdict; with no member (the CONTROL) it is a false KILLED.
+        _exm = {"name": "ex", "file": "s.py", "expect": "f returns one",
+                "edits": [FMUT, ["def g():\n    return 2",
+                                 "def g():\n    os.execv(sys.executable, [sys.executable, '-c', 'pass'])"]]}
+        _names = STOP_NAMES
+        globals()["STOP_NAMES"] = ()
+        try:
+            (_okX0, _, _evX0, _), _ = _real(_es_fixture(str(log)), [_exm])
+        finally:
+            globals()["STOP_NAMES"] = _names
+        (_okX, _, _evX, _svX), _ = _real(_es_fixture(str(log)), [_exm])
+        case("⭐ #481 H1 (real suite): a later case that execs is KILLED stopped (control, no names) but routed FULL "
+             "by name and SURVIVED",
+             ((_okX0, [(e["caught"], e.get("early_stop")) for e in _evX0]),
+              (_okX, _svX, [(e["caught"], e.get("early_stop"), "by name" in e.get("early_stop_reason", ""))
+                            for e in _evX])),
+             ((True, [(True, True)]), (False, ["ex"], [(False, False, True)])))
         # 12/15: verdicts equal, early and full
         (_ok15, _rep15, _ev15, _), _ = _real(_es_fixture(str(log), body='    st.record("f returns one", True)\n'), [_fm])
         case("⭐ #481 15: a LATER duplicate of the want's name through the module is refused by the module, so "
              "the red probe fails and the mutant is NOT CHECKED — as the full rule's red control would leave it",
              (_ok15, [e["measured"] for e in _ev15], any("F1b:" in r for r in _rep15)), (False, [False], True))
+        # build-481 r1 XM1/L1 — plan behaviour 15 itself: the clean suite is VALID, and the MUTANT introduces a later
+        # duplicate of the want's name. Stopped, it ends at the want and never reaches the duplicate; full (the same
+        # suite not opted in), the module reports the duplicate as `duplicate case name: …`, so the want is still
+        # red exactly once. Both verdicts are KILLED.
+        _dupm = {"name": "dup", "file": "s.py", "expect": "f returns one",
+                 "edits": [FMUT, ['    st.record("c4 later", True)\n',
+                                  '    st.record("c4 later", True)\n    st.record("f returns one", True)\n']]}
+        (_okD, _repD, _evD, _), _ = _real(_es_fixture(str(log)), [_dupm])
+        (_okDf, _repDf, _evDf, _), _ = _real(_es_fixture(str(log), opt="OTHER = True"), [_dupm])
+        case("⭐ #481 15: a MUTANT that adds a later duplicate of the want's name to a valid suite is KILLED stopped "
+             "AND full",
+             ([(e["caught"], e.get("attributed"), e.get("early_stop")) for e in _evD], _okD,
+              [(e["caught"], e.get("attributed"), e.get("early_stop")) for e in _evDf], _okDf),
+             ([(True, True, True)], True, [(True, True, None)], True))
     # the restated constants ARE the module's
     import suite_stop as _ss_mod
     case("⭐ #481: the harness's STOPPED_RC, PROBE_RC, STOP_TOKEN and RED_PROBE are suite_stop's",
