@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/serve-signed-stop-r2-claude.md": "100644 004e2b37a23b70bdf4dc68cdf1a25990c3f0c841"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "783728588c8ab0697fa87ebb43e1fc8447dfc0e3",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-748-r2-claude.txt",
+  "reason": "claude half filed: 11062 chars, names 783728588c8a",
+  "refused": false,
+  "review": "serve-signed-stop-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/serve-signed-stop",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
