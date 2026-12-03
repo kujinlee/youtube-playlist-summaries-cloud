@@ -3,7 +3,7 @@
 
     python3 scripts/check-merge-ready.py           # this branch's PR
     python3 scripts/check-merge-ready.py --pr 324
-    python3 scripts/check-merge-ready.py --self-test # 463 cases
+    python3 scripts/check-merge-ready.py --self-test # 464 cases
     python3 scripts/check-merge-ready.py --pr 324 --app-tests-passed <head sha>   # after a local
                                                  # test:integration + test:e2e run at that head
     python3 scripts/check-merge-ready.py --flagged-block   # the review-prompt section for this
@@ -4734,6 +4734,24 @@ def _self_test_body() -> int:
           coordinator_subjects([_C600, "docs/reviews/coordinator/a-r2-coordinator.md",
                                 "docs/reviews/coordinator/a-r1-coordinator.md", "docs/reviews/codex/b-r1-codex.md"]),
           ["a", "hse-slice-d"])
+    # ⟳ review-decision-661 r1 CL4: `COORD_DOC` and check-review-decision's `ROUND_FILE` are TWO patterns for one
+    # file name, kept apart on purpose (this gate orders by the FILE NAME's round, which `ROUND_FILE`'s optional
+    # `-<suffix>` would tie). They must agree on every UNSUFFIXED name, and this one must not read a suffixed one.
+    # Fixed literals (so the case is never vacuous) plus every real coordinator file name.
+    _cd_real = Path(__file__).resolve().parent.parent / "docs" / "reviews" / "coordinator"
+    _cd_names = ["a-r1-coordinator.md", "hse-slice-d-r4-coordinator.md", "u-r4-findings-r1-coordinator.md",
+                 "d-r4-phase6-coordinator.md", "notes.md"] + (sorted(p.name for p in _cd_real.iterdir())
+                                                              if _cd_real.is_dir() else [])
+    def _cd_disagree(rf):
+        out = []
+        for n in _cd_names:
+            a, b = COORD_DOC.match("docs/reviews/coordinator/" + n), rf.match(n)
+            want = (b["subject"], b["n"]) if b and not b["suffix"] else None
+            if ((a["subject"], a["n"]) if a else None) != want:
+                out.append(n)
+        return out
+    check("r1 CL4: COORD_DOC and ROUND_FILE agree on every unsuffixed coordinator name (and COORD_DOC reads no suffix)",
+          (_cd_disagree(_crd.ROUND_FILE) if _th_err is None else _th_err, len(_cd_names) > 5), ([], True))
     # The RULE is injected: its answer, not a constant, decides — a stub naming another component is reported.
     check("#680: thrash_holds reports the component the injected rule NAMES",
           thrash_holds([_C600], _R600, lambda _rs: "stub-comp", _HEAD),

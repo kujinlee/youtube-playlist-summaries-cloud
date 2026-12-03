@@ -514,7 +514,7 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "        if (m := ROUND_FILE.match(f.name)) is None or m[\"subject\"] != subject:\n            continue\n",
+        "        if m[\"subject\"] != subject:\n            continue\n",
         ""
       ]
     ],
@@ -527,12 +527,116 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    if explicit:\n        return explicit, None\n",
-        ""
+        "    if explicit is not None:\n",
+        "    if False:\n"
       ]
     ],
     "expect": [
       "#656 an explicit --subject is read as given"
+    ]
+  },
+  {
+    "name": "r1 XH1: ROUND_FILE drops the optional -<suffix>, so a phase-suffixed round is skipped",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "(?:-(?P<suffix>[a-z][a-z0-9]*))?-coordinator",
+        "-coordinator"
+      ]
+    ],
+    "expect": [
+      "#661 r1 XH1 rounds_for reads a phase-suffixed round as its subject's, ordered by the header"
+    ]
+  },
+  {
+    "name": "r1 XH1: a name claiming the subject's round that does not parse is skipped, not refused",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "            if claims.fullmatch(f.name):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "#661 r1 XH1 a name claiming a round of `d` that does not parse REFUSES, not skipped"
+    ]
+  },
+  {
+    "name": "r1 XM1: rounds_for globs the raw subject instead of listing the directory",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    for f in sorted(d.iterdir()):\n",
+        "    for f in sorted(d.glob(f\"{subject}-r*-coordinator.md\")):\n"
+      ]
+    ],
+    "expect": [
+      "#661 r1 XM1 a subject holding glob metacharacters finds its rounds (x[1])"
+    ]
+  },
+  {
+    "name": "r1 XM2: a / branch is read as its raw name",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if \"/\" in branch:\n        return _resolve_slashed(branch, subjects)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#661 r1 XM2 feat/x reads the last segment when only it has rounds"
+    ]
+  },
+  {
+    "name": "r1 XM2: rounds under BOTH file-name forms pick the first instead of refusing",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if len(hits) != 1:\n",
+        "    if not hits:\n"
+      ]
+    ],
+    "expect": [
+      "#661 r1 XM2 ...and with rounds under BOTH forms it refuses too"
+    ]
+  },
+  {
+    "name": "r1 CL3: an empty --subject is read as given",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        if not explicit.strip():\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "#661 r1 CL3 an empty --subject REFUSES"
+    ]
+  },
+  {
+    "name": "r1 CL3: a --subject with no rounds recorded says nothing",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "(None if explicit in subjects else",
+        "(None if True else"
+      ]
+    ],
+    "expect": [
+      "#661 r1 CL3 a --subject with no rounds recorded SAYS so"
+    ]
+  },
+  {
+    "name": "r1 CL2: main() reads the branch's rounds, not the resolved subject's",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        rounds = rounds_for(subject)\n",
+        "        rounds = rounds_for(branch)\n"
+      ]
+    ],
+    "expect": [
+      "#661 r1 CL2 main() reads the slice the branch resolves to, not the branch"
     ]
   }
 ]
