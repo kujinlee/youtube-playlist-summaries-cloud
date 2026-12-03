@@ -137,8 +137,14 @@ exit code unless it ends the process without raising, which is row 2 of the tabl
 - MEASURED in the same script: a wrapper that registers a LATER hook calling `os._exit(0)` gave rc 0. Later
   hooks run first. That is the uncovered case, and it is why D7 routes on the names `atexit` and `_exit`.
 - NOT TESTED: the hook inside `suite_stop`, the token, the routing check. Each is a named behaviour in Task 1 or
-  Task 2. NOT VERIFIED: that `check-fixture-git-isolation.py` and `check-main-drivable.py` accept an entry whose
-  block is `return suite_stop.run(_self_test_body, …)` (Task 3's first step).
+  Task 2. Round 3 (F-A, F-B), MEASURED by the r3 reviewer on a scratch copy of `scripts/` with a stub
+  `suite_stop`, for check-usage-pace and check-shipping-sets only: the block `return
+  suite_stop.run(_self_test_body, …)` is REFUSED by `check-main-drivable.py` (passing the body as an argument
+  is not a call, so no suite call reaches `main()`) and is ACCEPTED by `check-fixture-git-isolation.py` while
+  its rule 3 stops seeing the body (an unisolated second caller passed). The block
+  `return suite_stop.run(lambda st: _self_test_body(st), …)` passed both checkers, and rule 3 refused the
+  unisolated second caller again. That is the adopted shape. NOT VERIFIED on the other four guards; Task 3's
+  first step checks each one on the real tree.
 
 ---
 
@@ -227,8 +233,10 @@ The guard's `--self-test` returns `suite_stop.run(body, summary, tail=None)`.
      nothing extra.
 6. **A swallowed stop is CANNOT RUN.** If the stop fired and `Stopped` did not reach `run`, `run` prints
    `stop swallowed` and returns 2 (rule F3), whatever the body did afterwards.
-7. **The summary.** `run` prints `summary` filled with the module's counts as its LAST line, in both modes. Only
-   the hook's exit token (item 9) may follow it. `summary_total` reads the last whole-line summary anywhere in
+7. **The summary.** `run` prints `summary` filled with the module's counts, in both modes. Only two lines may
+   follow it, in this order: the tail's own line, if the tail prints one (item 8; check-plan-code and
+   check-main-drivable print their drift or declaration line after the summary today), then the hook's exit
+   token (item 9). `summary_total` reads the last whole-line summary anywhere in
    the output, so a token after it does not hide it (read from its source 2026-12-03). Each
    guard passes the text it prints today, so `summary_total` and `check-selftest-counts.py` read it unchanged. A
    stopped run's total is the number of cases that ran.
@@ -264,8 +272,14 @@ The guard's `--self-test` returns `suite_stop.run(body, summary, tail=None)`.
 Exit codes 5 and 6 are unused by any suite's `--self-test` today. Measured 2026-12-03: the only `exit(5)` or
 `return 5` under `scripts/` is inside a fixture string in `check-explain-wave1.py`.
 
-`suite_stop` reads `PLAN_CODE_STOP_AT`, `PLAN_CODE_STOP_PROBE` and `PLAN_CODE_STOP_NONCE` once and pops all
-three from `os.environ`. `check-plan-code.child_env` pops all three too, so a suite that runs NESTED harnesses
+`suite_stop` reads `PLAN_CODE_STOP_AT`, `PLAN_CODE_STOP_PROBE` and `PLAN_CODE_STOP_NONCE` once, AT IMPORT
+TIME, and pops all three from `os.environ` there. Round 3 (F-C): `run` executes inside
+`fixture_git.isolated()`, which replaces `os.environ` with an allow-list that names none of the three
+(MEASURED by the r3 reviewer: set before import, `None` inside the block), so a read at `run` time would see
+no stop, and a pop done before the block is not undone by the block's restore. Every adopted guard therefore
+imports `suite_stop` at MODULE level (rule 2 of `check-fixture-git-isolation.py` also refuses an import inside
+the entry before the `with`; MEASURED by the same reviewer). A child the suite starts never inherits them,
+because they are gone from the parent's environment before any `isolated()` saves it. `check-plan-code.child_env` pops all three too, so a suite that runs NESTED harnesses
 never passes any of them on. Where this plan says "both variables", the nonce is included.
 
 ### D3. Attribution stays the harness's
@@ -328,7 +342,12 @@ Both run on the CLEAN suite, before the target's mutants, in every shard that ho
 evidence records `early_stop: false` and the reason.
 
 1. **By name.** Any edit's find text OR replacement text contains one of `STOP_NAMES`: `suite_stop`,
-   `PLAN_CODE_STOP`, `MUTATION_EARLY_STOP`, `atexit`, `_exit`.
+   `PLAN_CODE_STOP`, `MUTATION_EARLY_STOP`, `atexit`, `_exit`, and (round 3, F-D) the process-ending names
+   `sys.exit`, `SystemExit`, `os.kill`, `signal`, `abort`. A full run of a mutant that fails its named case and
+   then ends the process abnormally in a LATER case exits other than 1 (not a kill); a stopped run never reaches
+   that case and exits 5. Routing those entries FULL removes the difference. The r3 reviewer's scan found no such
+   entry in the six guards' manifests today (MEASURED), so this costs nothing now; `signal` is a broad
+   substring and may route a few entries FULL that need not be (cost NOT MEASURED, counted per Task 3–8).
 2. **By place.** Any edit's find text, at the position the harness replaces it in the clean source, overlaps a
    line of the guard's EXIT PATH:
    - a module-level function named `_self_test` or `self_test` (the entry);
@@ -468,11 +487,13 @@ evidence records `early_stop: false` and the reason.
 | 25 | a fatal record | (i) `fatal=2`, failed, named in the variable; (ii) `fatal=1`, failed, named; (iii) `fatal=2`, passed | (i) the body ends there, rc 2 in both modes; (ii) the body ends there, full rc 1, stopped rc 5; (iii) the body continues |
 | 26 | the block closes before the hook | a child whose entry is `with <a context manager that removes a directory>: return run(...)`, stopped | rc 5 and the directory is gone |
 | 27 | ⚠ the documented difference: a later hook | a child whose wrapper registers `os._exit(0)` with `atexit` after `run` recorded a failure | rc 0 — asserted so the difference cannot drift silently |
+| 28 | the stop works inside the REAL `isolated()` (round 3, F-C) | a child that imports `suite_stop` at module level, entry `with fixture_git.isolated(): return suite_stop.run(lambda st: body(st), …)`, env `["c2"]` + nonce `n1`, c2 red; and a body case that reads `os.environ` for the three names | rc 5, c3 not run, token `suite_stop: exit 5 n1` last; none of the three names seen inside the body |
+| 29 | `declared_tail` reads every declaration form in use (round 3, F-E) | docstrings `--self-test  # 3 cases`, `--self-test   # 3 cases, binds only …` (explainer-serve's form), `--self-test # 3 cases` (check-merge-ready's form), and one with no declaration; totals 3 and 4 | `None` for each form at 3; `[DRIFT]` and 1 at 4; 2 with no declaration |
 
-Cases that assert a PROCESS rc or the token (18, 21–23, 26, 27) run `run` in a child. The rest may drive the collecting
+Cases that assert a PROCESS rc or the token (18, 21–23, 26–28) run `run` in a child. The rest may drive the collecting
 half of `run` in-process, so the suite's own process is not ended by a hook.
 
-- [ ] Write the 27 cases red.
+- [ ] Write the 29 cases red.
 - [ ] Implement until they are green.
 - [ ] Manifest. Each row below is one concrete edit and the case that must go red:
 
@@ -495,6 +516,8 @@ half of `run` in-process, so the suite's own process is not ended by a hook.
   | return `STOPPED_RC` from the stop probe | 13 |
   | drop the red probe's synthetic record | 14 |
   | catch only `Exception` around the body | 17 |
+  | read the three variables inside `run` instead of at import | 28 |
+  | accept only the two-space `# N cases` form in `declared_tail` | 29 |
 - [ ] Price row and pin: time the new suite and its mutations by hand, add the `sweep-costs.json` row and the
   `expected_mutations.py` pin. Confirm `sweep_plan(root, muts, None, 38)` still returns a table, not a refusal.
 - [ ] Growth line. Footer.
@@ -523,7 +546,7 @@ half of `run` in-process, so the suite's own process is not ended by a hook.
 | 16 | ⚠ the documented difference: a later raw print | the mutant makes a later case `print("  [FAIL] <named>")` itself | full: not attributed; early: KILLED — asserted |
 | 17 | a late crash with a valid summary | a fixture whose wrapper raises `SystemExit(5)` after `run`, in a run where the named case did NOT fail | the process exits with the module's rc (0), the survivor path (F6); never a kill |
 | 18 | ⛔ round 2's counterexample: the conditional wrapper | a fixture mutant makes a named case fail and sets a global; its wrapper returns 0 after `run` when the global is set. (i) both modes run directly, with no routing; (ii) through the harness | (i) full rc 1, stopped rc 5: verdicts EQUAL, both KILLED; (ii) the entry is routed FULL, by place, and KILLED |
-| 19 | routing by name | five entries whose edit lies in production code and whose replacement text spells one of `STOP_NAMES` each; one more that spells it in the FIND text | no child gets the variable, each; evidence names the reason |
+| 19 | routing by name | one entry per member of `STOP_NAMES`, each whose edit lies in production code and whose replacement text spells that member; one more that spells it in the FIND text | no child gets the variable, each; evidence names the reason |
 | 20 | routing by place | one entry each with its edit in: the entry function; a function that calls `suite_stop.run`; the tail function; the `__main__` block; a statement that calls the entry. A control entry in a production function | the five get no variable; the control gets it |
 | 21 | a routed entry is judged by the full rule | a routed mutant, named cases red, rc 1; a routed mutant that exits 5 | KILLED, not F2; CANNOT RUN (F4) |
 | 22 | each mutant run gets a fresh nonce | two mutants of one target | the two children's nonces differ, and neither is in the harness's own environment |
@@ -579,9 +602,16 @@ and a difference from this table is a finding, not a detail.
 
 Each task does the same steps:
 
-- [ ] **First: the two static guards.** Run `check-fixture-git-isolation.py` and `check-main-drivable.py` on the
-  adopted entry (`with fixture_git.isolated(): return suite_stop.run(_self_test_body, …)`). If either refuses the
-  shape, stop: that is a plan finding, not something to work around in the guard.
+- [ ] **First: the two static guards, on the real tree.** Adopt the entry as
+  `with fixture_git.isolated(): return suite_stop.run(lambda st: _self_test_body(st), …)`, with
+  `import suite_stop` at MODULE level (D2, round 3 F-C). The lambda is required: the bare
+  `run(_self_test_body, …)` was refused by `check-main-drivable.py` on a scratch copy (round 3 F-A, measured by
+  the r3 reviewer on two guards, not on this one). Run `check-fixture-git-isolation.py` and
+  `check-main-drivable.py` on the adopted file; then, in a scratch copy only, append an unisolated
+  `def _x(): return _self_test_body(None)` and confirm `check-fixture-git-isolation.py` exits 1 (round 3 F-B:
+  rule 3 still sees the body). Write the three rcs into the PR body. If either guard refuses the real adoption,
+  or the scratch second caller is accepted, stop: that is a plan finding, not something to work around in the
+  guard. Run both checkers again before each commit of the task.
 
 - [ ] **Move the reporter.** The suite's `case`/`check` becomes a module-level function that takes `st` and
   calls `st.record(name, passed, detail)`. Its own `print` of the failure line and its own counters go. For
@@ -620,6 +650,12 @@ Each task does the same steps:
   many entries it routes, and by which reason.
 - [ ] **Run both probes locally,** then `--mutate . --only <guard>` (or the DRAFT PR's CI for explainer-serve).
   Write the guard's mutant seconds from this PR's sweep and from its last full run into the PR body.
+- [ ] **Task 3 only (round 3, F-F).** explainer-serve has `except BaseException` handlers outside
+  `_self_test_body` (around lines 258, 1584 and 1946 today; re-find them by grep) and a serve path that forks a
+  child which leaves by `os._exit`. Trace whether any case's call path crosses those handlers; each one it
+  crosses re-raises `suite_stop.Stopped`, and the PR body lists the result. Add one case: a stopped run whose
+  case forks such a child, asserting the child's output holds no `suite_stop: exit` line (by reading only: the
+  child leaves by `os._exit`, which skips `atexit`; NOT VERIFIED).
 - [ ] **Task 8 only.** check-main-drivable's hard-coded memo-lifetime stop (PR #486, backlog #427) STAYS. It is a
   stop for every run, not a mutation stop. Under the module it is a `fatal=1` record (D2 item 5): the body ends
   there in both modes, its `STOPPED` line is printed by the guard before the record, and the module prints the
