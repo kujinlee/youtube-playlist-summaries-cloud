@@ -1589,7 +1589,7 @@ EXPECTED_MUTATIONS = {
     # immediately found two live defects. Probing these seven before shipping found three more in
     # the new script itself, one of them a fail-open (`changed_lines` returned an empty set on a
     # git failure, indistinguishable from "nothing changed").
-    "scripts/peer-sites.py": 26,  # 25 -> 26 (backlog #775): a SyntaxError escaping a thunk case is now attributed
+    "scripts/peer-sites.py": 27,  # 25 -> 27 (backlog #775): a SyntaxError escaping a thunk case is attributed, and the got-delimiter break-up is load-bearing
     # ⟳ 2026-09-16, backlog #122 — `explainer-serve.py` joins the manifest. It was the largest
     # UNRATCHETED file in `scripts/`: 149 real cases, none ever shown able to fail, on a server
     # that emits pasteable shell commands. Seeding it immediately found TWO surviving mutations —

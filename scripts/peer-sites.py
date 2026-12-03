@@ -3,7 +3,7 @@
 
     python3 scripts/peer-sites.py --diff master      # peers of everything a branch touched
     python3 scripts/peer-sites.py FILE:LINE          # peers of one site
-    python3 scripts/peer-sites.py --self-test        # 75 cases
+    python3 scripts/peer-sites.py --self-test        # 76 cases
 
 ⛔ WHAT THIS EXISTS FOR, AND IT WAS MEASURED BEFORE IT WAS BUILT.
 "Fix the instance, miss the sibling" is this author's dominant failure shape — written down as a
@@ -811,8 +811,13 @@ def f(x):
     case("a raising case's [FAIL] line parses back to its name",
          _parsed(_raise_line("unparseable source yields no containers", SyntaxError("bad"))),
          "unparseable source yields no containers")
-    case("…even when the name has a colon and the message carries ': got '",
-         _parsed(_raise_line("a: b", ValueError("x: got y"))), "a: b")
+    # The next two compare to True, never to the parsed string: a failing case prints its `got`, and a
+    # `got` holding the delimiter would move the split and make THIS case unattributable (r1 M1).
+    # For the same reason no case name here contains the delimiter itself.
+    case("…even when the name has a colon and the message carries the got-delimiter",
+         _parsed(_raise_line("a: b", ValueError("x: got y"))) == "a: b", True)
+    case("…and a long message is cut, so one raise cannot flood the report",
+         len(_raise_line("n", ValueError("x" * 5000))) < 300, True)
     case("an empty file is silent", report("", {1}), [])
 
     # ⛔ A GIT FAILURE RETURNS EMPTY, and the caller must not read that as a clean diff. This is
