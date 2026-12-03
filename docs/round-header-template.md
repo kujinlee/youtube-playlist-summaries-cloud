@@ -44,7 +44,7 @@ findings:
 |---|---|---|
 | `round` | integer | the round number; the set must be a gapless `1..N` with no duplicates |
 | `fixes_nontrivial` | `true` `false` | were this round's fixes more than a reworded line? **`true` blocks convergence** — a non-trivial fix is unreviewed code |
-| `subject` | string | the branch or artifact under review |
+| `subject` | string | the branch or artifact under review. It decides whose round the file is, and it must be a subject the file NAME can mean (`<subject>-rN[-suffix]-coordinator.md`) |
 | `halves.<name>` | `ran`, or a string starting `GAP:` | whether each half ran; a gap carries its reason |
 | `severity` | `Blocking` `High` `Medium` `Low` | as filed by the reviewer. The review halves' scale is read onto this one, any case (backlog #661): `BLOCKER`→`Blocking`, `MAJOR`→`High`, `MINOR`→`Medium`, `INFO`→`Low` — so an open MAJOR holds convergence as a High does. Any other value (`Nit`) is refused |
 | `aim` | `deliverable` `instrument` | does the finding sit in code the branch **ships**, or in a test, guard or harness that **measures** it? |
@@ -77,7 +77,8 @@ machine that refuses unvalidated records:
 | `fixes_nontrivial` | ✅ required, must be `true` or `false` |
 | `severity` `aim` `fix_induced` `disposition` | ✅ required per finding, each against its allowed set |
 | `component` | ✅ required per finding, must be non-empty |
-| `subject` `halves` `id` | ❌ **NOT required and NOT validated** — a header carrying only `round`, `fixes_nontrivial` and `findings` parses |
+| `subject` | ⚠ NOT required, but **reconciled with the file name when present** (`check-review-decision.py:round_owner`): a subject the name cannot mean is CANNOT RUN naming the file, and so is `round:` differing from an unsuffixed name's `-rN`. With no `subject:`, the name must have exactly one reading |
+| `halves` `id` | ❌ **NOT required and NOT validated** — a header carrying only `round`, `fixes_nontrivial` and `findings` parses |
 
 And none of it checks whether a value is **true**. Marking everything `deliverable` forces rounds
 that are not owed; marking everything `instrument` stops a review that should continue. **Both limits

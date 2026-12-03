@@ -2,7 +2,7 @@
 """What does the review loop do next? — answered from recorded evidence, not recall.
 
     python3 scripts/check-review-decision.py              # decide for the current branch
-    python3 scripts/check-review-decision.py --self-test  # 181 cases
+    python3 scripts/check-review-decision.py --self-test  # 196 cases
 
 WHY THIS EXISTS
 ---------------
@@ -714,30 +714,128 @@ def _block_items(body: str) -> list[list[str]]:
     return out
 
 
-# backlog #656 / r1 XH1: `<subject>-rN-coordinator.md`, or `<subject>-rN-<suffix>-coordinator.md` — a round filed
-# with a qualifier (`dashboard-retire-spec-r4-phase6-coordinator.md` is that subject's round 5; the round NUMBER
-# is the header's). The subject is GREEDY: `usage-hook-r4-findings-r1-coordinator.md` parses as
-# `usage-hook-r4-findings`' round 1. ⟳ r2 XH2: that parse is only the FALLBACK — `rounds_for` lets a header's
-# `subject:` decide. ⚠ `check-merge-ready.py` keeps its own
-# `COORD_DOC` WITHOUT the suffix (it orders rounds by the FILE NAME's number, which a suffix would tie); its
-# self-test cross-checks that the two agree on every unsuffixed name (r1 CL4).
+# ── ROUND OWNERSHIP — which subject a coordinator round file belongs to. ONE OWNER: `round_owner`.
+# Phase 6, 2026-12-03 (`docs/reviews/coordinator/architecture-review-2026-12-03-review-round-ownership.md`): three
+# folds each moved the name-against-header decision to a new place and each left a path where a file was SKIPPED,
+# so a round vanished (r1: the glob over-collected; r2: the greedy name parse; r3: a header naming another
+# subject). Now a round file has exactly three answers — an owner, a refusal, or "not a round file" — and
+# `rounds_for`, `recorded_subjects` and through it `resolve_subject` all take theirs from `round_index`.
+#
+# `ROUND_FILE` is the STRICT name: `<subject>-rN-coordinator.md` or `<subject>-rN-<suffix>-coordinator.md`
+# (`dashboard-retire-spec-r4-phase6-coordinator.md` is that subject's round 5; the round NUMBER is the header's).
+# ⚠ `check-merge-ready.py` keeps its own `COORD_DOC` WITHOUT the suffix (it orders rounds by the FILE NAME's
+# number, which a suffix would tie); its self-test cross-checks that the two agree on every unsuffixed name.
 ROUND_FILE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)(?:-(?P<suffix>[a-z][a-z0-9]*))?-coordinator\.md$")
+ROUND_FILE_END = "-coordinator.md"
+
+
+class RoundRefusal(ValueError):
+    """A round file whose owner cannot be decided. `candidates` are the subjects it COULD belong to: a read of
+    any of them is CANNOT RUN naming the file, and a read of any other subject is untouched by it."""
+
+    def __init__(self, name: str, candidates: list[str], why: str):
+        super().__init__(f"{name}: {why}")
+        self.name, self.candidates = name, tuple(candidates)
+
+
+def name_claims(name: str) -> "list[str] | None":
+    """PURE. Every subject a coordinator file NAME could mean — each non-empty prefix before a `-r<digit>` —
+    or None when the name is not a round file at all (no `-coordinator.md` ending, or no `-r<digit>`).
+    `a-r4-findings-r1-coordinator.md` -> ['a', 'a-r4-findings']: a name alone cannot say which."""
+    if not name.endswith(ROUND_FILE_END):
+        return None
+    stem = name[:-len(ROUND_FILE_END)]
+    return [stem[:m.start()] for m in re.finditer(r"-r\d", stem) if m.start() > 0] or None
 
 
 def declared_subject(text: str) -> "str | None":
-    """PURE. The `subject:` a round document's header declares, unquoted — None when it has no header or no
-    non-empty `subject:` (r2 XH2: the header, not the file name, says whose round a file is)."""
+    """PURE. The `subject:` a round document's header declares — None when it has no header or no non-empty
+    `subject:`. A quoted value is read inside its quotes; an unquoted one ends at a YAML ` # comment`."""
     try:
         body = header_body(text)
     except ValueError:
         return None
     m = re.search(r"^subject:[ \t]*(\S.*?)[ \t]*$", body, re.M)
-    return m.group(1).strip("\"'") if m else None
+    if not m:
+        return None
+    quoted = re.match(r"""(["'])(.*?)\1[ \t]*(?:#.*)?$""", m.group(1))
+    value = quoted.group(2) if quoted else re.sub(r"(?:^|[ \t])#.*$", "", m.group(1))
+    return value.strip() or None
 
 
-def recorded_subjects(names: list[str]) -> list[str]:
-    """PURE. The subjects named by coordinator round-document file names, sorted (backlog #656)."""
-    return sorted({m["subject"] for m in map(ROUND_FILE.match, names) if m})
+def round_owner(name: str, text: str) -> "tuple[str, int | None] | None":
+    """PURE. THE ONE PLACE a round file's NAME and HEADER are reconciled.
+
+    Returns `(subject, round)`, or None for a file that is not a round file. `round` is the header's `round:`
+    (None when the header has none — `parse_header` refuses that file when its subject is read).
+    RAISES `RoundRefusal`, never skips, when the two cannot be reconciled:
+      1. the header declares a subject the name cannot mean (not in `name_claims`) — a copied header, or a
+         quoted yaml block read as the header of a header-less file;
+      2. no header subject, and the name is not the strict `ROUND_FILE` shape;
+      3. no header subject, and the name could mean more than one subject (`a-r4-findings-r1`);
+      4. the name is exactly `<subject>-rN-coordinator.md` and the header's `round:` is another number
+         (a SUFFIXED name is exempt: `-r4-phase6` is legitimately round 5).
+    Measured 2026-12-03 over the 987 round files in `docs/reviews/coordinator`: 0 refusals."""
+    claims = name_claims(name)
+    if claims is None:
+        return None
+    declared = declared_subject(text)
+    strict = ROUND_FILE.match(name)
+    if declared is not None:
+        if declared not in claims:
+            raise RoundRefusal(name, claims + [declared],
+                               f"its header declares `subject: {declared}`, which its name cannot mean (the name "
+                               f"reads as {' or '.join(claims)}) — correct the header or rename the file")
+        subject = declared
+    elif strict is None:
+        raise RoundRefusal(name, claims, "it is not `<subject>-rN[-suffix]-coordinator.md` and its header declares "
+                                         "no `subject:` — rename it or add one")
+    elif len(claims) > 1:
+        raise RoundRefusal(name, claims, f"its name could be a round of {' or '.join(claims)} and its header "
+                                         f"declares no `subject:` — add one")
+    else:
+        subject = strict["subject"]
+    try:
+        rm = re.search(r"^round:\s*(\d+)\s*$", header_body(text), re.M)
+    except ValueError:
+        rm = None
+    number = int(rm.group(1)) if rm else None
+    exact = strict is not None and strict["suffix"] is None and strict["subject"] == subject
+    if exact and number is not None and number != int(strict["n"]):
+        raise RoundRefusal(name, [subject], f"its name says round {int(strict['n'])} and its header says "
+                                            f"`round: {number}` — correct one of them")
+    return subject, number
+
+
+def round_index(files: "list[tuple[str, str]]") -> "tuple[dict[str, list[str]], list[RoundRefusal]]":
+    """PURE. `(owned, refused)` over `(name, text)` pairs: `owned` maps a subject to the names of its round
+    files; `refused` holds one `RoundRefusal` per file with no decidable owner. Every round file is in exactly
+    one of the two — none is dropped."""
+    owned: dict[str, list[str]] = {}
+    refused = []
+    for name, text in sorted(files):
+        try:
+            own = round_owner(name, text)
+        except RoundRefusal as exc:
+            refused.append(exc)
+            continue
+        if own is not None:
+            owned.setdefault(own[0], []).append(name)
+    return owned, refused
+
+
+def read_round_files(d: "Path | None" = None) -> "list[tuple[str, str]]":
+    """`(name, text)` for every file in the coordinator directory whose NAME could be a round file."""
+    d = d or REPO / "docs" / "reviews" / "coordinator"
+    return [(f.name, f.read_text()) for f in sorted(d.iterdir()) if name_claims(f.name) is not None]
+
+
+def recorded_subjects(files: "list[tuple[str, str]]") -> list[str]:
+    """PURE. Every subject a round file is recorded under, sorted (backlog #656) — by OWNER (backlog #805), plus
+    each candidate of a refused file, so resolving a branch can never route around a file nobody could place:
+    reading such a subject is `rounds_for`'s CANNOT RUN."""
+    owned, refused = round_index(files)
+    return sorted(set(owned) | {c for r in refused for c in r.candidates})
 
 
 def resolve_subject(branch: str, subjects: list[str], explicit: "str | None") -> tuple[str, "str | None"]:
@@ -792,7 +890,8 @@ def rounds_for(subject: str, d: "Path | None" = None) -> list[dict]:
     """Every coordinator round document for `subject`, ordered by round number.
 
     A document without a header propagates its ValueError — the caller turns that into
-    CANNOT RUN rather than a decision.
+    CANNOT RUN rather than a decision. So does a file `round_owner` REFUSES when this subject is one of
+    its candidates: WHOSE a file is, is decided there and nowhere else.
 
     ⟳ 2026-10-20: A RELOCATION TO THE HALVES WAS BUILT HERE AND THEN REMOVED, ROUTE **SPLIT**.
     It read `("coordinator", "codex", "claude")` in precedence order so a half could supply a
@@ -811,35 +910,20 @@ def rounds_for(subject: str, d: "Path | None" = None) -> list[dict]:
     half's findings in 171 of 261 rounds, which turned a tree holding an unaddressed High into
     a recorded STOP.
     """
-    d = d or REPO / "docs" / "reviews" / "coordinator"
-    out = []
     # ⛔ backlog #656: the glob `<subject>-r*` ALSO matched `<subject>-redesign-r1` and `<subject>-refresh-662-r1`
     # — measured 2026-12-03: `hse-slice-c`, `plan-586` and `sweep-cost` each read another subject's rounds.
-    # The subject is matched EXACTLY, by the one grammar `recorded_subjects` also reads.
-    # ⟳ r1 XM1: LISTED and matched, never globbed — a subject is not a pattern (`x[1]` globbed found nothing).
-    # ⟳ r1 XH1: a name that CLAIMS this subject's round (`<subject>-rN...-coordinator.md`) but does not parse
-    # REFUSES — skipping it would answer on fewer rounds than are recorded.
-    # ⟳ r2 XH2/XM1: a NAME cannot decide whose round it is once suffixes exist — `a-r4-findings-r1` is
-    # `a`'s round 4 or `a-r4-findings`' round 1, and only its header knows. So every name that COULD be this
-    # subject's round is a candidate, and a candidate whose header declares `subject:` counts iff that is
-    # this subject. The name decides only for a header with no `subject:` (72 of 987 files by `declared_subject`,
-    # measured 2026-12-03), and only THOSE can refuse for a name that does not parse.
-    claims = re.compile(re.escape(subject) + r"-r\d.*-coordinator\.md")
-    for f in sorted(d.iterdir()):
-        if not claims.fullmatch(f.name):
-            continue
-        text = f.read_text()
-        declared = declared_subject(text)
-        if declared is not None:
-            if declared != subject:
-                continue
-        elif (m := ROUND_FILE.match(f.name)) is None:
-            raise ValueError(f"{f.name} names a round of '{subject}' but is not `<subject>-rN[-suffix]-"
-                             f"coordinator.md`, and its header declares no `subject:` — rename it or add one")
-        elif m["subject"] != subject:
-            continue
-        h = parse_header(text)
-        h["source"] = f.name
+    # ⟳ Phase 6 (2026-12-03): ownership is `round_owner`'s, read through `round_index`; nothing is decided here.
+    # A refused file that COULD be this subject's REFUSES this read (a skip is a round that silently vanishes);
+    # one that could not be this subject's does not touch it (r2 XM1).
+    files = dict(read_round_files(d))
+    owned, refused = round_index(list(files.items()))
+    mine = [r for r in refused if subject in r.candidates]
+    if mine:
+        raise ValueError("; ".join(str(r) for r in mine))
+    out = []
+    for name in owned.get(subject, []):
+        h = parse_header(files[name])
+        h["source"] = name
         out.append(h)
     return sorted(out, key=lambda r: r["round"])
 
@@ -1455,10 +1539,12 @@ def _self_test_body() -> int:
     # ── backlog #656: the subject was the BRANCH, so a slice-qualified subject read rounds=0.
     _names = ["hse-b-r1-coordinator.md", "hse-b-r2-coordinator.md", "other-r1-coordinator.md",
               "hse-rename-r1-coordinator.md", "notes.md"]
+    _nt = lambda names: [(n, "") for n in names]       # header-less files: the NAME is all there is
     case("#656 recorded_subjects strips -rN-coordinator.md and skips other files",
-         _try(lambda: recorded_subjects(_names)), ["hse-b", "hse-rename", "other"])
+         _try(lambda: recorded_subjects(_nt(_names))), ["hse-b", "hse-rename", "other"])
     case("#656 ...and names one subject once, however many rounds it has",
-         _try(lambda: recorded_subjects(["a-r1-coordinator.md", "a-r12-coordinator.md", "a-r1-claude.md"])), ["a"])
+         _try(lambda: recorded_subjects(_nt(["a-r1-coordinator.md", "a-r12-coordinator.md", "a-r1-claude.md"]))),
+         ["a"])
     case("#656 an explicit --subject is read as given",
          _try(lambda: resolve_subject("hse", ["hse-b", "other"], "other")[0]), "other")
     case("#656 a branch with rounds under its own name reads them",
@@ -1493,9 +1579,10 @@ def _self_test_body() -> int:
 
     # ── review-decision-661 r1 XH1: a round filed with a suffix (`<s>-rN-<suffix>-coordinator.md`) is its
     # subject's; the subject is greedy, so `u-r4-findings-r1` is `u-r4-findings`', never `u`'s.
-    case("#661 r1 XH1 recorded_subjects reads a suffixed round as its subject's, and a greedy subject whole",
-         _try(lambda: recorded_subjects(["d-r4-coordinator.md", "d-r4-phase6-coordinator.md",
-                                         "u-r4-findings-r1-coordinator.md"])), ["d", "u-r4-findings"])
+    case("#661 r1 XH1 recorded_subjects reads a suffixed round as its subject's; P6: a header-less name that "
+         "could be two subjects' is listed under BOTH (reading either refuses)",
+         _try(lambda: recorded_subjects(_nt(["d-r4-coordinator.md", "d-r4-phase6-coordinator.md",
+                                             "u-r4-findings-r1-coordinator.md"]))), ["d", "u", "u-r4-findings"])
     with tempfile.TemporaryDirectory() as _td3:
         for _fn, _n in (("d-r1-coordinator.md", 1), ("d-r1-phase6-coordinator.md", 2),
                         ("d-redesign-r1-coordinator.md", 1), ("u-r4-findings-r1-coordinator.md", 1),
@@ -1504,8 +1591,11 @@ def _self_test_body() -> int:
         case("#661 r1 XH1 rounds_for reads a phase-suffixed round as its subject's, ordered by the header",
              _try(lambda: [r["source"] for r in rounds_for("d", Path(_td3))]),
              ["d-r1-coordinator.md", "d-r1-phase6-coordinator.md"])
-        case("#661 r1 XH1 ...and `u` does not read `u-r4-findings`' round 1 as its own round 4",
-             _try(lambda: rounds_for("u", Path(_td3))), [])
+        case("#661 P6 a header-less `u-r4-findings-r1` could be u's round 4 or u-r4-findings' round 1: BOTH refuse",
+             (_try(lambda: rounds_for("u", Path(_td3))), _try(lambda: rounds_for("u-r4-findings", Path(_td3)))),
+             ("RAISED ValueError", "RAISED ValueError"))
+        case("#661 P6 ...and that refused file does not make an unrelated subject refuse",
+             _try(lambda: len(rounds_for("d-redesign", Path(_td3)))), 1)
         case("#661 r1 XM1 a subject holding glob metacharacters finds its rounds (x[1])",
              _try(lambda: len(rounds_for("x[1]", Path(_td3)))), 1)
         (Path(_td3) / "d-r2-phase6-coordinator.md").write_text("# no header\n")
@@ -1563,6 +1653,101 @@ def _self_test_body() -> int:
          (_try(lambda: declared_subject("# t\n```yaml\nsubject: 'q-1'\nround: 1\n```")),
           _try(lambda: declared_subject("# no header\n")),
           _try(lambda: declared_subject("```yaml\nround: 1\n```"))), ("q-1", None, None))
+    # ── Phase 6 (2026-12-03): ONE owner for "whose round is this file" — `round_owner`. A file is owned,
+    # refused, or not a round file; it is never skipped. r3 H1 and its two variants, #804, #805.
+    _open = ("```yaml\nsubject: {}\nround: 3\nfixes_nontrivial: false\nfindings:\n  - {{id: B1, severity: Blocking, "
+             "aim: deliverable, fix_induced: false, component: c, disposition: filed}}\n```\n")
+    def _h1(third):
+        """rounds_for('a') and the decision over a-r1, a-r2 (clean) and `third` as a-r3; b-r1 beside them."""
+        with tempfile.TemporaryDirectory() as _t:
+            for _n in (1, 2):
+                (Path(_t) / f"a-r{_n}-coordinator.md").write_text("# t\n" + _hs.format("a", _n))
+            (Path(_t) / "b-r1-coordinator.md").write_text("# t\n" + _hs.format("b", 1))
+            (Path(_t) / "a-r3-coordinator.md").write_text(third)
+            def _dec():
+                _rs = rounds_for("a", Path(_t))
+                return [r["round"] for r in _rs], decide(_rs, "code", True)[0]
+            return (_try(_dec), _msg(lambda: rounds_for("a", Path(_t))),
+                    _try(lambda: rounds_for("a-prev", Path(_t))), _try(lambda: len(rounds_for("b", Path(_t)))))
+    _h1a = _h1("# t\n" + _open.format("a-prev"))
+    case("#661 r3 H1 `a-r3` whose header says `subject: a-prev` REFUSES for a — never [1, 2] and STOP",
+         (_h1a[0], "a-r3-coordinator.md" in (_h1a[1] or "")), ("RAISED ValueError", True))
+    case("#661 r3 H1 ...and refuses for the subject its header names too, so the round is nobody's silently",
+         _h1a[2], "RAISED ValueError")
+    case("#661 r3 H1 ...while a subject the file could not belong to still reads its own rounds",
+         _h1a[3], 1)
+    case("#661 r3 H1 (comment) `subject: a   # slice a` is a's round 3: the open Blocking is seen",
+         _h1("# t\n" + _open.format("a   # slice a"))[0], ([1, 2, 3], "ROUND_OWED"))
+    case("#661 r3 H1 (quoted block) a header-less `a-r3` whose later yaml block names `zz` REFUSES for a",
+         _h1("# no header\n\nprose\n\n```yaml\nsubject: zz\nround: 9\n```\n")[0], "RAISED ValueError")
+    def _own(name, text=""):
+        try:
+            return round_owner(name, text)
+        except RoundRefusal as exc:
+            return ("REFUSED",) + tuple(sorted(exc.candidates))
+    _hn = "```yaml\nround: {}\n```\n"
+    # An INDEPENDENT literal of file shapes taken from docs/reviews/coordinator and the three rounds — the
+    # expected owner is written out, never computed by the code under test.
+    _shapes = [
+        ("hse-slice-d-r4-coordinator.md", _hs.format("hse-slice-d", 4), ("hse-slice-d", 4)),
+        ("dashboard-retire-spec-r4-phase6-coordinator.md", _hs.format("dashboard-retire-spec", 5),
+         ("dashboard-retire-spec", 5)),
+        ("plan-586-redesign-r2-coordinator.md", "# prose only, no header\n", ("plan-586-redesign", None)),
+        ("plan-586-r3-coordinator.md", _hn.format(3), ("plan-586", 3)),
+        ("x[1]-r1-coordinator.md", _hs.format("x[1]", 1), ("x[1]", 1)),
+        ("a-r4-findings-r1-coordinator.md", _hs.format("a", 4), ("a", 4)),
+        ("a-r4-findings-r1-coordinator.md", _hs.format("a-r4-findings", 1), ("a-r4-findings", 1)),
+        ("a-r1-other-r2-Phase6-coordinator.md", _hs.format("a-r1-other", 2), ("a-r1-other", 2)),
+        ("q-r2-coordinator.md", _hs.format("'q'", 2), ("q", 2)),
+        ("586-slice1-phase6-coordinator.md", _hs.format("586-slice1", 1), None),
+        ("142-wake-on-visit-r1-codex.md", "", None),
+        ("architecture-review-2026-11-15-goal-wait-derive.md", "", None),
+        ("a-r3-coordinator.md", _hs.format("a-prev", 3), ("REFUSED", "a", "a-prev")),
+        ("a-r4-findings-r1-coordinator.md", _hn.format(1), ("REFUSED", "a", "a-r4-findings")),
+        ("a-r1-r2-coordinator.md", "", ("REFUSED", "a", "a-r1")),
+        ("a-r2-Phase6-coordinator.md", "# no header\n", ("REFUSED", "a")),
+        ("a-r3-coordinator.md", _hs.format("a", 4), ("REFUSED", "a")),
+    ]
+    case("#661 P6 round_owner over a literal list of real file shapes: owner, refusal or not-a-round-file",
+         [_try(lambda: _own(n, x)) for n, x, _w in _shapes], [w for _n, _x, w in _shapes])
+    case("#661 P6 IDENTITY: where the name has one reading, a header that agrees changes nothing",
+         [_try(lambda: round_owner(n, _hs.format(s, r))[0] == round_owner(n, "")[0] == s) for n, s, r in
+          (("hse-slice-d-r4-coordinator.md", "hse-slice-d", 4), ("d-r4-phase6-coordinator.md", "d", 5),
+           ("plan-586-redesign-r2-coordinator.md", "plan-586-redesign", 2))], [True, True, True])
+    case("#661 P6 a name's round number and its header's must agree on an UNSUFFIXED name; a suffixed one is exempt",
+         (_try(lambda: _own("a-r3-coordinator.md", _hs.format("a", 4))),
+          _try(lambda: round_owner("a-r3-phase6-coordinator.md", _hs.format("a", 4)))),
+         (("REFUSED", "a"), ("a", 4)))
+    case("#661 P6 name_claims lists every subject a name could mean, and None for a file that is no round file",
+         [_try(lambda: name_claims("a-r1-coordinator.md")),
+          _try(lambda: name_claims("a-r4-findings-r1-coordinator.md"))] +
+         [_try(lambda: name_claims(n)) for n in ("a-coordinator.md", "a-r1-claude.md", "-r1-coordinator.md")],
+         [["a"], ["a", "a-r4-findings"], None, None, None])
+    _mix = [("a-r1-coordinator.md", _hs.format("a", 1)), ("a-r3-coordinator.md", _hs.format("a-prev", 3)),
+            ("b-r1-phase6-coordinator.md", ""), ("c-r1-r2-coordinator.md", ""), ("notes.md", "")]
+    case("#661 P6 round_index places every round file in exactly one of owned / refused — none is dropped",
+         _try(lambda: (lambda o, r: (o, sorted(x.name for x in r)))(*round_index(_mix))),
+         ({"a": ["a-r1-coordinator.md"], "b": ["b-r1-phase6-coordinator.md"]},
+          ["a-r3-coordinator.md", "c-r1-r2-coordinator.md"]))
+    case("#661 r3 L2 (#805) a file whose header names the SHORTER subject is recorded under it, not as a slice",
+         _try(lambda: (lambda s: (s, resolve_subject("a", s, None)))(
+             recorded_subjects([("a-r4-findings-r1-coordinator.md", _hs.format("a", 4))]))),
+         (["a"], ("a", None)))
+    with tempfile.TemporaryDirectory() as _td9:
+        (Path(_td9) / "x-y-r1-coordinator.md").write_text("# t\n" + _hs.format("q", 1))
+        def _slice():
+            _s = resolve_subject("x", recorded_subjects(read_round_files(Path(_td9))), None)[0]
+            return _s, _try(lambda: rounds_for(_s, Path(_td9)))
+        case("#661 r3 L1 (#804) branch x beside `x-y-r1` whose header says `subject: q`: the slice read REFUSES — "
+             "the file is neither counted for x nor dropped",
+             _try(_slice), ("x-y", "RAISED ValueError"))
+    case("#661 P6 declared_subject ends an unquoted value at a ` # comment`, and keeps a `#` inside quotes",
+         [_try(lambda: declared_subject("```yaml\nsubject: " + v + "\n```")) for v in
+          ("a # c", "a\t# c", "'a #b'  # c", "a#b", "# only a comment", "\"\"")],
+         ["a", "a", "a #b", "a#b", None, None])
+    _real = REPO / "docs" / "reviews" / "coordinator"
+    case("#661 P6 every real coordinator round file has an owner: 0 refusals (an absent directory reads as none)",
+         _try(lambda: sorted(r.name for r in round_index(read_round_files(_real))[1]) if _real.is_dir() else []), [])
     # ── r1 CL3
     case("#661 r1 CL3 an empty --subject REFUSES", _try(lambda: resolve_subject("b", ["a"], "")),
          "RAISED ValueError")
@@ -1619,15 +1804,14 @@ def main(argv: list[str]) -> int:
         print(f"CANNOT RUN — git: {exc.stderr.strip() or exc}")
         return 2
     try:
-        subject, note = resolve_subject(branch, recorded_subjects(
-            [f.name for f in (REPO / "docs" / "reviews" / "coordinator").glob("*-coordinator.md")]), args.subject)
+        subject, note = resolve_subject(branch, recorded_subjects(read_round_files()), args.subject)
     except ValueError as exc:
         print(f"CANNOT RUN — {exc}")
         return 2
     try:
         rounds = rounds_for(subject)
     except ValueError as exc:
-        print(f"CANNOT RUN — a round document for '{subject}' has no usable header: {exc}")
+        print(f"CANNOT RUN — a round document for '{subject}' cannot be read: {exc}")
         return 2
 
     scope = scope_for(paths, _repo_is_prose())
