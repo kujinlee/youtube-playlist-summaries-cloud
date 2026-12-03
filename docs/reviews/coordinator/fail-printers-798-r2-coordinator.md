@@ -13,6 +13,7 @@ findings:
   - {id: CL1, severity: Low, aim: instrument, fix_induced: true, component: runner_attributes_raise, disposition: filed}
   - {id: CL2, severity: Low, aim: deliverable, fix_induced: false, component: backlog-row-798, disposition: fixed}
   - {id: CL3, severity: Low, aim: deliverable, fix_induced: false, component: backlog-row-803, disposition: fixed}
+  - {id: CL4, severity: Low, aim: instrument, fix_induced: false, component: runner_attributes_raise, disposition: filed}
 ```
 
 Claude reviewed `02b06afc` (the r1 fold `4bd52197` plus its landing). Review: `docs/reviews/claude/fail-printers-798-r2-claude.md`.
@@ -29,5 +30,10 @@ case passes for an ambient reason. A fresh search of the class found no runner o
 - **CL2** (Low): row 798's site line numbers have moved. The row now anchors each site to its suite's backlog #798 mutation.
 - **CL3** (Low): row 803 named only helper returns; it now also names exception text put into `got` inline in `except`
   handlers, and its FAILS IF covers both.
+
+- **CL4** (Low, from the reviewer's addendum, after the review file was committed): seven extra printers (`mkt_isolate`
+  `fs_case`, `mkt_stage` `fs_case` and `live`, `check-explain-wave1` `_why`, `check-memory-link`, two in `recall-llm`) are
+  fixed but no probe drives them; undoing four of them one at a time left each suite green. Recorded in row 798 as "fixed,
+  no case proves it", and left to backlog #803's structural fix.
 
 No code changed in this round, so there is no round 3. The bet row is closed: outcome stopped, rounds_at_termination 2.
