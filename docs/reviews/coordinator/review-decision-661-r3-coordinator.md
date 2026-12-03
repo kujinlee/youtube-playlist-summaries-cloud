@@ -10,9 +10,9 @@ halves:
   codex: gap
   claude: ran
 findings:
-  - {id: H1, severity: High, aim: deliverable, fix_induced: true, component: rounds_for, disposition: phase6}
-  - {id: L1, severity: Low, aim: deliverable, fix_induced: false, component: resolve_subject, disposition: filed}
-  - {id: L2, severity: Low, aim: deliverable, fix_induced: false, component: recorded_subjects, disposition: filed}
+  - {id: H1, severity: High, aim: deliverable, fix_induced: true, component: rounds_for, disposition: fixed}
+  - {id: L1, severity: Low, aim: deliverable, fix_induced: false, component: resolve_subject, disposition: fixed}
+  - {id: L2, severity: Low, aim: deliverable, fix_induced: false, component: recorded_subjects, disposition: fixed}
 ```
 
 Claude reviewed `6dd83b27` (the r2 fold `becb24e9` plus its landing). Review: `docs/reviews/claude/review-decision-661-r3-claude.md`.
@@ -35,3 +35,6 @@ from the round-2 fold, in the same component (`rounds_for`, round ownership). Tw
 in one component arm **Phase 6**. H1 is not fixed by another fold. It goes to the architecture review, which asks whether
 one ownership function (name and header reconciled in one place, with disagreement REFUSED rather than skipped) removes the
 class. The round cap also applies: no round 4 of patch folds.
+
+**Disposition note (2026-12-03, after round 4):** H1 was handed to Phase 6 and is `fixed` by its redesign (`9c581d80`, `round_owner`; cases `#661 r3 H1 …`). The template has no `phase6` disposition, and the tool refused this document while it said one.
+L1 (backlog #804) and L2 (backlog #805) were filed, then fixed on this branch by the same redesign and its landing (`3d0e7b5b`, both rows ticked ✅; cases `#661 r3 L1`/`L2`), so they are recorded `fixed`.
