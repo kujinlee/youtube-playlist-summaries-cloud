@@ -1559,8 +1559,8 @@ def _self_test_body() -> int:
     check("over the REAL tree, the nodes that claim no area are exactly these",
           sorted(n.slug for n in _real_nodes
                  if NO_AREA in _found(re.search(rf'href="#{frag_id(n.slug)}">(.*?)(?:</li>|<ul>)', _rix, re.S), 1)),
-          ["cloud-sync", "dev-infrastructure", "memory-hygiene", "memory-recall", "platform", "product",
-           "serve-path-bounding", "share-and-download", "shared-dig-deeper", "token-usage"])
+          ["cloud-sync", "dev-infrastructure", "platform", "product",
+           "serve-path-bounding", "share-and-download", "shared-dig-deeper"])
     _cards = re.findall(r"<details class=\"node[^\"]*\"[^>]*>", _tree)
     check("every card is a <details>, and every one is FOLDED",
           (len(_cards), [c for c in _cards if " open" in c]), (len(nested + nodes), []))
