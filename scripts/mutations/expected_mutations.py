@@ -2126,7 +2126,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-07, backlog #512: 13 -> 19, the block's own temp directory (TMPDIR, tempfile.tempdir set and given
     # back, removed on every exit, the fresh HOME inside it). r1 fold: 19 -> 23, the restore of TMPDIR and the
     # cache EXACTLY, from an unset TMPDIR and a None cache, on a refused block too (Codex R1-F1, Claude R1-F1).
-    "scripts/fixture_git.py": 31,  # 30 -> 31 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case); 28 -> 30 (explain wave 1 S6 review r1, backlog #762: is_source_repository: the shipping map, a file, marks this repository); 23 -> 28 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN)
+    "scripts/fixture_git.py": 32,  # 31 -> 32 (backlog #798 r1: the runner probe's raise carries the got-delimiter)
     # ⟳ 2026-09-07. Third of PR #247's four, and the money one — backlog #26's trigger. Six
     # targets in the PURE halves: the per-occurrence line scan (the r12 blocking defect), the
     # comment/code bucket, the SQL string blanker, block-comment NESTING, the SQL line-comment
