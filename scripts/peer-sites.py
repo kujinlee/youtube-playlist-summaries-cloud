@@ -3,7 +3,7 @@
 
     python3 scripts/peer-sites.py --diff master      # peers of everything a branch touched
     python3 scripts/peer-sites.py FILE:LINE          # peers of one site
-    python3 scripts/peer-sites.py --self-test        # 73 cases
+    python3 scripts/peer-sites.py --self-test        # 75 cases
 
 ⛔ WHAT THIS EXISTS FOR, AND IT WAS MEASURED BEFORE IT WAS BUILT.
 "Fix the instance, miss the sibling" is this author's dominant failure shape — written down as a
@@ -572,6 +572,19 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raise_line(name: str, exc: BaseException) -> str:
+    """The `[FAIL]` line for a case that RAISED, in the shape the mutation harness attributes.
+
+    `check-plan-code.parse_fail_names` reads a case name up to the LAST `": got "`, so the line is
+    `[FAIL] <name>: got <ExcType>: <msg> want no exception`, the shape `explainer-serve.py` uses.
+    The old `[FAIL] <name> — <ExcType>: <msg>` carried runtime text into the parsed name, which no
+    manifest `expect` can match (backlog #775). A `": got "` inside the message would move that
+    last split, so it is broken up here; the message is cut to 200 characters.
+    """
+    msg = str(exc)[:200].replace(": got ", ":got ")
+    return f"  [FAIL] {name}: got {type(exc).__name__}: {msg!r} want no exception"
+
+
 def _self_test_body() -> int:
     ok = fail = 0
 
@@ -583,7 +596,7 @@ def _self_test_body() -> int:
                 got = got()
             except Exception as exc:                                        # noqa: BLE001
                 fail += 1
-                print(f"  [FAIL] {name} — {type(exc).__name__}: {exc}")
+                print(_raise_line(name, exc))
                 return
         if got == want:
             ok += 1
@@ -777,10 +790,10 @@ def f(x):
     # attributable case. `case` calls a callable inside its own try, so the kill stays readable.
     case("unparseable source yields no containers", lambda: containers("def ("), [])
     case("…and no advice", lambda: report("def (", {1}), [])
-    # ⛔ AND AS A VALUE, so the kill is ATTRIBUTABLE. The two cases above report a raise through
-    # `case`'s handler, which prints `[FAIL] {name} — SyntaxError: …` — a parsed case name carrying
-    # runtime text, which a manifest entry can never name by exact match. One case that reports the
-    # refusal as a plain False is what lets this property join the ratchet at all.
+    # ⛔ AND AS A VALUE. The two cases above report a raise through `case`'s handler. Until
+    # backlog #775 that printed `[FAIL] {name} — SyntaxError: …`, a parsed name carrying runtime
+    # text that no manifest entry could match; `_raise_line` now prints the attributable shape. This
+    # case still reports the refusal as a plain False, so the property does not depend on a raise.
     def _survives_bad_source() -> bool:
         try:
             containers("def (")
@@ -788,6 +801,18 @@ def f(x):
         except SyntaxError:
             return False
     case("…and it REFUSES rather than raising — the ratchetable form", _survives_bad_source, True)
+
+    # backlog #775: a RAISING case's line must parse back to its own name. The split below is the
+    # rule `check-plan-code.parse_fail_names` applies (the LAST `": got "`), typed here as a literal
+    # so this suite takes no import edge; the end-to-end check is the manifest entry that raises
+    # inside "unparseable source yields no containers" and must be attributed to it.
+    def _parsed(line: str) -> str:
+        return line.strip()[7:].rsplit(": got ", 1)[0].strip()
+    case("a raising case's [FAIL] line parses back to its name",
+         _parsed(_raise_line("unparseable source yields no containers", SyntaxError("bad"))),
+         "unparseable source yields no containers")
+    case("…even when the name has a colon and the message carries ': got '",
+         _parsed(_raise_line("a: b", ValueError("x: got y"))), "a: b")
     case("an empty file is silent", report("", {1}), [])
 
     # ⛔ A GIT FAILURE RETURNS EMPTY, and the caller must not read that as a clean diff. This is

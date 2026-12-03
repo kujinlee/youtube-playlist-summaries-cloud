@@ -273,5 +273,16 @@
       ]
     ],
     "expect": "a `\\ No newline` marker does not eat the next added line"
+  },
+  {
+    "name": "the parse catches the wrong exception, so a SyntaxError escapes a thunk case (backlog #775: that raise is attributed)",
+    "file": "scripts/peer-sites.py",
+    "edits": [
+      [
+        "        tree = ast.parse(src)\n    except SyntaxError:",
+        "        tree = ast.parse(src)\n    except ValueError:"
+      ]
+    ],
+    "expect": "unparseable source yields no containers"
   }
 ]
