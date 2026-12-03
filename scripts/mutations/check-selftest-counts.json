@@ -593,8 +593,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    _write_fd(fd, text)\n    wait = ",
-        "    stream.write(text)\n    stream.flush()\n    wait = "
+        "    _write_fd(fd, text)\n    _exit(2)",
+        "    stream.write(text)\n    stream.flush()\n    _exit(2)"
       ]
     ],
     "expect": "⭐ backlog #802 r2 XH1: while a worker HOLDS the stream lock the handler still names the running suite (through the fd) and exits 2"
@@ -635,5 +635,18 @@
       ]
     ],
     "expect": "backlog #802 r2 BOUND: a lock held past HANDLER_WAIT kills nothing, says so, and still exits 2"
+  },
+  {
+    "name": "backlog #802 r3 CM1: the handler writes the names BEFORE it kills (a full stderr pipe blocks the kill)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    wait = HANDLER_WAIT if wait is None else wait\n    if _LIFE_LOCK.acquire(timeout=wait):",
+        "    _write_fd(fd, text)\n    wait = HANDLER_WAIT if wait is None else wait\n    if _LIFE_LOCK.acquire(timeout=wait):"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #802 r3 CM1: with stderr's pipe full the handler has ALREADY killed the groups while its write is blocked"
+    ]
   }
 ]

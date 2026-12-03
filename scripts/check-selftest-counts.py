@@ -97,7 +97,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 78 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 79 cases
 """
 from __future__ import annotations
 
@@ -500,6 +500,9 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
     except BaseException:
         kill_group(proc, grace)
         raise
+    finally:   # r3 CL1: `communicate()` closed both pipes; reading them ourselves, so must we
+        proc.stdout.close()
+        proc.stderr.close()
     return proc.returncode, out + err
 
 
@@ -668,7 +671,9 @@ def _on_interrupt(stream, signum: int, wait: float | None = None) -> None:
             f"Suites still running: {len(running)}\n")
     for name, began in running:
         text += f"  ? {name}: still running after {now - began:.0f} s when interrupted\n"
-    _write_fd(fd, text)
+    # ⛔ r3 CM1: KILL FIRST, WRITE AFTER. `os.write` blocks on a full stderr pipe; written first, a reader that
+    # stopped reading left every group alive. The names come from the snapshot taken above, so killing first
+    # loses none of them.
     wait = HANDLER_WAIT if wait is None else wait
     if _LIFE_LOCK.acquire(timeout=wait):
         for proc in list(_LIVE):
@@ -677,8 +682,9 @@ def _on_interrupt(stream, signum: int, wait: float | None = None) -> None:
             except OSError:
                 pass
     else:
-        _write_fd(fd, f"  ⚠ NO suite's process group was killed: a launch or reap held the lock past {wait:g} s. "
-                      f"Their processes may still be running.\n")
+        text += (f"  ⚠ NO suite's process group was killed: a launch or reap held the lock past {wait:g} s. "
+                 f"Their processes may still be running.\n")
+    _write_fd(fd, text)
     _exit(2)
 
 
@@ -1608,6 +1614,39 @@ def _self_test_body() -> int:
                 worker.join(20)
             check("⭐ backlog #802 r2 XH3: a leader already reaped is never signalled — its group id may be reused",
                   (finished, exits, kills, got), (True, [2], [], [(0, "1/1 passed\n")]))
+
+        # r3 CM1: stderr's pipe is FULL (its reader stopped reading), so the handler's write blocks. The kill must
+        # already have happened: kill first, write after. A fake live suite; `killpg` only records.
+        exits.clear()
+        kills.clear()
+        globals()["_LIFE_LOCK"] = threading.Lock()
+        os.killpg = lambda pid, sig: kills.append(pid)
+        fake = type("FakeProc", (), {"pid": 424242})()
+        _LIVE.add(fake)
+        full = FdStream()
+        os.set_blocking(full.w, False)
+        try:
+            while True:
+                os.write(full.w, b"x" * 65536)
+        except BlockingIOError:
+            pass
+        os.set_blocking(full.w, True)
+        t = threading.Thread(target=_on_interrupt, args=(full, signal.SIGTERM, 1.0), daemon=True)
+        t.start()
+        t.join(2)
+        killed_while_blocked = (t.is_alive(), list(kills))
+        try:
+            while t.is_alive():   # unblock it: read the pipe until the handler finishes
+                os.read(full.r, 65536)
+                t.join(0.05)
+            os.close(full.w)
+            os.close(full.r)
+        finally:
+            _LIVE.discard(fake)
+            os.killpg = real_killpg
+            free_life_lock()
+        check("⭐ backlog #802 r3 CM1: with stderr's pipe full the handler has ALREADY killed the groups while its "
+              "write is blocked", killed_while_blocked, (True, [424242]))
 
         # The stated bound: the lock held past `wait` (here by another thread) — say so, kill nothing, exit 2.
         exits.clear()
