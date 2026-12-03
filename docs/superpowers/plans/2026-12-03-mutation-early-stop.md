@@ -498,7 +498,7 @@ It would need a case proving order-independence of the moved block (run the bloc
 - **O7 — where the red probe runs.** The plan runs it in every shard that holds the target, like the control.
   Alternative: only in the shard that holds the target's first entry. That is cheaper (about 85 s for
   explainer-serve, not about 850 s) and still reds the run, but it ties the probe to the partition.
-- **O8 — whether to build it at all.** The plan says yes, with the three differences stated and the nightly as
+- **O8 — whether to build it at all. DECIDED 2026-12-03 by the coordinator (owner AFK; reversible, nothing built): build.** The difference needs a mutant whose effect is a later case ending the process with rc 0 without raising, and the nightly FULL sweep reports its true verdict within about 38 h. The alternative lever is filed separately (backlog #807) and does not compete with this plan. The plan said yes, with the three differences stated and the nightly as
   their backstop. The case against: one of them (a later case that ends the process with rc 0) records KILLED
   for a mutant CI would not catch, and it cannot be closed. If that is not acceptable, close #481's lever and take
   the two that change no verdict: narrow the "`docs/backlog.md` is a shared module" selection rule, which made
