@@ -3611,10 +3611,10 @@ CSS = """
       --good:#2f7d63;--defect:#a3323c;--structure:#33607a;
       --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
       --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#14151a;--card:#1c1e25;--ink:#eceef4;
+@media (prefers-color-scheme:dark){:root{--bg:#14151a;--card:#1c1e25;--ink:#d5d8e0;
       --ink-soft:#b4bac9;--ink-faint:#7d8496;--rule:#2e313b;--pending:#d9a441;--link:#7fb2ee;--accent:#cb9a68;
       --good:#6fcf9a;--defect:#f0937c;--structure:#82b4ee;}}
-:root[data-theme="dark"]{--bg:#14151a;--card:#1c1e25;--ink:#eceef4;--ink-soft:#b4bac9;
+:root[data-theme="dark"]{--bg:#14151a;--card:#1c1e25;--ink:#d5d8e0;--ink-soft:#b4bac9;
       --ink-faint:#7d8496;--rule:#2e313b;--pending:#d9a441;--link:#7fb2ee;--accent:#cb9a68;
       --good:#6fcf9a;--defect:#f0937c;--structure:#82b4ee;}
 :root[data-theme="light"]{--bg:#f6f5f2;--card:#fffefb;--ink:#1a1c22;--ink-soft:#4b5060;
