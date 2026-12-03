@@ -2,7 +2,7 @@
 """A review round has TWO halves, or a written reason why it does not — a RATCHET on silent gaps.
 
     python3 scripts/check-review-rounds.py             # audit docs/reviews/
-    python3 scripts/check-review-rounds.py --self-test # 90 cases
+    python3 scripts/check-review-rounds.py --self-test # 92 cases
 
 WHY THIS EXISTS
 ---------------
