@@ -3,10 +3,13 @@
 > **Anchor:** `dev-speed` — **ADR:** none
 > **Goal:** A change gets its verdict as fast as the evidence allows, with mutation coverage identical.
 
-**Status:** 🟠 current — DRAFT plan, written 2026-12-03, review rounds 1 and 2 folded the same day. Phase 2: dual
+**Status:** 🟠 current — DRAFT plan, written 2026-12-03, review rounds 1 and 2 folded the same day; Phase 6 (thrashing on
+`stop_probe`) changed the stop's transport to an explicit argument, and one review half is owed on that change. Phase 2: dual
 adversarial review to convergence or the round cap (`docs/review-method.md` §0 Q4c) before any task is dispatched.
 Nothing is built. It supersedes backlog #405's withdrawn design (the harness inferred the stop from printed text)
-and implements #481's shape (the SUITE stops itself, under an environment variable naming the expected cases).
+and implements #481's shape (the SUITE stops itself, told the expected cases by the harness). Phase 6
+(2026-12-03, `docs/reviews/architecture-review-2026-12-03-plan-481-stop-probe.md`) changed HOW it is told: by an
+explicit argument, not by environment variables.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
 > task, per fold and per review round. Steps use checkbox (`- [ ]`) syntax.
@@ -20,8 +23,9 @@ seconds (see *Measured basis*: every saving figure in this plan is an estimate).
 - One stdlib module, `scripts/suite_stop.py`, owns the case counter, the `[FAIL]` line, the summary line, the
   stop decision and the exit code. A guard keeps only its cases.
 - A guard opts in by declaring a top-level constant, which the harness reads by AST and never executes.
-- The harness sets one environment variable (and a per-run nonce) for an opted-in target's MUTANT runs only,
-  and reads a new exit code (5).
+- The harness appends one argument, `--suite-stop <JSON>` (the named cases and a per-run nonce), to the command
+  line of an opted-in target's MUTANT runs only, and reads a new exit code (5). The guard's dispatch hands that
+  text to `suite_stop.run` as a value (Phase 6: D2, *How the stop reaches `run`*).
 - Round 2: the module ends the process with its own rc from an exit hook, and an entry whose edit touches the
   guard's exit path or spells the stop machinery runs FULL (*Round 2's blocker, and the decision*).
 - Controls, re-controls, survivor re-runs and the nightly seeded sweep stay FULL.
@@ -209,7 +213,7 @@ sixth; the table above is the harness's own price table.
 
 ### D2. The module: one reporter, one exit rule
 
-The guard's `--self-test` returns `suite_stop.run(body, summary, tail=None)`.
+The guard's `--self-test` returns `suite_stop.run(body, summary, tail=None, stop=None)`.
 
 1. **`body(st)` runs the cases.** Each case reports through `st.record(name, passed, detail=None)`, which is the
    ONLY thing that prints a failure line: `  [FAIL] <name>` or `  [FAIL] <name>: <detail>`. The shape
@@ -218,7 +222,7 @@ The guard's `--self-test` returns `suite_stop.run(body, summary, tail=None)`.
    whitespace, a name holding a newline or `": got "`, and a call from a thread other than the main one are each
    recorded as a failed case of their own (`duplicate case name: <n>`, `unprintable case name`, `record off the
    main thread`). This holds in both modes, so the CONTROL goes red on it.
-3. **The stop.** The module keeps `left`, the set of names from `PLAN_CODE_STOP_AT` not yet recorded as failed.
+3. **The stop.** The module keeps `left`, the set of names from the stop argument's `at` list not yet recorded as failed.
    A failed record removes its name. When `left` becomes empty, `st.record` raises `suite_stop.Stopped`, a
    `BaseException` subclass.
 4. **The stop is STICKY.** Once it has fired, every later `st.record` raises again before counting or printing.
@@ -261,8 +265,8 @@ The guard's `--self-test` returns `suite_stop.run(body, summary, tail=None)`.
    `os._exit(<rc>)`. Consequences, each a Task 1 case:
    - the process's rc is the module's rc, whatever the wrapper did after `run`;
    - the token is printed only by the hook, so a process that exits 5 some other way prints no token;
-   - the nonce comes from the harness, fresh per run, in `PLAN_CODE_STOP_NONCE`, set whenever either of the
-     other two variables is set, and popped from the environment with them. A full run with no variable prints no token line, so its output is
+   - the nonce comes from the harness, fresh per run, as the `nonce` member of the stop argument (required
+     whenever the argument is given). A full run with no stop argument prints no token line, so its output is
      what it is today plus nothing;
    - `os._exit` skips hooks registered EARLIER than the module's and skips interpreter teardown. Tasks 3–8 list
      each guard's `atexit` registrations (measured by grep 2026-12-03: none in the six guards outside fixture
@@ -272,15 +276,39 @@ The guard's `--self-test` returns `suite_stop.run(body, summary, tail=None)`.
 Exit codes 5 and 6 are unused by any suite's `--self-test` today. Measured 2026-12-03: the only `exit(5)` or
 `return 5` under `scripts/` is inside a fixture string in `check-explain-wave1.py`.
 
-`suite_stop` reads `PLAN_CODE_STOP_AT`, `PLAN_CODE_STOP_PROBE` and `PLAN_CODE_STOP_NONCE` once, AT IMPORT
-TIME, and pops all three from `os.environ` there. Round 3 (F-C): `run` executes inside
-`fixture_git.isolated()`, which replaces `os.environ` with an allow-list that names none of the three
-(MEASURED by the r3 reviewer: set before import, `None` inside the block), so a read at `run` time would see
-no stop, and a pop done before the block is not undone by the block's restore. Every adopted guard therefore
-imports `suite_stop` at MODULE level (rule 2 of `check-fixture-git-isolation.py` also refuses an import inside
-the entry before the `with`; MEASURED by the same reviewer). A child the suite starts never inherits them,
-because they are gone from the parent's environment before any `isolated()` saves it. `check-plan-code.child_env` pops all three too, so a suite that runs NESTED harnesses
-never passes any of them on. Where this plan says "both variables", the nonce is included.
+**How the stop reaches `run` (Phase 6, 2026-12-03: an explicit argument; the environment design is withdrawn).**
+Rounds 3 and 4 each found the environment read at the wrong moment (F-C: inside `fixture_git.isolated()` the
+variables are gone; X2: an import-time read is process-wide and cached). The review
+`docs/reviews/architecture-review-2026-12-03-plan-481-stop-probe.md` removed the read:
+
+- **The harness** appends `--suite-stop <JSON>` after `--self-test` in the child's command line
+  (`run_suite_parts`, the one producer of a suite child). It sets NO environment variable, and `mutation_env`
+  and `child_env` are unchanged. The JSON is one object: `{"at": [<names>], "nonce": "<n>"}` for a mutant run,
+  or `{"probe": "first" | "red", "nonce": "<n>"}` for a probe.
+- **The guard's dispatch** hands the text to its entry: `_self_test(stop)`. A guard with argparse declares
+  `--suite-stop`; a guard that tests `"--self-test" in argv` calls `suite_stop.stop_arg(argv)`, which returns the
+  text after the flag in the list it is GIVEN, `None` when the flag is absent, and `""` when the flag is last.
+- **The entry** is `def _self_test(stop=None):` holding
+  `with fixture_git.isolated(): return suite_stop.run(lambda st: _self_test_body(st), …, stop=stop)`.
+  MEASURED by the Phase 6 review on a scratch copy with a stub module, for check-shipping-sets,
+  check-merge-ready and check-main-drivable: both static checkers accept it (rc 0), rule 3 still refuses an
+  unisolated second reference to the body (rc 1), and the value arrives inside the block. NOT MEASURED on the
+  other three; each adoption task's first step checks its own.
+- **The module** reads neither `os.environ` nor `sys.argv`, and keeps no configuration at module level.
+  `stop=None` is a full run. Any other text that is not exactly one of the two objects above is rc 2
+  (CANNOT RUN): not JSON, an empty `at`, a non-text name, both `at` and `probe`, an unknown `probe`, a missing
+  or empty `nonce`, an unknown member, `""`.
+- **What this makes impossible:** `isolated()` cannot hide a value passed into its block; a child has its own
+  argv, so nothing is inherited and nothing is popped; a second import or a reload has nothing to share or
+  lose. `import suite_stop` stays at MODULE level in every adopted guard for a different reason: rule 2 of
+  `check-fixture-git-isolation.py` allows only `import fixture_git` before the `with`.
+- **Bounds.** (i) The nonce is in the process's argv, so the suite body CAN read it; under the environment
+  design it could not. Inside the threat model nothing changes: an authored edit that prints the token spells
+  `suite_stop` and is routed FULL (D7). (ii) A case that calls the guard's `main()` with no argv re-reads the
+  process's `sys.argv`, which holds the flag; Tasks 3–8 list such calls. (iii) A dispatch that ignores the flag
+  runs full and is red by F1 and F2; an argparse dispatch that does not declare it exits 2.
+- **Reading rule for the rest of this plan.** Where any other section of this plan says "the variable", "the stop
+  variable" or "the matching variable", read "the stop argument". No environment variable exists in the design.
 
 ### D3. Attribution stays the harness's
 
@@ -315,11 +343,11 @@ None of them is ever a pass. F2 and F4 are what stop an opt-in from degrading si
 
 Both run on the CLEAN suite, before the target's mutants, in every shard that holds the target.
 
-- **The stop probe, `PLAN_CODE_STOP_PROBE=first`.** The module stops at the FIRST record, whether it passed or
+- **The stop probe, `{"probe": "first"}`.** The module stops at the FIRST record, whether it passed or
   failed, prints the summary and returns **6** (`suite_stop.PROBE_RC`), whatever the counts are. The harness reads
   rc 6 and the summary; it does not read a count. It proves `Stopped` travels from the reporter to `run`. It
   costs about one case plus start-up.
-- **The red probe, `PLAN_CODE_STOP_PROBE=red`.** The module records one synthetic failed case,
+- **The red probe, `{"probe": "red"}`.** The module records one synthetic failed case,
   `suite_stop red probe`, before the body, then runs the body FULL. Expected: rc 1, that name the only red case,
   a summary. It proves that a recorded failure reaches the process's exit with EVERY later case run, through the
   guard's own wrapper. This is the check that refuses a guard whose exit could be turned green after a failure.
@@ -342,7 +370,7 @@ Both run on the CLEAN suite, before the target's mutants, in every shard that ho
 evidence records `early_stop: false` and the reason.
 
 1. **By name.** Any edit's find text OR replacement text contains one of `STOP_NAMES`: `suite_stop`,
-   `PLAN_CODE_STOP`, `MUTATION_EARLY_STOP`, `atexit`, `_exit`, and (round 3, F-D) the process-ending names
+   `suite-stop` (Phase 6: the flag), `MUTATION_EARLY_STOP`, `atexit`, `_exit`, and (round 3, F-D) the process-ending names
    `sys.exit`, `SystemExit`, `os.kill`, `signal`, `abort`. A full run of a mutant that fails its named case and
    then ends the process abnormally in a LATER case exits other than 1 (not a kill); a stopped run never reaches
    that case and exits 5. Routing those entries FULL removes the difference. The r3 reviewer's scan found no such
@@ -416,7 +444,7 @@ evidence records `early_stop: false` and the reason.
   run the all-manifest anchor resolve.
 - **A self-test failure line keeps the shape `[FAIL] <case name>: …`**, and the summary line stays last.
 - **rc 2 is CANNOT RUN, rc 4 is NOT RUN, rc 5 is STOPPED, rc 6 is the stop PROBE.** A suite run without the
-  matching variable never exits 5 or 6 (F4).
+  stop argument never exits 5 or 6 (F4).
 - **Every mutation a task adds is run and seen red via the case it names before the task is accepted.** A
   mutation that cannot be made to die is replaced or dropped, never kept. The mutations named in this plan have
   NOT been run.
@@ -442,13 +470,13 @@ evidence records `early_stop: false` and the reason.
 
 | File | Task | Change |
 |---|---|---|
-| `scripts/suite_stop.py` (new) | 1 | `Stopped`, `STOPPED_RC = 5`, `PROBE_RC = 6`, `State.record` (with `fatal`), `run(body, summary, tail)`, the exit hook and token, `declared_tail`, both probes, `--self-test` |
+| `scripts/suite_stop.py` (new) | 1 | `Stopped`, `STOPPED_RC = 5`, `PROBE_RC = 6`, `State.record` (with `fatal`), `run(body, summary, tail, stop)`, `stop_arg(argv)`, the exit hook and token, `declared_tail`, both probes, `--self-test` |
 | `scripts/mutations/suite_stop.json` (new) | 1 | the module's mutations |
 | `scripts/sweep-costs.json` | 1 | a hand-timed row for `scripts/suite_stop.py` and its `sources` line |
 | `scripts/mutations/expected_mutations.py` | 1–8 | the pin for each target whose manifest grows; a new pin in Task 1 |
-| `scripts/check-plan-code.py` | 2 | `opts_in(src)`; `stop_routing(src, entry)` and `STOP_NAMES`; variable and nonce set per mutant; F1–F8; both probes; `child_env` pops both; evidence `early_stop` |
+| `scripts/check-plan-code.py` | 2 | `opts_in(src)`; `stop_routing(src, entry)` and `STOP_NAMES`; `run_suite_parts` appends `--suite-stop` with a fresh nonce per mutant; F1–F8; both probes; evidence `early_stop` |
 | `scripts/mutations/check-plan-code.json` | 2, 5 | the harness rows' mutations; later the adoption wiring |
-| `scripts/<guard>.py` + its manifest | 3–8 | `MUTATION_EARLY_STOP = True`, the reporter through `st.record`, `run` |
+| `scripts/<guard>.py` + its manifest | 3–8 | `MUTATION_EARLY_STOP = True`, the reporter through `st.record`, `run`, the dispatch passes `--suite-stop` to the entry |
 | `scripts/sweep-growth.jsonl` | 1–8 | one growth line per task that adds entries |
 | `docs/backlog.md`, roadmap | 9 | #481 ticked with the realised saving |
 
@@ -460,40 +488,41 @@ evidence records `early_stop: false` and the reason.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | no variable: nothing stops | `run` with 5 cases, 2 red, no env | all 5 recorded, rc 1, summary last |
-| 2 | stops after the named case | env `["c2"]`, c2 red | c3–c5 not run, summary printed, rc 5 |
-| 3 | waits for ALL named | env `["c2","c4"]`, both red | stops after c4, never after c2 |
-| 4 | an earlier unnamed red does not stop | env `["c4"]`, c1 red, c4 red | c2, c3 ran; stops after c4 |
-| 5 | a named case that PASSES never stops | env `["c2"]`, c2 green | full run, rc 0 |
+| 1 | no stop argument: nothing stops | `run` with 5 cases, 2 red, `stop=None` | all 5 recorded, rc 1, summary last |
+| 2 | stops after the named case | `at` `["c2"]`, c2 red | c3–c5 not run, summary printed, rc 5 |
+| 3 | waits for ALL named | `at` `["c2","c4"]`, both red | stops after c4, never after c2 |
+| 4 | an earlier unnamed red does not stop | `at` `["c4"]`, c1 red, c4 red | c2, c3 ran; stops after c4 |
+| 5 | a named case that PASSES never stops | `at` `["c2"]`, c2 green | full run, rc 0 |
 | 6 | sticky | a body that catches `Stopped` with `except BaseException` and records again | the next record raises again, and counts nothing |
 | 7 | swallowed stop, with later work | the body swallows every `Stopped`, writes a file, records nothing more, returns | rc 2, "stop swallowed" (F3) |
 | 8 | the module prints the failure line | `record("a", False, "got 1 want 2")` | stdout `  [FAIL] a: got 1 want 2`; `parse_fail_names` gives `["a"]` |
 | 9 | a tail can only add red, and is never asked after a failure | (i) green run, tail returns 1; (ii) failed run, a tail that sets a flag when called and returns `None`; (iii) failed run, a tail that would return `None` ONLY because a later case wrote a file | (i) rc 1; (ii) rc 1 AND the flag is unset (the tail was not called); (iii) full rc 1 and stopped rc 5 — the Codex 1 counterexample |
 | 10 | duplicate name | `record("a", False)` twice | one `[FAIL] a` line and one `[FAIL] duplicate case name: a`; `parse_fail_names(...).count("a") == 1` |
-| 11 | both variables are popped | after the module reads them | neither is in `os.environ`; a child does not inherit either |
-| 12 | malformed variable | `PLAN_CODE_STOP_AT=notjson`, `[]`, `[1]`; `PLAN_CODE_STOP_PROBE=maybe` | rc 2 CANNOT RUN, never a silent full run |
-| 13 | the stop probe | `PLAN_CODE_STOP_PROBE=first`, first case (i) green, (ii) red | both: stops after the first record, summary printed, rc 6 |
-| 14 | the red probe | `PLAN_CODE_STOP_PROBE=red`, a green 3-case body | all 3 run, `[FAIL] suite_stop red probe` once, rc 1 |
-| 15 | not on the main thread | `record` from a worker thread, with and without the variable | a failed case `record off the main thread`, no stop raised in that thread |
-| 16 | a stopped run prints a parseable summary LAST | env `["c2"]`, c2 red | `summary_total(out)` equals the cases that ran |
+| 11 | the configuration is the argument ONLY (Phase 6) | (i) `stop=None` while `os.environ` holds `PLAN_CODE_STOP_AT` and `sys.argv` holds `--suite-stop` with a valid object; (ii) the collecting half driven twice in one process, with `at` `["c2"]` then `["c4"]`; (iii) the module's source | (i) a full run; (ii) each run honours its own list; (iii) no read of `os.environ` or `sys.argv` (by `ast`) |
+| 12 | malformed stop argument | `stop` = `notjson`; `at` `[]`; `at` `[1]`; `probe` `maybe`; both `at` and `probe`; no `nonce`; an unknown member; `""` | rc 2 CANNOT RUN, each, never a silent full run |
+| 13 | the stop probe | `{"probe": "first"}`, first case (i) green, (ii) red | both: stops after the first record, summary printed, rc 6 |
+| 14 | the red probe | `{"probe": "red"}`, a green 3-case body | all 3 run, `[FAIL] suite_stop red probe` once, rc 1 |
+| 15 | not on the main thread | `record` from a worker thread, with and without a stop argument | a failed case `record off the main thread`, no stop raised in that thread |
+| 16 | a stopped run prints a parseable summary LAST | `at` `["c2"]`, c2 red | `summary_total(out)` equals the cases that ran |
 | 17 | a later case ends the body | c2 named and red, c4 raises `SystemExit(0)` | full: rc 1 with `suite body ended early: SystemExit`; stopped: rc 5. Both read as a kill |
 | 18 | ⚠ the documented difference: a later case ends the PROCESS | c2 named and red, c4 calls `os._exit(0)`, each mode run in a subprocess | full rc 0, stopped rc 5 — asserted so the difference cannot drift silently |
 | 19 | the body returns a value | a body that returns 1 | a failed case `suite body returned a value`, rc 1 |
 | 20 | an unprintable name | a name with a trailing space, a newline, `": got "` | each a failed case `unprintable case name`, in both modes |
 | 21 | the module's rc is the process's rc | a child whose wrapper, after `run` recorded a failure, (i) returns 0, (ii) raises, (iii) calls `sys.exit(7)`; then the same three after a stop | full: rc 1, each; stopped: rc 5, each |
-| 22 | the exit token | a stopped child given nonce `n1`; a full child with no variable | stopped: the last stdout line is `suite_stop: exit 5 n1`; full: no line starts `suite_stop: exit` |
+| 22 | the exit token | a stopped child given nonce `n1`; a full child with no stop argument | stopped: the last stdout line is `suite_stop: exit 5 n1`; full: no line starts `suite_stop: exit` |
 | 23 | the hook flushes | a stopped child with stdout as a pipe | the summary and the token are both in the captured output |
 | 24 | a tail can say CANNOT RUN | green run, tail returns 2; tail returns `"x"` | rc 2, each; the second prints `tail returned 'x'` |
 | 25 | a fatal record | (i) `fatal=2`, failed, named in the variable; (ii) `fatal=1`, failed, named; (iii) `fatal=2`, passed | (i) the body ends there, rc 2 in both modes; (ii) the body ends there, full rc 1, stopped rc 5; (iii) the body continues |
 | 26 | the block closes before the hook | a child whose entry is `with <a context manager that removes a directory>: return run(...)`, stopped | rc 5 and the directory is gone |
 | 27 | ⚠ the documented difference: a later hook | a child whose wrapper registers `os._exit(0)` with `atexit` after `run` recorded a failure | rc 0 — asserted so the difference cannot drift silently |
-| 28 | the stop works inside the REAL `isolated()` (round 3, F-C) | a child that imports `suite_stop` at module level, entry `with fixture_git.isolated(): return suite_stop.run(lambda st: body(st), …)`, env `["c2"]` + nonce `n1`, c2 red; and a body case that reads `os.environ` for the three names | rc 5, c3 not run, token `suite_stop: exit 5 n1` last; none of the three names seen inside the body |
+| 28 | the stop works inside the REAL `isolated()`, end to end (round 3, F-C; Phase 6) | a child script run as `<script> --self-test --suite-stop '{"at": ["c2"], "nonce": "n1"}'`, whose dispatch is `_self_test(suite_stop.stop_arg(sys.argv[1:]))` and whose entry is `def _self_test(stop=None): with fixture_git.isolated(): return suite_stop.run(lambda st: body(st), …, stop=stop)`, c2 red; the same child run with no flag | rc 5, c3 not run, token `suite_stop: exit 5 n1` last; with no flag: a full run, rc 1, no token |
 | 29 | `declared_tail` reads every declaration form in use (round 3, F-E) | docstrings `--self-test  # 3 cases`, `--self-test   # 3 cases, binds only …` (explainer-serve's form), `--self-test # 3 cases` (check-merge-ready's form), and one with no declaration; totals 3 and 4 | `None` for each form at 3; `[DRIFT]` and 1 at 4; 2 with no declaration |
+| 30 | `stop_arg` reads only the list it is given (Phase 6) | `["--self-test"]`; `["--self-test", "--suite-stop", "X"]`; `["--self-test", "--suite-stop"]`; the first list while `sys.argv` holds the flag | `None`; `"X"`; `""` (which `run` refuses, rc 2); `None` |
 
 Cases that assert a PROCESS rc or the token (18, 21–23, 26–28) run `run` in a child. The rest may drive the collecting
 half of `run` in-process, so the suite's own process is not ended by a hook.
 
-- [ ] Write the 29 cases red.
+- [ ] Write the 30 cases red.
 - [ ] Implement until they are green.
 - [ ] Manifest. Each row below is one concrete edit and the case that must go red:
 
@@ -512,11 +541,13 @@ half of `run` in-process, so the suite's own process is not ended by a hook.
   | treat a tail's 2 as 1 | 24 |
   | let a failed `fatal=2` record that emptied `left` return `STOPPED_RC` | 25 (i) |
   | print the duplicate under its own name | 10 |
-  | leave `PLAN_CODE_STOP_PROBE` in the environment | 11 |
+  | fall back to `stop_arg(sys.argv)` when `stop` is `None` | 11 (i) |
   | return `STOPPED_RC` from the stop probe | 13 |
   | drop the red probe's synthetic record | 14 |
   | catch only `Exception` around the body | 17 |
-  | read the three variables inside `run` instead of at import | 28 |
+  | make `stop_arg` return `None` always | 28 |
+  | make `stop_arg` return `None` when the flag is last | 30 |
+  | accept a stop argument with no `nonce` | 12 |
   | accept only the two-space `# N cases` form in `declared_tail` | 29 |
 - [ ] Price row and pin: time the new suite and its mutations by hand, add the `sweep-costs.json` row and the
   `expected_mutations.py` pin. Confirm `sweep_plan(root, muts, None, 38)` still returns a table, not a refusal.
@@ -529,19 +560,19 @@ half of `run` in-process, so the suite's own process is not ended by a hook.
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 1 | `opts_in` reads the constant by AST | src with `MUTATION_EARLY_STOP = True` / absent / `= 1` / inside a function | True / False / load problem / False |
-| 2 | a mutant of an opted-in target gets the variable | fixture target opted in | child env has `PLAN_CODE_STOP_AT` = the entry's wants as JSON |
-| 3 | controls and re-controls never get it | same | control env lacks it |
-| 4 | survivor re-run and seeded runs never get it | rc 0 mutant; `--seeds` | `rerun_fresh` / seeded env lacks it |
+| 2 | a mutant of an opted-in target gets the stop argument | fixture target opted in | the child's argv ends `--self-test --suite-stop <JSON>`, whose `at` is the entry's wants and whose `nonce` is non-empty |
+| 3 | controls and re-controls never get it | same | the control's argv ends at `--self-test` |
+| 4 | survivor re-run and seeded runs never get it | rc 0 mutant; `--seeds` | the `rerun_fresh` / seeded child's argv ends at `--self-test` |
 | 5 | rc 5, every want attributed, summary present | stopped fixture | KILLED, attributed, evidence `early_stop: true` |
 | 6 | F2 | opted-in fixture that ignores the variable | NOT CHECKED, red, message names the target |
 | 7 | F4 | non-opted fixture exiting 5; a control exiting 6; a mutant exiting 6 | CANNOT RUN, red, each |
 | 8 | F5 | rc 5 with (i) a want unmatched, (ii) the named `[FAIL]` but NO summary, (iii) a malformed summary, (iv) a crash after the named line that exits 5, (v) a body that prints the named `[FAIL]` line and a valid summary ITSELF and calls `os._exit(5)` (no token), (vi) the same, and it prints a token line with a different nonce | NOT CHECKED, red, each |
 | 9 | F1, the stop probe, through a real clean subprocess | opted-in fixtures: wired; no `st.record` call; a reporter that swallows `Stopped`; a suite that prints nothing | pass; then every mutation NOT CHECKED before any mutant runs, each |
 | 10 | F1b, the red probe | opted-in fixture whose wrapper calls `os._exit(0)` after `run`; one whose later case does; a control whose wrapper only RETURNS 0 after `run` | the first two: every mutation NOT CHECKED; the control PASSES the probe, because the hook exits 1 |
-| 11 | `child_env` pops both variables | both in the harness's own env | absent from every child |
+| 11 | the stop travels by argv ONLY (Phase 6) | a mutant run and a control run of one opted-in fixture, their child environments captured | neither environment holds a name starting `PLAN_CODE_STOP`, and neither holds the run's nonce in any value |
 | 12 | ⛔ the #481 FAILS-IF | a suite whose tail reads a staged `.md` that a LATER case writes (#405 round 5, Codex 1) | early and full verdicts EQUAL, both modes run in the case |
 | 13 | an earlier unrelated red | fixture: c1 red (unnamed), c3 named red | KILLED via c3 only; c1 in `fails`, not counted as the kill |
-| 14 | empty or absent `expect` | entry with no expect | no variable set |
+| 14 | empty or absent `expect` | entry with no expect | no stop argument appended |
 | 15 | a mutant-dependent later duplicate, through the module | the mutant makes a later case record the named name | early and full verdicts EQUAL (KILLED) |
 | 16 | ⚠ the documented difference: a later raw print | the mutant makes a later case `print("  [FAIL] <named>")` itself | full: not attributed; early: KILLED — asserted |
 | 17 | a late crash with a valid summary | a fixture whose wrapper raises `SystemExit(5)` after `run`, in a run where the named case did NOT fail | the process exits with the module's rc (0), the survivor path (F6); never a kill |
@@ -549,7 +580,7 @@ half of `run` in-process, so the suite's own process is not ended by a hook.
 | 19 | routing by name | one entry per member of `STOP_NAMES`, each whose edit lies in production code and whose replacement text spells that member; one more that spells it in the FIND text | no child gets the variable, each; evidence names the reason |
 | 20 | routing by place | one entry each with its edit in: the entry function; a function that calls `suite_stop.run`; the tail function; the `__main__` block; a statement that calls the entry. A control entry in a production function | the five get no variable; the control gets it |
 | 21 | a routed entry is judged by the full rule | a routed mutant, named cases red, rc 1; a routed mutant that exits 5 | KILLED, not F2; CANNOT RUN (F4) |
-| 22 | each mutant run gets a fresh nonce | two mutants of one target | the two children's nonces differ, and neither is in the harness's own environment |
+| 22 | each mutant run gets a fresh nonce | two mutants of one target | the two children's nonces differ, and neither is in the harness's own environment or argv |
 
 - [ ] Write the cases red. Case 12 is the one #481 says the design fails without.
 - [ ] Implement them, with these manifest rows:
@@ -559,7 +590,7 @@ half of `run` in-process, so the suite's own process is not ended by a hook.
   | set the variable for controls too | 3 |
   | accept rc 5 without the attribution test | 8 (i) |
   | accept rc 5 without the summary test | 8 (ii) |
-  | drop either pop in `child_env` | 11 |
+  | also export the stop as an environment variable of the mutant's child | 11 |
   | read `opts_in` from the mutated source | 1, extended: a mutation removing the constant leaves the mode unchanged |
   | accept rc 5 from the stop probe | 9 |
   | skip the red probe | 10 |
@@ -602,9 +633,13 @@ and a difference from this table is a finding, not a detail.
 
 Each task does the same steps:
 
-- [ ] **First: the two static guards, on the real tree.** Adopt the entry as
-  `with fixture_git.isolated(): return suite_stop.run(lambda st: _self_test_body(st), …)`, with
-  `import suite_stop` at MODULE level (D2, round 3 F-C). The lambda is required: the bare
+- [ ] **First: the two static guards, on the real tree.** Adopt the entry as `def _self_test(stop=None):` holding
+  `with fixture_git.isolated(): return suite_stop.run(lambda st: _self_test_body(st), …, stop=stop)`, with
+  `import suite_stop` at MODULE level, and make the guard's dispatch pass the `--suite-stop` text to the entry
+  (D2, *How the stop reaches `run`*; Phase 6). The dispatch forms today, READ 2026-12-03: explainer-serve,
+  check-plan-code and check-main-drivable use argparse; check-usage-pace has a hand parser; check-shipping-sets
+  tests `argv == ["--self-test"]`, which must become a test of the first element; check-merge-ready dispatches
+  on its `__main__` line. The lambda is required: the bare
   `run(_self_test_body, …)` was refused by `check-main-drivable.py` on a scratch copy (round 3 F-A, measured by
   the r3 reviewer on two guards, not on this one). Run `check-fixture-git-isolation.py` and
   `check-main-drivable.py` on the adopted file; then, in a scratch copy only, append an unisolated
@@ -639,7 +674,9 @@ Each task does the same steps:
   - every thread that could call the reporter (none may; check-usage-pace and explainer-serve start threads);
   - every `os._exit` and signal the suite PROCESS can reach, and every raw `[FAIL]` print left in it. These are
     the two differences nothing catches;
-  - every `atexit` registration, and every in-process caller of the guard's `_self_test` (D2 item 9).
+  - every `atexit` registration, and every in-process caller of the guard's `_self_test` (D2 item 9);
+  - every case that calls the guard's `main()` with no argv, which re-reads the process's `sys.argv` and so the
+    stop flag (D2, bound ii).
 - [ ] **Add one guard-local case and its mutations.** The case calls the guard's reporter on a scratch
   `suite_stop.State` with a failing and a passing comparison and asserts one failed record and the printed
   `[FAIL]` line. Mutations: the reporter passes `True` for `passed`; the reporter drops the detail. Both name
