@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 432 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 435 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -7665,6 +7665,76 @@ def _self_test_body() -> int:
                       _ask_stop_of(b"HTTP/1.0 409 Conflict\r\nContent-Length: 0\r\n\r\n"))
              == ("no answer", "refused", "refused"))
 
+        # ── #748 fixture variation: request_stop signs for the ident, root and port it is GIVEN, and keeps its deadline
+        def _ask_signed(ident, root):
+            """`request_stop` against a one-shot listener that acks AS one server (pid 5151, token 'tk-S', root /srv/a,
+            its own port) for the nonce it was sent: the ack verifies only when request_stop signed for that server."""
+            ls = socket.socket()
+            ls.bind((HOST, 0))
+            ls.listen(1)
+
+            def _serve():
+                try:
+                    c, _a = ls.accept()
+                    with c:
+                        c.settimeout(2)
+                        buf = b""
+                        while not buf.partition(b"\r\n\r\n")[2].endswith(b"}"):
+                            chunk = c.recv(65536)
+                            if not chunk:
+                                return
+                            buf += chunk
+                        nonce = json.loads(buf.partition(b"\r\n\r\n")[2])["nonce"]
+                        body = json.dumps({"ack": stop_ack("tk-S", nonce, 5151, ls.getsockname()[1], "/srv/a")}).encode()
+                        c.sendall(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                  + str(len(body)).encode() + b"\r\n\r\n" + body)
+                except (OSError, ValueError, KeyError):
+                    pass
+            th = threading.Thread(target=_serve, daemon=True)
+            th.start()
+            try:
+                return request_stop(HOST, ls.getsockname()[1], ident, root, timeout=1.0)
+            finally:
+                th.join(3)
+                ls.close()
+        case("#748 request_stop is acked only when it signed for the server that answers — its token, pid and root — "
+             "and one wrong field of the three reads as refused",
+             lambda: [_ask_signed({"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/a")),
+                      _ask_signed({"pid": 5151, "token": "tk-T"}, pathlib.Path("/srv/a")),
+                      _ask_signed({"pid": 6262, "token": "tk-S"}, pathlib.Path("/srv/a")),
+                      _ask_signed({"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/b"))]
+             == ["acked", "refused", "refused", "refused"])
+
+        def _ask_silent(timeout):
+            """`request_stop` against a listener that reads the request and never answers: "no answer", and back within
+            the `timeout` it was given rather than the 3 s default."""
+            ls = socket.socket()
+            ls.bind((HOST, 0))
+            ls.listen(1)
+            done = threading.Event()
+
+            def _hold():
+                try:
+                    c, _a = ls.accept()
+                    with c:
+                        done.wait(5)
+                except OSError:
+                    pass
+            th = threading.Thread(target=_hold, daemon=True)
+            th.start()
+            t0 = time.monotonic()
+            try:
+                said = request_stop(HOST, ls.getsockname()[1], {"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/a"),
+                                    timeout=timeout)
+                return said, timeout * 0.9 <= time.monotonic() - t0 < timeout + 0.5
+            finally:
+                done.set()
+                th.join(3)
+                ls.close()
+        case("#748 request_stop keeps the deadline it is given: a silent listener is 'no answer' within it, at two "
+             "deadlines",
+             lambda: [_ask_silent(0.2), _ask_silent(0.4)] == [("no answer", True)] * 2)
+
         # ── #748 r1 XM2: a record the stopped server cannot remove is REPORTED, never suppressed ─────────────────
         def _unremovable(tok):
             with tempfile.TemporaryDirectory() as t:
@@ -7687,6 +7757,35 @@ def _self_test_body() -> int:
         case("#748 r1 XM2: a stopped server whose record cannot be removed SAYS so (forget_own's reason; the child "
              "exits 1 with a FAIL line), and a removable one says nothing and leaves none, at two tokens",
              lambda: [_unremovable(tok) for tok in ("tok-r1", "tok-r2")] == [(True, 1, True, True, None, None)] * 2)
+
+        # ── #748 fixture variation: forget_own removes ONLY this start's record, and finish_stopped forwards all four ──
+        def _forget_scoped():
+            """One record (root a, port 9101, pid 5151, token 'tok-S'); each forget_own call differs from it in ONE
+            argument, so a forget_own that ignored that argument would remove what it must keep. Then finish_stopped,
+            at its own four values, on a removable record: 0, `stopped`, and both files gone."""
+            import io as _io, contextlib as _ctx
+            with tempfile.TemporaryDirectory() as t:
+                a, b = pathlib.Path(t) / "a", pathlib.Path(t) / "b"
+                a.mkdir()
+                b.mkdir()
+                write_identity(a, 9101, 5151, "tok-S")
+
+                def files(r=a, p=9101):
+                    return tokenfile_for(r, p).exists(), pidfile_for(r, p).exists()
+                seen = [(forget_own(b, 9101, 5151, "tok-S"), files()),     # another root
+                        (forget_own(a, 9102, 5151, "tok-S"), files()),     # another port
+                        (forget_own(a, 9101, 5151, "tok-T"), files()),     # another start's token
+                        (forget_own(a, 9101, 6262, "tok-S"), files())]     # this token, another pid: pidfile stays
+                write_identity(b, 9103, 7373, "tok-F")
+                buf = _io.StringIO()
+                with _ctx.redirect_stdout(buf):
+                    code = finish_stopped(b, 9103, 7373, "tok-F")
+                seen.append((code, buf.getvalue().startswith("stopped on"), files(b, 9103)))
+                return seen
+        case("#748 forget_own removes a record only at THIS start's root, port and token, and the pidfile only at its "
+             "pid; finish_stopped forwards all four and leaves none",
+             lambda: _forget_scoped() == [(None, (True, True)), (None, (True, True)), (None, (True, True)),
+                                          (None, (False, True)), (0, True, (False, False))])
 
         # ── #748 r1 XH1/CM1: no cleanup signals a pid it cannot prove is still the process it started ───────────
         # A `finally` block is cleanup. A bare pid saved before a stop (or read from an exited CLI's output) may be
