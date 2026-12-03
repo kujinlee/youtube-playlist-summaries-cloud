@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/goal-open-rows-r1-claude.md": "100644 2a7a652d33e128217e26b92386dce041a5a763a0",
+    "docs/reviews/codex/goal-open-rows-r1-codex.md": "100644 ce5e9a0e3fb3adb8a0d66a66b54a05595b903206",
+    "docs/reviews/verdicts/goal-open-rows-r1-codex.verdict.json": "100644 c03c498ba480d6f870c393dcf5b1a17fa18d61f1"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "7b2d9ab9de70ae2e4420d0e6317dd955b9c203b4",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-768-r1-claude.txt",
+  "reason": "claude half filed: 7106 chars, names 7b2d9ab9de70",
+  "refused": false,
+  "review": "goal-open-rows-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/goal-open-rows",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
