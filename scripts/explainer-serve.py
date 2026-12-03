@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 435 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 437 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -6922,6 +6922,27 @@ def _self_test_body() -> int:
         case("#631 r1 X6 classify: an answer for ANOTHER port is not ours, at two answers",
              lambda: (classify_listener(_pa(111, "/a", 9002, "t1"), _rec(111, 9001, "t1"), _A, 9001, _N),
                       classify_listener(_pa(111, "/a", "9001", "t1"), _rec(111, 9001, "t1"), _A, 9001, _N))
+             == ("other-root", "other-root"))
+
+        # ⟳ PR #685 shard 29: since #748 the PROOF binds root and port too, so an answer that is wrong about them
+        # consistently (proof over the root/port it claims) is refused by the proof alone and could not tell whether
+        # the field checks exist. These answers carry a VALID proof for this root and port under our token while
+        # their root or port FIELD names another: only the field check refuses them.
+        def _claims(tpl, **field):
+            return {**_prove(tpl, _N), **field}
+        case("#631 classify: an answer whose ROOT field names another root is not ours, even with a valid proof for "
+             "this root, at two roots",
+             lambda: (classify_listener(_claims(_ans(111, "/a", 9001, "t1"), root="/other"), _rec(111, 9001, "t1"),
+                                        _A, 9001, _N),
+                      classify_listener(_claims(_ans(222, "/b/c", 9002, "t2"), root="/b"), _rec(222, 9002, "t2"),
+                                        _BC, 9002, _N))
+             == ("other-root", "other-root"))
+        case("#631 r1 X6 classify: an answer whose PORT field names another port is not ours, even with a valid proof "
+             "for this port, at two ports",
+             lambda: (classify_listener(_claims(_ans(111, "/a", 9001, "t1"), port=9002), _rec(111, 9001, "t1"),
+                                        _A, 9001, _N),
+                      classify_listener(_claims(_ans(222, "/b/c", 9002, "t2"), port=0), _rec(222, 9002, "t2"),
+                                        _BC, 9002, _N))
              == ("other-root", "other-root"))
         case("#631 classify: a listener without the marker is foreign, at two answers",
              lambda: (classify_listener({"server": "nginx", "pid": 111, "root": "/a"}, _rec(111, 9001, "t"), _A, 9001, _N),
