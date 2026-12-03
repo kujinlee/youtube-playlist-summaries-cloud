@@ -97,7 +97,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 74 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 78 cases
 """
 from __future__ import annotations
 
@@ -105,8 +105,10 @@ import argparse
 import ast
 import concurrent.futures
 import importlib.util
+import locale
 import os
 import re
+import selectors
 import signal
 import subprocess
 import sys
@@ -481,25 +483,65 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
     hung left that helper running after CANNOT RUN — holding a core the pool's other slots wanted,
     and writing into a temp HOME that was being deleted (PR #487 r1). So the whole group gets
     SIGTERM, then SIGKILL after `grace`. A descendant that leaves the group (`setsid`) is not
-    reached — the same stated bound as the repo's hooks."""
-    proc = subprocess.Popen([sys.executable, str(script), "--self-test"], cwd=str(ROOT), env=env,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            start_new_session=True)
-    with _STREAM_LOCK:
+    reached — the same stated bound as the repo's hooks.
+
+    ⛔ BACKLOG #802 r2: THE INTERRUPT HANDLER MUST SEE EVERY GROUP FROM LAUNCH TO REAP, AND NEVER A REAPED ONE. The
+    launch and its registration are one step under `_LIFE_LOCK` (XH2: a group started outside it was never killed),
+    and so are the reap and its unregistration (`_reap`, XH3: `communicate()` reaped outside it, so the handler could
+    signal a reused group id). That is why this reads the pipes itself rather than calling `communicate()`."""
+    with _LIFE_LOCK:
+        proc = subprocess.Popen([sys.executable, str(script), "--self-test"], cwd=str(ROOT), env=env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         _LIVE.add(proc)
+    deadline = time.monotonic() + timeout
     try:
-        out, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
+        out, err = _drain(proc, deadline)
+        _reap(proc, deadline)
+    except BaseException:
         kill_group(proc, grace)
         raise
-    finally:
-        with _STREAM_LOCK:
-            _LIVE.discard(proc)
     return proc.returncode, out + err
 
 
+def _drain(proc: subprocess.Popen, deadline: float) -> tuple[str, str]:
+    """stdout and stderr to EOF, as `communicate()` would decode them — WITHOUT reaping the leader (see `_reap`)."""
+    chunks: dict = {proc.stdout: [], proc.stderr: []}
+    with selectors.DefaultSelector() as sel:
+        for pipe in chunks:
+            sel.register(pipe, selectors.EVENT_READ)
+        while sel.get_map():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise subprocess.TimeoutExpired(proc.args, left)
+            for key, _ in sel.select(left):
+                data = os.read(key.fd, 65536)
+                if data:
+                    chunks[key.fileobj].append(data)
+                else:
+                    sel.unregister(key.fileobj)
+    enc = locale.getpreferredencoding(False)
+    return tuple(b"".join(chunks[p]).decode(enc).replace("\r\n", "\n").replace("\r", "\n")
+                 for p in (proc.stdout, proc.stderr))
+
+
+def _reap(proc: subprocess.Popen, deadline: float | None = None) -> None:
+    """Reap the leader and drop it from `_LIVE` in ONE step under `_LIFE_LOCK` (backlog #802 r2 XH3).
+
+    A reaped leader's pid — and so its group id — can be reused at once; the handler reads `_LIVE` under the same
+    lock, so it never signals one. It POLLS rather than blocks: a blocking wait would hold the lock the handler needs.
+    ⛔ Nothing else here may reap `proc`: `communicate()`, `wait()` and even `send_signal()`/`kill()` call `poll()`."""
+    while True:
+        with _LIFE_LOCK:
+            if proc.poll() is not None:
+                _LIVE.discard(proc)
+                return
+        if deadline is not None and time.monotonic() >= deadline:
+            raise subprocess.TimeoutExpired(proc.args, 0)
+        time.sleep(0.005)
+
+
 def kill_group(proc: subprocess.Popen, grace: float) -> None:
-    """SIGTERM to `proc`'s process group, SIGKILL to it after `grace`, then reap `proc`.
+    """SIGTERM to `proc`'s process group, SIGKILL to it after `grace`, then reap `proc` (through `_reap`).
 
     The leader is NOT reaped until after the SIGKILL, so the group id cannot be reused by an
     unrelated process in between.
@@ -520,10 +562,13 @@ def kill_group(proc: subprocess.Popen, grace: float) -> None:
         if sig == signal.SIGTERM:
             time.sleep(grace)
     try:
-        proc.communicate(timeout=grace)
-    except subprocess.TimeoutExpired:   # a pipe held by a process that escaped the group
-        proc.kill()
-        proc.wait()
+        _reap(proc, time.monotonic() + grace)
+    except subprocess.TimeoutExpired:   # a leader that left its own group (`setsid`): still unreaped, so its pid is safe
+        os.kill(proc.pid, signal.SIGKILL)
+        _reap(proc)
+    for pipe in (proc.stdout, proc.stderr):
+        if pipe is not None:
+            pipe.close()
 
 
 def printed_total(out: str) -> int | None:
@@ -572,10 +617,15 @@ def pool_size(requested: int | None, cpus: int | None) -> int:
 
 
 SLOW_NOTICE = 120.0   # seconds a suite runs before its name is streamed as still running (backlog #802)
-# ⚠ REENTRANT: the interrupt handler takes it on the main thread, which may already hold it mid-write.
+# REENTRANT: `_slow_notice` holds it and calls `_stream_line`. ⛔ The interrupt handler never takes it (r2 XH1).
 _STREAM_LOCK = threading.RLock()
-_RUNNING: dict[str, float] = {}       # suite -> monotonic start, while it runs (under _STREAM_LOCK)
-_LIVE: set[subprocess.Popen] = set()  # each running suite's process, for the interrupt handler
+_RUNNING: dict[str, float] = {}       # suite -> monotonic start, while it runs (written under _STREAM_LOCK)
+# ⛔ `_LIVE` changes ONLY under `_LIFE_LOCK`, which is held only for a launch or a non-blocking reap — never for I/O.
+# The handler takes it with a BOUNDED wait (`HANDLER_WAIT`), and never releases it: it exits holding it.
+_LIFE_LOCK = threading.Lock()
+_LIVE: set[subprocess.Popen] = set()  # each running suite's UNREAPED process, for the interrupt handler
+HANDLER_WAIT = 2.0                    # seconds the handler waits for a launch or a reap in flight (a stated bound)
+_exit = os._exit                      # the self-test replaces it, to watch the handler finish without dying
 _Timer = threading.Timer              # the self-test replaces it to watch WHEN a timer starts and is cancelled
 
 
@@ -597,26 +647,49 @@ def _slow_notice(stream, name: str, slow: float) -> None:
             _stream_line(stream, f"⏳ still running after {slow:g} s: {name}")
 
 
-def _on_interrupt(stream, signum: int) -> None:
-    """SIGTERM/SIGINT: name every suite still running, flushed, kill their groups, and exit 2 (NOT RUN).
+def _on_interrupt(stream, signum: int, wait: float | None = None) -> None:
+    """SIGTERM/SIGINT: name every suite still running, kill their groups, and exit 2 (NOT RUN).
 
     Backlog #802 r1 XH1: the slow notice cannot name a hang that STARTED less than `slow` seconds before the run was
     killed. A signal names it. ⚠ BOUND: a SIGKILL with no earlier signal runs no handler, and leaves only the lines
     already printed. ⚠ GitHub Actions signals only the step's SHELL pid (SIGINT, 7.5 s, SIGTERM, 2.5 s, then kill —
-    actions/runner `ProcessInvoker.cs`), so this fires in CI only if the step `exec`s this script."""
-    with _STREAM_LOCK:
-        now = time.monotonic()
-        stream.write(f"CANNOT RUN — interrupted by {signal.Signals(signum).name}. Treat this run as NOT RUN. "
-                     f"Suites still running: {len(_RUNNING)}\n")
-        for name, began in sorted(_RUNNING.items()):
-            stream.write(f"  ? {name}: still running after {now - began:.0f} s when interrupted\n")
-        stream.flush()
+    actions/runner `ProcessInvoker.cs`), so this fires in CI only if the step `exec`s this script.
+
+    ⛔ BACKLOG #802 r2 XH1: IT TAKES NO LOCK A WORKER CAN HOLD WHILE WRITING, AND TOUCHES NO BUFFERED STREAM. The names
+    come from a copy of `_RUNNING` (one C call, atomic under the GIL) and go out through `os.write` on the stream's fd.
+    Before, it waited on `_STREAM_LOCK` — held by a worker mid-write — and re-entered the buffered stream.
+    ⚠ STATED BOUND (r2): the groups are killed only if `_LIFE_LOCK` is free within `wait` (HANDLER_WAIT). It is held
+    only for a launch or a non-blocking reap, so it is free in microseconds unless THIS thread holds it — a suite run
+    on the main thread, never under the pool. Past the wait, it says that no group was killed, and still exits 2."""
+    now = time.monotonic()
+    running = sorted(_RUNNING.copy().items())
+    fd = stream.fileno()
+    text = (f"\nCANNOT RUN — interrupted by {signal.Signals(signum).name}. Treat this run as NOT RUN. "
+            f"Suites still running: {len(running)}\n")
+    for name, began in running:
+        text += f"  ? {name}: still running after {now - began:.0f} s when interrupted\n"
+    _write_fd(fd, text)
+    wait = HANDLER_WAIT if wait is None else wait
+    if _LIFE_LOCK.acquire(timeout=wait):
         for proc in list(_LIVE):
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except OSError:
                 pass
-    os._exit(2)
+    else:
+        _write_fd(fd, f"  ⚠ NO suite's process group was killed: a launch or reap held the lock past {wait:g} s. "
+                      f"Their processes may still be running.\n")
+    _exit(2)
+
+
+def _write_fd(fd: int, text: str) -> None:
+    """All of `text` to `fd` with `os.write` — no buffered stream, so it is safe inside a signal handler."""
+    data = text.encode("utf-8", "replace")
+    try:
+        while data:
+            data = data[os.write(fd, data):]
+    except OSError:
+        pass
 
 
 def install_interrupt_handlers(stream) -> dict:
@@ -1375,6 +1448,182 @@ def _self_test_body() -> int:
               (collector.returncode, len(named), "AUDIT RETURNED" in out,
                "CANNOT RUN — interrupted by SIGTERM" in err), (2, 1, False, True))
         check("…and kills the running suite's group rather than leaving it orphaned", gone, True)
+
+    # r2 XH1/XH2/XH3: the handler against a worker caught MID-WRITE, MID-LAUNCH and MID-REAP. Each interleaving is
+    # forced by a held lock or a paused hook, never a sleep; each bounded wait only matters on the case's RED side.
+    class FdStream:
+        """What the handler writes to: a pipe's fd. A write through a buffered stream fails here (no `write`)."""
+
+        def __init__(self):
+            self.r, self.w = os.pipe()
+
+        def fileno(self) -> int:
+            return self.w
+
+        def text(self) -> str:
+            os.close(self.w)
+            data = b""
+            while chunk := os.read(self.r, 65536):
+                data += chunk
+            os.close(self.r)
+            return data.decode()
+
+    exits: list = []
+    kills: list = []
+    real_killpg, real_popen = os.killpg, subprocess.Popen
+    saved_life = (globals()["_exit"], globals()["_LIFE_LOCK"])
+
+    def handler_in_thread(stream, wait=None) -> bool:
+        t = threading.Thread(target=_on_interrupt, args=(stream, signal.SIGTERM, wait), daemon=True)
+        t.start()
+        t.join(15)
+        return not t.is_alive()
+
+    def free_life_lock() -> None:   # the handler exits HOLDING it; with `_exit` replaced, the case lets go
+        if _LIFE_LOCK.locked():
+            _LIFE_LOCK.release()
+
+    handler_waits = threading.Event()
+
+    class AnnouncedLock:
+        """The real lock; the handler's BOUNDED acquire is announced, so a paused worker resumes only once the
+        handler is already waiting — the interleaving the case needs, with no sleep."""
+
+        def __init__(self):
+            self.lock = threading.Lock()
+
+        def acquire(self, blocking=True, timeout=-1):
+            if timeout != -1:
+                handler_waits.set()
+            return self.lock.acquire(blocking, timeout)
+
+        def release(self):
+            self.lock.release()
+
+        def locked(self):
+            return self.lock.locked()
+
+        def __enter__(self):
+            return self.acquire()
+
+        def __exit__(self, *exc):
+            self.release()
+
+    globals()["_exit"] = exits.append
+    try:
+        # XH1: a worker holds the stream lock, as it does mid-write, for the whole of the handler's run.
+        holding, let_go = threading.Event(), threading.Event()
+
+        def writer():
+            with _STREAM_LOCK:
+                holding.set()
+                let_go.wait(30)
+        w = threading.Thread(target=writer, daemon=True)
+        w.start()
+        holding.wait(10)
+        _RUNNING["mid-write.py"] = time.monotonic()
+        out = FdStream()
+        try:
+            finished = handler_in_thread(out)
+        finally:
+            let_go.set()
+            w.join(10)
+            _RUNNING.pop("mid-write.py", None)
+        free_life_lock()
+        check("⭐ backlog #802 r2 XH1: while a worker HOLDS the stream lock the handler still names the running suite "
+              "(through the fd) and exits 2",
+              (finished, exits, "  ? mid-write.py: still running" in out.text()), (True, [2], True))
+
+        with tempfile.TemporaryDirectory() as td:
+            sleeper, quick = Path(td) / "sleeper.py", Path(td) / "quick.py"
+            sleeper.write_text("import time\ntime.sleep(60)\n")
+            quick.write_text("print('1/1 passed')\n")
+            os.killpg = lambda pid, sig: kills.append(pid) or real_killpg(pid, sig)
+
+            # XH2: the group EXISTS (Popen started it) but the worker is paused before registering it.
+            exits.clear()
+            handler_waits.clear()
+            launched: list = []
+
+            class PausedLaunch(real_popen):
+                def __init__(self, *a, **kw):
+                    super().__init__(*a, **kw)
+                    launched.append(self.pid)
+                    handler_waits.wait(10)
+            globals()["_LIFE_LOCK"] = AnnouncedLock()
+            subprocess.Popen = PausedLaunch
+            got: list = []
+            worker = threading.Thread(target=lambda: got.append(run_self_test(sleeper, dict(os.environ), timeout=60,
+                                                                             grace=0.1)), daemon=True)
+            try:
+                worker.start()
+                while not launched and worker.is_alive():
+                    worker.join(0.01)
+                finished = handler_in_thread(FdStream())
+            finally:
+                subprocess.Popen = real_popen
+                free_life_lock()
+                for pid in launched:
+                    if pid not in kills:
+                        real_killpg(pid, signal.SIGKILL)   # never leave the case's own sleeper behind
+                worker.join(20)
+            check("⭐ backlog #802 r2 XH2: a group started but not yet registered is still killed by the handler",
+                  (finished, exits, bool(launched) and launched[0] in kills, got and got[0][0]),
+                  (True, [2], True, -signal.SIGKILL))
+
+            # XH3: the leader is REAPED (its pid free for reuse) but the worker is paused before unregistering it.
+            exits.clear()
+            kills.clear()
+            handler_waits.clear()
+            os.killpg = lambda pid, sig: kills.append(pid)   # RECORD only: a reaped pid may already be someone else's
+            reaped = threading.Event()
+
+            class PausedReap(real_popen):
+                def _pause(self, rc):
+                    if rc is not None and not reaped.is_set():
+                        reaped.set()
+                        handler_waits.wait(10)
+
+                def poll(self):
+                    rc = super().poll()
+                    self._pause(rc)
+                    return rc
+
+                def communicate(self, *a, **kw):   # where the r1 code reaped
+                    got = super().communicate(*a, **kw)
+                    self._pause(self.returncode)
+                    return got
+            globals()["_LIFE_LOCK"] = AnnouncedLock()
+            subprocess.Popen = PausedReap
+            got = []
+            worker = threading.Thread(target=lambda: got.append(run_self_test(quick, dict(os.environ), timeout=60,
+                                                                             grace=0.1)), daemon=True)
+            try:
+                worker.start()
+                reaped.wait(30)
+                finished = handler_in_thread(FdStream())
+            finally:
+                subprocess.Popen = real_popen
+                free_life_lock()
+                worker.join(20)
+            check("⭐ backlog #802 r2 XH3: a leader already reaped is never signalled — its group id may be reused",
+                  (finished, exits, kills, got), (True, [2], [], [(0, "1/1 passed\n")]))
+
+        # The stated bound: the lock held past `wait` (here by another thread) — say so, kill nothing, exit 2.
+        exits.clear()
+        kills.clear()
+        globals()["_LIFE_LOCK"] = threading.Lock()
+        _LIFE_LOCK.acquire()
+        out = FdStream()
+        try:
+            finished = handler_in_thread(out, wait=0.05)
+        finally:
+            free_life_lock()
+        check("backlog #802 r2 BOUND: a lock held past HANDLER_WAIT kills nothing, says so, and still exits 2",
+              (finished, exits, kills, "NO suite's process group was killed" in out.text()), (True, [2], [], True))
+    finally:
+        os.killpg, subprocess.Popen = real_killpg, real_popen
+        globals()["_exit"], globals()["_LIFE_LOCK"] = saved_life
 
     # ── PR #487 r1: a run that could not complete, and what `main` reports ──
     with tempfile.TemporaryDirectory() as td:

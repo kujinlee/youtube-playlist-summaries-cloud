@@ -362,8 +362,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "                            start_new_session=True)",
-        "                            start_new_session=False)"
+        "stderr=subprocess.PIPE, start_new_session=True)",
+        "stderr=subprocess.PIPE, start_new_session=False)"
       ]
     ],
     "expect": [
@@ -549,8 +549,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "        for name, began in sorted(_RUNNING.items()):\n",
-        "        for name, began in []:\n"
+        "    for name, began in running:\n",
+        "    for name, began in []:\n"
       ]
     ],
     "expect": "⭐ backlog #802 r1 XH1: a SIGTERMed collector names the suite still running, flushed, and exits 2"
@@ -560,8 +560,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "                os.killpg(proc.pid, signal.SIGKILL)\n            except OSError:\n                pass\n    os._exit(2)\n",
-        "                pass\n            except OSError:\n                pass\n    os._exit(2)\n"
+        "                os.killpg(proc.pid, signal.SIGKILL)\n            except OSError:\n                pass\n    else:\n",
+        "                pass\n            except OSError:\n                pass\n    else:\n"
       ]
     ],
     "expect": "…and kills the running suite's group rather than leaving it orphaned"
@@ -576,5 +576,64 @@
       ]
     ],
     "expect": "backlog #802 r1 XH1: a SIGTERM during `main`'s audit runs the interrupt handler on stderr, and the old handler is back afterwards"
+  },
+  {
+    "name": "backlog #802 r2 XH1: the handler reads the running suites under the stream lock a writing worker holds",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    running = sorted(_RUNNING.copy().items())\n",
+        "    with _STREAM_LOCK:\n        running = sorted(_RUNNING.copy().items())\n"
+      ]
+    ],
+    "expect": "⭐ backlog #802 r2 XH1: while a worker HOLDS the stream lock the handler still names the running suite (through the fd) and exits 2"
+  },
+  {
+    "name": "backlog #802 r2 XH1: the handler writes through the buffered stream, not the fd",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    _write_fd(fd, text)\n    wait = ",
+        "    stream.write(text)\n    stream.flush()\n    wait = "
+      ]
+    ],
+    "expect": "⭐ backlog #802 r2 XH1: while a worker HOLDS the stream lock the handler still names the running suite (through the fd) and exits 2"
+  },
+  {
+    "name": "backlog #802 r2 XH2: a suite's group is started BEFORE it is registered, outside the lock",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    with _LIFE_LOCK:\n        proc = subprocess.Popen(",
+        "    if True:\n        proc = subprocess.Popen("
+      ],
+      [
+        "        _LIVE.add(proc)\n    deadline",
+        "        with _LIFE_LOCK:\n            _LIVE.add(proc)\n    deadline"
+      ]
+    ],
+    "expect": "⭐ backlog #802 r2 XH2: a group started but not yet registered is still killed by the handler"
+  },
+  {
+    "name": "backlog #802 r2 XH3: the leader is reaped outside the lock its unregistration takes",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        with _LIFE_LOCK:\n            if proc.poll() is not None:",
+        "        polled = proc.poll()\n        with _LIFE_LOCK:\n            if polled is not None:"
+      ]
+    ],
+    "expect": "⭐ backlog #802 r2 XH3: a leader already reaped is never signalled — its group id may be reused"
+  },
+  {
+    "name": "backlog #802 r2 BOUND: past the wait the handler kills without the lock, and says nothing",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    if _LIFE_LOCK.acquire(timeout=wait):\n",
+        "    if _LIFE_LOCK.acquire(timeout=wait) or True:\n"
+      ]
+    ],
+    "expect": "backlog #802 r2 BOUND: a lock held past HANDLER_WAIT kills nothing, says so, and still exits 2"
   }
 ]
