@@ -427,8 +427,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs)",
-        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only)"
+        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs, stream=sys.stderr)",
+        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, stream=sys.stderr)"
       ]
     ],
     "expect": [
@@ -458,5 +458,49 @@
       ]
     ],
     "expect": "⭐ a suite that exits 4 is CANNOT RUN (exit 2), naming NOT RUN and its count (explain wave 1 Task 8)"
+  },
+  {
+    "name": "backlog #802: a CANNOT RUN is no longer streamed as its suite finishes — named only in the end-of-run report",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            if stream is not None and got is not None and got[0] == \"cannot\":\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "⭐ backlog #802: a TIMED-OUT suite is named on the stream WHILE another suite still runs"
+  },
+  {
+    "name": "backlog #802: the slow-suite timer is never started, so a suite the step cap kills before its timeout is never named",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        timer.daemon = True\n        timer.start()\n",
+        "        timer.daemon = True\n"
+      ]
+    ],
+    "expect": "backlog #802: a suite running past `slow` seconds is named WHILE it runs"
+  },
+  {
+    "name": "backlog #802: the slow-suite timer is not cancelled when its suite finishes, so a fast suite is named slow",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        finally:\n            timer.cancel()\n",
+        "        finally:\n            pass\n"
+      ]
+    ],
+    "expect": "…and a suite that finishes first is never named slow, even after the deadline passes"
+  },
+  {
+    "name": "backlog #802: `main` streams nowhere, so the CI log names no hang before the report",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "only, jobs, stream=sys.stderr)",
+        "only, jobs, stream=None)"
+      ]
+    ],
+    "expect": "backlog #802: `main` streams to stderr, the stream the CI log shows"
   }
 ]

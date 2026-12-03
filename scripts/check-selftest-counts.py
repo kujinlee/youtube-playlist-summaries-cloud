@@ -85,13 +85,17 @@ at once. It still RE-RUNS every suite — reusing `verify`'s results would cost 
 script exists for (backlog #69). Each suite gets its OWN temp HOME, the report is in name order
 whatever finished first, and a worker that raises or a suite that times out is CANNOT RUN.
 
+Backlog #802: a CANNOT RUN is ALSO written to stderr, flushed, the moment its suite finishes, and a suite
+still running after SLOW_NOTICE seconds is named there too — so a run killed by CI's step cap before the
+report still leaves a line naming the suite that hung. The end-of-run report is unchanged.
+
 Usage:
     python3 scripts/check-selftest-counts.py                       # every pinned suite (CI)
     python3 scripts/check-selftest-counts.py --changed             # the local gate
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 62 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 67 cases
 """
 from __future__ import annotations
 
@@ -105,6 +109,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -550,8 +555,26 @@ def pool_size(requested: int | None, cpus: int | None) -> int:
     return max(1, min(want, cpus or 1))
 
 
-def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]:
+SLOW_NOTICE = 120.0   # seconds a suite runs before its name is streamed as still running (backlog #802)
+_STREAM_LOCK = threading.Lock()
+
+
+def _stream_line(stream, line: str) -> None:
+    """One whole line to `stream`, FLUSHED — a run the step cap kills keeps every line already written."""
+    with _STREAM_LOCK:
+        stream.write(line + "\n")
+        stream.flush()
+
+
+def run_suites(names: list[str], job, jobs: int, stream=None,
+               slow: float = SLOW_NOTICE) -> list[tuple[str, str] | None]:
     """`job(name)` for every name, at most `jobs` at once; the outcomes IN THE ORDER OF `names`.
+
+    ⛔ BACKLOG #802: THE REPORT COMES ONLY AFTER EVERY SUITE, SO A HANG KILLED BY CI'S STEP CAP NAMED NOTHING.
+    With a `stream`, each CANNOT RUN is written to it as its future is COLLECTED (completion order, while the
+    others still run), and a suite still running `slow` seconds after it STARTED is named there — the second
+    covers a suite that starts late and is killed by the step cap before its own timeout. Both lines are
+    ADDITIONS: the returned outcomes, and so the report, are unchanged.
 
     ⚠ ORDER IS THE GIVEN ORDER, NEVER COMPLETION ORDER — so a report reads the same on every run
     and a diff of two reports shows a real change, not a scheduling accident.
@@ -559,9 +582,20 @@ def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]
     ⛔ A WORKER THAT RAISES IS CANNOT RUN, NEVER A PASS. Before the pool an exception in the loop
     crashed the whole script loudly; inside a pool a future's exception is only seen if someone
     asks for it, so a dropped one would read as a suite with nothing wrong."""
+    def timed(name: str):
+        if stream is None:
+            return job(name)
+        timer = threading.Timer(slow, _stream_line, (stream, f"⏳ still running after {slow:g} s: {name}"))
+        timer.daemon = True
+        timer.start()
+        try:
+            return job(name)
+        finally:
+            timer.cancel()
+
     outcomes: dict[str, tuple[str, str] | None] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(job, name): name for name in names}
+        futures = {pool.submit(timed, name): name for name in names}
         for fut in concurrent.futures.as_completed(futures):
             name = futures[fut]
             try:
@@ -569,6 +603,9 @@ def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]
             except Exception as exc:  # noqa: BLE001 — reported as CANNOT RUN, by name
                 outcomes[name] = ("cannot", f"{name}: the check itself crashed "
                                             f"({type(exc).__name__}: {exc}). NOT CHECKED.")
+            got = outcomes[name]
+            if stream is not None and got is not None and got[0] == "cannot":
+                _stream_line(stream, f"CANNOT RUN (as it finished; the report repeats it): {got[1]}")
     return [outcomes[name] for name in names]
 
 
@@ -604,11 +641,13 @@ def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple
 
 
 def audit(root: Path, pinned: frozenset[str], count_drift, child_env,
-          only: frozenset[str] | None = None, jobs: int = 1, run=None) -> tuple[list[str], list[str]]:
+          only: frozenset[str] | None = None, jobs: int = 1, run=None,
+          stream=None) -> tuple[list[str], list[str]]:
     """(problems, cannot_run). Kept separate so a cannot-run is never reported as a pass.
 
     `only` scopes which suites RUN; the population ratchet always covers every script. `jobs`
-    suites run at once (`run_suites`); `run` replaces `run_self_test`, for the self-test.
+    suites run at once (`run_suites`); `run` replaces `run_self_test`, for the self-test. `stream` gets each
+    CANNOT RUN as it happens, and each slow suite's name (backlog #802); `main` passes stderr.
 
     ⛔ EVERY SUITE GETS ITS OWN HOME. Serially, one shared temp HOME was harmless — one suite at a
     time. Concurrently, two suites writing the same `~/…` path would collide, which is the
@@ -627,7 +666,7 @@ def audit(root: Path, pinned: frozenset[str], count_drift, child_env,
             return check_one(root / "scripts" / name, child_env(Path(td)), count_drift, run)
 
     names = sorted(pinned & found if only is None else pinned & found & only)
-    for outcome in run_suites(names, job, jobs):
+    for outcome in run_suites(names, job, jobs, stream):
         if outcome is not None:
             (problems if outcome[0] == "problem" else cannot).append(outcome[1])
     return problems, cannot
@@ -790,7 +829,7 @@ def main(argv: list[str] | None = None) -> int:
     scope = ("" if only is None else
              " (scope: --only)" if args.only else f" (scope: --changed against {args.base})")
 
-    problems, cannot = audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs)
+    problems, cannot = audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs, stream=sys.stderr)
 
     rc = report(problems, cannot)
     if rc:
@@ -1097,6 +1136,56 @@ def _self_test_body() -> int:
         check("a suite that cannot START is CANNOT RUN, never a pass",
               any(c.startswith("h2.py: the check itself crashed") for c in cannot), True)
 
+    # ── backlog #802: a hang is NAMED while the run is still going, not only in the end-of-run report ──
+    class Watched:
+        """A stream that records each line and sets `seen` once a line contains `want` — so a suite can wait
+        for the line, and a line written only AFTER every suite finished arrives too late to be seen."""
+
+        def __init__(self, want: str):
+            self.want, self.lines, self.seen = want, [], threading.Event()
+
+        def write(self, text: str) -> None:
+            self.lines.append(text)
+            if self.want in text:
+                self.seen.set()
+
+        def flush(self) -> None:
+            pass
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "scripts").mkdir()
+        decl = '"""x\n\n    --self-test  # 1 cases\n"""\nimport time\n'
+        (root / "scripts/hung.py").write_text(decl + "time.sleep(60)\n")
+        (root / "scripts/other.py").write_text(decl + 'print("1/1 passed")\n')
+        watched = Watched("hung.py")
+
+        def hang_then_wait(script: Path, env):
+            if script.name == "hung.py":   # a REAL hang, killed by a tiny timeout, never 600 s
+                return run_self_test(script, env, timeout=0.5, grace=0.1)
+            # `other` is still RUNNING until it sees hung.py's line, so the line must come mid-run (bounded wait).
+            return (0, "1/1 passed") if watched.seen.wait(15) else (1, "the hang was not named mid-run")
+        problems, cannot = audit(root, frozenset({"hung.py", "other.py"}), cd, pc.child_env, jobs=2,
+                                 run=hang_then_wait, stream=watched)
+        check("⭐ backlog #802: a TIMED-OUT suite is named on the stream WHILE another suite still runs",
+              (problems, [c.split(":")[0] for c in cannot]), ([], ["hung.py"]))
+        # The report's own entry, whatever its wording: on macOS a zombie-only group makes the SIGKILL `killpg`
+        # raise EPERM, so the hang reads "crashed" there and "did not finish" on Linux (a separate defect).
+        check("…as a CANNOT RUN line carrying the report's own entry, flushed whole",
+              [ln for ln in watched.lines if "hung.py" in ln],
+              [f"CANNOT RUN (as it finished; the report repeats it): {c}\n" for c in cannot])
+
+    slow = Watched("still running")
+    got = run_suites(["slow"], lambda n: ("problem", "named" if slow.seen.wait(15) else "not named"), 1,
+                     stream=slow, slow=0.05)
+    check("backlog #802: a suite running past `slow` seconds is named WHILE it runs",
+          (got, slow.lines), ([("problem", "named")], ["⏳ still running after 0.05 s: slow\n"]))
+    quick = Watched("still running")
+    run_suites(["quick"], lambda n: None, 1, stream=quick, slow=0.3)
+    time.sleep(0.6)
+    check("…and a suite that finishes first is never named slow, even after the deadline passes",
+          quick.lines, [])
+
     # ── PR #487 r1: a run that could not complete, and what `main` reports ──
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -1178,9 +1267,11 @@ def _self_test_body() -> int:
 
     # `main`'s own wiring: the audit and the plan-code import are replaced, the core count fixed.
     seen_jobs: list[int] = []
+    seen_streams: list = []
 
-    def fake_audit(root, pinned, count_drift, child_env, only=None, jobs=1, run=None):
+    def fake_audit(root, pinned, count_drift, child_env, only=None, jobs=1, run=None, stream=None):
         seen_jobs.append(jobs)
+        seen_streams.append(stream)
         return [], []
     import types
     saved = (globals()["audit"], globals()["_load_plan_code"], os.cpu_count)
@@ -1192,6 +1283,8 @@ def _self_test_body() -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             rc = main(["--jobs", "3"])
         check("`main` passes --jobs through to the pool", (rc, seen_jobs), (0, [3]))
+        check("backlog #802: `main` streams to stderr, the stream the CI log shows",
+              seen_streams == [sys.stderr], True)
         seen_jobs.clear()
         code = None
         with contextlib.redirect_stderr(io.StringIO()):
