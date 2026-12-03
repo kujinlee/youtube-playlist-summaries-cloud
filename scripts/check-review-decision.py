@@ -2,7 +2,7 @@
 """What does the review loop do next? — answered from recorded evidence, not recall.
 
     python3 scripts/check-review-decision.py              # decide for the current branch
-    python3 scripts/check-review-decision.py --self-test  # 130 cases
+    python3 scripts/check-review-decision.py --self-test  # 160 cases
 
 WHY THIS EXISTS
 ---------------
@@ -615,8 +615,26 @@ REQUIRED = {
 }
 
 
+# backlog #661: the review HALVES write BLOCKER/MAJOR/MINOR/INFO, and some headers carry this scale in
+# another case. Each is read onto this scale, position for position; the mapping is stated ONCE for
+# authors in `docs/round-header-template.md` (field table, `severity`). MAJOR lands on High so
+# `round_blocker` still holds an open one, as it would a High; MINOR and INFO decide nothing either way.
+# Anything else (`Nit`, `Urgent`) still REFUSES — a mapping is not a licence to guess.
+SEVERITY_ALIASES = {
+    "blocking": "Blocking", "blocker": "Blocking",
+    "high": "High", "major": "High",
+    "medium": "Medium", "minor": "Medium",
+    "low": "Low", "info": "Low",
+}
+
+
 def _validate(f: dict) -> None:
-    """RAISES unless every decision-bearing field is present and in its allowed set."""
+    """RAISES unless every decision-bearing field is present and in its allowed set.
+
+    ⚠ MUTATES `severity` onto the canonical scale (backlog #661), so every reader after this one —
+    `round_blocker` above all — sees `High`, never `Major`."""
+    if isinstance(f.get("severity"), str):
+        f["severity"] = SEVERITY_ALIASES.get(f["severity"].lower(), f["severity"])
     for key, allowed in REQUIRED.items():
         if key not in f:
             raise ValueError(f"finding {f.get('id', '?')!r} has no `{key}` — refusing; a "
@@ -696,7 +714,37 @@ def _block_items(body: str) -> list[list[str]]:
     return out
 
 
-def rounds_for(subject: str) -> list[dict]:
+ROUND_FILE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-coordinator\.md$")
+
+
+def recorded_subjects(names: list[str]) -> list[str]:
+    """PURE. The subjects named by coordinator round-document file names, sorted (backlog #656)."""
+    return sorted({m["subject"] for m in map(ROUND_FILE.match, names) if m})
+
+
+def resolve_subject(branch: str, subjects: list[str], explicit: "str | None") -> tuple[str, "str | None"]:
+    """PURE. Which subject to read, and a note saying why when it is not simply the branch (backlog #656).
+
+    A shared branch records its rounds per slice — `<branch>-<slice>-rN` — so the branch name alone
+    read `rounds=0` over rounds that were on disk. Order: `--subject` as given; else the branch's own
+    rounds, NAMING any slices beside them; else the ONE slice under `<branch>-`; else the branch (its
+    `rounds=0` is then true). ⛔ SEVERAL slices REFUSE rather than merge: each slice numbers from r1,
+    so a merged list would read as duplicate rounds, and picking one would be a guess."""
+    if explicit:
+        return explicit, None
+    slices = [s for s in subjects if s.startswith(branch + "-")]
+    if branch in subjects:
+        return branch, (f"also recorded under this branch: {', '.join(slices)} — pass --subject to read one"
+                        if slices else None)
+    if len(slices) == 1:
+        return slices[0], f"no rounds recorded as '{branch}'; read '{slices[0]}', the one subject under it"
+    if slices:
+        raise ValueError(f"no rounds recorded as '{branch}', and {len(slices)} subjects under it "
+                         f"({', '.join(slices)}) — pass --subject to name one")
+    return branch, None
+
+
+def rounds_for(subject: str, d: "Path | None" = None) -> list[dict]:
     """Every coordinator round document for `subject`, ordered by round number.
 
     A document without a header propagates its ValueError — the caller turns that into
@@ -719,9 +767,14 @@ def rounds_for(subject: str) -> list[dict]:
     half's findings in 171 of 261 rounds, which turned a tree holding an unaddressed High into
     a recorded STOP.
     """
-    d = REPO / "docs" / "reviews" / "coordinator"
+    d = d or REPO / "docs" / "reviews" / "coordinator"
     out = []
+    # ⛔ backlog #656: the glob `<subject>-r*` ALSO matched `<subject>-redesign-r1` and `<subject>-refresh-662-r1`
+    # — measured 2026-12-03: `hse-slice-c`, `plan-586` and `sweep-cost` each read another subject's rounds.
+    # The subject is matched EXACTLY, by the one grammar `recorded_subjects` also reads.
     for f in sorted(d.glob(f"{subject}-r*-coordinator.md")):
+        if (m := ROUND_FILE.match(f.name)) is None or m["subject"] != subject:
+            continue
         h = parse_header(f.read_text())
         h["source"] = f.name
         out.append(h)
@@ -1254,6 +1307,26 @@ def _self_test_body() -> int:
          _raises(lambda: parse_header(
              "```yaml\nround: 1\nfixes_nontrivial: false\nfindings:\n  - {id: X, severity: Urgent, aim: instrument,"
              " fix_induced: false, component: c, disposition: fixed}\n```")), True)
+    # ── backlog #661: the review-half vocabulary (BLOCKER/MAJOR/MINOR/INFO, any case) is READ, mapped onto
+    # this scale, not refused. 39 of 239 subjects answered CANNOT RUN on that one value (measured 2026-12-03).
+    _sev = lambda v: _try(lambda: parse_header(
+        "```yaml\nround: 1\nfixes_nontrivial: false\nfindings:\n  - {id: X, severity: " + v + ", aim: instrument,"
+        " fix_induced: false, component: c, disposition: filed}\n```")["findings"][0]["severity"])
+    # an INDEPENDENT literal, not the code's own table — plus the identity rows, any case.
+    for _raw, _want in (("Major", "High"), ("MAJOR", "High"), ("major", "High"), ("Minor", "Medium"),
+                        ("MINOR", "Medium"), ("Info", "Low"), ("INFO", "Low"), ("Blocker", "Blocking"),
+                        ("BLOCKER", "Blocking"), ("medium", "Medium"), ("low", "Low"), ("HIGH", "High"),
+                        ("blocking", "Blocking"), ("High", "High"), ("Low", "Low")):
+        case(f"#661 severity {_raw} is read as {_want}", _sev(_raw), _want)
+    case("#661 a severity outside BOTH vocabularies still REFUSES (Nit)", _sev("Nit").startswith("RAISED"), True)
+    case("#661 a Major left filed blocks convergence, as a High does",
+         _try(lambda: round_blocker(parse_header(
+             "```yaml\nround: 1\nfixes_nontrivial: false\nfindings:\n  - {id: X, severity: Major, aim: instrument,"
+             " fix_induced: false, component: c, disposition: filed}\n```")) is not None), True)
+    case("#661 ...and a Minor left filed does not",
+         _try(lambda: round_blocker(parse_header(
+             "```yaml\nround: 1\nfixes_nontrivial: false\nfindings:\n  - {id: X, severity: Minor, aim: instrument,"
+             " fix_induced: false, component: c, disposition: filed}\n```"))), None)
     case("a finding with no component REFUSES — thrashing is judged per component",
          _raises(lambda: parse_header(
              "```yaml\nround: 1\nfixes_nontrivial: false\nfindings:\n  - {id: X, severity: Low, aim: instrument,"
@@ -1316,6 +1389,45 @@ def _self_test_body() -> int:
                                   "  - {<<: *b}\n```")["findings_fields"]),
          ['"fix_induced"', "<<", "fix-induced", "id"])
 
+    # ── backlog #656: the subject was the BRANCH, so a slice-qualified subject read rounds=0.
+    _names = ["hse-b-r1-coordinator.md", "hse-b-r2-coordinator.md", "other-r1-coordinator.md",
+              "hse-rename-r1-coordinator.md", "notes.md"]
+    case("#656 recorded_subjects strips -rN-coordinator.md and skips other files",
+         _try(lambda: recorded_subjects(_names)), ["hse-b", "hse-rename", "other"])
+    case("#656 ...and names one subject once, however many rounds it has",
+         _try(lambda: recorded_subjects(["a-r1-coordinator.md", "a-r12-coordinator.md", "a-r1-claude.md"])), ["a"])
+    case("#656 an explicit --subject is read as given",
+         _try(lambda: resolve_subject("hse", ["hse-b", "other"], "other")[0]), "other")
+    case("#656 a branch with rounds under its own name reads them",
+         _try(lambda: resolve_subject("other", ["hse-b", "other"], None)), ("other", None))
+    case("#656 a branch whose ONE subject is slice-qualified reads that slice, and says so",
+         _try(lambda: (lambda r: (r[0], "hse-b" in (r[1] or "")))(resolve_subject("hse", ["hse-b", "other"], None))),
+         ("hse-b", True))
+    case("#656 ...with SEVERAL slices it refuses and names them, rather than merging their r1s",
+         _try(lambda: resolve_subject("hse", ["hse-b", "hse-c", "other"], None)), "RAISED ValueError")
+    case("#656 a branch's own rounds are read, and its slices are NAMED, not merged",
+         _try(lambda: (lambda r: (r[0], "hse-b" in (r[1] or "")))(resolve_subject("hse", ["hse", "hse-b"], None))),
+         ("hse", True))
+    case("#656 a branch with nothing recorded reads its own name (rounds=0 is then TRUE)",
+         _try(lambda: resolve_subject("new", ["hse-b"], None)), ("new", None))
+    import tempfile
+    with tempfile.TemporaryDirectory() as _td:
+        _hdr = "```yaml\nround: {}\nfixes_nontrivial: false\nfindings: []\n```\n"
+        for _fn, _n in (("hse-r1-coordinator.md", 1), ("hse-redesign-r1-coordinator.md", 1),
+                        ("hse-redesign-r2-coordinator.md", 2)):
+            (Path(_td) / _fn).write_text("# t\n" + _hdr.format(_n))
+        case("#656 rounds_for reads ITS subject only — `hse` does not read `hse-redesign-rN`",
+             _try(lambda: [r["source"] for r in rounds_for("hse", Path(_td))]), ["hse-r1-coordinator.md"])
+        case("#656 ...and the longer subject still reads its own",
+             _try(lambda: len(rounds_for("hse-redesign", Path(_td)))), 2)
+    with tempfile.TemporaryDirectory() as _td2:
+        for _n in (1, 2):
+            (Path(_td2) / f"hse-r{_n}-coordinator.md").write_text("# t\n" + _hdr.format(_n))
+        case("#656 ...and a directory holding only that subject's rounds reads all of them, in order",
+             _try(lambda: [r["round"] for r in rounds_for("hse", Path(_td2))]), [1, 2])
+    case("#656 a prefix that is not a dash boundary is not a slice (hse vs hsex-b)",
+         _try(lambda: resolve_subject("hse", ["hsex-b"], None)), ("hse", None))
+
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
@@ -1325,6 +1437,8 @@ def main(argv: list[str]) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--base", default="origin/master")
+    ap.add_argument("--subject", help="the round documents' subject, when it is not the branch name "
+                                      "(a slice on a shared branch: <branch>-<slice>) — backlog #656")
     args = ap.parse_args(argv)
     if args.self_test:
         return _self_test()
@@ -1337,9 +1451,15 @@ def main(argv: list[str]) -> int:
         print(f"CANNOT RUN — git: {exc.stderr.strip() or exc}")
         return 2
     try:
-        rounds = rounds_for(branch)
+        subject, note = resolve_subject(branch, recorded_subjects(
+            [f.name for f in (REPO / "docs" / "reviews" / "coordinator").glob("*-coordinator.md")]), args.subject)
     except ValueError as exc:
-        print(f"CANNOT RUN — a round document for '{branch}' has no usable header: {exc}")
+        print(f"CANNOT RUN — {exc}")
+        return 2
+    try:
+        rounds = rounds_for(subject)
+    except ValueError as exc:
+        print(f"CANNOT RUN — a round document for '{subject}' has no usable header: {exc}")
         return 2
 
     scope = scope_for(paths, _repo_is_prose())
@@ -1366,8 +1486,10 @@ def main(argv: list[str]) -> int:
 
     decision, why = decide(rounds, scope, tree_reviewed)
     print(f"{decision} — {why}")
-    print(f"  branch={branch}  scope={scope}  rounds={len(rounds)}  "
+    print(f"  branch={branch}  subject={subject}  scope={scope}  rounds={len(rounds)}  "
           f"tree_reviewed={tree_reviewed}")
+    if note:
+        print(f"  {note}")
     # ⛔ THE RANKER HAD NO READER. Until 2026-10-20 `review_scope` was called only by this
     # file's own self-test, while `dev-process.md` said running this script computes it.
     for line in scope_lead_lines(scope_lead(rounds)):

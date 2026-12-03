@@ -443,5 +443,96 @@
     "expect": [
       "#680 r3 C2: parse_round counts a key that NORMALISES to `findings` — spaced, double- and single-quoted"
     ]
+  },
+  {
+    "name": "backlog #661: the severity alias is never applied, so Major is refused again",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        f[\"severity\"] = SEVERITY_ALIASES.get(f[\"severity\"].lower(), f[\"severity\"])",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "#661 severity Major is read as High"
+    ]
+  },
+  {
+    "name": "backlog #661: MAJOR lands on Medium, so an open Major no longer holds convergence",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "\"high\": \"High\", \"major\": \"High\",",
+        "\"high\": \"High\", \"major\": \"Medium\","
+      ]
+    ],
+    "expect": [
+      "#661 a Major left filed blocks convergence, as a High does"
+    ]
+  },
+  {
+    "name": "backlog #656: the one slice under the branch is not read",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if len(slices) == 1:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#656 a branch whose ONE subject is slice-qualified reads that slice, and says so"
+    ]
+  },
+  {
+    "name": "backlog #656: several slices fall through to the bare branch instead of refusing",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if slices:\n        raise ValueError",
+        "    if False:\n        raise ValueError"
+      ]
+    ],
+    "expect": [
+      "#656 ...with SEVERAL slices it refuses and names them, rather than merging their r1s"
+    ]
+  },
+  {
+    "name": "backlog #656: the slice prefix loses its dash boundary",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "s.startswith(branch + \"-\")",
+        "s.startswith(branch)"
+      ]
+    ],
+    "expect": [
+      "#656 a prefix that is not a dash boundary is not a slice (hse vs hsex-b)"
+    ]
+  },
+  {
+    "name": "backlog #656: rounds_for reads every file its glob matches, not its exact subject",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        if (m := ROUND_FILE.match(f.name)) is None or m[\"subject\"] != subject:\n            continue\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#656 rounds_for reads ITS subject only — `hse` does not read `hse-redesign-rN`"
+    ]
+  },
+  {
+    "name": "backlog #656: an explicit --subject is ignored",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if explicit:\n        return explicit, None\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#656 an explicit --subject is read as given"
+    ]
   }
 ]
