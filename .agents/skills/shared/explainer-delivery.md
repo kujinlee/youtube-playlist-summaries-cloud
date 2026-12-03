@@ -283,16 +283,25 @@ python3 scripts/explainer-serve.py     # a no-op if OUR server is already up; ex
 ```
 
 ⛔ **Exit 3 means the port is held by something NOT PROVEN to be this server** (backlog #631), and the
-script left it alone. That includes an explainer-serve started by code older than its identity check
-(`/__whoami`): the script never infers that one is ours, and never stops it. **Put the choice to the
+script left it alone. That includes an explainer-serve started by code older than its identity proof
+(`/__whoami` answering a fresh nonce with an HMAC of its start token — the token itself is never served):
+the script never infers that one is ours, and never stops it. **Put the choice to the
 user — never stop it yourself:** run on another port (`EXPLAINER_SERVE_PORT=<other> python3
 scripts/explainer-serve.py`, and deliver that port's URL), or the user frees the port — the message
 names the pid and prints the `kill <pid>` to run when one program holds it — and you re-run.
-`--stop` likewise refuses (exit 3) a pidfile whose pid is not proven to be this server.
+`--stop` SENDS NO SIGNAL (backlog #748): it POSTs `/__stop` signed for the server this root's record names,
+and that server stops itself. A listener that does not accept it — not proven ours, an explainer-serve older
+than `/__stop`, or a server that restarted while `--stop` ran (the line says so; re-run `--stop`) — is left
+alone, exit 3, with the same `kill <pid>` hint when one program holds the port.
 
-**Exit 1 after a start means the child never answered as itself.** Re-run once: another program may
-have won the port in between. A second exit 1 is not a race — the FAIL line names `.serve.log`, where
-the child wrote its reason; take that line to the user.
+**Exit 1 after a start means the child never answered as itself** (`after_fork`). Its FAIL line says which:
+- **"ANOTHER program holds the port, and it was left alone"** — the port was taken. Re-run once; a race is
+  possible each time, so a repeat of THIS line is not proof of a bug — put the port choice above to the user.
+- **"nothing is listening; the child's reason … is in `.serve.log`"** — the child did not bind or died.
+  Take that line, and the log it names, to the user.
+
+**Exit 1 after `--stop`** means the server accepted the signed stop but still held the port (or its
+record) after a short wait; the FAIL line names `.serve.log`. Re-run `--stop`.
 
 **Deliver the served URL, never the file path.** `/latest` always points at the newest page, so a
 reader's bookmark never goes stale.
