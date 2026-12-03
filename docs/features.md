@@ -177,9 +177,11 @@ areas: (tooling/speed)
 ### token-usage
 was: token-usage-first
 for: Keeps the tokens agents spend inside the usage limits, so the limit is not what stops the work.
+areas: (tooling/tokens)
 
 ### memory-recall
 for: Brings the right memory to the turn that needs it.
+areas: (tooling/memory)
 
 #### memory-hygiene
 for: Keeps each memory file short and opening with its current rule, so that what is recalled is right.
