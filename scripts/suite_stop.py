@@ -55,8 +55,9 @@ class State:
     """One run's record of its cases. `record` is the ONLY thing that prints a failure line.
 
     Every attribute that tells a stopped run from a full one is named `_stop_*` (build-481 r3 M2): the harness
-    routes an edit that spells `_stop_` FULL, so a mutant that reads the stop through the state object
-    (`st._stop_wants`) is never judged stopped."""
+    routes FULL an edit that SPELLS `_stop_` (`st._stop_wants`), and one that brings in the name it reads through
+    (`st.__dict__`, `vars(st)` — build-481 Phase 6). ⚠ Not every read: an edit that re-uses a name already at its
+    site that carries one of these is judged stopped (`check-plan-code.stop_routing`, its BOUNDS)."""
 
     def __init__(self, at=None, probe=None, tail=None):
         self._stop_wants = list(at or [])
