@@ -2963,6 +2963,10 @@ def _self_test_body() -> int:
         # (its self-test's isolation) and `check-plan-code.py` -> `suite_stop.py` (its self-test loads the module by path
         # to prove the restated exit constants equal the module's; no top-level import, so the harness file set is
         # unchanged). `suite_stop.py` is component `suite-stop` in ci-layer (`--map`: 0 gaps). Lost: 0.
+        # ⟳ 2026-12-03 backlog #481 build r1 fold (H2, branch build-481): 377 + 1 = 378 / 9d55e1a98bd2aef8, diffed (sorted
+        # sets) against the branch before the fold (69bb545f), which reproduces 377. Gained: `check-selftest-counts.py`
+        # -> `suite_stop.py` (its POPULATION now names the reporter, whose --self-test it runs). Both are on the map
+        # (`--map`: 0 gaps). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2974,7 +2978,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (377, "b955141be1557627", []))
+             (378, "9d55e1a98bd2aef8", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
