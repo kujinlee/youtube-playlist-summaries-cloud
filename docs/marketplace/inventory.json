@@ -167,6 +167,34 @@
       "notes": "The scan emitted NOTHING for this component (0 findings, 4 mentions, the mentions being comments and docstrings naming check-plan-code). It is the coverage verdict TYPE (Measured, NotMeasured, not_measured_reason), not a parser: it imports only sys, dataclasses and __future__ (lines 68 to 71) and reads no engine output. The dependency runs one way: check-plan-code imports it (check-plan-code.py lines 104 to 109, 'this file imports it and never the reverse'), and that is its only runtime importer; sweep-red-alert's import (line 442) is inside its _self_test_body (lines 339 to 592), which the ci.yml step does not run. C3 pass, argued: a stdlib-only module depends on no part of this repo. C2 pass, argued: no service. C4 pass, argued (library, spec 4): its only importer is the argued engine, whose C4 fail is attributed to the manifests anchored to this repo's guards, not to code in this library, so the failure is not inherited. Verdict SHIP, grade argued, re-judged at the round 3 fold on the owner's decision of 2026-11-22 (coverage_verdict is NOT part of the mutation engine spec 3 Effort (2) rules out; Phase 6 review architecture-review-2026-11-22-marketplace-inventory-rows): all five criteria pass, and the verdict follows them. It is not an orphan: spec 4's orphan row is for a library 'imported by **no** entry-point', and check-plan-code imports it. The spec 4 row that applies (line 498) reads 'imported only by entry-points that are themselves `argued`', with the rule 'the library is **`argued`** \u2014 not `inherited` (there is no measured scenario to inherit) and not `none` (something was established)'; it sets the grade and says nothing against SHIP. Bundle: the ci-layer package (shipping-sets.json, channel reusable-workflow), whose component list already names it, beside the engine that imports it. Scope, recorded as the phase and not as the verdict: no shipped unit loads it until an engine that imports it ships, so its phase is later. As a SHIP row it needs no ground (spec 5 rule 1) and records no route (D10). Harvest none: the lesson it embodies (a verdict type with no tally on the unmeasured branch, so a consumer cannot read it wrongly) has no portable-practices heading yet, a candidate for Task 20."
     },
     {
+      "id": "suite-stop",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "later",
+      "verdict": "SHIP",
+      "grade": "argued",
+      "scenario": "check-plan-code: the harness that gives the stop and reads its exit line (check-plan-code.py run_mutations, stop_routing), itself DON'T-SHIP and argued",
+      "rests_on": [],
+      "harvest": "none",
+      "practice_entry": null,
+      "criteria": {
+        "C1": "pass",
+        "C2": "pass",
+        "C3": "pass",
+        "C4": "pass",
+        "C5": "pass"
+      },
+      "cost": {
+        "public_bar_hours": 1.0,
+        "next_project_hours": 0.5,
+        "grade": "argued"
+      },
+      "route": null,
+      "notes": "Added at the build-481 review r1 fold (H3, backlog #481): the early-stop reporter a guard's --self-test calls (suite_stop.run). At runtime it imports only the standard library (atexit, json, os, re, sys, threading) and fixture_git (inside _collect, for suite_rc and report_not_run), which ships in this package's closure; it reads no engine output. With no --suite-stop argument it is a plain full-run reporter, so a guard that uses it works without the engine; the stop itself is only ever given by check-plan-code, whose C4 fail is attributed to the manifests anchored to this repository's guards, not to code in this library, so the failure is not inherited (the coverage-verdict row's argument). C3 pass, argued: no repository path at runtime. C2 pass, argued: no service. The scan's three findings (suite-stop:2:1 to :2:3) are all inside _self_test (its own source read by ast, and two child-suite fixture strings), not the runtime path, and so are not grounds. Hours argued: nothing was run to price them."
+    },
+    {
       "id": "mutation-manifests",
       "effort": 2,
       "roles": [

@@ -15481,6 +15481,56 @@
       "mentions": [],
       "status": "scanned"
     },
+    "suite-stop": {
+      "findings": [
+        {
+          "detector": 2,
+          "file": "scripts/suite_stop.py",
+          "id": "suite-stop:2:1",
+          "kind": "install-root-unjudged",
+          "line": 428,
+          "target": null,
+          "text": "tree = __import__(\"ast\").parse(Path(__file__).read_text())"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/suite_stop.py",
+          "id": "suite-stop:2:2",
+          "kind": "install-root-unjudged",
+          "line": 582,
+          "target": null,
+          "text": "\"import contextlib, os, shutil, sys\\n\""
+        },
+        {
+          "detector": 2,
+          "file": "scripts/suite_stop.py",
+          "id": "suite-stop:2:3",
+          "kind": "install-root-unjudged",
+          "line": 652,
+          "target": null,
+          "text": "\"import sys\\n\""
+        }
+      ],
+      "mentions": [
+        {
+          "detector": 4,
+          "file": "scripts/suite_stop.py",
+          "kind": "doc-path",
+          "line": 6,
+          "term": "docs/superpowers/plans/2026-12-03-mutation-early-stop.md",
+          "text": "WHY THIS EXISTS (backlog #481, plan `docs/superpowers/plans/2026-12-03-mutation-early-stop.md` D2). The"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/suite_stop.py",
+          "kind": "guard-name",
+          "line": 267,
+          "term": "check-plan-code",
+          "text": "# An INDEPENDENT copy of the two readers the harness applies (check-plan-code.py `parse_fail_names`,"
+        }
+      ],
+      "status": "scanned"
+    },
     "sweep-red-alert": {
       "findings": [
         {
