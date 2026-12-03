@@ -88,6 +88,8 @@ whatever finished first, and a worker that raises or a suite that times out is C
 Backlog #802: a CANNOT RUN is ALSO written to stderr, flushed, the moment its suite finishes, and a suite
 still running after SLOW_NOTICE seconds is named there too — so a run killed by CI's step cap before the
 report still leaves a line naming the suite that hung. The end-of-run report is unchanged.
+A SIGTERM/SIGINT names every suite still running, kills their groups and exits 2 (backlog #802 r1); a bare
+SIGKILL leaves only the lines already printed.
 
 Usage:
     python3 scripts/check-selftest-counts.py                       # every pinned suite (CI)
@@ -95,7 +97,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 67 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 74 cases
 """
 from __future__ import annotations
 
@@ -483,11 +485,16 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
     proc = subprocess.Popen([sys.executable, str(script), "--self-test"], cwd=str(ROOT), env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             start_new_session=True)
+    with _STREAM_LOCK:
+        _LIVE.add(proc)
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         kill_group(proc, grace)
         raise
+    finally:
+        with _STREAM_LOCK:
+            _LIVE.discard(proc)
     return proc.returncode, out + err
 
 
@@ -495,11 +502,20 @@ def kill_group(proc: subprocess.Popen, grace: float) -> None:
     """SIGTERM to `proc`'s process group, SIGKILL to it after `grace`, then reap `proc`.
 
     The leader is NOT reaped until after the SIGKILL, so the group id cannot be reused by an
-    unrelated process in between."""
+    unrelated process in between.
+
+    ⚠ MACOS: once SIGTERM has killed the leader, a group whose only member is that unreaped zombie answers the
+    SIGKILL `killpg` with EPERM, not ESRCH. Uncaught, it read a timeout as "crashed (PermissionError)" and skipped
+    the reap below (backlog #802 r1 CL2). On the SIGKILL leg it means nothing is left to kill; on Linux (CI) the
+    same call succeeds, so the catch is inert there."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(proc.pid, sig)
         except ProcessLookupError:
+            break
+        except PermissionError:
+            if sig == signal.SIGTERM:
+                raise
             break
         if sig == signal.SIGTERM:
             time.sleep(grace)
@@ -556,7 +572,11 @@ def pool_size(requested: int | None, cpus: int | None) -> int:
 
 
 SLOW_NOTICE = 120.0   # seconds a suite runs before its name is streamed as still running (backlog #802)
-_STREAM_LOCK = threading.Lock()
+# ⚠ REENTRANT: the interrupt handler takes it on the main thread, which may already hold it mid-write.
+_STREAM_LOCK = threading.RLock()
+_RUNNING: dict[str, float] = {}       # suite -> monotonic start, while it runs (under _STREAM_LOCK)
+_LIVE: set[subprocess.Popen] = set()  # each running suite's process, for the interrupt handler
+_Timer = threading.Timer              # the self-test replaces it to watch WHEN a timer starts and is cancelled
 
 
 def _stream_line(stream, line: str) -> None:
@@ -564,6 +584,52 @@ def _stream_line(stream, line: str) -> None:
     with _STREAM_LOCK:
         stream.write(line + "\n")
         stream.flush()
+
+
+def _slow_notice(stream, name: str, slow: float) -> None:
+    """A slow suite's timer: name it — ONLY if it is still running, checked under the lock its finish takes.
+
+    ⛔ `cancel()` cannot stop a callback that has already begun, so a timer firing as its suite finished could write
+    after the report (backlog #802 r1 XM1). The suite leaves `_RUNNING` under this same lock before `run_suites`
+    can return, so a late callback finds it gone and writes nothing."""
+    with _STREAM_LOCK:
+        if name in _RUNNING:
+            _stream_line(stream, f"⏳ still running after {slow:g} s: {name}")
+
+
+def _on_interrupt(stream, signum: int) -> None:
+    """SIGTERM/SIGINT: name every suite still running, flushed, kill their groups, and exit 2 (NOT RUN).
+
+    Backlog #802 r1 XH1: the slow notice cannot name a hang that STARTED less than `slow` seconds before the run was
+    killed. A signal names it. ⚠ BOUND: a SIGKILL with no earlier signal runs no handler, and leaves only the lines
+    already printed. ⚠ GitHub Actions signals only the step's SHELL pid (SIGINT, 7.5 s, SIGTERM, 2.5 s, then kill —
+    actions/runner `ProcessInvoker.cs`), so this fires in CI only if the step `exec`s this script."""
+    with _STREAM_LOCK:
+        now = time.monotonic()
+        stream.write(f"CANNOT RUN — interrupted by {signal.Signals(signum).name}. Treat this run as NOT RUN. "
+                     f"Suites still running: {len(_RUNNING)}\n")
+        for name, began in sorted(_RUNNING.items()):
+            stream.write(f"  ? {name}: still running after {now - began:.0f} s when interrupted\n")
+        stream.flush()
+        for proc in list(_LIVE):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+    os._exit(2)
+
+
+def install_interrupt_handlers(stream) -> dict:
+    """`_on_interrupt` for SIGTERM and SIGINT; returns the previous handlers, for `restore_handlers`."""
+    previous = {}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        previous[sig] = signal.signal(sig, lambda signum, _frame: _on_interrupt(stream, signum))
+    return previous
+
+
+def restore_handlers(previous: dict) -> None:
+    for sig, handler in previous.items():
+        signal.signal(sig, handler)
 
 
 def run_suites(names: list[str], job, jobs: int, stream=None,
@@ -585,12 +651,16 @@ def run_suites(names: list[str], job, jobs: int, stream=None,
     def timed(name: str):
         if stream is None:
             return job(name)
-        timer = threading.Timer(slow, _stream_line, (stream, f"⏳ still running after {slow:g} s: {name}"))
+        timer = _Timer(slow, _slow_notice, (stream, name, slow))
         timer.daemon = True
+        with _STREAM_LOCK:
+            _RUNNING[name] = time.monotonic()
         timer.start()
         try:
             return job(name)
         finally:
+            with _STREAM_LOCK:
+                _RUNNING.pop(name, None)
             timer.cancel()
 
     outcomes: dict[str, tuple[str, str] | None] = {}
@@ -829,7 +899,11 @@ def main(argv: list[str] | None = None) -> int:
     scope = ("" if only is None else
              " (scope: --only)" if args.only else f" (scope: --changed against {args.base})")
 
-    problems, cannot = audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs, stream=sys.stderr)
+    previous = install_interrupt_handlers(sys.stderr)
+    try:
+        problems, cannot = audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs, stream=sys.stderr)
+    finally:
+        restore_handlers(previous)
 
     rc = report(problems, cannot)
     if rc:
@@ -1164,27 +1238,143 @@ def _self_test_body() -> int:
             if script.name == "hung.py":   # a REAL hang, killed by a tiny timeout, never 600 s
                 return run_self_test(script, env, timeout=0.5, grace=0.1)
             # `other` is still RUNNING until it sees hung.py's line, so the line must come mid-run (bounded wait).
-            return (0, "1/1 passed") if watched.seen.wait(15) else (1, "the hang was not named mid-run")
+            # r1 XL1: the bound only matters on the RED side; a green run returns the moment the line is seen.
+            return (0, "1/1 passed") if watched.seen.wait(60) else (1, "the hang was not named mid-run")
         problems, cannot = audit(root, frozenset({"hung.py", "other.py"}), cd, pc.child_env, jobs=2,
                                  run=hang_then_wait, stream=watched)
         check("⭐ backlog #802: a TIMED-OUT suite is named on the stream WHILE another suite still runs",
               (problems, [c.split(":")[0] for c in cannot]), ([], ["hung.py"]))
-        # The report's own entry, whatever its wording: on macOS a zombie-only group makes the SIGKILL `killpg`
-        # raise EPERM, so the hang reads "crashed" there and "did not finish" on Linux (a separate defect).
         check("…as a CANNOT RUN line carrying the report's own entry, flushed whole",
               [ln for ln in watched.lines if "hung.py" in ln],
               [f"CANNOT RUN (as it finished; the report repeats it): {c}\n" for c in cannot])
+        # r1 CL2: on macOS the old `kill_group` read this real hang as "crashed (PermissionError)"; Linux never did.
+        check("backlog #802 r1 CL2: a REAL hang reads 'did not finish' on every platform, never 'crashed'",
+              [c.split(": ", 1)[1] for c in cannot], ["--self-test did not finish. NOT CHECKED."])
 
     slow = Watched("still running")
     got = run_suites(["slow"], lambda n: ("problem", "named" if slow.seen.wait(15) else "not named"), 1,
                      stream=slow, slow=0.05)
     check("backlog #802: a suite running past `slow` seconds is named WHILE it runs",
           (got, slow.lines), ([("problem", "named")], ["⏳ still running after 0.05 s: slow\n"]))
-    quick = Watched("still running")
-    run_suites(["quick"], lambda n: None, 1, stream=quick, slow=0.3)
-    time.sleep(0.6)
-    check("…and a suite that finishes first is never named slow, even after the deadline passes",
-          quick.lines, [])
+
+    # r1 XL1/CL1/CM1/XM1: WHEN a timer starts and is cancelled is read from a recording Timer, not from a sleep —
+    # so no case below races a real clock.
+    class RecTimer:
+        events: list = []
+        started = threading.Event()
+
+        def __init__(self, interval, fn, args):
+            self.fn, self.args, self.daemon = fn, args, False
+
+        def start(self):
+            RecTimer.events.append(("start", self.args[1]))
+            if self.args[1] == "second.py":
+                RecTimer.started.set()
+
+        def cancel(self):
+            RecTimer.events.append(("cancel", self.args[1]))
+
+    saved_timer = globals()["_Timer"]
+    globals()["_Timer"] = RecTimer
+    try:
+        rec = Watched("never")
+        run_suites(["quick"], lambda n: None, 1, stream=rec, slow=0.3)
+        check("…and a suite that finishes first has its timer CANCELLED as it finishes",
+              RecTimer.events, [("start", "quick"), ("cancel", "quick")])
+        timer = RecTimer(0.3, _slow_notice, (rec, "quick", 0.3))
+        timer.fn(*timer.args)     # a callback that began as its suite finished: `cancel()` cannot stop it
+        check("backlog #802 r1 XM1: a timer callback that runs AFTER its suite finished writes nothing",
+              rec.lines, [])
+
+        RecTimer.events = []
+
+        def first_waits(name):
+            # `first.py` runs until second.py's timer starts (bounded): a timer started at SUBMIT starts it here.
+            if name == "first.py":
+                RecTimer.started.wait(1.0)
+            RecTimer.events.append(("end", name))
+        run_suites(["first.py", "second.py"], first_waits, 1, stream=Watched("never"), slow=120)
+        check("backlog #802 r1 CM1: a queued suite's timer starts when IT starts, never at submit",
+              [e for e in RecTimer.events if e[0] != "cancel"],
+              [("start", "first.py"), ("end", "first.py"), ("start", "second.py"), ("end", "second.py")])
+    finally:
+        globals()["_Timer"] = saved_timer
+
+    # r1 CL2: `kill_group` on a group whose SIGKILL answers EPERM (macOS, a zombie-only group) — injected, so the
+    # case does not depend on the platform producing it.
+    real_killpg = os.killpg
+    seen_kills: list = []
+
+    def eperm_on_kill(pid, sig):
+        seen_kills.append(sig)
+        if sig == signal.SIGKILL:
+            raise PermissionError(1, "Operation not permitted")
+        real_killpg(pid, sig)
+    with tempfile.TemporaryDirectory() as td:
+        sleeper = Path(td) / "sleeper.py"
+        sleeper.write_text("import time\ntime.sleep(30)\n")
+        os.killpg = eperm_on_kill
+        try:
+            run_self_test(sleeper, dict(os.environ), timeout=0.3, grace=0.1)
+            raised = None
+        except Exception as exc:  # noqa: BLE001
+            raised = type(exc).__name__
+        finally:
+            os.killpg = real_killpg
+    check("backlog #802 r1 CL2: an EPERM on the SIGKILL leg is caught — the timeout stays a TIMEOUT, reaped",
+          (raised, seen_kills, len(_LIVE)), ("TimeoutExpired", [signal.SIGTERM, signal.SIGKILL], 0))
+
+    # r1 XH1: a REAL collector process, SIGTERMed mid-hang, names the hung suite on stderr and exits non-zero.
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "scripts").mkdir()
+        pidfile = root / "hung.pid"
+        (root / "scripts/hung.py").write_text(
+            '"""x\n\n    --self-test  # 1 cases\n"""\nimport os, time\n'
+            f"open({str(pidfile)!r}, 'w').write(str(os.getpid()))\ntime.sleep(120)\n")
+        child_code = (
+            "import importlib.util, sys\nfrom pathlib import Path\n"
+            f"spec = importlib.util.spec_from_file_location('ssc802', {str(Path(__file__).resolve())!r})\n"
+            "m = importlib.util.module_from_spec(spec); sys.modules['ssc802'] = m; spec.loader.exec_module(m)\n"
+            "pc = m._load_plan_code(); m._SUMMARY[:] = [pc.summary_total]\n"
+            "m.install_interrupt_handlers(sys.stderr)\n"
+            f"m.audit(Path({str(root)!r}), frozenset({{'hung.py'}}), pc.count_drift, pc.child_env, jobs=1,"
+            " stream=sys.stderr)\n"
+            "print('AUDIT RETURNED')\n")
+        collector = subprocess.Popen([sys.executable, "-c", child_code], stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, text=True, start_new_session=True)
+        deadline = time.monotonic() + 60
+        while not (pidfile.exists() and pidfile.read_text()) and time.monotonic() < deadline \
+                and collector.poll() is None:
+            time.sleep(0.05)
+        hung_pid = int(pidfile.read_text()) if pidfile.exists() and pidfile.read_text() else None
+        collector.send_signal(signal.SIGTERM)
+        try:
+            out, err = collector.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            os.killpg(collector.pid, signal.SIGKILL)
+            out, err = collector.communicate()
+        gone = hung_pid is None
+        for _ in range(200):           # the killed suite is reparented and reaped by init/launchd
+            if gone:
+                break
+            try:
+                os.kill(hung_pid, 0)
+                time.sleep(0.05)
+            except ProcessLookupError:
+                gone = True
+            except PermissionError:
+                break
+        if not gone and hung_pid is not None:
+            try:
+                os.killpg(hung_pid, signal.SIGKILL)
+            except OSError:
+                pass
+        named = [ln for ln in err.splitlines() if ln.startswith("  ? hung.py: still running")]
+        check("⭐ backlog #802 r1 XH1: a SIGTERMed collector names the suite still running, flushed, and exits 2",
+              (collector.returncode, len(named), "AUDIT RETURNED" in out,
+               "CANNOT RUN — interrupted by SIGTERM" in err), (2, 1, False, True))
+        check("…and kills the running suite's group rather than leaving it orphaned", gone, True)
 
     # ── PR #487 r1: a run that could not complete, and what `main` reports ──
     with tempfile.TemporaryDirectory() as td:
@@ -1268,10 +1458,17 @@ def _self_test_body() -> int:
     # `main`'s own wiring: the audit and the plan-code import are replaced, the core count fixed.
     seen_jobs: list[int] = []
     seen_streams: list = []
+    interrupts: list = []
+    saved_interrupt = globals()["_on_interrupt"]
+    globals()["_on_interrupt"] = lambda stream, signum: interrupts.append((stream, signum))
+    before = signal.getsignal(signal.SIGTERM)
 
     def fake_audit(root, pinned, count_drift, child_env, only=None, jobs=1, run=None, stream=None):
         seen_jobs.append(jobs)
         seen_streams.append(stream)
+        handler = signal.getsignal(signal.SIGTERM)   # what a SIGTERM DURING the audit would run
+        if callable(handler):
+            handler(signal.SIGTERM, None)
         return [], []
     import types
     saved = (globals()["audit"], globals()["_load_plan_code"], os.cpu_count)
@@ -1285,6 +1482,10 @@ def _self_test_body() -> int:
         check("`main` passes --jobs through to the pool", (rc, seen_jobs), (0, [3]))
         check("backlog #802: `main` streams to stderr, the stream the CI log shows",
               seen_streams == [sys.stderr], True)
+        check("backlog #802 r1 XH1: a SIGTERM during `main`'s audit runs the interrupt handler on stderr, and "
+              "the old handler is back afterwards",
+              (interrupts == [(sys.stderr, signal.SIGTERM)], signal.getsignal(signal.SIGTERM) is before),
+              (True, True))
         seen_jobs.clear()
         code = None
         with contextlib.redirect_stderr(io.StringIO()):
@@ -1295,6 +1496,7 @@ def _self_test_body() -> int:
         check("--jobs 0 is refused before anything runs", (code, seen_jobs), (2, []))
     finally:
         globals()["audit"], globals()["_load_plan_code"], os.cpu_count = saved
+        globals()["_on_interrupt"] = saved_interrupt
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

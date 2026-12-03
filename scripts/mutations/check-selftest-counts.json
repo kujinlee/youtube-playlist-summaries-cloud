@@ -475,8 +475,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "        timer.daemon = True\n        timer.start()\n",
-        "        timer.daemon = True\n"
+        "        timer.start()\n        try:\n            return job(name)\n",
+        "        try:\n            return job(name)\n"
       ]
     ],
     "expect": "backlog #802: a suite running past `slow` seconds is named WHILE it runs"
@@ -486,11 +486,11 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "        finally:\n            timer.cancel()\n",
-        "        finally:\n            pass\n"
+        "                _RUNNING.pop(name, None)\n            timer.cancel()\n",
+        "                _RUNNING.pop(name, None)\n"
       ]
     ],
-    "expect": "…and a suite that finishes first is never named slow, even after the deadline passes"
+    "expect": "…and a suite that finishes first has its timer CANCELLED as it finishes"
   },
   {
     "name": "backlog #802: `main` streams nowhere, so the CI log names no hang before the report",
@@ -502,5 +502,79 @@
       ]
     ],
     "expect": "backlog #802: `main` streams to stderr, the stream the CI log shows"
+  },
+  {
+    "name": "backlog #802 r1 XM1: a slow-suite callback writes whether or not its suite still runs, so a late one writes after the report",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        if name in _RUNNING:\n            _stream_line(stream, f\"⏳",
+        "        if True:\n            _stream_line(stream, f\"⏳"
+      ]
+    ],
+    "expect": "backlog #802 r1 XM1: a timer callback that runs AFTER its suite finished writes nothing"
+  },
+  {
+    "name": "backlog #802 r1 CM1: every suite's timer is started at SUBMIT, so a queued suite is timed from before it starts",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        timer = _Timer(slow, _slow_notice, (stream, name, slow))\n        timer.daemon = True\n",
+        "        timer = early[name]\n"
+      ],
+      [
+        "        timer.start()\n        try:\n            return job(name)\n",
+        "        try:\n            return job(name)\n"
+      ],
+      [
+        "        futures = {pool.submit(timed, name): name for name in names}\n",
+        "        early = {n: _Timer(slow, _slow_notice, (stream, n, slow)) for n in names} if stream is not None else {}\n        for t in early.values():\n            t.daemon = True\n            t.start()\n        futures = {pool.submit(timed, name): name for name in names}\n"
+      ]
+    ],
+    "expect": "backlog #802 r1 CM1: a queued suite's timer starts when IT starts, never at submit"
+  },
+  {
+    "name": "backlog #802 r1 CL2: an EPERM on the SIGKILL leg escapes kill_group, so a macOS timeout reads crashed and is never reaped",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        except PermissionError:\n            if sig == signal.SIGTERM:\n                raise\n            break\n",
+        ""
+      ]
+    ],
+    "expect": "backlog #802 r1 CL2: an EPERM on the SIGKILL leg is caught — the timeout stays a TIMEOUT, reaped"
+  },
+  {
+    "name": "backlog #802 r1 XH1: the interrupt handler names no running suite",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        for name, began in sorted(_RUNNING.items()):\n",
+        "        for name, began in []:\n"
+      ]
+    ],
+    "expect": "⭐ backlog #802 r1 XH1: a SIGTERMed collector names the suite still running, flushed, and exits 2"
+  },
+  {
+    "name": "backlog #802 r1 XH1: the interrupt handler leaves the running suites' groups alive, orphaned",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                os.killpg(proc.pid, signal.SIGKILL)\n            except OSError:\n                pass\n    os._exit(2)\n",
+        "                pass\n            except OSError:\n                pass\n    os._exit(2)\n"
+      ]
+    ],
+    "expect": "…and kills the running suite's group rather than leaving it orphaned"
+  },
+  {
+    "name": "backlog #802 r1 XH1: `main` installs no interrupt handler, so a SIGTERM names nothing",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    previous = install_interrupt_handlers(sys.stderr)\n",
+        "    previous = {}\n"
+      ]
+    ],
+    "expect": "backlog #802 r1 XH1: a SIGTERM during `main`'s audit runs the interrupt handler on stderr, and the old handler is back afterwards"
   }
 ]
