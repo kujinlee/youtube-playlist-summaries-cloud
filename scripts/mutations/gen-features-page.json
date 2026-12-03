@@ -158,8 +158,8 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "        f[\"backlog\"] = backlog_band(matched[n.slug], glyphs)",
-    "        f[\"backlog\"] = backlog_band({\"primary\": [r for r in rows if r[\"bundle\"] in n.areas]}, glyphs)"
+    "    return {n.slug: backlog_band(matched[n.slug], glyphs) for n in nodes}",
+    "    return {n.slug: backlog_band({\"primary\": [r for r in rows if r[\"bundle\"] in n.areas]}, glyphs) for n in nodes}"
    ]
   ],
   "expect": "the page's backlog band lists exactly the rows match_rows places, for every node"
@@ -554,8 +554,8 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "    if not n.areas and not inherits_area(n, nodes_by_slug) \\\n",
-    "    if False \\\n"
+    "    return not n.areas and not inherits_area(n, nodes_by_slug) and not band",
+    "    return False"
    ]
   ],
   "expect": "index: a node claiming and inheriting no area says so"
@@ -1045,5 +1045,60 @@
    ]
   ],
   "expect": "tally: the no-mark column says what it is"
+ },
+ {
+  "name": "backlog #768: open_rows_by_node counts the whole band",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "else open_gaps({\"backlog\": bands[n.slug]})",
+    "else bands[n.slug]"
+   ]
+  ],
+  "expect": "backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept"
+ },
+ {
+  "name": "backlog #768: backlog_bands loses the severity glyphs",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    glyphs = sev_glyphs(backlog_page().SEVERITY)\n    return {n.slug",
+    "    glyphs = {}\n    return {n.slug"
+   ]
+  ],
+  "expect": "backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept"
+ },
+ {
+  "name": "backlog #768 r1 XH1: a line the parser refused to read is dropped, not CANNOT RUN",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if unread:\n        raise",
+    "    if False:\n        raise"
+   ]
+  ],
+  "expect": "backlog #768 r1 XH1: a backlog with an unread open row beside a read one RAISES in open_rows_by_node — never a silent zero"
+ },
+ {
+  "name": "backlog #768 r1 XH1: a backlog with no Items row reads as zero open rows",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if not any(r.get(\"section\") == \"Items\" for r in rows):\n",
+    "    if False:\n"
+   ]
+  ],
+  "expect": "backlog #768 r1 XH1: an empty backlog RAISES in open_rows_by_node — never a silent zero"
+ },
+ {
+  "name": "backlog #768 r1 CM1: a no-area node maps to [] (zero) instead of None (not counted)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "None if claims_no_area(n, bands[n.slug], slugs) else open_gaps",
+    "open_gaps"
+   ]
+  ],
+  "expect": "backlog #768 r1 CM1: a no-area node is None (not counted) in open_rows_by_node exactly where its card says NO_AREA — at two distinct trees, so neither a fixed answer nor a second rule passes"
  }
 ]
