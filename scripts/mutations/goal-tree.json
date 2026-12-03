@@ -7676,8 +7676,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    count = _sibling(\"gen-features-page\").gap_counts",
-        "    count = lambda hs: {\"🟡\": len(hs)} if hs else {}"
+        "open_rows[\"order\"], fp.gap_counts, zero)",
+        "open_rows[\"order\"], (lambda hs: {\"🟡\": len(hs)} if hs else {}), zero)"
       ]
     ],
     "expect": "⭐ backlog #768: /goal-tree and /features give ONE count for goal b from one tree — at two distinct backlogs, so a line that copied a fixed count, or counted a second way, goes red"
@@ -7735,5 +7735,38 @@
       ]
     ],
     "expect": "backlog #768: an unread backlog is a ⚠ CANNOT RUN line and NO count — never a silent zero"
+  },
+  {
+    "name": "backlog #768 r1 CL1: a goal that is no node reads 0 open rows",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            return NOT_A_NODE if zero else None",
+        "            return \"0 open backlog rows on /features\" if zero else None"
+      ]
+    ],
+    "expect": "backlog #768 r1 CM1/CL1: a no-area goal reads /features' NO_AREA (linked), a goal that is no node reads NOT_A_NODE (unlinked) — never '0 open backlog rows'"
+  },
+  {
+    "name": "backlog #768 r1 CM1: a no-area goal reads 0 open rows, not /features' NO_AREA",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            return fp.NO_AREA if zero else None",
+        "            return \"0 open backlog rows on /features\" if zero else None"
+      ]
+    ],
+    "expect": "backlog #768 r1 CM1/CL1: a no-area goal reads /features' NO_AREA (linked), a goal that is no node reads NOT_A_NODE (unlinked) — never '0 open backlog rows'"
+  },
+  {
+    "name": "backlog #768 r1 CL1: a no-node goal's line links an anchor /features never emits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "href = None if line == NOT_A_NODE else page_markup",
+        "href = page_markup"
+      ]
+    ],
+    "expect": "backlog #768 r1 CM1/CL1: a no-area goal reads /features' NO_AREA (linked), a goal that is no node reads NOT_A_NODE (unlinked) — never '0 open backlog rows'"
   }
 ]

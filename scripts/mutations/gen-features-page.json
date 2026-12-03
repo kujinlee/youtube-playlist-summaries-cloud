@@ -554,8 +554,8 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "    if not n.areas and not inherits_area(n, nodes_by_slug) \\\n",
-    "    if False \\\n"
+    "    return not n.areas and not inherits_area(n, nodes_by_slug) and not band",
+    "    return False"
    ]
   ],
   "expect": "index: a node claiming and inheriting no area says so"
@@ -1051,8 +1051,8 @@
   "file": "scripts/gen-features-page.py",
   "edits": [
    [
-    "    return {slug: open_gaps({\"backlog\": band}) for slug, band in bands.items()}",
-    "    return {slug: band for slug, band in bands.items()}"
+    "else open_gaps({\"backlog\": bands[n.slug]})",
+    "else bands[n.slug]"
    ]
   ],
   "expect": "backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept"
@@ -1067,5 +1067,38 @@
    ]
   ],
   "expect": "backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept"
+ },
+ {
+  "name": "backlog #768 r1 XH1: a line the parser refused to read is dropped, not CANNOT RUN",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if unread:\n        raise",
+    "    if False:\n        raise"
+   ]
+  ],
+  "expect": "backlog #768 r1 XH1: a backlog with an unread open row beside a read one RAISES in open_rows_by_node — never a silent zero"
+ },
+ {
+  "name": "backlog #768 r1 XH1: a backlog with no Items row reads as zero open rows",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "    if not any(r.get(\"section\") == \"Items\" for r in rows):\n",
+    "    if False:\n"
+   ]
+  ],
+  "expect": "backlog #768 r1 XH1: an empty backlog RAISES in open_rows_by_node — never a silent zero"
+ },
+ {
+  "name": "backlog #768 r1 CM1: a no-area node maps to [] (zero) instead of None (not counted)",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "None if claims_no_area(n, bands[n.slug], slugs) else open_gaps",
+    "open_gaps"
+   ]
+  ],
+  "expect": "backlog #768 r1 CM1: a no-area node is None (not counted) in open_rows_by_node exactly where its card says NO_AREA — at two distinct trees, so neither a fixed answer nor a second rule passes"
  }
 ]

@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 73 cases
+    python3 scripts/gen-features-page.py --self-test  # 78 cases
 
 WHY THIS EXISTS
 ---------------
@@ -333,12 +333,18 @@ def state_html(n: Node) -> str:
 NO_AREA = "claims no area — gaps not counted"
 
 
+def claims_no_area(n: Node, band, nodes_by_slug: dict[str, Node]) -> bool:
+    """True when `n` claims no area, inherits none, and its backlog `band` is empty — its gaps are NOT
+    COUNTED, so "0" would read as "nothing open". PURE. ⛔ THE ONE PREDICATE: this page's `gaps_html` and
+    `/goal-tree`'s open-row line (backlog #768 r1 CM1, via `open_rows_by_node`) both ask it."""
+    return not n.areas and not inherits_area(n, nodes_by_slug) and not band
+
+
 def gaps_html(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[str, Node]) -> str:
     """The open-gap count. ⛔ A node that claims no area and inherits none says so (spec §3.2): no
     backlog row can land under it by tag, so "0 gaps" would read as "nothing open" — the misreading
     the count was added to end. (An `epic:` can still place a row there; such a node shows its count.)"""
-    if not n.areas and not inherits_area(n, nodes_by_slug) \
-            and not (fragments.get(n.slug) or {}).get("backlog"):
+    if claims_no_area(n, (fragments.get(n.slug) or {}).get("backlog"), nodes_by_slug):
         return f'<span class="gaps none">{esc(NO_AREA)}</span>'
     gaps = open_gaps(fragments.get(n.slug) or {})
     return f'<span class="gaps{" open" if gaps else ""}">{esc(gap_label(gaps, order))}</span>'
@@ -948,12 +954,24 @@ def backlog_bands(nodes: list[Node], rows: list[dict]) -> dict[str, list[dict]]:
     return {n.slug: backlog_band(matched[n.slug], glyphs) for n in nodes}
 
 
-def open_rows_by_node(nodes: list, backlog_text: str) -> dict[str, list]:
+def open_rows_by_node(nodes: list, backlog_text: str) -> "dict[str, list | None]":
     """{slug: the node's OPEN, PRIMARY rows} — `open_gaps` over the band `backlog_bands` builds from
     `backlog_text`, parsed by the shipped backlog parser: exactly what a card on this page counts.
-    `/goal-tree` calls this (backlog #768) and never counts a second way. Raises on an unparseable table."""
-    bands = backlog_bands(nodes, backlog_page().parse(backlog_text.split("\n")))
-    return {slug: open_gaps({"backlog": band}) for slug, band in bands.items()}
+    `/goal-tree` calls this (backlog #768) and never counts a second way. A node whose card says
+    `NO_AREA` (`claims_no_area`) maps to None, never `[]`: not counted is not zero (r1 CM1).
+
+    ⛔ RAISES — never a silent zero (r1 XH1/CH1) — on an unparseable table, on ANY line the parser
+    refused to read (its `unread` out-parameter: a dropped open row would undercount), and on a backlog
+    with no row in an `Items` table (empty, table-less or garbled text parses to `[]` without raising)."""
+    unread: list[str] = []
+    rows = backlog_page().parse(backlog_text.split("\n"), unread=unread)
+    if unread:
+        raise ValueError(f"{len(unread)} backlog line(s) the row parser could not read, first {unread[0][:60]!r}")
+    if not any(r.get("section") == "Items" for r in rows):
+        raise ValueError("no row read from an Items table — an empty, table-less or garbled backlog, not 0 open rows")
+    bands, slugs = backlog_bands(nodes, rows), by_slug(nodes)
+    return {n.slug: None if claims_no_area(n, bands[n.slug], slugs) else open_gaps({"backlog": bands[n.slug]})
+            for n in nodes}
 
 
 def collect(nodes: list[Node]) -> tuple[dict[str, dict], dict]:
@@ -2221,6 +2239,29 @@ def _self_test_body() -> int:
            _caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(
                _n768[1:], _bl768 + "| 8 | 🔴 **eight** | x | S | (beta) | open |\n").items()})),
           ({"a": [(5, "🟠")], "b": [(7, "🟢")]}, {"b": [(7, "🟢"), (8, "🔴")]}))
+    # r1 XH1/CH1: each input the parser reads as `[]` without raising, and one row it refuses, RAISES — never 0.
+    _head768 = "# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|------|---------|------|--------|--------|\n"
+    for _what, _txt in (("an empty backlog", ""), ("a backlog with no Items table", "# Backlog\n\nnothing\n"),
+                        ("a garbled backlog", "garbage\n"),
+                        ("a backlog with an unread open row beside a read one", _head768 + "| ⭐5 | 🟠 **five** | x | S | (alpha) | open |\n"
+                         "| 6 | 🟡 **six** | x | S | (alpha) | open |\n")):
+        check(f"backlog #768 r1 XH1: {_what} RAISES in open_rows_by_node — never a silent zero",
+              str(_caught(lambda: open_rows_by_node(_n768, _txt))).startswith("raised ValueError"), True)
+    # r1 CM1: ONE predicate (`claims_no_area`) for the card and /goal-tree, at TWO distinct trees and backlogs: in the
+    # second, `n` claims and inherits no area (its index line says NO_AREA, its count is None) while `k` inherits `a`'s.
+    def _cm1(tree, frags):
+        byn, ix = open_rows_by_node(tree[0], tree[1]), render_index(tree[0], frags, sev_order())
+        return [(n.slug, byn[n.slug] is None,
+                 NO_AREA in _found(re.search(rf'href="#{frag_id(n.slug)}">(.*?)(?:</li>|<ul>)', ix, re.S), 1))
+                for n in tree[0]]
+    _nk768, _ = parse_features("## T\n### a\nfor: A.\nareas: alpha\n#### k\nfor: K.\n### n\nfor: N.\n")
+    _bl768b = _bl768 + "| 9 | 🔴 **nine** | x | S | (alpha) | open |\n"
+    _fr768a = {s: {"backlog": b} for s, b in backlog_bands(_n768, backlog_page().parse(_bl768.split("\n"))).items()}
+    _fr768b = {s: {"backlog": b} for s, b in backlog_bands(_nk768, backlog_page().parse(_bl768b.split("\n"))).items()}
+    check("backlog #768 r1 CM1: a no-area node is None (not counted) in open_rows_by_node exactly where its card says "
+          "NO_AREA — at two distinct trees, so neither a fixed answer nor a second rule passes",
+          (_cm1((_n768, _bl768), _fr768a), _cm1((_nk768, _bl768b), _fr768b)),
+          ([("a", False, False), ("b", False, False)], [("a", False, False), ("k", False, False), ("n", True, True)]))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

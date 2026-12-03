@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 662 cases
+    python3 scripts/goal-tree.py --self-test                 # 667 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -2777,14 +2777,28 @@ def open_rows_line(gaps: list, shown: set, order: list, count, zero: bool = True
             + (f", {threads} already a thread on this page" if threads else ""))
 
 
+NOT_A_NODE = "not a node on /features — open backlog rows not counted"
+
+
 def _open_rows_for(open_rows, shown: set):
     """`tree_blocks`' slug -> line function over `open_rows` (`{"by_node", "order"}`), or None when none was given.
-    `gen-features-page` is loaded HERE, once per tree, so `count` is that page's own `gap_counts`."""
+    `gen-features-page` is loaded HERE, once per tree, so `count` is that page's own `gap_counts`.
+
+    ⛔ NOT COUNTED IS NOT ZERO (backlog #768 r1 CM1/CL1): a node whose `/features` card says `NO_AREA` (its
+    `by_node` value is None) draws that page's OWN words, and a slug that is no node at all draws `NOT_A_NODE` — which
+    `_open_rows_html` leaves unlinked, since `/features` has no card for it. A QUIET node (`zero=False`) draws neither."""
     if not open_rows or "by_node" not in open_rows:
         return None
-    count = _sibling("gen-features-page").gap_counts
-    return lambda slug, zero=True: open_rows_line(open_rows["by_node"].get(slug) or [], shown, open_rows["order"],
-                                                  count, zero)
+    fp = _sibling("gen-features-page")
+
+    def line(slug, zero=True):
+        by = open_rows["by_node"]
+        if slug not in by:
+            return NOT_A_NODE if zero else None
+        if by[slug] is None:
+            return fp.NO_AREA if zero else None
+        return open_rows_line(by[slug], shown, open_rows["order"], fp.gap_counts, zero)
+    return line
 
 
 def _undeclared_goal_flag(u: dict) -> str:
@@ -3444,10 +3458,11 @@ def _goal_html(b: tuple, repo, seen, qa=None, hoist=None) -> str:
 
 def _open_rows_html(slug: str, line) -> str:
     """backlog #768: a goal's open-row line, a link to that node's card on `/features` (`key_link`, the one place a
-    node href is built), or "" when it has none. Outside any fold, so a folded goal still shows it."""
+    node href is built), or "" when it has none. Outside any fold, so a folded goal still shows it. `NOT_A_NODE` is
+    drawn UNLINKED (r1 CL1): `/features` emits no card, so a link would land on an anchor that does not exist."""
     if not line:
         return ""
-    href = page_markup.key_link("node", slug, view="features")
+    href = None if line == NOT_A_NODE else page_markup.key_link("node", slug, view="features")
     text = html.escape(line)
     return (f'<p class="open-rows">' + (f'<a href="{html.escape(href, quote=True)}">{text}</a>' if href else text)
             + '</p>')
@@ -4020,6 +4035,37 @@ def _cases_768(case) -> None:
           any("⋯" in ln for ln in tree_lines(snap, nodes=nodes, open_rows=bad)),
           any("⋯" in ln for ln in tree_lines(snap, nodes=nodes))),
          (True, True, False, False))
+
+    # r1 XH1/CH1: each backlog the parser reads as NOTHING without raising — and one with a row it refuses beside a
+    # row it reads — is the ⚠ CANNOT RUN line and NO count under any goal, never "0 open backlog rows".
+    for what, text in (("an empty backlog", ""), ("a backlog with no Items table", "# Backlog\n\nnothing\n"),
+                       ("a garbled backlog", "garbage\n"),
+                       ("a backlog with an unread open row beside a read one", head + "| ⭐5 | 🟠 **r5** | x | S | "
+                        "(alpha) | open |\n" + row(6, "🟡", "alpha"))):
+        with tempfile.TemporaryDirectory() as td:
+            (pathlib.Path(td) / BACKLOG_REL).parent.mkdir(parents=True)
+            (pathlib.Path(td) / BACKLOG_REL).write_text(text)
+            got = read_open_rows(pathlib.Path(td), nodes)
+        drawn = tree_lines(snap, nodes=nodes, open_rows=got)
+        case(f"backlog #768 r1 XH1: {what} is a ⚠ CANNOT RUN line and NO count — never a silent zero",
+             ("error" in got, any(ln.startswith("⚠ CANNOT RUN — open backlog rows per goal were NOT counted")
+                                  for ln in drawn), [ln for ln in drawn if "⋯" in ln]),
+             (True, True, []))
+
+    # r1 CM1/CL1: a goal whose node claims no area says what /features says, linked to its card; a goal that is no
+    # node says it is not counted, UNLINKED — neither reads "0". `n` and `ghost` are TWO distinct not-counted inputs
+    # in one case, beside `a` (counted), so a line that ignored the state, or merged the two, goes red.
+    nodes_na = _CHECK_FEATURES.parse_features("# F\n## PRODUCT\n### a\nfor: A.\nareas: alpha\n### n\nfor: N.\n")[0]
+    snap_na = dict(snap, goals=[{"slug": s_, "requests": [], "threads": []} for s_ in ("a", "n", "ghost")])
+    rows_na = {"by_node": fp.open_rows_by_node(nodes_na, bl1), "order": fp.sev_order()}
+    t_na = tree_lines(snap_na, nodes=nodes_na, open_rows=rows_na)
+    p_na = render_tree_html(snap_na, ids=True, nodes=nodes_na, open_rows=rows_na)
+    case("backlog #768 r1 CM1/CL1: a no-area goal reads /features' NO_AREA (linked), a goal that is no node reads "
+         "NOT_A_NODE (unlinked) — never '0 open backlog rows'",
+         ([ln for ln in t_na if "⋯" in ln], f'<a href="/features#goal-n">{fp.NO_AREA}</a>' in p_na,
+          f'<p class="open-rows">{NOT_A_NODE}</p>' in p_na, '<p class="open-rows"><a href="/features#goal-ghost"' in p_na),
+         (["   ⋯ 2 open backlog rows not shown here (1🟠 1🟡) · 2 open on /features",
+           f"   ⋯ {fp.NO_AREA}", f"   ⋯ {NOT_A_NODE}"], True, True, False))
 
     # The line reaches EVERY surface from a backlog READ OFF DISK: `read_open_rows` at a real checkout (and at a
     # narrower node list, whose goals then carry no line), through `tree_blocks`, `render_text`, `render_page` and the
