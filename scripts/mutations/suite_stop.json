@@ -4,8 +4,8 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "        if not passed:\n            self.left.discard(name)\n",
-        "        self.left.discard(name)\n        if not passed:\n"
+        "        if not passed:\n            self._stop_left.discard(name)\n",
+        "        self._stop_left.discard(name)\n        if not passed:\n"
       ]
     ],
     "expect": [
@@ -17,8 +17,8 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "(self.wants and not self.left)",
-        "(self.wants and len(self.left) < len(self.wants))"
+        "(self._stop_wants and not self._stop_left)",
+        "(self._stop_wants and len(self._stop_left) < len(self._stop_wants))"
       ]
     ],
     "expect": [
@@ -30,7 +30,7 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "        if self.fired:\n            self.raised += 1\n            raise Stopped()\n        refusal",
+        "        if self._stop_fired:\n            self._stop_raised += 1\n            raise Stopped()\n        refusal",
         "        refusal"
       ]
     ],
@@ -43,8 +43,8 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "rc = PROBE_RC if st.probe == \"first\" else STOPPED_RC",
-        "rc = PROBE_RC if st.probe == \"first\" else 1"
+        "rc = PROBE_RC if st._stop_probe == \"first\" else STOPPED_RC",
+        "rc = PROBE_RC if st._stop_probe == \"first\" else 1"
       ]
     ],
     "expect": [
@@ -56,7 +56,7 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "    swallowed = st.fired and (not st.reached or st.raised > 1)\n",
+        "    swallowed = st._stop_fired and (not st._stop_reached or st._stop_raised > 1)\n",
         "    swallowed = False\n"
       ]
     ],
@@ -70,7 +70,7 @@
     "edits": [
       [
         "    print(summary.format(passed=st.passed, ran=st.ran, failed=st.ran - st.passed))\n",
-        "    if not st.reached:\n        print(summary.format(passed=st.passed, ran=st.ran, failed=st.ran - st.passed))\n"
+        "    if not st._stop_reached:\n        print(summary.format(passed=st.passed, ran=st.ran, failed=st.ran - st.passed))\n"
       ]
     ],
     "expect": [
@@ -148,7 +148,7 @@
     "edits": [
       [
         "    elif st.fatal == 2:\n",
-        "    elif st.fatal == 2 and not st.reached:\n"
+        "    elif st.fatal == 2 and not st._stop_reached:\n"
       ]
     ],
     "expect": [
@@ -186,8 +186,8 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "rc = PROBE_RC if st.probe == \"first\"",
-        "rc = STOPPED_RC if st.probe == \"first\""
+        "rc = PROBE_RC if st._stop_probe == \"first\"",
+        "rc = STOPPED_RC if st._stop_probe == \"first\""
       ]
     ],
     "expect": [
@@ -277,8 +277,8 @@
     "file": "scripts/suite_stop.py",
     "edits": [
       [
-        "    swallowed = st.fired and (not st.reached or st.raised > 1)",
-        "    swallowed = st.fired and not st.reached"
+        "    swallowed = st._stop_fired and (not st._stop_reached or st._stop_raised > 1)",
+        "    swallowed = st._stop_fired and not st._stop_reached"
       ]
     ],
     "expect": [

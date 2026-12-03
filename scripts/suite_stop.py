@@ -52,19 +52,23 @@ class Fatal(BaseException):
 
 
 class State:
-    """One run's record of its cases. `record` is the ONLY thing that prints a failure line."""
+    """One run's record of its cases. `record` is the ONLY thing that prints a failure line.
+
+    Every attribute that tells a stopped run from a full one is named `_stop_*` (build-481 r3 M2): the harness
+    routes an edit that spells `_stop_` FULL, so a mutant that reads the stop through the state object
+    (`st._stop_wants`) is never judged stopped."""
 
     def __init__(self, at=None, probe=None, tail=None):
-        self.wants = list(at or [])
-        self.left = set(self.wants)
-        self.probe = probe
+        self._stop_wants = list(at or [])
+        self._stop_left = set(self._stop_wants)
+        self._stop_probe = probe
         self.tail = tail
         self.seen: set = set()
         self.ran = 0
         self.passed = 0
-        self.fired = False    # the stop was raised
-        self.raised = 0       # how many times `Stopped` was raised: a second raise means the body caught the first
-        self.reached = False  # ...and `Stopped` reached `run`
+        self._stop_fired = False    # the stop was raised
+        self._stop_raised = 0       # how many times `Stopped` was raised: a 2nd raise means the body caught the 1st
+        self._stop_reached = False  # ...and `Stopped` reached `run`
         self.fatal = None
 
     def _count(self, name, passed, detail):
@@ -86,8 +90,8 @@ class State:
         if threading.current_thread() is not threading.main_thread():
             self._count("record off the main thread", False, None)
             return
-        if self.fired:
-            self.raised += 1
+        if self._stop_fired:
+            self._stop_raised += 1
             raise Stopped()
         refusal = self._refusal(name)
         if refusal is not None:
@@ -96,12 +100,12 @@ class State:
         self.seen.add(name)
         self._count(name, bool(passed), detail)
         if not passed:
-            self.left.discard(name)
+            self._stop_left.discard(name)
             if fatal is not None:
                 self.fatal = fatal
-        if self.probe == "first" or (self.wants and not self.left):
-            self.fired = True
-            self.raised += 1
+        if self._stop_probe == "first" or (self._stop_wants and not self._stop_left):
+            self._stop_fired = True
+            self._stop_raised += 1
             raise Stopped()
         if not passed and fatal is not None:
             raise Fatal()
@@ -170,31 +174,31 @@ def _collect(body, summary, tail=None, stop=None):
         print(f"suite_stop: CANNOT RUN — the stop argument is refused: {err}")
         return 2, State(tail=tail), None
     st = State(cfg.get("at"), cfg.get("probe"), tail)
-    if st.probe == "red":
+    if st._stop_probe == "red":
         st._count(RED_PROBE, False, None)
     try:
         if body(st) is not None:
             st._count("suite body returned a value", False, None)
     except Stopped:
-        st.reached = True
+        st._stop_reached = True
     except Fatal:
         pass
     except BaseException as e:  # noqa: BLE001 — any other end of the body is a FAILED case, never a pass
         st._count(f"suite body ended early: {type(e).__name__}", False, None)
     # A stop is SWALLOWED when it never reached `run`, or when it reached it only on a LATER raise: the body caught
     # the first one and went on (build-481 r1 L3). Either way code the full run never reaches ran, so rc 2.
-    swallowed = st.fired and (not st.reached or st.raised > 1)
+    swallowed = st._stop_fired and (not st._stop_reached or st._stop_raised > 1)
     if swallowed:
         print("stop swallowed")
-    full = not (swallowed or st.reached or st.fatal == 2)
+    full = not (swallowed or st._stop_reached or st.fatal == 2)
     not_run = fixture_git.report_not_run() if full else 0
     print(summary.format(passed=st.passed, ran=st.ran, failed=st.ran - st.passed))
     if swallowed:
         rc = 2
     elif st.fatal == 2:
         rc = 2
-    elif st.reached:
-        rc = PROBE_RC if st.probe == "first" else STOPPED_RC
+    elif st._stop_reached:
+        rc = PROBE_RC if st._stop_probe == "first" else STOPPED_RC
     else:
         rc = fixture_git.suite_rc(st.passed, st.ran, not_run)
         if st.passed == st.ran and tail is not None:

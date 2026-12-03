@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 577 cases
+    python3 scripts/check-plan-code.py --self-test          # 586 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2729,11 +2729,12 @@ STOP_FLAG = "--suite-stop"
 STOP_CONST = "MUTATION_EARLY_STOP"
 # Substrings, so a near-miss spelling is caught too (build-481 r1 H1, M2): "exec" is the whole `os.exec*` family (and the
 # builtin `exec`), "kill" is `os.kill`, `killpg`, a bare `kill` and `pkill`, "argv" is any read of the process's
-# arguments, where the stop travels. A self-test case enumerates `dir(os)` independently and routes every name in it
-# that ends or replaces the process; a word that merely CONTAINS one ("executed") is routed too, which costs a full
-# run and never a verdict.
+# arguments, where the stop travels; "_stop_" is every attribute of `suite_stop.State` that tells a stopped run from a
+# full one (`st._stop_wants`, r3 M2 — a case asserts that set from the module). A self-test case enumerates `dir(os)`
+# independently and routes every name in it that ends or replaces the process; a word that merely CONTAINS one
+# ("executed") is routed too, which costs a full run and never a verdict.
 STOP_NAMES = ("suite_stop", "suite-stop", STOP_CONST, "atexit", "_exit", "sys.exit", "SystemExit", "exec", "kill",
-              "signal", "abort", "ctypes", "faulthandler", "argv")
+              "signal", "abort", "ctypes", "faulthandler", "argv", "_stop_")
 EXIT_ENTRIES = ("_self_test", "self_test")
 
 
@@ -2773,39 +2774,56 @@ def opts_in(src: str) -> "tuple[bool, str | None]":
 
 def _alias_problem(tree) -> "str | None":
     """PURE. Why an opted-in source's exit path is not in the PLAIN form `exit_path_lines` reads, or None
-    (build-481 r1 L2): `suite_stop` imported under another name or `from suite_stop import ...`; the name
-    `suite_stop` used except as `suite_stop.<attr>`; `suite_stop.run` used except as the function of a call; an
-    entry (`EXIT_ENTRIES`) reached as an attribute (`mod._self_test`) or used by name except as the function of a
-    call (`f = _self_test`). Any of these would put an exit-path call where the place rule cannot see it.
+    (build-481 r1 L2): `from suite_stop import ...`; the name `suite_stop` used except as `suite_stop.<attr>`;
+    `suite_stop.run` used except as the function of a call; an ALIAS of the module (`import suite_stop as m`) used
+    except to read a constant (`m.<attr>`, never `m.run` or a dunder); an entry (`EXIT_ENTRIES`) reached as an
+    attribute, or used by name except as the function of a call (`f = _self_test`). Any of these would put an
+    exit-path call where the place rule cannot see it.
+    ALLOWED (build-481 r3 M1 — the adopters' own dispatch): `a.self_test` / `args.self_test`, argparse's
+    destination of `--self-test`, READ as the test of an `if`/`while`/`assert`/conditional expression or under
+    `not` — a flag read, never a reach to the entry; and `import suite_stop as _ss_mod` read for its constants.
     ⚠ BOUND: a name BUILT at runtime (`importlib.import_module("suite_" + "stop")`, `getattr(m, "run")`) is not
     seen — the row-2 class of the plan, an exit that is not spelled."""
     parents = {}
     for p in ast.walk(tree):
         for c in ast.iter_child_nodes(p):
             parents[c] = p
+    mods = {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
+            if a.name == "suite_stop" and a.asname not in (None, "suite_stop")}
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for a in node.names:
-                if a.name == "suite_stop" and a.asname not in (None, "suite_stop"):
-                    return f"it imports suite_stop as {a.asname!r}"
-        elif isinstance(node, ast.ImportFrom) and node.module == "suite_stop":
+        if isinstance(node, ast.ImportFrom) and node.module == "suite_stop":
             return "it imports names FROM suite_stop"
         elif isinstance(node, ast.Name) and node.id == "suite_stop":
             up = parents.get(node)
             if not (isinstance(up, ast.Attribute) and up.value is node):
                 return "it uses the name `suite_stop` other than as `suite_stop.<attr>`"
+        elif isinstance(node, ast.Name) and node.id in mods:
+            up = parents.get(node)
+            if not (isinstance(up, ast.Attribute) and up.value is node and up.attr != "run"
+                    and not up.attr.startswith("__")):
+                return (f"it uses {node.id!r}, its alias of suite_stop, other than to read a constant "
+                        f"(`{node.id}.<attr>`, never `.run`)")
         elif (isinstance(node, ast.Attribute) and node.attr == "run" and isinstance(node.value, ast.Name)
               and node.value.id == "suite_stop"):
             up = parents.get(node)
             if not (isinstance(up, ast.Call) and up.func is node):
                 return "it uses `suite_stop.run` other than by calling it"
         elif isinstance(node, ast.Attribute) and node.attr in EXIT_ENTRIES:
-            return f"it reaches the entry `{node.attr}` as an attribute"
+            if not (node.attr == "self_test" and isinstance(node.ctx, ast.Load)
+                    and _is_truth_test(node, parents.get(node))):
+                return f"it reaches the entry `{node.attr}` as an attribute"
         elif isinstance(node, ast.Name) and node.id in EXIT_ENTRIES:
             up = parents.get(node)
             if not (isinstance(up, ast.Call) and up.func is node):
                 return f"it uses the entry `{node.id}` other than by calling it"
     return None
+
+
+def _is_truth_test(node, up) -> bool:
+    """PURE. `node` is read only for its truth: the test of an `if`/`while`/`assert`/conditional expression, or
+    the operand of `not` (build-481 r3 M1: `if a.self_test:`)."""
+    return ((isinstance(up, (ast.If, ast.While, ast.IfExp, ast.Assert)) and up.test is node)
+            or (isinstance(up, ast.UnaryOp) and isinstance(up.op, ast.Not)))
 
 
 def _span(node) -> "tuple[int, int]":
@@ -2903,6 +2921,106 @@ def edit_places(clean_src: str, edits: list) -> "list[tuple[int, int]] | None":
     return places
 
 
+def _bound_names(t) -> "list[str]":
+    """PURE. The names an assignment target binds: a name, an attribute's name, the container a subscript writes
+    into, and each element of a tuple, list or starred target."""
+    if isinstance(t, ast.Name):
+        return [t.id]
+    if isinstance(t, ast.Attribute):
+        return [t.attr]
+    if isinstance(t, ast.Subscript):
+        return _bound_names(t.value)
+    if isinstance(t, ast.Starred):
+        return _bound_names(t.value)
+    if isinstance(t, (ast.Tuple, ast.List)):
+        return [n for e in t.elts for n in _bound_names(e)]
+    return []
+
+
+@functools.lru_cache(maxsize=16)
+def stop_aliases(src: str) -> "frozenset[str]":
+    """PURE. Every name the CLEAN source binds AT MODULE LEVEL to an expression that spells a `STOP_NAMES` member,
+    or spells a name already found — to a fixpoint (build-481 r3 L1): `ARGS = sys.argv`, `q = os._exit`,
+    `from os import _exit as q`, `B = lambda: ARGS`, read from the expression's CODE (`_code_names`), never from a
+    string constant. Bindings read: `=`, annotated and augmented assignment, `:=`, a `for`/comprehension target,
+    `with ... as`, a parameter's default, and an import's bound name. Empty when the source does not parse
+    (`stop_routing` routes that FULL).
+    ⚠ BOUND — measured, not chosen for taste: read over the WHOLE source (function bodies too), the fixpoint is
+    scope-blind and grows to 129–436 names on each of the six planned adopters (`a`, `_`, `out`, ...), which would
+    route nearly every edit FULL and leave the stop nothing to do. So a binding INSIDE a function is not read
+    (`def h(): ARGS = sys.argv; ...`), and a FUNCTION is not followed (`def args(): return sys.argv` does not make
+    `args` an alias): an edit that reads such a local, or only CALLS such a function, is not routed."""
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return frozenset()
+    seg = _code_names
+    binds = []                                          # (the identifiers the binding reads, the names it binds)
+    for node in _module_level(tree):
+        if isinstance(node, ast.Assign):
+            binds.append((seg(node.value), [n for t in node.targets for n in _bound_names(t)]))
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node.value is not None:
+            binds.append((seg(node.value), _bound_names(node.target)))
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            binds.append((seg(node.iter), _bound_names(node.target)))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            binds.append((seg(node.context_expr), _bound_names(node.optional_vars)))
+        elif isinstance(node, ast.arguments):
+            pos = node.posonlyargs + node.args
+            pairs = list(zip(pos[len(pos) - len(node.defaults):], node.defaults))
+            pairs += [(a, d) for a, d in zip(node.kwonlyargs, node.kw_defaults) if d is not None]
+            binds += [(seg(d), [a.arg]) for a, d in pairs]
+        elif isinstance(node, ast.Import):
+            binds += [({a.name}, [a.asname or a.name.split(".")[0]]) for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            binds += [({f"{node.module or ''}.{a.name}", a.name}, [a.asname or a.name]) for a in node.names]
+    binds = [(any(m in w for w in words for m in STOP_NAMES), words, set(names)) for words, names in binds]
+    found: set = set()
+    grew = True
+    while grew:
+        grew = False
+        for direct, words, names in binds:
+            if names <= found:
+                continue
+            if direct or not words.isdisjoint(found):
+                found |= names
+                grew = True
+    return frozenset(found)
+
+
+def _module_level(tree):
+    """PURE. Every node that runs at MODULE level: the module's statements and what they hold, but not the body of
+    a function or a class's methods (a parameter's default and a decorator run at module level, so they are kept)."""
+    todo, i = list(tree.body), 0
+    while i < len(todo):                                # in source order, a statement before what it holds
+        node = todo[i]
+        i += 1
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            todo += [node.args] + list(getattr(node, "decorator_list", []))
+            continue
+        todo += list(ast.iter_child_nodes(node))
+
+
+def _code_names(node) -> "set[str]":
+    """PURE. The identifiers an expression's CODE reads — each name, each attribute name, and each `x.y` it spells
+    — never the text of a string constant (a fixture's source held in a string binds nothing)."""
+    out = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name):
+            out.add(n.id)
+        elif isinstance(n, ast.Attribute):
+            out.add(n.attr)
+            if isinstance(n.value, ast.Name):
+                out.add(f"{n.value.id}.{n.attr}")
+    return out
+
+
+def _words(text: str) -> "set[str]":
+    """PURE. Every whole identifier `text` holds (`ARGSX` holds `ARGSX`, never `ARGS`)."""
+    return set(re.findall(r"\w+", text))
+
+
 def stop_routing(clean_src: str, entry: dict) -> "str | None":
     """PURE. Why this manifest entry must run FULL, with no stop (D7, F8) — or None when it may be stopped.
     It reads the CLEAN source by `ast` and the entry's edits; it executes nothing.
@@ -2911,6 +3029,8 @@ def stop_routing(clean_src: str, entry: dict) -> "str | None":
     2. BY PLACE: any edit's place (`edit_places`: where the harness applies it, edits in order) overlaps a span of
        `exit_path_lines`. An edit whose find text is not exactly once where it is applied is routed too: its
        place cannot be read.
+    3. BY ALIAS (build-481 r3 L1): any edit's find OR replacement text spells, as a whole identifier, a name the
+       clean source binds AT MODULE LEVEL to a member (`stop_aliases`: `ARGS = sys.argv`, `q = os._exit`).
 
     ⚠ BOUNDS — a conservative rule over AUTHORED edits, never a proof that the rest cannot reach the exit path:
       * (backlog #808, r5 M2) THE FLAG'S CARRIER IS NOT ROUTED. A guard's dispatch that hands `--suite-stop` to its
@@ -2920,13 +3040,21 @@ def stop_routing(clean_src: str, entry: dict) -> "str | None":
         stopped kill needs rc 5 AND this run's nonce in the last line, which only `suite_stop`'s hook prints;
       * (build-481 r1 M2) A MUTANT THAT READS THE STOP. The nonce does NOT cover this: the stop `suite_stop` prints
         is legitimate, so a mutant that only BEHAVES differently when the stop is present (`len(sys.argv) > 2`) can
-        fail its wants in the stopped run alone — a false KILLED. Routed when an edit spells `argv` (a member).
-        NOT routed, and not caught: a read that spells no member — `/proc/self/cmdline`, a frame walk to the
-        entry's `stop` parameter (`sys._getframe`, `inspect`), or a name built at runtime;
+        fail its wants in the stopped run alone — a false KILLED. Routed when an edit spells `argv` (a member),
+        a name the clean source binds to one at module level (`ARGS = sys.argv`, r3 L1), or `_stop_` — the suite's
+        state object (`st._stop_wants`, `_stop_left`, `_stop_probe`, r3 M2). NOT routed, and not caught: a read
+        that spells no member and no alias — `/proc/self/cmdline`, a frame walk to the entry's `stop` parameter
+        (`sys._getframe`, `inspect`), the state read by a name built at runtime (`vars(st)`,
+        `getattr(st, "_st" + "op_wants")`), an alias bound INSIDE a function, or a CALL to a function whose clean
+        body reads one (`def args(): return sys.argv`; `h(st)` where `h` reads `st._stop_left`). `stop_aliases`
+        says why (measured: read scope-blind it routes nearly every edit), and cases pin each as NOT routed;
       * (build-481 r1 H1) a process-ending call is routed when SPELLED (`exec`, `kill`, `_exit`, `abort`, ...); one
-        reached by a name built at runtime (`getattr(os, "_ex" + "it")`) is the plan's row-2 class, not routed;
+        reached by a name built at runtime (`getattr(os, "_ex" + "it")`) is the plan's row-2 class, not routed; one
+        reached through a name the clean source binds to it (`q = os._exit`, `from os import _exit as q`) is routed
+        by alias (r3);
       * (build-481 r1 L2) the exit path is read in the PLAIN form only; `opts_in` refuses an opted-in source that
-        aliases `suite_stop`, `suite_stop.run` or an entry (`_alias_problem`).
+        aliases `suite_stop.run` or an entry, or uses an alias of the module for anything but a constant
+        (`_alias_problem`).
     """
     edits = entry.get("edits") or []
     for find, repl in edits:
@@ -2944,6 +3072,12 @@ def stop_routing(clean_src: str, entry: dict) -> "str | None":
         for a, b in spans:
             if first <= b and a <= last:
                 return f"an edit lies on the exit path, lines {a}-{b} of the clean source (routed FULL by place)"
+    aliases = stop_aliases(clean_src)
+    for find, repl in edits:
+        hit = sorted(aliases & (_words(find) | _words(repl)))
+        if hit:
+            return (f"an edit spells {hit[0]!r}, which the clean source binds to a name on the exit path "
+                    f"(routed FULL by alias)")
     return None
 
 
@@ -3820,7 +3954,8 @@ def _self_test_early_stop(case) -> None:
     # build-481 r1 L2: an aliased exit path is a load problem, never opted in
     _l2 = "MUTATION_EARLY_STOP = True\nimport suite_stop\n"
     case("⭐ #481 L2: an opted-in source that aliases suite_stop, suite_stop.run or an entry is a LOAD PROBLEM",
-         [(o, w is not None) for o, w in (opts_in(_l2.replace("import suite_stop", "import suite_stop as ss")),
+         [(o, w is not None) for o, w in (opts_in(_l2.replace("import suite_stop", "import suite_stop as ss")
+                                                  + "ss.run(b, 's')\n"),
                                           opts_in(_l2 + "from suite_stop import run\n"),
                                           opts_in(_l2 + "m = suite_stop\n"),
                                           opts_in(_l2 + "r = suite_stop.run\n"),
@@ -3828,6 +3963,54 @@ def _self_test_early_stop(case) -> None:
                                           opts_in(_l2 + "t = {'x': _self_test}\n"))], [(False, True)] * 6)
     case("...while the plain form, `suite_stop.run(...)` and `_self_test(...)` called by name, opts in",
          (opts_in(_clean), opts_in(_l2 + "suite_stop.run(b, 's')\n_self_test()\n")), ((True, None), (True, None)))
+    # build-481 r3 M1: the L2 rule must not refuse the adopters' own dispatch. Their REAL sources, read from disk,
+    # with the opt-in appended: argparse's `if a.self_test:` and an aliased `import suite_stop as _ss_mod`.
+    _adopters = ("explainer-serve.py", "check-usage-pace.py", "check-main-drivable.py", "check-plan-code.py")
+    case("⭐ #481 r3 M1: the four adopters' REAL dispatch (`if a.self_test:`, `import suite_stop as _ss_mod`) opts in",
+         [(n, opts_in((here / n).read_text() + f"\n{STOP_CONST} = True\n")) for n in _adopters],
+         [(n, (True, None)) for n in _adopters])
+    _m1r = "MUTATION_EARLY_STOP = True\n"
+    case("⭐ #481 r3 M1: ...while `a._self_test`, `self_test` bound or called, and an alias's `.run`/dunder/bare use "
+         "stay a LOAD PROBLEM",
+         [opts_in(_m1r + t)[1] is not None for t in (
+             "if a._self_test:\n    pass\n", "f = a.self_test\n", "a.self_test()\n", "a.self_test = 1\n",
+             "import suite_stop as ss\nss.run(b, 's')\n", "import suite_stop as ss\nr = ss\n",
+             "import suite_stop as ss\nx = ss.__dict__\n")], [True] * 7)
+    case("...and `not a.self_test`, `1 if args.self_test else 2` and an alias's constant (`ss.STOPPED_RC`) opt in",
+         [opts_in(_m1r + t) for t in ("if not a.self_test:\n    pass\n", "x = 1 if args.self_test else 2\n",
+                                       "import suite_stop as ss\nx = ss.STOPPED_RC\n")], [(True, None)] * 3)
+    # build-481 r3 M2: the body can read the stop through the state object. Every attribute of `suite_stop.State`
+    # that a stopped run sets differently from a full one is named `_stop_*` — enumerated from the MODULE, not from
+    # STOP_NAMES — and an edit that reads one is routed FULL by name.
+    import suite_stop as _ss_mod
+    _sfull, _sstop = vars(_ss_mod.State()), vars(_ss_mod.State(at=["x"], probe="first"))
+    _sdiff = sorted(k for k in _sfull if _sfull[k] != _sstop[k])
+    _e3 = ['f() == 1, "got', 'f() == 1 and not st._stop_wants, "got']
+    case("⭐ #481 r3 M2: every State attribute a stop sets differently is `_stop_*`, and a body reading one "
+         "(`st._stop_wants`) is routed FULL by name",
+         (len(_sdiff) >= 3, [k for k in _sdiff if not k.startswith("_stop_")],
+          "by name" in (stop_routing(_clean, {"edits": [_e3]}) or "")), (True, [], True))
+    _hst = _clean.replace("def _body(st):\n", "def _h(st):\n    return len(st._stop_left)\n\n\ndef _body(st):\n", 1)
+    case("...BOUND, pinned: a CALL to a function whose clean body reads the stop (`_h(st)`), or a read by a name "
+         "built at runtime, is NOT routed",
+         (stop_routing(_hst, {"edits": [['f() == 1, "got', 'f() == 1 and _h(st), "got']]}),
+          stop_routing(_clean, {"edits": [['f() == 1, "got', 'f() == 1 and not vars(st)["_st" + "op_wants"], "got']]})),
+         (None, None))
+    # build-481 r3 L1: a name the CLEAN source binds to a member (an alias) is routed when an edit spells it
+    _al = lambda head, body: stop_routing(_clean.replace("import suite_stop\n", "import suite_stop\n" + head, 1),
+                                          {"edits": [[F, "def f():\n    " + body]]}) or ""
+    case("⭐ #481 r3 L1: an edit naming a clean alias of a member is routed FULL by alias — `ARGS = sys.argv`, "
+         "`q = os._exit`, `from os import _exit as q`",
+         ["by alias" in _al(h, b) for h, b in (("ARGS = sys.argv\n", "return 2 if len(ARGS) > 2 else 1"),
+                                               ("q = os._exit\n", "q(0)"),
+                                               ("from os import _exit as q\n", "q(0)"))], [True] * 3)
+    case("...an alias of an alias bound EARLIER in the source (`B = lambda: ARGS` before `ARGS = sys.argv`) too",
+         "by alias" in _al("B = lambda: ARGS\nARGS = sys.argv\n", "return 2 if len(B()) > 2 else 1"), True)
+    case("...while an identifier that merely CONTAINS an alias (`ARGSX`) is not routed, nor (BOUND, pinned) an alias "
+         "bound INSIDE a function",
+         (_al("ARGS = sys.argv\n", "return ARGSX"),
+          _al("def _g():\n    ARGS = sys.argv\n    return ARGS\n\n\n", "return 2 if len(ARGS) > 2 else 1")),
+         ("", ""))
 
     # ── D4 on a stubbed suite: what the harness DOES with each output ──
     def _stub_suite(at_out):
@@ -4047,7 +4230,7 @@ def _self_test_early_stop(case) -> None:
                   sum(STOP_FLAG in r["argv"] and "at" in r["argv"][-1] for r in _logF)),
                  (False, [False], True, 0))
         # 10 F1b: a LATER case that ends the process with 0 passes the stop probe, and the red probe catches it
-        _late = _es_fixture(str(log), body='    if st.probe != "first":\n        sys.stdout.flush(); os._exit(0)\n')
+        _late = _es_fixture(str(log), body='    if st._stop_probe != "first":\n        sys.stdout.flush(); os._exit(0)\n')
         (_okB, _repB, _evB, _), _logB = _real(_late, [_fm])
         case("⭐ #481 10 F1b: a later case that ends the process with 0 fails the RED probe — NOT CHECKED",
              (_okB, [e["measured"] for e in _evB], any("F1b:" in r for r in _repB)), (False, [False], True))

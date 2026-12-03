@@ -4892,5 +4892,93 @@
       ]
     ],
     "expect": "⭐ #481 L2: an opted-in source that aliases suite_stop, suite_stop.run or an entry is a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 r3 M1: an argparse `a.self_test` read is refused again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if not (node.attr == \"self_test\" and isinstance(node.ctx, ast.Load)\n                    and _is_truth_test(node, parents.get(node))):",
+        "            if True:"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M1: the four adopters' REAL dispatch (`if a.self_test:`, `import suite_stop as _ss_mod`) opts in"
+  },
+  {
+    "name": "backlog #481 r3 M1: an aliased `import suite_stop as m` is refused again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if isinstance(node, ast.ImportFrom) and node.module == \"suite_stop\":",
+        "        if isinstance(node, ast.Import) and mods:\n            return \"an alias\"\n        elif isinstance(node, ast.ImportFrom) and node.module == \"suite_stop\":"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M1: the four adopters' REAL dispatch (`if a.self_test:`, `import suite_stop as _ss_mod`) opts in"
+  },
+  {
+    "name": "backlog #481 r3 M1: an alias of suite_stop may reach `.run`",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "up.value is node and up.attr != \"run\"\n",
+        "up.value is node\n"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M1: ...while `a._self_test`, `self_test` bound or called, and an alias's `.run`/dunder/bare use stay a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 r3 M1: any read of `X.self_test` counts as a truth test",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    return ((isinstance(up, (ast.If, ast.While, ast.IfExp, ast.Assert)) and up.test is node)",
+        "    return True or ((isinstance(up, (ast.If, ast.While, ast.IfExp, ast.Assert)) and up.test is node)"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M1: ...while `a._self_test`, `self_test` bound or called, and an alias's `.run`/dunder/bare use stay a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 r3 M2: STOP_NAMES loses `_stop_`",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "\"faulthandler\", \"argv\", \"_stop_\")",
+        "\"faulthandler\", \"argv\")"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M2: every State attribute a stop sets differently is `_stop_*`, and a body reading one (`st._stop_wants`) is routed FULL by name"
+  },
+  {
+    "name": "backlog #481 r3 L1: stop_aliases finds no alias",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if direct or not words.isdisjoint(found):",
+        "            if False:"
+      ]
+    ],
+    "expect": "⭐ #481 r3 L1: an edit naming a clean alias of a member is routed FULL by alias — `ARGS = sys.argv`, `q = os._exit`, `from os import _exit as q`"
+  },
+  {
+    "name": "backlog #481 r3 L1: stop_aliases makes one pass, not a fixpoint",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                found |= names\n                grew = True",
+        "                found |= names"
+      ]
+    ],
+    "expect": "...an alias of an alias bound EARLIER in the source (`B = lambda: ARGS` before `ARGS = sys.argv`) too"
+  },
+  {
+    "name": "backlog #481 r3 L1: stop_routing never asks stop_aliases",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    aliases = stop_aliases(clean_src)\n",
+        "    aliases = frozenset()\n"
+      ]
+    ],
+    "expect": "⭐ #481 r3 L1: an edit naming a clean alias of a member is routed FULL by alias — `ARGS = sys.argv`, `q = os._exit`, `from os import _exit as q`"
   }
 ]
