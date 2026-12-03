@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 508 cases
+    python3 scripts/check-plan-code.py --self-test          # 513 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -1006,6 +1006,87 @@ def stage_tree(root: pathlib.Path, dest: pathlib.Path) -> list[str]:
             continue
         shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
     return problems
+
+
+# ⟳ backlog #565: the directory the self-test's real-tree stage SAMPLES instead of copying whole. It is 4,704 of the
+# ~5,960 files `stage_tree` copies (2026-12-03), and the copy cost ~3.3 s of a 30 s suite, paid once per mutant.
+STAGE_SAMPLED = "docs/reviews"
+
+
+def sampled_root(repo: pathlib.Path, out: pathlib.Path, sampled: str = STAGE_SAMPLED,
+                 per_dir: int = 2) -> list[str]:
+    """Build at `out` a root that `stage_tree` reads as `repo`, except that `sampled` keeps only `per_dir` files per
+    directory (first by name; every directory kept). Returns the `repo`-relative paths left OUT.
+
+    Made of absolute SYMLINKS, never copies, so building it costs a directory listing; `copytree`'s default
+    `symlinks=False` follows each one, so what lands in the stage is the REAL bytes. A `HARNESS_TREE` entry missing
+    from `repo` is left missing here, so `stage_tree` still reports it CANNOT RUN.
+
+    ⚠ WHY SAMPLING `docs/reviews` LOSES NOTHING `stage_tree` DECIDES: it makes no per-file decision below an entry.
+    `docs` is one `HARNESS_TREE` entry, copied by ONE call, `shutil.copytree(src, dst,
+    ignore=shutil.ignore_patterns("__pycache__"))`; its only per-name rule is that `__pycache__` filter. So a file
+    under `docs/reviews` differs from its siblings only in whether `copytree` CAN copy it — that residue is
+    `unstageable_files`', run over every file left out.
+    """
+    left_out: list[str] = []
+
+    def link(rel: str) -> None:
+        if (repo / rel).exists() or (repo / rel).is_symlink():
+            (out / rel).parent.mkdir(parents=True, exist_ok=True)
+            (out / rel).symlink_to(repo / rel)
+
+    def mirror(here: str) -> None:
+        (out / here).mkdir(parents=True, exist_ok=True)
+        inside = here == sampled or here.startswith(sampled + "/")
+        kids = sorted(os.scandir(repo / here), key=lambda e: e.name)
+        files = [k.name for k in kids if not k.is_dir()]
+        for k in kids:
+            sub = f"{here}/{k.name}"
+            if k.is_dir():
+                if inside:
+                    if k.name != "__pycache__":   # `copytree`'s one per-name rule: never staged, so never owed
+                        mirror(sub)
+                elif sub == sampled or sampled.startswith(sub + "/"):
+                    mirror(sub)
+                else:
+                    link(sub)
+            elif not inside or k.name in files[:per_dir]:
+                link(sub)
+            else:
+                left_out.append(sub)
+
+    out.mkdir(parents=True, exist_ok=True)
+    for rel in HARNESS_TREE:
+        if sampled.startswith(rel + "/") and (repo / rel).is_dir():
+            mirror(rel)       # the entry that holds `sampled`: real directories down to it, siblings linked whole
+        else:
+            link(rel)
+    return left_out
+
+
+def unstageable_files(root: pathlib.Path, rels: list[str]) -> list[str]:
+    """Which of `rels` (paths under `root`) `copytree` could NOT copy — empty is good. Backlog #565's companion to
+    `sampled_root`: the files that root leaves out still have to be stageable, and this is that check, cheap (a
+    stat and a one-byte read each, ~0.2 s over `docs/reviews`) where copying them is not.
+
+    It checks the shapes `copytree(symlinks=False)` raises on: a DANGLING link, a non-regular file (a FIFO is
+    `shutil.SpecialFileError`, and opening one to read would block — so the regular-file test comes first), and a
+    file that will not open for reading. ⚠ Not a model of `copytree` in general: a destination-side failure (disk
+    full, a name the target filesystem refuses) is out of reach here; the sweep's own `stage_tree` of the WHOLE real
+    tree, on every run, is what meets that.
+    """
+    bad = []
+    for rel in rels:
+        p = root / rel
+        if not p.is_file():          # follows links: False for a dangling one, a FIFO, a socket, a directory
+            bad.append(f"{rel}: not a regular file (or a dangling link)")
+            continue
+        try:
+            with open(p, "rb") as fh:
+                fh.read(1)
+        except OSError as e:
+            bad.append(f"{rel}: {e.strerror or e}")
+    return bad
 
 
 # The home-resolution routes `$HOME` does NOT govern — see `child_env`'s scope note.
@@ -8401,12 +8482,50 @@ def _self_test_body() -> int:
     # than the 15 minutes it saves. What IS decidable is the diagnosis — see `parse_fail_names`,
     # where an empty "caught by something else" list now names this cause instead of leaving
     # it to be inferred at the bottom of a 420-mutation log.
+    # ⟳ backlog #565: THE REAL TREE, WITH `docs/reviews` SAMPLED. Copying it whole was ~3.3 s of a 30 s suite, paid
+    # once per mutant; `sampled_root`'s docstring quotes why `stage_tree` cannot treat a sampled-out file differently,
+    # and the third case below proves every file left out is still one `copytree` can copy. What this no longer
+    # proves (a DESTINATION-side copy failure on a left-out file) the sweep's own whole-tree `stage_tree` meets.
     with tempfile.TemporaryDirectory() as _td:
         _dest = pathlib.Path(_td) / "staged"
+        _left = sampled_root(_repo, pathlib.Path(_td) / "root")
         case("a complete stage reports no problems",
-             stage_tree(_repo, _dest), [])
+             stage_tree(pathlib.Path(_td) / "root", _dest), [])
         case("...and every entry actually arrives, nested paths included",
              [r for r in HARNESS_TREE if not (_dest / r).exists()], [])
+        case("...and every real file the sampled stage left out is one `copytree` could copy (backlog #565)",
+             (len(_left) > 0, unstageable_files(_repo, _left)), (True, []))
+        case("...and the sample really is the real tree: a left-out file is absent from the stage, a kept one present",
+             (any((_dest / r).exists() for r in _left),
+              (_dest / STAGE_SAMPLED).is_dir() and any((_dest / STAGE_SAMPLED).iterdir())),
+             (False, True))
+    with tempfile.TemporaryDirectory() as _td:
+        # `unstageable_files` at TWO inputs: a fixture holding each shape `copytree` raises on, beside a good file.
+        _u = pathlib.Path(_td)
+        (_u / "ok.md").write_text("x")
+        (_u / "dangling.md").symlink_to(_u / "nowhere")
+        os.mkfifo(_u / "fifo.md")
+        (_u / "locked.md").write_text("x")
+        os.chmod(_u / "locked.md", 0)
+        _shapes = unstageable_files(_u, ["ok.md", "dangling.md", "fifo.md", "locked.md"])
+        os.chmod(_u / "locked.md", 0o600)
+        case("#565: a dangling link and a FIFO are unstageable, and so is an unreadable file unless run as root",
+             [b.split(":")[0] for b in _shapes],
+             ["dangling.md", "fifo.md"] + ([] if os.geteuid() == 0 else ["locked.md"]))
+    with tempfile.TemporaryDirectory() as _td:
+        # `sampled_root` at a fixture: per_dir files per directory kept, every directory kept, siblings whole.
+        _r = pathlib.Path(_td) / "repo"
+        for _rel in HARNESS_TREE:
+            (_r / _rel).mkdir(parents=True, exist_ok=True)
+        for _f in ("docs/a.md", "docs/reviews/1.md", "docs/reviews/2.md", "docs/reviews/3.md",
+                   "docs/reviews/sub/4.md", "docs/reviews/sub/5.md", "docs/other/6.md", "docs/other/7.md"):
+            (_r / _f).parent.mkdir(parents=True, exist_ok=True)
+            (_r / _f).write_text("x")
+        _lo = sampled_root(_r, pathlib.Path(_td) / "out", per_dir=1)
+        case("#565: sampled_root leaves out all but per_dir files per sampled directory, and nothing outside it",
+             sorted(_lo), ["docs/reviews/2.md", "docs/reviews/3.md", "docs/reviews/sub/5.md"])
+        case("...and the SAMPLED directory is the argument, not a constant: `docs/other` samples it and only it",
+             sorted(sampled_root(_r, pathlib.Path(_td) / "out2", sampled="docs/other", per_dir=1)), ["docs/other/7.md"])
     with tempfile.TemporaryDirectory() as _td:
         # An empty root: nothing to copy, so EVERY entry must be reported. Counting them is
         # what makes this fail if a future entry is added to the tuple and skipped by the loop.
