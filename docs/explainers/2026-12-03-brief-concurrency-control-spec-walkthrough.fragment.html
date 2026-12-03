@@ -66,49 +66,127 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 </style>
 <main class="ex-body">
 <h1>Concurrency control for parallel agents and pull requests: the spec walkthrough for your approval</h1>
-<p class="reading"><b>What this page is for:</b> the draft spec <code>docs/superpowers/specs/2026-12-03-concurrency-control-design.md</code> (branch <code>concurrency-spec-811</code>), written for backlog #811 after your discussion of 12-03 13:56 to 14:18. It is a first draft: <b>no review round has run</b>, nothing in it is built, and no plan is written until you answer. Each ✍ card below is one decision that is yours. The last card approves the spec.</p>
+<p class="reading"><b>What this page is for:</b> the draft spec <code>docs/superpowers/specs/2026-12-03-concurrency-control-design.md</code> (branch <code>concurrency-spec-811</code>), written for backlog #811 after your discussion of 12-03 13:56 to 14:18. <b>Review round 1 has run and is folded in</b> (22 findings from the two reviewers, all fixed; the spec's section 11 lists each). Nothing is built, and no plan is written until you answer. Each ✍ card below is one decision that is yours: five questions, then the approval.</p>
 
-<div class="howto"><span id="modechip">○ local file — Send unavailable, copies instead</span><br>Stable URL: <code>http://127.0.0.1:7391/latest</code>, which always shows the newest page. <b>To answer a question:</b> click one of the option buttons on its ✍ card. ★ marks the recommended option, and ✎ Other… takes a free answer. <b>To ask about a section:</b> hover its heading or select some text, click <b>ask</b>, type your question, click <b>Send</b>, then say <i>"read my questions"</i>. If the URL does not load, run <code>python3 scripts/explainer-serve.py</code>. It is safe to run twice, and a reboot stops it. A <code>file://</code> copy still reads fine. It only loses Send.</div>
+<div class="howto"><span id="modechip">○ local file — Send unavailable, copies instead</span><br><b>To answer a question:</b> click one of the option buttons on its ✍ card. ★ marks the recommended option, and ✎ Other… takes a free answer. <b>To ask about a section:</b> hover its heading or select some text, click <b>ask</b>, type your question, click <b>Send</b>, then say <i>"read my questions"</i>. A <code>file://</code> copy still reads fine. It only loses Send.</div>
 
 <h2>1. The conclusion, in plain words</h2>
-<p><b>The problem.</b> Agents work in separate worktrees, but every pull request still appends to the same few files: the backlog, the review decision log and the sweep-growth ledger. Whichever merges first makes the others conflict with master. GitHub runs no CI on a conflicting pull request, so each must merge master in and start CI again, in a queue that runs about 20 jobs at once while one run needs 39.</p>
-<p><b>The design.</b> Four layers, cheapest first. Separate what can be separated. For what cannot, a small script hands out tickets before an agent starts. The coordinator's own push is checked against a table of limits. A watch on every prompt catches what nobody declared.</p>
-<p><b>What the measurement says.</b> Layer 1 carries almost all of the measurable saving. Replaying each of the 36 adjacent pairs of merges since 11-26 as if they had been concurrent, 26 would have conflicted. With the backlog and the two logs split into one file per entry, 7 would. <span class="chip c-new">measured</span> <span class="chip c-draft">a simulation, not observed conflicts</span></p>
+<p><b>The problem has two halves.</b> Every pull request starts a CI run of 39 heavy jobs, and the account runs 20 jobs at a time, so runs started together starve each other. And every pull request appends to the same few files (the backlog, the review decision log, the sweep-growth ledger), so whichever merges first makes the others conflict with master, and GitHub runs no CI on a conflicting pull request.</p>
+<p><b>The design is four layers.</b> Separate the shared files. Hand out tickets for the few things only one agent may use. Check capacity before anything starts a CI run. Watch for the symptoms nobody declared.</p>
+<p><b>What changed after review.</b> The first draft put the backlog split first. Review showed that the split would not have changed what happened on 12-03, which was seven CI runs started together. So the <b>capacity gate is now the first slice</b>. The measurement was also re-run on a fixed range of commits, and every number on this page is from the re-run.</p>
 
 <figure>
-<svg viewBox="0 0 860 300" role="img" aria-label="Adjacent merge pairs that would conflict: 26 today, 22 if only the two logs are split, 16 if only the backlog is split, 7 if all three are split, 7 if the mutation pins are split as well">
-<text x="20" y="24" class="b">Adjacent merge pairs that would still conflict, of the 26 that conflict today (36 pairs in all)</text>
-<text x="20" y="66" class="small">today</text>
-<rect x="250" y="48" width="520" height="28" rx="5" class="old"/><text x="780" y="67" class="b">26</text>
-<text x="20" y="112" class="small">only the two JSON-lines logs split</text>
-<rect x="250" y="94" width="440" height="28" rx="5" class="old"/><text x="700" y="113" class="b">22</text>
-<text x="20" y="158" class="small">only the backlog split</text>
-<rect x="250" y="140" width="320" height="28" rx="5" class="draft"/><text x="580" y="159" class="b">16</text>
-<text x="20" y="204" class="small">backlog + both logs split</text>
-<rect x="250" y="186" width="140" height="28" rx="5" class="new"/><text x="400" y="205" class="b">7</text>
-<text x="20" y="250" class="small">… and the mutation pins too</text>
-<rect x="250" y="232" width="140" height="28" rx="5" class="new"/><text x="400" y="251" class="b">7</text>
-<text x="430" y="251" class="small">no further saving: the pins stay where they are</text>
-<text x="20" y="288" class="small">Measured with git merge-tree at origin/master a26af4c6. One conflicting file is enough to stop a pull request's CI, so the parts add up only together.</text>
+<svg viewBox="0 0 860 330" role="img" aria-label="The four layers: layer 1 separates shared files so independent entries cannot conflict; layer 2 hands out tickets for exclusive resources; layer 3 checks capacity before a CI run starts; layer 4 watches for symptoms afterwards. Layer 3 ships first.">
+<text x="20" y="24" class="b">The four layers, and when each one acts</text>
+<text x="20" y="48" class="small">BEFORE THE WORK</text>
+<rect x="20" y="58" width="400" height="74" rx="8" class="new"/>
+<text x="32" y="80" class="b">Layer 1 — separate</text>
+<text x="32" y="98" class="small">one file per backlog row and per log record</text>
+<text x="32" y="114" class="small">two pull requests that add entries share no file</text>
+<rect x="440" y="58" width="400" height="74" rx="8" class="blue"/>
+<text x="452" y="80" class="b">Layer 2 — tickets</text>
+<text x="452" y="98" class="small">only for exclusive resources: the main working tree,</text>
+<text x="452" y="114" class="small">the Postgres roles, a port. Not for ordinary files</text>
+<text x="20" y="162" class="small">BEFORE A CI RUN STARTS</text>
+<rect x="20" y="172" width="820" height="58" rx="8" class="draft"/>
+<text x="32" y="194" class="b">Layer 3 — capacity gate</text><text x="230" y="194" class="lbl-draft">the first slice</text>
+<text x="32" y="212" class="small">every command that starts a run is counted against a limit, and refused at the limit, with the override named</text>
+<text x="20" y="258" class="small">AFTERWARDS, ON EVERY PROMPT</text>
+<rect x="20" y="268" width="820" height="50" rx="8" class="box"/>
+<text x="32" y="289" class="b">Layer 4 — symptom watch</text>
+<text x="32" y="306" class="small">checks pending too long; two open pull requests that would conflict; a duplicate row number; more runs than the limit</text>
 </svg>
-<figcaption>The backlog is the largest single cause. The two logs matter once the backlog is out of the way.</figcaption>
+<figcaption>Layers 1 to 3 prevent. Layer 4 only reports, after the waste has started. It is the net for what the others miss.</figcaption>
 </figure>
 
 <h2>2. What was measured, and what was not</h2>
+<p>The 42 pull requests that landed on master from 11-26 to 12-03 (the commit range <code>f9979fa0..a26af4c6</code>). Each lands as one squash commit. For each of the 41 neighbouring pairs, the second was replayed as if the first had not landed. <b>29 of the 41 pairs would conflict.</b> The command that prints every number here is in the spec's Appendix A; anyone can run it from the repository in about ten seconds. <span class="chip c-new">measured</span> <span class="chip c-draft">a replay, not observed conflicts</span></p>
 <div class="wide"><table>
-<tr><th>File</th><th>Merges that touch it, of 37</th><th>Adjacent pairs that would conflict in it, of 36</th></tr>
-<tr><td><code>docs/backlog.md</code></td><td>34</td><td><b>22</b></td></tr>
-<tr><td><code>decision-log.jsonl</code></td><td>26</td><td><b>16</b></td></tr>
+<tr><th>File</th><th>Pull requests that touch it, of 42</th><th>Pairs that would conflict in it, of 41</th></tr>
+<tr><td><code>docs/backlog.md</code></td><td>39</td><td><b>25</b></td></tr>
+<tr><td><code>decision-log.jsonl</code></td><td>30</td><td><b>18</b></td></tr>
 <tr><td><code>scripts/sweep-growth.jsonl</code></td><td>19</td><td><b>14</b></td></tr>
-<tr><td><code>scripts/mutations/expected_mutations.py</code></td><td>24</td><td>3</td></tr>
-<tr><td><code>scripts/check-shipping-sets.py</code></td><td>13</td><td>3</td></tr>
+<tr><td><code>scripts/mutations/expected_mutations.py</code></td><td>28</td><td>5</td></tr>
+<tr><td><code>scripts/check-shipping-sets.py</code></td><td>15</td><td>3</td></tr>
 </table></div>
-<p>"Touched by" overstates the risk. The mutation pins are touched by 24 merges but conflict in 3 pairs, because different merges edit different keys. That is why the spec does not move them.</p>
-<p>Over the same 37 merges the backlog had <b>54 rows added and 76 rows edited in place</b>. So the new shape must make an edit to one existing row cheap, not only an append. The file is 1.9 MB and 745 rows.</p>
-<div class="settled"><b>Not measured.</b> Real conflict events and CI restarts (that needs GitHub's event history). Hours or tokens saved. Whether a subagent's hook input carries its working directory or its name. Whether GitHub honours git's union-merge attribute. Every slice size on this page is an estimate. The CI figures (20 slots, 39 jobs) are quoted from <code>ci.yml</code> and backlog #641, not re-measured.</div>
+<p>"Touched by" overstates the risk: the mutation pin file is touched by 28 pull requests and conflicts in 5 pairs, because git merges edits to different parts of one file.</p>
 
-<h2>3. Layer 1 — separate where practical</h2>
-<p>A shared ledger becomes a directory of entries. Adding an entry adds a file. Two pull requests that add different entries touch different paths, so git has nothing to merge. One loader per ledger rebuilds the whole text at read time, and every reader calls it.</p>
+<figure>
+<svg viewBox="0 0 860 300" role="img" aria-label="Pairs that would still conflict, of the 29 that conflict today: 25 if only the two logs are split, 21 if only the backlog is split, 12 if the backlog and both logs are split, 10 if the two pin files are split as well">
+<text x="20" y="24" class="b">Pairs that would still conflict, of the 29 that conflict today (41 pairs in all)</text>
+<text x="20" y="66" class="small">today</text>
+<rect x="250" y="48" width="520" height="28" rx="5" class="old"/><text x="780" y="67" class="b">29</text>
+<text x="20" y="112" class="small">only the two logs split</text>
+<rect x="250" y="94" width="448" height="28" rx="5" class="old"/><text x="708" y="113" class="b">25</text>
+<text x="20" y="158" class="small">only the backlog split</text>
+<rect x="250" y="140" width="377" height="28" rx="5" class="old"/><text x="637" y="159" class="b">21</text>
+<text x="20" y="204" class="small">backlog + both logs split</text>
+<rect x="250" y="186" width="215" height="28" rx="5" class="new"/><text x="475" y="205" class="b">12</text>
+<text x="20" y="250" class="small">… and the two pin files too</text>
+<rect x="250" y="232" width="179" height="28" rx="5" class="new"/><text x="439" y="251" class="b">10</text>
+<text x="480" y="251" class="small">2 more pairs: the pins stay where they are</text>
+<text x="20" y="288" class="small">A pair whose two pull requests edit the SAME backlog row is counted as still conflicting (6 pairs). One file per row cannot remove those.</text>
+</svg>
+<figcaption>Neither split is worth much alone: 4 pairs for the logs, 8 for the backlog, 17 together. One conflicting file is enough to stop a pull request's CI.</figcaption>
+</figure>
+
+<p>Over the same 42 pull requests the backlog had <b>57 rows added and 81 rows edited in place</b>. The file is 1.9 MB and 745 rows.</p>
+<div class="settled" style="border-left-color:var(--draft);background:var(--draft-bg)"><b>Not measured.</b> The 12-03 incident itself: seven runs, and 1 to 7 of 40 checks done after an hour, is what the session recorded; this revision was not allowed to query GitHub and could not confirm it. How those seven runs were started. Real conflict events and CI restarts. Hours or tokens saved. Whether a subagent's Edit or Write call carries its agent id (measured for shell calls only). How GitHub behaves with one repository-wide concurrency group on this account. Every slice size on this page is an estimate.</div>
+
+<h2>3. Layer 3 — the capacity gate, now the first slice</h2>
+<p>One run needs 39 heavy jobs and the account runs 20 at once, so one run alone fills every slot. A second run started beside it adds no speed. It delays both, and a merge of one voids the other whenever the two conflict.</p>
+<p>The first draft checked only <code>git push</code>. Review found that opening a pull request starts CI with no push at all, a draft included. The gate now covers every command that starts a run.</p>
+
+<figure>
+<svg viewBox="0 0 860 400" role="img" aria-label="Which command starts CI. gh pr create, including a draft, a push to a branch with an open pull request, gh pr reopen and gh run rerun each start a full run of 39 heavy jobs and pass through the capacity gate. gh pr ready starts nothing today. gh pr merge starts 2 jobs on master and is never refused. A push to a branch with no pull request starts nothing.">
+<defs><marker id="e1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker></defs>
+<text x="20" y="24" class="b">Which command starts a CI run</text>
+<text x="20" y="46" class="small">THE COMMAND</text><text x="400" y="46" class="small">THE GATE</text><text x="600" y="46" class="small">WHAT GITHUB STARTS</text>
+
+<rect x="20" y="56" width="320" height="34" rx="7" class="box"/><text x="32" y="78">gh pr create (a draft too)</text>
+<rect x="20" y="98" width="320" height="34" rx="7" class="box"/><text x="32" y="120">git push, branch has an open pull request</text>
+<rect x="20" y="140" width="320" height="34" rx="7" class="box"/><text x="32" y="162">gh pr reopen</text>
+<rect x="20" y="182" width="320" height="34" rx="7" class="box"/><text x="32" y="204">gh run rerun, gh workflow run</text>
+<rect x="400" y="56" width="150" height="160" rx="8" class="draft"/>
+<text x="412" y="120" class="b">counted;</text><text x="412" y="138" class="b">refused at</text><text x="412" y="156" class="b">the limit</text>
+<path d="M340 73 H396" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+<path d="M340 115 H396" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+<path d="M340 157 H396" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+<path d="M340 199 H396" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+<rect x="600" y="56" width="240" height="160" rx="8" class="old"/>
+<text x="612" y="120" class="b">a full run:</text><text x="612" y="138" class="b">39 heavy jobs</text><text x="612" y="158" class="small">on 20 slots</text>
+<path d="M550 136 H596" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+
+<rect x="20" y="236" width="320" height="34" rx="7" class="box"/><text x="32" y="258">gh pr ready</text>
+<rect x="400" y="236" width="150" height="34" rx="7" class="draft dash"/><text x="412" y="258" class="small">gated anyway</text>
+<rect x="600" y="236" width="240" height="34" rx="7" class="box"/><text x="612" y="258">nothing today</text>
+<path d="M340 253 H396" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+<path d="M550 253 H596" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+
+<rect x="20" y="284" width="320" height="34" rx="7" class="box"/><text x="32" y="306">gh pr merge (the run on master)</text>
+<rect x="600" y="284" width="240" height="34" rx="7" class="new"/><text x="612" y="306">2 jobs; never refused</text>
+<path d="M340 301 H596" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+
+<rect x="20" y="332" width="320" height="34" rx="7" class="box"/><text x="32" y="354">git push, no pull request or a conflicting one</text>
+<rect x="600" y="332" width="240" height="34" rx="7" class="new"/><text x="612" y="354">nothing</text>
+<path d="M340 349 H596" style="stroke:var(--line);stroke-width:1.5;fill:none;marker-end:url(#e1)"/>
+<text x="20" y="390" class="small">A push to a pull request replaces that pull request's own run, so its own run is not counted against it.</text>
+</svg>
+<figcaption>Read from the two workflow files: both run on a pull request being opened, pushed to, or reopened, and neither skips a draft.</figcaption>
+</figure>
+
+<p><b>Two coordinators at once.</b> Before it allows a command, the gate writes a short reservation under a file lock shared by every worktree of this clone, so two sessions here cannot both pass. A second clone, another machine, or a click on GitHub's web page is not covered; layer 4 reports "more runs in flight than the limit" afterwards.</p>
+<p><b>GitHub's own concurrency group, considered.</b> GitHub can serialise runs itself, on its servers, with no race at all. But a group keeps one run going and <b>one</b> waiting, and a newer waiting run cancels the older one. On 12-03, of seven runs, one would have run, one would have waited, and <b>five would have been cancelled without a word</b>, in arrival order and not in the order you would choose. So the spec recommends the gate, and keeps the group as option C. <span class="chip c-draft">from GitHub's documentation, not measured here</span></p>
+<div class="settled"><b>It fails if</b> any of those commands starts a run while the count is at the limit and no refusal was printed (one seeded case per command, a draft <code>gh pr create</code> among them); or a push to a pull request whose own run is the only one in flight is refused; or two gate calls raced under the lock both pass; or GitHub cannot be reached and the check stays silent instead of saying NOT RUN.</div>
+
+<div class="decision" id="q1" data-short="CI runs in flight"><p data-decision data-decision-label="Q1" data-decision-options="A — one run, enforced by the gate|B — two runs, enforced by the gate|C — GitHub's own concurrency group, no gate" data-decision-rec="A — one run, enforced by the gate">How many pull-request CI runs may be in flight, and who enforces it?</p>
+<p class="rec"><b>Recommended: A — one run (plus one batch run), enforced by the gate.</b> One run already fills all 20 slots, and the gate lets the coordinator choose which pull request goes first.</p>
+<p class="ifnot"><b>What A costs:</b> today's rule "open a draft pull request at slice start, so the full sweep runs early" is refused while another run is in flight. The plan must reword that rule.</p>
+<p class="alt"><b>B — two runs, same gate.</b> Each run takes about twice as long, and a merge can void the other run.</p>
+<p class="alt"><b>C — GitHub's own concurrency group, no gate.</b> No race on any machine, but every waiting run except the newest is cancelled silently and must be re-run by hand.</p></div>
+
+<h2>4. Layer 1 — separate where practical</h2>
+<p>A shared ledger becomes a directory of entries. Adding an entry adds a file. Two pull requests that add different entries touch different paths, so git has nothing to merge. One loader per ledger rebuilds the whole text when it is read, and every reader calls it.</p>
 
 <figure>
 <svg viewBox="0 0 860 330" role="img" aria-label="Today three pull requests each append a row to one backlog file and conflict; after the change each adds its own file and a loader derives the table">
@@ -120,14 +198,14 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 <rect x="20" y="104" width="110" height="40" rx="8" class="box"/><text x="32" y="129" class="b">PR B</text>
 <rect x="20" y="164" width="110" height="40" rx="8" class="box"/><text x="32" y="189" class="b">PR C</text>
 <rect x="230" y="84" width="190" height="80" rx="8" class="old"/>
-<text x="242" y="110" class="b">docs/backlog.md</text><text x="242" y="128" class="small">every row appended at one</text><text x="242" y="144" class="small">place: the end of the table</text>
+<text x="242" y="110" class="b">docs/backlog.md</text><text x="242" y="128" class="small">every new row appended at</text><text x="242" y="144" class="small">one place: the end of the table</text>
 <path d="M130 64 H180 V108 H226" style="stroke:var(--old);stroke-width:1.6;fill:none;marker-end:url(#c1)"/>
 <path d="M130 124 H226" style="stroke:var(--old);stroke-width:1.6;fill:none;marker-end:url(#c1)"/>
 <path d="M130 184 H180 V140 H226" style="stroke:var(--old);stroke-width:1.6;fill:none;marker-end:url(#c1)"/>
 <text x="20" y="240" class="small">A merges. B and C now conflict with master.</text>
 <text x="20" y="258" class="small">GitHub runs no CI on them until each merges</text>
 <text x="20" y="276" class="small">master in, and then CI starts again.</text>
-<text x="20" y="306" class="lbl-old">22 of 36 adjacent pairs conflict here</text>
+<text x="20" y="306" class="lbl-old">25 of 41 pairs conflict here</text>
 
 <rect x="460" y="44" width="110" height="40" rx="8" class="box"/><text x="472" y="69" class="b">PR A</text>
 <rect x="460" y="104" width="110" height="40" rx="8" class="box"/><text x="472" y="129" class="b">PR B</text>
@@ -143,136 +221,110 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 <path d="M740 204 V228" style="stroke:var(--line);stroke-width:1.6;fill:none;marker-end:url(#c1)"/>
 <text x="460" y="306" class="lbl-new">different paths: nothing for git to merge</text>
 </svg>
-<figcaption>The same shape as <code>docs/asks/</code>, which already stores one ask per file.</figcaption>
+<figcaption>The same shape as <code>docs/asks/</code>, which already stores one ask per file. Two pull requests that edit the SAME row still conflict, and that is a true conflict.</figcaption>
 </figure>
 
-<p><b>What it costs: the readers.</b> Counted by searching <code>scripts/</code>, <code>.github/</code> and the hooks, then reading each place a file is opened.</p>
+<p><b>What review added to this layer.</b></p>
+<ul>
+<li><b>The file's real shape.</b> The backlog is two tables of different widths, and the big one is not in number order. So each row file records which table it belongs to and its position, and the loader can rebuild today's file byte for byte.</li>
+<li><b>Row history.</b> The backlog page builds each row's history by reading the single file at old commits. The loader must therefore read an old commit in either shape. This is new work, and its cost is not measured.</li>
+<li><b>The duplicate-number check is replaced, not deleted.</b> A check over the whole tree confirms every row file is named for its number and no number appears twice. CI runs it on every pull request.</li>
+<li><b>The readers.</b> Seven scripts parse the backlog; each keeps its parser and swaps only how it opens the file. Five mutation manifests name the file and move with their reader. The complete list of read sites is the plan's first task.</li>
+</ul>
+<div class="settled"><b>It fails if</b> the loader's text at the cutover commit differs from the old file by one byte; or the whole-tree check passes a misnamed row file or a number in two files; or, after it ships, the replay finds a ledger path in a conflicting pair whose two pull requests only added entries or edited different rows; or a row's history on the page changes for commits before the cutover.</div>
+
+<h3>Q2 — the shape of the backlog</h3>
+<p>You decided on 2026-09-10 that the backlog stays Markdown. Option A is not a clean fit with that decision, and the card says exactly where.</p>
 <div class="wide"><table>
-<tr><th>Ledger</th><th>Scripts that parse it</th><th>Places that only name its path</th><th>Estimated size</th></tr>
-<tr><td><code>docs/backlog.md</code></td><td><b>7</b>, with 13 open sites</td><td>6</td><td>medium to large</td></tr>
-<tr><td><code>decision-log.jsonl</code></td><td><b>1</b></td><td>2</td><td>small</td></tr>
-<tr><td><code>scripts/sweep-growth.jsonl</code></td><td><b>1</b></td><td>2</td><td>small</td></tr>
-<tr><td><code>expected_mutations.py</code> (not moved)</td><td>2</td><td>—</td><td>—</td></tr>
+<tr><th>What the 2026-09-10 decision rested on</th><th>Under option A</th></tr>
+<tr><td>Rows are long prose with backticks; Markdown is the format to hand-edit them in</td><td><span class="done">kept</span>: each row is still its Markdown line</td></tr>
+<tr><td>Its main audience reads the file rendered on GitHub, as one table</td><td><span class="chip c-old">defeated</span> On GitHub, <code>docs/backlog.md</code> shows no rows. Each row file renders as a one-row table. The full view is the generated backlog page</td></tr>
+<tr><td>Row history is read through git across changes</td><td><span class="open">kept only through new work</span>: the loader's old-commit path. Without it, history before the cutover is lost to the page</td></tr>
+<tr><td>A parse failure must be loud</td><td><span class="done">kept</span>: every reader still refuses an empty parse</td></tr>
 </table></div>
-<p>The seven backlog readers are <code>gen-backlog-page.py</code>, <code>gen-features-page.py</code>, <code>goal-tree.py</code>, <code>check-features.py</code>, <code>check-docs.py</code>, <code>check-group-claims.py</code> and <code>check-backlog-closure.py</code>. Because the loader returns today's text, each keeps its parser and swaps only its open call. The union-merge rule for these files in <code>batch-ci.py</code> is deleted, not migrated.</p>
-<div class="settled"><b>It fails if</b> two pull requests that only add entries still conflict on a ledger path; or the loader's text at the cutover commit differs from the old file by one byte; or two open branches hold the same new row number and nothing reports it.</div>
+<div class="decision" id="q2" data-short="the backlog's shape"><p data-decision data-decision-label="Q2" data-decision-options="A — one Markdown file per row, one loader|B — keep the single file" data-decision-rec="A — one Markdown file per row, one loader">What shape does the backlog take?</p>
+<p class="rec"><b>Recommended: A — one Markdown file per row, one loader.</b> With the two logs it takes 29 conflicting pairs to 12, and an agent that needs one row reads a small file, not 1.9 MB.</p>
+<p class="ifnot"><b>What A costs:</b> the single table on GitHub is gone, and the old-commit loader must be built. Alone, without the logs, A takes 29 only to 21.</p>
+<p class="alt"><b>B — keep the single file.</b> No migration. The 25 conflicting pairs stay, and every pull request behind the front one merges master in again before its run. The capacity gate and batch landing are then the only defence.</p></div>
 
-<h2>4. Q1 — the shape of the backlog</h2>
-<p>You decided on 2026-09-10 that the backlog stays Markdown. Option A keeps that: each row is still its Markdown line, in a file of its own.</p>
-<div class="decision" id="q1" data-short="the backlog's shape"><p data-decision data-decision-label="Q1" data-decision-options="A — one Markdown file per row, one loader|B — keep the single file" data-decision-rec="A — one Markdown file per row, one loader">What shape does the backlog take?</p>
-<p class="rec"><b>Recommended: A.</b> It removes the largest measured cause (22 of 36 pairs), and an agent that needs one row reads a small file, not 1.9 MB.</p>
-<p class="alt">B: no migration. Batch landing and the "front pull request only" rule stay the only defence, and both live in memory, not in a script.</p></div>
-<p class="askq">I have a question: hover this section's heading and click <b>ask</b>, or click ✎ Other… on the card.</p>
+<h3>Q3 — the row-number race</h3>
+<p>Two agents can each file "the next row" under the same number. Backlog #641 records that happening (two pull requests both filed row 635).</p>
+<div class="decision" id="q3" data-short="row numbers"><p data-decision data-decision-label="Q3" data-decision-options="A — an allocator at filing time|B — the number is assigned at merge|C — neither, accept the loud conflict" data-decision-rec="A — an allocator at filing time">How is the row-number race removed?</p>
+<p class="rec"><b>Recommended: A — an allocator at filing time.</b> One small command and a lock file shared by every worktree of this clone, which is where all agents here run. The whole-tree check is the backstop.</p>
+<p class="ifnot"><b>What A does not cover:</b> a second clone, another machine, or a number typed by hand. The whole-tree check catches those, at the pull request.</p>
+<p class="alt"><b>B — the number is assigned at merge.</b> Removes the race everywhere, but every citation written before the merge (commit subjects, the pull request's title, review ids) must be rewritten.</p>
+<p class="alt"><b>C — neither.</b> Costs nothing. With one file per row a duplicate becomes a conflict on one path, found at merge, after the row was already cited.</p></div>
 
-<h2>5. Q2 — the row-number race</h2>
-<p>Two agents can each file "the next row" with the same number. Backlog #641 records that happening (two pull requests both filed row 635). Today git can merge both rows silently.</p>
+<h2>5. Layer 2 — tickets, narrowed to exclusive resources</h2>
+<p>This is your "permission ticket" idea, handed out by a deterministic script and not by an awake orchestrator, which costs tokens on every wake.</p>
+<p><b>What review changed.</b> The first draft gave each agent a ticket listing the <i>files</i> it may write. Review showed that this would refuse most pairs of build agents for no reason: the pin file is touched by 28 of 42 pull requests and conflicts in only 5 pairs, because git merges two edits to different parts of one file and a ticket compares only file names. So tickets now cover only what two agents truly cannot share:</p>
 <div class="wide"><table>
-<tr><th>Way out</th><th>Cost</th><th>Bound</th></tr>
-<tr><td>An allocator at filing time</td><td>one small command and a lock file shared by every worktree of this clone</td><td>does not see a second clone or machine</td></tr>
-<tr><td>The number is assigned at merge</td><td>every citation written before the merge (commit subjects, the PR title, review ids) is rewritten</td><td>none: removes the race everywhere</td></tr>
-<tr><td>Neither</td><td>nothing</td><td>with one file per row, a duplicate becomes a loud conflict on one path, found at merge</td></tr>
+<tr><th>Resource</th><th>Why only one holder</th><th>Who takes the ticket</th></tr>
+<tr><td>the main working tree</td><td>git there moves the checkout every worktree hangs off</td><td>the coordinator grants it</td></tr>
+<tr><td>the Postgres roles</td><td>one local database</td><td>the schema-gate script takes it itself</td></tr>
+<tr><td>the top of <code>docs/reviews/</code> during a Codex run</td><td>the Codex wrapper writes there</td><td>the Codex wrapper takes it itself</td></tr>
+<tr><td>a port</td><td>one listener per port</td><td>the coordinator, or the script that binds it</td></tr>
+<tr><td>the three shared ledgers</td><td>any two writers conflict</td><td>nobody: a subagent's write is refused, until layer 1 separates each</td></tr>
 </table></div>
-<div class="decision" id="q2" data-short="row numbers"><p data-decision data-decision-label="Q2" data-decision-options="A — an allocator at filing time|B — the number is assigned at merge|C — neither, accept the loud conflict" data-decision-rec="A — an allocator at filing time">How is the row-number race removed?</p>
-<p class="rec"><b>Recommended: A.</b> Cheap, and all agents here run in worktrees of one clone, which the allocator covers. One file per row is still the backstop.</p>
-<p class="alt">B is the only complete answer, and the most expensive. C costs nothing and finds the duplicate late, after the row was cited.</p></div>
+<p>Ordinary source files get no ticket. A real overlap between two open pull requests is reported by layer 4, with the same replay the measurement used.</p>
+<p><b>The details review asked for.</b> Every grant runs under one file lock, so two grants raced for one resource have exactly one winner. A ticket is a lease, and a holder that is still working is never displaced only because its time ran out. A ticket binds to the first agent that uses it, so two agents in one worktree cannot share one.</p>
+<div class="settled" style="border-left-color:var(--draft);background:var(--draft-bg)"><b>Its bounds.</b> The refusal hook rests on one fact that is <b>not measured</b>: whether a subagent's Edit or Write call carries its agent id. It is measured for shell calls only. The hook is not built until a real subagent has been probed making an Edit, a Write, a shell write, and a write through a symbolic link. A write made by a shell command stays invisible to the hook; an audit lists it afterwards. This layer no longer claims any saving in the conflict count: its value is the three hazards the review method says nothing enforces today.</div>
+<div class="settled"><b>It fails if</b> the probe shows no agent id on Edit or Write (then the hook cannot be built this way, and that is the result); or two raced grants both succeed; or a subagent's write to a ledger or into the main tree succeeds with the hook installed; or a working holder is refused while nobody else holds its resource.</div>
 
-<h2>6. Q3 — how fine the decision log is split</h2>
-<p>The decision log's one reader relies on the order of records inside one review subject. A file per subject keeps that order for free.</p>
-<div class="decision" id="q3" data-short="decision log split"><p data-decision data-decision-label="Q3" data-decision-options="A — one file per subject|B — one file per record" data-decision-rec="A — one file per subject">How fine is the decision log split?</p>
-<p class="rec"><b>Recommended: A.</b> A subject is one branch's work, so two pull requests rarely write the same file, and the order stays a property of the file.</p>
-<p class="alt">B never conflicts at all, but the order becomes a value somebody writes into a file name. Whether any check needs the order across subjects is not measured; the plan must list that first.</p></div>
+<div class="decision" id="q4" data-short="tickets: how much"><p data-decision data-decision-label="Q4" data-decision-options="A — the grant now in its turn, the hook only after the probe|B — the grant and the hook together|C — no tickets" data-decision-rec="A — the grant now in its turn, the hook only after the probe">How much of the ticket layer is built?</p>
+<p class="rec"><b>Recommended: A — the grant in its turn, the hook only after the probe.</b> The store, the grant, the two scripts that take their own resource and the audit are small and rest on nothing unmeasured. The hook waits for the probe.</p>
+<p class="alt"><b>B — the grant and the hook together.</b> Probes first, but does not wait for the re-measurement after layer 1.</p>
+<p class="alt"><b>C — no tickets.</b> Layers 1, 3 and 4 only. The three hazards stay enforced by convention, as today.</p></div>
 
-<h2>7. Layer 2 — tickets for agents</h2>
-<p>This is your "permission ticket" idea, with one change: the ticket office is a deterministic script, not the orchestrator. An awake orchestrator costs tokens on every wake; a script costs none, and the orchestrator hears only about refusals.</p>
-
-<figure>
-<svg viewBox="0 0 860 300" role="img" aria-label="Ticket flow: the coordinator asks ticket.py for a grant before spawning; an overlap is refused before any tokens are spent; a granted agent's Edit and Write calls pass a hook that refuses a path outside the ticket; a refused agent reports and stops">
-<defs><marker id="c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker></defs>
-<rect x="20" y="40" width="170" height="56" rx="8" class="box"/>
-<text x="32" y="63" class="b">coordinator</text><text x="32" y="81" class="small">the brief's write set</text>
-<rect x="250" y="40" width="200" height="56" rx="8" class="blue"/>
-<text x="262" y="63" class="b">scripts/ticket.py grant</text><text x="262" y="81" class="small">all of the request, or nothing</text>
-<path d="M190 68 H246" style="stroke:var(--line);stroke-width:1.6;fill:none;marker-end:url(#c2)"/>
-<rect x="520" y="20" width="320" height="44" rx="8" class="old"/>
-<text x="532" y="40" class="b">REFUSED: overlaps a live ticket</text><text x="532" y="56" class="small">before the agent exists; no tokens spent</text>
-<path d="M450 58 H480 V42 H516" style="stroke:var(--old);stroke-width:1.6;fill:none;marker-end:url(#c2)"/>
-<rect x="520" y="84" width="320" height="44" rx="8" class="new"/>
-<text x="532" y="104" class="b">GRANTED: a lease with an expiry</text><text x="532" y="120" class="small">stored under the git common directory</text>
-<path d="M450 78 H480 V106 H516" style="stroke:var(--line);stroke-width:1.6;fill:none;marker-end:url(#c2)"/>
-<rect x="520" y="164" width="320" height="48" rx="8" class="box"/>
-<text x="532" y="185" class="b">agent, in its own worktree</text><text x="532" y="202" class="small">calls Edit or Write</text>
-<path d="M680 128 V160" style="stroke:var(--line);stroke-width:1.6;fill:none;marker-end:url(#c2)"/>
-<rect x="250" y="164" width="200" height="48" rx="8" class="blue"/>
-<text x="262" y="185" class="b">PreToolUse hook</text><text x="262" y="202" class="small">is the path inside the ticket?</text>
-<path d="M520 188 H454" style="stroke:var(--line);stroke-width:1.6;fill:none;marker-end:url(#c2)"/>
-<rect x="20" y="150" width="170" height="40" rx="8" class="new"/><text x="32" y="175" class="b">inside: allowed</text>
-<rect x="20" y="200" width="170" height="52" rx="8" class="old"/>
-<text x="32" y="221" class="b">outside: refused</text><text x="32" y="239" class="small">agent reports and stops</text>
-<path d="M250 180 H194" style="stroke:var(--line);stroke-width:1.6;fill:none;marker-end:url(#c2)"/>
-<path d="M250 200 H222 V226 H194" style="stroke:var(--old);stroke-width:1.6;fill:none;marker-end:url(#c2)"/>
-<text x="20" y="286" class="small">Nobody ever waits holding a file, so there is no deadlock. An expired lease blocks nothing, so a dead agent cannot hold a file forever.</text>
-</svg>
-<figcaption>The ticket is keyed on the worktree, not on the agent: the checkout that contains a file is a fact of the filesystem.</figcaption>
-</figure>
-
-<p><b>Why keyed on the worktree.</b> The hook must tell a subagent's call from yours. That part is measured: a subagent's hook input carries <code>agent_id</code>, the main session's does not (recorded in <code>scripts/check-agent-long-call.py</code>). Whether it also carries the agent's working directory or name is <b>not measured</b>. <code>Edit</code> and <code>Write</code> carry an absolute file path, so the design needs only the two measured things.</p>
-<p><b>The three hazards that must run one at a time</b> (Postgres role work, git in the main checkout, top-level review files during a Codex run) become named resources a ticket can hold. The review method says today that none of the three is enforced by anything.</p>
-<div class="settled" style="border-left-color:var(--draft);background:var(--draft-bg)"><b>Its bounds.</b> A write made by a shell command is invisible to the hook; an audit of the branch's diff catches it only afterwards. Codex runs outside these hooks entirely. And after layer 1, the measurement leaves 7 of 36 pairs for this layer to remove, so it may not be worth its cost. That is Q5.</div>
-<div class="settled"><b>It fails if</b> a subagent's Edit or Write outside its ticket succeeds; or two live tickets overlap; or the audit passes a branch whose diff names a file outside its ticket.</div>
-
-<h2>8. Q5 — how much of the ticket layer to build</h2>
-<div class="decision" id="q5" data-short="tickets: how much"><p data-decision data-decision-label="Q5" data-decision-options="A — grant and audit now, the refusal hook after re-measuring|B — all of it now|C — no tickets yet" data-decision-rec="A — grant and audit now, the refusal hook after re-measuring">How much of the ticket layer is built?</p>
-<p class="rec"><b>Recommended: A.</b> The grant refuses an overlap before tokens are spent and records the three hazards. The hook is the costly part and rests on one unprobed fact, so it waits for the re-measurement after layer 1 and one live probe.</p>
-<p class="alt">B builds it all without waiting for evidence. C keeps layers 1, 3 and 4 only and returns to tickets if more than 7 pairs remain.</p></div>
-
-<h2>9. Layer 3 — a capacity check at the coordinator's own push</h2>
-<p>Agents never push or merge; the coordinator does. So CI capacity is checked once, at that one seam, against a small table of limits. A push that would start one more run than the table allows is refused, with the override named in the refusal. This replaces the "front pull request only" rule, which lives in memory today.</p>
-<div class="wide"><table>
-<tr><th>Resource</th><th>Starting limit</th><th>Source</th></tr>
-<tr><td>CI runner slots</td><td>20 at once</td><td>recorded in <code>ci.yml</code> (PR #445)</td></tr>
-<tr><td>jobs in one pull-request run</td><td>39</td><td>recorded in backlog #641</td></tr>
-<tr><td>pull-request runs in flight</td><td>your answer to Q6</td><td>a decision</td></tr>
-</table></div>
-<div class="settled"><b>It fails if</b> the coordinator's push starts a run while the count is at the limit and no refusal was printed; or GitHub cannot be reached and the check stays silent instead of saying NOT RUN. <b>Its bound:</b> the table lists only what somebody thought of.</div>
-<div class="decision" id="q6" data-short="CI runs in flight"><p data-decision data-decision-label="Q6" data-decision-options="A — one, plus one batch run|B — two|C — no limit once layer 1 ships" data-decision-rec="A — one, plus one batch run">How many pull-request CI runs may be in flight at once?</p>
-<p class="rec"><b>Recommended: A.</b> One run already needs 39 jobs against 20 slots, and <code>batch-ci.py</code> lands a whole queue in one run.</p>
-<p class="alt">B halves each run's speed. C bets that, once runs are no longer voided by each merge, queueing alone is acceptable.</p></div>
-<div class="decision" id="q7" data-short="at the limit"><p data-decision data-decision-label="Q7" data-decision-options="A — refuse the push, with a named override|B — warn only" data-decision-rec="A — refuse the push, with a named override">What does the capacity check do when the limit is reached?</p>
-<p class="rec"><b>Recommended: A.</b> The same shape as the hook that refuses a push to the default branch. A warning printed to a tool's output reaches me, not reliably you.</p></div>
-
-<h2>10. Layer 4 — a symptom watch on every prompt</h2>
-<p>The net for whatever nobody declared. A check already runs on every prompt and already reports a conflicting pull request with no CI. Three symptoms are added to that same check, not built beside it:</p>
+<h2>6. Layer 4 — a symptom watch on every prompt</h2>
+<p>A check already runs on every prompt and already reports a conflicting pull request with no CI. Four symptoms are added to that same check, not built beside it:</p>
 <ul>
 <li>a pull request's checks pending far past the sweep's own measured time;</li>
-<li>two open pull requests whose changed files overlap;</li>
-<li>two local branches that each add the same new backlog row number.</li>
+<li>two open pull requests that would conflict with <b>each other</b>, found by replaying one onto the other locally (if a branch is not on this machine, the line says NOT RUN for that pair);</li>
+<li>two local branches that each add the same new backlog row number;</li>
+<li>more pull-request runs in flight than layer 3's limit.</li>
 </ul>
-<div class="settled"><b>It fails if</b> a seeded case of each symptom produces no line, or the check cannot run and prints nothing. <b>Its bound:</b> it reports after the waste has started, and only when a prompt arrives.</div>
+<div class="settled"><b>It fails if</b> a seeded case of each symptom produces no line, or the check cannot run and prints nothing. <b>Its bound:</b> it sees exactly these symptoms and no others, it reports after the waste has started, and only when a prompt arrives.</div>
 
-<h2>11. The slices, and which goes first</h2>
+<h2>7. The slices, and which goes first</h2>
 <div class="wide"><table>
-<tr><th>Slice</th><th>What</th><th>Estimated size</th><th>Measured effect</th></tr>
-<tr><td><b>S1</b></td><td>Backlog: one file per row, the loader, the row-number allocator</td><td>medium to large</td><td>26 conflicting pairs → 16, alone</td></tr>
-<tr><td><b>S2</b></td><td>The two JSON-lines logs become directories</td><td>small + small</td><td>with S1: 16 → 7</td></tr>
-<tr><td>S3</td><td>Symptom watch: three symptoms</td><td>small</td><td>none claimed</td></tr>
-<tr><td>S4</td><td>Capacity check at the coordinator's push</td><td>small to medium</td><td>prevents the 12-03 event</td></tr>
-<tr><td>S5</td><td>Tickets: grant, lease store, audit</td><td>medium</td><td>at most the 7 remaining pairs</td></tr>
-<tr><td>S6</td><td>Tickets: the refusal hook</td><td>medium</td><td>makes S5 binding</td></tr>
+<tr><th>Slice</th><th>What</th><th>Estimated size</th><th>Effect</th></tr>
+<tr><td><b>S1</b></td><td>The capacity gate on every command that starts CI</td><td>small to medium</td><td>no run starts beside another: 273 jobs are not queued on 20 slots, and no merge voids a run in flight</td></tr>
+<tr><td><b>S2</b></td><td>The two logs become directories</td><td>small + small</td><td>alone: 29 conflicting pairs → 25</td></tr>
+<tr><td><b>S3</b></td><td>Backlog: one file per row, the loader, the whole-tree check, the allocator</td><td>medium to large</td><td>with S2: 25 → 12</td></tr>
+<tr><td>S4</td><td>Symptom watch: the other three symptoms</td><td>small</td><td>none claimed</td></tr>
+<tr><td>S5</td><td>Tickets: the store, the grant, the audit</td><td>small to medium</td><td>the three hazards</td></tr>
+<tr><td>S6</td><td>Tickets: the refusal hook, after the probe</td><td>small to medium</td><td>refuses a subagent's write to a ledger or the main tree</td></tr>
 </table></div>
-<p>After S2 ships, the same measurement is run again over the merges since, before S5 and S6 are built.</p>
-<div class="decision" id="q4" data-short="first slice"><p data-decision data-decision-label="Q4" data-decision-options="A — S1 first, the backlog|B — S2 first, the two logs" data-decision-rec="A — S1 first, the backlog">Which slice ships first?</p>
-<p class="rec"><b>Recommended: A.</b> The largest single measured saving: 26 conflicting pairs become 16. No other single change removes more than 4.</p>
-<p class="alt">B is the smallest change (one reader each) and proves the loader pattern before the seven-reader migration, but alone it takes 26 only to 22.</p></div>
 
-<h2>12. Approve the spec</h2>
-<p>The table lists every ✍ card on this page and your answer so far. "Approve" means: take every recommendation still open, plus the answers you gave. The spec then goes to its review rounds, and the plan is written after that. If an answer changes the spec's text, the spec is revised first.</p>
+<h3>What the backlog split would and would NOT have changed on 12-03</h3>
+<div class="wide"><table>
+<tr><th>On 12-03</th><th>Backlog split first (the first draft)</th><th>Capacity gate first (now)</th></tr>
+<tr><td>Seven runs started together: 273 heavy jobs on 20 slots</td><td><span class="chip c-old">no change</span> seven pull requests that share no file still start seven runs</td><td><span class="chip c-new">prevented</span> one run at a time</td></tr>
+<tr><td>A merge voids the runs of the others</td><td><span class="chip c-old">mostly no change</span> 21 of 29 conflicting pairs still conflict, through the logs and the pins</td><td><span class="chip c-new">prevented</span> no other run is in flight to void</td></tr>
+<tr><td>Each pull request behind the front one must merge master in again</td><td><span class="chip c-draft">reduced a little</span> 29 → 21</td><td><span class="chip c-old">no change</span> this is what S2 and S3 remove (29 → 12)</td></tr>
+</table></div>
+<p>So the gate goes first: it is the only slice aimed at the incident, it is the smallest, and it needs no other decision. The two splits follow because they remove the re-merge the gate leaves behind. The logs go before the backlog because each has one reader, which proves the loader on the small case.</p>
+
+<div class="decision" id="q5" data-short="slice order"><p data-decision data-decision-label="Q5" data-decision-options="A — the capacity gate, then the logs, then the backlog|B — the capacity gate, then the backlog, then the logs|C — the backlog first" data-decision-rec="A — the capacity gate, then the logs, then the backlog">In which order do the slices ship?</p>
+<p class="rec"><b>Recommended: A — the capacity gate, then the logs, then the backlog.</b> The gate addresses 12-03 and is the cheapest; the logs prove the loader before the seven-reader migration.</p>
+<p class="alt"><b>B — the capacity gate, then the backlog, then the logs.</b> The larger single split first (29 → 21), on the hardest migration, with the loader not yet proven.</p>
+<p class="alt"><b>C — the backlog first, as the first draft had it.</b> The largest long-run saving first; 12-03 could repeat until the gate ships.</p></div>
+
+<h2>8. Two things I decided myself</h2>
+<p>Review called two of the first draft's questions mechanical. They are decided in the spec and are no longer cards. Say so on the approval card if you disagree.</p>
+<div class="settled"><b>The decision log is split one file per review subject.</b> It keeps the order of records, which its one reader relies on, as a property of the file. It is revisited if the plan finds a check that needs the order across subjects.</div>
+<div class="settled"><b>At the limit the capacity gate refuses, with the override named in the refusal.</b> The same shape as the hook that refuses a push to the default branch. A warning printed to a tool's output reaches me, not reliably you.</div>
+
+<h2>9. Approve the spec</h2>
+<p>The table lists every ✍ card on this page and your answer so far. "Approve" means: take every recommendation still open, plus the answers you gave. The spec then goes to review round 2, and the plan is written after that. If an answer changes the spec's text, the spec is revised first.</p>
 <div class="wide"><table id="answers">
 <tr><th>Card</th><th>Subject</th><th>Your answer</th></tr>
 <tr><td colspan="3"><i>This table is filled in by the page's script from the cards above. With JavaScript off, read each card's tag instead: yellow = open, green = answered.</i></td></tr>
 </table></div>
 <div class="decision" id="approve" data-short="approve the spec"><p data-decision data-decision-label="APPROVE" data-decision-options="Approve with my answers above|Not yet" data-decision-rec="Approve with my answers above">Approve the spec with the answers above, or not yet?</p>
 <p class="rec"><b>Recommended: approve with your answers.</b> Every card you leave open takes its recommendation.</p>
-<p class="alt">"Not yet": say which card or section is the problem. The spec is revised and this page is rebuilt.</p></div>
+<p class="alt"><b>Not yet:</b> say which card or section is the problem. The spec is revised and this page is rebuilt.</p></div>
 <script>
 (function(){
   var t=document.getElementById('answers'); if(!t) return;
