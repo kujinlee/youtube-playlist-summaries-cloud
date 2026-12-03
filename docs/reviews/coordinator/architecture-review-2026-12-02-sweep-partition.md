@@ -19,18 +19,28 @@ Reviewed head: 585e7e7920ac (origin/master), plus this branch's own change
 
 ## Conclusion
 
-**The per-target clause is not dead code — inputs exist that only it refuses — but it protects nothing, and
-refusing costs the run its budget. It is deleted. The 95% floor is the only coverage rule, and it is a rule about
-the ESTIMATE, not about balance. BLOCKERs: none.**
+**The per-target clause is not dead code — inputs exist that only it refuses — and on a measured sample refusing
+them did not make the run faster, while on the real manifest refusing models the run over its budget. It is
+deleted. The 95% floor is the only coverage rule; it counts ENTRIES priced at the defaults, and it is not a
+balance rule. BLOCKERs: none.**
+
+⟳ **Round 1 (both halves) refuted point 2 as first written, "never slower".** Two inputs exist where cut + deal is
+slower than round-robin: Codex's (N=30) 103 s against 102 s, and Claude's (N=38) 135 s against 100 s. The cause
+was the deal, which started at shard 1 whatever the cut had put there, and it hit inputs the old rule approved
+too. The r1 fold changed the deal (§6); both inputs are now no slower than round-robin. The bound that holds is a
+MEASURED one, stated in point 2.
 
 1. **Inputs that only the per-target clause refuses exist, at N of 22 and above [M].** Over every list of up to
    400 entries with one unpriced target, at every N to 60: 59,332 inputs were refused by the per-target clause
    alone, 216,667 by the floor alone. The smallest N with one is 22; none exists at N ≤ 20, where a target over
    one share (`> len/N`) is already over 5%. At CI's N=38 the smallest is 60 entries with 3 unpriced (share 2).
-2. **On those inputs the refusal bought nothing and gave up the cut [M].** 300 random manifests in that region
+2. **On a sample of those inputs, refusing did not make the run faster [M].** 300 random manifests in that region
    (3–40 priced targets, 1–3 unpriced with a real cost the table never saw, N in 24/30/38/50): the real slowest
-   shard under cut + deal was never slower than under the round-robin the clause fell back to — ratio 0.24 to
-   0.89, median 0.56. The control group, 300 manifests the old rule APPROVED, gives the same picture: 0.31 to
+   shard under cut + deal was not slower than under the round-robin the clause fell back to in any of the 300 —
+   ratio 0.24 to 0.89, median 0.56. ⟳ r1: that is a sample bound, not a property; the two counterexamples above
+   are outside it. After the r1 deal fix, over 6,000 harsher floor-approved inputs (1–6 priced targets, 20–200 s
+   control + re-control, two seeds of 3,000), cut + deal was slower than round-robin in 53, worst ratio 1.39 —
+   against 208, worst 1.40, under the old deal. The control group, 300 manifests the old rule APPROVED, gives the same picture: 0.31 to
    0.89, median 0.53. The clause does not separate a dangerous input from a safe one.
 3. **Why: the deal already holds the bound the clause was written for [M].** In all 600 partitions no shard held
    more than `ceil(u_t / N)` entries of an unpriced target `t`, nor more than `ceil(U / N)` unpriced entries in
@@ -46,10 +56,10 @@ the ESTIMATE, not about balance. BLOCKERs: none.**
 
 **The observations that would make this conclusion wrong:**
 
-- **A partition where cut + deal is slower than round-robin on the same input.** None in 600 random worlds, 300
-  floor-refused worlds or 110 real single drops. That is a sample; `_cost_cut`'s bound is about the estimate, and
-  a table whose PRICED rows are badly wrong is a different failure (backlog #754's subject), which no coverage
-  rule sees.
+- **A partition where cut + deal is slower than round-robin on the same input.** ⟳ r1: FOUND — see the note under
+  the conclusion. It does not reverse the deletion: the same failure hits inputs the clause approved, and the
+  clause did not target it. The bound stated now is the measured rate in point 2. A table whose PRICED rows are
+  badly wrong is a different failure (backlog #754's subject), which no coverage rule sees.
 - **An unpriced target whose entries are not contiguous in the manifest.** The per-target bound in point 3 needs a
   target's entries dealt to consecutive shards. `load_manifests` builds them contiguous; the aggregate bound
   `ceil(U / N)` holds either way.
@@ -81,14 +91,19 @@ floor refuses (the two targets over 358 entries) model below round-robin too.
 **What it bounds [M, code].** `shard_estimate` prices an unpriced entry at the table's defaults (`_item_cost`).
 Two readers trust that estimate: `sweep-costs.py --fit` (`fit` calls `sweep_costs_for` and is CANNOT RUN when it
 refuses) and `check-sweep-growth.py` (prices an unpriced target by `_item_cost`'s rule). The floor caps the share
-of that number that is a guess at 5%. That is now what `cost_coverage`'s docstring and its refusal text say.
+of the ENTRIES priced by a guess at 5%. ⟳ r1 (Codex 2): it does NOT cap the share of the estimated COST that is a
+guess — 95 entries at 1 s beside 5 defaulted at 1,000 s pass, and about 98% of that estimate is defaults. That is
+now what `cost_coverage`'s docstring says.
 
 **The floor's FALLBACK is the open question — filed, not changed (backlog #795).** A floor refusal sends the run
 to round-robin. `partition_line`'s docstring calls that "the shape the sweep ran on for months" and says it costs
 "balance (time), never coverage". At 7,170 entries that is no longer so **[M]**: round-robin's slowest shard
-models at 2,587 s, and `--fit`'s own formula gives 60 + 2,587 × 1.44 + 1,200 = 4,985 s against the 3,780 s
-budget. The budget stop would end such a shard with mutations not reached — red and loud, but not "every
-mutation still measured". Keeping the cut and annotating loudly would deliver the same signal. I did not change
+models at 2,587 s, and `--fit`'s own formula gives, for one seed (the non-schedule event), 60 + 2,587 × 1.44 +
+1,200 = 4,985 s against the 3,780 s budget; for the nightly (the `schedule` event, two seeds),
+60 + 2 × (2,587 × 1.44 + 1,200) = 9,910 s against 7,380 s. ⟳ r1 (Codex 3): both are MODELLED — the slowdown and
+the tail allowance are `--fit`'s, and no CI run has shown it. By that model the budget stop would end such a
+shard with mutations not reached — red and loud, but not "every mutation still measured". It applies to a pool
+near the full manifest; a pull request's selection is smaller, and its round-robin may fit. Keeping the cut and annotating loudly would deliver the same signal. I did not change
 it: it reverses a stated design choice, and its reach is small (§3, first item).
 
 ## 3. What was decided in this effort that is not written down
@@ -101,7 +116,7 @@ it: it reverses a stated design choice, and its reach is small (§3, first item)
   `sweep_costs_for(tree, muts, total)` on the RUN TREE's copy of the module, old trees and new, so the signature
   is a contract across trees. Written now in `sweep_costs_for`'s docstring. Cases assert the answer is the same
   at N=3 and N=38, and at N=76.
-- **The floor is an estimate rule.** Written now in `cost_coverage`'s docstring (§2).
+- **The floor is an estimate rule that counts entries, not cost.** Written now in `cost_coverage`'s docstring (§2).
 - **Round-robin stopped being a safe fallback when the manifest outgrew its budget.** Nothing recorded that the
   fallback's premise had a size limit. Backlog #795.
 
@@ -120,3 +135,18 @@ it: it reverses a stated design choice, and its reach is small (§3, first item)
 - The full mutation sweep of `check-plan-code.py` (375 mutations): past the local limit. CI runs it.
 - Nothing here was measured on a CI runner. Every seconds figure is the table's model.
 - Codex was not asked; this is a single-author review.
+
+## 6. Round 1 fold — the deal's order (CM1, XM1, XM2, XL1, CL1–CL3)
+
+- **The deal [M].** `sweep_partition` deals unpriced entries to the shards in ascending order of their PRICED
+  estimate (ties by shard number), still at most ceil(u / N) a shard. Order alone fixed Claude's input; Codex's cut
+  left no four shards with room (priced loads 1, 1, 2, 3 s, …), so `_cost_cut` now takes a `reserve`: every run
+  keeps room for q dealt entries and the first u mod N runs for one more, a slot priced at the defaults. With no
+  unpriced entry the reserve is empty and the cut is unchanged — the committed manifest's partition does not move.
+- **Proof it is pinned [M].** The case "⛔ #649 r1: the deal goes LIGHTEST priced load first …" drives both inputs
+  in one case: 102 s and 100 s, round-robin's own. Flipped by hand to the old start-at-shard-1 deal, it goes red
+  (Claude's input, 135 s); with the reserve removed, it goes red too (Codex's, 103 s). Self-test 509 → 510;
+  mutations 375 → 377, one per half of the fix; two older entries re-bound to the changed lines.
+- **Measured bound [M].** Over 6,000 random floor-approved inputs every invariant held (every entry once, N
+  non-empty shards, manifest order inside a shard, the priced entries one contiguous cut, ceil(U / N) and
+  ceil(u_t / N)); cut + deal slower than round-robin in 53 (worst 1.39x), against 208 (1.40x) before.

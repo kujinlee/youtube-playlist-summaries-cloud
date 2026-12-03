@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 509 cases
+    python3 scripts/check-plan-code.py --self-test          # 510 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -1762,14 +1762,18 @@ def cost_coverage(costs: dict, muts: list) -> "str | None":
     ⚠ WHAT THE FLOOR IS FOR, AND WHAT IT IS NOT (backlog #649, Phase 6). It is NOT a balance rule: an unpriced
     entry is never placed by its estimate — `sweep_partition` DEALS it — so no shard holds more than
     ceil(u / N) of an unpriced target's u entries whatever the table prices, which is round-robin's own
-    exposure. What the floor bounds is the share of the ESTIMATE that is a guess: `shard_estimate` prices an
-    unpriced entry at the defaults, and `sweep-costs.py --fit` and `check-sweep-growth.py` read that estimate.
+    exposure. What the floor bounds is a COUNT: at most 5% of the ENTRIES are priced at the defaults
+    (`shard_estimate` prices an unpriced entry there, and `sweep-costs.py --fit` and `check-sweep-growth.py`
+    read that estimate). ⚠ r1 (Codex 2): it does NOT bound the share of the estimate's COST that is a guess —
+    95 entries priced at 1 s beside 5 defaulted at 1,000 s pass, and about 98% of that estimate is defaults.
 
     ⟳ backlog #649: THE PER-TARGET CLAUSE IS DELETED. It refused a table when one unpriced target held more
     entries than one shard's share, ceil(len / N), "its block would unbalance a shard". Since r2 there is no
-    block: the deal spreads that target over every shard, exactly as the round-robin the refusal fell back to —
-    so refusing bought nothing for the unpriced entries and gave up the cut of the priced ones. It could fire
-    alone only at N > 20. The rule no longer reads N at all."""
+    block: the deal spreads that target over every shard, at most ceil(u_t / N) of it in any, as the
+    round-robin the refusal fell back to does. ⚠ r1 (Claude M1, Codex 1): that bounds the COUNT, not the time —
+    cut + deal CAN be slower than round-robin (135 s against 100 s, before the r1 deal fix); measured since,
+    in 53 of 6,000 random floor-approved inputs (worst 1.39x), and the clause refused only some of those
+    (`sweep_partition`). It could fire alone only at N > 20. The rule no longer reads N at all."""
     if not muts:
         return None
     uncosted = {m["file"] for m in muts if m["file"] not in costs["targets"]}
@@ -1836,12 +1840,13 @@ def shard_estimate(part: list, costs: dict) -> int:
     return total
 
 
-def _greedy_cut(muts: list, weights: list, cap: int) -> list:
-    """PURE. Cut `muts` left to right, closing a run when the next item would take it past `cap`."""
+def _greedy_cut(muts: list, weights: list, cap: int, reserve: "tuple | list" = ()) -> list:
+    """PURE. Cut `muts` left to right, closing a run when the next item would take it past `cap` less
+    `reserve[k]` for the k-th run (0 past its end) — room kept for what the deal adds to that run."""
     parts, cur, acc, seen = [], [], 0, set()
     for m, (c, f) in zip(muts, weights):
         add = c + (0 if m["file"] in seen else f)
-        if cur and acc + add > cap:
+        if cur and acc + add > cap - (reserve[len(parts)] if len(parts) < len(reserve) else 0):
             parts.append(cur)
             cur, acc, seen = [], 0, set()
             add = c + f
@@ -1870,7 +1875,7 @@ def _best_split(part: list, costs: dict) -> int:
     return min(range(1, n), key=lambda k: (max(pre[k], suf[k]), k))
 
 
-def _cost_cut(muts: list, total: int, costs: dict) -> list:
+def _cost_cut(muts: list, total: int, costs: dict, reserve: "tuple | list" = ()) -> list:
     """PURE. `muts` cut into exactly `total` CONTIGUOUS runs of balanced ESTIMATED cost.
 
     The smallest integer cap for which the greedy cut needs at most `total` runs is found by
@@ -1882,19 +1887,22 @@ def _cost_cut(muts: list, total: int, costs: dict) -> list:
         exceeds  T/total + max(c + f) + max(f),  where T is the estimate of the whole list as one run,
         c an item's mutation cost and f its target's control + re-control — the greedy cut at that cap
         closes each run above T/total, and each cut re-pays at most one target's f.
+    `reserve` (backlog #649 r1): ms kept free in run k for the entries `sweep_partition` deals onto it, so
+    the cap balances each run's estimate PLUS that room; empty, the cut is the one described above.
     Fewer items than runs: one per run, the rest empty.
     """
     if len(muts) <= total:
         return [[m] for m in muts] + [[] for _ in range(total - len(muts))]
     weights = [_item_cost(costs, m["file"]) for m in muts]
-    lo, hi = 0, shard_estimate(muts, costs)   # cap 0 cuts every item alone (each weighs >= 1 ms)
+    # cap 0 cuts every item alone (each weighs >= 1 ms); at the whole estimate plus the largest reserve, one run
+    lo, hi = 0, shard_estimate(muts, costs) + max(reserve, default=0)
     while hi - lo > 1:
         mid = (lo + hi) // 2
-        if len(_greedy_cut(muts, weights, mid)) <= total:
+        if len(_greedy_cut(muts, weights, mid, reserve)) <= total:
             hi = mid
         else:
             lo = mid
-    parts = _greedy_cut(muts, weights, hi)
+    parts = _greedy_cut(muts, weights, hi, reserve)
     while len(parts) < total:
         i = max((j for j, p in enumerate(parts) if len(p) >= 2),
                 key=lambda j: (shard_estimate(parts[j], costs), -j))
@@ -1913,28 +1921,49 @@ def sweep_partition(muts: list, total: int, costs: dict) -> list:
     2,000 s. Dealt, NO SHARD HOLDS MORE THAN ceil(unpriced / total) OF THEM WHATEVER THEY COST — the
     aggregate bound, and exactly round-robin's own exposure to them. So:
       * every mutation is in exactly one shard, and no shard is empty while there are at least `total`
-        mutations (`shard_refusal` depends on it): the deal STARTS at the first shard the priced cut left
-        empty, and wraps;
+        mutations (`shard_refusal` depends on it): the deal visits the shards LIGHTEST PRICED LOAD FIRST
+        (`shard_estimate` of the priced run; ties by shard number), so a shard the priced cut left empty
+        (load 0) is filled before any other, and wraps in that same order;
+      * ⟳ backlog #649 r1 (Claude M1, Codex 1): THE DEAL'S ORDER IS BY PRICED LOAD, NOT BY SHARD NUMBER. It
+        started at shard 1 whenever the cut filled every shard — the shard the cut gives the heaviest run
+        when that run's target sorts first — so an unpriced entry, and its target's control + re-control,
+        stacked on top: cut + deal 135 s against round-robin's 100 s on Claude's input, 103 s against
+        102 s on Codex's. Order alone fixes Claude's; Codex's cut left no four shards with room (loads
+        1, 1, 2, 3 s …), so the priced cut now KEEPS ROOM for the deal — a slot priced at the defaults per
+        dealt entry, the first u mod N runs one more — and at least that many runs end a slot under the
+        cap, which the lightest-first order finds. Both inputs: no slower than round-robin (100 s, 102 s).
+        ⚠ MEASURED, NOT PROVEN: over 6,000 random floor-approved inputs (two seeds of 3,000) cut + deal
+        was still slower than round-robin in 53 (worst ratio 1.39), against 208 (1.40) before — the deal
+        places by COUNT, and an unpriced entry's real cost is unknown to it;
       * ⟳ ORDER: a shard lists its entries in MANIFEST order (a target's entries stay adjacent inside
         it), but with unpriced entries present the shards are no longer one contiguous cut — joined end
         to end they are a permutation of `muts`, not `muts`. With none (the committed table prices
         every target) the partition is `_cost_cut`'s, unchanged;
-      * `_cost_cut`'s BOUND holds for the priced part; each shard adds at most ceil(unpriced / total)
-        unpriced entries and, with them, at most that many extra targets' control + re-control.
+      * `_cost_cut`'s BOUND is argued for the priced part WITH its reserved room counted (in T and in each
+        run), not pinned by a case; each shard adds at most ceil(unpriced / total) unpriced entries and,
+        with them, at most that many extra targets' control + re-control.
     Fewer mutations than shards: one per shard, the rest empty (only a SELECTION can reach that) — decided
     BEFORE any entry is read, as `_cost_cut` does.
     """
     if len(muts) <= total:
         return _cost_cut(muts, total, costs)
     priced = [i for i, m in enumerate(muts) if m["file"] in costs["targets"]]
-    runs = _cost_cut([muts[i] for i in priced], total, costs)
+    # ⟳ #649 r1: the cut KEEPS ROOM for the deal — every run one slot per round of it, the first u mod N
+    # runs one more, a slot priced at the defaults (an unpriced entry's whole estimate, its target's
+    # fixed cost included). So at least u mod N runs end at most `cap` minus a slot, and the lightest-first
+    # deal below lands its extra entries on runs that have the room.
+    q, r = divmod(len(muts) - len(priced), total)
+    slot = max(1, costs["mutation"]) + costs["fixed"]
+    runs = _cost_cut([muts[i] for i in priced], total, costs,
+                     [(q + (k < r)) * slot for k in range(total)] if q or r else ())
     shards, at = [], iter(priced)
     for run in runs:
         shards.append([next(at) for _ in run])
-    first = sum(1 for run in runs if run) % total
+    load = [shard_estimate(run, costs) for run in runs]
+    order = sorted(range(total), key=lambda s: (load[s], s))
     held = set(priced)
     for j, i in enumerate(i for i in range(len(muts)) if i not in held):
-        shards[(first + j) % total].append(i)
+        shards[order[j % total]].append(i)
     return [[muts[i] for i in sorted(shard)] for shard in shards]
 
 
@@ -6384,7 +6413,8 @@ def _self_test_body() -> int:
     # two unpriced targets, each inside its bound, could sit TOGETHER in one contiguous shard. Codex's input,
     # verbatim: 3,610 entries of a priced target (1 s a mutation, no fixed cost, defaults the same), then 95
     # each of two unpriced targets that REALLY cost 20 s a mutation, N=38. Coverage is exactly 95% and each
-    # unpriced target (95) is within a share (100), so the table is used. Dealt, every shard holds exactly
+    # unpriced target (95) was within a share (100) — ⟳ #649: no longer a condition; the 95% floor alone
+    # approves it, so the table is used. Dealt, every shard holds exactly
     # 190/38 = 5 of them whatever they cost: 95 x 1 s + 5 x 20 s = 195 s, which is round-robin's own slowest.
     _qm = ([{"file": "scripts/a.py", "name": f"a{k}"} for k in range(3610)]
            + [{"file": "scripts/b.py", "name": f"b{k}"} for k in range(95)]
@@ -6413,6 +6443,34 @@ def _self_test_body() -> int:
     case("⭐ r2: the deal starts at the first shard the priced cut left EMPTY, and a shard keeps manifest order — "
          "[n2 z0] [z1] [n0] [n1]",
          [[m["name"] for m in p] for p in sweep_partition(_wm, 4, _fc)], [["n2", "z0"], ["z1"], ["n0"], ["n1"]])
+    # ── backlog #649 r1 (Claude M1, Codex 1): THE DEAL GOES LIGHTEST PRICED LOAD FIRST, AND THE CUT KEEPS ROOM ──
+    # The deal started at shard 1 whenever the cut filled every shard, stacking unpriced entries on the cut's
+    # heaviest run. Both halves' inputs, in ONE case, each against round-robin over the SAME list, priced rows
+    # taken as the truth and the unpriced target's REAL cost one the table never saw:
+    #   Codex  — N=30: 85 priced at 1 s (no fixed cost), then 4 of one unpriced target REALLY 100 s each.
+    #            Old deal 103 s (its cut's loads were 1, 1, 2, 3 s …, so ANY four shards held a 3); RR 102 s.
+    #   Claude — N=38: p000 3 x (5 s, 60 s fixed), p001 100 x (5 s, 20 s), p002 2 x (40 s, 20 s), then 4 of
+    #            unpriced zz REALLY (10 s, 60 s fixed). Old deal 135 s (shard 1: p000's run + a zz entry); RR 100 s.
+    _dk = lambda t, k: [{"file": f"scripts/{t}.py", "name": f"{t}{j}"} for j in range(k)]  # noqa: E731
+    _dx = {"codex": (30, _dk("a", 85) + _dk("u", 4),
+                     {"targets": {"scripts/a.py": (0, 0, 1000)}, "mutation": 1000, "fixed": 0, "sources": ["x"]},
+                     {"scripts/u.py": (0, 0, 100000)}),
+           "claude": (38, _dk("p000", 3) + _dk("p001", 100) + _dk("p002", 2) + _dk("zz", 4),
+                      {"targets": {"scripts/p000.py": (30000, 30000, 5000), "scripts/p001.py": (10000, 10000, 5000),
+                                   "scripts/p002.py": (10000, 10000, 40000)},
+                       "mutation": 2500, "fixed": 9000, "sources": ["x"]},
+                      {"scripts/zz.py": (30000, 30000, 10000)})}
+    def _d_slow(parts, tab, real):   # the REAL slowest shard: the table's rows plus the unpriced target's truth
+        return max(shard_estimate(p, {"targets": {**tab["targets"], **real}, "mutation": 1, "fixed": 0})
+                   for p in parts)
+    case("⛔ #649 r1: the deal goes LIGHTEST priced load first and the cut keeps room for it — on BOTH halves' "
+         "inputs cut + deal is no slower than round-robin (Codex 102 s = 102 s, Claude 100 s = 100 s; the old "
+         "deal gave 103 s and 135 s), and no shard holds over ceil(4/N) = 1 unpriced entry",
+         {k: (cost_coverage(t, m), _d_slow(sweep_partition(m, n, t), t, r),
+              _d_slow([shard_slice(m, i, n) for i in range(1, n + 1)], t, r),
+              max(sum(1 for x in p if x["file"] not in t["targets"]) for p in sweep_partition(m, n, t)))
+          for k, (n, m, t, r) in _dx.items()},
+         {"codex": (None, 102000, 102000, 1), "claude": (None, 100000, 100000, 1)})
     # r2 (Codex 2): THE POOL, NOT THE MANIFEST. A pull request partitions its SELECTED entries, so the table must
     # fit THOSE. Codex's selection of the two unpriced targets: the whole manifest is approved (above), the pool
     # of 190 is priced 0% — refused. `sweep_plan` is the one call both the run and `main` make.

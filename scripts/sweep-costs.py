@@ -8,7 +8,8 @@ progress lines of real CI shard logs, plus two defaults for a target the table h
 (Claude M1): the defaults are the 90th percentile OVER TARGETS (nearest rank) of the per-mutation mean
 and of control + re-control — a median was the optimistic guess for exactly the target that matters, a
 big suite that is new or was renamed. check-plan-code also refuses a table that no longer covers the
-manifest (`cost_coverage`), so the defaults only ever price a small remainder.
+POOL a run partitions — the manifest, or a pull request's selection (`cost_coverage`) — so the defaults
+only ever price at most 5% of its ENTRIES (a count, not a share of the cost).
 
 usage:
   python3 scripts/sweep-costs.py --run LABEL TREE LOGDIR [--run ...] [--out scripts/sweep-costs.json]
