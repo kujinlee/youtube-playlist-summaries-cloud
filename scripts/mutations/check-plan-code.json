@@ -3920,8 +3920,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    missing = [w for w in wants if fails.count(w) != 1]",
-        "    missing = []"
+        "    missing = [w for w in wants if fails.count(w) != 1]\n    if missing:\n        return [], (f\"its one re-run went red, but NOT via",
+        "    missing = []\n    if missing:\n        return [], (f\"its one re-run went red, but NOT via"
       ]
     ],
     "expect": [
@@ -3947,8 +3947,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "if fails.count(w) != 1]",
-        "if w not in fails]"
+        "\"which is not a kill\")\n    fails = parse_fail_names(out)\n    missing = [w for w in wants if fails.count(w) != 1]",
+        "\"which is not a kill\")\n    fails = parse_fail_names(out)\n    missing = [w for w in wants if w not in fails]"
       ]
     ],
     "expect": [
