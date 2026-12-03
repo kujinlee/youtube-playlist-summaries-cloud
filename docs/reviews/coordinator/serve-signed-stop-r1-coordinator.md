@@ -9,7 +9,7 @@ halves:
   claude: ran
 findings:
   - {id: XH1, severity: High, aim: deliverable, fix_induced: false, component: selftest-cleanup, disposition: fixed}
-  - {id: XH2, severity: High, aim: deliverable, fix_induced: false, component: selftest-duration, disposition: rejected}
+  - {id: XH2, severity: High, aim: deliverable, fix_induced: false, component: selftest-duration, disposition: declined}
   - {id: XM1, severity: Medium, aim: deliverable, fix_induced: false, component: stop-handshake, disposition: fixed}
   - {id: XM2, severity: Medium, aim: deliverable, fix_induced: false, component: record-removal, disposition: fixed}
   - {id: CM1, severity: Medium, aim: deliverable, fix_induced: false, component: selftest-cleanup, disposition: fixed}
