@@ -1978,12 +1978,12 @@
     ]
   },
   {
-    "name": "#793: the reporter stops taking the half-name shape from its owner (a narrowed private copy, codex only)",
+    "name": "#793: the reporter stops taking the half-name shape from its owner (a private copy widened to .txt)",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
         "HALF_RE = _load_review_rounds().HALF_NAME_RE\n",
-        "HALF_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>codex)\\.md$\")\n"
+        "HALF_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>claude|codex)\\.(?:md|txt)$\")\n"
       ]
     ],
     "expect": [

@@ -2530,7 +2530,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-02, PR #678 (backlog #614): 151 -> 152, none retired. One new: HALF_RE rewritten equivalently ([0-9]
     # for \d) is killed by the twin case that binds it to codex-review.py's literal HALF_NAME_RE.
     # ⟳ 2026-12-02, backlog #793: 152 -> 152 — the twin mutation is retired with the twin (HALF_RE is loaded from
-    # check-review-rounds.py); one new: a narrowed private copy in its place is killed by the ⭐ #614 identity case.
+    # check-review-rounds.py); one new: a private copy widened to .txt in its place is killed by the ⭐ #614 identity case.
     "scripts/check-stalled-work.py": 152,
     # backlog #399 (2026-10-30): the usage pacing hook's rules, its override and its two hook paths.
     # ⟳ PR #446 r1 fold: 27 -> 63. One retired with its subject (the REFUSE text no longer names the
