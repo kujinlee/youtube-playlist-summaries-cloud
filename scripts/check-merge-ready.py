@@ -4742,16 +4742,28 @@ def _self_test_body() -> int:
     _cd_names = ["a-r1-coordinator.md", "hse-slice-d-r4-coordinator.md", "u-r4-findings-r1-coordinator.md",
                  "d-r4-phase6-coordinator.md", "notes.md"] + (sorted(p.name for p in _cd_real.iterdir())
                                                               if _cd_real.is_dir() else [])
+    # ⟳ r2 XL1: "ROUND_FILE reads it as SUFFIXED" and "ROUND_FILE does not read it" are DIFFERENT answers, kept
+    # apart, and each suffix class is pinned by an independent literal — so a ROUND_FILE that stops reading one
+    # class of suffix (digits, or suffixes at all) goes red here instead of agreeing with COORD_DOC's `None`.
+    def _cd_state(rf, n):
+        b = rf.match(n)
+        return None if b is None else ("suffixed", b["subject"], b["n"], b["suffix"]) if b["suffix"] else (
+            b["subject"], b["n"])
     def _cd_disagree(rf):
         out = []
         for n in _cd_names:
-            a, b = COORD_DOC.match("docs/reviews/coordinator/" + n), rf.match(n)
-            want = (b["subject"], b["n"]) if b and not b["suffix"] else None
+            a, st = COORD_DOC.match("docs/reviews/coordinator/" + n), _cd_state(rf, n)
+            want = st if st is not None and st[0] != "suffixed" else None
             if ((a["subject"], a["n"]) if a else None) != want:
                 out.append(n)
         return out
+    _cd_suffixed = {"d-r4-phase6-coordinator.md": ("suffixed", "d", "4", "phase6"),
+                    "d-r2-redesign-coordinator.md": ("suffixed", "d", "2", "redesign"),
+                    "a-r1-coordinator.md": ("a", "1"), "notes.md": None}
+    def _cd_check(rf):
+        return (_cd_disagree(rf), {n: _cd_state(rf, n) for n in _cd_suffixed} == _cd_suffixed)
     check("r1 CL4: COORD_DOC and ROUND_FILE agree on every unsuffixed coordinator name (and COORD_DOC reads no suffix)",
-          (_cd_disagree(_crd.ROUND_FILE) if _th_err is None else _th_err, len(_cd_names) > 5), ([], True))
+          (_cd_check(_crd.ROUND_FILE) if _th_err is None else _th_err, len(_cd_names) > 5), (([], True), True))
     # The RULE is injected: its answer, not a constant, decides — a stub naming another component is reported.
     check("#680: thrash_holds reports the component the injected rule NAMES",
           thrash_holds([_C600], _R600, lambda _rs: "stub-comp", _HEAD),

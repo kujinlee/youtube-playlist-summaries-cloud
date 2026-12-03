@@ -514,12 +514,12 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "        if m[\"subject\"] != subject:\n            continue\n",
-        ""
+        "        elif m[\"subject\"] != subject:\n            continue\n",
+        "        elif False:\n            continue\n"
       ]
     ],
     "expect": [
-      "#656 rounds_for reads ITS subject only — `hse` does not read `hse-redesign-rN`"
+      "#661 r1 XH1 ...and `u` does not read `u-r4-findings`' round 1 as its own round 4"
     ]
   },
   {
@@ -553,8 +553,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "            if claims.fullmatch(f.name):\n",
-        "            if False:\n"
+        "        elif (m := ROUND_FILE.match(f.name)) is None:\n            raise ValueError(",
+        "        elif (m := ROUND_FILE.match(f.name)) is None:\n            continue\n            raise ValueError("
       ]
     ],
     "expect": [
@@ -584,20 +584,20 @@
       ]
     ],
     "expect": [
-      "#661 r1 XM2 feat/x reads the last segment when only it has rounds"
+      "#661 r2 XH1 feat/x with rounds only under the last segment REFUSES, naming --subject x"
     ]
   },
   {
-    "name": "r1 XM2: rounds under BOTH file-name forms pick the first instead of refusing",
+    "name": "r2 XH1: rounds under BOTH forms read the dashed one without naming the segment",
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    if len(hits) != 1:\n",
-        "    if not hits:\n"
+        "        also = f\"; '{seg}' also has rounds",
+        "        also = \"\" and f\"; '{seg}' also has rounds"
       ]
     ],
     "expect": [
-      "#661 r1 XM2 ...and with rounds under BOTH forms it refuses too"
+      "#661 r2 XH1 with rounds under BOTH forms the dashed one is read, and the segment is NAMED"
     ]
   },
   {
@@ -637,6 +637,58 @@
     ],
     "expect": [
       "#661 r1 CL2 main() reads the slice the branch resolves to, not the branch"
+    ]
+  },
+  {
+    "name": "r2 XH1: a / branch whose rounds are only under its last segment reads that segment",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if has(seg):\n        raise ValueError(",
+        "    if has(seg):\n        return resolve_subject(seg, subjects, None)\n        raise ValueError("
+      ]
+    ],
+    "expect": [
+      "#661 r2 XH1 feat/x with rounds only under the last segment REFUSES, naming --subject x"
+    ]
+  },
+  {
+    "name": "r2 XH2: the header's subject is ignored and the greedy name decides ownership",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        declared = declared_subject(text)\n",
+        "        declared = None\n"
+      ]
+    ],
+    "expect": [
+      "#661 r2 XH2 (a) `a-r4-findings-r1` whose header says `subject: a, round: 4` is a's round 4"
+    ]
+  },
+  {
+    "name": "r2 XM1: an unparseable name refuses even when its header names another subject",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        if declared is not None:\n",
+        "        if declared is not None and ROUND_FILE.match(f.name):\n"
+      ]
+    ],
+    "expect": [
+      "#661 r2 XM1 (c) an unparseable name whose header names ANOTHER subject does not make `a` refuse"
+    ]
+  },
+  {
+    "name": "r2 XH2: declared_subject keeps the quotes around a quoted subject",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    return m.group(1).strip(\"\\\"'\") if m else None",
+        "    return m.group(1) if m else None"
+      ]
+    ],
+    "expect": [
+      "#661 r2 XH2 declared_subject reads a quoted subject, and None without a header or a subject"
     ]
   }
 ]
