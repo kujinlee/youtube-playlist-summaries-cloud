@@ -4980,5 +4980,115 @@
       ]
     ],
     "expect": "⭐ #481 r3 L1: an edit naming a clean alias of a member is routed FULL by alias — `ARGS = sys.argv`, `q = os._exit`, `from os import _exit as q`"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): rule 4 removed",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if new:\n        return (f\"an edit brings in",
+        "    if False:\n        return (f\"an edit brings in"
+      ]
+    ],
+    "expect": "⭐ #481 P6: a CALL the edit brings in to a function whose clean body reads the stop (`_h(st)`), and a read by a name built at runtime (`vars(st)[...]`), are routed FULL by new name — neither spells a member"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): keywords count as new names",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "if not keyword.iskeyword(w)}",
+        "if True}"
+      ]
+    ],
+    "expect": "...while an edit that brings in NO identifier stays eligible: a changed number, an operator, a keyword, a deleted clause, a name its find text already holds"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): no widening to the left",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        while a > 0 and (",
+        "        while False and ("
+      ]
+    ],
+    "expect": "⭐ #481 P6: an edit that only DELETES text between two fragments (`_ex = 1; it` → `_exit`) brings in the identifier it joins — routed FULL by new name, though neither text holds a whole word"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): no widening to the right",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        while b < len(cur) and (",
+        "        while False and ("
+      ]
+    ],
+    "expect": "⭐ #481 P6: an edit that only DELETES text between two fragments (`_ex = 1; it` → `_exit`) brings in the identifier it joins — routed FULL by new name, though neither text holds a whole word"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): later edits read in the clean text",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        cur = cur[:at] + repl + cur[end:]\n    return sorted(out)",
+        "    return sorted(out)"
+      ]
+    ],
+    "expect": "...and a later edit is read in the text the earlier ones LEFT: one that lands in an earlier replacement is found there, and what it brings in is reported"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): any helper may be called",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "and not node.attr.startswith(\"__\") and node.attr != \"run\"\n              and not (node.attr in STOP_CALLS",
+        "and not node.attr.startswith(\"__\") and node.attr != \"run\"\n              and not (True"
+      ]
+    ],
+    "expect": "⭐ #481 P6 (r4 L1): a helper of suite_stop reached through the module or its alias (`ss._collect(...)`, `h = suite_stop._arm`, `suite_stop.stop_arg` uncalled) is a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): a listed call need not be a call",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "and not (node.attr in STOP_CALLS and isinstance(parents.get(node), ast.Call)\n                       and parents[node].func is node)):",
+        "and not (node.attr in STOP_CALLS)):"
+      ]
+    ],
+    "expect": "⭐ #481 P6 (r4 L1): a helper of suite_stop reached through the module or its alias (`ss._collect(...)`, `h = suite_stop._arm`, `suite_stop.stop_arg` uncalled) is a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): classes and constants refused",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "and not node.attr[:1].isupper()\n",
+        "\n"
+      ]
+    ],
+    "expect": "...while its constants, its classes and `stop_arg`/`declared_tail`/`run` CALLED opt in"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): STOP_CALLS loses stop_arg",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "STOP_CALLS = (\"run\", \"stop_arg\", \"declared_tail\")",
+        "STOP_CALLS = (\"run\", \"declared_tail\")"
+      ]
+    ],
+    "expect": "...while its constants, its classes and `stop_arg`/`declared_tail`/`run` CALLED opt in"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): a digit starts an identifier",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "_IDENT = re.compile(r\"(?<!\\w)[^\\W\\d]\\w*\")",
+        "_IDENT = re.compile(r\"\\w+\")"
+      ]
+    ],
+    "expect": "...while an edit that brings in NO identifier stays eligible: a changed number, an operator, a keyword, a deleted clause, a name its find text already holds"
   }
 ]
