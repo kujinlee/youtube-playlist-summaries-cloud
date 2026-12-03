@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/selftest-stream-802-r1-claude.md": "100644 c2bd54e85275c8a4c3d3d291c1e08f8e2ec63459",
+    "docs/reviews/codex/selftest-stream-802-r1-codex.md": "100644 58f6a4657822dc9ea093e6626daaf51fb935b381",
+    "docs/reviews/verdicts/selftest-stream-802-r1-codex.verdict.json": "100644 40a01818ce96fa80d2e0ab9c1d0b671f5ecf240c"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "9d0c72527e990aabb0fbe9b7c12cded5a5ba3910",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-802-r1-claude.txt",
+  "reason": "claude half filed: 6748 chars, names 9d0c72527e99",
+  "refused": false,
+  "review": "selftest-stream-802-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/selftest-stream-802",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
