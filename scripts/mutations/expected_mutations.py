@@ -1135,7 +1135,7 @@ EXPECTED_MUTATIONS = {
     # mutations' code is deleted: the Phase 6 review (docs/reviews/coordinator/architecture-review-2026-12-01-754-
     # ci-sweep-shape.md, prototype A) found the runtime headroom check defends only against a deliberately hidden
     # ci.yml edit, which is out of #754's threat model and not closable in-step; ci_deadline's budget stop owns an overrun.
-    "scripts/check-plan-code.py": 373,   # 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN); master's 370 -> 375 -> 370 (backlog #754, above) nets 0, so the merge is 370 + 3 = 373;   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
+    "scripts/check-plan-code.py": 374,   # 373 -> 374 (backlog #565 r1, Claude M1: `per_dir: int = 2` -> `0` is killed by the real-tree case that now counts the staged docs/reviews files against min(2, files) per real directory; the #217 r2 anchor moved to `ignore=STAGE_IGNORE`, same mutant); 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN); master's 370 -> 375 -> 370 (backlog #754, above) nets 0, so the merge is 370 + 3 = 373;   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
     # entry for the collapse back to `scripts/` only (the hole Codex PROVED with
     # .agents/skills/shared/handoff-path.md, 25/25 -> 24/25) and one for dropping the `docs`
     # exclusion, which would revert backlog #173's pinned decision and its whole saving.
