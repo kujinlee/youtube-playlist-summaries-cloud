@@ -6878,6 +6878,8 @@ def _self_test_body() -> int:
                                       "scripts/check-transcript-references.py",
                                       "scripts/check-usage-pace.py",
                                       "scripts/check-vocabulary-collisions.py",
+                                      # backlog #811 S1: the CI capacity gate, with its manifest.
+                                      "scripts/ci-capacity.py",
                                       # backlog #397: the CI-duration tripwire, with its manifest.
                                       "scripts/ci-durations.py",
                                       # ⟳ 2026-09-14, r11. A LIVE inventory entry, added with the
