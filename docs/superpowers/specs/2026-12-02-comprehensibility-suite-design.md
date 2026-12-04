@@ -3,7 +3,7 @@
 > **Anchor:** `comprehensibility-suite` — **ADR:** 0010, 0016
 > **Goal:** Each status and explainer page answers one question under one design, so the project can be understood from its pages.
 
-**Status:** APPROVED by the owner 2026-12-03 20:45 on the walkthrough page, Q1–Q5 each answered A (the
+**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:45 on the walkthrough page, Q1–Q5 each answered A (the
 recommended option; §6 records the answers). Written 2026-12-02 while the owner was away. ⚠ The adversarial
 review has NOT run: it runs before the plan, and a finding that would change an answer goes back to the owner.
 Nothing here is built.
