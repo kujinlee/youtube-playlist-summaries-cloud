@@ -141,5 +141,16 @@
     "expect": [
       "the absent-file message names the command that produces it"
     ]
+  },
+  {
+    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+    "file": "scripts/check-test-counts.py",
+    "edits": [
+      [
+        "            print(f\"  [FAIL] {name}: got {_raised(exc)!r} want no exception\")",
+        "            print(f\"  [FAIL] {name}: got unexpected {type(exc).__name__} ({exc}) want no exception\")"
+      ]
+    ],
+    "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   }
 ]

@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/stage-tree-565-r2-claude.md": "100644 a2ec26d0b0b677d8f0910ae747c80736cc16e791"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "366bbef785b04c59a58dd5ba7dd062f24533669b",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-565-r2-claude.txt",
+  "reason": "claude half filed: 8624 chars, names 366bbef785b0",
+  "refused": false,
+  "review": "stage-tree-565-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/stage-tree-565",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
