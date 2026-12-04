@@ -3,7 +3,8 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status: DRAFT, written 2026-12-02 while the owner was away; review rounds 1, 2 and 3 folded the same day
+**Status: APPROVED by the owner 2026-12-03 20:41 on the walkthrough page, each of Q1–Q11 answered with its
+recommended option (§8 records the answers). Written 2026-12-02 while the owner was away; review rounds 1, 2 and 3 folded the same day
 (`docs/reviews/coordinator/explain-w2-spec-r1-coordinator.md`, `…-r2-coordinator.md`, `…-r3-coordinator.md`), and
 round 3's Phase 6 review of §7 applied (`docs/reviews/coordinator/architecture-review-2026-12-02-w2-spec-timing.md`). Nothing is implemented.**
 Every open decision is a question in §8, each with options, a recommended option and its cost. Where a recorded
@@ -379,7 +380,26 @@ merge; or the wave-3 plan is written while either wave-2 row is absent. Under §
 dropped. Under §8 Q10-A or Q10-B the second, third and fourth clauses are replaced by that option's own, and the
 rows cannot be graded `measured`.
 
-## 8. Questions for the owner — ten OPEN, one partly DECIDED
+## 8. Questions for the owner — ANSWERED 2026-12-03
+
+**The owner's answers (2026-12-03 20:40–20:41, on the walkthrough page) — each is the recommended option:**
+
+| Q | Answer |
+|---|---|
+| Q1 | A — cut E; `check-anchors` moves to wave 3 |
+| Q2 | A — a per-project data file, three readers moved |
+| Q3 | A — a named refusal and a shipped template |
+| Q4 | A — yes, use the seed page |
+| Q5 | A — both carry, cumulative subset |
+| Q6 | B — move the five cases to the hook's own suite |
+| Q7 | A — library only |
+| Q8 | A — one instrument, parameterised by wave |
+| Q9 | C — both prerequisites |
+| Q10 | C — harness records, graded by a checker, P-T first |
+| Q11 | A — pooled, plan-priced, component ratios beside it |
+| APPROVE | Approved with the answers above |
+
+The questions as they were put to the owner follow, unchanged.
 
 Decisions already made that this spec relies on and does not re-ask: the bar, the order and the re-pricing trigger
 (H4, 2026-11-23); wave-1 Q1-A1, Q3-A, Q4-A, Q7-A and Q8-A (2026-11-29). Round 1 found that two of those (Q4-A, Q8-A) are not
