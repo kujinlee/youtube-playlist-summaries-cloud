@@ -3,7 +3,7 @@
 > **Anchor:** `dev-speed` — **ADR:** none
 > **Goal:** A change gets its verdict as fast as the evidence allows, with mutation coverage identical.
 
-**Status:** 🟠 current — DRAFT plan, written 2026-12-04; round 6 (Codex, 1 BLOCKER: `git grep -O<cmd>` executes) folded with an audit of every proof entry (Task 3 step 5); round 1 of its review folded the same day (Codex
+**Status:** 🟠 current — DRAFT plan, written 2026-12-04; round 7 (Claude, 2 BLOCKERs: a stored message piped to `sh`, an editor set by the environment) folded by EXECUTING the second Phase 6's stop condition: the proofs are cut to a read-only `gh` allowlist and `batch-ci.py` without `--push`, under a whole-command rule (Task 3 step 5; P18's price re-measured); round 6 (Codex, 1 BLOCKER: `git grep -O<cmd>` executes) folded with an audit of every proof entry (Task 3 step 5); round 1 of its review folded the same day (Codex
 X1–X7, Claude H1–H5, M1–M7, L1–L6); round 2 (Codex F1–F7) folded the same day; round 3 (Claude C1–C7) and the Phase 6 architecture review on
 `fail_closed` and `s1b_probe` (`docs/reviews/architecture-review-2026-12-04-plan-811-fail-closed-s1b-probe.md`)
 folded the same day; round 4 (Codex B1, B2) folded; round 5 (Claude R5-1..R5-4) and the SECOND Phase 6
@@ -107,11 +107,12 @@ owns the code (the row is cited).
    Expected: only an explicit allowlist of read-only subcommands starts nothing; any other `gh pr|run|workflow`
    subcommand, and a non-GET `gh api`, counts. (Task 3, rows 27–29.)
 7. **Text that merely contains a trigger word**: `git commit -m "push fix"`, `python3 scripts/batch-ci.py plan
-   --push`, `python3 foo.py --push`, `grep 'git push' file`. Expected: NOT a start when a PROOF of Task 3
-   step 5 holds (a quiet `git` subcommand, a text tool whose output nothing executes, a non-starting `gh`
-   command, `batch-ci.py`, which asks for itself, §5.1) or when the text holds no trigger at all
-   (`python3 foo.py --push`). Text that holds a trigger and has no proof COUNTS: that is P18's stated price
-   (Task 3 row 40), not a defect. (Task 3, rows 19, 30, 39, 42.)
+   --push`, `python3 foo.py --push`, `grep 'git push' file`. Expected: NOT a start when one of the TWO
+   proofs of Task 3 step 5 holds (a read-only `gh` with closed options; `batch-ci.py` without `--push`,
+   which asks for itself, §5.1) and no segment of the whole command can execute text, or when the text
+   holds no trigger at all (`python3 foo.py --push`, `batch-ci.py plan --push`). Text that holds a trigger
+   and has no proof COUNTS, `git commit -m "push fix"` and `grep 'git push' file` included since round 7:
+   that is P18's stated price (Task 3 row 40), not a defect. (Task 3, rows 19, 30, 38–40, 42.)
    Through the REAL wrapper, a proven command is admitted: the wrapper holds no decision of its own, so there
    is nothing in it to misread (round-2 F1, Phase 6; Task 5 row 21).
 
@@ -140,7 +141,7 @@ Each is a fork the spec leaves open. Marked where it is used.
 | P14 | The lock is taken with `LOCK_NB` and retried until a 15-second lock deadline; the whole invocation (lock wait plus `gh` and `git`) has a 40-second deadline, below the hook's 60-second timeout; a self-test case asserts both numbers against `.claude/settings.json` | a hook killed by its timeout is non-blocking, so the script must give up first and deny (round-1 M1, X note) |
 | P15 | The reservation records the hook's `tool_use_id`; a PostToolUseFailure hook releases the reservations of a call that failed. Built in S1 only if Task 5 Step 1 measures the `tool_use_id` seam; otherwise a failed command's reservation lives to 600 seconds, the refusal prints `--release <id>`, and the docstring says so | a command that never ran must not block the clone for ten minutes (round-1 M2) |
 | P16 | A command's starts are decided together: reservations are written only when EVERY start of the command is admitted | a refused compound command must leave no reservation behind (round-1 M2) |
-| P18 | **The command reader is INVERTED** (second Phase 6). A segment whose text holds a start's words (`has_trigger`: the word `gh`, or `git` with a later word `push`, quoted or not, in a substitution or a heredoc body) COUNTS unless Task 3 step 5 PROVES it starts nothing. What is neither read as a start nor proven is kind `unread`: `counts=True`, `branch=None`, reserved like any doubt. **The price:** a command that only mentions the words and has no proof (`rg -n 'git push' docs`, `python3 x.py --pr $(gh pr view 7 …)`, `git -c k=v commit -m 'push fix'`) is refused at the limit, and below it holds a null-branch reservation to 600 seconds or `--release`; the admit and the refusal both name `--release <id>`. MEASURED on a PROTOTYPE (not the built reader) with the round-6 proof list, over 40,051 distinct `Bash` commands of this project's recent session transcripts: 3,325 pass P4's early return; 805 read as a start, 2,025 proven, 148 `unread` (4.5% of the 3,325; 0.37% of all). The same prototype WITHOUT the round-6 narrowing gave 24 `unread` on that set (the second Phase 6's 23 of 3,311 was an earlier gathering); of the 124 commands the narrowing moved to `unread`, 118 write a file (a heredoc or `>` into a file), the rest are `${…:=}`, `git stash`/`grep`/`merge-base` options and `gh repo clone`. One owner's commands, so a bound on nothing else. The alternative the owner may prefer: an `unread` start is refused at the limit and reserves NOTHING below it (P6's shape), which removes the false reservation and leaves a wrapper-hidden start unreserved until its run appears | five rounds found a new surface form each round (ten findings; round 5's was a BLOCKER): a reader that must recognise a wrapper to see a start fails OPEN on every wrapper it has not met. Inverted, an unknown wrapper costs a refusal, never an admission. The spec permits it: §5.4 says the hook "reads the text of the outer command" and "when in doubt it counts", and no FAILS IF clause forbids refusing a command that starts nothing; `block-default-branch-push.sh` already refuses shell syntax it cannot read (PR #542) |
+| P18 | **The command reader is INVERTED** (second Phase 6). A segment whose text holds a start's words (`has_trigger`: the word `gh`, or `git` with a later word `push`, quoted or not, in a substitution or a heredoc body) COUNTS unless Task 3 step 5 PROVES it starts nothing. What is neither read as a start nor proven is kind `unread`: `counts=True`, `branch=None`, reserved like any doubt. **The price:** a command that only mentions the words and has no proof (`rg -n 'git push' docs`, `grep 'git push' f`, `git commit -m "… git push …"`, `python3 x.py --pr $(gh pr view 7 …)`) is refused at the limit, and below it holds a null-branch reservation to 600 seconds or `--release`; the admit and the refusal both name `--release <id>`. MEASURED on a PROTOTYPE (not the built reader) over 40,051 distinct `Bash` commands of this project's recent session transcripts, 3,325 of which pass P4's early return. With round 7's two proofs and whole-command rule: 785 read as a start, 904 proven, **1,289 `unread`** (38.8% of the 3,325; 3.2% of all). With round 6's proof list it was 805 / 2,025 / 148 (4.5%). Of the 1,141 that moved, 1,121 were proven before and 20 read as a start (a start beside an unread segment now reports the command as unread, which still counts). The cause counts overlap (a command has several): a `git` segment no longer proven, a `python3` segment, a file write, `sed`/`awk`/`sort`/`uniq` in a pipeline. One owner's commands, so a bound on nothing else. **The price rises about ninefold**: below the limit each such command holds a null-branch reservation to 600 seconds or `--release`; at the limit it is refused. **The alternative, now the stronger one:** an `unread` start is refused at the limit and reserves NOTHING below it (P6's shape), which removes the false reservation (the price below the limit falls to zero) and leaves a wrapper-hidden start unreserved until its run appears | five rounds found a new surface form each round (ten findings; round 5's was a BLOCKER): a reader that must recognise a wrapper to see a start fails OPEN on every wrapper it has not met. Inverted, an unknown wrapper costs a refusal, never an admission. The spec permits it: §5.4 says the hook "reads the text of the outer command" and "when in doubt it counts", and no FAILS IF clause forbids refusing a command that starts nothing; `block-default-branch-push.sh` already refuses shell syntax it cannot read (PR #542) |
 
 ---
 
@@ -500,79 +501,73 @@ proven to start nothing, so a form nobody listed costs a refusal, never an admis
    `replaces` empty. `gh repo sync` with no branch flag is doubt.
    A `git push` whose refspec or directory cannot be resolved (a `$VAR`, a glob, `--all`, `--mirror`, an
    unresolvable `--git-dir`) is doubt: `counts=True`, `branch=None`.
-5. **The proofs.** A triggered segment that step 4 did not read as a start is NOT a start only when ONE of
-   these holds. The list is closed: an entry is added only with a row, and only for a command that executes
-   nothing it is given.
-   - **(a) a quiet `gh`.** The command word is `gh` and step 4 read a non-starting subcommand, a GET
-     `gh api`, a `/merge` path, `gh repo view|list`, or a first word among `issue auth label search
-     status browse version help gist`. An unknown first word (an alias, an extension) is not proven.
-   - **(b) a quiet `git`.** The command word is `git`, with no global option but `-C <dir>`, and its
-     subcommand is one of six below, each with a CLOSED option set (`--opt=value` and an attached short
-     value such as `-n5` allowed; `--` ends the options; ANY other option: not proven):
-     `commit` `-a --all --amend --no-edit -q -m -F --message --file`; `log` `--oneline -n --format --pretty
-     --grep -<N>`; `show` `--stat --name-only --oneline --format --pretty`; `diff` `--stat --name-only
-     --cached --staged`; `grep` `-n -i -l -w -e`; `stash push` `-u --include-untracked -m --message`.
-   - **(c) a text tool.** The command word is one of `grep egrep fgrep echo cat head tail wc ls cut` (any
-     option: none executes a command); `printf` with no option; `[` or `test` whose words starting with `-`
-     are all among `-z -n -eq -ne -lt -le -gt -ge -f -d -e -s` (never `-v`); or a `for … in …` header under
-     the rule of (e).
-   - **(d) `batch-ci.py`.** `python3 <path>/scripts/batch-ci.py` with subcommand `plan`, `status` or `land`
-     and no option but `--push --land --exclude`: it asks `ci-capacity.py` itself (§5.1), so the hook writes
-     no reservation for it.
-   - **(e) assignments only.** The segment is `NAME=value` words and nothing else, the words with their
-     substitutions masked hold no trigger, and each substitution whose body holds one is a `gh` command whose
-     words after `gh` hold none. (A value that a later `$X` or `for` loop would execute must not spell a
-     start: `X='git push origin feat'; $X`.)
+5. **The proofs (round 7: the second Phase 6's stop condition, executed).** Failure (1) of that review fired
+   twice through the proof list (round 6's `git grep -O<cmd>`, round 7's F1 and F2), so the list is cut to
+   `gh`'s own allowlist and `batch-ci.py` alone. A triggered segment that step 4 did not read as a start is
+   NOT a start only when ONE of these two holds AND the whole-command rule below holds. The list is closed:
+   an entry is added only with a row, and only for a command that executes nothing it is given.
+   - **(a) a read-only `gh`.** The command word is `gh`; after `-R X`/`--repo X`/`--repo=X` (step 4's
+     skip), the command and subcommand are one of the pairs below, and every option is in that pair's
+     CLOSED set (`--opt=value` and an attached short value allowed; `--` ends the options; ANY other option,
+     an unknown pair, an alias or an extension: not proven). Sets read from `gh <sub> --help` of gh 2.88.1.
+     `J` = `--json -q --jq -t --template` (a jq filter or a Go template formats output; neither runs a
+     command).
+     `pr view` `-c --comments J`; `pr list` `-d --draft --app -a --assignee -A --author -B --base -H --head
+     -l --label -L --limit -S --search -s --state J`; `pr checks` `--fail-fast --required --watch -i
+     --interval J`; `pr diff` `--name-only --patch --color -e --exclude`; `pr status` `-c --conflict-status
+     J`; `run list` `-a --all -b --branch -c --commit --created -e --event -L --limit -s --status -u --user
+     -w --workflow J`; `run view` `--exit-status --log --log-failed -v --verbose -a --attempt -j --job J`;
+     `run watch` `--compact --exit-status -i --interval`; `issue view` `-c --comments J`; `issue list`
+     `--app -a --assignee -A --author -l --label -L --limit --mention -m --milestone -S --search -s --state
+     J`; `repo view` `-b --branch J`; `api` `-i --include --paginate --slurp --silent --verbose -H --header
+     --hostname -q --jq -t --template -p --preview` (so a GET with no method flag, no `-f -F --field
+     --raw-field --input`, no `--cache`); and two that WRITE but are listed on purpose: `pr merge` `-s
+     --squash -m --merge -r --rebase -d --delete-branch --auto --disable-auto --admin --match-head-commit -t
+     --subject -b --body -F --body-file -A --author-email` (§5.2: a merge is never refused; its body text is
+     stored on the server and executed by nothing here) and `run cancel` (no option; it frees capacity).
+     EXCLUDED, each because it stores or sends text or runs a configured program: `pr|issue create`,
+     `comment`, `edit`, `review`, `close`, `gist`, `release`, `config`, `repo clone` (`--upload-pack=<cmd>`),
+     `--web` (a configured browser), `api` with `-X`/`--method` (even `-X GET`: a closed set is cheaper
+     than reading a method) or a field flag.
+   - **(d) `batch-ci.py` without `--push`.** `python3` or `python` followed by a path ending
+     `scripts/batch-ci.py`, then nothing, or `plan` with no option but `--exclude X`, or `status <branch>`
+     with no option, or `land <branch>` with no option but `--land`. Options are matched EXACTLY: argparse
+     accepts an abbreviation, so `--pu` is `--push` and is not proven. (Letters a and d are kept from
+     round 6 so rows and mutations keep their names; b, c and e are REMOVED.)
 
-   **The round-6 audit, one line per entry** (`git help <sub>` of git 2.49.0, `gh help` of gh 2.88.1,
-   `man`; an executing option was looked for in each):
-   - `git grep`: `-O`/`--open-files-in-pager=<cmd>` runs `<cmd>` (the r6 BLOCKER); `--textconv` runs a
-     configured filter. KEPT, NARROWED to `-n -i -l -w -e`.
-   - `git commit`: `-e`/`--edit`, `-p`/`--patch`, `--interactive` open an editor or a pager; `-S` runs gpg.
-     KEPT, NARROWED as above.
-   - `git log` / `git show`: `--output=<file>` writes a file a later segment can run; `--ext-diff`,
-     `--textconv`, `-p` run a diff driver or filter. KEPT, NARROWED as above.
-   - `git diff`: `--ext-diff`, `--textconv`, `--output`. KEPT, NARROWED to `--stat --name-only --cached
-     --staged`.
-   - `git stash`: `-p` opens the interactive patch; `stash` without `push` takes others. KEPT, NARROWED to
-     `stash push` as above.
-   - `git add` (`-e`, `-i`, `-p`), `git branch` (`--edit-description`), `git tag` (`-e`, `-s`): DROPPED, an
-     editor or gpg; narrowing would leave too few options to be worth an entry.
-   - `git status`, `git blame`, `git rev-parse`, `git merge-base`: no executing option found. DROPPED anyway:
-     on the prototype and corpus of P18, dropping the four moved 2 commands to `unread` (both `merge-base`),
-     and a shorter list is the cheaper thing to keep sound (a judgment; each was audited, none was run).
-   - `gh config`: `config set pager|editor|browser <cmd>` makes a LATER `gh` run `<cmd>`. DROPPED.
-   - `gh repo clone`: `-- --upload-pack=<cmd>` passes a git option that runs `<cmd>`. DROPPED.
-   - the other `gh` entries: `--editor`/`-e` and `--web` start a CONFIGURED editor or browser, never one
-     the text gives. KEPT as they stood.
-   - `grep egrep fgrep echo cat head tail wc ls cut`: no option that executes. KEPT, every option.
-   - `printf`: `-v NAME` assigns a value (`printf -v PAGER 'sh -c …'`). KEPT, NARROWED to no option.
-   - `[` / `test`: `-v 'a[$(cmd)]'` evaluates an array subscript in bash 5 (RECORDED from the manual, not run:
-     no bash 5 here). KEPT, NARROWED to the operators listed.
-   - `[[`: MEASURED on bash 3.2: `[[ 'a[$(cmd)]' -eq 0 ]]` runs `cmd` from a single-quoted operand. DROPPED.
-   - `tee`: writes its input to a file a later segment can run. DROPPED (a text tool's redirect is the
-     condition below).
-   - `uniq`: a second operand is an output file. DROPPED.
-   - `true`, `:`: an operand such as `"${PAGER:=…}"` assigns. DROPPED.
-   - `for … in …`: the loop variable is executed by `do $x`. KEPT, NARROWED to the rule of (e).
-   - `batch-ci.py`: its argparse has no option that runs a given command. KEPT, NARROWED to the subcommands
-     and options listed.
-   - assignments: a value is executed by a later `$X`. KEPT, NARROWED as (e) says.
+   **The whole-command rule (F1's class, closed by scope).** A proof holds only when NO segment of the
+   whole command line (every segment step 2 makes, across `;` `&&` `||` `|` `&` and newlines, and every
+   segment of every substitution body at every depth) can execute text. Every segment must be ONE of:
+   a shape of (a) or (d); a trigger-free INERT shape (`cd pwd sleep date true echo cat head tail wc cut grep
+   egrep fgrep jq ls`, the shell words `done fi }`, `printf` with no option, `[`/`test` whose words starting
+   with `-` are among `-z -n -eq -ne -lt -le -gt -ge -f -d -e -s`, a `for … in …` header, or `NAME=value`
+   words alone); and in addition no segment anywhere:
+   - is a shell or an interpreter, or any command word not in the inert list (`sh bash zsh eval source .
+     xargs exec python -c node -e perl -e` and every other program: the list is CLOSED, so an executor
+     nobody named is unproven, which is round 6's lesson);
+   - has a command word that is itself an expansion (`$X`, `$(…)`, backticks);
+   - writes a file (a redirect `>`, `>>`, `>|`, `N>` or `&>` whose target is not `/dev/null` or `&N`; a
+     heredoc into a file; `tee`);
+   - carries an ENVIRONMENT (a `NAME=value` or `env` among the words step 4 skipped before a command:
+     `GH_PAGER=sh gh pr view 7`, F2's `GIT_EDITOR=sh git commit --amend`);
+   - holds an unquoted parenthesis outside a substitution (step 2).
+   When the rule fails, every triggered segment that is not a start of step 4 is `unread` (step 6).
+   F1 (`git commit … -m '<push text>' && git log -1 --format=%s | sh`) counts twice over: `git commit` is
+   no longer proven, and `sh` breaks the rule. F2 counts the same way (`git commit` unproven; an
+   environment on the second segment). Rows 38–42 hold them.
 
-   Five conditions bound every proof, each from a command that would otherwise be admitted:
-   - **The skipped words hold no trigger.** `GIT_PAGER='sh -c "git push"' git log` is not proven: the words
-     step 4 skipped spell a start. (So `G=gh` alone is not proven by (e) either.)
-   - **Nothing executes the output** (proofs b and c; proof a when the words after `gh` hold a trigger of
-     their own). Every LATER segment of the same pipeline must itself be a shape of a, b, c or e, and when
-     the segment sits in a substitution, so must the segment that encloses it, and that one's pipeline in
-     turn. `echo 'gh pr create' | sh`, `eval "$(echo git push origin feat)"` and
-     `git commit -m "fix $(git push) docs"` are not proven.
-   - **The reader read the segment.** A segment `shlex` cannot split is not proven.
-   - **No file is written** (proofs b and c; proof a when the words after `gh` hold a trigger). A redirect
-     `>`, `>>`, `>|`, `N>` or `&>` whose target is not `/dev/null` or `&N` makes the segment unproven, and
-     such a segment is not a shape that "nothing executes the output" accepts: `echo 'git push origin feat'
-     > x.sh; bash x.sh` counts. So does a heredoc written to a file (row 40's price).
-   - **No assigning expansion.** A segment holding `${NAME=…}` or `${NAME:=…}` is not proven.
+   **The round-7 audit question, for every entry and every future one** (F3): can this command run text it
+   is given, or text something else stored, through (1) an OPTION, (2) the ENVIRONMENT (`GH_PAGER`,
+   `GIT_EDITOR`, `PAGER`, `BROWSER`), (3) a HOOK, editor, pager or configured program, or (4) DURABLE STATE
+   a later segment or a later command reads (a commit message, a file, a config value)? The answers for
+   the two entries: (a) the options are closed and exclude `--web`, `--editor` and every field and method
+   flag; an environment is refused by the rule; `gh` runs a configured pager on a terminal, which the hook's
+   commands do not have (RECORDED from gh's documentation, not measured), and `gh config`, which would set
+   one, is excluded; `pr merge` stores its body on the server, where nothing here executes it. (d) its
+   argparse has no option that runs a given command (read from `scripts/batch-ci.py`), and `--push` is the
+   only one that starts anything. Durable state written by ANOTHER command is out of reach of any
+   per-command proof; the rule refuses the executor in the same command, and an executor in a later
+   command is that command's own segment, read on its own (*Bounds*).
 6. **Unread counts.** A triggered segment that is neither a start of step 4 nor proven by step 5 yields one
    `Start` with kind `unread`: `counts=True`, `branch=None`, `sha=None`, `replaces` empty. `sudo gh pr
    create`, `timeout -k 5 60 gh pr create`, `bash -c 'gh pr create'`, `sh -c 'git push origin feat'`
@@ -638,15 +633,15 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | 19 | A merge is never a start | `gh pr merge 12 --squash`, `python3 scripts/batch-ci.py land …` | no `Start` |
 | 20 | A command with none of the words | `ls -la`, `git status` | no `Start`, and `run` was never called |
 | 21 | A push on a later line | `git add x⏎git push origin feat` (a real newline) | the push `Start` of row 5 |
-| 22 | A heredoc body is data to a text tool, a command to a shell, and unread in another language | `cat <<'EOF'⏎git push origin feat⏎EOF`; then the same followed by a line `git push origin feat`; then `bash <<'EOF'⏎git push origin feat⏎EOF`; then `python3 - <<'EOF'⏎subprocess.run(['git','push'])⏎EOF` | no `Start`; then exactly one; then kind `unread` `counts=True`; then no `Start` (§5.4's bound) |
+| 22 | A heredoc body is part of its segment's text, and no text tool proves it (round 7) | `cat <<'EOF'⏎git push origin feat⏎EOF`; then the same followed by a line `git push origin feat`; then `bash <<'EOF'⏎git push origin feat⏎EOF`; then `python3 - <<'EOF'⏎subprocess.run(['git','push'])⏎EOF` | kind `unread` `counts=True`; then the push's own `Start` and one `unread`; then kind `unread` `counts=True`; then no `Start` (§5.4's bound) |
 | 23 | `&` separates | `sleep 1 & git push origin feat` | the push `Start` |
 | 24 | Wrapper words and git global options | `timeout 60 git push origin feat`, `env X=1 gh pr create --fill`, `command gh pr create`, `git -c k=v push origin feat` | the same `Start` as the bare command, each |
 | 25 | `--all`, `--mirror`, and an unresolvable `--git-dir` | `git push --all`; `git push --mirror`; `git --git-dir=$D push` | `counts=True`, `branch=None` each |
 | 26 | Several refspecs | `git push origin feat other` (both with open pull requests) | two `Start`s |
 | 27 | `gh pr update-branch` counts | `gh pr update-branch 7` | kind `pr-update`, `counts=True`, branch = PR 7's head |
 | 28 | An unknown `gh` subcommand counts | `gh pr frobnicate 7`, `gh run frobnicate 9` | `counts=True`, `branch=None` each |
-| 29 | `gh api` by method | `gh api repos/o/r/actions/runs/9/rerun -X POST`; `gh api repos/o/r/pulls`; `gh api -X PUT repos/o/r/pulls/7/merge` | `counts=True` `kind="api"`; no `Start`; no `Start` |
-| 30 | Text that only contains a trigger word | `git commit -m "push fix"`; `python3 scripts/batch-ci.py plan --push`; `python3 scripts/batch-ci.py land feat`; `python3 foo.py --push` | no `Start` each |
+| 29 | `gh api` by method | `gh api repos/o/r/actions/runs/9/rerun -X POST`; `gh api repos/o/r/pulls`; `gh api -X PUT repos/o/r/pulls/7/merge` | `counts=True` `kind="api"`; no `Start`; kind `unread` `counts=True` (step 4 reads no start, and proof (a) refuses any `-X`, round 7) |
+| 30 | Text that only contains a trigger word | `git commit -m "push fix"`; `python3 scripts/batch-ci.py plan --push`; `python3 scripts/batch-ci.py land feat`; `python3 foo.py --push` | kind `unread` `counts=True` for the first (no `git` proof since round 7: P18's price); no `Start` for the other three (no trigger) |
 | 31 | A pull request whose base `ci.yml` does not list | the only open pull request for `feat` has base `other` | `counts=False`; a fixture `ci.yml` with no `branches:` filter makes the same push count |
 | 32 | `gh` options before the subcommand (round-2 F4) | `gh -R o/r pr create --fill`; `gh --repo=o/r pr create`; `gh pr -R o/r create`; `gh --frob pr create`; `gh -R o/r pr list` | kind `pr-create` `counts=True` for the first three; `counts=True` `branch=None` for the fourth; no `Start` for the fifth |
 | 33 | `gh repo sync` by its branch flag (round-3 C7) | `gh repo sync o/r -b feat`; `gh repo sync o/r --branch feat`; `gh repo sync`; `gh repo view` | kind `pr-update`, `counts=True`, branch `feat` for the first two; `counts=True` `branch=None` for the third; no `Start` for the fourth |
@@ -654,11 +649,11 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | 35 | A wrapper option is not read, so the segment counts (round-4 B2; second Phase 6) | `env -u FOO gh pr create --fill`; `env -i gh pr create --fill`; `env -C <fixture> git push origin feat`; `env -S 'gh pr create --fill'`; `env --frob gh pr create --fill`; `nice -n 5 gh pr create`; `env -u && ls` (the operand missing) | kind `unread`, `counts=True`, `branch=None` for the first six; no `Start` for the seventh (no trigger) |
 | 36 | A wrapper nobody listed counts (round-5 R5-1) | `sudo gh pr create --fill`; `timeout -k 5 60 gh pr create`; `bash -c 'gh pr create --fill'`; `sh -c 'git push origin feat'`; `time -p gh pr create`; `command -p gh pr create`; `xargs gh pr create`; `/usr/local/bin/gh pr create --fill`; `eval "git push origin feat"`; `ssh host 'cd r && git push'`; `f() { gh pr create; }; f`; `( cd x && git push origin feat )`; then `if git push origin feat; then echo ok; fi` and `! gh pr create --fill` | kind `unread` `counts=True` for the first twelve; the bare command's own `Start` for the last two (the shell words are skipped) |
 | 37 | Output that something executes is not data | `echo 'gh pr create --fill' ⏐ sh`; `echo 'git push origin feat' ⏐ cat ⏐ sh`; `cat <<'EOF' ⏐ bash⏎gh pr create --fill⏎EOF`; `git log --grep push ⏐ xargs echo`; `bash <(echo 'git push origin feat')`; `eval "$(echo git push origin feat)"`; a `git commit -m` whose double-quoted message holds a backtick `git push` | `counts=True` each (`⏐` is the pipe character) |
-| 38 | A proof is narrow | `git -c core.pager='sh -c "git push"' log`; `GIT_PAGER='sh -c "git push"' git log`; `git rebase --exec 'git push' HEAD~1`; `gh x-alias 7`; `gh api x --jq '"git push"' ⏐ sh`; `G=gh; $G pr create` | `counts=True` each |
-| 39 | Each proof holds | `git commit -m "gh pr create later"`; `grep 'git push' file`; `grep -rn 'gh pr create' docs ⏐ head -5`; `git log --oneline ⏐ grep push`; `git stash push -m wip`; `PR=$(gh pr view 7 --json number -q .number)`; `echo "PR is $(gh pr view 7 --json url -q .url)"`; `timeout 60 gh pr checks 7`; `gh pr checks 7 --json name ⏐ jq .`; `gh issue create --body 'git push'`; `git grep -n 'git push' -- docs`; `git commit -F - <<'EOF'⏎Explain gh pr create and git push⏎EOF`; `until [ "$(gh pr checks 7 --json bucket -q length)" = 0 ]; do sleep 30; done` | no `Start` each |
-| 40 | The price of P18 is pinned | `rg -n 'git push' docs`; `python3 x.py --pr $(gh pr view 7 --json number -q .number)`; `git -c k=v commit -m 'push fix'`; `pgrep -f 'gh pr checks 7'`; `cat > f <<'EOF'⏎git push origin feat⏎EOF` (a file written, round 6) | kind `unread`, `counts=True` each: a change in what the inversion costs shows as a red case |
+| 38 | A proof is narrow (round 7: the two proofs' closed sets) | `gh x-alias 7`; `gh pr view 7 --frob`; `gh pr view 7 --web`; `gh api -X GET repos/o/r/pulls`; `gh api repos/o/r/pulls --cache 1h`; `GH_PAGER=sh gh pr view 7`; `G=gh; $G pr create`; `python3 scripts/batch-ci.py plan --push && gh pr list`; `python3 scripts/batch-ci.py plan --pu && gh pr list` | `counts=True` each; the last is ONE case of its own (an argparse abbreviation), so the mutation below names it |
+| 39 | Each proof holds (round 7: only (a) and (d)) | `PR=$(gh pr view 7 --json number -q .number)`; `echo "PR is $(gh pr view 7 --json url -q .url)"`; `gh pr checks 7 --json name ⏐ jq .`; `until [ "$(gh pr checks 7 --json bucket -q length)" = 0 ]; do sleep 30; done`; `gh api repos/o/r/pulls --jq '.[].number'`; `gh run list -w CI -L 5`; `gh -R o/r pr diff 7 --name-only`; `gh issue view 12 --json body -q .body`; `cd /x && gh run view 9 --log-failed ⏐ tail -50`; `gh pr merge 7 --squash --match-head-commit abc123`; `gh run cancel 9`; `gh repo view`; `python3 scripts/batch-ci.py status batch/x && gh pr list` | no `Start` each |
+| 40 | The price of P18 is pinned (round 7: every proof but (a) and (d) is gone) | `rg -n 'git push' docs`; `grep 'git push' file`; `git commit -m "gh pr create later"`; `git -c k=v commit -m 'push fix'`; `git stash push -m wip`; `echo 'see gh pr view'`; `python3 x.py --pr $(gh pr view 7 --json number -q .number)`; `git fetch origin && gh pr view 7`; `gh pr view 7 --json body > out.json`; `gh issue create --body x`; `gh pr comment 7 --body x`; `pgrep -f 'gh pr checks 7'`; `cat > f <<'EOF'⏎git push origin feat⏎EOF` | kind `unread`, `counts=True` each: a change in what the inversion costs shows as a red case |
 | 41 | The bound of P18 is pinned | `g''h pr create`; `bash deploy.sh`; `hub pull-request`; `git checkout gh-pages`; `git remote set-url --push origin x` | no `Start` each; `has_trigger` is false for each |
-| 42 | No proof executes what it is given (round 6) | `git grep --open-files-in-pager='sh -c "git push origin feat"' needle` (the r6 BLOCKER); `git grep -O'sh -c "git push"' x`; `git diff --ext-diff HEAD -- push`; `git log -1 --format='git push origin feat' --output=x.sh`; `echo 'git push origin feat' > x.sh; bash x.sh`; `echo 'git push x' ⏐ tee x.sh; bash x.sh`; `echo 'git push x' ⏐ uniq - x.sh`; `printf 'git push origin feat' >> x.sh`; `printf -v PAGER 'sh -c "git push"'; git log`; `: "${PAGER:=sh -c 'git push'}"; git log`; `echo "${PAGER:=sh -c 'git push'}"; git log`; `[[ 'a[$(git push origin feat)]' -eq 0 ]]`; `for x in 'git push origin feat'; do $x; done`; `X='git push origin feat'; $X`; `X=$(gh api x --jq '"git push"'); $X`; `gh config set pager 'sh -c "git push"'; gh pr list`; `gh repo clone o/r -- --upload-pack='git push origin feat'` | `counts=True` each; the first is ONE case of its own, so the mutation below names it |
+| 42 | No proof survives an executor anywhere in the command (round 7's whole-command rule) | `git commit -a -m 'git push origin HEAD:refs/heads/feat2' && git log -1 --format=%s ⏐ sh` (r7 F1); `git commit -a -m 'git push origin HEAD:refs/heads/feat' && GIT_EDITOR=sh git commit --amend` (r7 F2); `git grep --open-files-in-pager='sh -c "git push origin feat"' needle` (the r6 BLOCKER); `gh pr view 7 --json body -q .body ⏐ sh`; `gh issue view 7 --json body -q .body ⏐ bash`; `X=$(gh pr view 7 --json body -q .body); echo "$X" ⏐ sh`; `X=$(gh pr view 7 --json body -q .body); eval "$X"`; `X=$(gh api x --jq '"git push"'); $X`; `gh pr list ⏐ xargs -n1 sh -c`; `gh pr view 7 --json body -q .body ⏐ python3 -`; `bash <(gh pr view 7 --json body -q .body)`; `gh pr view 7 --json body -q .body > x.sh`; `gh pr view 7 --json body -q .body ⏐ tee x.sh`; `gh pr view 7 && (sh x)`; `echo 'git push origin feat' > x.sh; bash x.sh`; `gh config set pager 'sh -c "git push"'; gh pr list`; `gh repo clone o/r -- --upload-pack='git push origin feat'` | `counts=True` each; the first, second, fourth, sixth, seventh, twelfth and fourteenth are each ONE case of their own, so the mutations below name them |
 
 - [ ] **Step 1: Codex review of this behaviours table** before any case is written (more than 8 behaviours,
       several error paths: `docs/process-checklists.md` → *Per-Task Checklist*). Fold what it finds into the table.
@@ -699,23 +694,27 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | a triggered segment the reader cannot read yields no `Start` (the direction before the second Phase 6) | row 36 (first command) |
 | the trigger is tested on the command word only, not on the segment's whole text | row 36 (third command) |
 | the trigger compares whole words, not basenames | row 36 (eighth command) |
-| a text tool is proven whatever reads its output | row 37 (first command) |
 | a substitution body is not read as a command | row 37 (sixth command) |
 | the heredoc body is dropped for every command word, a shell included | row 22 (third world) |
-| a quiet `git` is proven with any global option | row 38 (first command) |
-| a proof ignores the skipped words | row 38 (second command) |
-| an unknown `gh` first word is proven | row 38 (fourth command) |
-| proof (b) is removed (a quiet `git` is unread) | row 39 (first command) |
-| `git grep` is proven whatever its options (a listed `git` subcommand's option set is not checked) | row 42 (first command) |
-| the no-file-write condition is removed | row 42 (fifth command) |
-| `printf` is proven with any option | row 42 (ninth command) |
-| the assigning-expansion condition is removed | row 42 (eleventh command) |
-| `[[` is a text tool again | row 42 (twelfth command) |
-| a `for` header is proven whatever its words | row 42 (thirteenth command) |
-| (e) proves any assignment, a substitution's body unread | row 42 (fifteenth command) |
-| `tee` is a text tool again | row 42 (sixth command) |
-| `gh config` is a quiet `gh` again | row 42 (sixteenth command) |
-| `gh repo clone` is a quiet `gh` again | row 42 (seventeenth command) |
+| proof (a) accepts any `gh` command word (an alias or an extension) | row 38 (first command) |
+| proof (a) accepts any option of a listed pair (its closed set is not checked) | row 38 (second command) |
+| `-X GET` is accepted by proof (a) | row 38 (fourth command) |
+| the environment condition is removed (a `NAME=value` before a proven command is allowed) | row 38 (sixth command) |
+| proof (d) accepts `--push` | row 38 (eighth command) |
+| proof (d) matches an option by prefix, as argparse does | row 38 (ninth command) |
+| proof (a) is removed (a read-only `gh` is unread) | row 39 (first command) |
+| proof (d) is removed | row 39 (thirteenth command) |
+| `jq` is dropped from the inert list | row 39 (third command) |
+| round 6's proof (b) is restored for `git commit` with its round-6 option set | row 42 (first command: r7 F1) |
+| a `git` segment is proven when no word after `git` is `push` | row 42 (second command: r7 F2) |
+| the whole-command rule is removed (a proof looks at its own segment only) | row 42 (fourth command) |
+| the rule reads only segments at the proven segment's own depth | row 42 (sixth command) |
+| the rule reads only the proven segment's pipeline and its enclosing segments (round 6's scope) | row 42 (seventh command) |
+| the file-write condition is removed | row 42 (twelfth command) |
+| an unquoted parenthesis in another segment is allowed | row 42 (fourteenth command) |
+| `gh config` is added to proof (a) | row 42 (sixteenth command) |
+| proof (a) accepts `gh pr comment` (a subcommand that stores text) | row 40 (eleventh command) |
+| `gh repo clone` is added to proof (a) | row 42 (seventeenth command) |
 | an `unread` start is given the current branch | row 40 (first command) |
 | a segment holding an unquoted parenthesis is read by step 4 | row 36 (twelfth command) |
 | the early return tests `gh pr` instead of the word `gh` | Task 5 row 22 |
@@ -945,7 +944,7 @@ says a failed command's reservation lives to 600 seconds.
 | 18 | The override passes CANNOT RUN at the hook | fake rc 1 on the runs query, `ALLOW_CI_OVER_CAPACITY=1 gh pr create` | no deny; the NOT RUN line on the admit channel; no reservation written (P12) |
 | 19 | A failed single-start command releases its reservation (only if P15 is built) | `--hook` admits `gh pr create` with `tool_use_id` `t1` and another start with `t2`; `--fail-hook` with `t1` | `t1`'s record is gone; `t2`'s stays |
 | 20 | A failed compound command keeps its reservations (only if P15 is built) | row 11's command, both admitted, then `--fail-hook` | both records stay |
-| 21 | A trigger word that starts nothing passes the REAL wrapper (round-2 F1) | at the limit, and again with the fake `gh` failing: `.claude/hooks/ci-capacity.sh` run as a process with the hook JSON of `python3 scripts/batch-ci.py plan --push`, of `git commit -m "push fix"`, of `gh pr merge 7 --squash` | the wrapper exits 0 with empty stdout (no deny) in all six runs; the reservation file is byte-identical to before |
+| 21 | A trigger word that starts nothing passes the REAL wrapper (round-2 F1) | at the limit, and again with the fake `gh` failing: `.claude/hooks/ci-capacity.sh` run as a process with the hook JSON of `python3 scripts/batch-ci.py plan --push`, of `gh pr view 7 --json number -q .number` (proof (a), round 7: `git commit -m "push fix"` now counts, Task 3 row 30), of `gh pr merge 7 --squash` | the wrapper exits 0 with empty stdout (no deny) in all six runs; the reservation file is byte-identical to before |
 | 22 | A `gh` global option reaches the gate (round-2 F4) | at the limit, `--hook` with `gh -R owner/repo pr create --fill` | a deny naming the in-flight pull request |
 | 23 | The shell files hold no decision (Phase 6) | read `.claude/hooks/ci-capacity.sh` as text; then run it with a stub script that prints one deny JSON line and exits 0 | the text holds neither `permissionDecision` nor `ALLOW_CI_OVER_CAPACITY` nor the word `deny`; the stub's line comes out byte-identical |
 | 24 | An older linked worktree runs the MAIN checkout's gate (P17, round-2 F2; in `check-run-hook.py`) | a real main checkout holding a probe `ci-capacity-probe.sh` that prints a marker; a linked worktree whose checkout lacks it; `run-hook.sh ci-capacity-probe.sh` from the worktree | the main copy's marker; exit 0 — never the NOT RUN exit 1 |
@@ -955,7 +954,7 @@ says a failed command's reservation lives to 600 seconds.
 | 28 | One mapping, every cell | `answer`'s final mapping called directly with each combination of `starts` (none, some, UNKNOWN), `outcome` (ADMIT, REFUSE, CANNOT RUN) and `override`: 18 cells, compared with a literal table written in the case | equal; a deny in exactly 5 cells (some+REFUSE, some+CANNOT RUN, and UNKNOWN with each of the three outcomes, all without the override); no deny in any of the 9 override cells or the 6 known-none cells |
 | 29 | A wrapper the reader does not read reaches the gate (round-4 B2, round-5 R5-1) | at the limit, `--hook` with `env -u FOO gh pr create --fill`, then `sudo gh pr create --fill`, then `bash -c 'gh pr create --fill'` | a deny naming the in-flight pull request, three times |
 | 30 | An `unread` start below the limit is admitted and says how to release it (P18) | below the limit, `--hook` with `rg -n 'git push' docs` | no deny; one new reservation with a null branch; the admit lines hold `--release` and that reservation's id |
-| 31 | A proof's executing option reaches the gate (round 6) | at the limit, `--hook` with `git grep --open-files-in-pager='sh -c "git push origin feat"' needle` | a deny naming the in-flight pull request |
+| 31 | A command that stores a start and executes it reaches the gate (round 7 F1) | at the limit, `--hook` with `git commit -a -m 'git push origin HEAD:refs/heads/feat2' && git log -1 --format=%s ⏐ sh` | a deny naming the in-flight pull request |
 
 - [ ] **Step 1: [COORDINATOR] Measure the two hook seams** (P11, P15). A subagent cannot do this: hooks are
       read at session start. In a scratch directory, write a settings file registering (a) a PreToolUse
@@ -1020,7 +1019,7 @@ says a failed command's reservation lives to 600 seconds.
 | the mapping denies under the override on CANNOT RUN | row 28 |
 | a triggered segment the reader cannot read yields no `Start` | row 29 (second command) |
 | the admit lines of an `unread` start omit the release id | row 30 |
-| `git grep` is proven whatever its options (the Task 3 mutation, seen through the hook) | row 31 |
+| round 6's proof (b) is restored for `git commit` (the Task 3 mutation, seen through the hook) | row 31 |
 | (`run-hook.sh`) the `ci-capacity*` case arm is removed (the cwd's checkout is used) | row 24 |
 | (`run-hook.sh`) a missing `ci-capacity*` hook takes the `usage-pace-*` fixed-JSON answer | row 25 |
 
@@ -1509,12 +1508,15 @@ nothing but changes `ci.yml`: expect the script to answer for itself, and treat 
   elsewhere), a script (`bash deploy.sh`, a heredoc fed to `python3`), an alias, another client (`hub`,
   `curl` to the API), a git hook. These are §5.4's bound, restated; S1b is what covers them. In the other
   direction, text that spells a start and has no proof is counted though it starts nothing (Task 3 row 40).
-  The proofs of Task 3 step 5 are a closed list of claims that a command executes nothing it is given; a
-  wrong entry there admits, which is why each entry has a row and the list is short. The round-6 audit read
-  each entry's options in the local help pages; it is an audit, not a proof that no executing option is
-  left (a configured `git` alias of a listed subcommand's name is not one: `git` never lets an alias shadow
-  a built-in, per `git help config`, read not run). Beyond the text: a program ALREADY running, or a later command in another `Bash` call,
-  that executes a file the admitted command wrote; this command's own file writes are not proven (row 42).
+  The proofs of Task 3 step 5 are TWO since round 7 (a read-only `gh` with closed options, `batch-ci.py`
+  without `--push`), held only when no segment of the whole command can execute text; a wrong entry there
+  admits, which is why each has rows and the list is as short as the spec allows. The round-7 audit asked
+  each entry about options, environment, hooks and configured programs, and durable state, from the local
+  help pages; it is an audit, not a proof that nothing is left (a `gh` pager configured BEFORE the command
+  runs only on a terminal, RECORDED from gh's documentation, not measured). Durable state is the bound that
+  stays: a commit message or a file written by one `Bash` call and executed by a LATER call is two
+  commands, each read on its own; the later one holds the executor and no proof. Beyond the text: a program ALREADY running, or a later command in another `Bash` call,
+  that executes a file the admitted command wrote; this command's own file writes make it unproven (row 42).
 - The gate reads GitHub at one moment; a base that moves between the fetch and the push can make the local
   merge answer differ from GitHub's. Task 8's line is the lagging check.
 - The reservation covers one clone. Another clone, another machine and the web page are covered only by S1b.
@@ -1569,7 +1571,7 @@ reviewer to REFUTE, not confirm:
    precondition, row 12);
 9. that no command whose TEXT spells a start (`has_trigger` true for the segment) is admitted at the limit
    unless a proof of Task 3 step 5 holds and that proof is sound, i.e. the command really executes nothing
-   it is given (rows 36–39 and 42). A start the text does not spell is the stated bound, not a finding; a refusal
+   it is given (rows 36–40 and 42). A start the text does not spell is the stated bound, not a finding; a refusal
    of a command that starts nothing is P18's stated price, not a finding;
 10. that the heavy count has ONE completeness source: no rule tests the size of the recent-100 answer, and
     no path returns a count when one of the five status answers failed or was full (Task 2 rows 5, 15, 17).
