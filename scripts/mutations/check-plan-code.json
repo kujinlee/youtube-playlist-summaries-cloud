@@ -1265,7 +1265,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        shutil.copytree(src, dst, ignore=shutil.ignore_patterns(\"__pycache__\"))",
+        "        shutil.copytree(src, dst, ignore=STAGE_IGNORE)",
         "        shutil.copytree(src, dst)"
       ]
     ],
@@ -4674,5 +4674,16 @@
       ]
     ],
     "expect": "⭐ a MUTANT whose suite exits 4 (cases NOT RUN) is NOT CHECKED with the count, red, and never 'SURVIVED' nor 'caught' (S6 r1)"
+  },
+  {
+    "name": "#565 r1 Claude M1: sampled_root keeps no docs/reviews file, and the real-tree case still passes",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                 per_dir: int = 2) -> list[str]:",
+        "                 per_dir: int = 0) -> list[str]:"
+      ]
+    ],
+    "expect": "...and the sample really is the real tree: no left-out file is staged, and the kept ones arrive as regular files, min(2, files) per real docs/reviews directory, with the source's bytes"
   }
 ]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shared chrome for the generated pages: theme control, generated-at stamp, refresh.
 
-    python3 scripts/page_chrome.py --self-test          # 241 cases
+    python3 scripts/page_chrome.py --self-test          # 242 cases
 
 Backlog #76 and #77. Before this module, five generated pages each styled
 `prefers-color-scheme` and **none had a control**, so every page followed the OS and
@@ -1475,6 +1475,14 @@ def self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     ok = fail = 0
 
@@ -1509,6 +1517,22 @@ def _self_test_body() -> int:
         else:
             fail += 1
             print(f"  [FAIL] {name}: got {got!r} want {want!r}")
+
+    def _ran_to_end(name, thunk):
+        """`thunk()`; a crash in it is a NAMED red case, never an empty report (see `_body` below)."""
+        try:
+            thunk()
+        except Exception as _e:
+            case(name, _raised(_e), "ok")
+
+    # backlog #798 r1 M2: the probe drives THIS suite's crash runner with a block that raises, and reads the `[FAIL]`
+    # line it printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge)
+    # — so the old f-string back in the runner's `except` turns this case red. Compared to True; no case name holds
+    # the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(_ran_to_end)
+    ok, fail = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)", _attributes, True)
 
     # ⛔ THE BODY IS WRAPPED SO AN ABORT BECOMES A NAMED FAILING CASE. This protection
     # existed in `brief-compose.self_test` and never reached here — a sibling the class
@@ -2796,11 +2820,7 @@ console.log(JSON.stringify(REP));
         case("a colour that is not hex is refused, never measured", _not_hex("red"), True)
 
 
-    try:
-        _body()
-    except Exception as _e:
-        case("the suite runs to completion without raising",
-             f"{type(_e).__name__}: {_e}", "ok")
+    _ran_to_end("the suite runs to completion without raising", _body)
     print(f"\n{ok}/{ok + fail} passed")
     return 1 if fail else 0
 
