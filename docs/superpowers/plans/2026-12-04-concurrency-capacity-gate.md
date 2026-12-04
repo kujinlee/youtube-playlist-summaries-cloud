@@ -6,7 +6,10 @@
 **Status:** 🟠 current — DRAFT plan, written 2026-12-04; round 1 of its review folded the same day (Codex
 X1–X7, Claude H1–H5, M1–M7, L1–L6); round 2 (Codex F1–F7) folded the same day; round 3 (Claude C1–C7) and the Phase 6 architecture review on
 `fail_closed` and `s1b_probe` (`docs/reviews/architecture-review-2026-12-04-plan-811-fail-closed-s1b-probe.md`)
-folded the same day. Nothing is built. Phase 2: dual adversarial review to convergence or the
+folded the same day; round 4 (Codex B1, B2) folded; round 5 (Claude R5-1..R5-4) and the SECOND Phase 6
+architecture review, on `gh_query` and `classifier`
+(`docs/reviews/architecture-review-2026-12-04-plan-811-gh-query-classifier.md`), folded the same day.
+Nothing is built. Phase 2: dual adversarial review to convergence or the
 round cap (`docs/review-method.md` §0 Q4c) before any task is dispatched.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
@@ -84,8 +87,10 @@ owns the code (the row is cited).
 1. **A command shape the parser has not met**: `cd <dir> && git push`, `git -C <dir> push`, two starts in one
    compound command, an environment prefix, a subshell, a push on a LATER LINE of a multi-line command, a
    heredoc whose body says `git push`, `git -c k=v push`, `timeout 60 git push`, `env X=1 gh pr create`,
-   `command gh pr create`, `git push --all`. Expected: a shape that cannot be resolved COUNTS; it is never read
-   as "starts nothing". (Task 3, rows 9–12, 21–26.)
+   `command gh pr create`, `git push --all`, and a wrapper the reader has never heard of (`sudo gh pr create`,
+   `bash -c 'gh pr create'`). Expected: text that spells a start and is not PROVEN to start nothing COUNTS
+   (P18); it is never read as "starts nothing" because the reader did not recognise it. (Task 3, rows 9–12,
+   21–26, 35–38.)
 2. **A run status the script does not know** (`waiting`, `requested`, `pending`, or a new word). Expected: any
    status other than `completed` is in flight. (Task 1, row 4.)
 3. **A branch that is the head of two open pull requests.** Expected: no run is treated as replaced, so the
@@ -93,18 +98,21 @@ owns the code (the row is cited).
 4. **A reservation file that is corrupt, or written by a session that died.** Expected: corrupt is CANNOT RUN,
    names the file and the `--repair` command, and is never silently overwritten; a dead holder's reservation
    ends at 600 seconds. (Task 4, rows 5–6, 16.)
-5. **More rows than the query returns.** Expected: when the runs answer holds exactly the requested number of
-   rows and the last one is not completed, or an in-flight status answer or the open-PR answer holds exactly
-   its limit, the gate says CANNOT RUN (the answer may be truncated). Empty stdout is CANNOT RUN; `[]` is a
-   valid answer. An in-flight run older than the recent 100 is counted (round-4 B1). (Task 2, rows 5,
-   10–11, 14–15.)
+5. **More rows than the query returns.** Expected: an in-flight status answer or the open-PR answer that
+   holds exactly its limit is CANNOT RUN (the answer may be truncated); fewer rows is the whole set. The
+   recent-100 answer is never a completeness source: it only ADDS runs, so its size never makes a CANNOT RUN
+   (second Phase 6). Empty stdout is CANNOT RUN; `[]` is a valid answer. An in-flight run older than the
+   recent 100 is counted (round-4 B1). (Task 2, rows 5, 10–11, 14–17.)
 6. **A `gh` subcommand the reader does not list** (`gh pr update-branch`, a future one, `gh api -X POST …`).
    Expected: only an explicit allowlist of read-only subcommands starts nothing; any other `gh pr|run|workflow`
    subcommand, and a non-GET `gh api`, counts. (Task 3, rows 27–29.)
 7. **Text that merely contains a trigger word**: `git commit -m "push fix"`, `python3 scripts/batch-ci.py plan
-   --push`, `python3 foo.py --push`. Expected: positively NOT a start, distinct from "unresolvable".
-   `batch-ci.py` asks for itself (§5.1), so the hook must not reserve for it as well. (Task 3, rows 19, 30.)
-   Through the REAL wrapper, such a command is admitted: the wrapper holds no decision of its own, so there
+   --push`, `python3 foo.py --push`, `grep 'git push' file`. Expected: NOT a start when a PROOF of Task 3
+   step 5 holds (a quiet `git` subcommand, a text tool whose output nothing executes, a non-starting `gh`
+   command, `batch-ci.py`, which asks for itself, §5.1) or when the text holds no trigger at all
+   (`python3 foo.py --push`). Text that holds a trigger and has no proof COUNTS: that is P18's stated price
+   (Task 3 row 40), not a defect. (Task 3, rows 19, 30, 39.)
+   Through the REAL wrapper, a proven command is admitted: the wrapper holds no decision of its own, so there
    is nothing in it to misread (round-2 F1, Phase 6; Task 5 row 21).
 
 ---
@@ -132,6 +140,7 @@ Each is a fork the spec leaves open. Marked where it is used.
 | P14 | The lock is taken with `LOCK_NB` and retried until a 15-second lock deadline; the whole invocation (lock wait plus `gh` and `git`) has a 40-second deadline, below the hook's 60-second timeout; a self-test case asserts both numbers against `.claude/settings.json` | a hook killed by its timeout is non-blocking, so the script must give up first and deny (round-1 M1, X note) |
 | P15 | The reservation records the hook's `tool_use_id`; a PostToolUseFailure hook releases the reservations of a call that failed. Built in S1 only if Task 5 Step 1 measures the `tool_use_id` seam; otherwise a failed command's reservation lives to 600 seconds, the refusal prints `--release <id>`, and the docstring says so | a command that never ran must not block the clone for ten minutes (round-1 M2) |
 | P16 | A command's starts are decided together: reservations are written only when EVERY start of the command is admitted | a refused compound command must leave no reservation behind (round-1 M2) |
+| P18 | **The command reader is INVERTED** (second Phase 6). A segment whose text holds a start's words (`has_trigger`: the word `gh`, or `git` with a later word `push`, quoted or not, in a substitution or a heredoc body) COUNTS unless Task 3 step 5 PROVES it starts nothing. What is neither read as a start nor proven is kind `unread`: `counts=True`, `branch=None`, reserved like any doubt. **The price:** a command that only mentions the words and has no proof (`rg -n 'git push' docs`, `python3 x.py --pr $(gh pr view 7 …)`, `git -c k=v commit -m 'push fix'`) is refused at the limit, and below it holds a null-branch reservation to 600 seconds or `--release`; the admit and the refusal both name `--release <id>`. MEASURED on a PROTOTYPE (not the built reader), over 40,012 distinct `Bash` commands of this project's recent session transcripts: 3,311 pass P4's early return; 805 read as a start, 2,146 proven, 23 `unread` (0.7% of the 3,311; 0.06% of all). One owner's commands, so a bound on nothing else. The alternative the owner may prefer: an `unread` start is refused at the limit and reserves NOTHING below it (P6's shape), which removes the false reservation and leaves a wrapper-hidden start unreserved until its run appears | five rounds found a new surface form each round (ten findings; round 5's was a BLOCKER): a reader that must recognise a wrapper to see a start fails OPEN on every wrapper it has not met. Inverted, an unknown wrapper costs a refusal, never an admission. The spec permits it: §5.4 says the hook "reads the text of the outer command" and "when in doubt it counts", and no FAILS IF clause forbids refusing a command that starts nothing; `block-default-branch-push.sh` already refuses shell syntax it cannot read (PR #542) |
 
 ---
 
@@ -184,7 +193,7 @@ class OpenPR(NamedTuple):
     base: str            # baseRefName
 
 class Start(NamedTuple):
-    kind: str            # "pr-create" "push" "pr-reopen" "pr-ready" "pr-update" "rerun" "api" "batch" "land" "dispatch" "none"
+    kind: str            # "pr-create" "push" "pr-reopen" "pr-ready" "pr-update" "rerun" "api" "batch" "land" "dispatch" "unread" "none"
     branch: Optional[str]
     sha: Optional[str]
     counts: bool         # True: this command starts a heavy run, or it is in doubt
@@ -214,12 +223,17 @@ LOCK_DEADLINE_S = 15
 INVOCATION_DEADLINE_S = 40      # below the hook's 60-second timeout (P14)
 PR_LIMIT = 1000
 OVERRIDE = "ALLOW_CI_OVER_CAPACITY"
+IN_FLIGHT_STATUSES = ("queued", "in_progress", "waiting", "requested", "pending")
 
 def load_table(path) -> dict: ...
 def is_heavy(r: WorkflowRun) -> bool: ...
 def in_flight(runs: list) -> list: ...
 def heavy_in_flight(runs: list) -> list: ...
-def gh_runs(run: Run, limit: int = 100) -> list: ...
+def run_all(run: Run, argvs: list) -> list: ...                # every argv at once, results in argv order (below)
+def gh_in_flight(run: Run, limit: int = 100) -> list: ...      # the ONLY completeness source for the heavy count
+def gh_recent(run: Run, limit: int = 100) -> list: ...         # adds only: never CannotRun on its size
+def gh_runs(run: Run, limit: int = 100) -> list: ...           # gh_in_flight ∪ gh_recent, by id, issued together
+def has_trigger(text: str) -> bool: ...                        # P18 (below)
 def gh_prs(run: Run, limit: int = PR_LIMIT) -> list: ...
 def classify(command: str, cwd: str, prs: list, runs: list, run: Run) -> list: ...   # one Start per start found
 def decide(start: Start, runs: list, reservations: list, limit: int) -> str: ...     # "ADMIT" or "REFUSE"
@@ -230,26 +244,64 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
 def overlap_verdict(a: dict, b: dict, samples: list) -> str: ...   # S1b, Task 10 Step 0: "HELD" "OVERLAPPED" "STARVED" "CANCELLED" "INCONCLUSIVE"
 ```
 
-The two `gh` queries, with the field names `gh` version 2.88.1 lists for `--json` (MEASURED 2026-12-04 from
-the tool's own field list; neither names `mergeable`):
+Two functions are fixed as CODE, because every later rule leans on their exact behaviour (second Phase 6;
+both were run, with the cases named in the review document):
 
-- heavy runs: `gh run list --workflow ci.yml --limit 100 --json databaseId,workflowName,event,headBranch,headSha,status,conclusion,createdAt`
-  (round-3 C5: only `CI` runs can be heavy, so the 100 rows are 100 `CI` runs, not 100 runs of every
-  workflow. `gh run list --help` lists `-w, --workflow`; that it accepts the FILE name is RECORDED from
-  `gh`'s documentation, not measured: Task 9 Step 7's live check is where a wrong filter shows, as a missing
-  refusal)
-- heavy runs IN FLIGHT, whatever their age (round-4 B1): the same command once per in-flight status,
-  `--status <s>` for each of `queued`, `in_progress`, `waiting`, `requested`, `pending` (the values
-  `gh run list --help` lists for `-s, --status`, MEASURED 2026-12-04 from gh 2.88.1's help text; that the
-  filter selects by a re-run's CURRENT status is RECORDED, not measured). `gh_runs` returns the union, by
-  `databaseId`, of these five answers and the recent-100 answer above. A status answer holding exactly
-  `limit` rows is CANNOT RUN naming the status and the limit, whatever its rows' statuses (`gh` pages
-  internally up to `--limit`, so fewer rows is the whole set). So an older run re-run behind 100 newer
-  completed `CI` runs is still counted. ⚠ Stated bound: a run in an in-flight status NOT among the five
-  (a new GitHub status word) is seen only within the recent 100. Cost: six `gh` calls under the lock
-  instead of one (ESTIMATE, not measured: about 1 to 3 seconds more; all of them are inside the one
-  invocation's `INVOCATION_DEADLINE_S`, P14, so a slow `gh` is CANNOT RUN, never a hook timeout)
-- light runs, for Task 6's lines and `--status` only: the same command without `--workflow`. A list that may
+```python
+import re
+from concurrent.futures import ThreadPoolExecutor
+
+_WORD = re.compile(r"[A-Za-z0-9_./+-]+")
+
+
+def has_trigger(text):
+    """True when the text holds a CI-start word pair, wherever it sits (quoted, wrapped, nested)."""
+    words = _WORD.findall(text)
+    progs = [w.rsplit("/", 1)[-1] for w in words]
+    if "gh" in progs:
+        return True
+    return any(p == "git" and "push" in words[i + 1:] for i, p in enumerate(progs))
+
+
+def run_all(run, argvs):
+    """Every argv through `run` at the same time; results in argv order. One failure raises."""
+    with ThreadPoolExecutor(max_workers=len(argvs)) as pool:
+        return list(pool.map(run, argvs))
+```
+
+The `gh` queries, with the field names `gh` version 2.88.1 lists for `--json` (MEASURED 2026-12-04 from
+the tool's own field list; none names `mergeable`). **One completeness source per question** (second
+Phase 6): the heavy COUNT is complete because of `gh_in_flight` alone; `gh_recent` can only add a run.
+
+- `gh_in_flight` — heavy runs IN FLIGHT, whatever their age (round-4 B1):
+  `gh run list --workflow ci.yml --limit 100 --json databaseId,workflowName,event,headBranch,headSha,status,conclusion,createdAt --status <s>`,
+  once for each `s` in `IN_FLIGHT_STATUSES` (the values `gh run list --help` lists for `-s, --status`,
+  MEASURED 2026-12-04 from gh 2.88.1's help text; that the filter selects by a re-run's CURRENT status is
+  RECORDED, not measured). Each answer certifies ITSELF by one rule: fewer than `limit` rows is the whole
+  set (`gh` pages internally up to `--limit`); exactly `limit` rows is CANNOT RUN naming the status and the
+  limit, whatever the rows say. A failed status query is CANNOT RUN: a partial union is never returned.
+  (Only `CI` runs can be heavy, so the filter is `--workflow ci.yml`, round-3 C5. `gh run list --help` lists
+  `-w, --workflow`; that it accepts the FILE name is RECORDED from `gh`'s documentation, not measured:
+  Task 9 Step 7's live check is where a wrong filter shows, as a missing refusal.)
+- `gh_recent` — the same command with no `--status`: the newest 100 `CI` runs, completed or not. It serves
+  three things and decides none of them alone: the id of a completed run a `gh run rerun` names (Task 3),
+  the `seen` set of a reservation (Task 4), and a run whose status word is not among the five. **Its row
+  count is never tested**: 100 rows with the last one in flight is a valid answer (round 3's rule, which
+  round-5 R5-4 showed to be redundant and able to hold the gate at CANNOT RUN for as long as one old run
+  stays in flight, is deleted).
+- `gh_runs` returns the union of the two, by `databaseId` (a run in both is one run), and issues all six
+  queries together through `run_all`. ⚠ Stated bound: a run in an in-flight status NOT among the five (a
+  new GitHub status word) is counted only while it is among the recent 100. ⚠ There is no single query
+  with a checkable total: `gh run list` takes one `--status`, and GitHub's REST runs endpoint, which does
+  return a `total_count`, also filters by one status (RECORDED from the documentation, not measured: this
+  review made no network call). Five self-certifying answers are the smallest complete set found.
+- **Cost.** The gate path makes eight `gh` calls (five status, one recent, the light list, the open pull
+  requests) and one `git fetch`. The six of `gh_runs` run at once, so their wall time is about the slowest
+  ONE (ESTIMATE for real `gh`; MEASURED only with stand-in children: five 1-second children through the
+  real `Budget.call` returned in about 1 second). All of it is inside `INVOCATION_DEADLINE_S` (P14), so a
+  slow `gh` is CANNOT RUN, never a hook timeout. Whether GitHub throttles six simultaneous list calls is
+  NOT MEASURED; a throttled call is a non-zero rc, which is CANNOT RUN.
+- light runs, for Task 6's lines and `--status` only: `gh_recent`'s command without `--workflow`. A list that may
   be truncated here adds the line `light runs: the list may be incomplete`; it is never CANNOT RUN and never
   changes a verdict
 - pull requests: `gh pr list --state open --limit 1000 --json number,headRefName,headRefOid,baseRefName`
@@ -337,7 +389,8 @@ with an empty `replaces`, `--self-test`, and the script's docstring (purpose, th
 
 **Files:** Modify `scripts/ci-capacity.py`, `scripts/mutations/ci-capacity.json`.
 
-**Consumes:** Task 1. **Produces:** `gh_runs`, `gh_prs`, `CannotRun`, `--status`, the default `Run` (a
+**Consumes:** Task 1. **Produces:** `run_all`, `gh_in_flight`, `gh_recent`, `gh_runs`, `gh_prs`, `CannotRun`,
+`--status`, the default `Run` (a
 subprocess runner that kills its process group at the invocation deadline (`INVOCATION_DEADLINE_S`, P14), the
 pattern of `Budget` in `scripts/check-stalled-work.py`).
 
@@ -349,19 +402,22 @@ pattern of `Budget` in `scripts/check-stalled-work.py`).
 | 2 | `gh` exits non-zero | fake rc 1, stderr "HTTP 502" | `CannotRun` |
 | 3 | `gh` prints something that is not a JSON list | fake stdout `{}` and then `not json` | `CannotRun` both times |
 | 4 | `gh` is missing or the deadline passes | fake raising `FileNotFoundError`; a real child that sleeps past a 1-second test deadline | `CannotRun`; the sleeping child is dead afterwards |
-| 5 | The heavy answer may be truncated | exactly `limit` rows from the `--workflow ci.yml` query, the last not completed | `CannotRun` naming the limit |
+| 5 | The recent answer adds and never certifies (second Phase 6, R5-4) | the recent query returns exactly `limit` rows, the LAST one in flight (run 7), and the `--status in_progress` query returns run 7 too; the other four return `[]` | no `CannotRun`; `heavy_in_flight` holds run 7 exactly ONCE (the union is by `databaseId`) |
 | 6 | `--status` prints the count and each run in flight | one heavy and one light run in flight | rc 0; one line each, the heavy one marked; the limit printed |
 | 7 | `--status` cannot run | fake rc 1 | rc 2; the text contains `CANNOT RUN` and `NOT RUN` |
 | 8 | Neither query names `mergeable` | the argv each function builds | no element contains `mergeable` |
 | 9 | A row missing a field | a row without `status` | `CannotRun`, never a default |
 | 10 | The open-PR answer may be truncated | `gh_prs` given exactly `PR_LIMIT` rows, none of them the target branch; the same at `PR_LIMIT - 1` rows | `CannotRun` naming the limit; then a list (round-1 X5: a target beyond the returned page never reads as "no pull request") |
 | 11 | Empty or whitespace stdout from either query | fake rc 0, stdout `""`, then `"\n"` | `CannotRun` each time; stdout `[]` is a valid empty list |
-| 12 | The heavy count does not depend on other workflows' rows (round-3 C5) | the argv `gh_runs` builds; then a fake whose unfiltered list holds 100 completed `Schema gates` rows and whose `ci.yml` list holds one `CI` pull-request run in flight | the argv holds `--workflow` and `ci.yml`; `in_flight` returns that one run |
+| 12 | The heavy count does not depend on other workflows' rows (round-3 C5) | every argv `gh_runs` builds; then a fake whose unfiltered list holds 100 completed `Schema gates` rows and whose `ci.yml` list holds one `CI` pull-request run in flight | each of the six argvs holds `--workflow` and `ci.yml`; `in_flight` returns that one run |
 | 13 | A truncated LIGHT list is advice | the unfiltered query returns exactly `limit` rows, the last not completed | no `CannotRun`; the lines hold `light runs: the list may be incomplete` |
 | 14 | An in-flight re-run behind 100 newer completed runs is counted (round-4 B1) | a fake `run` answering by argv: the recent `ci.yml` query returns 100 completed `CI` pull-request runs, all created after run 7; the `--status in_progress` query returns run 7 (a `CI` pull-request run, `in_progress`, created before all 100); the other four status queries return `[]`; then `decide` for a `pr-create` at limit 1 | `heavy_in_flight` holds run 7; `decide` returns `REFUSE`. The argv list holds one `--status` query for each of the five statuses |
-| 15 | A full in-flight status answer is truncation | the `--status queued` query returns exactly `limit` rows, every one `queued` | `CannotRun` naming `queued` and the limit |
+| 15 | A full in-flight status answer is truncation | the `--status queued` query returns exactly `limit` rows, every one `queued`; then `limit - 1` rows | `CannotRun` naming `queued` and the limit; then a list |
+| 16 | The six queries are in flight together (second Phase 6, R5-3) | a fake `run` that waits on a `threading.Barrier(6, timeout=5)` before answering: it is released only when all six calls wait at once | `gh_runs` returns; the six argvs are the five statuses and the one with no `--status` |
+| 17 | One failed status query fails the whole answer | the `--status waiting` query returns rc 1; the other five answer | `CannotRun`, never the union of the five that answered |
 
-- [ ] **Step 1: Write rows 1–15 as failing cases.** `main` is driven with `run=` and `out=` injected.
+- [ ] **Step 1: Write rows 1–17 as failing cases.** `main` is driven with `run=` and `out=` injected.
+      `run_all` and `has_trigger` are copied from *Interfaces* as written.
 - [ ] **Step 2: Run the self-test.** Expected: rc 1 on the new cases only.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the self-test.** Expected: rc 0.
@@ -370,7 +426,8 @@ pattern of `Budget` in `scripts/check-stalled-work.py`).
 | Edit | Case |
 |---|---|
 | `gh_runs` returns `[]` when rc is non-zero | row 2 |
-| the truncation test is removed | row 5 |
+| the union keeps a run once per answer that holds it (no de-duplication by `databaseId`) | row 5 |
+| a full recent answer whose last row is in flight raises `CannotRun` (round 3's rule restored) | row 5 |
 | `--status` returns 0 on `CannotRun` | row 7 |
 | a missing `status` defaults to `"completed"` | row 9 |
 | the open-PR truncation test is removed | row 10 |
@@ -379,6 +436,8 @@ pattern of `Budget` in `scripts/check-stalled-work.py`).
 | a truncated light list returns `CannotRun` | row 13 |
 | the five in-flight status queries are dropped (heavy runs come only from the recent 100) | row 14 |
 | the truncation test on a status answer is removed (exactly `limit` rows is accepted) | row 15 |
+| the six queries are issued one after another | row 16 |
+| a status query that fails is skipped | row 17 |
 
 - [ ] The standard per-task footer.
 
@@ -389,48 +448,86 @@ pattern of `Budget` in `scripts/check-stalled-work.py`).
 **Consumes:** Tasks 1–2. **Produces:** `Start`, `classify`, and `decide` for a push with a non-empty
 `replaces`.
 
-**How a command is read** (round-1 H1, H2, H3, L6).
-1. Heredoc bodies are removed first: from a `<<[-]['"]?WORD` operator to the line that is exactly `WORD`
-   (with `<<-`, after leading tabs). A heredoc whose terminator never appears is doubt: the whole text counts
-   with `branch=None` if it holds a trigger word.
-2. The rest is split on `&&`, `||`, `;`, `|`, `&` and NEWLINE outside quotes (a backslash-newline joins lines).
-3. In each segment, leading `NAME=value` words and the wrapper words `env` (with its `NAME=value` words
-   and options, below), `command`, `nohup`, `time`, `nice [-n N]`, `timeout [flags] DURATION` are skipped.
-   **`env`'s options** (round-4 B2). After `env`, until the first word that is neither
-   an option nor `NAME=value`: `-i`, `-`, `--ignore-environment`, `-0`, `--null`, `-v`, `--debug` are skipped;
-   `-u NAME`, `-uNAME`, `--unset NAME`, `--unset=NAME` are skipped with their operand; `-C DIR`, `-CDIR`,
-   `--chdir DIR`, `--chdir=DIR` are skipped and change the directory the rest is resolved in, as `cd` does;
-   `--` ends the options. Any other word beginning with `-` (`-S`, `--split-string`, `-P`, `-L`, `-U`, an
-   unknown flag), or an option whose operand is missing, is doubt when the segment's text holds the word
-   `gh` or the words `git` and `push`: `counts=True`, `branch=None`. A leading `cd <dir>`
-   segment and `git -C <dir>` change the directory the rest is resolved in; `git -c k=v` and
-   `--git-dir=…`/`--work-tree=…` are git global options, skipped (a `--git-dir` the reader cannot resolve is
-   doubt).
-4. What is left is a START only when its argv is `git [global options] push …`, `gh pr <sub>`, `gh run <sub>`,
-   `gh workflow <sub>`, or `gh api …`. `gh pr|run|workflow` subcommands are read through an explicit
-   NON-STARTING allowlist — `gh pr`: `view list checks diff status merge comment close edit review checkout
-   develop lock unlock`; `gh run`: `view list watch download cancel delete`; `gh workflow`: `view list enable
-   disable` — and the starting ones below; ANY other subcommand counts with `branch=None`. `gh api` counts
-   (`kind="api"`, `branch=None`) when its method is not GET (`-X`/`--method` other than GET, or `-f`/`-F`/
-   `--field`/`--raw-field`/`--input` without `-X GET`), except a path ending in `/merge` (a merge is never a
-   start); a GET is a read.
+**How a command is read** (round-1 H1, H2, H3, L6; INVERTED by the second Phase 6, P18).
+
+The reader does not have to recognise a wrapper to see a start. Text that spells a start COUNTS unless it is
+proven to start nothing, so a form nobody listed costs a refusal, never an admission.
+
+1. **Heredocs.** A body runs from a `<<[-]['"]?WORD` operator to the line that is exactly `WORD` (with `<<-`,
+   after leading tabs). The body is part of the TEXT of the segment that holds its operator (step 3 reads
+   it), and is never split into segments itself. One exception: when that segment's command word is
+   `python3`, `python`, `node`, `ruby` or `perl`, the body is a script in another language, which is §5.4's
+   stated bound, and is not read. A heredoc whose terminator never appears is doubt when the whole text
+   holds a trigger.
+2. **Segments.** The rest is split on `&&`, `||`, `;`, `|`, `&` and NEWLINE outside quotes and outside
+   substitutions (a backslash-newline joins lines). A substitution is `$(…)`, backticks, `<(…)` or `>(…)`,
+   inside double quotes too. Each substitution body is read as a command of its own by these same steps;
+   a start the reader finds there is recorded as doubt (`branch=None`), since its directory and its moment
+   are not the outer command's. A segment's TEXT includes its substitution bodies and its heredoc body.
+   A segment that holds an unquoted parenthesis outside a substitution (a subshell, a function body, a
+   `case` arm) is not read by steps 4 and 5: it is unread when it holds a trigger (step 6), since its
+   directory and its grouping are not what the words alone say.
+   Unbalanced quotes or substitutions, or nesting deeper than six, is doubt when the text holds a trigger.
+3. **The trigger.** `has_trigger(text)` of *Interfaces*: the word `gh` (by basename, so `/usr/local/bin/gh`
+   too), or a word whose basename is `git` with a later word that is exactly `push`. Words are maximal runs
+   of `[A-Za-z0-9_./+-]`, so quotes, parentheses and `=` do not hide one. A segment whose text holds no
+   trigger is NOT a start and nothing more is asked of it: `python3 foo.py --push`, `git checkout gh-pages`.
+   ⚠ This is the stated bound of the inversion: a start the text does not SPELL is not seen (*Bounds*).
+4. **The precise reader** gives a triggered segment a resolved `Start`. It skips only PLAIN leading words:
+   `NAME=value`, `env` followed by `NAME=value` words, `command`, `nohup`, `nice`, `time`,
+   `timeout DURATION` (digits, with an optional `s`, `m`, `h` or `d`), and the shell words `if then elif else
+   while until do ! {`. **No option of any wrapper is read** (round 4's `env` option table and `timeout`'s
+   and `nice`'s flags are removed): a wrapper with an option, like any wrapper not listed, leaves the
+   segment unread, and step 6 counts it. A leading `cd <dir>` segment and `git -C <dir>` change the
+   directory the rest is resolved in; for a push, `git -c k=v` and `--git-dir=…`/`--work-tree=…` are git
+   global options, skipped (a `--git-dir` the reader cannot resolve is doubt).
+   What is left is a START only when its argv is `git [global options] push …`, `gh pr <sub>`,
+   `gh run <sub>`, `gh workflow <sub>`, `gh api …` or `gh repo sync …`. `gh pr|run|workflow` subcommands
+   are read through an explicit NON-STARTING allowlist — `gh pr`: `view list checks diff status merge
+   comment close edit review checkout develop lock unlock`; `gh run`: `view list watch download cancel
+   delete`; `gh workflow`: `view list enable disable` — and the starting ones below; ANY other subcommand
+   counts with `branch=None`. `gh api` counts (`kind="api"`, `branch=None`) when its method is not GET
+   (`-X`/`--method` other than GET, or `-f`/`-F`/`--field`/`--raw-field`/`--input` without `-X GET`), except
+   a path ending in `/merge` (a merge is never a start); a GET is a read.
    **`gh` options before the subcommand** (round-2 F4). Between `gh` and its command word, and between
    `pr|run|workflow` and its subcommand, the reader skips `-R X`, `--repo X` and `--repo=X`. Any OTHER word
    beginning with `-` in either position, or a `gh` whose command word cannot be found, is doubt: `counts=True`,
    `branch=None`. (`gh --version` and `gh --help` alone hold no command word and are doubt too: they cost one
    refusal at the limit, never a missed start.)
-5. Every other segment is positively NOT a start, whatever words it contains: `git commit -m "push fix"`,
-   `python3 foo.py --push` (a push inside a script is §5.4's stated bound), and any invocation of
-   `batch-ci.py`, which asks `ci-capacity.py` itself (§5.1) — the hook writes no reservation for it.
-   One exception (round-3 C7): `gh repo sync` with `-b <branch>` or `--branch <branch>` updates a branch on
-   the server, a `synchronize` when that branch heads an open pull request (RECORDED from `gh`'s
-   documentation, not measured). It is read like `gh pr update-branch`: kind `pr-update`, `counts=True`,
-   `branch` from the flag, `replaces` empty. `gh repo sync` with no branch flag is doubt.
-6. Doubt counts (`counts=True`, `branch=None`): a `git push` whose refspec or directory cannot be resolved
-   (a `$VAR`, a glob, `--all`, `--mirror`, an unresolvable `--git-dir`); and any `$(…)`, backtick or `( … )`
-   subshell whose text contains the argv pair `git push` or `gh pr|run|workflow|api`, at any depth. Inside a
-   segment, an argv that holds the consecutive words `git` and `push` after some other leading word
-   (`xargs git push`, `sudo git push`) is doubt too.
+   **`gh repo sync`** (round-3 C7) with `-b <branch>` or `--branch <branch>` updates a branch on the server,
+   a `synchronize` when that branch heads an open pull request (RECORDED from `gh`'s documentation, not
+   measured). It is read like `gh pr update-branch`: kind `pr-update`, `counts=True`, `branch` from the flag,
+   `replaces` empty. `gh repo sync` with no branch flag is doubt.
+   A `git push` whose refspec or directory cannot be resolved (a `$VAR`, a glob, `--all`, `--mirror`, an
+   unresolvable `--git-dir`) is doubt: `counts=True`, `branch=None`.
+5. **The proofs.** A triggered segment that step 4 did not read as a start is NOT a start only when ONE of
+   these holds. The list is closed: an entry is added only with a row, and only for a command that executes
+   nothing it is given.
+   - **(a) a quiet `gh`.** The command word is `gh` and step 4 read a non-starting subcommand, a GET
+     `gh api`, a `/merge` path, `gh repo view|list|clone`, or a first word among `issue auth label search
+     status browse config version help gist`. An unknown first word (an alias, an extension) is not proven.
+   - **(b) a quiet `git`.** The command word is `git`, with no global option but `-C <dir>`, and its
+     subcommand is one of `commit log show diff status add stash grep branch tag blame rev-parse merge-base`.
+   - **(c) a text tool.** The command word is one of `grep egrep fgrep echo printf cat head tail wc ls tee
+     uniq cut true : [ [[ test`, or the segment is a `for … in …` header.
+   - **(d) `batch-ci.py`.** `python3 <path>/batch-ci.py …`: it asks `ci-capacity.py` itself (§5.1), so the
+     hook writes no reservation for it.
+   - **(e) assignments only.** The segment is `NAME=value` words and nothing else.
+
+   Three conditions bound every proof, each from a command that would otherwise be admitted:
+   - **The skipped words hold no trigger.** `GIT_PAGER='sh -c "git push"' git log` is not proven: the words
+     step 4 skipped spell a start. (So `G=gh` alone is not proven by (e) either.)
+   - **Nothing executes the output** (proofs b and c; proof a when the words after `gh` hold a trigger of
+     their own). Every LATER segment of the same pipeline must itself be a shape of a, b, c or e, and when
+     the segment sits in a substitution, so must the segment that encloses it, and that one's pipeline in
+     turn. `echo 'gh pr create' | sh`, `eval "$(echo git push origin feat)"` and
+     `git commit -m "fix $(git push) docs"` are not proven.
+   - **The reader read the segment.** A segment `shlex` cannot split is not proven.
+6. **Unread counts.** A triggered segment that is neither a start of step 4 nor proven by step 5 yields one
+   `Start` with kind `unread`: `counts=True`, `branch=None`, `sha=None`, `replaces` empty. `sudo gh pr
+   create`, `timeout -k 5 60 gh pr create`, `bash -c 'gh pr create'`, `sh -c 'git push origin feat'`
+   (round-5 R5-1), `xargs git push`, `env -u FOO gh pr create`, `( cd x; git push )`. Its reservation ends by
+   `--release` or at 600 seconds (Task 4), and the admit lines name the id (Task 5 row 30).
 7. Several refspecs in one push yield one `Start` each.
 
 **How a push is classified** (§5.1). For `git push [flags] [<remote> [<refspec>…]]`:
@@ -491,7 +588,7 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | 19 | A merge is never a start | `gh pr merge 12 --squash`, `python3 scripts/batch-ci.py land …` | no `Start` |
 | 20 | A command with none of the words | `ls -la`, `git status` | no `Start`, and `run` was never called |
 | 21 | A push on a later line | `git add x⏎git push origin feat` (a real newline) | the push `Start` of row 5 |
-| 22 | A heredoc body is not a command | `cat > f <<'EOF'⏎git push origin feat⏎EOF`; then the same followed by a line `git push origin feat` | no `Start`; then exactly one |
+| 22 | A heredoc body is data to a text tool, a command to a shell, and unread in another language | `cat > f <<'EOF'⏎git push origin feat⏎EOF`; then the same followed by a line `git push origin feat`; then `bash <<'EOF'⏎git push origin feat⏎EOF`; then `python3 - <<'EOF'⏎subprocess.run(['git','push'])⏎EOF` | no `Start`; then exactly one; then kind `unread` `counts=True`; then no `Start` (§5.4's bound) |
 | 23 | `&` separates | `sleep 1 & git push origin feat` | the push `Start` |
 | 24 | Wrapper words and git global options | `timeout 60 git push origin feat`, `env X=1 gh pr create --fill`, `command gh pr create`, `git -c k=v push origin feat` | the same `Start` as the bare command, each |
 | 25 | `--all`, `--mirror`, and an unresolvable `--git-dir` | `git push --all`; `git push --mirror`; `git --git-dir=$D push` | `counts=True`, `branch=None` each |
@@ -504,12 +601,19 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | 32 | `gh` options before the subcommand (round-2 F4) | `gh -R o/r pr create --fill`; `gh --repo=o/r pr create`; `gh pr -R o/r create`; `gh --frob pr create`; `gh -R o/r pr list` | kind `pr-create` `counts=True` for the first three; `counts=True` `branch=None` for the fourth; no `Start` for the fifth |
 | 33 | `gh repo sync` by its branch flag (round-3 C7) | `gh repo sync o/r -b feat`; `gh repo sync o/r --branch feat`; `gh repo sync`; `gh repo view` | kind `pr-update`, `counts=True`, branch `feat` for the first two; `counts=True` `branch=None` for the third; no `Start` for the fourth |
 | 34 | A `gh pr` start carries its branch (round-3 C4) | on branch `feat`: `gh pr create --fill`; `gh pr create --head other --fill`; `gh pr ready 7` (the query's PR 7 heads `seven`); `gh pr ready 99` (not in the query); `gh pr create` on a detached HEAD | branches `feat` (sha = `feat`'s tip), `other`, `seven`; then `branch=None` `counts=True` twice |
-| 35 | `env` options do not hide a start (round-4 B2) | `env -u FOO gh pr create --fill`; `env -i gh pr create --fill`; `env --unset=FOO -- gh pr create --fill`; `env - X=1 gh pr create --fill`; `env -C <fixture> git push origin feat` run from another cwd; `env -S 'gh pr create --fill'`; `env --frob gh pr create --fill`; `env -u && ls` (the operand missing) | kind `pr-create` `counts=True` for the first four; row 5's `Start` for the fifth; `counts=True` `branch=None` for the sixth and seventh; no `Start` for the eighth (no trigger word) |
+| 35 | A wrapper option is not read, so the segment counts (round-4 B2; second Phase 6) | `env -u FOO gh pr create --fill`; `env -i gh pr create --fill`; `env -C <fixture> git push origin feat`; `env -S 'gh pr create --fill'`; `env --frob gh pr create --fill`; `nice -n 5 gh pr create`; `env -u && ls` (the operand missing) | kind `unread`, `counts=True`, `branch=None` for the first six; no `Start` for the seventh (no trigger) |
+| 36 | A wrapper nobody listed counts (round-5 R5-1) | `sudo gh pr create --fill`; `timeout -k 5 60 gh pr create`; `bash -c 'gh pr create --fill'`; `sh -c 'git push origin feat'`; `time -p gh pr create`; `command -p gh pr create`; `xargs gh pr create`; `/usr/local/bin/gh pr create --fill`; `eval "git push origin feat"`; `ssh host 'cd r && git push'`; `f() { gh pr create; }; f`; `( cd x && git push origin feat )`; then `if git push origin feat; then echo ok; fi` and `! gh pr create --fill` | kind `unread` `counts=True` for the first twelve; the bare command's own `Start` for the last two (the shell words are skipped) |
+| 37 | Output that something executes is not data | `echo 'gh pr create --fill' ⏐ sh`; `echo 'git push origin feat' ⏐ cat ⏐ sh`; `cat <<'EOF' ⏐ bash⏎gh pr create --fill⏎EOF`; `git log --grep push ⏐ xargs echo`; `bash <(echo 'git push origin feat')`; `eval "$(echo git push origin feat)"`; a `git commit -m` whose double-quoted message holds a backtick `git push` | `counts=True` each (`⏐` is the pipe character) |
+| 38 | A proof is narrow | `git -c core.pager='sh -c "git push"' log`; `GIT_PAGER='sh -c "git push"' git log`; `git rebase --exec 'git push' HEAD~1`; `gh x-alias 7`; `gh api x --jq '"git push"' ⏐ sh`; `G=gh; $G pr create` | `counts=True` each |
+| 39 | Each proof holds | `git commit -m "gh pr create later"`; `grep 'git push' file`; `grep -rn 'gh pr create' docs ⏐ head -5`; `git log --oneline ⏐ grep push`; `git stash push -m wip`; `PR=$(gh pr view 7 --json number -q .number)`; `echo "PR is $(gh pr view 7 --json url -q .url)"`; `timeout 60 gh pr checks 7`; `gh pr checks 7 --json name ⏐ jq .`; `gh issue create --body 'git push'`; `git commit -F - <<'EOF'⏎Explain gh pr create and git push⏎EOF`; `until [ "$(gh pr checks 7 --json bucket -q length)" = 0 ]; do sleep 30; done` | no `Start` each |
+| 40 | The price of P18 is pinned | `rg -n 'git push' docs`; `python3 x.py --pr $(gh pr view 7 --json number -q .number)`; `git -c k=v commit -m 'push fix'`; `pgrep -f 'gh pr checks 7'` | kind `unread`, `counts=True` each: a change in what the inversion costs shows as a red case |
+| 41 | The bound of P18 is pinned | `g''h pr create`; `bash deploy.sh`; `hub pull-request`; `git checkout gh-pages`; `git remote set-url --push origin x` | no `Start` each; `has_trigger` is false for each |
 
 - [ ] **Step 1: Codex review of this behaviours table** before any case is written (more than 8 behaviours,
       several error paths: `docs/process-checklists.md` → *Per-Task Checklist*). Fold what it finds into the table.
-- [ ] **Step 2: Write rows 1–35 as failing cases.** Row 16 builds its two worlds in ONE case; row 22 builds
-      its two worlds in ONE case; row 29's three commands are one case.
+- [ ] **Step 2: Write rows 1–41 as failing cases.** Row 16 builds its two worlds in ONE case; row 22 builds
+      its four worlds in ONE case; row 29's three commands are one case. Rows 36–41 are literal command
+      lists written in the case, never built from the reader's own tables.
 - [ ] **Step 3: Run the self-test.** Expected: rc 1 on the new cases only.
 - [ ] **Step 4: Implement `classify` and extend `decide`.**
 - [ ] **Step 5: Run the self-test.** Expected: rc 0.
@@ -528,7 +632,7 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | the early return is removed (the script queries on every command) | row 20 |
 | `cd <dir>` is ignored | row 9 |
 | newline is not a separator | row 21 |
-| heredoc bodies are not removed | row 22 (first world) |
+| a heredoc body is split into segments and read as commands | row 22 (first world) |
 | the wrapper word `timeout` is not skipped | row 24 |
 | `--all` resolves to the current branch | row 25 |
 | `update-branch` is added to the non-starting allowlist | row 27 |
@@ -540,9 +644,19 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | an unknown option before the subcommand is skipped as if it were `-R` | row 32 (fourth command) |
 | `gh repo sync` is read as starting nothing | row 33 (first command) |
 | `pr-create` leaves `branch` unset when `--head` is absent | row 34 (first command) |
-| `env`'s option handling is removed (`env` skips only `NAME=value` words) | row 35 (first command) |
-| an unknown `env` option is skipped as if it were `-i` | row 35 (seventh command) |
-| `env -C DIR` is skipped without changing the directory | row 35 (fifth command) |
+| a wrapper's option is skipped as if it were the wrapper's operand (`env -u FOO` reads on to `gh`) | row 35 (third command: the directory is lost) |
+| a triggered segment the reader cannot read yields no `Start` (the direction before the second Phase 6) | row 36 (first command) |
+| the trigger is tested on the command word only, not on the segment's whole text | row 36 (third command) |
+| the trigger compares whole words, not basenames | row 36 (eighth command) |
+| a text tool is proven whatever reads its output | row 37 (first command) |
+| a substitution body is not read as a command | row 37 (sixth command) |
+| the heredoc body is dropped for every command word, a shell included | row 22 (third world) |
+| a quiet `git` is proven with any global option | row 38 (first command) |
+| a proof ignores the skipped words | row 38 (second command) |
+| an unknown `gh` first word is proven | row 38 (fourth command) |
+| proof (b) is removed (a quiet `git` is unread) | row 39 (first command) |
+| an `unread` start is given the current branch | row 40 (first command) |
+| a segment holding an unquoted parenthesis is read by step 4 | row 36 (twelfth command) |
 | the early return tests `gh pr` instead of the word `gh` | Task 5 row 22 |
 | a same-branch live reservation admits a push at the limit (the round-0 rule) | Task 4 row 9 |
 
@@ -778,7 +892,8 @@ says a failed command's reservation lives to 600 seconds.
 | 26 | The override passes a crash (round-3 C1) | an injected `RuntimeError` in the push classification, then in `decide`, then the lock held past its deadline; command `ALLOW_CI_OVER_CAPACITY=1 gh pr create` each time | no deny; the NOT RUN line on the admit channel; no reservation written |
 | 27 | A parser crash is UNKNOWN, and the override still passes | an injected `RuntimeError` in the Task 3 parser; `gh pr merge 7 --squash`, then the same with the override prefix, then `ls` | the NOT RUN deny (the stated bound); no deny; empty stdout |
 | 28 | One mapping, every cell | `answer`'s final mapping called directly with each combination of `starts` (none, some, UNKNOWN), `outcome` (ADMIT, REFUSE, CANNOT RUN) and `override`: 18 cells, compared with a literal table written in the case | equal; a deny in exactly 5 cells (some+REFUSE, some+CANNOT RUN, and UNKNOWN with each of the three outcomes, all without the override); no deny in any of the 9 override cells or the 6 known-none cells |
-| 29 | An `env` option reaches the gate (round-4 B2) | at the limit, `--hook` with `env -u FOO gh pr create --fill` | a deny naming the in-flight pull request |
+| 29 | A wrapper the reader does not read reaches the gate (round-4 B2, round-5 R5-1) | at the limit, `--hook` with `env -u FOO gh pr create --fill`, then `sudo gh pr create --fill`, then `bash -c 'gh pr create --fill'` | a deny naming the in-flight pull request, three times |
+| 30 | An `unread` start below the limit is admitted and says how to release it (P18) | below the limit, `--hook` with `rg -n 'git push' docs` | no deny; one new reservation with a null branch; the admit lines hold `--release` and that reservation's id |
 
 - [ ] **Step 1: [COORDINATOR] Measure the two hook seams** (P11, P15). A subagent cannot do this: hooks are
       read at session start. In a scratch directory, write a settings file registering (a) a PreToolUse
@@ -841,7 +956,8 @@ says a failed command's reservation lives to 600 seconds.
 | the override is read after step 4 (a crash loses it) | row 26 |
 | UNKNOWN `starts` is read as none | row 27 (first command) |
 | the mapping denies under the override on CANNOT RUN | row 28 |
-| `env`'s option handling is removed (`env` skips only `NAME=value` words) | row 29 |
+| a triggered segment the reader cannot read yields no `Start` | row 29 (second command) |
+| the admit lines of an `unread` start omit the release id | row 30 |
 | (`run-hook.sh`) the `ci-capacity*` case arm is removed (the cwd's checkout is used) | row 24 |
 | (`run-hook.sh`) a missing `ci-capacity*` hook takes the `usage-pace-*` fixed-JSON answer | row 25 |
 
@@ -954,7 +1070,11 @@ override reaches the child through the environment (P1).
 
 **Files:** Modify `scripts/check-stalled-work.py`, `scripts/mutations/check-stalled-work.json`.
 
-**Consumes:** `gh_runs`, `heavy_in_flight`, `load_table` from `ci-capacity.py`, loaded by path (P7).
+**Consumes:** `gh_in_flight`, `heavy_in_flight`, `load_table` from `ci-capacity.py`, loaded by path (P7).
+This line asks one question, how many heavy runs are in flight, so it calls the completeness source alone:
+five `--status` queries, issued together by `run_all`, and NOT `gh_recent` (second Phase 6, R5-3: six serial
+calls did not fit this hook's 15-second `DEADLINE_S`). What it gives up is a run whose status word is not
+among the five; the gate still sees that one within the recent 100.
 **Produces:** one new state, `OVER-CAPACITY`, in `STALLED_STATES` and in the FIRST tier of `HOOK_TIERS`
 (it is waste happening now), and a `runs=` parameter on `collect` (`scripts/check-stalled-work.py`, beside its
 `prs=`), threaded through `run` and `main` as `prs=` is. The runs call goes through `collect`'s `Budget`
@@ -962,7 +1082,10 @@ override reaches the child through the environment (P1).
 
 **The line.** `OVER-CAPACITY: <n> heavy CI runs in flight, limit <limit>: <branch> run <id>, …` with the
 action `cancel all but the front: gh run cancel <id>`. Reservations are not counted here: this line reports
-what GitHub is running. The runs query runs inside the hook's existing `Budget`.
+what GitHub is running. The five queries run inside the hook's existing `Budget`, each through `b.call`
+from its own thread (`Budget.call` holds no shared state but the deadline it reads; MEASURED: five 1-second
+children through it from five threads returned in about 1 second, and five 5-second children against a
+1-second `Budget` raised `CannotRun`).
 
 **Enumerated Behaviors**
 
@@ -972,12 +1095,13 @@ what GitHub is running. The runs query runs inside the hook's existing `Budget`.
 | 2 | One heavy run | one | no such line |
 | 3 | Light runs do not count | one heavy run plus the nightly sweep and a master push | no such line |
 | 4 | The limit is the table's | a fixture table with limit 2, two heavy runs; then three | no line; then a line |
-| 5 | The runs query cannot run | the REAL `ci_capacity.gh_runs` (loaded by path) given a fake `run` returning rc 1, so the exception raised is `ci_capacity.CannotRun`, not this script's own `CannotRun` class | one line saying the heavy-run count was NOT RUN and why; every other line of the check is unchanged (round-1 M5: the handler catches the class the real path raises) |
+| 5 | The runs query cannot run | the REAL `ci_capacity.gh_in_flight` (loaded by path) given a fake `run` returning rc 1, so the exception raised is `ci_capacity.CannotRun`, not this script's own `CannotRun` class | one line saying the heavy-run count was NOT RUN and why; every other line of the check is unchanged (round-1 M5: the handler catches the class the real path raises) |
 | 6 | The line survives the hook's line cap | `--hook` with nine other items | the `OVER-CAPACITY` line is among the lines printed |
 | 7 | Branch names are shaped | a run whose branch holds a plan-like slug | the printed text passes through `shape` |
 | 8 | The count is the gate's count | the same runs list given to `ci-capacity.heavy_in_flight` and to this line | the two numbers are equal, at two different lists in ONE case |
+| 9 | The line asks five queries, together (second Phase 6, R5-3) | the REAL `ci_capacity.gh_in_flight` given a fake `run` that records each argv and waits on a `threading.Barrier(5, timeout=5)` | exactly five argvs, each with `--status`, none without; the call returns (a sixth or a serial call breaks the barrier) |
 
-- [ ] **Step 1: Write rows 1–8 as failing cases** in `check-stalled-work.py`'s self-test.
+- [ ] **Step 1: Write rows 1–9 as failing cases** in `check-stalled-work.py`'s self-test.
 - [ ] **Step 2: Run** `python3 scripts/check-stalled-work.py --self-test`. Expected: rc 1 on the new cases only.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run it.** Expected: rc 0, the docstring's count raised by the number of new cases.
@@ -990,6 +1114,7 @@ what GitHub is running. The runs query runs inside the hook's existing `Budget`.
 | the limit is the literal 1 | row 4 |
 | `CannotRun` from the runs query prints nothing | row 5 |
 | `OVER-CAPACITY` moves to the last tier | row 6 |
+| the line calls `gh_runs` (six queries) instead of `gh_in_flight` | row 9 |
 
 - [ ] The standard per-task footer, with `--only scripts/check-stalled-work.py`.
 
@@ -1316,6 +1441,13 @@ nothing but changes `ci.yml`: expect the script to answer for itself, and treat 
 
 - The command reader is a second reader of `git push` beside `block-default-branch-push.sh`. They answer
   different questions; doubt counts in this one. A shape neither has met is Review Focus 1.
+- **The reader sees what the text SPELLS** (P18). A start whose words are not in the command text is not
+  seen: a variable or quote-spliced spelling (`g''h pr create`, `$TOOL pr create` where the assignment is
+  elsewhere), a script (`bash deploy.sh`, a heredoc fed to `python3`), an alias, another client (`hub`,
+  `curl` to the API), a git hook. These are §5.4's bound, restated; S1b is what covers them. In the other
+  direction, text that spells a start and has no proof is counted though it starts nothing (Task 3 row 40).
+  The proofs of Task 3 step 5 are a closed list of claims that a command executes nothing it is given; a
+  wrong entry there admits, which is why each entry has a row and the list is short.
 - The gate reads GitHub at one moment; a base that moves between the fetch and the push can make the local
   merge answer differ from GitHub's. Task 8's line is the lagging check.
 - The reservation covers one clone. Another clone, another machine and the web page are covered only by S1b.
@@ -1341,9 +1473,11 @@ nothing but changes `ci.yml`: expect the script to answer for itself, and treat 
   blocks, and whether the model sees that line is NOT MEASURED. A parser bug (Task 5 step 3 raising) is the
   opposite failure: it denies every trigger-word command, `gh pr merge` among them, until the override is
   typed (Task 5 row 27).
-- The heavy count reads the newest 100 `CI` runs. A heavy run in flight that is older than 100 newer `CI`
-  runs is missed when the 100th row is completed (round-3 C5 narrowed this from 100 runs of every workflow;
-  it is not closed). `pr-reopen` holds a null-branch reservation to 600 seconds (round-3 C4).
+- The heavy count is complete for the five in-flight status words `gh` lists (`IN_FLIGHT_STATUSES`), each
+  answer certifying itself, whatever the run's age. A run in an in-flight status that is NOT one of the five
+  is counted only while it is among the newest 100 `CI` runs. That the status filter matches a re-run's
+  CURRENT status is RECORDED, not measured; Task 9 Step 7's live check is where it shows. `pr-reopen` holds
+  a null-branch reservation to 600 seconds (round-3 C4).
 
 ## Post-Plan Gate
 
@@ -1365,4 +1499,10 @@ reviewer to REFUTE, not confirm:
    (rows 9, 21, 26, 28), and that no shell file can deny at all (rows 16, 23, 25) — the three not-gated
    states of *Bounds* are the accepted price, not a finding;
 8. that S1b cannot proceed with a post-hook correlated by anything but a measured `tool_use_id` (Task 11's
-   precondition, row 12).
+   precondition, row 12);
+9. that no command whose TEXT spells a start (`has_trigger` true for the segment) is admitted at the limit
+   unless a proof of Task 3 step 5 holds and that proof is sound, i.e. the command really executes nothing
+   it is given (rows 36–39). A start the text does not spell is the stated bound, not a finding; a refusal
+   of a command that starts nothing is P18's stated price, not a finding;
+10. that the heavy count has ONE completeness source: no rule tests the size of the recent-100 answer, and
+    no path returns a count when one of the five status answers failed or was full (Task 2 rows 5, 15, 17).
