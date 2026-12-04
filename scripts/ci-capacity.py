@@ -24,7 +24,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 91 cases
+    python3 scripts/ci-capacity.py --self-test  # 144 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -91,31 +91,68 @@ class Start(NamedTuple):
 
 # --- the resource table -----------------------------------------------------------------------------------
 
-_TABLE_KEYS = (("schema",), ("runner_slots", "value"), ("heavy_jobs_per_heavy_run", "value"),
-               ("heavy_runs_in_flight", "limit"), ("not_limited",))
+TABLE_SCHEMA = 1
+# The table's whole shape: each object's keys, exactly. A key outside these, or one missing, is CannotRun.
+_TABLE_KEYS = ("schema", "runner_slots", "heavy_jobs_per_heavy_run", "heavy_runs_in_flight", "not_limited")
+_COUNT_KEYS = {"runner_slots": "value", "heavy_jobs_per_heavy_run": "value", "heavy_runs_in_flight": "limit"}
+_NOT_LIMITED_COUNTS = ("jobs", "jobs_at_once")
+
+
+def _count(v) -> bool:
+    """An integer >= 1, and not a bool (`True` is an int in Python)."""
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
 def load_table(path) -> dict:
-    """The resource table. A missing key, a non-integer count, or a limit below 1 is CannotRun naming the key."""
+    """The resource table, validated WHOLE (fail loud, never a number from a malformed table): an unreadable file
+    or text, a document that is not an object, a missing or unknown key at any level, `schema` other than 1, a
+    count that is not an integer >= 1 (1.5, `true`, "1" and 0 included), or a `not_limited` that is not a list of
+    objects each naming a distinct `what` and exactly one count — each is CannotRun naming the file or the key."""
+    def bad(msg):
+        return CannotRun(f"the resource table {path}: {msg}")
+
     try:
         doc = json.loads(Path(path).read_text())
     except (OSError, ValueError) as exc:
         raise CannotRun(f"the resource table {path} cannot be read: {exc}") from None
     if not isinstance(doc, dict):
-        raise CannotRun(f"the resource table {path} is not a JSON object")
-    for keys in _TABLE_KEYS:
-        node = doc
-        for k in keys:
-            if not isinstance(node, dict) or k not in node:
-                raise CannotRun(f"the resource table {path} has no key {'.'.join(keys)}")
-            node = node[k]
-    limit = doc["heavy_runs_in_flight"]["limit"]
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
-        raise CannotRun(f"the resource table {path}: heavy_runs_in_flight.limit is {limit!r}, not an integer >= 1")
-    for keys in (("runner_slots", "value"), ("heavy_jobs_per_heavy_run", "value")):
-        v = doc[keys[0]][keys[1]]
-        if not isinstance(v, int) or isinstance(v, bool) or v < 1:
-            raise CannotRun(f"the resource table {path}: {'.'.join(keys)} is {v!r}, not an integer >= 1")
+        raise bad("the document is not a JSON object")
+    for k in _TABLE_KEYS:
+        if k not in doc:
+            raise bad(f"has no key {k}")
+    for k in doc:
+        if k not in _TABLE_KEYS:
+            raise bad(f"unknown key {k}")
+    if type(doc["schema"]) is not int or doc["schema"] != TABLE_SCHEMA:
+        raise bad(f"schema is {doc['schema']!r}, not {TABLE_SCHEMA}")
+    for top, count in _COUNT_KEYS.items():
+        node = doc[top]
+        if not isinstance(node, dict):
+            raise bad(f"{top} is {node!r}, not an object")
+        if set(node) != {count, "source"}:
+            raise bad(f"{top} has keys {sorted(node)}, not {sorted([count, 'source'])}")
+        if not _count(node[count]):
+            raise bad(f"{top}.{count} is {node[count]!r}, not an integer >= 1")
+        if not isinstance(node["source"], str):
+            raise bad(f"{top}.source is {node['source']!r}, not a string")
+    rows = doc["not_limited"]
+    if not isinstance(rows, list) or not rows:
+        raise bad(f"not_limited is {rows!r}, not a non-empty list")
+    seen = set()
+    for i, row in enumerate(rows):
+        where = f"not_limited[{i}]"
+        if not isinstance(row, dict):
+            raise bad(f"{where} is {row!r}, not an object")
+        counts = [c for c in _NOT_LIMITED_COUNTS if c in row]
+        if len(counts) != 1 or set(row) != {"what", "source", counts[0]}:
+            raise bad(f"{where} has keys {sorted(row)}, not what, source and one of {list(_NOT_LIMITED_COUNTS)}")
+        if not isinstance(row["what"], str) or not row["what"] or row["what"] in seen:
+            raise bad(f"{where}.what is {row['what']!r}, not a distinct non-empty string")
+        seen.add(row["what"])
+        if not isinstance(row["source"], str):
+            raise bad(f"{where}.source is {row['source']!r}, not a string")
+        if not _count(row[counts[0]]):
+            raise bad(f"{where}.{counts[0]} is {row[counts[0]]!r}, not an integer >= 1")
     return doc
 
 
@@ -503,19 +540,30 @@ def _on_block(text: str) -> list:
     return out
 
 
+# A `pull_request` KEY, bare or quoted, anywhere on a line (a flow map `{pull_request: ...}` puts it mid-line);
+# `pull_request_target:` is not one.
+_PR_KEY = re.compile(r"""(?<![\w-])["']?pull_request["']?\s*:""")
+_TYPES_KEY = re.compile(r"""^["']?types["']?\s*:""")
+
+
 def pull_request_types(text: str) -> list:
     """Each `types:` filter under a `pull_request` trigger. A filter means some pull-request event starts NO run,
-    which this gate's rule does not model, so the case wants the repository's files to report none."""
+    which this gate's rule does not model, so the case wants the repository's files to report none. Read in the
+    block form, the inline form (`pull_request: {types: [...]}`) and a flow map (`on: {pull_request: {types:
+    [...]}}`): a line whose `pull_request` key is followed on that line by `types` is reported (a later sibling's
+    `types` in the same flow map is reported too: over-reporting only turns the case red)."""
     found, pr_indent = [], None
     for ind, line in _on_block(text):
         if pr_indent is not None and ind <= pr_indent:
             pr_indent = None
-        if re.match(r"^pull_request\s*:", line):
-            pr_indent = ind
-            if "types" in line.split(":", 1)[1]:
+        m = _PR_KEY.search(line)
+        if m:
+            if re.search(r"\btypes\b", line[m.end():]):
                 found.append(line)
+            if m.start() == 0:
+                pr_indent = ind
             continue
-        if pr_indent is not None and re.match(r"^types\s*:", line):
+        if pr_indent is not None and _TYPES_KEY.match(line):
             found.append(line)
     return found
 
@@ -531,7 +579,10 @@ def _shards(text: str, job: str) -> list:
     lists = [m.group(1) for m in re.finditer(r"^\s*shard:\s*\[([^\]]*)\]", block, re.M)]
     if len(lists) != 1:
         raise CannotRun(f"job {job!r} has {len(lists)} `shard: [...]` lines, not one")
-    return [s.strip() for s in lists[0].split(",") if s.strip()]
+    shards = [s.strip() for s in lists[0].split(",")]
+    if not lists[0].strip() or not all(shards):
+        raise CannotRun(f"job {job!r} has the shard list [{lists[0]}]: empty, or an empty element")
+    return shards
 
 
 def _job_block(text: str, job: str) -> str:
@@ -561,6 +612,19 @@ def ci_schedule_parallel(ci_text: str) -> int:
     if len(m) != 1:
         raise CannotRun(f"ci.yml has {len(m)} schedule `max-parallel` values, not one")
     return int(m[0])
+
+
+def ci_job_names(ci_text: str) -> list:
+    """The names of the jobs under ci.yml's top-level `jobs:`, in order."""
+    names, inside = [], False
+    for line in ci_text.splitlines():
+        if _indent(line) == 0 and _code(line):
+            inside = _code(line) == "jobs:"
+            continue
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*(#.*)?$", line)
+        if inside and m:
+            names.append(m.group(1))
+    return names
 
 
 def strace_jobs(strace_text: str) -> int:
@@ -641,7 +705,11 @@ def _self_test_body() -> int:
          decide(st("none", counts=False), [wr()], [], 1), "ADMIT")
 
     # rows 9-12: the table against the workflow files
-    table = load_table(TABLE)
+    try:                                   # a table the loader refuses is red HERE, not a crash of the suite
+        table, table_err = load_table(TABLE), None
+    except CannotRun as exc:
+        table, table_err = json.loads(TABLE.read_text()), str(exc)
+    case("rows 9-13: load_table accepts the repository's table", table_err, None)
     ci_text = (WORKFLOWS / "ci.yml").read_text()
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
@@ -650,6 +718,38 @@ def _self_test_body() -> int:
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
+    sweep = "  mutation-sweep:\n    strategy:\n      matrix:\n"
+    case("row 9: a repeated shard is a job of its own: verify + [1, 1, 2] is 4",
+         ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n" + sweep + "        shard: [1, 1, 2]\n"), 4)
+
+    def scan_err(fn, *args):
+        try:
+            return f"no CannotRun: {fn(*args)!r}"
+        except CannotRun as exc:
+            return str(exc)
+        except Exception as exc:
+            return f"NOT CannotRun: {type(exc).__name__}"
+
+    for name, text in (("an empty shard list []", "        shard: []\n"),
+                       ("a shard list with an empty element [1,,2]", "        shard: [1,,2]\n"),
+                       ("a shard list with a trailing empty element [1, 2, ]", "        shard: [1, 2, ]\n")):
+        err = scan_err(ci_heavy_jobs, "jobs:\n  verify:\n    runs-on: x\n" + sweep + text)
+        case(f"row 9: {name} is CannotRun naming the shard list", "shard list" in err, True)
+    err = scan_err(ci_heavy_jobs, "jobs:\n  verify:\n    runs-on: x\n" + sweep
+                   + "        shard: [1, 2]\n        shard: [3]\n")
+    case("row 9: a job with two shard lines is CannotRun", "2 `shard: [...]` lines" in err, True)
+    err = scan_err(ci_heavy_jobs, "jobs:\n  verify:\n    runs-on: x\n" + sweep + "        os: [a]\n")
+    case("row 9: a job with no shard line is CannotRun", "0 `shard: [...]` lines" in err, True)
+    err = scan_err(ci_heavy_jobs, "jobs:\n  verify:\n    x: 1\n  mutation-sweep:\n    x: 1\nother:\n        shard: [1]\n")
+    case("row 9: a shard line after the job's block ended is not the job's (CannotRun)",
+         "0 `shard: [...]` lines" in err, True)
+    err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
+    case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 39)",
+         ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
+    case("row 9: a job added to ci.yml is seen by the job-name scan",
+         ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
+         ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
     stale["heavy_jobs_per_heavy_run"]["value"] = 40
     case("row 9: a table whose 39 became 40 is drift against the real ci.yml",
@@ -664,6 +764,11 @@ def _self_test_body() -> int:
          table_drift(table, ci_text, strace_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1)),
          ["a strace-measure run: table 6, workflow 7"])
     case("row 10: the table's limit is 1", table["heavy_runs_in_flight"]["limit"], 1)
+    sched = "max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}"
+    err = scan_err(ci_schedule_parallel, sched + "\n" + sched.replace("12", "5") + "\n")
+    case("row 10: two schedule max-parallel values are CannotRun", "2 schedule `max-parallel`" in err, True)
+    err = scan_err(ci_schedule_parallel, "jobs:\n")
+    case("row 10: no schedule max-parallel value is CannotRun", "0 schedule `max-parallel`" in err, True)
 
     fixture_types = "name: X\non:\n  pull_request:\n    types: [ready_for_review]\n    branches: [master]\njobs:\n  a:\n    types: x\n"
     case("row 11: a types: filter under pull_request is reported",
@@ -672,26 +777,51 @@ def _self_test_body() -> int:
          pull_request_types("on:\n  pull_request: {types: [opened]}\n"), ["pull_request: {types: [opened]}"])
     case("row 11: a types: line outside the on: block is not reported",
          pull_request_types("on:\n  pull_request:\n    branches: [master]\njobs:\n  a:\n    types: [x]\n"), [])
+    case("row 11: a deeper types: line after the on: block closed is not reported",
+         pull_request_types("on:\n  pull_request:\n    branches: [master]\njobs:\n    types: [x]\n"), [])
+    case("row 11: a flow-map on: {pull_request: {types: [...]}} is reported",
+         pull_request_types("on: {pull_request: {types: [opened]}}\n"), ["{pull_request: {types: [opened]}}"])
+    case("row 11: a double-quoted \"pull_request\" key's types: is reported",
+         pull_request_types('on:\n  "pull_request":\n    types: [opened]\n'), ["types: [opened]"])
+    case("row 11: a single-quoted 'pull_request' key's inline types is reported",
+         pull_request_types("on:\n  'pull_request': {types: [opened]}\n"), ["'pull_request': {types: [opened]}"])
+    case("row 11: a types: under a sibling trigger after pull_request is not reported",
+         pull_request_types("on:\n  pull_request:\n    branches: [master]\n  issues:\n    types: [opened]\n"), [])
+    case("row 11: a types: under pull_request_target is not reported",
+         pull_request_types("on:\n  pull_request_target:\n    types: [opened]\n"), [])
     for wf in ("ci.yml", "schema-gates.yml", "strace-measure.yml"):
-        case(f"row 11: the repository's {wf} has no pull_request types: filter",
-             pull_request_types((WORKFLOWS / wf).read_text()), [])
+        wf_text = (WORKFLOWS / wf).read_text()
+        case(f"row 11: the repository's {wf} has no pull_request types: filter", pull_request_types(wf_text), [])
+        case(f"row 11: the repository's {wf} with a types: injected under its pull_request reports it",
+             pull_request_types(wf_text.replace("\n  pull_request:\n", "\n  pull_request:\n    types: [opened]\n", 1)),
+             ["types: [opened]"])
     case("row 12: workflow_dispatch under on: of CI is reported",
          dispatch_triggers("name: CI\non:\n  pull_request:\n  workflow_dispatch:\njobs:\n  a:\n"),
          ["workflow_dispatch:"])
     case("row 12: a workflow_dispatch only in a comment is not reported",
          dispatch_triggers("on:\n  # workflow_dispatch: is not here\n  pull_request:\n"), [])
+    case("row 12: a workflow_dispatch key after the on: block closed is not reported",
+         dispatch_triggers("on:\n  pull_request:\njobs:\n  workflow_dispatch:\n"), [])
     case("row 12: the real ci.yml has no dispatch trigger", dispatch_triggers(ci_text), [])
+    case("row 12: the real ci.yml with a workflow_dispatch injected under on: reports it",
+         dispatch_triggers(re.sub(r"^on:\n", "on:\n  workflow_dispatch:\n", ci_text, count=1, flags=re.M)),
+         ["workflow_dispatch:"])
 
     # row 13: a bad table
-    def load_err(doc):
+    def load_err(doc, raw=None, path=None):
+        """The CannotRun text, `None` when the table loads, or `NOT CannotRun: <type>` when another exception
+        escapes: so a guard whose loss crashes goes red as THIS case, never as a suite crash."""
         with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "t.json"
-            p.write_text(json.dumps(doc))
+            p = Path(path) if path else Path(d) / "t.json"
+            if not path:
+                p.write_text(json.dumps(doc) if raw is None else raw)
             try:
                 load_table(p)
                 return None
             except CannotRun as exc:
                 return str(exc)
+            except Exception as exc:
+                return f"NOT CannotRun: {type(exc).__name__}"
 
     good = json.loads(TABLE.read_text())
     missing = {k: v for k, v in good.items() if k != "heavy_runs_in_flight"}
@@ -703,6 +833,67 @@ def _self_test_body() -> int:
     err = load_err(low)
     case("row 13: a limit below 1 is CannotRun naming the key",
          err is not None and "heavy_runs_in_flight.limit" in err, True)
+    case("row 13: the repository's table loads", load_err(good), None)
+
+    def edited(fn):
+        doc = json.loads(json.dumps(good))
+        fn(doc)
+        return doc
+
+    def setter(*path_value):
+        *path, value = path_value
+
+        def fn(doc):
+            node = doc
+            for k in path[:-1]:
+                node = node[k]
+            node[path[-1]] = value
+        return fn
+
+    bad_tables = (
+        ("a limit of 1.5", setter("heavy_runs_in_flight", "limit", 1.5), "heavy_runs_in_flight.limit"),
+        ("a limit of true", setter("heavy_runs_in_flight", "limit", True), "heavy_runs_in_flight.limit"),
+        ("a limit of \"1\"", setter("heavy_runs_in_flight", "limit", "1"), "heavy_runs_in_flight.limit"),
+        ("a limit of -1", setter("heavy_runs_in_flight", "limit", -1), "heavy_runs_in_flight.limit"),
+        ("a heavy_jobs_per_heavy_run of \"39\"", setter("heavy_jobs_per_heavy_run", "value", "39"),
+         "heavy_jobs_per_heavy_run.value"),
+        ("a runner_slots of 0", setter("runner_slots", "value", 0), "runner_slots.value"),
+        ("a runner_slots that is a number, not an object", setter("runner_slots", 20), "runner_slots"),
+        ("a heavy_runs_in_flight with no limit", lambda d: d["heavy_runs_in_flight"].pop("limit"),
+         "heavy_runs_in_flight"),
+        ("a source that is not a string", setter("heavy_runs_in_flight", "source", 1), "heavy_runs_in_flight.source"),
+        ("an unknown key inside heavy_runs_in_flight", setter("heavy_runs_in_flight", "extra", 1),
+         "heavy_runs_in_flight"),
+        ("schema 2", setter("schema", 2), "schema"),
+        ("schema \"nonsense\"", setter("schema", "nonsense"), "schema"),
+        ("schema true", setter("schema", True), "schema"),
+        ("schema 1.0", setter("schema", 1.0), "schema"),
+        ("an unknown top-level key", setter("unexpected", 1), "unexpected"),
+        ("not_limited null", setter("not_limited", None), "not_limited"),
+        ("not_limited {}", setter("not_limited", {}), "not_limited"),
+        ("not_limited []", setter("not_limited", []), "not_limited"),
+        ("not_limited [1]", setter("not_limited", [1]), "not_limited[0]"),
+        ("a not_limited row with no what", lambda d: d["not_limited"][1].pop("what"), "not_limited[1]"),
+        ("a not_limited row with an unknown key", setter("not_limited", 2, "extra", 1), "not_limited[2]"),
+        ("a not_limited row with jobs \"6\"", setter("not_limited", 2, "jobs", "6"), "not_limited[2].jobs"),
+        ("a not_limited row with both counts", setter("not_limited", 0, "jobs_at_once", 3), "not_limited[0]"),
+        ("two not_limited rows with one what", setter("not_limited", 1, "what", "a push to master"),
+         "not_limited[1].what"),
+        ("a not_limited row whose source is not a string", setter("not_limited", 0, "source", None),
+         "not_limited[0].source"),
+    )
+    for name, fn, key in bad_tables:
+        err = load_err(edited(fn))
+        case(f"row 13: {name} is CannotRun naming {key}", err is not None and not err.startswith("NOT ")
+             and key in err, True)
+    err = load_err(None, raw=json.dumps([good]))
+    case("row 13: a JSON array document is CannotRun", err is not None and "not a JSON object" in err, True)
+    err = load_err(None, raw="{bad")
+    case("row 13: malformed JSON text is CannotRun naming the file", err is not None and "cannot be read" in err, True)
+    with tempfile.TemporaryDirectory() as d:
+        err = load_err(None, path=str(Path(d) / "absent.json"))
+    case("row 13: a missing table file is CannotRun naming the file", err is not None and "absent.json" in err
+         and "cannot be read" in err, True)
 
     _task2_cases(case)
 

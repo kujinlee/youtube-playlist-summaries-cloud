@@ -245,5 +245,122 @@
     "expect": [
       "T2 row 17: one failed status query is CannotRun, never the union of the rest"
     ]
+  },
+  {
+    "name": "the heavy-job count de-duplicates the shard list (a repeated shard is not a job)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return 1 + len(_shards(ci_text, \"mutation-sweep\"))\n",
+        "    return 1 + len(set(_shards(ci_text, \"mutation-sweep\")))\n"
+      ]
+    ],
+    "expect": [
+      "row 9: a repeated shard is a job of its own: verify + [1, 1, 2] is 4"
+    ]
+  },
+  {
+    "name": "a shard list with an empty element is read as the elements that remain",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not lists[0].strip() or not all(shards):\n",
+        "    shards = [x for x in shards if x]\n    if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 9: a shard list with an empty element [1,,2] is CannotRun naming the shard list"
+    ]
+  },
+  {
+    "name": "ci_heavy_jobs no longer requires a verify job",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    _job_block(ci_text, \"verify\")\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "row 9: a ci.yml with no verify job is CannotRun naming verify"
+    ]
+  },
+  {
+    "name": "the pull_request key is matched only bare and at the start of a line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        m = _PR_KEY.search(line)\n",
+        "        m = re.match(r\"pull_request\\s*:\", line)\n"
+      ]
+    ],
+    "expect": [
+      "row 11: a flow-map on: {pull_request: {types: [...]}} is reported"
+    ]
+  },
+  {
+    "name": "a count is any number >= 1 (1.5 admitted)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return isinstance(v, int) and not isinstance(v, bool) and v >= 1\n",
+        "    return v >= 1\n"
+      ]
+    ],
+    "expect": [
+      "row 13: a limit of 1.5 is CannotRun naming heavy_runs_in_flight.limit"
+    ]
+  },
+  {
+    "name": "malformed JSON text escapes as ValueError, not CannotRun",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    except (OSError, ValueError) as exc:\n        raise CannotRun(f\"the resource table",
+        "    except OSError as exc:\n        raise CannotRun(f\"the resource table"
+      ]
+    ],
+    "expect": [
+      "row 13: malformed JSON text is CannotRun naming the file"
+    ]
+  },
+  {
+    "name": "the schema check is removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if type(doc[\"schema\"]) is not int or doc[\"schema\"] != TABLE_SCHEMA:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 13: schema 2 is CannotRun naming schema"
+    ]
+  },
+  {
+    "name": "an unknown top-level key is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for k in doc:\n        if k not in _TABLE_KEYS:\n",
+        "    for k in ():\n        if k not in _TABLE_KEYS:\n"
+      ]
+    ],
+    "expect": [
+      "row 13: an unknown top-level key is CannotRun naming unexpected"
+    ]
+  },
+  {
+    "name": "not_limited is not checked to be a non-empty list",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not isinstance(rows, list) or not rows:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 13: not_limited null is CannotRun naming not_limited"
+    ]
   }
 ]
