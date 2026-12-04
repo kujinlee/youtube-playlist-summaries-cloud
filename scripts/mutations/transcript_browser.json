@@ -1,0 +1,172 @@
+[
+  {
+    "name": "the section title is no longer escaped — a <script> in a transcript would run in the page",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            title = html.escape(s[\"text\"].strip().replace(\"\\n\", \" \")[:160])",
+        "            title = s[\"text\"].strip().replace(\"\\n\", \" \")[:160]"
+      ]
+    ],
+    "expect": [
+      "render: the owner's text is ESCAPED — a <script> in a transcript never runs in the page"
+    ]
+  },
+  {
+    "name": "the days bound widens to 0..99 — a refresh of 0 or 31 days is accepted",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not 1 <= raw <= MAX_DAYS:",
+        "    if not 0 <= raw <= 99:"
+      ]
+    ],
+    "expect": [
+      "refresh: days outside 1..30, or not an integer, is 400 and the page is untouched"
+    ]
+  },
+  {
+    "name": "a bool is no longer refused — `true` is read as 1 day",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if isinstance(raw, bool) or not isinstance(raw, (int, str)):",
+        "    if not isinstance(raw, (int, str)):"
+      ]
+    ],
+    "expect": [
+      "refresh: days outside 1..30, or not an integer, is 400 and the page is untouched"
+    ]
+  },
+  {
+    "name": "the per-record cut is dropped — an old record in a fresh file is shown",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "                if t is None or t < since or d.get(\"isSidechain\"):",
+        "                if t is None or d.get(\"isSidechain\"):"
+      ]
+    ],
+    "expect": [
+      "days: 2 days leaves out a five-day-old session and a four-day-old record in a fresh file; 7 takes both"
+    ]
+  },
+  {
+    "name": "a missing transcript directory is no longer CANNOT RUN — an empty page is written instead",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not projects.is_dir():\n        raise CannotRun",
+        "    if False:\n        raise CannotRun"
+      ]
+    ],
+    "expect": [
+      "missing transcript dir: GET is 500 CANNOT RUN naming the directory, and no page is written",
+      "missing transcript dir: a refresh is 500 CANNOT RUN too"
+    ]
+  },
+  {
+    "name": "the refusal of a path git would track is dropped — the page can land on a committable path",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if rc == 1 or inside == 0:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "git-ignored: an output path git would TRACK is refused, and nothing is written there"
+    ]
+  },
+  {
+    "name": "the self-ignoring marker is never written — the page relies on the root .gitignore alone",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if out.parent.parts[-2:] == pathlib.PurePath(OUT_REL).parent.parts:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "git-ignored: the default output path is under .cache/transcripts and git check-ignore accepts it"
+    ]
+  },
+  {
+    "name": "the self-ignoring marker is written into ANY directory — docs/ would ignore itself and the refusal never fires",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " == pathlib.PurePath(OUT_REL).parent.parts:",
+        " == out.parent.parts[-2:]:"
+      ]
+    ],
+    "expect": [
+      "git-ignored: an output path git would TRACK is refused, and nothing is written there"
+    ]
+  },
+  {
+    "name": "a failed build is not recorded — the page served after it looks fresh",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    STATE[\"error\"] = (now().strftime(\"%m-%d %H:%M\"), msg)",
+        "    STATE[\"error\"] = None"
+      ]
+    ],
+    "expect": [
+      "failure: the page still served says the refresh FAILED and is from an earlier build"
+    ]
+  },
+  {
+    "name": "a good refresh does not clear the failure — the banner outlives the fix",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        info = build(days)\n        STATE[\"error\"] = None",
+        "        info = build(days)"
+      ]
+    ],
+    "expect": [
+      "failure: a good build clears the failure banner"
+    ]
+  },
+  {
+    "name": "the GET never shows a recorded failure",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if STATE.get(\"error\"):\n        when, msg",
+        "    if False:\n        when, msg"
+      ]
+    ],
+    "expect": [
+      "failure: the page still served says the refresh FAILED and is from an earlier build"
+    ]
+  },
+  {
+    "name": "the built stamp is a constant — a refresh cannot be told from the page it replaced",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "f'<meta name=\"transcripts-built\" content=\"{built.isoformat(timespec=\"seconds\")}\">'",
+        "f'<meta name=\"transcripts-built\" content=\"2000-01-01T00:00:00\">'"
+      ]
+    ],
+    "expect": [
+      "refresh: rebuilds — the built time moves and a new session appears"
+    ]
+  },
+  {
+    "name": "the busy check is dropped — a second refresh is not refused while a build runs",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not LOCK.acquire(blocking=False):\n        return 409",
+        "    if not LOCK.acquire(blocking=False) and False:\n        return 409"
+      ]
+    ],
+    "expect": [
+      "refresh: while a build runs, a second one is refused 409 — one build at a time"
+    ]
+  }
+]

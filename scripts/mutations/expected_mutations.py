@@ -2894,4 +2894,8 @@ EXPECTED_MUTATIONS = {
     # verbs); the invocation/read shared dedup (m6). ⟳ 2026-11-23 option 1 (owner): 228 -> 232 — a stop below the
     # install depth is NOT JUDGED (dropped / a named part / beside a judged line / emitted under the judged kind).
     "scripts/check-publishability.py": 233,  # 232 -> 233 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
+    # 2026-12-04, side job transcript-page: the explainer server's /transcripts page arrives WITH its manifest —
+    # escaping, the days bound, the per-record cut, CANNOT RUN, the git-ignore refusal and its marker scope,
+    # the failure banner's set/clear/show, the built stamp, and one-build-at-a-time.
+    "scripts/transcript_browser.py": 13,
 }

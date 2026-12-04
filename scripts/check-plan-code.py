@@ -6930,7 +6930,9 @@ def _self_test_body() -> int:
                                       # ⟳ PR #496 r2 X1: the sweep-red alert, out of shell into a tested helper.
                                       # backlog #588: the sweep's cost-table generator, with its manifest.
                                       "scripts/sweep-costs.py",
-                                      "scripts/sweep-red-alert.py"])
+                                      "scripts/sweep-red-alert.py",
+                                      # 2026-12-04, side job transcript-page: the /transcripts page, with its manifest.
+                                      "scripts/transcript_browser.py"])
     # A literal on purpose: its whole job is that the total cannot move without
     # someone deciding it should. 44 → 53 when the round-1-carried M5 finding added
     # 9 entries for `gen-dashboard.py` (the file had grown 32% with the manifest

@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 438 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 444 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1319,7 +1319,7 @@ def index_html(root: pathlib.Path, pages: list[tuple[str, float]] | None = None,
         "h1{font-size:1.4rem}li{margin:.4rem 0}span{color:var(--ink-soft);font-size:.85rem}"
         "code{background:#0001;padding:.1em .35em;border-radius:4px}"
         + page_chrome.chrome_css() + "</style>"
-        "<h1>Explainers</h1>"
+        '<h1>Explainers <a href="/transcripts" style="font-size:.9rem;font-weight:normal">· transcripts</a></h1>'
         # NO stamp and NO refresh, deliberately: this page is rendered per REQUEST, so it
         # cannot be stale and there is no generator to call. A stamp answers "is this out
         # of date?" — a question this page cannot have. Only the theme control applies.
@@ -1512,6 +1512,20 @@ SERVE_TOKEN = ""
 
 
 STOP = "/__stop"
+# The transcript browser (scripts/transcript_browser.py owns the page, its build and both answers). Private text, so
+# the GET gets the POST rule too: a rebound Host or another site's Origin is refused, exactly as `/__whoami` is.
+TRANSCRIPTS = "/transcripts"
+TRANSCRIPTS_REFRESH = "/transcripts/refresh"
+
+
+def _transcript_module():
+    """The transcript browser, imported LAZILY: it is this repository's private tooling, not part of the server a
+    plugin ships, so a copy of the server without it still starts — and its two routes say CANNOT RUN instead."""
+    try:
+        import transcript_browser
+    except ImportError as exc:
+        return None, f"CANNOT RUN — scripts/transcript_browser.py is not beside this server ({exc})"
+    return transcript_browser, ""
 _NONCE_RE = re.compile(r"[0-9a-f]{32,128}")
 
 
@@ -2887,6 +2901,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(403, b"refused: cross-site", "text/plain; charset=utf-8")
             nonce = urllib.parse.parse_qs(self.path.partition("?")[2]).get("nonce", [""])[0]
             return self._send(200, whoami_body(nonce), "application/json")
+        if path == TRANSCRIPTS:
+            foreign = cross_site(self.headers.get("Origin"), self.headers.get("Host"))
+            if foreign:
+                return self._send(403, b"refused: cross-site", "text/plain; charset=utf-8")
+            tb, why = _transcript_module()
+            code, body = tb.page_response() if tb else (500, why.encode())
+            return self._send(code, body, "text/html; charset=utf-8" if tb else "text/plain; charset=utf-8")
         if path in ("/", "/latest"):
             # ⟳ backlog #627 r1 (Codex 3): both copies' pages, so a page merged but not in the working tree is
             # listed and can be /latest. The index names its source too.
@@ -3125,7 +3146,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         route = self.path.split("?", 1)[0]
-        if route not in ("/questions", "/regenerate", STOP):
+        if route not in ("/questions", "/regenerate", STOP, TRANSCRIPTS_REFRESH):
             return self._send(404, b"not found", "text/plain; charset=utf-8")
         if cross_site(self.headers.get("Origin"), self.headers.get("Host")):
             return self._send(403, b"refused: this POST did not come from a page this server served. "
@@ -3146,6 +3167,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._regenerate(payload)
         if route == STOP:
             return self._stop(payload)
+        if route == TRANSCRIPTS_REFRESH:
+            tb, why = _transcript_module()
+            code, body = tb.refresh_response(payload) if tb else (500, json.dumps({"ok": False, "error": why}).encode())
+            return self._send(code, body, "application/json")
         # Reject rather than record "(empty)" — see question_text(). The 400 body names the key,
         # because the measured failure was a caller sending the RIGHT question under the WRONG name.
         if question_text(payload) is None:
@@ -4908,6 +4933,73 @@ def _registration_cases(case) -> None:
          "names another runner and then is corrupted — three 200s, the startup runner ran three times, the other "
          "never, no traceback",
          lambda: _changed_under() == (0, [200, 200, 200], 3, False, False))
+
+
+def _transcript_cases(case) -> None:
+    """The transcript browser's two routes and the index link (scripts/transcript_browser.py owns the page and its
+    own suite; these cases assert only the WIRING here). Synthetic fixtures only — never a real transcript."""
+    import tempfile as _tf
+    tb, why = _transcript_module()
+    assert tb, why
+
+    def drive(method, route, *, origin=None, host="127.0.0.1:7391", payload=None):
+        got = {}
+        h = object.__new__(Handler)
+        h.path = route
+        raw = b"" if payload is None else json.dumps(payload).encode()
+        h.headers = {"Content-Length": str(len(raw)), "Host": host, **({"Origin": origin} if origin else {})}
+        h.rfile = io.BytesIO(raw)
+        h._send = lambda code, body, ctype: got.update(code=code, body=body, ctype=ctype)
+        (h.do_GET if method == "GET" else h.do_POST)()
+        return got.get("code"), got.get("body", b"")
+
+    td = pathlib.Path(_tf.mkdtemp(prefix="transcripts-"))
+    proj = tb._world(td, tb.now())
+    saved = (dict(tb.CONFIG), dict(tb.STATE))
+    outs: list[pathlib.Path] = []
+
+    def out_now() -> pathlib.Path:
+        return outs[-1]
+
+    def with_world(fn):
+        def run():
+            outs.append(td / f"repo{len(outs)}" / tb.OUT_REL)   # a fresh output per case: "builds nothing" is per case
+            tb.CONFIG.update(out=out_now(), projects=proj)
+            tb.STATE["error"] = None
+            try:
+                return fn()
+            finally:
+                tb.CONFIG.clear(); tb.CONFIG.update(saved[0])
+                tb.STATE.clear(); tb.STATE.update(saved[1])
+        return run
+
+    case("transcripts: the index header links /transcripts",
+         lambda: 'href="/transcripts"' in index_html(pathlib.Path(td), pages=[]))
+    case("transcripts: a foreign Origin's GET /transcripts is 403 and builds nothing",
+         with_world(lambda: (drive("GET", "/transcripts", origin="https://evil.example")[0], out_now().exists())
+                    == (403, False)))
+    case("transcripts: GET /transcripts builds the page on first request and serves it with the Refresh bar",
+         with_world(lambda: (lambda r: (r[0], b'id="tb-refresh"' in r[1], b"fixture question about widgets" in r[1]))(
+             drive("GET", "/transcripts")) == (200, True, True)))
+    case("transcripts: a same-origin POST /transcripts/refresh rebuilds (200), bad days is 400",
+         with_world(lambda: (drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7391",
+                                   payload={"days": 2})[0],
+                             drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7391",
+                                   payload={"days": 31})[0]) == (200, 400)))
+    def without_module():
+        held = sys.modules.get("transcript_browser")
+        sys.modules["transcript_browser"] = None   # an import of it now raises ImportError, as in a shipped copy
+        try:
+            g = drive("GET", "/transcripts")
+            p = drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7391", payload={"days": 2})
+        finally:
+            sys.modules["transcript_browser"] = held
+        return (g[0], b"CANNOT RUN" in g[1], p[0], b"CANNOT RUN" in p[1]) == (500, True, 500, True)
+
+    case("transcripts: a server copy WITHOUT transcript_browser.py answers both routes 500 CANNOT RUN", without_module)
+    case("transcripts: a foreign Origin's POST /transcripts/refresh is 403 and builds nothing",
+         with_world(lambda: (drive("POST", "/transcripts/refresh", origin="https://evil.example",
+                                   payload={"days": 2})[0], out_now().exists()) == (403, False)))
 
 
 def _self_test() -> int:
@@ -8105,6 +8197,7 @@ def _self_test_body() -> int:
         _copy_guard_cases(case)   # plan Task 2, backlog #762
         _copy_mechanism_cases(case)   # plan Task 2, backlog #762: the moved code's mutation cases
         _registration_cases(case)   # plan Task 3, backlog #762: the registered runner's tables
+        _transcript_cases(case)   # the transcript browser's routes and index link
 
         for name, fn in cases:
             try:
