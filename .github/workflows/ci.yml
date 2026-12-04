@@ -79,10 +79,14 @@ jobs:
       # Measured: full history is ~0.85s and ~3.7MB over 1,398 commits, and nothing else in
       # this workflow reads git history.
       - uses: actions/checkout@v4
+        # backlog #360 step cap: max 21 s over 159 verify jobs 2026-11-27..12-03; max(2x, max + 3 min) = 4 min.
+        timeout-minutes: 4
         with:
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
+        # backlog #360 step cap: max 23 s over 159 verify jobs 2026-11-27..12-03 (cache miss); max(2x, max + 3 min) = 4 min.
+        timeout-minutes: 4
         with:
           # Matches the Dockerfile (node:22-bookworm-slim) so CI runs the
           # production runtime, not whatever is on the dev machine.
@@ -108,6 +112,8 @@ jobs:
       # `scripts/check-python-pin.py` asserts the pin actually TOOK EFFECT here, and tells a
       # developer when their local interpreter differs from it.
       - uses: actions/setup-python@v5
+        # backlog #360 step cap: max 1 s over 159 verify jobs 2026-11-27..12-03 (tool cache); max(2x, max + 3 min) = 4 min.
+        timeout-minutes: 4
         with:
           python-version: '3.12'
 
@@ -376,15 +382,21 @@ jobs:
         run: python3 scripts/check-python-pin.py --self-test
 
       - name: Install dependencies
+        # backlog #360 step cap: max 22 s over 159 verify jobs 2026-11-27..12-03; max(2x, max + 3 min) = 4 min.
+        timeout-minutes: 4
         run: npm ci
 
       - name: Typecheck
+        # backlog #360 step cap: max 11 s over 20 verify runs 2026-12-02..03; max(2x, max + 3 min) = 4 min.
+        timeout-minutes: 4
         run: npx tsc --noEmit
 
       # --json --outputFile is what makes the counts MEASURABLE rather than asserted: the next step
       # compares the roadmap's stated numbers against this file. Without it, the roadmap's
       # "2703 unit / 267 suites" is a claim nobody re-reads, and it had already drifted to 2690.
       - name: Unit and component tests
+        # backlog #360 step cap: max 29 s over 159 verify jobs 2026-11-27..12-03; max(2x, max + 3 min) = 4 min.
+        timeout-minutes: 4
         run: npm test -- --ci --json --outputFile=jest-results.json
 
       # The roadmap states the size of the safety net. This makes that statement fail when it drifts.
@@ -803,6 +815,11 @@ jobs:
       # Backlog #487: the suites run four at a time (ubuntu-latest has 4 vCPUs; the script caps the
       # pool at the host's cores). Serially this step took 167-197 s. It still RE-RUNS every suite.
       - name: Declared self-test counts match the suites
+        # backlog #360 step cap: max 292 s over 159 verify jobs 2026-11-27..12-03, growing ~8 s/day. The INNER bound owns
+        # this step: check-selftest-counts gives each suite 600 s (run_self_test) and names a hung one, but only in the
+        # end-of-run report. The cap is 600 s + the normal run (292 s) -> 15 min, so ONE hang that starts early is named;
+        # two hangs, or a late one, can still be cut off by the cap, and then only this step is named (backlog #802).
+        timeout-minutes: 15
         run: python3 scripts/check-selftest-counts.py --jobs 4
 
       - name: check-selftest-counts self-test
@@ -949,12 +966,19 @@ jobs:
       # artifact is in a component or a reasoned exclusion, and no glob exclusion hides a file a
       # package executes. The map is checked against the tree this run checked out.
       - name: check-shipping-sets self-test
+        # backlog #360 step cap: max 159 s over 159 verify jobs 2026-11-27..12-03; max(2x, max + 3 min) = 339 s -> 6 min.
+        timeout-minutes: 6
         run: python3 scripts/check-shipping-sets.py --self-test
       # Explain-plugin wave 1 (backlog #762, plan Task 1): every measured target is a named, re-runnable case. The
       # ratchet: a target that is MET but not in --require exits 1, so --require grows as each slice lands.
       - name: check-explain-wave1 self-test
         run: python3 scripts/check-explain-wave1.py --self-test
       - name: explain wave-1 targets hold (the ratchet)
+        # backlog #360 step cap: max 112 s over 20 verify runs 2026-12-02..03. The INNER bound owns this step:
+        # check-explain-wave1 gives each child 240 s (fetch_suite) and prints each result as it ends. The cap is 240 s +
+        # the normal run (112 s) = 352 s -> 6 min, so ONE hang that starts early is named; a second hang, or a late one,
+        # can still be cut off by the cap, and then only this step is named.
+        timeout-minutes: 6
         run: python3 scripts/check-explain-wave1.py --run --require closure-brief-compose,refresh-everything-present,get-root,closure-skill,closure-server,refresh-no-registration,refresh-generator-absent,refresh-unknown-key,bad-registration-refuses-start,stop-under-bad-registration,closure-generator,closure-runner,generator-suite-without-hook,hook-suite-without-hook,subset-gate-closed,subset-gate-fires,server-suite-wave1-only,page-root-per-project
       # The /features regen hook's four cases ship with the hook (explain wave 1, plan Task 5; backlog #762): this
       # step is the caller of check-regen-features-hook.py, whose --self-test is its whole interface.
