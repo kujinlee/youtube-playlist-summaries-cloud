@@ -725,6 +725,14 @@ def self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     passed, failed = 0, []
 
@@ -736,6 +744,22 @@ def _self_test_body() -> int:
         else:
             failed.append(name)
             print(f"[FAIL] {name}: got {got!r}, want {want!r}")
+
+    def ran_to_end(name, thunk):
+        """`thunk()`; a crash in it is a NAMED red case, never a silent stop."""
+        try:
+            thunk()
+        except Exception as exc:  # noqa: BLE001 - a crash in the world is a named red case, never a silent stop
+            case(name, _raised(exc), "no exception")
+
+    # backlog #798 r1 M2: the probe drives THIS suite's crash runner with a block that raises, and reads the `[FAIL]`
+    # line it printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge)
+    # — so the old f-string back in the runner's `except` turns this case red. Compared to True; no case name holds
+    # the delimiter. `failed` is a list: restored in place.
+    _counts = (passed, list(failed))
+    _attributes = __import__("fixture_git").runner_attributes_raise(ran_to_end)
+    passed, failed[:] = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)", _attributes, True)
 
     now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
     # pure
@@ -855,14 +879,14 @@ def _self_test_body() -> int:
     finally:
         globals()["HOOK_MAX_LINES"] = 4
     case("hook_lines applies HOOK_MAX_LINES (4 lines of input, the cap set to 2) (r2 F5)", len(capped), 2)
-    try:
+    def _worlds():
         _world(tmp / "w1", case, now)
         _deadline_world(tmp / "w2", case, now)
         _fault_world(tmp / "w3", case, now)
         _refused_world(tmp / "w4", case, now)
         _r3_world(tmp / "w5", case, now)
-    except Exception as exc:  # noqa: BLE001 - a crash in the world is a named red case, never a silent stop
-        case(f"the git worlds ran to the end (it raised {type(exc).__name__}: {exc})", False, True)
+    try:
+        ran_to_end("the git worlds ran to the end", _worlds)
     finally:
         os.chdir(here)
         shutil.rmtree(tmp, ignore_errors=True)

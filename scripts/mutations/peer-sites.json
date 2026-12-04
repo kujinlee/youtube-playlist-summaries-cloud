@@ -273,5 +273,27 @@
       ]
     ],
     "expect": "a `\\ No newline` marker does not eat the next added line"
+  },
+  {
+    "name": "the parse catches the wrong exception, so a SyntaxError escapes a thunk case (backlog #775: that raise is attributed)",
+    "file": "scripts/peer-sites.py",
+    "edits": [
+      [
+        "        tree = ast.parse(src)\n    except SyntaxError:",
+        "        tree = ast.parse(src)\n    except ValueError:"
+      ]
+    ],
+    "expect": "unparseable source yields no containers"
+  },
+  {
+    "name": "the raise line keeps a got-delimiter inside the message, moving the harness's split (backlog #775 r1 M1)",
+    "file": "scripts/peer-sites.py",
+    "edits": [
+      [
+        "    msg = str(exc)[:200].replace(\": got \", \":got \")",
+        "    msg = str(exc)[:200]"
+      ]
+    ],
+    "expect": "…even when the name has a colon and the message carries the got-delimiter"
   }
 ]

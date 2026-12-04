@@ -1531,6 +1531,8 @@ EXEMPT: dict[str, str] = {
     # ONE helper, `_after_fork_with`, whose callers vary what the listener answers and what the parent owns.
     "explainer-serve.py:listener_identity.host": "HOST is the module constant 127.0.0.1, the only address the server ever binds or probes; no caller passes another, and a second host would test a path that does not exist",
     "explainer-serve.py:port_busy.host": "HOST is the module constant 127.0.0.1, the only address the server ever binds or probes; no caller passes another",
+    # backlog #748 (2026-12-02): the signed stop is sent to the same loopback address the server binds.
+    "explainer-serve.py:request_stop.host": "HOST is the module constant 127.0.0.1, the only address the server ever binds or a signed stop is sent to; every caller (stop_by_record, --stop, the suite) passes it, and a second host would test a path that does not exist",
     "explainer-serve.py:after_fork.pid": "the pid must be a real child the parent can reap, so the helper always forks one; the callers vary the ANSWER's pid against it (the child's, 1, the test process's), and the manifest entry that drops the pid compare dies via the case naming it",
     "explainer-serve.py:after_fork.token": "driven through ONE helper, `_after_fork_with`, whose `own` argument its callers vary ('tok-of-this-start', 'tok-B'); guarded by the manifest entry that compares the answer with a fixed token, which dies via the case naming it",
     # backlog #750 (2026-11-27): check-idle-stop.py — `decide_why` is the reason-returning core; `decide` and `main` forward to it.

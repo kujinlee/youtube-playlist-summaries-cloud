@@ -66,18 +66,22 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 416 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 438 cases, binds only ephemeral ports, never 7391
 
-EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), or a fork whose child never
-answered with this start's token (the parent reaps it; the child's reason, if it gave one, is in `<ROOT>/.serve.log`);
-2 a bad `EXPLAINER_SERVE_PORT`; 3 (`RC_NOT_OURS`, backlog #631) what the command would act on — the port for
+EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
+proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
+port — when another program does, it says so instead), or a `--stop` the server accepted but that still held the
+port after STOP_WAIT s (the FAIL line names `.serve.log`); 2 a bad `EXPLAINER_SERVE_PORT` or a broken page
+registration; 3 (`RC_NOT_OURS`, backlog #631) what the command would act on — the port for
 start/status, the pidfile's pid for stop — is NOT PROVEN to be this server, and NOTHING WAS TOUCHED. That includes
 an explainer-serve started by code older than `/__whoami`: it cannot prove itself, so it gets 3 like any other
 program, and the message names its pid and, when `lsof` names exactly one listener, `kill <pid>`. A caller that
 gets 3 puts the choice to the user (another port via `EXPLAINER_SERVE_PORT`, or the user frees the port); it never
-stops the other program. Who is "ours" is BOUND, never claimed or inferred: the listener's `GET /__whoami` must
-echo the token this root's start recorded in `.serve.<port>.token`. Nothing else — not `lsof`, `ps`, argv, or a
-pidfile without a token — ever decides "ours" or licenses a signal.
+stops the other program. Who is "ours" is BOUND, never claimed or inferred: the listener's `GET /__whoami?nonce=…`
+must PROVE (an HMAC of the asker's fresh nonce) the token this root's start recorded in `.serve.<port>.token`; the
+token itself is never served (backlog #748). `--stop` sends no signal at all: it POSTs `/__stop`, signed with that
+token, and the server stops itself. Nothing else — not `lsof`, `ps`, argv, or a pidfile without a token — ever
+decides "ours".
 
 NOT a ratchet, and deliberately not claiming to be. An earlier draft of this docstring said it was
 "a ratchet in the sense scripts/check-ratchet-contract.py means" — which was FALSE: that script
@@ -93,6 +97,8 @@ import ast
 import contextlib
 import datetime as _dt
 import fcntl
+import hashlib
+import hmac
 import http.server
 import inspect
 import io
@@ -1481,9 +1487,19 @@ def port_busy(host: str, port: int) -> bool:
 #       `--status`'s to report;
 #   (c) `lsof` and `ps` may inform a MESSAGE (who holds the port, the `kill <pid>` to free it) and never a decision.
 #
-# ⚠ BOUND, stated (r1 X10): this defends against a stranger's program and against reused pids — not against a
-# local process of the same user, which can read the token file (or ask our server for the token while it is up)
-# and then answer as us. Such a process can already signal our server directly, so it is outside what this guards.
+# ⟳ backlog #748 (PR #651 r4 Codex B2/B3): THE TOKEN NEVER LEAVES ITS 0600 FILE. `/__whoami` used to SERVE it, so
+# any local client (another user's included) could ask for it, wait for the server to exit, bind the port and
+# answer as "ours". Now every question is a CHALLENGE: the asker sends a fresh random nonce and the server answers
+# with an HMAC of it under the token (`whoami_proof`), bound to its pid, port and root — a captured answer proves
+# nothing to the next asker, whose nonce differs. And `--stop` sends NO SIGNAL: it POSTs `/__stop` carrying an HMAC
+# of a fresh nonce under the token (`stop_mac`), the server checks it (`accept_stop`: compare_digest, the nonce
+# single-use, the MAC bound to its own pid, port and root — and the token is new at every start, so a captured
+# request cannot stop a LATER server) and shuts ITSELF down. With no `os.kill` on the stop path, neither a reused
+# pid nor a replayed answer can ever reach a signal.
+#
+# ⚠ BOUND, stated (r1 X10): this defends against a stranger's program, another user and reused pids — not against
+# a local process of the SAME user, which can read the token file and then answer as us. Such a process can
+# already signal our server directly, so it is outside what this guards.
 WHOAMI = "/__whoami"
 SERVER_MARK = "explainer-serve"
 # The ONE exit code for "another program holds what this command would act on; nothing was touched". `start`
@@ -1495,22 +1511,143 @@ SCRIPT_FILE = pathlib.Path(__file__).resolve()
 SERVE_TOKEN = ""
 
 
-def whoami_body() -> bytes:
-    return json.dumps({"server": SERVER_MARK, "pid": os.getpid(), "port": PORT, "root": str(ROOT),
-                       "token": SERVE_TOKEN}).encode()
+STOP = "/__stop"
+_NONCE_RE = re.compile(r"[0-9a-f]{32,128}")
 
 
-def listener_identity(host: str, port: int, timeout: float = 1.5) -> object:
-    """The parsed JSON a listener gives for `GET /__whoami`, or None. EVERY failure — refused, silent, not
-    HTTP, not 200, not JSON, too slow — is None, never an exception: a listener that cannot say who it is, is not us.
+def _mac(token: str, *parts: object) -> str:
+    """PURE. HMAC-SHA256 under `token` of `parts`, JSON-encoded so no two part lists share a message. Every use
+    names its PURPOSE first ("whoami", "stop", "stopping"), so no answer to one question is a valid answer to
+    another — the server's whoami answer can never be replayed as a stop request."""
+    return hmac.new(token.encode(), json.dumps([str(x) for x in parts]).encode(), hashlib.sha256).hexdigest()
+
+
+def whoami_proof(token: str, nonce: str, pid: int, port: int, root: str) -> str:
+    return _mac(token, "whoami", nonce, pid, port, root)
+
+
+def stop_mac(token: str, nonce: str, pid: int, port: int, root: str) -> str:
+    return _mac(token, "stop", nonce, pid, port, root)
+
+
+def stop_ack(token: str, nonce: str, pid: int, port: int, root: str) -> str:
+    return _mac(token, "stopping", nonce, pid, port, root)
+
+
+def macs_equal(got: object, want: str) -> bool:
+    """PURE. `got` is the MAC `want` — compared with `hmac.compare_digest`, never `==`. A non-string or non-ASCII
+    `got` is False, never a raise."""
+    return isinstance(got, str) and got.isascii() and hmac.compare_digest(got.encode(), want.encode())
+
+
+def fresh_nonce() -> str:
+    return secrets.token_hex(16)
+
+
+def whoami_body(nonce: str = "") -> bytes:
+    """Who this server is — and, ONLY for a well-formed challenge `nonce`, a PROOF of its token. Never the token."""
+    body = {"server": SERVER_MARK, "pid": os.getpid(), "port": PORT, "root": str(ROOT)}
+    if SERVE_TOKEN and _NONCE_RE.fullmatch(nonce):
+        body["nonce"] = nonce
+        body["proof"] = whoami_proof(SERVE_TOKEN, nonce, os.getpid(), PORT, str(ROOT))
+    return json.dumps(body).encode()
+
+
+# The stop nonces this server has ACCEPTED. A nonce is single-use: a request replayed in the moment before the
+# server exits is refused, and a request for a later server fails its MAC (a new token at every start).
+_USED_STOP_NONCES: set = set()
+_STOP_LOCK = threading.Lock()
+
+
+def accept_stop(payload: object, token: str, pid: int, port: int, root: str, used: set) -> str:
+    """PURE but for `used`. "ok" — `payload` is {"nonce", "mac"} with a well-formed nonce never accepted before and
+    `mac` == `stop_mac(token, nonce, pid, port, root)` (compare_digest); the nonce is then spent. "replayed" — a
+    valid MAC on a spent nonce. "bad" — anything else, including an empty `token`."""
+    if not isinstance(payload, dict) or not token:
+        return "bad"
+    nonce = payload.get("nonce")
+    if not isinstance(nonce, str) or not _NONCE_RE.fullmatch(nonce):
+        return "bad"
+    if not macs_equal(payload.get("mac"), stop_mac(token, nonce, pid, port, root)):
+        return "bad"
+    with _STOP_LOCK:
+        if nonce in used:
+            return "replayed"
+        used.add(nonce)
+    return "ok"
+
+
+STOP_ASK_TIMEOUT = 3.0
+
+
+def request_stop(host: str, port: int, ident: dict, root: pathlib.Path, timeout: float = STOP_ASK_TIMEOUT) -> str:
+    """Ask the listener on `host:port` to stop ITSELF, signed for the server `ident` (this root's record) names.
+    "acked" — it answered with `stop_ack` for our nonce, so it IS that server and it is shutting down. "no answer" —
+    no HTTP status line came back (refused connection, the deadline, a close before answering): a server that
+    ACCEPTED the stop and lost its answer looks like this, so it is NOT "refused" (r1 XM1/CL3). "refused" — any
+    answer that is not our ack: a refusal, a 200 whose ack does not verify. Sends no signal, ever."""
+    nonce = fresh_nonce()
+    body = json.dumps({"nonce": nonce, "mac": stop_mac(ident["token"], nonce, ident["pid"], port, str(root))})
+    buf = _http_exchange(host, port, f"POST {STOP} HTTP/1.0\r\nHost: {host}:{port}\r\n"
+                                     f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n{body}",
+                         timeout)
+    if buf is None or not buf.startswith(b"HTTP/") or b"\r\n" not in buf:
+        return "no answer"
+    try:
+        raw = _http_body(buf, complete=True)
+        answer = None if raw is None else json.loads(raw.decode("utf-8"))
+    except Exception:  # noqa: BLE001 — an answer we cannot read is not our ack
+        answer = None
+    if isinstance(answer, dict) and macs_equal(answer.get("ack"),
+                                               stop_ack(ident["token"], nonce, ident["pid"], port, str(root))):
+        return "acked"
+    return "refused"
+
+
+def stop_by_record(root: pathlib.Path, port: int) -> str:
+    """The self-test's cleanup (backlog #748 M): stop the server `root`'s record for `port` names through the SAME
+    signed `/__stop` that `--stop` sends, and wait (bounded) for the port to free — never `lsof`, never a signal, so
+    a stranger that won a released ephemeral port is never touched. "stopped", "refused" or "no record"."""
+    ident = read_identity(root, port)
+    if ident is None:
+        return "no record"
+    if request_stop(HOST, port, ident, root) != "acked":
+        return "refused"
+    deadline = time.monotonic() + 2.0
+    while port_busy(HOST, port) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return "stopped"
+
+
+def listener_identity(host: str, port: int, timeout: float = 1.5, nonce: str = "") -> object:
+    """The parsed JSON a listener gives for `GET /__whoami?nonce=<nonce>`, or None. EVERY failure — refused,
+    silent, not HTTP, not 200, not JSON, too slow — is None, never an exception: a listener that cannot say who it
+    is, is not us. With no `nonce` the answer carries no proof, so it can never classify as ours.
 
     ⟳ r1 X8: ONE deadline covers connect, send and every read. `http.client`'s timeout is per recv, so a listener
     that dripped a byte every 0.5 s held `start` past 20 s (measured)."""
+    query = f"?nonce={nonce}" if nonce else ""
+    return _http_json(host, port, f"GET {WHOAMI}{query} HTTP/1.0\r\nHost: {host}:{port}\r\n\r\n", timeout)
+
+
+def _http_json(host: str, port: int, request: str, timeout: float) -> object:
+    """Send `request` and return the parsed JSON of a 200 answer, or None on ANY failure, under ONE deadline."""
+    buf = _http_exchange(host, port, request, timeout)
+    try:
+        body = None if buf is None else _http_body(buf, complete=True)
+        return None if body is None else json.loads(body.decode("utf-8"))
+    except Exception:  # noqa: BLE001 — any failure means "no answer", and the caller treats it as foreign
+        return None
+
+
+def _http_exchange(host: str, port: int, request: str, timeout: float) -> bytes | None:
+    """Send `request` and return the raw bytes answered before the peer closed (or a whole 200 body arrived), under
+    ONE deadline; None when the connection failed or the deadline passed first. Never raises."""
     deadline = time.monotonic() + timeout
     try:
         with socket.create_connection((host, port), timeout=timeout) as s:
             s.settimeout(max(deadline - time.monotonic(), 0.01))
-            s.sendall(f"GET {WHOAMI} HTTP/1.0\r\nHost: {host}:{port}\r\n\r\n".encode())
+            s.sendall(request.encode())
             buf = b""
             while len(buf) <= 16384:
                 remaining = deadline - time.monotonic()
@@ -1523,8 +1660,7 @@ def listener_identity(host: str, port: int, timeout: float = 1.5) -> object:
                 buf += chunk
                 if _http_body(buf, complete=False) is not None:
                     break
-            body = _http_body(buf, complete=True)
-            return None if body is None else json.loads(body.decode("utf-8"))
+            return buf
     except Exception:  # noqa: BLE001 — any failure means "no answer", and the caller treats it as foreign
         return None
 
@@ -1586,22 +1722,41 @@ def write_identity(root: pathlib.Path, port: int, pid: int, token: str) -> None:
             raise
 
 
-def forget_own(root: pathlib.Path, port: int, pid: int, token: str) -> None:
+def forget_own(root: pathlib.Path, port: int, pid: int, token: str) -> str | None:
     """The FAIL path's cleanup (r2 Y4): remove the records ONLY when the token file carries THIS start's `token` —
-    a record another start wrote (a concurrent winner) is never touched, whatever pid it names. Never raises."""
+    a record another start wrote (a concurrent winner) is never touched, whatever pid it names. Never raises.
+    ⟳ #748 r1 XM2: a failure is REPORTED, never suppressed — None when no record of this start's is left behind,
+    else the reason one is (the caller prints it), so a stop that leaves its record cannot read as clean."""
     tok = tokenfile_for(root, port)
     try:
         got = json.loads(tok.read_text())
-    except (OSError, ValueError):
-        return
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        return f"could not read the token record {tok} ({e}), so it was left in place"
+    except ValueError:
+        return None                 # not a record this start wrote (it writes JSON), so not ours to remove
     if not isinstance(got, dict) or got.get("token") != token:
-        return
+        return None
     try:
         if read_pid(pidfile_for(root, port)) == pid:
             pidfile_for(root, port).unlink(missing_ok=True)
         tok.unlink(missing_ok=True)
-    except OSError:
-        pass
+    except OSError as e:
+        return f"could not remove this server's record for port {port} in {root} ({e})"
+    return None
+
+
+def finish_stopped(root: pathlib.Path, port: int, pid: int, token: str) -> int:
+    """The child's last act after a signed `/__stop` ended `serve_forever` (backlog #748): remove ITS records,
+    BEFORE the socket closes, so whoever sees the port free also sees no record. Returns the child's exit status:
+    1, with a FAIL line in `.serve.log`, when a record could not be removed (r1 XM2) — never a silent 0."""
+    left = forget_own(root, port, pid, token)
+    if left:
+        print(f"FAIL: stopped on a signed {STOP}, but {left}. Remove it by hand.", flush=True)
+        return 1
+    print(f"stopped on a signed {STOP}", flush=True)
+    return 0
 
 
 def recorded_pid(root: pathlib.Path, port: int) -> tuple[int | None, pathlib.Path]:
@@ -1628,10 +1783,11 @@ def forget(root: pathlib.Path, port: int, pid: int | None) -> bool:
     return True
 
 
-def classify_listener(answer: object, ident: dict | None, root: pathlib.Path, port: int) -> str:
-    """PURE. "ours" — the marker, and the pid, port and token the start's record (`read_identity`) names, and this
-    ROOT. "other-root" — another explainer-serve: a different root, port, token or pid than this root's record for
-    this port names (or no record at all). "foreign" — no answer, a malformed one, or no marker."""
+def classify_listener(answer: object, ident: dict | None, root: pathlib.Path, port: int, nonce: str) -> str:
+    """PURE. "ours" — the marker, the pid and port the start's record (`read_identity`) names, this ROOT, and a
+    PROOF of the record's token for THIS asker's `nonce` (backlog #748: the token itself is never served).
+    "other-root" — another explainer-serve: a different root, port or pid than this root's record for this port
+    names, no record at all, or no valid proof. "foreign" — no answer, a malformed one, or no marker."""
     if not isinstance(answer, dict) or answer.get("server") != SERVER_MARK:
         return "foreign"
     pid, served = answer.get("pid"), answer.get("root")
@@ -1643,9 +1799,10 @@ def classify_listener(answer: object, ident: dict | None, root: pathlib.Path, po
         return "other-root"
     if answer.get("port") != port:
         return "other-root"
-    if not isinstance(answer.get("token"), str) or answer.get("token") != ident.get("token"):
-        return "other-root"
     if pid != ident.get("pid"):
+        return "other-root"
+    if not nonce or not macs_equal(answer.get("proof"),
+                                   whoami_proof(str(ident.get("token")), nonce, pid, port, str(root))):
         return "other-root"
     return "ours"
 
@@ -1703,8 +1860,9 @@ def pid_command(pid: int) -> str:
 def listener_verdict() -> tuple[str, object, int | None]:
     """("ours" | "other-root" | "foreign", the listener's answer, the recorded pid). "ours" is the token, only."""
     pid, _path = recorded_pid(ROOT, PORT)
-    answer = listener_identity(HOST, PORT)
-    return classify_listener(answer, read_identity(ROOT, PORT), ROOT, PORT), answer, pid
+    nonce = fresh_nonce()
+    answer = listener_identity(HOST, PORT, nonce=nonce)
+    return classify_listener(answer, read_identity(ROOT, PORT), ROOT, PORT, nonce), answer, pid
 
 
 def not_ours_message(verdict: str, answer: object) -> str:
@@ -2727,7 +2885,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             refused = cross_site(self.headers.get("Origin"), self.headers.get("Host"))
             if refused:
                 return self._send(403, b"refused: cross-site", "text/plain; charset=utf-8")
-            return self._send(200, whoami_body(), "application/json")
+            nonce = urllib.parse.parse_qs(self.path.partition("?")[2]).get("nonce", [""])[0]
+            return self._send(200, whoami_body(nonce), "application/json")
         if path in ("/", "/latest"):
             # ⟳ backlog #627 r1 (Codex 3): both copies' pages, so a page merged but not in the working tree is
             # listed and can be /latest. The index names its source too.
@@ -2946,9 +3105,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body["warning"] = " ".join(warn)[:400]
         return self._send(200, json.dumps(body).encode(), "application/json")
 
+    def _stop(self, payload: dict) -> None:
+        """backlog #748: stop ITSELF on a request signed with this start's token (`accept_stop`). The answer carries
+        `stop_ack`, so the caller knows THIS server took it; then `serve_forever` is ended from another thread (the
+        handler's own thread would wait on itself), and `start`'s child removes its records and exits."""
+        me, root = os.getpid(), str(ROOT)
+        verdict = accept_stop(payload, SERVE_TOKEN, me, PORT, root, _USED_STOP_NONCES)
+        if verdict != "ok":
+            return self._send(409 if verdict == "replayed" else 403,
+                              b"refused: not a stop signed for this server. Nothing was stopped.",
+                              "text/plain; charset=utf-8")
+        ack = stop_ack(SERVE_TOKEN, payload["nonce"], me, PORT, root)
+        # ⟳ r1 XM1/CL3: the nonce is spent, so "accepted" MUST mean "shutdown committed": the shutdown starts even
+        # when the ack cannot be written (the asker hung up), or the server would run on and refuse the replay.
+        try:
+            self._send(200, json.dumps({"stopping": me, "ack": ack}).encode(), "application/json")
+        finally:
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+
     def do_POST(self) -> None:  # noqa: N802
         route = self.path.split("?", 1)[0]
-        if route not in ("/questions", "/regenerate"):
+        if route not in ("/questions", "/regenerate", STOP):
             return self._send(404, b"not found", "text/plain; charset=utf-8")
         if cross_site(self.headers.get("Origin"), self.headers.get("Host")):
             return self._send(403, b"refused: this POST did not come from a page this server served. "
@@ -2967,6 +3144,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, b"expected a JSON object", "text/plain; charset=utf-8")
         if route == "/regenerate":
             return self._regenerate(payload)
+        if route == STOP:
+            return self._stop(payload)
         # Reject rather than record "(empty)" — see question_text(). The 400 body names the key,
         # because the measured failure was a caller sending the RIGHT question under the WRONG name.
         if question_text(payload) is None:
@@ -3023,7 +3202,11 @@ def start() -> int:
         os._exit(1)
     with httpd:
         httpd.serve_forever()
-    return 0
+        # backlog #748: `serve_forever` returns only on a signed `/__stop`. Remove the records — only ones carrying
+        # THIS start's token — BEFORE the socket closes (`finish_stopped`); then exit at once, whatever thread is
+        # still running.
+        code = finish_stopped(ROOT, PORT, os.getpid(), SERVE_TOKEN)
+    os._exit(code)
 
 
 AFTER_FORK_WAIT = 2.0
@@ -3038,7 +3221,8 @@ def after_fork(pid: int, token: str) -> int:
     own = {"pid": pid, "port": PORT, "token": token}
     deadline = time.monotonic() + AFTER_FORK_WAIT
     while True:
-        if classify_listener(listener_identity(HOST, PORT, 0.5), own, ROOT, PORT) == "ours":
+        nonce = fresh_nonce()
+        if classify_listener(listener_identity(HOST, PORT, 0.5, nonce), own, ROOT, PORT, nonce) == "ours":
             print(f"serving {ROOT} on http://{HOST}:{PORT}  (pid {pid})")
             print(f"  one-click:  http://{HOST}:{PORT}/latest")
             print(f"  questions:  {QUESTIONS}")
@@ -3048,11 +3232,11 @@ def after_fork(pid: int, token: str) -> int:
         time.sleep(0.1)
     held = port_busy(HOST, PORT)
     reap_child(pid)
-    forget_own(ROOT, PORT, pid, token)
+    left = forget_own(ROOT, PORT, pid, token)
     print(f"FAIL: forked pid {pid} but {HOST}:{PORT} never answered as it"
           + (" — ANOTHER program holds the port, and it was left alone" if held
              else f" — nothing is listening; the child's reason, if it gave one, is in {ROOT / SERVE_LOG}")
-          + ". NOT RUNNING.")
+          + ". NOT RUNNING." + (f" ⚠ Its record was NOT removed: {left}." if left else ""))
     return 1
 
 
@@ -3077,8 +3261,26 @@ def reap_child(pid: int) -> None:
         pass
 
 
+STOP_WAIT = 2.0
+
+
+def _released(ident: dict) -> bool:
+    """Bounded (STOP_WAIT): True once nothing holds PORT and this root's record is no longer `ident`."""
+    deadline = time.monotonic() + STOP_WAIT
+    while port_busy(HOST, PORT) or read_identity(ROOT, PORT) == ident:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def stop() -> int:
-    pid, path = recorded_pid(ROOT, PORT)
+    """backlog #748: SEND NO SIGNAL. Read this root's record ONCE, POST a `/__stop` signed with its token for its
+    pid (`request_stop`), and wait for the server to stop itself. Nothing on this path calls `os.kill` with a
+    signal — so neither a reused pid (r4 Codex B3) nor a replayed answer (B2) can reach one, and the pid the
+    record names can only be stopped by the process that holds its token."""
+    ident = read_identity(ROOT, PORT)
+    pid, path = (ident["pid"], pidfile_for(ROOT, PORT)) if ident else recorded_pid(ROOT, PORT)
     if not pid_alive(pid):
         forget(ROOT, PORT, pid)
         # Phase 6 (b): no record is "not running", exit 0, whatever holds the port. The holder is only REPORTED.
@@ -3089,33 +3291,41 @@ def stop() -> int:
         print("not running" + note)
         return 0
     assert pid is not None
-    verdict, answer, _pid = listener_verdict()
-    # r4 Codex B1: `listener_verdict` reads the records AGAIN, so a restart between the two reads can prove a NEW
-    # server's pid while `pid` is still the old one. The pid signalled must be the pid the token proved.
-    if verdict == "ours" and not (isinstance(answer, dict) and answer.get("pid") == pid):
-        verdict = "other-root"
-    # Signalled ONLY when the listener answered with this root's token and this pid (`classify_listener` is the ONE
-    # place the pid is compared). Never on a claim alone (r1 X1), and never on what lsof or ps say (Phase 6 (c)).
-    if verdict != "ours":
-        kept = not forget(ROOT, PORT, pid)
-        # The `kill` hint only when the OS names this pid as THE listener on the port: an unrelated process the
-        # pidfile happens to name is never offered up for killing.
-        kill = f" To free port {PORT} yourself, if it is yours to stop: `kill {pid}`." \
-            if listening_pids(PORT) == {pid} else ""
-        print(f"NOT STOPPED — pid {pid} (`{pid_command(pid) or 'ps could not say what it is'}`) did not answer as "
-              f"this server — it may be an explainer-serve started by code older than `{WHOAMI}`, or another "
-              "program — so it is NOT proven ours, and it was left alone. "
-              + (f"Kept the pidfile {path} (that pid is alive)." if kept
-                 else f"Removed the pidfile {path} (that pid is gone).") + kill)
-        return RC_NOT_OURS
-    os.kill(pid, signal.SIGTERM)
-    for _ in range(40):
-        if not pid_alive(pid):
-            break
-        time.sleep(0.05)
+    outcome = request_stop(HOST, PORT, ident, ROOT) if ident is not None else "no token"
+    # ⟳ r1 XM1/CL3: a server that ACCEPTED the stop is committed to shutting down even when its answer was lost, so
+    # "no answer" is waited for like an ack — and read as stopped only once the port is free AND the record gone.
+    if outcome in ("acked", "no answer"):
+        if _released(ident):
+            print(f"stopped pid {pid}" + ("" if outcome == "acked" else
+                                          " (its answer was lost, but it freed the port and removed its record)"))
+            return 0
+        if outcome == "acked":
+            print(f"FAIL: pid {pid} accepted the signed stop but still holds port {PORT} (or its record) after "
+                  f"{STOP_WAIT:.0f}s; its log is {ROOT / SERVE_LOG}. Re-run `--stop`.")
+            return 1
+    # NOT stopped. Nothing was signalled; the pidfile goes only with a dead pid (r1 X7). ⟳ r5 F1: say what
+    # actually happened — a record that changed under us is a restart, and removal is reported from the disk.
+    had = path.exists()
     forget(ROOT, PORT, pid)
-    print(f"stopped pid {pid}")
-    return 0
+    removed = had and not path.exists()
+    now = read_identity(ROOT, PORT)
+    if ident is not None and now is not None and now != ident:
+        print(f"NOT STOPPED — the server restarted while `--stop` ran (its record moved from pid {pid} to pid "
+              f"{now['pid']}), so the stop signed for pid {pid} was refused. Nothing was signalled. Re-run `--stop`.")
+        return RC_NOT_OURS
+    # The `kill` hint only when the OS names this pid as THE listener on the port: an unrelated process the
+    # pidfile happens to name is never offered up for killing.
+    kill = f" To free port {PORT} yourself, if it is yours to stop: `kill {pid}`." \
+        if listening_pids(PORT) == {pid} else ""
+    why = ("did not accept a stop signed with this root's token" if outcome == "refused"
+           else f"gave NO ANSWER within {STOP_ASK_TIMEOUT:.0f}s to a stop signed with this root's token, and still "
+                "holds the port or its record (if it is ours and merely slow, re-running `--stop` stops it)"
+           if outcome == "no answer" else "has no token record for this port")
+    print(f"NOT STOPPED — pid {pid} (`{pid_command(pid) or 'ps could not say what it is'}`) {why} — it may be an "
+          f"explainer-serve started by code older than `{STOP}`, or another program — so it is NOT proven ours, "
+          "and it was left alone. "
+          + (f"Removed the pidfile {path} (that pid is gone)." if removed else f"Kept the pidfile {path}.") + kill)
+    return RC_NOT_OURS
 
 
 def status() -> int:
@@ -3168,7 +3378,6 @@ def _copy_guard_cases(case) -> None:
                 return subprocess.run([sys.executable, str(sc / SCRIPT_FILE.name), *a], capture_output=True,
                                       text=True, timeout=60, env=env, cwd=t).returncode
             started = run()
-            pid = read_pid(pidfile_for(served, port))
             try:
                 status, body = None, ""
                 for _ in range(50):
@@ -3184,9 +3393,9 @@ def _copy_guard_cases(case) -> None:
                         time.sleep(0.1)
                 return (started, (sc / "regen-pages.py").exists(), status, "2026-01-01-topic-seed.html" in body)
             finally:
-                run("--stop")
-                if pid and pid_alive(pid):
-                    os.kill(pid, signal.SIGKILL)
+                # #748 r1 XH1/CM1: the signed stop only. A pid saved before `--stop` may belong to ANOTHER process
+                # once the stop worked, so it is never signalled.
+                stop_by_record(served, port)
     case("⭐ plan Task 2 behaviour 2: a tree with NO regen-pages.py answers GET / with 200, listing its page — the "
          "server no longer loads the runner to serve a page",
          lambda: _no_runner_get_root() == (0, False, 200, True))
@@ -4619,13 +4828,11 @@ def _registration_cases(case) -> None:
             t, port = pathlib.Path(td), _port()
             _tree(t, **kw)
             rc, out = _cli(t, port)
-            pid = read_pid(pidfile_for(t / "explainers", port))
             try:
                 yield t, port, rc, out
             finally:
                 _cli(t, port, "--stop")
-                if pid and pid_alive(pid):
-                    os.kill(pid, signal.SIGKILL)
+                stop_by_record(t / "explainers", port)     # #748 M: the signed request again, never a signal
 
     def _post(port, page):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
@@ -6611,30 +6818,60 @@ def _self_test_body() -> int:
              lambda: _status_rc(False) != 0)
         case("…and exits 0 when it is", lambda: _status_rc(True) == 0)
 
-        # ── r4 Codex B1: stop() proved one pid and signalled another ──────────────────────────────────────
-        # The record named pid A; by the time the listener was asked, a restart had proved pid B. A was signalled.
-        def _stop_sends(rec_pid, ans_pid):
-            names = ("recorded_pid", "pid_alive", "listener_verdict", "forget", "listening_pids", "pid_command")
+        # ── backlog #748 (r4 Codex B1/B3): `--stop` sends NO signal, whatever the server answers ─────────────────
+        # Before #748 a token-proven pid was SIGTERMed, so a pid reused between the proof and the signal (B3) — or
+        # proved for one pid and signalled as another (B1) — reached a stranger. Now the server stops itself on a
+        # signed request, and every `os.kill` the stop path makes is recorded here: there must be none.
+        def _stop_sends(outcome, later):
+            names = ("read_identity", "pid_alive", "request_stop", "forget", "listening_pids", "pid_command",
+                     "port_busy", "ROOT", "STOP_WAIT")
             saved, sent, real_kill = {n: globals()[n] for n in names}, [], os.kill
+            scratch = tempfile.TemporaryDirectory()     # never the real ~/explainers records
+            ident = {"pid": 111, "port": PORT, "token": "t"}
+            reads = [ident, later]
             try:
-                globals()["recorded_pid"] = lambda *_a, **_k: (rec_pid, pathlib.Path("/nonexistent/.serve.pid"))
-                globals()["pid_alive"] = lambda p: p is not None and not sent
-                globals()["listener_verdict"] = lambda *_a, **_k: ("ours", {"pid": ans_pid}, rec_pid)
+                globals()["read_identity"] = lambda *_a, **_k: reads.pop(0) if len(reads) > 1 else reads[0]
+                globals()["pid_alive"] = lambda p: p is not None
+                globals()["request_stop"] = lambda *_a, **_k: outcome
                 globals()["forget"] = lambda *_a, **_k: False
                 globals()["listening_pids"] = lambda *_a, **_k: set()
                 globals()["pid_command"] = lambda *_a, **_k: ""
-                os.kill = lambda p, _s: sent.append(p)
+                globals()["port_busy"] = lambda *_a, **_k: False
+                globals()["ROOT"] = pathlib.Path(scratch.name)
+                globals()["STOP_WAIT"] = 0.2
+                os.kill = lambda p, s_: sent.append((p, s_))
                 import io as _io, contextlib as _ctx
-                with _ctx.redirect_stdout(_io.StringIO()):
+                buf = _io.StringIO()
+                with _ctx.redirect_stdout(buf):
                     rc = stop()
             finally:
                 globals().update(saved)
                 os.kill = real_kill
-            return rc, sent
-        case("r4 Codex B1: --stop never signals the recorded pid when the token proved a DIFFERENT pid — exit 3",
-             lambda: _stop_sends(111, 222) == (RC_NOT_OURS, []))
-        case("…and signals the recorded pid when the token proved that same pid",
-             lambda: _stop_sends(111, 111) == (0, [111]))
+                scratch.cleanup()
+            return rc, sent, buf.getvalue()
+        case("#748 B3: --stop on a server that ACCEPTS the signed stop exits 0 and calls os.kill NOT ONCE",
+             lambda: (lambda r: (r[0], r[1], "stopped pid 111" in r[2]))(_stop_sends("acked", None)) == (0, [], True))
+        case("#748 B1/B3: --stop on a listener that REFUSES the signed stop exits 3 and calls os.kill not once, at two "
+             "later records",
+             lambda: [_stop_sends("refused", later)[:2] for later in
+                      ({"pid": 111, "port": PORT, "token": "t"}, None)] == [(RC_NOT_OURS, [])] * 2)
+        # ⟳ #748 r1 XM1/CL3: an accepted stop whose ANSWER was lost is waited for like an ack — stopped once the
+        # port is free and the record gone — and, while it still holds them, is named as NO ANSWER, never "did not
+        # accept"; no signal either way.
+        case("#748 r1 CL3: --stop whose answer was LOST exits 0 'stopped' once the server released its record, and "
+             "exits 3 naming NO ANSWER (never 'did not accept') while it has not; os.kill not once",
+             lambda: [(lambda r: (r[0], r[1], "stopped pid 111" in r[2] and "answer was lost" in r[2],
+                                  "NO ANSWER" in r[2], "did not accept" in r[2]))(_stop_sends("no answer", later))
+                      for later in (None, {"pid": 111, "port": PORT, "token": "t"})]
+             == [(0, [], True, False, False), (RC_NOT_OURS, [], False, True, False)])
+        # ⟳ PR #651 r5 F1: a server that restarted between the record read and the request was told it "did not
+        # answer as this server" and that its pidfile was removed — neither true. Now it is named as a restart.
+        case("r5 F1: a --stop refused because the server RESTARTED says so and names the new pid, never 'another "
+             "program' or 'Removed the pidfile', at two new pids",
+             lambda: [(lambda r: (r[0], r[1], f"to pid {n}" in r[2] and "restarted" in r[2],
+                                  "another program" in r[2] or "Removed" in r[2]))(
+                          _stop_sends("refused", {"pid": n, "port": PORT, "token": "t2"})) for n in (222, 333)]
+             == [(RC_NOT_OURS, [], True, False)] * 2)
 
         # ── backlog #631: a port held by ANOTHER program is not our server — ask, never stop it ──────────
         # The owner 2026-11-13: "if port is occupied, the installation script should be asking permission
@@ -6646,41 +6883,89 @@ def _self_test_body() -> int:
         _A, _BC = pathlib.Path("/a"), pathlib.Path("/b/c")
 
         def _ans(pid, root_, port, token):
+            """A TEMPLATE: what the server named by `token` would answer. `_prove` turns it into the wire answer."""
             return {"server": _M, "pid": pid, "root": root_, "port": port, "token": token}
+
+        def _prove(tpl, nonce):
+            """The wire answer a server holding `tpl["token"]` gives a challenge `nonce` — the token NEVER on it."""
+            if not isinstance(tpl, dict) or "token" not in tpl:
+                return tpl
+            out = {k: v for k, v in tpl.items() if k != "token"}
+            if _NONCE_RE.fullmatch(nonce or ""):
+                out["nonce"] = nonce
+                out["proof"] = whoami_proof(tpl["token"], nonce, tpl["pid"], tpl["port"], tpl["root"])
+            return out
+        _N, _N2 = "a1" * 16, "b2" * 16
+
+        def _pa(*a):
+            return _prove(_ans(*a), _N)
 
         def _rec(pid, port, token):
             return {"pid": pid, "port": port, "token": token}
         case("#631 classify: OUR server — the marker, the record's pid, port and token, and this ROOT — at two inputs",
-             lambda: (classify_listener(_ans(111, "/a", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001),
-                      classify_listener(_ans(222, "/b/c", 9002, "t2"), _rec(222, 9002, "t2"), _BC, 9002))
+             lambda: (classify_listener(_pa(111, "/a", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001, _N),
+                      classify_listener(_pa(222, "/b/c", 9002, "t2"), _rec(222, 9002, "t2"), _BC, 9002, _N))
              == ("ours", "ours"))
         case("#631 classify: an explainer-serve serving ANOTHER root is not ours, at two roots",
-             lambda: (classify_listener(_ans(111, "/other", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001),
-                      classify_listener(_ans(222, "/a/sub", 9001, "t1"), _rec(222, 9001, "t1"), _A, 9001))
+             lambda: (classify_listener(_pa(111, "/other", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001, _N),
+                      classify_listener(_pa(222, "/a/sub", 9001, "t1"), _rec(222, 9001, "t1"), _A, 9001, _N))
              == ("other-root", "other-root"))
         case("#631 classify: an explainer-serve whose pid the pidfile does not name is not ours, at two pids",
-             lambda: (classify_listener(_ans(112, "/a", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001),
-                      classify_listener(_ans(111, "/a", 9001, "t1"), None, _A, 9001))
+             lambda: (classify_listener(_pa(112, "/a", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001, _N),
+                      classify_listener(_pa(111, "/a", 9001, "t1"), None, _A, 9001, _N))
              == ("other-root", "other-root"))
-        case("#631 r1 X1/X4 classify: a wrong or missing TOKEN is not ours, at two answers",
-             lambda: (classify_listener(_ans(111, "/a", 9001, "tX"), _rec(111, 9001, "t1"), _A, 9001),
+        case("#631 r1 X1/X4 classify: a proof under the WRONG token, or none, is not ours, at two answers",
+             lambda: (classify_listener(_pa(111, "/a", 9001, "tX"), _rec(111, 9001, "t1"), _A, 9001, _N),
                       classify_listener({"server": _M, "pid": 111, "root": "/a", "port": 9001},
-                                        _rec(111, 9001, "t1"), _A, 9001))
+                                        _rec(111, 9001, "t1"), _A, 9001, _N))
              == ("other-root", "other-root"))
         case("#631 r1 X6 classify: an answer for ANOTHER port is not ours, at two answers",
-             lambda: (classify_listener(_ans(111, "/a", 9002, "t1"), _rec(111, 9001, "t1"), _A, 9001),
-                      classify_listener(_ans(111, "/a", "9001", "t1"), _rec(111, 9001, "t1"), _A, 9001))
+             lambda: (classify_listener(_pa(111, "/a", 9002, "t1"), _rec(111, 9001, "t1"), _A, 9001, _N),
+                      classify_listener(_pa(111, "/a", "9001", "t1"), _rec(111, 9001, "t1"), _A, 9001, _N))
+             == ("other-root", "other-root"))
+
+        # ⟳ PR #685 shard 29: since #748 the PROOF binds root and port too, so an answer that is wrong about them
+        # consistently (proof over the root/port it claims) is refused by the proof alone and could not tell whether
+        # the field checks exist. These answers carry a VALID proof for this root and port under our token while
+        # their root or port FIELD names another: only the field check refuses them.
+        def _claims(tpl, **field):
+            return {**_prove(tpl, _N), **field}
+        case("#631 classify: an answer whose ROOT field names another root is not ours, even with a valid proof for "
+             "this root, at two roots",
+             lambda: (classify_listener(_claims(_ans(111, "/a", 9001, "t1"), root="/other"), _rec(111, 9001, "t1"),
+                                        _A, 9001, _N),
+                      classify_listener(_claims(_ans(222, "/b/c", 9002, "t2"), root="/b"), _rec(222, 9002, "t2"),
+                                        _BC, 9002, _N))
+             == ("other-root", "other-root"))
+        case("#631 r1 X6 classify: an answer whose PORT field names another port is not ours, even with a valid proof "
+             "for this port, at two ports",
+             lambda: (classify_listener(_claims(_ans(111, "/a", 9001, "t1"), port=9002), _rec(111, 9001, "t1"),
+                                        _A, 9001, _N),
+                      classify_listener(_claims(_ans(222, "/b/c", 9002, "t2"), port=0), _rec(222, 9002, "t2"),
+                                        _BC, 9002, _N))
              == ("other-root", "other-root"))
         case("#631 classify: a listener without the marker is foreign, at two answers",
-             lambda: (classify_listener({"server": "nginx", "pid": 111, "root": "/a"}, _rec(111, 9001, "t"), _A, 9001),
-                      classify_listener({"pid": 111, "root": "/a"}, _rec(111, 9001, "t"), _A, 9001))
+             lambda: (classify_listener({"server": "nginx", "pid": 111, "root": "/a"}, _rec(111, 9001, "t"), _A, 9001, _N),
+                      classify_listener({"pid": 111, "root": "/a"}, _rec(111, 9001, "t"), _A, 9001, _N))
              == ("foreign", "foreign"))
         case("#631 classify: no answer, or a malformed one, is foreign — never ours",
-             lambda: (classify_listener(None, _rec(111, 9001, "t"), _A, 9001),
-                      classify_listener([_M, 111, "/a"], _rec(111, 9001, "t"), _A, 9001),
-                      classify_listener(_ans("111", "/a", 9001, "t"), _rec(111, 9001, "t"), _A, 9001),
-                      classify_listener(_ans(True, "/a", 9001, "t"), _rec(1, 9001, "t"), _A, 9001))
+             lambda: (classify_listener(None, _rec(111, 9001, "t"), _A, 9001, _N),
+                      classify_listener([_M, 111, "/a"], _rec(111, 9001, "t"), _A, 9001, _N),
+                      classify_listener(_pa("111", "/a", 9001, "t"), _rec(111, 9001, "t"), _A, 9001, _N),
+                      classify_listener(_pa(True, "/a", 9001, "t"), _rec(1, 9001, "t"), _A, 9001, _N))
              == ("foreign",) * 4)
+
+        # ── backlog #748 B2: the token is never served, and a captured answer proves nothing to the next asker ──
+        case("#748 B2 classify: an answer proving OUR token for one nonce is not ours to an asker with ANOTHER nonce, "
+             "at two nonces (control: the same nonce is ours)",
+             lambda: (classify_listener(_pa(111, "/a", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001, _N2),
+                      classify_listener(_prove(_ans(111, "/a", 9001, "t1"), _N2), _rec(111, 9001, "t1"), _A, 9001, _N),
+                      classify_listener(_pa(111, "/a", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001, _N))
+             == ("other-root", "other-root", "ours"))
+        case("#748 B2 classify: an answer that carries the TOKEN itself (the pre-#748 wire) and no proof is not ours",
+             lambda: (classify_listener(_ans(111, "/a", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001, _N),
+                      classify_listener(_pa(111, "/a", 9001, "t1"), _rec(111, 9001, "t1"), _A, 9001, ""))
+             == ("other-root", "other-root"))
 
         def _identity_roundtrip():
             out = []
@@ -6710,7 +6995,8 @@ def _self_test_body() -> int:
         class _Listener:
             """A listener on an ephemeral port. `body=None`: a silent TCP socket that never answers; else a
             plain HTTP server answering every GET with `body` (bytes, or a callable of the port), NOT
-            explainer-serve unless `body` imitates it."""
+            explainer-serve unless `body` imitates it. A `body` that is a DICT is an `_ans` template, answered
+            per request through `_prove` for the request's own nonce — a server that holds that token."""
             def __init__(self, body=None, handler=None):
                 self.httpd = self.sock = None
                 if handler is None and body is None:
@@ -6724,6 +7010,9 @@ def _self_test_body() -> int:
                     class handler(http.server.BaseHTTPRequestHandler):  # noqa: N801
                         def do_GET(self):  # noqa: N802
                             b = outer.body
+                            if isinstance(b, dict):
+                                q = urllib.parse.parse_qs(self.path.partition("?")[2]).get("nonce", [""])[0]
+                                b = json.dumps(_prove(b, q)).encode()
                             self.send_response(200)
                             self.send_header("Content-Length", "%d" % len(b))
                             self.end_headers()
@@ -6758,13 +7047,13 @@ def _self_test_body() -> int:
         case("#631 r1 X2 listening_pids: the OS names THIS process as the listener on two ports; no lsof is None",
              lambda: _listening_pids_bound() == (True, True, None))
 
-        def _whoami_drive(root, headers):
+        def _whoami_drive(root, headers, query="?x=1"):
             real = globals()["ROOT"]
             globals()["ROOT"] = root
             try:
                 got = {}
                 h = object.__new__(Handler)
-                h.path, h.headers = WHOAMI + "?x=1", headers
+                h.path, h.headers = WHOAMI + query, headers
                 h._send = lambda code, body, ctype: got.update(code=code, body=body)
                 h.do_GET()
                 return got.get("code"), got.get("body", b"")
@@ -6775,11 +7064,14 @@ def _self_test_body() -> int:
             real_t = globals()["SERVE_TOKEN"]
             globals()["SERVE_TOKEN"] = token
             try:
-                code, body = _whoami_drive(root, {"Host": f"127.0.0.1:{PORT}"})
+                code, body = _whoami_drive(root, {"Host": f"127.0.0.1:{PORT}"}, f"?nonce={_N}")
+                bare = _whoami_drive(root, {"Host": f"127.0.0.1:{PORT}"})[1]
             finally:
                 globals()["SERVE_TOKEN"] = real_t
-            return code == 200 and json.loads(body) == _ans(os.getpid(), str(root), PORT, token)
-        case("#631 GET /__whoami names this server, its pid, port, ROOT and start token, at two roots",
+            return (code == 200 and json.loads(body) == _prove(_ans(os.getpid(), str(root), PORT, token), _N)
+                    and token.encode() not in body + bare and "proof" not in json.loads(bare))
+        case("#631/#748 GET /__whoami names this server, its pid, port and ROOT, and PROVES its start token for the "
+             "asker's nonce — the token itself is in no answer — at two roots",
              lambda: _whoami_ok(pathlib.Path("/x/one"), "tok1") and _whoami_ok(pathlib.Path("/y/two"), "tok2"))
         case("#631 GET /__whoami from a rebound Host or a foreign Origin is refused 403 — it names a path",
              lambda: (_whoami_drive(root, {"Host": "rebound.evil.example:7391"})[0],
@@ -6791,16 +7083,17 @@ def _self_test_body() -> int:
                 pass
 
         def _identity_of_real_handler():
-            real, out = globals()["ROOT"], []
+            real, real_t, out = globals()["ROOT"], globals()["SERVE_TOKEN"], []
             ln = _Listener(handler=_QuietHandler)
             try:
+                globals()["SERVE_TOKEN"] = "tok-real"
                 for r in (pathlib.Path("/p/one"), pathlib.Path("/p/two")):
                     globals()["ROOT"] = r
-                    out.append(listener_identity(HOST, ln.port, 2.0))
+                    out.append(listener_identity(HOST, ln.port, 2.0, _N))
             finally:
-                globals()["ROOT"] = real
+                globals()["ROOT"], globals()["SERVE_TOKEN"] = real, real_t
                 ln.close()
-            return out == [_ans(os.getpid(), "/p/one", PORT, SERVE_TOKEN), _ans(os.getpid(), "/p/two", PORT, SERVE_TOKEN)]
+            return out == [_pa(os.getpid(), "/p/one", PORT, "tok-real"), _pa(os.getpid(), "/p/two", PORT, "tok-real")]
         case("#631 listener_identity reads a real Handler's /__whoami, at two roots",
              _identity_of_real_handler)
 
@@ -6989,7 +7282,7 @@ def _self_test_body() -> int:
             try:
                 with tempfile.TemporaryDirectory() as t:
                     tr = pathlib.Path(t)
-                    ln = _Listener(lambda port: json.dumps(answer_of(victim.pid, t, port)).encode())
+                    ln = _Listener(lambda port: answer_of(victim.pid, t, port))
                     try:
                         if token_on_disk:
                             write_identity(tr, ln.port, victim.pid, token_on_disk)
@@ -7082,9 +7375,7 @@ def _self_test_body() -> int:
                         out.append((rc1, rc2, "already serving" in o2, rc3, rc4, f"stopped pid {pid}" in o4,
                                     pid_alive(pid)))
                 finally:
-                    for pid in pids:
-                        if pid and pid_alive(pid):
-                            os.kill(pid, signal.SIGKILL)
+                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
                 return out
         case("#631 Phase 6 Z1 a CURRENT server started from a SIBLING checkout's copy, same root and port, is ours by "
              "its token: already serving, status 0, stopped — in both directions",
@@ -7140,7 +7431,7 @@ def _self_test_body() -> int:
             try:
                 with tempfile.TemporaryDirectory() as t:
                     tr = pathlib.Path(t)
-                    ln = _Listener(lambda port: json.dumps(answer_of(child.pid, t, port)).encode())
+                    ln = _Listener(lambda port: answer_of(child.pid, t, port))
                     try:
                         if record is not None:
                             write_identity(tr, ln.port, record[0](child.pid), record[1])
@@ -7176,10 +7467,12 @@ def _self_test_body() -> int:
              == (0, False, True, True))
         case("#631 the parent's OWN token decides, at two tokens: own 'tok-B' with a 'tok-B' answer is rc 0, and own "
              "'tok-B' with a 'tok-of-this-start' answer is FAIL rc 1",
-             lambda: (_after_fork_with(lambda c, t, port: _ans(c, t, port, "tok-B"), record=(lambda c: c, "tok-B"),
-                                       own="tok-B")[0],
-                      _after_fork_with(lambda c, t, port: _ans(c, t, port, "tok-of-this-start"), own="tok-B")[0])
-             == (0, 1))
+             # ⟳ PR #651 r5 F3: the whole outcome is asserted (rc, FAIL line, child alive, record) at TWO own tokens,
+             # and no `record=` is passed — after_fork never reads the record, so that argument decided nothing.
+             lambda: [(_after_fork_with(lambda c, t, port: _ans(c, t, port, mine), record=None, own=mine),
+                       _after_fork_with(lambda c, t, port: _ans(c, t, port, "tok-of-this-start"), record=None, own=mine))
+                      for mine in ("tok-B", "tok-C")]
+             == [((0, False, True, False), (1, True, False, False))] * 2)
 
         def _two_roots():
             with tempfile.TemporaryDirectory() as ta, tempfile.TemporaryDirectory() as tb:
@@ -7220,10 +7513,363 @@ def _self_test_body() -> int:
                     return (rc1, rc2, "already serving" in o2 and f"pid {pid}" in o2, rc3, rc4,
                             f"stopped pid {pid}" in o4, pid_alive(pid))
                 finally:
-                    if pid and pid_alive(pid):
-                        os.kill(pid, signal.SIGKILL)
+                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
         case("#631 control: OUR server is recognised — start rc 0, again 'already serving' rc 0, status 0, stop kills it",
              lambda: _own_server_cycle() == (0, 0, True, 0, 0, True, False))
+
+        # ── backlog #748: the signed stop — single-use, bound to ONE server instance, and checked in constant time ──
+        _T = "tok-748"
+
+        def _signed(token, nonce, pid=4242, port=9001, root="/r"):
+            return {"nonce": nonce, "mac": stop_mac(token, nonce, pid, port, root)}
+
+        def _accepts(*payloads, token=_T, pid=4242, port=9001, root="/r"):
+            used = set()
+            return [accept_stop(pl, token, pid, port, root, used) for pl in payloads]
+        case("#748 accept_stop: a request signed for THIS server is ok, and the same request again is 'replayed', "
+             "at two nonces",
+             lambda: (_accepts(_signed(_T, _N), _signed(_T, _N)), _accepts(_signed(_T, _N2), _signed(_T, _N2)))
+             == (["ok", "replayed"],) * 2)
+        case("#748 accept_stop: a MAC under another token, or for another pid, port or root, is 'bad'",
+             lambda: _accepts(_signed("tok-other", _N), _signed(_T, _N, pid=4243), _signed(_T, _N, port=9002),
+                              _signed(_T, _N, root="/r2")) == ["bad"] * 4)
+        case("#748 accept_stop: a malformed nonce, a missing or non-string MAC, a non-dict body, or an EMPTY server "
+             "token is 'bad' — never a raise",
+             lambda: (_accepts({"nonce": "short", "mac": stop_mac(_T, "short", 4242, 9001, "/r")},
+                               {"nonce": _N}, {"nonce": _N, "mac": 7}, {"nonce": _N, "mac": "é" * 64}, [_N], None),
+                      _accepts(_signed("", _N), token="")) == (["bad"] * 6, ["bad"]))
+        case("#748 each MAC changes with EVERY input — token, nonce, pid, port, root — and the three purposes (whoami, "
+             "stop, stopping) never coincide",
+             lambda: len({whoami_proof("t1", _N, 1, 9001, "/a"), whoami_proof("t2", _N, 1, 9001, "/a"),
+                          whoami_proof("t1", _N2, 1, 9001, "/a"), whoami_proof("t1", _N, 2, 9001, "/a"),
+                          whoami_proof("t1", _N, 1, 9002, "/a"), whoami_proof("t1", _N, 1, 9001, "/b"),
+                          stop_mac("t1", _N, 1, 9001, "/a"), stop_ack("t1", _N, 1, 9001, "/a"),
+                          stop_ack("t2", _N2, 2, 9002, "/b")}) == 9)
+        case("#748 accept_stop, called directly: a fresh signed request is ok; one whose nonce is already in `used` is "
+             "'replayed'",
+             lambda: (accept_stop({"nonce": _N, "mac": stop_mac("t9", _N, 7, 9007, "/z")}, "t9", 7, 9007, "/z", set()),
+                      accept_stop(_signed(_T, _N2), _T, 4242, 9001, "/r", {_N2})) == ("ok", "replayed"))
+        case("#748 macs_equal compares with hmac.compare_digest, never `==`",
+             lambda: (lambda tree: any(isinstance(n, ast.Attribute) and n.attr == "compare_digest" for n in ast.walk(tree))
+                      and not any(isinstance(n, ast.Compare) and any(isinstance(o, (ast.Eq, ast.NotEq)) for o in n.ops)
+                                  for n in ast.walk(tree)))(ast.parse(inspect.getsource(macs_equal))))
+
+        def _post_stop(port, body, headers=None):
+            import http.client as _hc
+            c = _hc.HTTPConnection(HOST, port, timeout=5)
+            try:
+                raw = json.dumps(body).encode()
+                c.request("POST", STOP, raw, {"Content-Type": "application/json", **(headers or {})})
+                r = c.getresponse()
+                return r.status, r.read()
+            finally:
+                c.close()
+
+        def _replay_to_a_later_server():
+            """Capture the request that stops server A, then replay it to server B — same root, same port."""
+            port = _free_port()
+            with tempfile.TemporaryDirectory() as t:
+                tr = pathlib.Path(t)
+                try:
+                    rc_a, _o = _cli(port, t)
+                    ia = read_identity(tr, port)
+                    captured = _signed(ia["token"], _N, ia["pid"], port, t)
+                    code_a, _b = _post_stop(port, captured)
+                    for _ in range(60):
+                        if not port_busy(HOST, port):
+                            break
+                        time.sleep(0.05)
+                    a_gone, a_record = not port_busy(HOST, port), read_identity(tr, port)
+                    rc_b, _o = _cli(port, t)
+                    ib = read_identity(tr, port)
+                    code_b, _b = _post_stop(port, captured)
+                    time.sleep(0.2)
+                    b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
+                    foreign, _b = _post_stop(port, _signed(ib["token"], _N2, ib["pid"], port, t),
+                                             {"Origin": "https://evil.example"})
+                    rc_stop, o_stop = _cli(port, t, "--stop")
+                    return (rc_a, code_a, a_gone, a_record, rc_b, ib["token"] != ia["token"], code_b, b_up, foreign,
+                            rc_stop, f"stopped pid {ib['pid']}" in o_stop, port_busy(HOST, port))
+                finally:
+                    stop_by_record(tr, port)
+        case("#748 a captured signed stop stops ITS server (which removes its own record), and REPLAYED to a later "
+             "server on the same root and port is refused 403 and that server keeps running; a cross-site POST is "
+             "refused; --stop then stops it",
+             lambda: _replay_to_a_later_server()
+             == (0, 200, True, None, 0, True, 403, True, 403, 0, True, False))
+
+        def _stop_drive(payload, token):
+            """POST /__stop through a Handler in-process, with `server.shutdown` recorded instead of run."""
+            real_t = globals()["SERVE_TOKEN"]
+            globals()["SERVE_TOKEN"] = token
+            got, shut = {}, []
+            try:
+                h = object.__new__(Handler)
+                raw = json.dumps(payload).encode()
+                h.path, h.rfile = STOP, io.BytesIO(raw)
+                h.headers = {"Host": f"127.0.0.1:{PORT}", "Content-Length": str(len(raw))}
+                h.server = type("S", (), {"shutdown": lambda self_: shut.append(1)})()
+                h._send = lambda code, body, ctype: got.update(code=code, body=body)
+                h.do_POST()
+                time.sleep(0.1)
+            finally:
+                globals()["SERVE_TOKEN"] = real_t
+            body = got.get("body", b"")
+            ack = json.loads(body).get("ack") if got.get("code") == 200 else None
+            want = stop_ack(token, payload.get("nonce", ""), os.getpid(), PORT, str(ROOT)) if token else None
+            return got.get("code"), bool(shut), ack == want and ack is not None, token.encode() in body
+        case("#748 the Handler shuts its server down ONLY on a request signed with its token, and its ack proves it "
+             "without carrying it, at two tokens",
+             lambda: [(_stop_drive(_signed(tok, n, os.getpid(), PORT, str(ROOT)), tok),
+                       _stop_drive(_signed("not-" + tok, m, os.getpid(), PORT, str(ROOT)), tok))
+                      for tok in ("tok-h1", "tok-h2") for n, m in [(fresh_nonce(), fresh_nonce())]]
+             == [((200, True, True, False), (403, False, False, False))] * 2)
+
+        # ── #748 r1 XM1/CL3: an ACCEPTED stop is a COMMITTED shutdown, and a lost ack is not "not ours" ──────────
+        def _stop_ack_lost(tok):
+            """The asker hangs up before the ack is written: the Handler's `_send` raises. The nonce is spent, so the
+            shutdown must start anyway, or the server runs on and refuses the replay."""
+            real_t = globals()["SERVE_TOKEN"]
+            globals()["SERVE_TOKEN"] = tok
+            shut = []
+            try:
+                h = object.__new__(Handler)
+                raw = json.dumps(_signed(tok, fresh_nonce(), os.getpid(), PORT, str(ROOT))).encode()
+                h.path, h.rfile = STOP, io.BytesIO(raw)
+                h.headers = {"Host": f"127.0.0.1:{PORT}", "Content-Length": str(len(raw))}
+                h.server = type("S", (), {"shutdown": lambda self_: shut.append(1)})()
+
+                def _gone(*_a):
+                    raise BrokenPipeError("the asker hung up")
+                h._send = _gone
+                try:
+                    h.do_POST()
+                    raised = False
+                except BrokenPipeError:
+                    raised = True
+                time.sleep(0.1)
+            finally:
+                globals()["SERVE_TOKEN"] = real_t
+            return raised, bool(shut)
+        case("#748 r1 XM1: a valid stop whose ack cannot be written (the asker hung up) STILL shuts the server down — "
+             "the spent nonce means the shutdown is committed — at two tokens",
+             lambda: [_stop_ack_lost(tok) for tok in ("tok-l1", "tok-l2")] == [(True, True)] * 2)
+
+        def _ask_stop_of(reply):
+            """`request_stop` against a one-shot listener that reads the request and then sends `reply` (None: close
+            without a word)."""
+            ls = socket.socket()
+            ls.bind((HOST, 0))
+            ls.listen(1)
+            port = ls.getsockname()[1]
+
+            def _serve():
+                try:
+                    c, _a = ls.accept()
+                    with c:
+                        c.settimeout(2)
+                        c.recv(65536)
+                        if reply is not None:
+                            c.sendall(reply)
+                except OSError:
+                    pass
+            th = threading.Thread(target=_serve, daemon=True)
+            th.start()
+            try:
+                return request_stop(HOST, port, {"pid": 4242, "token": "tk"}, pathlib.Path("/r"), timeout=2.0)
+            finally:
+                th.join(3)
+                ls.close()
+        case("#748 r1 CL3: request_stop tells a LOST answer (closed without a word) from a REFUSAL (403, 409) — only "
+             "the second reads as not ours",
+             lambda: (_ask_stop_of(None), _ask_stop_of(b"HTTP/1.0 403 Forbidden\r\nContent-Length: 0\r\n\r\n"),
+                      _ask_stop_of(b"HTTP/1.0 409 Conflict\r\nContent-Length: 0\r\n\r\n"))
+             == ("no answer", "refused", "refused"))
+
+        # ── #748 fixture variation: request_stop signs for the ident, root and port it is GIVEN, and keeps its deadline
+        def _ask_signed(ident, root):
+            """`request_stop` against a one-shot listener that acks AS one server (pid 5151, token 'tk-S', root /srv/a,
+            its own port) for the nonce it was sent: the ack verifies only when request_stop signed for that server."""
+            ls = socket.socket()
+            ls.bind((HOST, 0))
+            ls.listen(1)
+
+            def _serve():
+                try:
+                    c, _a = ls.accept()
+                    with c:
+                        c.settimeout(2)
+                        buf = b""
+                        while not buf.partition(b"\r\n\r\n")[2].endswith(b"}"):
+                            chunk = c.recv(65536)
+                            if not chunk:
+                                return
+                            buf += chunk
+                        nonce = json.loads(buf.partition(b"\r\n\r\n")[2])["nonce"]
+                        body = json.dumps({"ack": stop_ack("tk-S", nonce, 5151, ls.getsockname()[1], "/srv/a")}).encode()
+                        c.sendall(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                  + str(len(body)).encode() + b"\r\n\r\n" + body)
+                except (OSError, ValueError, KeyError):
+                    pass
+            th = threading.Thread(target=_serve, daemon=True)
+            th.start()
+            try:
+                return request_stop(HOST, ls.getsockname()[1], ident, root, timeout=1.0)
+            finally:
+                th.join(3)
+                ls.close()
+        # ⟳ Phase 6 (2026-12-03, `stop-handshake`): this listener is a FORGER — it acks as tk-S/5151//srv/a whatever it
+        # was asked, and NEVER checks the request's MAC. That is its job, not a gap: it is the only witness that the
+        # asker rejects an ack it did not expect. MEASURED: with the listener made to check the request (r3 L1's
+        # proposed fix), "any 200 carrying an ack string is acked" passed every handshake unit case. What the asker
+        # SIGNS is the next case's (`_both_ends`), which this one cannot see (r3 L1: signing for pid 0 passed it).
+        case("#748 request_stop is acked only when the ACK verifies for the server it asked — its token, pid and root — "
+             "and an ack forged as another server, wrong in one field of the three, reads as refused",
+             lambda: [_ask_signed({"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/a")),
+                      _ask_signed({"pid": 5151, "token": "tk-T"}, pathlib.Path("/srv/a")),
+                      _ask_signed({"pid": 6262, "token": "tk-S"}, pathlib.Path("/srv/a")),
+                      _ask_signed({"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/b"))]
+             == ["acked", "refused", "refused", "refused"])
+
+        # ── #748 Phase 6: BOTH ends real. Every case above gives ONE end a hand-written peer (`_signed` for the
+        # Handler, a listener for `request_stop`), and a hand-written peer is a second implementation of the other
+        # half: of the four call sites that pass (token, pid, port, root) — asker signs, server checks, server acks,
+        # asker checks — the asker's SIGNING had no witness short of a forked server. Here nothing is hand-written:
+        # `request_stop` asks a real `Handler` on a real in-process server. ⚠ BOUND, stated: both ends share
+        # `stop_mac`/`stop_ack`, so a drift the two ends make TOGETHER passes here (measured: server acks AND asker
+        # checks for pid 0) — the forger above and `_stop_drive`'s independent literals own that. Keep all three.
+        def _both_ends(tok, served, **wrong):
+            """`request_stop` against a real `Handler` holding token `tok` for root `served`. `wrong` replaces ONE
+            field: what the asker signs for (`token`, `pid`, `root`), or the port the server believes it serves
+            (`port`, an offset). Returns what the asker concluded and whether `serve_forever` ended."""
+            real = {k: globals()[k] for k in ("SERVE_TOKEN", "PORT", "ROOT")}
+            httpd = http.server.ThreadingHTTPServer((HOST, 0), Handler)
+            port = httpd.server_address[1]
+            th = threading.Thread(target=lambda: httpd.serve_forever(poll_interval=0.01), daemon=True)
+            globals().update(SERVE_TOKEN=tok, PORT=port + wrong.get("port", 0), ROOT=pathlib.Path(served))
+            try:
+                th.start()
+                ident = {"pid": wrong.get("pid", os.getpid()), "token": wrong.get("token", tok)}
+                with contextlib.redirect_stderr(io.StringIO()):      # the Handler logs each request to stderr
+                    said = request_stop(HOST, port, ident, pathlib.Path(wrong.get("root", served)), timeout=2.0)
+                    th.join(3.0 if said == "acked" else 0.1)
+                return said, not th.is_alive()
+            finally:
+                if th.is_alive():
+                    httpd.shutdown()
+                httpd.server_close()
+                globals().update(real)
+        case("#748 BOTH ends real — request_stop against a real Handler: it is acked and the server stops ONLY when "
+             "the asker signed for that server's token, pid, port and root; one wrong field of the four is refused "
+             "and the server serves on, at two servers",
+             lambda: [(_both_ends(tok, srv), _both_ends(tok, srv, token="not-" + tok),
+                       _both_ends(tok, srv, pid=os.getpid() + 1), _both_ends(tok, srv, port=1),
+                       _both_ends(tok, srv, root=srv + "-other"))
+                      for tok, srv in (("tok-b1", "/srv/b1"), ("tok-b2", "/srv/b2"))]
+             == [(("acked", True),) + (("refused", False),) * 4] * 2)
+
+        def _ask_silent(timeout):
+            """`request_stop` against a listener that reads the request and never answers: "no answer", and back within
+            the `timeout` it was given rather than the 3 s default."""
+            ls = socket.socket()
+            ls.bind((HOST, 0))
+            ls.listen(1)
+            done = threading.Event()
+
+            def _hold():
+                try:
+                    c, _a = ls.accept()
+                    with c:
+                        done.wait(5)
+                except OSError:
+                    pass
+            th = threading.Thread(target=_hold, daemon=True)
+            th.start()
+            t0 = time.monotonic()
+            try:
+                said = request_stop(HOST, ls.getsockname()[1], {"pid": 5151, "token": "tk-S"}, pathlib.Path("/srv/a"),
+                                    timeout=timeout)
+                return said, timeout * 0.9 <= time.monotonic() - t0 < timeout + 0.5
+            finally:
+                done.set()
+                th.join(3)
+                ls.close()
+        case("#748 request_stop keeps the deadline it is given: a silent listener is 'no answer' within it, at two "
+             "deadlines",
+             lambda: [_ask_silent(0.2), _ask_silent(0.4)] == [("no answer", True)] * 2)
+
+        # ── #748 r1 XM2: a record the stopped server cannot remove is REPORTED, never suppressed ─────────────────
+        def _unremovable(tok):
+            with tempfile.TemporaryDirectory() as t:
+                tr = pathlib.Path(t) / "rec"
+                tr.mkdir()
+                write_identity(tr, 9001, 4242, tok)
+                os.chmod(tr, 0o500)                 # the records can be read, not removed
+                try:
+                    said = forget_own(tr, 9001, 4242, tok)
+                    import io as _io, contextlib as _ctx
+                    buf = _io.StringIO()
+                    with _ctx.redirect_stdout(buf):
+                        code = finish_stopped(tr, 9001, 4242, tok)
+                    kept = read_identity(tr, 9001) is not None
+                finally:
+                    os.chmod(tr, 0o700)
+                ok_said = forget_own(tr, 9001, 4242, tok)          # removable now: nothing to report, records gone
+                return (isinstance(said, str) and str(tr) in said, code, buf.getvalue().startswith("FAIL"), kept,
+                        ok_said, read_identity(tr, 9001))
+        case("#748 r1 XM2: a stopped server whose record cannot be removed SAYS so (forget_own's reason; the child "
+             "exits 1 with a FAIL line), and a removable one says nothing and leaves none, at two tokens",
+             lambda: [_unremovable(tok) for tok in ("tok-r1", "tok-r2")] == [(True, 1, True, True, None, None)] * 2)
+
+        # ── #748 fixture variation: forget_own removes ONLY this start's record, and finish_stopped forwards all four ──
+        def _forget_scoped():
+            """One record (root a, port 9101, pid 5151, token 'tok-S'); each forget_own call differs from it in ONE
+            argument, so a forget_own that ignored that argument would remove what it must keep. Then finish_stopped,
+            at its own four values, on a removable record: 0, `stopped`, and both files gone."""
+            import io as _io, contextlib as _ctx
+            with tempfile.TemporaryDirectory() as t:
+                a, b = pathlib.Path(t) / "a", pathlib.Path(t) / "b"
+                a.mkdir()
+                b.mkdir()
+                write_identity(a, 9101, 5151, "tok-S")
+
+                def files(r=a, p=9101):
+                    return tokenfile_for(r, p).exists(), pidfile_for(r, p).exists()
+                seen = [(forget_own(b, 9101, 5151, "tok-S"), files()),     # another root
+                        (forget_own(a, 9102, 5151, "tok-S"), files()),     # another port
+                        (forget_own(a, 9101, 5151, "tok-T"), files()),     # another start's token
+                        (forget_own(a, 9101, 6262, "tok-S"), files())]     # this token, another pid: pidfile stays
+                write_identity(b, 9103, 7373, "tok-F")
+                buf = _io.StringIO()
+                with _ctx.redirect_stdout(buf):
+                    code = finish_stopped(b, 9103, 7373, "tok-F")
+                seen.append((code, buf.getvalue().startswith("stopped on"), files(b, 9103)))
+                return seen
+        case("#748 forget_own removes a record only at THIS start's root, port and token, and the pidfile only at its "
+             "pid; finish_stopped forwards all four and leaves none",
+             lambda: _forget_scoped() == [(None, (True, True)), (None, (True, True)), (None, (True, True)),
+                                          (None, (False, True)), (0, True, (False, False))])
+
+        # ── #748 r1 XH1/CM1: no cleanup signals a pid it cannot prove is still the process it started ───────────
+        # A `finally` block is cleanup. A bare pid saved before a stop (or read from an exited CLI's output) may be
+        # ANOTHER process by the time it runs, so `os.kill`/`os.killpg` never appear there; cleanup ends a server
+        # through its signed `/__stop` (`stop_by_record`) or a handle it owns (a Popen's `.kill()`).
+        def _finally_signals(src):
+            hits = []
+            for n in ast.walk(ast.parse(src)):
+                if isinstance(n, ast.Try):
+                    for c in (c for b in n.finalbody for c in ast.walk(b)):
+                        if (isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                                and isinstance(c.func.value, ast.Name) and c.func.value.id == "os"
+                                and c.func.attr in ("kill", "killpg")):
+                            hits.append(c.lineno)
+            return hits
+        case("#748 r1 XH1/CM1: no `finally` cleanup in this file signals a bare pid (os.kill/os.killpg) — and the "
+             "detector finds one in a planted cleanup, at two shapes",
+             lambda: (_finally_signals(SCRIPT_FILE.read_text()),
+                      len(_finally_signals("import os\ntry:\n    pass\nfinally:\n    os.kill(1, 9)\n")),
+                      len(_finally_signals("import os\ntry:\n    pass\nfinally:\n    if 1:\n        os.killpg(1, 9)\n")))
+             == ([], 1, 1))
 
         # ── r2 Y3: a record write that FAILS leaves no running, unmanageable child ──────────────────────────────
         # Reproduced on 1745c1b9: the parent raised on the write (a traceback, no FAIL line) while its forked child
@@ -7241,9 +7887,10 @@ def _self_test_body() -> int:
                     return rc, out.startswith("FAIL"), gone, port_busy(HOST, port), \
                         tokenfile_for(tr, port).is_file(), read_identity(tr, port), str(tr / SERVE_LOG) in out
                 finally:
-                    for pid in listening_pids(port) or ():
-                        if pid != os.getpid():
-                            os.kill(pid, signal.SIGKILL)
+                    # #748 r1 XH1/CM1: NO signal here. The start's own `after_fork` has already reaped the child it
+                    # names, so that pid alive now can only be ANOTHER process; a surviving child is the case's red
+                    # `gone`, never something cleanup kills.
+                    stop_by_record(tr, port)
         case("#631 r2 Y3 a record write that FAILS is rc 1 FAIL with no child left running and no record, and the FAIL line names .serve.log (r3 Z3), token or pidfile path",
              lambda: (_record_write_fails("token"), _record_write_fails("pid"))
              == ((1, True, True, False, False, None, True),) * 2)
@@ -7267,11 +7914,11 @@ def _self_test_body() -> int:
                         th.join(60)
                     time.sleep(0.3)
                     holders = listening_pids(port) or set()
-                    answer = listener_identity(HOST, port, 2.0)
+                    answer = listener_identity(HOST, port, 2.0, _N)
                     ident = read_identity(tr, port)
                     matches = (isinstance(answer, dict) and ident is not None and len(holders) == 1
                                and answer.get("pid") == ident["pid"] == min(holders)
-                               and answer.get("token") == ident["token"])
+                               and classify_listener(answer, ident, tr, port, _N) == "ours")
                     rc_st, _o = _cli(port, t, "--status")
                     rc_sp, _o = _cli(port, t, "--stop")
                     for _ in range(40):
@@ -7280,9 +7927,7 @@ def _self_test_body() -> int:
                         time.sleep(0.05)
                     return (sorted(r[0] for r in res)[0], matches, rc_st, rc_sp, port_busy(HOST, port))
                 finally:
-                    for pid in listening_pids(port) or ():
-                        if pid != os.getpid():
-                            os.kill(pid, signal.SIGKILL)
+                    stop_by_record(tr, port)     # #748 M: the signed request, never lsof + SIGKILL
         case("#631 r2 Y4 two concurrent starts on one port: one server, its records match its /__whoami, status and stop manage it, twice",
              lambda: (_concurrent_starts(), _concurrent_starts()) == ((0, True, 0, 0, False),) * 2)
 
@@ -7309,9 +7954,8 @@ def _self_test_body() -> int:
                         time.sleep(0.05)
                     return rca, rcb, pids[0] != pids[1], rc_sa, a_dead, b_alive, rc_stb, rc_sb, pid_alive(pids[1])
                 finally:
-                    for pid in pids:
-                        if pid and pid_alive(pid):
-                            os.kill(pid, signal.SIGKILL)
+                    for p_ in (pa, pb):
+                        stop_by_record(pathlib.Path(t), p_)     # #748 M: the signed request, never a signal
         case("#631 r1 X6 one root on two ports: stop one, the other is still ours and stops through its own record",
              lambda: _two_ports_one_root() == (0, 0, True, 0, True, True, 0, 0, False))
 

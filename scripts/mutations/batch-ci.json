@@ -1386,5 +1386,16 @@
     "expect": [
       "tree P8: a parser that cannot load is CANNOT RUN"
     ]
+  },
+  {
+    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            case(name, _raised(exc), None)",
+        "            case(name, f\"raised {type(exc).__name__}: {exc}\", None)"
+      ]
+    ],
+    "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   }
 ]

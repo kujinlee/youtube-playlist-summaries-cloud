@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 597 cases
+    python3 scripts/check-plan-code.py --self-test          # 605 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -972,6 +972,12 @@ def changed_from_nul(raw: str) -> "list[str] | None":
     return parts
 
 
+# The ONE name filter `stage_tree` applies below a `HARNESS_TREE` entry. A constant, so that `sampled_root` asks the
+# very function `copytree` asks (backlog #565 r1 Codex M2: it ignores a FILE or FIFO of that name too, not only a
+# directory) instead of keeping a second copy of the rule.
+STAGE_IGNORE = shutil.ignore_patterns("__pycache__")
+
+
 def stage_tree(root: pathlib.Path, dest: pathlib.Path) -> list[str]:
     """Copy `HARNESS_TREE` from `root` into `dest`. An empty return means the tree is complete.
 
@@ -1006,8 +1012,95 @@ def stage_tree(root: pathlib.Path, dest: pathlib.Path) -> list[str]:
         if src.is_file():   # a FILE entry (`.claude/settings.json`): no cache can sit beside it in the copy
             shutil.copy2(src, dst)
             continue
-        shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(src, dst, ignore=STAGE_IGNORE)
     return problems
+
+
+# ⟳ backlog #565: the directory the self-test's real-tree stage SAMPLES instead of copying whole. It is 4,704 of the
+# ~5,960 files `stage_tree` copies (2026-12-03), and the copy cost ~3.3 s of a 30 s suite, paid once per mutant.
+STAGE_SAMPLED = "docs/reviews"
+
+
+def sampled_root(repo: pathlib.Path, out: pathlib.Path, sampled: str = STAGE_SAMPLED,
+                 per_dir: int = 2) -> list[str]:
+    """Build at `out` a root that `stage_tree` reads as `repo`, except that `sampled` keeps only `per_dir` files per
+    directory (first by name; every directory kept). Returns the `repo`-relative paths left OUT.
+
+    Made of absolute SYMLINKS, never copies, so building it costs a directory listing; `copytree`'s default
+    `symlinks=False` follows each one, so what lands in the stage is the REAL bytes. A `HARNESS_TREE` entry missing
+    from `repo` is left missing here, so `stage_tree` still reports it CANNOT RUN.
+
+    ⚠ WHY SAMPLING `docs/reviews` LOSES NOTHING `stage_tree` DECIDES: it makes no per-file decision below an entry.
+    `docs` is one `HARNESS_TREE` entry, copied by ONE call, `shutil.copytree(src, dst, ignore=STAGE_IGNORE)`; its
+    only per-name rule is that filter. So a file under `docs/reviews` differs from its siblings only in whether
+    `copytree` CAN copy it — `unstageable_files` checks part of that over every file left out (its docstring names
+    what it does not see). Every entry `STAGE_IGNORE` names — a directory, a file or a FIFO alike — is skipped here
+    at every mirrored level: the stage never copies it, so it is neither kept nor owed.
+    """
+    left_out: list[str] = []
+
+    def link(rel: str) -> None:
+        if (repo / rel).exists() or (repo / rel).is_symlink():
+            (out / rel).parent.mkdir(parents=True, exist_ok=True)
+            (out / rel).symlink_to(repo / rel)
+
+    def mirror(here: str) -> None:
+        (out / here).mkdir(parents=True, exist_ok=True)
+        inside = here == sampled or here.startswith(sampled + "/")
+        kids = sorted(os.scandir(repo / here), key=lambda e: e.name)
+        ignored = STAGE_IGNORE(str(repo / here), [k.name for k in kids])   # `copytree`'s own filter, never staged
+        kids = [k for k in kids if k.name not in ignored]
+        files = [k.name for k in kids if not k.is_dir()]
+        for k in kids:
+            sub = f"{here}/{k.name}"
+            if k.is_dir():
+                if inside:
+                    mirror(sub)
+                elif sub == sampled or sampled.startswith(sub + "/"):
+                    mirror(sub)
+                else:
+                    link(sub)
+            elif not inside or k.name in files[:per_dir]:
+                link(sub)
+            else:
+                left_out.append(sub)
+
+    out.mkdir(parents=True, exist_ok=True)
+    for rel in HARNESS_TREE:
+        if sampled.startswith(rel + "/") and (repo / rel).is_dir():
+            mirror(rel)       # the entry that holds `sampled`: real directories down to it, siblings linked whole
+        else:
+            link(rel)
+    return left_out
+
+
+def unstageable_files(root: pathlib.Path, rels: list[str]) -> list[str]:
+    """Which of `rels` (paths under `root`) fail a CHEAP PRECONDITION of being copied — empty is good. Backlog
+    #565's companion to `sampled_root`: the files that root leaves out are not staged by the self-test, and this is
+    what is checked of them instead (a stat and a one-byte read each, ~0.2 s over `docs/reviews`, where copying them
+    costs seconds).
+
+    WHAT IS CHECKED, and nothing more: each entry is a regular file once links are followed (so neither a DANGLING
+    link nor a FIFO, socket or directory — a FIFO is `shutil.SpecialFileError` in `copytree`, and opening one to read
+    would block, so the regular-file test comes first), it OPENS for reading, and its FIRST BYTE reads.
+    ⚠ NOT SEEN (r1 Codex M1, Claude L3): a read error after the first byte; a file too large to copy (it fills the
+    destination); a metadata copy failure (`copy2`'s `copystat` on a file, or on a `docs`/`docs/reviews/*`
+    directory, which the sampled stage builds fresh); any destination-side failure (disk full, a name the target
+    filesystem refuses). Reading every byte would spend the time #565 saves. The sweep's own `stage_tree` of the
+    WHOLE real tree, on every `--mutate` run, is what meets those.
+    """
+    bad = []
+    for rel in rels:
+        p = root / rel
+        if not p.is_file():          # follows links: False for a dangling one, a FIFO, a socket, a directory
+            bad.append(f"{rel}: not a regular file (or a dangling link)")
+            continue
+        try:
+            with open(p, "rb") as fh:
+                fh.read(1)
+        except OSError as e:
+            bad.append(f"{rel}: {e.strerror or e}")
+    return bad
 
 
 # The home-resolution routes `$HOME` does NOT govern — see `child_env`'s scope note.
@@ -1756,50 +1849,53 @@ def load_sweep_costs(root: pathlib.Path) -> "tuple[dict | None, str | None]":
     return parse_sweep_costs(text)
 
 
-def cost_coverage(costs: dict, muts: list, total: int) -> "str | None":
-    """PURE. None if the table still FITS the manifest `muts` cut into `total` shards, else why not.
+def cost_coverage(costs: dict, muts: list) -> "str | None":
+    """PURE. None if the table still FITS the list `muts` the run partitions, else why not.
 
-    ⛔ r1 (Claude M1): A TABLE THAT PARSES IS NOT A TABLE THAT FITS. The defaults price a target the table
-    has never seen, which is right for a small remainder and wrong for a big new or renamed suite: priced
-    at a guess, its block lands whole on one shard, and the cut is unbalanced with every shard green. So a
-    table is used only while it prices at least `SWEEP_COVERAGE` (95%) of the manifest's ENTRIES — the
-    sweep's weight is one mutation run per entry — and no target it does not price holds more entries
-    than one shard's share, ceil(len / total), the size at which a guess can unbalance a whole shard.
-    Otherwise the sweep falls back to round-robin, LOUDLY (`partition_line`), as for an unusable table.
+    ⛔ r1 (Claude M1): A TABLE THAT PARSES IS NOT A TABLE THAT FITS. ONE RULE: the table is used only while it
+    prices at least `SWEEP_COVERAGE` (95%) of the ENTRIES in `muts` — the sweep's weight is one mutation run per
+    entry. `muts` is the POOL the run partitions (`sweep_plan`): the whole manifest, or a pull request's
+    selection. Otherwise the sweep falls back to round-robin, LOUDLY (`partition_line`), as for an unusable table.
 
-    ⟳ r2 (Codex 1): THE PER-TARGET CLAUSE IS NOT THE AGGREGATE BOUND, and no longer stands in for one — several
-    unpriced targets, each within a share, passed it together. The bound on what a shard can hold of them is
-    structural now: `sweep_partition` DEALS unpriced entries round-robin. This rule stays as the conservative
-    floor on when a table is worth cutting by at all. `muts` is the POOL the run partitions (`sweep_plan`)."""
+    ⚠ WHAT THE FLOOR IS FOR, AND WHAT IT IS NOT (backlog #649, Phase 6). It is NOT a balance rule: an unpriced
+    entry is never placed by its estimate — `sweep_partition` DEALS it — so no shard holds more than
+    ceil(u / N) of an unpriced target's u entries whatever the table prices, which is round-robin's own
+    exposure. What the floor bounds is a COUNT: at most 5% of the ENTRIES are priced at the defaults
+    (`shard_estimate` prices an unpriced entry there, and `sweep-costs.py --fit` and `check-sweep-growth.py`
+    read that estimate). ⚠ r1 (Codex 2): it does NOT bound the share of the estimate's COST that is a guess —
+    95 entries priced at 1 s beside 5 defaulted at 1,000 s pass, and about 98% of that estimate is defaults.
+
+    ⟳ backlog #649: THE PER-TARGET CLAUSE IS DELETED. It refused a table when one unpriced target held more
+    entries than one shard's share, ceil(len / N), "its block would unbalance a shard". Since r2 there is no
+    block: the deal spreads that target over every shard, at most ceil(u_t / N) of it in any, as the
+    round-robin the refusal fell back to does. ⚠ r1 (Claude M1, Codex 1): that bounds the COUNT, not the time —
+    cut + deal CAN be slower than round-robin (135 s against 100 s, before the r1 deal fix); measured since,
+    in 53 of 6,000 random floor-approved inputs (worst 1.39x), and the clause refused only some of those
+    (`sweep_partition`). It could fire alone only at N > 20. The rule no longer reads N at all."""
     if not muts:
         return None
-    share = -(-len(muts) // max(1, total))
-    uncosted = {}
-    for m in muts:
-        if m["file"] not in costs["targets"]:
-            uncosted[m["file"]] = uncosted.get(m["file"], 0) + 1
-    for t in sorted(uncosted):
-        if uncosted[t] > share:
-            return (f"{t} holds {uncosted[t]} entries the table does not price, over one shard's share of "
-                    f"{share}: priced at the defaults, its block would unbalance a shard")
-    priced = len(muts) - sum(uncosted.values())
+    uncosted = {m["file"] for m in muts if m["file"] not in costs["targets"]}
+    priced = sum(1 for m in muts if m["file"] in costs["targets"])
     num, den = SWEEP_COVERAGE
     if priced * den < num * len(muts):
-        return (f"the cost table prices {priced} of {len(muts)} manifest entries, under {100 * num // den}%: "
-                f"it no longer fits the manifest ({len(uncosted)} target(s) unpriced)")
+        return (f"the cost table prices {priced} of the {len(muts)} entries this run partitions, under "
+                f"{100 * num // den}%: {len(uncosted)} target(s) there have no row, so too much of the estimate "
+                f"would be the defaults' guess")
     return None
 
 
 def sweep_costs_for(root: pathlib.Path, muts: list, total: int) -> "tuple[dict | None, str | None]":
-    """IO. The table the sweep's partition uses for `muts` in `total` shards: `load_sweep_costs`, then
-    `cost_coverage` — `(None, why)` when either refuses. ⛔ THE ONE PLACE THAT DECISION IS MADE: the run and
+    """IO. The table the sweep's partition uses for `muts`: `load_sweep_costs`, then `cost_coverage` —
+    `(None, why)` when either refuses. ⚠ `total` IS ACCEPTED AND NOT READ (backlog #649: the rule that read
+    the shard count is deleted). It stays in the signature because `sweep-costs.py` calls this function on
+    the RUN TREE's copy of this module (`shard_holding`), old trees and new, with three arguments. ⛔ THE ONE PLACE THAT DECISION IS MADE: the run and
     `main`'s PARTITION line (both through `sweep_plan`, over the pool they partition) and the log parser
     (`sweep-costs.py`'s `shard_holding`, over a full run's whole manifest) all call it, so they cannot
     disagree about whether a shard was cut by the table or round-robin."""
     costs, why = load_sweep_costs(root)
     if costs is None:
         return None, why
-    why = cost_coverage(costs, muts, total)
+    why = cost_coverage(costs, muts)
     return (None, why) if why else (costs, None)
 
 
@@ -1815,7 +1911,8 @@ def sweep_plan(root: pathlib.Path, muts: list, select: "set | frozenset | None",
 
     ⛔ r2 (Codex 2): COVERAGE IS A STATEMENT ABOUT THE LIST THAT IS CUT. Judged on the whole manifest, a
     table was approved for a selection it priced none of (and refused for one it priced all of). The run
-    (`mutate_delivered`) and `main`'s PARTITION line both make THIS call, so they judge one population."""
+    (`mutate_delivered`) and `main`'s PARTITION line both make THIS call, so they judge one population.
+    `total` is passed through and not read (`sweep_costs_for`)."""
     return sweep_costs_for(root, sweep_pool(muts, select), total)
 
 
@@ -1841,12 +1938,13 @@ def shard_estimate(part: list, costs: dict) -> int:
     return total
 
 
-def _greedy_cut(muts: list, weights: list, cap: int) -> list:
-    """PURE. Cut `muts` left to right, closing a run when the next item would take it past `cap`."""
+def _greedy_cut(muts: list, weights: list, cap: int, reserve: "tuple | list" = ()) -> list:
+    """PURE. Cut `muts` left to right, closing a run when the next item would take it past `cap` less
+    `reserve[k]` for the k-th run (0 past its end) — room kept for what the deal adds to that run."""
     parts, cur, acc, seen = [], [], 0, set()
     for m, (c, f) in zip(muts, weights):
         add = c + (0 if m["file"] in seen else f)
-        if cur and acc + add > cap:
+        if cur and acc + add > cap - (reserve[len(parts)] if len(parts) < len(reserve) else 0):
             parts.append(cur)
             cur, acc, seen = [], 0, set()
             add = c + f
@@ -1875,7 +1973,7 @@ def _best_split(part: list, costs: dict) -> int:
     return min(range(1, n), key=lambda k: (max(pre[k], suf[k]), k))
 
 
-def _cost_cut(muts: list, total: int, costs: dict) -> list:
+def _cost_cut(muts: list, total: int, costs: dict, reserve: "tuple | list" = ()) -> list:
     """PURE. `muts` cut into exactly `total` CONTIGUOUS runs of balanced ESTIMATED cost.
 
     The smallest integer cap for which the greedy cut needs at most `total` runs is found by
@@ -1887,19 +1985,22 @@ def _cost_cut(muts: list, total: int, costs: dict) -> list:
         exceeds  T/total + max(c + f) + max(f),  where T is the estimate of the whole list as one run,
         c an item's mutation cost and f its target's control + re-control — the greedy cut at that cap
         closes each run above T/total, and each cut re-pays at most one target's f.
+    `reserve` (backlog #649 r1): ms kept free in run k for the entries `sweep_partition` deals onto it, so
+    the cap balances each run's estimate PLUS that room; empty, the cut is the one described above.
     Fewer items than runs: one per run, the rest empty.
     """
     if len(muts) <= total:
         return [[m] for m in muts] + [[] for _ in range(total - len(muts))]
     weights = [_item_cost(costs, m["file"]) for m in muts]
-    lo, hi = 0, shard_estimate(muts, costs)   # cap 0 cuts every item alone (each weighs >= 1 ms)
+    # cap 0 cuts every item alone (each weighs >= 1 ms); at the whole estimate plus the largest reserve, one run
+    lo, hi = 0, shard_estimate(muts, costs) + max(reserve, default=0)
     while hi - lo > 1:
         mid = (lo + hi) // 2
-        if len(_greedy_cut(muts, weights, mid)) <= total:
+        if len(_greedy_cut(muts, weights, mid, reserve)) <= total:
             hi = mid
         else:
             lo = mid
-    parts = _greedy_cut(muts, weights, hi)
+    parts = _greedy_cut(muts, weights, hi, reserve)
     while len(parts) < total:
         i = max((j for j, p in enumerate(parts) if len(p) >= 2),
                 key=lambda j: (shard_estimate(parts[j], costs), -j))
@@ -1914,32 +2015,59 @@ def sweep_partition(muts: list, total: int, costs: dict) -> list:
 
     ⛔ r2 (Codex 1): AN UNPRICED ENTRY IS NEVER PLACED BY ITS ESTIMATE. Its cost is a guess, and a
     contiguous cut packs whatever it under-prices into one shard: two unpriced targets of 95 entries, each
-    inside `cost_coverage`'s per-target bound, sat together in a shard estimated at 100 s that really took
+    inside the per-target bound `cost_coverage` then had, sat together in a shard estimated at 100 s that really took
     2,000 s. Dealt, NO SHARD HOLDS MORE THAN ceil(unpriced / total) OF THEM WHATEVER THEY COST — the
     aggregate bound, and exactly round-robin's own exposure to them. So:
       * every mutation is in exactly one shard, and no shard is empty while there are at least `total`
-        mutations (`shard_refusal` depends on it): the deal STARTS at the first shard the priced cut left
-        empty, and wraps;
+        mutations (`shard_refusal` depends on it): the deal visits the shards LIGHTEST PRICED LOAD FIRST
+        (`shard_estimate` of the priced run; ties by shard number), so a shard the priced cut left empty
+        (load 0) is filled before any other, and wraps in that same order;
+      * ⟳ backlog #649 r1 (Claude M1, Codex 1): THE DEAL'S ORDER IS BY PRICED LOAD, NOT BY SHARD NUMBER. It
+        started at shard 1 whenever the cut filled every shard — the shard the cut gives the heaviest run
+        when that run's target sorts first — so an unpriced entry, and its target's control + re-control,
+        stacked on top: cut + deal 135 s against round-robin's 100 s on Claude's input, 103 s against
+        102 s on Codex's. Order alone fixes Claude's; Codex's cut left no four shards with room (loads
+        1, 1, 2, 3 s …), so the priced cut now KEEPS ROOM for the deal — a slot priced at the defaults per
+        dealt entry, the first u mod N runs one more — and at least that many runs end a slot under the
+        cap, which the lightest-first order usually finds — NOT always: the greedy cut still takes a
+        singleton run whose reserve exceeds the cap (#649 r2 Codex 1: N=5, 24 entries at 29 ms, one unpriced,
+        a 267 ms slot — loads 29/174/174/174/145, none at or under cap − slot; the invariants held). Both
+        named inputs: no slower than round-robin (100 s, 102 s).
+        ⚠ MEASURED, NOT PROVEN: over 6,000 random floor-approved inputs (two seeds of 3,000) cut + deal
+        was still slower than round-robin in 53 (worst ratio 1.39), against 208 (1.40) before — the deal
+        places by COUNT, and an unpriced entry's real cost is unknown to it;
       * ⟳ ORDER: a shard lists its entries in MANIFEST order (a target's entries stay adjacent inside
         it), but with unpriced entries present the shards are no longer one contiguous cut — joined end
         to end they are a permutation of `muts`, not `muts`. With none (the committed table prices
         every target) the partition is `_cost_cut`'s, unchanged;
-      * `_cost_cut`'s BOUND holds for the priced part; each shard adds at most ceil(unpriced / total)
-        unpriced entries and, with them, at most that many extra targets' control + re-control.
+      * `_cost_cut`'s BOUND is argued for the priced part WITH its reserved room counted (in T and in each
+        run), not pinned by a case; each shard adds at most ceil(unpriced / total) unpriced entries and,
+        with them, at most that many extra targets' control + re-control.
     Fewer mutations than shards: one per shard, the rest empty (only a SELECTION can reach that) — decided
     BEFORE any entry is read, as `_cost_cut` does.
     """
     if len(muts) <= total:
         return _cost_cut(muts, total, costs)
     priced = [i for i, m in enumerate(muts) if m["file"] in costs["targets"]]
-    runs = _cost_cut([muts[i] for i in priced], total, costs)
+    # ⟳ #649 r1: the cut KEEPS ROOM for the deal — every run one slot per round of it, the first u mod N
+    # runs one more, a slot priced at the defaults (an unpriced entry's whole estimate, its target's
+    # fixed cost included). The cut AIMS for u mod N runs ending at most `cap` minus a slot, for the
+    # lightest-first deal below; it does not guarantee them (a singleton run may exceed the cap — #649 r2).
+    q, r = divmod(len(muts) - len(priced), total)
+    slot = max(1, costs["mutation"]) + costs["fixed"]
+    runs = _cost_cut([muts[i] for i in priced], total, costs,
+                     [(q + (k < r)) * slot for k in range(total)] if q or r else ())
     shards, at = [], iter(priced)
     for run in runs:
         shards.append([next(at) for _ in run])
-    first = sum(1 for run in runs if run) % total
+    # Over the runs that EXIST, not `total`: equal on a correct cut (`_cost_cut` makes exactly `total`), and a
+    # cut that makes fewer then fails as a WRONG PARTITION its own case names, not as an IndexError that ends
+    # the suite before any case prints (the #588 force-split mutant did that in CI, unattributable).
+    load = [shard_estimate(run, costs) for run in runs]
+    order = sorted(range(len(runs)), key=lambda s: (load[s], s))
     held = set(priced)
     for j, i in enumerate(i for i in range(len(muts)) if i not in held):
-        shards[(first + j) % total].append(i)
+        shards[order[j % len(order)]].append(i)
     return [[muts[i] for i in sorted(shard)] for shard in shards]
 
 
@@ -7362,42 +7490,55 @@ def _self_test_body() -> int:
          _ut, (None, True))
 
     # ── r1 (Claude M1): A TABLE THAT PARSES BUT NO LONGER FITS THE MANIFEST is not used ──────────────
-    # The defaults price a target the table never saw. That is fine for a remainder, and wrong for a big
-    # new or renamed suite, which the defaults would pack into one shard. So the table must cost at least
-    # 95% of the manifest's ENTRIES (each entry is one mutation run, so entries are the weight), and no
-    # uncosted target may hold more entries than one shard's share, ceil(len / N).
+    # The defaults price a target the table never saw. So the table must cost at least 95% of the ENTRIES in
+    # the list the run cuts (each entry is one mutation run, so entries are the weight). ⟳ backlog #649: that
+    # is the ONE rule. The second one — no uncosted target over one shard's share, ceil(len / N) — is deleted:
+    # an uncosted entry is DEALT, never packed, so the share bounded nothing (cases below).
     _cov_m = ([{"file": "scripts/a.py", "name": f"a{k}"} for k in range(95)]
               + [{"file": "scripts/new.py", "name": f"n{k}"} for k in range(5)])
     _cov_t = {"targets": {"scripts/a.py": (1000, 1000, 1000)}, "mutation": 1000, "fixed": 2000, "sources": ["x"]}
-    _cov = lambda muts, n: (lambda r: r if r is None else r.split(":")[0])(cost_coverage(_cov_t, muts, n))
-    case("⭐ r1: the table covers the manifest — 95 of 100 entries, the uncosted target within one share (5 <= 34)",
-         _cov(_cov_m, 3), None)
+    _cov = lambda muts: (lambda r: r if r is None else r.split(":")[0])(cost_coverage(_cov_t, muts))  # noqa: E731
+    case("⭐ r1: the table covers the list it cuts — 95 of 100 entries priced is exactly 95%",
+         _cov(_cov_m), None)
     case("...ONE MORE uncosted entry is under 95%, and the table is not used",
-         _cov(_cov_m + [{"file": "scripts/new2.py", "name": "m"}], 3), "the cost table prices 95 of 101 manifest entries, under 95%")
-    case("...and an uncosted target bigger than one shard's share is refused even at 95% — 5 entries, share 4",
-         _cov(_cov_m, 30), "scripts/new.py holds 5 entries the table does not price, over one shard's share of 4")
+         _cov(_cov_m + [{"file": "scripts/new2.py", "name": "m"}]),
+         "the cost table prices 95 of the 101 entries this run partitions, under 95%")
+    # backlog #649 (Phase 6): the input ONLY the deleted per-target clause refused — 5 unpriced entries of one
+    # target at N=30, where one shard's share is ceil(100/30) = 4. Approved now, and what the clause claimed to
+    # prevent ("its block would unbalance a shard") does not happen: the 5 are dealt one to a shard, as
+    # round-robin itself deals them, and the line a run prints says so.
+    _cov_p = sweep_partition(_cov_m, 30, _cov_t)
+    case("⛔ #649: an unpriced target OVER one shard's share (5 entries, share 4 at N=30) is cut by the table and "
+         "DEALT — approved, at most ceil(5/30) = 1 of it in any shard, round-robin's own most, and the line says dealt",
+         (cost_coverage(_cov_t, _cov_m), max(sum(1 for m in q if m["file"] == "scripts/new.py") for q in _cov_p),
+          max(sum(1 for m in shard_slice(_cov_m, i, 30) if m["file"] == "scripts/new.py") for i in range(1, 31)),
+          partition_line(_cov_t, None, {m["file"] for m in _cov_m})),
+         (None, 1, 1, f"PARTITION — cost-balanced cut, from {SWEEP_COSTS} (1 of 2 target(s) costed by the table, "
+                      f"the rest dealt round-robin; measured from x)"))
     with tempfile.TemporaryDirectory() as _td:
         (pathlib.Path(_td) / "scripts").mkdir()
         (pathlib.Path(_td) / SWEEP_COSTS).write_text(_ctab, encoding="utf-8")
         _sf = (sweep_costs_for(pathlib.Path(_td), _cm, 7)[0] == _cc,
                sweep_costs_for(pathlib.Path(_td), _cm + [{"file": "scripts/new.py", "name": f"n{k}"}
                                                          for k in range(60)], 7))
-    case("⭐ r1: sweep_costs_for is the table when it covers the manifest, else (None, the coverage reason) — "
-         "60 uncosted entries over a share of 36",
-         (_sf[0], _sf[1][0], "scripts/new.py holds 60 entries" in (_sf[1][1] or "")), (True, None, True))
+    case("⭐ r1: sweep_costs_for is the table when it covers the list, else (None, the coverage reason) — "
+         "60 uncosted entries beside 192 priced is 76%",
+         (_sf[0], _sf[1][0], "prices 192 of the 252 entries this run partitions" in (_sf[1][1] or "")),
+         (True, None, True))
     # check-fixture-variation: every call above passed ONE root and N=7, so neither was told from a constant.
-    # 10 unpriced entries beside the 192 priced (95.05%): a share of ceil(202/3) = 68 holds them, a share of
-    # ceil(202/38) = 6 does not — the SAME list, decided by N alone; and a root with no table is its own reason.
+    # 10 unpriced entries beside the 192 priced (95.05%). ⟳ backlog #649: a share of ceil(202/3) = 68 holds them
+    # and a share of ceil(202/38) = 6 does not, and the answer is the SAME table at both — the shard count is
+    # passed and not read. A root with no table is its own reason.
     _sn = _cm + [{"file": "scripts/new.py", "name": f"n{k}"} for k in range(10)]
     with tempfile.TemporaryDirectory() as _td:
         (pathlib.Path(_td) / "scripts").mkdir()
         (pathlib.Path(_td) / SWEEP_COSTS).write_text(_ctab, encoding="utf-8")
         _sv = (sweep_costs_for(pathlib.Path(_td), _sn, 3), sweep_costs_for(pathlib.Path(_td), _sn, 38),
                sweep_costs_for(pathlib.Path(_td) / "absent", _sn, 3))
-    case("⭐ sweep_costs_for reads ITS root and ITS shard count: one list is approved at N=3 (share 68), refused "
-         "at N=38 (share 6), and a root with no table says so",
-         (_sv[0] == (_cc, None), _sv[1][0], "holds 10 entries the table does not price, over one shard's share "
-          "of 6" in (_sv[1][1] or ""), _sv[2]), (True, None, True, (None, f"no cost table at {SWEEP_COSTS}")))
+    case("⭐ sweep_costs_for reads ITS root and NOT the shard count (#649): one list is approved at N=3 (share 68) "
+         "AND at N=38 (share 6, under its 10 unpriced entries), and a root with no table says so",
+         (_sv[0] == (_cc, None), _sv[1] == (_cc, None), _sv[2]),
+         (True, True, (None, f"no cost table at {SWEEP_COSTS}")))
     # r1 (Claude M6): ONE EXACT PARTITION, worked by hand. x: 3 entries of 1 s + 10 s fixed (13 s); y: 2 of
     # 5 s + 2 s (12 s); z: 4 of 1 s + 1 s (5 s). At cap 13 s the greedy cut is [x][y][z] (y would take x's
     # run to 20 s; z0 would take y's to 14 s); at 12.999 s, x2 alone opens a run and it needs four. So the
@@ -7416,11 +7557,12 @@ def _self_test_body() -> int:
          ([m["name"] for m in sweep_shard(_xm, 2, 3, _xc)], [m["name"] for m in sweep_shard(_xm, 3, 3, _xc)]),
          (["y0", "y1"], ["z0", "z1", "z2", "z3"]))
     # ── r2 (Codex 1): THE UNPRICED ENTRIES ARE DEALT ROUND-ROBIN, NEVER CUT BY A GUESS ───────────────
-    # `cost_coverage` bounds each unpriced target on its own, and the cut priced them all at the defaults — so
+    # `cost_coverage` bounded each unpriced target on its own (⟳ #649: that clause is gone), and the cut priced them all at the defaults — so
     # two unpriced targets, each inside its bound, could sit TOGETHER in one contiguous shard. Codex's input,
     # verbatim: 3,610 entries of a priced target (1 s a mutation, no fixed cost, defaults the same), then 95
     # each of two unpriced targets that REALLY cost 20 s a mutation, N=38. Coverage is exactly 95% and each
-    # unpriced target (95) is within a share (100), so the table is used. Dealt, every shard holds exactly
+    # unpriced target (95) was within a share (100) — ⟳ #649: no longer a condition; the 95% floor alone
+    # approves it, so the table is used. Dealt, every shard holds exactly
     # 190/38 = 5 of them whatever they cost: 95 x 1 s + 5 x 20 s = 195 s, which is round-robin's own slowest.
     _qm = ([{"file": "scripts/a.py", "name": f"a{k}"} for k in range(3610)]
            + [{"file": "scripts/b.py", "name": f"b{k}"} for k in range(95)]
@@ -7431,7 +7573,7 @@ def _self_test_body() -> int:
     _q_loose = lambda p: sum(1 for m in p if m["file"] != "scripts/a.py")  # noqa: E731
     case("⭐ r2: several UNPRICED targets cannot sit together in one shard — coverage approves Codex's input, no "
          "shard holds over ceil(190/38) = 5 unpriced entries, and the slowest REAL shard is round-robin's 195 s",
-         (cost_coverage(_qt, _qm, 38), max(_q_loose(p) for p in _qp), max(_q_real(p) for p in _qp),
+         (cost_coverage(_qt, _qm), max(_q_loose(p) for p in _qp), max(_q_real(p) for p in _qp),
           max(_q_real(shard_slice(_qm, i, 38)) for i in range(1, 39))),
          (None, 5, 195000, 195000))
     _q_pos = {id(m): i for i, m in enumerate(_qm)}
@@ -7449,6 +7591,34 @@ def _self_test_body() -> int:
     case("⭐ r2: the deal starts at the first shard the priced cut left EMPTY, and a shard keeps manifest order — "
          "[n2 z0] [z1] [n0] [n1]",
          [[m["name"] for m in p] for p in sweep_partition(_wm, 4, _fc)], [["n2", "z0"], ["z1"], ["n0"], ["n1"]])
+    # ── backlog #649 r1 (Claude M1, Codex 1): THE DEAL GOES LIGHTEST PRICED LOAD FIRST, AND THE CUT KEEPS ROOM ──
+    # The deal started at shard 1 whenever the cut filled every shard, stacking unpriced entries on the cut's
+    # heaviest run. Both halves' inputs, in ONE case, each against round-robin over the SAME list, priced rows
+    # taken as the truth and the unpriced target's REAL cost one the table never saw:
+    #   Codex  — N=30: 85 priced at 1 s (no fixed cost), then 4 of one unpriced target REALLY 100 s each.
+    #            Old deal 103 s (its cut's loads were 1, 1, 2, 3 s …, so ANY four shards held a 3); RR 102 s.
+    #   Claude — N=38: p000 3 x (5 s, 60 s fixed), p001 100 x (5 s, 20 s), p002 2 x (40 s, 20 s), then 4 of
+    #            unpriced zz REALLY (10 s, 60 s fixed). Old deal 135 s (shard 1: p000's run + a zz entry); RR 100 s.
+    _dk = lambda t, k: [{"file": f"scripts/{t}.py", "name": f"{t}{j}"} for j in range(k)]  # noqa: E731
+    _dx = {"codex": (30, _dk("a", 85) + _dk("u", 4),
+                     {"targets": {"scripts/a.py": (0, 0, 1000)}, "mutation": 1000, "fixed": 0, "sources": ["x"]},
+                     {"scripts/u.py": (0, 0, 100000)}),
+           "claude": (38, _dk("p000", 3) + _dk("p001", 100) + _dk("p002", 2) + _dk("zz", 4),
+                      {"targets": {"scripts/p000.py": (30000, 30000, 5000), "scripts/p001.py": (10000, 10000, 5000),
+                                   "scripts/p002.py": (10000, 10000, 40000)},
+                       "mutation": 2500, "fixed": 9000, "sources": ["x"]},
+                      {"scripts/zz.py": (30000, 30000, 10000)})}
+    def _d_slow(parts, tab, real):   # the REAL slowest shard: the table's rows plus the unpriced target's truth
+        return max(shard_estimate(p, {"targets": {**tab["targets"], **real}, "mutation": 1, "fixed": 0})
+                   for p in parts)
+    case("⛔ #649 r1: the deal goes LIGHTEST priced load first and the cut keeps room for it — on BOTH halves' "
+         "inputs cut + deal is no slower than round-robin (Codex 102 s = 102 s, Claude 100 s = 100 s; the old "
+         "deal gave 103 s and 135 s), and no shard holds over ceil(4/N) = 1 unpriced entry",
+         {k: (cost_coverage(t, m), _d_slow(sweep_partition(m, n, t), t, r),
+              _d_slow([shard_slice(m, i, n) for i in range(1, n + 1)], t, r),
+              max(sum(1 for x in p if x["file"] not in t["targets"]) for p in sweep_partition(m, n, t)))
+          for k, (n, m, t, r) in _dx.items()},
+         {"codex": (None, 102000, 102000, 1), "claude": (None, 100000, 100000, 1)})
     # r2 (Codex 2): THE POOL, NOT THE MANIFEST. A pull request partitions its SELECTED entries, so the table must
     # fit THOSE. Codex's selection of the two unpriced targets: the whole manifest is approved (above), the pool
     # of 190 is priced 0% — refused. `sweep_plan` is the one call both the run and `main` make.
@@ -7465,9 +7635,22 @@ def _self_test_body() -> int:
          (_pl[0] == (_qt, None), _pl[1][0], bool(_pl[1][1]), _pl[2] == (_qt, None),
           [m["name"] for m in sweep_pool(_wm, frozenset({"scripts/z.py"}))], sweep_pool(_wm, None) is _wm),
          (True, None, True, True, ["z0", "z1"], True))
+    # backlog #649 (r3 C3-L1): THE REFUSAL TEXT STATES THE MODEL THE CODE RUNS. The reason is written here in
+    # full, from the POOL's own numbers (the selection's 190 entries and 2 targets — not the manifest's 3,800
+    # and 3), and the run it explains is then asked what it did: the fallback shard IS round-robin's.
+    _pl_why = ("the cost table prices 0 of the 190 entries this run partitions, under 95%: 2 target(s) there "
+               "have no row, so too much of the estimate would be the defaults' guess")
+    _pl_pool = sweep_pool(_qm, frozenset({"scripts/b.py", "scripts/c.py"}))
+    case("⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no "
+         "'manifest entries', no 'share', no 'block'; the fallback line carries it; and that run's shard is round-robin's",
+         (_pl[1][1], [w for w in ("manifest entries", "share", "block", "unbalance") if w in (_pl[1][1] or "")],
+          partition_line(None, _pl[1][1], set()).startswith(f"PARTITION — ROUND-ROBIN FALLBACK: {_pl_why}. "),
+          sweep_shard(_pl_pool, 2, 38, _pl[1][0]) == shard_slice(_pl_pool, 2, 38)),
+         (_pl_why, [], True, True))
     # check-fixture-variation: those three calls passed ONE manifest, ONE root and N=38. Each varied alone, on
-    # the whole pool: N=76 halves the share to 50, under b's 95; the manifest less its first 95 priced entries
-    # is priced 3,515 of 3,705, under 95%; a root with no table is that reason.
+    # the whole pool: N=76 halves the share to 50, under b's 95 — ⟳ backlog #649: and the table is STILL used,
+    # the shard count is not read; the manifest less its first 95 priced entries is priced 3,515 of 3,705,
+    # under 95%; a root with no table is that reason.
     with tempfile.TemporaryDirectory() as _td:
         (pathlib.Path(_td) / "scripts").mkdir()
         (pathlib.Path(_td) / SWEEP_COSTS).write_text(json.dumps(
@@ -7475,10 +7658,11 @@ def _self_test_body() -> int:
              "targets": {"scripts/a.py": {"control": 0, "recontrol": 0, "mutation": 1}}}), encoding="utf-8")
         _pv = (sweep_plan(pathlib.Path(_td), _qm, None, 76), sweep_plan(pathlib.Path(_td), _qm[95:], None, 38),
                sweep_plan(pathlib.Path(_td) / "absent", _qm, None, 38))
-    case("⭐ sweep_plan reads ITS shard count, ITS manifest and ITS root — the approved input is refused at N=76 "
-         "(share 50 under b's 95), less 95 priced entries (3,515 of 3,705), and under a root with no table",
-         ("scripts/b.py holds 95 entries the table does not price, over one shard's share of 50" in (_pv[0][1] or ""),
-          "prices 3515 of 3705 manifest entries" in (_pv[1][1] or ""), _pv[2],
+    case("⭐ sweep_plan reads ITS manifest and ITS root, NOT the shard count (#649) — the approved input is still "
+         "approved at N=76 (share 50 under b's 95), refused less 95 priced entries (3,515 of 3,705), and under a "
+         "root with no table",
+         (_pv[0] == (_qt, None),
+          "prices 3515 of the 3705 entries this run partitions" in (_pv[1][1] or ""), _pv[2],
           [m["name"] for m in sweep_pool(_xm, frozenset({"scripts/y.py"}))]),
          (True, True, (None, f"no cost table at {SWEEP_COSTS}"), ["y0", "y1"]))
     # r1 (Claude M1): THE COMMITTED TABLE, over THIS repository's manifests: every target it mutates has a row,
@@ -9450,12 +9634,76 @@ def _self_test_body() -> int:
     # than the 15 minutes it saves. What IS decidable is the diagnosis — see `parse_fail_names`,
     # where an empty "caught by something else" list now names this cause instead of leaving
     # it to be inferred at the bottom of a 420-mutation log.
+    # ⟳ backlog #565: THE REAL TREE, WITH `docs/reviews` SAMPLED. Copying it whole was ~3.3 s of a 30 s suite, paid
+    # once per mutant; `sampled_root`'s docstring quotes why `stage_tree` cannot treat a sampled-out file differently,
+    # and the third case below checks a cheap precondition of copying on every file left out (regular, opens, first
+    # byte reads). What this no longer proves — a later read error, a file too large to copy, a metadata or
+    # destination-side copy failure, on a left-out file — the sweep's own whole-tree `stage_tree` meets.
     with tempfile.TemporaryDirectory() as _td:
         _dest = pathlib.Path(_td) / "staged"
+        _left = sampled_root(_repo, pathlib.Path(_td) / "root")
         case("a complete stage reports no problems",
-             stage_tree(_repo, _dest), [])
+             stage_tree(pathlib.Path(_td) / "root", _dest), [])
         case("...and every entry actually arrives, nested paths included",
              [r for r in HARNESS_TREE if not (_dest / r).exists()], [])
+        case("...and every real file the sampled stage left out is a regular file, opens, and reads at its first byte "
+             "(backlog #565)",
+             (len(_left) > 0, unstageable_files(_repo, _left)), (True, []))
+        # r1 Claude M1 / Codex L1: COUNT the kept FILES, against a figure derived from the real tree here, never from
+        # `sampled_root`'s own return — the subdirectories it always keeps made "the directory is non-empty" true with
+        # no file kept at all (`per_dir=0` survived). Independently: min(2, files) per real `docs/reviews` directory.
+        _want = 0
+        for _d, _ds, _fs in os.walk(_repo / STAGE_SAMPLED):
+            _ds[:] = [x for x in _ds if x != "__pycache__"]
+            _want += min(2, len([x for x in _fs if x != "__pycache__"]))
+        _kept = sorted(q for q in (_dest / STAGE_SAMPLED).rglob("*") if q.is_file() and not q.is_symlink())
+        _same = [q.read_bytes() == (_repo / q.relative_to(_dest)).read_bytes() for q in _kept[:2]]
+        case("...and the sample really is the real tree: no left-out file is staged, and the kept ones arrive as "
+             "regular files, min(2, files) per real docs/reviews directory, with the source's bytes",
+             (any((_dest / r).exists() for r in _left), len(_kept), len(_same) == 2 and all(_same)),
+             (False, _want, True))
+    with tempfile.TemporaryDirectory() as _td:
+        # `unstageable_files` at TWO inputs: a fixture holding each shape `copytree` raises on, beside a good file.
+        _u = pathlib.Path(_td)
+        (_u / "ok.md").write_text("x")
+        (_u / "dangling.md").symlink_to(_u / "nowhere")
+        os.mkfifo(_u / "fifo.md")
+        (_u / "locked.md").write_text("x")
+        os.chmod(_u / "locked.md", 0)
+        _shapes = unstageable_files(_u, ["ok.md", "dangling.md", "fifo.md", "locked.md"])
+        os.chmod(_u / "locked.md", 0o600)
+        case("#565: a dangling link and a FIFO are unstageable, and so is an unreadable file unless run as root",
+             [b.split(":")[0] for b in _shapes],
+             ["dangling.md", "fifo.md"] + ([] if os.geteuid() == 0 else ["locked.md"]))
+    with tempfile.TemporaryDirectory() as _td:
+        # `sampled_root` at a fixture: per_dir files per directory kept, every directory kept, siblings whole.
+        _r = pathlib.Path(_td) / "repo"
+        for _rel in HARNESS_TREE:
+            (_r / _rel).mkdir(parents=True, exist_ok=True)
+        for _f in ("docs/a.md", "docs/reviews/1.md", "docs/reviews/2.md", "docs/reviews/3.md",
+                   "docs/reviews/sub/4.md", "docs/reviews/sub/5.md", "docs/other/6.md", "docs/other/7.md"):
+            (_r / _f).parent.mkdir(parents=True, exist_ok=True)
+            (_r / _f).write_text("x")
+        _lo = sampled_root(_r, pathlib.Path(_td) / "out", per_dir=1)
+        case("#565: sampled_root leaves out all but per_dir files per sampled directory, and nothing outside it",
+             sorted(_lo), ["docs/reviews/2.md", "docs/reviews/3.md", "docs/reviews/sub/5.md"])
+        case("...and the SAMPLED directory is the argument, not a constant: `docs/other` samples it and only it",
+             sorted(sampled_root(_r, pathlib.Path(_td) / "out2", sampled="docs/other", per_dir=1)), ["docs/other/7.md"])
+    with tempfile.TemporaryDirectory() as _td:
+        # r1 Codex M2: `copytree`'s ignore matches a NAME, so a FILE or a FIFO called `__pycache__` is never staged —
+        # and so is neither owed nor unstageable. Both sit where the sample would leave them out (after 0.md, 1.md).
+        _r = pathlib.Path(_td) / "repo"
+        for _rel in HARNESS_TREE:
+            (_r / _rel).mkdir(parents=True, exist_ok=True)
+        for _f in ("docs/reviews/0.md", "docs/reviews/1.md", "docs/reviews/__pycache__",
+                   "docs/reviews/sub/0.md", "docs/reviews/sub/1.md"):
+            (_r / _f).parent.mkdir(parents=True, exist_ok=True)
+            (_r / _f).write_text("x")
+        os.mkfifo(_r / "docs/reviews/sub/__pycache__")
+        _lo = sampled_root(_r, pathlib.Path(_td) / "out")
+        case("#565 r1: a regular FILE and a FIFO named __pycache__ in a left-out spot are skipped, as copytree skips "
+             "them, so neither is owed nor reported unstageable",
+             (sorted(_lo), unstageable_files(_r, _lo)), ([], []))
     with tempfile.TemporaryDirectory() as _td:
         # An empty root: nothing to copy, so EVERY entry must be reported. Counting them is
         # what makes this fail if a future entry is added to the tuple and skipped by the loop.
