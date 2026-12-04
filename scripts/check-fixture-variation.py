@@ -499,6 +499,13 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     "check-agent-long-call.py": (
         "decide.doc", "decide.env", "main.argv", "main.env", "main.stdin_text",
     ),
+    # backlog #811 S1 Task 1: the CI capacity gate's count and table, pinned in the commit that creates it. DERIVED
+    # by running `analyse()` on the delivered source; every parameter varied, none exempt.
+    "ci-capacity.py": (
+        "ci_heavy_jobs.ci_text", "decide.limit", "decide.reservations", "decide.runs", "decide.start",
+        "dispatch_triggers.text", "heavy_in_flight.runs", "in_flight.runs", "is_heavy.r", "load_table.path",
+        "pull_request_types.text", "table_drift.ci_text", "table_drift.strace_text", "table_drift.table",
+    ),
     # The idle-stop guard (owner 2026-11-16 02:51), pinned in the commit that creates it. DERIVED by running
     # `analyse()` on the delivered source; `decide` is varied by every rule case, main.* EXEMPT with its reason.
     # ⟳ round-1 fold: − `asks_owner.text` (the prose question test is GONE: XM2/CM1); + `decide.own`,

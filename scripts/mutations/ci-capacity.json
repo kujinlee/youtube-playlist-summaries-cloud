@@ -1,0 +1,80 @@
+[
+  {
+    "name": "is_heavy accepts any workflow name",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if r.workflow != HEAVY_WORKFLOW:\n        return False\n",
+        "    if False:\n        return False\n"
+      ]
+    ],
+    "expect": [
+      "row 3: another workflow's pull-request run is light"
+    ]
+  },
+  {
+    "name": "is_heavy drops the batch/ prefix test: every push is heavy",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(r.event == \"push\" and (r.branch or \"\").startswith(\"batch/\"))",
+        "r.event == \"push\""
+      ]
+    ],
+    "expect": [
+      "row 2: a push to master is not heavy"
+    ]
+  },
+  {
+    "name": "in_flight counts only in_progress, not every status but completed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if r.status != \"completed\"]",
+        "if r.status == \"in_progress\"]"
+      ]
+    ],
+    "expect": [
+      "row 4: every status but completed is in flight"
+    ]
+  },
+  {
+    "name": "decide compares with > instead of >=: one run over the limit admits a second",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "len(heavy) + len(reservations) >= limit",
+        "len(heavy) + len(reservations) > limit"
+      ]
+    ],
+    "expect": [
+      "row 6: at the limit a counted start is refused"
+    ]
+  },
+  {
+    "name": "decide counts only runs whose event equals the start's kind",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    heavy = heavy_in_flight(runs)\n",
+        "    heavy = [r for r in heavy_in_flight(runs) if r.event == start.kind]\n"
+      ]
+    ],
+    "expect": [
+      "row 7: a batch run in flight refuses a pr-create start"
+    ]
+  },
+  {
+    "name": "the 39 check reads the table's own value on both sides",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "table[\"heavy_jobs_per_heavy_run\"][\"value\"], ci_heavy_jobs(ci_text)),",
+        "table[\"heavy_jobs_per_heavy_run\"][\"value\"], table[\"heavy_jobs_per_heavy_run\"][\"value\"]),"
+      ]
+    ],
+    "expect": [
+      "row 9: a shard added to ci.yml's list is drift on the 39"
+    ]
+  }
+]

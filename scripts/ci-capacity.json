@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "runner_slots": {"value": 20, "source": "RECORDED, ci.yml (PR #445)"},
+  "heavy_jobs_per_heavy_run": {"value": 39, "source": "MEASURED, ci.yml: verify + 38 shards"},
+  "heavy_runs_in_flight": {"limit": 1, "source": "a decision, spec section 9 Q1"},
+  "not_limited": [
+    {"what": "a push to master", "jobs": 2, "source": "MEASURED, the two workflow files"},
+    {"what": "the nightly sweep", "jobs_at_once": 12, "source": "MEASURED, ci.yml max-parallel"},
+    {"what": "a strace-measure run", "jobs": 6, "source": "MEASURED, strace-measure.yml"}
+  ]
+}
