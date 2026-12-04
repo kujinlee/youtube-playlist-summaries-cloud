@@ -1,0 +1,41 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 6579 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "92c8bfb263cfc54df1bb1556c038527a65048ddc",
+  "intrusions": [],
+  "loosening_answers": {
+    "0fd8b2ba3e06": "not a loosening",
+    "155dc6472a84": "not a loosening",
+    "1fa8feb292f4": "not a loosening",
+    "2b5cfc3f4f5b": "not a loosening",
+    "2f09b59ba232": "not a loosening",
+    "3774473e6b04": "not a loosening",
+    "4b138df8b8a6": "not a loosening",
+    "4cf9a1ecc900": "not a loosening",
+    "7f3e1be79549": "not a loosening",
+    "836cf22d7f3a": "not a loosening",
+    "915ffa24bdd6": "not a loosening",
+    "9c7432d2b870": "not a loosening",
+    "9db7b4901d91": "not a loosening",
+    "a2d6d142c7fd": "not a loosening",
+    "b041700092b4": "not a loosening",
+    "b52a6a2b70b9": "not a loosening",
+    "b74c014636cf": "not a loosening",
+    "cd2e62bb7fab": "not a loosening",
+    "cdb7ea565fa5": "not a loosening",
+    "e9fbec684d09": "not a loosening",
+    "fd159e5e7770": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-748-r1-codex.txt",
+  "reason": "6579 chars",
+  "refused": false,
+  "review": "serve-signed-stop-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/serve-signed-stop"
+}
