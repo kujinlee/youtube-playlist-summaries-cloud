@@ -134,14 +134,21 @@
       "scripts/mutations/regen-pages.json",
       "scripts/mutations/session-state.json",
       "scripts/mutations/strace_reads.json",
+      "scripts/mutations/suite_stop.json",
       "scripts/mutations/sweep-costs.json",
       "scripts/mutations/sweep-red-alert.json"
      ],
-     "expected_count": 111
+     "expected_count": 112
     },
     "mutation-sweep-job": {
      "files": [
       ".github/workflows/ci.yml"
+     ],
+     "expected_count": 1
+    },
+    "suite-stop": {
+     "files": [
+      "scripts/suite_stop.py"
      ],
      "expected_count": 1
     },

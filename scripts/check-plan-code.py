@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 516 cases
+    python3 scripts/check-plan-code.py --self-test          # 605 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -89,10 +89,12 @@ import functools
 import hashlib
 import io
 import json
+import keyword
 import math
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -1424,13 +1426,15 @@ def suite_limit(control_seconds: "float | None") -> float:
 
 
 def run_suite_parts(d: pathlib.Path, name: str, seed: "int | None" = None,
-                    limit: "float | None" = None) -> tuple[int, str, str]:
+                    limit: "float | None" = None, stop: "dict | None" = None) -> tuple[int, str, str]:
     """`(rc, stdout, stderr)` — the RAW halves, for the one caller that must budget them.
 
     The only producer. `run_suite` is the merged view every other consumer wants. `limit` is
     `suite_limit`'s answer for this target; None is the flat `SUITE_TIMEOUT`. Under a run's budget
     (`_DEADLINE`) the child gets the SMALLER of its limit and the budget left, and none at all once it is
     spent — so no suite run can carry the shard past its job's `timeout-minutes` (r1 F1).
+    `stop` (backlog #481): the early-stop request, appended as `--suite-stop <JSON>` AFTER `--self-test`, and only
+    when given. It travels in argv ONLY; the child's environment is `mutation_env`'s, whatever `stop` holds.
     """
     limit = SUITE_TIMEOUT if limit is None else limit
     left = None if _DEADLINE is None else _DEADLINE - time.monotonic()
@@ -1441,7 +1445,8 @@ def run_suite_parts(d: pathlib.Path, name: str, seed: "int | None" = None,
     # A hung suite is a CANNOT RUN, not a traceback. rc 2 is distinct from both the
     # green 0 and the red 1, so a caller cannot read a timeout as either verdict.
     try:
-        r = subprocess.run([sys.executable, name, "--self-test"], cwd=d,
+        r = subprocess.run([sys.executable, name, "--self-test"]
+                           + ([STOP_FLAG, json.dumps(stop)] if stop is not None else []), cwd=d,
                            capture_output=True, text=True, timeout=cap,
                            env=mutation_env(d, seed))
     except subprocess.TimeoutExpired:
@@ -2547,6 +2552,9 @@ def mutate_delivered(root: pathlib.Path,
             drift.append(f"{target}: CANNOT RUN — unreadable ({exc}), so its home-escape "
                          f"routes were NOT CHECKED")
             continue
+        _opt_why = opts_in(src)[1]   # backlog #481: an opt-in that cannot be read is a LOAD PROBLEM (D1)
+        if _opt_why:
+            drift.append(f"{target}: CANNOT RUN — {_opt_why}. NOTHING WAS MEASURED")
         for why in home_escapes(src):
             drift.append(f"{target}: {why}. The mutation harness redirects $HOME so a "
                          f"mutation cannot reach the reader's pages under ~/explainers/, "
@@ -2815,6 +2823,8 @@ def rerun_kill(rerun: "tuple[int, str, str | None]", wants: list) -> "tuple[list
     rc, out, odd = rerun
     if rc == 2:
         return [], f"its one re-run did NOT COMPLETE ({out.strip()[:160]})"
+    if rc in (STOPPED_RC, PROBE_RC):
+        return [], f"its one re-run exited {rc}, an early-stop exit with no stop given (CANNOT RUN, backlog #481 F4)"
     if odd:
         return [], f"its one re-run was NONDETERMINISTIC ({odd})"
     if rc != 1:
@@ -2830,6 +2840,466 @@ def rerun_kill(rerun: "tuple[int, str, str | None]", wants: list) -> "tuple[list
     if not fails:
         return [], "its one re-run went red but printed no `[FAIL] <case>` line, which is not a kill"
     return (list(wants) or fails), None
+
+
+# ── backlog #481: EARLY STOP (plan `docs/superpowers/plans/2026-12-03-mutation-early-stop.md`, D1–D7, Task 2) ──
+# A target that opts in (`MUTATION_EARLY_STOP = True`, read from its CLEAN source) gets `--suite-stop <JSON>` on a
+# MUTANT run, and its suite (`scripts/suite_stop.py`) ends once every case the entry names has failed: rc 5 and a
+# last stdout line `suite_stop: exit 5 <nonce>`. Controls, re-controls, survivor re-runs, seeded runs, an entry
+# with no `expect`, and an entry `stop_routing` routes are never given it. None of the rules below is ever a pass.
+# ⚠ THE FOUR VALUES BELOW ARE `scripts/suite_stop.py`'s, RESTATED, and a self-test case compares them to the module.
+# Not imported: a top-level import would make `suite_stop.py` a HARNESS file (`harness_files`), so every edit to it
+# would sweep the WHOLE manifest on a pull request (`select_manifests`, rule 3).
+STOPPED_RC = 5                          # suite_stop.STOPPED_RC
+PROBE_RC = 6                            # suite_stop.PROBE_RC
+STOP_TOKEN = "suite_stop: exit"         # suite_stop.TOKEN
+RED_PROBE = "suite_stop red probe"      # suite_stop.RED_PROBE
+STOP_FLAG = "--suite-stop"
+STOP_CONST = "MUTATION_EARLY_STOP"
+# Substrings, so a near-miss spelling is caught too (build-481 r1 H1, M2): "exec" is the whole `os.exec*` family (and the
+# builtin `exec`), "kill" is `os.kill`, `killpg`, a bare `kill` and `pkill`, "argv" is any read of the process's
+# arguments, where the stop travels; "_stop_" is every attribute of `suite_stop.State` that tells a stopped run from a
+# full one (`st._stop_wants`, r3 M2 — a case asserts that set from the module). A self-test case enumerates `dir(os)`
+# independently and routes every name in it that ends or replaces the process; a word that merely CONTAINS one
+# ("executed") is routed too, which costs a full run and never a verdict.
+STOP_NAMES = ("suite_stop", "suite-stop", STOP_CONST, "atexit", "_exit", "sys.exit", "SystemExit", "exec", "kill",
+              "signal", "abort", "ctypes", "faulthandler", "argv", "_stop_")
+EXIT_ENTRIES = ("_self_test", "self_test")
+# What an opted-in source may CALL on the `suite_stop` module (or an alias of it). Anything else it reaches there
+# must be a constant or a class (a Capitalised attribute). An ALLOW-list: a helper nobody listed is refused, loudly.
+STOP_CALLS = ("run", "stop_arg", "declared_tail")
+
+
+def opts_in(src: str) -> "tuple[bool, str | None]":
+    """PURE. `(True, None)` when the source holds a MODULE-LEVEL `MUTATION_EARLY_STOP = True` (D1); `(False, None)`
+    when it holds none at module level (one inside a function does not count); `(False, why)` — a load problem —
+    when the module-level name is bound to anything but the literal `True`, bound twice, or the source does not
+    parse. The caller passes the CLEAN source, so a mutant that removes or changes the constant moves nothing.
+    """
+    if STOP_CONST not in src:
+        return False, None
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as e:
+        return False, f"the source does not parse ({e.msg}), so `{STOP_CONST}` cannot be read"
+    bound = []
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            names = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            names = [node.target]
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == STOP_CONST for t in names):
+            bound.append(node.value)
+    if not bound:
+        return False, None
+    if len(bound) > 1:
+        return False, f"`{STOP_CONST}` is bound {len(bound)} times at module level; bind it ONCE, to True"
+    if not (isinstance(bound[0], ast.Constant) and bound[0].value is True):
+        return False, f"`{STOP_CONST}` is bound to something other than the literal True; the opt-in is `= True` only"
+    alias = _alias_problem(tree)
+    if alias is not None:
+        return False, f"opted in, but {alias}; `stop_routing` reads the exit path in the plain form only"
+    return True, None
+
+
+def _alias_problem(tree) -> "str | None":
+    """PURE. Why an opted-in source's exit path is not in the PLAIN form `exit_path_lines` reads, or None
+    (build-481 r1 L2): `from suite_stop import ...`; the name `suite_stop` used except as `suite_stop.<attr>`;
+    `suite_stop.run` used except as the function of a call; an ALIAS of the module (`import suite_stop as m`) used
+    except to read a constant (`m.<attr>`, never `m.run` or a dunder); an entry (`EXIT_ENTRIES`) reached as an
+    attribute, or used by name except as the function of a call (`f = _self_test`). Any of these would put an
+    exit-path call where the place rule cannot see it.
+    ALLOWED (build-481 r3 M1 — the adopters' own dispatch): `a.self_test` / `args.self_test`, argparse's
+    destination of `--self-test`, READ as the test of an `if`/`while`/`assert`/conditional expression or under
+    `not` — a flag read, never a reach to the entry; and `import suite_stop as _ss_mod` read for its constants.
+    ALLOW-LIST (build-481 Phase 6, r4 L1): through the module or an alias, a source reaches a constant or a class
+    (a Capitalised attribute), or CALLS a member of `STOP_CALLS`. Any other attribute (`ss._collect(...)`, a helper
+    that runs the suite where the place rule cannot see it) is a load problem — a helper nobody listed is refused.
+    ⚠ BOUND: a name BUILT at runtime (`importlib.import_module("suite_" + "stop")`, `getattr(m, "run")`) is not
+    seen — the row-2 class of the plan, an exit that is not spelled."""
+    parents = {}
+    for p in ast.walk(tree):
+        for c in ast.iter_child_nodes(p):
+            parents[c] = p
+    mods = {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
+            if a.name == "suite_stop" and a.asname not in (None, "suite_stop")}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "suite_stop":
+            return "it imports names FROM suite_stop"
+        elif isinstance(node, ast.Name) and node.id == "suite_stop":
+            up = parents.get(node)
+            if not (isinstance(up, ast.Attribute) and up.value is node):
+                return "it uses the name `suite_stop` other than as `suite_stop.<attr>`"
+        elif isinstance(node, ast.Name) and node.id in mods:
+            up = parents.get(node)
+            if not (isinstance(up, ast.Attribute) and up.value is node and up.attr != "run"
+                    and not up.attr.startswith("__")):
+                return (f"it uses {node.id!r}, its alias of suite_stop, other than to read a constant "
+                        f"(`{node.id}.<attr>`, never `.run`)")
+        elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+              and node.value.id in mods | {"suite_stop"} and not node.attr[:1].isupper()
+              and not node.attr.startswith("__") and node.attr != "run"
+              and not (node.attr in STOP_CALLS and isinstance(parents.get(node), ast.Call)
+                       and parents[node].func is node)):
+            return (f"it reaches `{node.value.id}.{node.attr}`, which is neither a constant, a class, nor a call of "
+                    f"{', '.join(STOP_CALLS)}")
+        elif (isinstance(node, ast.Attribute) and node.attr == "run" and isinstance(node.value, ast.Name)
+              and node.value.id == "suite_stop"):
+            up = parents.get(node)
+            if not (isinstance(up, ast.Call) and up.func is node):
+                return "it uses `suite_stop.run` other than by calling it"
+        elif isinstance(node, ast.Attribute) and node.attr in EXIT_ENTRIES:
+            if not (node.attr == "self_test" and isinstance(node.ctx, ast.Load)
+                    and _is_truth_test(node, parents.get(node))):
+                return f"it reaches the entry `{node.attr}` as an attribute"
+        elif isinstance(node, ast.Name) and node.id in EXIT_ENTRIES:
+            up = parents.get(node)
+            if not (isinstance(up, ast.Call) and up.func is node):
+                return f"it uses the entry `{node.id}` other than by calling it"
+    return None
+
+
+def _is_truth_test(node, up) -> bool:
+    """PURE. `node` is read only for its truth: the test of an `if`/`while`/`assert`/conditional expression, or
+    the operand of `not` (build-481 r3 M1: `if a.self_test:`)."""
+    return ((isinstance(up, (ast.If, ast.While, ast.IfExp, ast.Assert)) and up.test is node)
+            or (isinstance(up, ast.UnaryOp) and isinstance(up.op, ast.Not)))
+
+
+def _span(node) -> "tuple[int, int]":
+    first = min([node.lineno] + [x.lineno for x in getattr(node, "decorator_list", [])])
+    return first, node.end_lineno
+
+
+def _is_main_guard(test) -> bool:
+    return (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == "__name__"
+            and len(test.comparators) == 1 and isinstance(test.comparators[0], ast.Constant)
+            and test.comparators[0].value == "__main__")
+
+
+@functools.lru_cache(maxsize=16)
+def exit_path_lines(src: str) -> "tuple[tuple[int, int], ...] | None":
+    """PURE. The line spans of the source's EXIT PATH (D7, by place), or None when it does not parse:
+    a module-level `_self_test`/`self_test`; any function whose body calls `suite_stop.run`; the function the
+    `tail=` keyword of that call names, when it is a plain name; the module-level `if __name__ == "__main__":`
+    block; and every statement that calls an entry by name (a compound statement: its header up to the call).
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return None
+    spans, tails, parents = [], set(), {}
+    for p in ast.walk(tree):
+        for c in ast.iter_child_nodes(p):
+            parents[c] = p
+    fns = (ast.FunctionDef, ast.AsyncFunctionDef)
+    for node in tree.body:
+        if isinstance(node, fns) and node.name in EXIT_ENTRIES:
+            spans.append(_span(node))
+        if isinstance(node, ast.If) and _is_main_guard(node.test):
+            spans.append(_span(node))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        if (isinstance(f, ast.Attribute) and f.attr == "run" and isinstance(f.value, ast.Name)
+                and f.value.id == "suite_stop"):
+            up = parents.get(node)
+            while up is not None and not isinstance(up, fns):
+                up = parents.get(up)
+            if up is not None:
+                spans.append(_span(up))
+            tails |= {k.value.id for k in node.keywords if k.arg == "tail" and isinstance(k.value, ast.Name)}
+        elif isinstance(f, ast.Name) and f.id in EXIT_ENTRIES:
+            up = parents.get(node)
+            while up is not None and not isinstance(up, ast.stmt):
+                up = parents.get(up)
+            if up is not None:
+                spans.append((up.lineno, node.end_lineno) if isinstance(getattr(up, "body", None), list)
+                             else _span(up))
+    for node in ast.walk(tree):
+        if isinstance(node, fns) and node.name in tails:
+            spans.append(_span(node))
+    return tuple(spans)
+
+
+def edit_places(clean_src: str, edits: list) -> "list[tuple[int, int]] | None":
+    """PURE. Where in the CLEAN source each edit applies, as the harness applies them — IN ORDER, each to the text
+    the earlier ones left (`run_mutations`) — as 1-based (first, last) clean lines; or None when some edit's find
+    text is not EXACTLY once in the text it is applied to (the harness refuses that entry; its place is unread).
+    Text an earlier edit inserted stands for the clean lines that edit replaced (build-481 r1 M1: the place of a
+    later edit is never read from the clean source's first occurrence)."""
+    pieces = [(clean_src, 0, len(clean_src), True)]   # (text, clean start, clean end, an exact clean slice?)
+    places = []
+    for find, repl in edits:
+        cur = "".join(t for t, *_ in pieces)
+        if not find or cur.count(find) != 1:
+            return None
+        at = cur.index(find)
+        end = at + len(find)
+        out, lo, hi, pos = [], None, None, 0
+        for t, a, b, exact in pieces:
+            s0, s1 = pos, pos + len(t)
+            pos = s1
+            if s1 <= at or s0 >= end:
+                out.append((t, a, b, exact))
+                continue
+            i, j = max(at, s0) - s0, min(end, s1) - s0
+            ca, cb = (a + i, a + j) if exact else (a, b)
+            lo = ca if lo is None else min(lo, ca)
+            hi = cb if hi is None else max(hi, cb)
+            if i:                       # the part before the find text stays as it was
+                out.append((t[:i], a, a + i, True) if exact else (t[:i], a, b, False))
+            if s1 >= end:               # the last piece the find text touches: the replacement, then the rest
+                out.append((repl, lo, hi, False))
+                if j < len(t):
+                    out.append((t[j:], a + j, b, True) if exact else (t[j:], a, b, False))
+        pieces = out
+        first = clean_src.count("\n", 0, lo) + 1
+        last = clean_src.count("\n", 0, max(lo, hi - 1)) + 1
+        places.append((first, last))
+    return places
+
+
+def _bound_names(t) -> "list[str]":
+    """PURE. The names an assignment target binds: a name, an attribute's name, the container a subscript writes
+    into, and each element of a tuple, list or starred target."""
+    if isinstance(t, ast.Name):
+        return [t.id]
+    if isinstance(t, ast.Attribute):
+        return [t.attr]
+    if isinstance(t, ast.Subscript):
+        return _bound_names(t.value)
+    if isinstance(t, ast.Starred):
+        return _bound_names(t.value)
+    if isinstance(t, (ast.Tuple, ast.List)):
+        return [n for e in t.elts for n in _bound_names(e)]
+    return []
+
+
+@functools.lru_cache(maxsize=16)
+def stop_aliases(src: str) -> "frozenset[str]":
+    """PURE. Every name the CLEAN source binds AT MODULE LEVEL to an expression that spells a `STOP_NAMES` member,
+    or spells a name already found — to a fixpoint (build-481 r3 L1): `ARGS = sys.argv`, `q = os._exit`,
+    `from os import _exit as q`, `B = lambda: ARGS`, read from the expression's CODE (`_code_names`), never from a
+    string constant. Bindings read: `=`, annotated and augmented assignment, `:=`, a `for`/comprehension target,
+    `with ... as`, a parameter's default, and an import's bound name. Empty when the source does not parse
+    (`stop_routing` routes that FULL).
+    ⚠ BOUND — measured, not chosen for taste: read over the WHOLE source (function bodies too), the fixpoint is
+    scope-blind and grows to 129–436 names on each of the six planned adopters (`a`, `_`, `out`, ...), which would
+    route nearly every edit FULL and leave the stop nothing to do. So a binding INSIDE a function is not read
+    (`def h(): ARGS = sys.argv; ...`), and a FUNCTION is not followed (`def args(): return sys.argv` does not make
+    `args` an alias): an edit that reads such a local, or only CALLS such a function, is not routed."""
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return frozenset()
+    seg = _code_names
+    binds = []                                          # (the identifiers the binding reads, the names it binds)
+    for node in _module_level(tree):
+        if isinstance(node, ast.Assign):
+            binds.append((seg(node.value), [n for t in node.targets for n in _bound_names(t)]))
+        elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and node.value is not None:
+            binds.append((seg(node.value), _bound_names(node.target)))
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            binds.append((seg(node.iter), _bound_names(node.target)))
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            binds.append((seg(node.context_expr), _bound_names(node.optional_vars)))
+        elif isinstance(node, ast.arguments):
+            pos = node.posonlyargs + node.args
+            pairs = list(zip(pos[len(pos) - len(node.defaults):], node.defaults))
+            pairs += [(a, d) for a, d in zip(node.kwonlyargs, node.kw_defaults) if d is not None]
+            binds += [(seg(d), [a.arg]) for a, d in pairs]
+        elif isinstance(node, ast.Import):
+            binds += [({a.name}, [a.asname or a.name.split(".")[0]]) for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            binds += [({f"{node.module or ''}.{a.name}", a.name}, [a.asname or a.name]) for a in node.names]
+    binds = [(any(m in w for w in words for m in STOP_NAMES), words, set(names)) for words, names in binds]
+    found: set = set()
+    grew = True
+    while grew:
+        grew = False
+        for direct, words, names in binds:
+            if names <= found:
+                continue
+            if direct or not words.isdisjoint(found):
+                found |= names
+                grew = True
+    return frozenset(found)
+
+
+def _module_level(tree):
+    """PURE. Every node that runs at MODULE level: the module's statements and what they hold, but not the body of
+    a function or a class's methods (a parameter's default and a decorator run at module level, so they are kept)."""
+    todo, i = list(tree.body), 0
+    while i < len(todo):                                # in source order, a statement before what it holds
+        node = todo[i]
+        i += 1
+        yield node
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            todo += [node.args] + list(getattr(node, "decorator_list", []))
+            continue
+        todo += list(ast.iter_child_nodes(node))
+
+
+def _code_names(node) -> "set[str]":
+    """PURE. The identifiers an expression's CODE reads — each name, each attribute name, and each `x.y` it spells
+    — never the text of a string constant (a fixture's source held in a string binds nothing)."""
+    out = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name):
+            out.add(n.id)
+        elif isinstance(n, ast.Attribute):
+            out.add(n.attr)
+            if isinstance(n.value, ast.Name):
+                out.add(f"{n.value.id}.{n.attr}")
+    return out
+
+
+def _words(text: str) -> "set[str]":
+    """PURE. Every whole identifier `text` holds (`ARGSX` holds `ARGSX`, never `ARGS`)."""
+    return set(re.findall(r"\w+", text))
+
+
+_IDENT = re.compile(r"(?<!\w)[^\W\d]\w*")
+
+
+def new_names(clean_src: str, edits: list) -> "list[str] | None":
+    """PURE. The identifiers the edits BRING IN (build-481 Phase 6): for each edit, applied in order as the harness
+    applies it, every whole identifier of the replaced region AFTER the edit that the same region did not hold
+    BEFORE it — Python keywords apart. The region is the find text widened to whole words on both sides, so an
+    edit that only joins two fragments (`_ex` + `it`) brings in the word it makes. Read from the RAW text: a word
+    inside a string or a comment counts (a name can be built from one). None when some edit's find text is not
+    exactly once in the text it is applied to."""
+    cur, out = clean_src, set()
+    for find, repl in edits:
+        if not find or cur.count(find) != 1:
+            return None
+        at = cur.index(find)
+        end = at + len(find)
+        a, b = at, end
+        while a > 0 and (cur[a - 1].isalnum() or cur[a - 1] == "_"):
+            a -= 1
+        while b < len(cur) and (cur[b].isalnum() or cur[b] == "_"):
+            b += 1
+        before = set(_IDENT.findall(cur[a:b]))
+        after = set(_IDENT.findall(cur[a:at] + repl + cur[end:b]))
+        out |= {w for w in after - before if not keyword.iskeyword(w)}
+        cur = cur[:at] + repl + cur[end:]
+    return sorted(out)
+
+
+def stop_routing(clean_src: str, entry: dict) -> "str | None":
+    """PURE. Why this manifest entry must run FULL, with no stop (D7, F8) — or None when it may be stopped.
+    It reads the CLEAN source by `ast` and the entry's edits; it executes nothing.
+
+    1. BY NAME: any edit's find OR replacement text holds a member of `STOP_NAMES`.
+    2. BY PLACE: any edit's place (`edit_places`: where the harness applies it, edits in order) overlaps a span of
+       `exit_path_lines`. An edit whose find text is not exactly once where it is applied is routed too: its
+       place cannot be read.
+    3. BY ALIAS (build-481 r3 L1): any edit's find OR replacement text spells, as a whole identifier, a name the
+       clean source binds AT MODULE LEVEL to a member (`stop_aliases`: `ARGS = sys.argv`, `q = os._exit`).
+    4. BY NEW NAME (build-481 Phase 6 — the rule that does not list): any edit BRINGS IN an identifier the text it
+       replaces does not hold (`new_names`). Rules 1–3 are a list of spellings and a list is never complete; this
+       one is the other polarity. An edit may be stopped only when it re-arranges what is ALREADY at its site —
+       numbers, operators, keywords, deletions, the names its find text holds — so a capability nobody listed
+       (`os.posix_spawn`, `vars`, `__dict__`, `inspect`, a helper `_h`) routes FULL without being named, and a miss
+       costs a full run, never a verdict. Rules 1–3 remain for the names that are already there.
+
+    ⚠ BOUNDS — a conservative rule over AUTHORED edits, never a proof that the rest cannot reach the exit path:
+      * (backlog #808, r5 M2) THE FLAG'S CARRIER IS NOT ROUTED. A guard's dispatch that hands `--suite-stop` to its
+        entry (an argparse declaration, a hand parser, `suite_stop.stop_arg(...)`) routes only when it lies in a
+        span above or the edit spells a `STOP_NAMES` member. A mutant there that loses the stop runs FULL with the
+        stop GIVEN: rc 1 with its wants red is F2 (NOT CHECKED), rc 0 a survivor — never a false KILLED, because a
+        stopped kill needs rc 5 AND this run's nonce in the last line, which only `suite_stop`'s hook prints;
+      * (build-481 r1 M2) A MUTANT THAT READS THE STOP. The nonce does NOT cover this: the stop `suite_stop` prints
+        is legitimate, so a mutant that only BEHAVES differently when the stop is present (`len(sys.argv) > 2`) can
+        fail its wants in the stopped run alone — a false KILLED. Routed when an edit spells `argv` (a member),
+        a name the clean source binds to one at module level (`ARGS = sys.argv`, r3 L1), or `_stop_` — the suite's
+        state object (`st._stop_wants`, `_stop_left`, `_stop_probe`, r3 M2); and, by rule 4, whenever the edit
+        BRINGS IN the name it reads through (`vars`, `__dict__`, `inspect`, `open`, a helper `_h`, a local alias).
+        NOT routed, and not caught: an edit that brings nothing in and re-uses a name ALREADY in the text it
+        replaces that carries the stop without spelling a member — a local (`n = len(st._stop_left)` above the
+        edit, then `n >= 0` → `n > 0`), a parameter, a helper already called there. A case pins it as NOT routed;
+        the construction that removes it is a stop the suite cannot see (out of process), not a longer list;
+      * (build-481 r1 H1) a process-ending call is routed when SPELLED (`exec`, `kill`, `_exit`, `abort`, ...),
+        when reached through a name the clean source binds to it (`q = os._exit`, by alias, r3), and — listed or
+        not — when the edit brings its name in (rule 4: `getattr(os, "_ex" + "it")` brings in `getattr`). NOT
+        routed: an edit that brings nothing in and makes an EXISTING clean call that ends the process reachable
+        (a flipped condition above a clean `sys.exit`) — the plan's row-2 class, answered by the nightly FULL sweep;
+      * (build-481 r1 L2) the exit path is read in the PLAIN form only; `opts_in` refuses an opted-in source that
+        aliases `suite_stop.run` or an entry, or uses an alias of the module for anything but a constant
+        (`_alias_problem`).
+    """
+    edits = entry.get("edits") or []
+    for find, repl in edits:
+        for name in STOP_NAMES:
+            if name in find or name in repl:
+                return f"an edit spells {name!r}, a name on the exit path (routed FULL by name)"
+    spans = exit_path_lines(clean_src)
+    if spans is None:
+        return "the clean source does not parse, so its exit path cannot be read (routed FULL)"
+    places = edit_places(clean_src, edits)
+    if places is None:
+        return ("an edit's find text is not exactly once in the text the harness applies it to, so its place "
+                "cannot be read (routed FULL)")
+    for first, last in places:
+        for a, b in spans:
+            if first <= b and a <= last:
+                return f"an edit lies on the exit path, lines {a}-{b} of the clean source (routed FULL by place)"
+    aliases = stop_aliases(clean_src)
+    for find, repl in edits:
+        hit = sorted(aliases & (_words(find) | _words(repl)))
+        if hit:
+            return (f"an edit spells {hit[0]!r}, which the clean source binds to a name on the exit path "
+                    f"(routed FULL by alias)")
+    new = new_names(clean_src, edits)
+    if new:
+        return (f"an edit brings in {new[0]!r}, an identifier the text it replaces does not hold "
+                f"(routed FULL by new name)")
+    return None
+
+
+def last_stdout_line(so: str) -> str:
+    """PURE. The last non-empty line of a child's STDOUT, stripped — where `suite_stop`'s exit hook prints."""
+    return next((ln.strip() for ln in reversed(so.split("\n")) if ln.strip()), "")
+
+
+def stopped_kill(so: str, out: str, wants: list, nonce: str) -> "str | None":
+    """PURE. None when a run that exited `STOPPED_RC` is an ACCEPTED kill (D3), else why not (F5):
+    every want red EXACTLY once, a whole summary line, and the last stdout line this run's exit token."""
+    fails = parse_fail_names(out)
+    missing = [w for w in wants if fails.count(w) != 1]
+    if missing:
+        return f"{', '.join(map(repr, missing))} not red exactly once (red: {fails})"
+    if summary_total(out) is None:
+        return "it printed no summary line"
+    if last_stdout_line(so) != f"{STOP_TOKEN} {STOPPED_RC} {nonce}":
+        return "its last stdout line is not this run's exit token"
+    return None
+
+
+def stop_probes(d: pathlib.Path, name: str, limit: "float | None" = None) -> "str | None":
+    """Both probes (D5) on the CLEAN suite of an opted-in target; None when both pass, else why (F1, F1b).
+    The stop probe must exit `PROBE_RC` with a summary and this run's token; the red probe must exit 1 with
+    `RED_PROBE` its ONLY red case, and a summary. Each run gets a nonce of its own."""
+    nonce = secrets.token_hex(8)
+    rc, so, se = run_suite_parts(d, name, limit=limit, stop={"probe": "first", "nonce": nonce})
+    out = merged_output(so, se)
+    if (rc != PROBE_RC or summary_total(out) is None
+            or last_stdout_line(so) != f"{STOP_TOKEN} {PROBE_RC} {nonce}"):
+        return (f"F1: opted in, but the stop does not work: its stop probe exited {rc}, not {PROBE_RC} "
+                f"with a summary and this run's exit token")
+    nonce = secrets.token_hex(8)
+    rc, so, se = run_suite_parts(d, name, limit=limit, stop={"probe": "red", "nonce": nonce})
+    out = merged_output(so, se)
+    if rc != 1 or parse_fail_names(out) != [RED_PROBE] or summary_total(out) is None:
+        return (f"F1b: a recorded failure does not reach the exit: its red probe exited {rc} with red cases "
+                f"{parse_fail_names(out)}, not 1 with {RED_PROBE!r} alone and a summary")
+    return None
+
 
 
 def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
@@ -2860,6 +3330,7 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
             return run_mutations(d, muts, known, progress, seeds, trees, limits=limits,
                                  rerun_from=rerun_snapshot(d, cleanup))
     ok, report, ev_muts, ev_survivors = True, [], [], []
+    probed: dict = {}   # backlog #481: fname -> None (both probes passed) or why not, once per target per run
     for position, mut in enumerate(muts, 1):
         name, fname = mut.get("name", "?"), mut.get("file", "")
         if budget_spent():
@@ -2877,7 +3348,7 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
             ok = False
             report.append(f"mutation {name!r} targets unknown file {fname!r}")
             continue
-        src = (d / fname).read_text()
+        src = clean = (d / fname).read_text()
         for find, repl in mut.get("edits", []):
             # `replace(find, repl, 1)` takes the FIRST occurrence. If the anchor
             # matches more than once, the mutation may land on a test oracle
@@ -2903,16 +3374,40 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
             src = src.replace(find, repl, 1)
         if src is None:
             continue
+        limit = (limits or {}).get(fname)   # backlog #558: this target's, from its own control
+        # ⛔ backlog #481: the opt-in is read from the CLEAN text (D1), never the mutant's; seeded runs stay FULL (D6).
+        early = not seeds and opts_in(clean)[0]
+        stop = route = None
+        if early:
+            if fname not in probed:
+                probed[fname] = stop_probes(d, fname, limit)   # on the clean tree, before its first mutant (D5)
+            if probed[fname] is not None:
+                ok = False
+                ev_muts.append({"name": name, "caught": False, "fails": [], "measured": False,
+                                "early_stop": False})
+                ev_survivors.append(name)
+                report.append(f"mutation {name!r}: NOT CHECKED — {fname}: {probed[fname]}, so no mutant of it "
+                              f"was run (backlog #481)")
+                continue
+            _w = mut.get("expect")
+            _wants = [_w] if isinstance(_w, str) else list(_w) if isinstance(_w, list) else []
+            if _wants and all(isinstance(x, str) for x in _wants):
+                route = stop_routing(clean, mut)
+                if route is None:
+                    stop = {"at": _wants, "nonce": secrets.token_hex(8)}
         orig = (d / fname).read_text()
         (d / fname).write_text(src)
-        limit = (limits or {}).get(fname)   # backlog #558: this target's, from its own control
+        so = None
         if seeds:
             here = seed_apply(trees, d, fname, src)
             rc, out, odd = seed_outcome([(s, r, merged_output(so, se)) for s, r, so, se
                                          in seed_runs(d, fname, seeds, here, limit=limit)],
                                         wants=mut.get("expect"))
-        else:
+        elif stop is None:
             (rc, out), odd = run_suite(d, fname, limit=limit), None
+        else:
+            rc, so, _se = run_suite_parts(d, fname, limit=limit, stop=stop)
+            out, odd = merged_output(so, _se), None
         (d / fname).write_text(orig)
         stuck = seed_revert(trees, d, fname, orig) if seeds else None
         if stuck:
@@ -2939,6 +3434,36 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
                           f"--seeds {','.join(map(str, seeds))}: if it reproduces it is the seed, so make the case "
                           f"fail under every seed (e.g. an order that is deterministic and NOT sorted); if not, "
                           f"it is timing")
+            continue
+        # ⛔ backlog #481, D4. An early-stop exit with no stop given, or the probe's exit on a mutant, is F4.
+        if rc == PROBE_RC or (stop is None and rc == STOPPED_RC):
+            ok = False
+            ev_muts.append({"name": name, "caught": False, "fails": fails, "measured": False})
+            ev_survivors.append(name)
+            report.append(f"mutation {name!r}: CANNOT RUN — its suite exited {rc}, an early-stop exit, "
+                          f"{'on a mutant run' if stop is not None else 'though it was given no stop'}. "
+                          f"NOT CHECKED (backlog #481, F4)")
+            continue
+        if stop is not None and rc == STOPPED_RC:
+            _why = stopped_kill(so, out, stop["at"], stop["nonce"])
+            if _why is None:
+                ev_muts.append({"name": name, "caught": True, "fails": fails, "attributed": True,
+                                "measured": True, "early_stop": True})
+                continue
+            ok = False
+            ev_muts.append({"name": name, "caught": False, "fails": fails, "measured": False,
+                            "early_stop": False})
+            ev_survivors.append(name)
+            report.append(f"mutation {name!r}: NOT CHECKED — its suite exited {rc} (stopped), but {_why} "
+                          f"(backlog #481, F5)")
+            continue
+        if stop is not None and rc == 1 and all(fails.count(w) == 1 for w in stop["at"]):
+            ok = False
+            ev_muts.append({"name": name, "caught": False, "fails": fails, "measured": False,
+                            "early_stop": False})
+            ev_survivors.append(name)
+            report.append(f"mutation {name!r}: NOT CHECKED — {fname} opted in and its named case(s) went red, "
+                          f"but the suite did not stop (backlog #481, F2)")
             continue
         # rc 2 is `run_suite`'s CANNOT RUN — a timeout. Reading it as red records
         # two minutes of NOT CHECKED as proof that a guard works, and prints
@@ -3010,6 +3535,10 @@ def run_mutations(d: pathlib.Path, muts: list[dict], known: set[str],
         # and a summary line byte-identical to success.
         ev_muts.append({"name": name, "caught": caught, "fails": fails,
                         "attributed": caught and not unnamed, "measured": True})
+        if early:
+            ev_muts[-1]["early_stop"] = False
+            if route is not None:
+                ev_muts[-1]["early_stop_reason"] = route
         if seeds:
             ev_muts[-1]["seeds"] = list(seeds)
         if not caught:
@@ -3516,6 +4045,508 @@ def _record_wiring(td: pathlib.Path) -> dict:
     return out
 
 
+def _es_fixture(log: str, opt: str = "MUTATION_EARLY_STOP = True", body: str = "", main: str = "",
+                wrap: str = "") -> str:
+    """An opted-in guard for the early-stop cases (backlog #481): four cases through `suite_stop`, a log of
+    each run's argv and environment, and hooks to splice a defect into its body, wrapper or `__main__`."""
+    return ('"""fixture"""\nimport json, os, sys\nimport suite_stop\n\n' + opt + '\n\n\n'
+            'def f():\n    return 1\n\n\ndef g():\n    return 2\n\n\n'
+            'def _body(st):\n'
+            '    st.record("c1 unrelated", True)\n'
+            '    st.record("f returns one", f() == 1, "got %r want 1" % f())\n'
+            '    st.record("g returns two", g() == 2, "got %r want 2" % g())\n'
+            '    st.record("c4 later", True)\n' + body + '\n\n'
+            'def _self_test(stop=None):\n'
+            '    rc = suite_stop.run(_body, "\\n{passed}/{ran} self-test cases passed", stop=stop)\n'
+            + wrap + '    return rc\n\n\n'
+            'if __name__ == "__main__":\n'
+            f'    with open({log!r}, "a") as _l:\n'
+            '        _l.write(json.dumps({"argv": sys.argv[1:], "env": dict(os.environ)}) + "\\n")\n'
+            + main + '    sys.exit(_self_test(suite_stop.stop_arg(sys.argv[1:])))\n')
+
+
+def _self_test_early_stop(case) -> None:
+    """backlog #481, plan Task 2: the harness reads the opt-in from the CLEAN source, hands a mutant run its
+    stop as an ARGUMENT, and judges every early-stop exit by D4 (F1–F8). Real suites where the rule is about
+    what a child does; a stubbed `run_suite_parts` where it is about what the harness does with an output."""
+    here = pathlib.Path(__file__).resolve().parent
+    real_parts = run_suite_parts
+    F = "def f():\n    return 1"
+    FMUT = ["def f():\n    return 1", "def f():\n    return 2"]
+
+    # ── 1. the opt-in, by AST ──
+    case("⭐ #481 1: opts_in reads a module-level `= True` as opted in",
+         opts_in("MUTATION_EARLY_STOP = True\n"), (True, None))
+    case("...an absent constant as not opted in", opts_in("x = 1\n"), (False, None))
+    case("...one inside a function as not opted in",
+         opts_in("def h():\n    MUTATION_EARLY_STOP = True\n"), (False, None))
+    case("...and `= 1`, a second binding, or an unparseable source as a LOAD PROBLEM, never opted in",
+         [(o, w is not None) for o, w in (opts_in("MUTATION_EARLY_STOP = 1\n"),
+                                          opts_in("MUTATION_EARLY_STOP = True\nMUTATION_EARLY_STOP = True\n"),
+                                          opts_in("MUTATION_EARLY_STOP = True\ndef (\n"))],
+         [(False, True)] * 3)
+    case("...an annotated `: bool = True` opts in too", opts_in("MUTATION_EARLY_STOP: bool = True\n"), (True, None))
+
+    # ── 19/20. routing, PURE ──
+    _clean = _es_fixture("/dev/null")
+    for _n in STOP_NAMES:
+        case(f"⭐ #481 19: an edit whose REPLACEMENT spells {_n!r} is routed FULL",
+             stop_routing(_clean, {"edits": [[F, F + "  # " + _n]]}) is not None, True)
+    case("...and one whose FIND text spells a member (`suite_stop.run`) is routed too",
+         "by name" in (stop_routing(_clean, {"edits": [["suite_stop.run(_body", "suite_stop.run(_body"]]}) or ""),
+         True)
+    case("⭐ #481 20: an edit in a plain function body is NOT routed", stop_routing(_clean, {"edits": [FMUT]}), None)
+    _place = lambda src, find: "by place" in (stop_routing(src, {"edits": [[find, find + " "]]}) or "")
+    case("...an edit in the entry `_self_test` is routed by place", _place(_clean, "    return rc"), True)
+    case("...an edit in the `__main__` block is routed by place",
+         _place(_clean, '    with open('), True)
+    _tl = ("import suite_stop\n\n\ndef _tail():\n    return None\n\n\ndef _b(st):\n    pass\n\n\n"
+           "def _run(stop=None):\n    z = 0\n    return suite_stop.run(_b, 'x', tail=_tail, stop=stop)\n\n\n"
+           "def h():\n    x = 1\n    if _self_test():\n        y = 2\n")
+    case("...an edit in the function the `tail=` keyword names is routed by place", _place(_tl, "    return None"), True)
+    case("...an edit in a function that calls `suite_stop.run` is routed by place",
+         _place(_tl, "    z = 0"), True)
+    case("...an edit in the statement that calls an entry by name is routed, but not the body below it",
+         (_place(_tl, "    if _self_test():"), _place(_tl, "        y = 2"), _place(_tl, "    x = 1")),
+         (True, False, False))
+    case("...a find text absent from the clean source, or a source that does not parse, is routed FULL",
+         (stop_routing(_clean, {"edits": [["nowhere at all", "x"]]}) is not None,
+          stop_routing("def (\n", {"edits": [["def", "x"]]}) is not None), (True, True))
+    # build-481 r1 H1: an INDEPENDENT enumeration — every name of `os` that ends or replaces the process, spelled as
+    # `os.<name>(` and bare (`from os import <name>`), is routed by name. Read from `os`, never from STOP_NAMES.
+    _enders = sorted(n for n in dir(os) if n.startswith(("exec", "_exit", "abort")) or "kill" in n)
+    case("⭐ #481 H1: every process-ending name of `os` (exec*, kill*, _exit, abort), dotted or bare, is routed by name",
+         (len(_enders) >= 10, [n for n in _enders for sp in (f"os.{n}(", f"{n}(")
+                               if "by name" not in (stop_routing(_clean, {"edits": [[F, F + "\n    " + sp]]}) or "")]),
+         (True, []))
+    # build-481 r1 M2: a mutant that reads the stop from argv is routed (the nonce cannot see it)
+    case("⭐ #481 M2: an edit whose behaviour reads `sys.argv` is routed FULL by name",
+         "by name" in (stop_routing(_clean, {"edits": [[F, "def f():\n    return 2 if len(sys.argv) > 2 else 1"]]})
+                       or ""), True)
+    # build-481 r1 M1: edit 2's find text is twice in the CLEAN source; edit 1 consumes the first (in `_body`), so the
+    # harness applies edit 2 in `_self_test`, on the exit path. The place is read where the edit APPLIES.
+    _m1 = _es_fixture("/dev/null", body='    _h = "ZZZ"\n', wrap='    _z = "ZZZ"\n')
+    case("⭐ #481 M1: a later edit of a multi-edit entry is placed where the harness applies it — on the exit path — "
+         "while edit 1 alone, in `_body`, is not routed",
+         ("by place" in (stop_routing(_m1, {"edits": [['    _h = "ZZZ"', '    _h = ""'], ['"ZZZ"', '"ZZZ" ']]})
+                         or ""), stop_routing(_m1, {"edits": [['    _h = "ZZZ"', '    _h = ""']]})), (True, None))
+    case("...and an edit applied inside an earlier edit's replacement takes that edit's place (not routed in `_body`)",
+         stop_routing(_m1, {"edits": [['    _h = "ZZZ"', '    _h = "ZZZ" + "ZZZ"'], ['+ "ZZZ"', '+ ""']]}), None)
+    # build-481 r1 L2: an aliased exit path is a load problem, never opted in
+    _l2 = "MUTATION_EARLY_STOP = True\nimport suite_stop\n"
+    case("⭐ #481 L2: an opted-in source that aliases suite_stop, suite_stop.run or an entry is a LOAD PROBLEM",
+         [(o, w is not None) for o, w in (opts_in(_l2.replace("import suite_stop", "import suite_stop as ss")
+                                                  + "ss.run(b, 's')\n"),
+                                          opts_in(_l2 + "from suite_stop import run\n"),
+                                          opts_in(_l2 + "m = suite_stop\n"),
+                                          opts_in(_l2 + "r = suite_stop.run\n"),
+                                          opts_in(_l2 + "mod._self_test()\n"),
+                                          opts_in(_l2 + "t = {'x': _self_test}\n"))], [(False, True)] * 6)
+    case("...while the plain form, `suite_stop.run(...)` and `_self_test(...)` called by name, opts in",
+         (opts_in(_clean), opts_in(_l2 + "suite_stop.run(b, 's')\n_self_test()\n")), ((True, None), (True, None)))
+    # build-481 r3 M1: the L2 rule must not refuse the adopters' own dispatch. Their REAL sources, read from disk,
+    # with the opt-in appended: argparse's `if a.self_test:` and an aliased `import suite_stop as _ss_mod`.
+    _adopters = ("explainer-serve.py", "check-usage-pace.py", "check-main-drivable.py", "check-plan-code.py")
+    case("⭐ #481 r3 M1: the four adopters' REAL dispatch (`if a.self_test:`, `import suite_stop as _ss_mod`) opts in",
+         [(n, opts_in((here / n).read_text() + f"\n{STOP_CONST} = True\n")) for n in _adopters],
+         [(n, (True, None)) for n in _adopters])
+    _m1r = "MUTATION_EARLY_STOP = True\n"
+    case("⭐ #481 r3 M1: ...while `a._self_test`, `self_test` bound or called, and an alias's `.run`/dunder/bare use "
+         "stay a LOAD PROBLEM",
+         [opts_in(_m1r + t)[1] is not None for t in (
+             "if a._self_test:\n    pass\n", "f = a.self_test\n", "a.self_test()\n", "a.self_test = 1\n",
+             "import suite_stop as ss\nss.run(b, 's')\n", "import suite_stop as ss\nr = ss\n",
+             "import suite_stop as ss\nx = ss.__dict__\n")], [True] * 7)
+    case("...and `not a.self_test`, `1 if args.self_test else 2` and an alias's constant (`ss.STOPPED_RC`) opt in",
+         [opts_in(_m1r + t) for t in ("if not a.self_test:\n    pass\n", "x = 1 if args.self_test else 2\n",
+                                       "import suite_stop as ss\nx = ss.STOPPED_RC\n")], [(True, None)] * 3)
+    # build-481 r3 M2: the body can read the stop through the state object. Every attribute of `suite_stop.State`
+    # that a stopped run sets differently from a full one is named `_stop_*` — enumerated from the MODULE, not from
+    # STOP_NAMES — and an edit that reads one is routed FULL by name.
+    import suite_stop as _ss_mod
+    _sfull, _sstop = vars(_ss_mod.State()), vars(_ss_mod.State(at=["x"], probe="first"))
+    _sdiff = sorted(k for k in _sfull if _sfull[k] != _sstop[k])
+    _e3 = ['f() == 1, "got', 'f() == 1 and not st._stop_wants, "got']
+    case("⭐ #481 r3 M2: every State attribute a stop sets differently is `_stop_*`, and a body reading one "
+         "(`st._stop_wants`) is routed FULL by name",
+         (len(_sdiff) >= 3, [k for k in _sdiff if not k.startswith("_stop_")],
+          "by name" in (stop_routing(_clean, {"edits": [_e3]}) or "")), (True, [], True))
+    _hst = _clean.replace("def _body(st):\n", "def _h(st):\n    return len(st._stop_left)\n\n\ndef _body(st):\n", 1)
+    _new = lambda src, find, repl: "by new name" in (stop_routing(src, {"edits": [[find, repl]]}) or "")
+    case("⭐ #481 P6: a CALL the edit brings in to a function whose clean body reads the stop (`_h(st)`), and a read "
+         "by a name built at runtime (`vars(st)[...]`), are routed FULL by new name — neither spells a member",
+         (_new(_hst, 'f() == 1, "got', 'f() == 1 and _h(st), "got'),
+          _new(_clean, 'f() == 1, "got', 'f() == 1 and not vars(st)["_st" + "op_wants"], "got')), (True, True))
+    # build-481 r4 L2: the state read by introspection spells no member and no alias
+    case("⭐ #481 P6 (r4 L2): `st.__dict__.values()` reads the stop without spelling `_stop_` — routed FULL by new name",
+         (_new(_clean, 'f() == 1, "got', 'f() == 1 and not any(map(bool, st.__dict__.values())), "got'),
+          any(m in 'f() == 1 and not any(map(bool, st.__dict__.values())), "got' for m in STOP_NAMES)), (True, False))
+    # An INDEPENDENT enumeration, read from the interpreter and never from a list here: EVERY name `os`, `sys` and
+    # `builtins` export, brought in by an edit, is routed — whatever it does, and whether or not anyone listed it.
+    import builtins as _bi
+    import keyword as _kw
+    _every = sorted({n for m in (os, sys, _bi) for n in dir(m) if not _kw.iskeyword(n)})
+    case("⭐ #481 P6 (r1 H1 by construction): every name of `os`, `sys` and `builtins` an edit brings in is routed FULL",
+         (len(_every) >= 400, [n for n in _every if stop_routing(_clean, {"edits": [[F, F + "\n    " + n]]}) is None]),
+         (True, []))
+    case("...while an edit that brings in NO identifier stays eligible: a changed number, an operator, a keyword, a "
+         "deleted clause, a name its find text already holds",
+         [stop_routing(_clean, {"edits": [e]}) for e in (
+             FMUT, ['f() == 1, "got', 'f() != 1, "got'], [F, "def f():\n    return not 1"],
+             ['g() == 2, "got %r want 2" % g()', 'g() == 2'], ['"got %r want 1" % f()', '"got %r want 1" % (f() or f())'],
+             ["def g():\n    return 2", "def g():\n    return None"])], [None] * 6)
+    # The rule reads WHOLE identifiers where the edit lands: an edit that only JOINS two fragments makes a new one.
+    _join = _es_fixture("/dev/null", body="    _ex = 1; it = 2\n")
+    case("⭐ #481 P6: an edit that only DELETES text between two fragments (`_ex = 1; it` → `_exit`) brings in the "
+         "identifier it joins — routed FULL by new name, though neither text holds a whole word",
+         (_new(_join, "x = 1; i", "xi"), _new(_join, " = 1; ", ""), "_exit" in " = 1; "), (True, True, False))
+    case("...and a FRAGMENT of a word is read as the whole word: `eturn 2` → `eturn 2 if True else 2` brings in "
+         "keywords only (eligible), `eturn 2` → `eturn 2 or h` brings in `h`",
+         (stop_routing(_clean, {"edits": [["eturn 2", "eturn 2 if True else 2"]]}),
+          _new(_clean, "eturn 2", "eturn 2 or h")), (None, True))
+    _loc = _es_fixture("/dev/null", body='    n = len(st._stop_left)\n    st.record("c5", n >= 0 and f() == 1)\n')
+    case("...BOUND, pinned: an edit that re-uses a name ALREADY at its site that carries the stop (a local `n`) "
+         "brings nothing in and spells no member — NOT routed",
+         stop_routing(_loc, {"edits": [["n >= 0 and f() == 1", "n > 0 and f() == 1"]]}), None)
+    case("...and an entry with no edits, or an edit whose replacement is its find text, brings nothing in",
+         (new_names(_clean, []), new_names(_clean, [[F, F]]), new_names(_clean, [["nowhere at all", "x"]])),
+         ([], [], None))
+    case("...and a later edit is read in the text the earlier ones LEFT: one that lands in an earlier replacement "
+         "is found there, and what it brings in is reported",
+         new_names(_m1, [['    _h = "ZZZ"', '    _h = "ZZZ" + "ZZZ"'], ['+ "ZZZ"', '+ QQ']]), ["QQ"])
+    # build-481 r3 L1: a name the CLEAN source binds to a member (an alias) is routed when an edit spells it
+    _al = lambda head, body: stop_routing(_clean.replace("import suite_stop\n", "import suite_stop\n" + head, 1),
+                                          {"edits": [[F, "def f():\n    " + body]]}) or ""
+    case("⭐ #481 r3 L1: an edit naming a clean alias of a member is routed FULL by alias — `ARGS = sys.argv`, "
+         "`q = os._exit`, `from os import _exit as q`",
+         ["by alias" in _al(h, b) for h, b in (("ARGS = sys.argv\n", "return 2 if len(ARGS) > 2 else 1"),
+                                               ("q = os._exit\n", "q(0)"),
+                                               ("from os import _exit as q\n", "q(0)"))], [True] * 3)
+    case("...an alias of an alias bound EARLIER in the source (`B = lambda: ARGS` before `ARGS = sys.argv`) too",
+         "by alias" in _al("B = lambda: ARGS\nARGS = sys.argv\n", "return 2 if len(B()) > 2 else 1"), True)
+    case("...while an identifier that merely CONTAINS an alias (`ARGSX`), or an alias bound INSIDE a function, is "
+         "not an alias — each is routed by NEW NAME, the edit having brought it in",
+         [("by alias" in r, "by new name" in r) for r in (
+             _al("ARGS = sys.argv\n", "return ARGSX"),
+             _al("def _g():\n    ARGS = sys.argv\n    return ARGS\n\n\n", "return 2 if len(ARGS) > 2 else 1"))],
+         [(False, True)] * 2)
+    # build-481 r4 L1: the module is reached for its constants, its classes and three named calls — nothing else.
+    case("⭐ #481 P6 (r4 L1): a helper of suite_stop reached through the module or its alias (`ss._collect(...)`, "
+         "`h = suite_stop._arm`, `suite_stop.stop_arg` uncalled) is a LOAD PROBLEM",
+         [opts_in(_m1r + t)[1] is not None for t in (
+             "import suite_stop as ss\nss._collect(b, 's')\n", "import suite_stop\nsuite_stop._collect(b, 's')\n",
+             "import suite_stop\nh = suite_stop._arm\n", "import suite_stop\nh = suite_stop.stop_arg\n",
+             "import suite_stop as ss\nh = ss.declared_tail\n")], [True] * 5)
+    case("...while its constants, its classes and `stop_arg`/`declared_tail`/`run` CALLED opt in",
+         [opts_in(_m1r + "import suite_stop\nimport suite_stop as ss\n" + t) for t in (
+             "x = suite_stop.State()\n", "try:\n    pass\nexcept suite_stop.Fatal:\n    pass\n",
+             "x = ss.State(at=['a'])\n", "x = ss.stop_arg([])\n", "t = suite_stop.declared_tail('d')\n",
+             "suite_stop.run(b, 's', stop=suite_stop.stop_arg([]))\n", "x = (ss.TOKEN, ss.Stopped)\n")],
+         [(True, None)] * 7)
+
+    # ── D4 on a stubbed suite: what the harness DOES with each output ──
+    def _stub_suite(at_out):
+        """A suite that passes both probes and answers a stopped mutant run with `at_out(stop)`."""
+        def _parts(_dd, _nn, _ss=None, limit=None, stop=None):
+            if stop is None:
+                return 0, "4/4 self-test cases passed\n", ""
+            n = stop["nonce"]
+            if stop.get("probe") == "first":
+                return PROBE_RC, f"\n0/1 self-test cases passed\n{STOP_TOKEN} {PROBE_RC} {n}\n", ""
+            if stop.get("probe") == "red":
+                return 1, f"  [FAIL] {RED_PROBE}\n\n4/5 self-test cases passed\n{STOP_TOKEN} 1 {n}\n", ""
+            return at_out(stop)
+        return _parts
+
+    def _judge(at_out, muts=None, src=None):
+        with tempfile.TemporaryDirectory() as td:
+            dd = pathlib.Path(td)
+            (dd / "s.py").write_text(src or _clean)
+            globals()["run_suite_parts"] = _stub_suite(at_out)
+            try:
+                return run_mutations(dd, muts or [{"name": "fm", "file": "s.py", "edits": [FMUT],
+                                                   "expect": "f returns one"}], {"s.py"})
+            finally:
+                globals()["run_suite_parts"] = real_parts
+    _good = lambda st: (STOPPED_RC, f"  [FAIL] f returns one: got 2 want 1\n\n1/2 self-test cases passed\n"
+                                    f"{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n", "")
+    _ok5, _rep5, _ev5, _ = _judge(_good)
+    case("⭐ #481 5: rc 5, the want red once, a summary and this run's token is KILLED, evidence early_stop: true",
+         (_ok5, _rep5, [(e["caught"], e.get("attributed"), e["measured"], e.get("early_stop")) for e in _ev5]),
+         (True, [], [(True, True, True, True)]))
+    for _lbl, _out in (
+            ("(i) the want not red", lambda st: (STOPPED_RC, f"  [FAIL] c1 unrelated\n\n1/2 self-test cases passed\n"
+                                                              f"{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n", "")),
+            ("(ii) no summary", lambda st: (STOPPED_RC, f"  [FAIL] f returns one: got 2 want 1\n"
+                                                         f"{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n", "")),
+            ("(iii) the want red TWICE", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n" * 2 +
+                                                     f"\n0/2 self-test cases passed\n{STOP_TOKEN} {STOPPED_RC} "
+                                                     f"{st['nonce']}\n", "")),
+            ("(iv) the token on stderr only", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n\n"
+                                                          "1/2 self-test cases passed\n",
+                                                          f"{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n")),
+            ("(v) no token", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n\n"
+                                                      "1/2 self-test cases passed\n", "")),
+            ("(vi) another run's nonce", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n\n"
+                                                     f"1/2 self-test cases passed\n{STOP_TOKEN} {STOPPED_RC} "
+                                                     f"{st['nonce']}0\n", "")),
+            ("(vii) a token printed BEFORE later output", lambda st: (STOPPED_RC, "  [FAIL] f returns one: got 2 "
+                                                     f"want 1\n{STOP_TOKEN} {STOPPED_RC} {st['nonce']}\n\n"
+                                                     "1/2 self-test cases passed\n", ""))):
+        _okx, _repx, _evx, _ = _judge(_out)
+        case(f"⭐ #481 8 F5 {_lbl}: rc 5 is NOT CHECKED, never KILLED",
+             (_okx, [e["caught"] for e in _evx], any("F5" in r and "NOT CHECKED" in r for r in _repx)),
+             (False, [False], True))
+    # 9 F1, by the rc ALONE: a stop probe that exits 0 though it prints the probe's own token is refused.
+    _probe0 = _stub_suite(_good)
+
+    def _probe_rc0(_dd, _nn, _ss=None, limit=None, stop=None):
+        rc, so, se = _probe0(_dd, _nn, _ss, limit=limit, stop=stop)
+        return (0 if stop and stop.get("probe") == "first" else rc), so, se
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_clean)
+        globals()["run_suite_parts"] = _probe_rc0
+        try:
+            _okP, _repP, _evP, _ = run_mutations(dd, [{"name": "fm", "file": "s.py", "edits": [FMUT],
+                                                       "expect": "f returns one"}], {"s.py"})
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 9 F1: a stop probe exiting 0, whatever it prints, fails — its mutants are NOT CHECKED",
+         (_okP, [e["measured"] for e in _evP], any("F1:" in r for r in _repP)), (False, [False], True))
+    _ok2, _rep2, _ev2, _ = _judge(lambda st: (1, "  [FAIL] f returns one: got 2 want 1\n\n3/4 self-test cases "
+                                                 "passed\n", ""))
+    case("⭐ #481 6 F2: a stop given, rc 1 with every want red, is NOT CHECKED — the suite did not stop",
+         (_ok2, [e["caught"] for e in _ev2], any("F2" in r for r in _rep2)), (False, [False], True))
+    _ok6, _rep6, _ev6, _ = _judge(lambda st: (PROBE_RC, f"\n0/1 self-test cases passed\n{STOP_TOKEN} {PROBE_RC} "
+                                                         f"{st['nonce']}\n", ""))
+    case("⭐ #481 7 F4: a MUTANT run exiting 6 (the probe's rc) is CANNOT RUN",
+         (_ok6, any("F4" in r and "CANNOT RUN" in r for r in _rep6)), (False, True))
+    _plain = _clean.replace("MUTATION_EARLY_STOP = True", "OTHER = True")
+    _ok7, _rep7, _ev7, _ = _judge(lambda st: (0, "", ""), src=_plain) if False else (None, None, None, None)
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_plain)
+        globals()["run_suite_parts"] = lambda *a, **k: (STOPPED_RC, "  [FAIL] f returns one: got 2 want 1\n\n"
+                                                                    "1/2 self-test cases passed\n", "")
+        try:
+            _ok7, _rep7, _ev7, _ = run_mutations(dd, [{"name": "fm", "file": "s.py", "edits": [FMUT],
+                                                       "expect": "f returns one"}], {"s.py"})
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 7 F4: a target that did NOT opt in exiting 5 is CANNOT RUN, never KILLED",
+         (_ok7, [e["caught"] for e in _ev7], any("F4" in r for r in _rep7)), (False, [False], True))
+    case("...and a CONTROL exiting 5 or 6 is not green", (control_is_green(5, "1/1 passed\n"),
+                                                          control_is_green(6, "1/1 passed\n")), (False, False))
+    case("...and a survivor re-run exiting 5 or 6 is no kill",
+         [rerun_kill((r, "1/1 passed\n", None), ["x"])[0] for r in (5, 6)], [[], []])
+
+    # ── 21. a ROUTED entry runs FULL and is judged by the full rule ──
+    _seen21: list = []
+
+    def _full21(_dd, _nn, _ss=None, limit=None, stop=None):
+        _seen21.append(stop)
+        if stop is not None:
+            return _stub_suite(_good)(_dd, _nn, _ss, limit=limit, stop=stop)
+        return 1, "  [FAIL] f returns one: got 2 want 1\n\n3/4 self-test cases passed\n", ""
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_clean)
+        globals()["run_suite_parts"] = _full21
+        try:
+            _ok21, _rep21, _ev21, _ = run_mutations(dd, [{"name": "routed", "file": "s.py",
+                                                          "edits": [[F, F + "  # atexit"]],
+                                                          "expect": "f returns one"}], {"s.py"})
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 21: a ROUTED entry runs with NO stop and is KILLED by the full rule, not refused as F2",
+         (_ok21, _rep21, [s for s in _seen21 if s and "at" in s],
+          [(e["caught"], e.get("early_stop"), "by name" in e.get("early_stop_reason", "")) for e in _ev21]),
+         (True, [], [], [(True, False, True)]))
+
+    # ── 14. an empty or absent expect gets no stop ──
+    _seen14: list = []
+
+    def _rec14(_dd, _nn, _ss=None, limit=None, stop=None):
+        _seen14.append(stop)
+        return _stub_suite(_good)(_dd, _nn, _ss, limit=limit, stop=stop)
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_clean)
+        globals()["run_suite_parts"] = _rec14
+        try:
+            run_mutations(dd, [{"name": "e0", "file": "s.py", "edits": [FMUT], "expect": []},
+                               {"name": "e1", "file": "s.py", "edits": [FMUT]}], {"s.py"})
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 14: an entry with an empty or absent `expect` is never given a stop",
+         [s for s in _seen14 if s and "at" in s], [])
+
+    # ── 4. seeded runs never get a stop, and run no probe ──
+    _seen4: list = []
+
+    def _rec4(_dd, _nn, _ss=None, limit=None, stop=None):
+        _seen4.append(stop)
+        return 1, "  [FAIL] f returns one: got 2 want 1\n\n3/4 self-test cases passed\n", ""
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        (dd / "s.py").write_text(_clean)
+        globals()["run_suite_parts"] = _rec4
+        try:
+            run_mutations(dd, [{"name": "fm", "file": "s.py", "edits": [FMUT], "expect": "f returns one"}],
+                          {"s.py"}, seeds=(3, 5))
+        finally:
+            globals()["run_suite_parts"] = real_parts
+    case("⭐ #481 4: a SEEDED run gives no stop and runs no probe", (len(_seen4) >= 2, set(map(str, _seen4))),
+         (True, {"None"}))
+
+    # ── the REAL suite: the argument, the probes, the verdicts ──
+    with tempfile.TemporaryDirectory() as td:
+        dd = pathlib.Path(td)
+        for _n in ("suite_stop.py", "fixture_git.py"):
+            shutil.copy(here / _n, dd / _n)
+        log = dd / "log.jsonl"
+
+        def _runs():
+            got = [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+            log.write_text("")
+            return got
+
+        def _real(src, muts, **kw):
+            (dd / "s.py").write_text(src)
+            _runs()
+            return run_mutations(dd, muts, {"s.py"}, **kw), _runs()
+        _fm = {"name": "fm", "file": "s.py", "edits": [FMUT], "expect": "f returns one"}
+        (_okR, _repR, _evR, _), _logR = _real(_es_fixture(str(log)), [_fm, dict(_fm, name="fm2")])
+        case("⭐ #481 5 (real suite): an opted-in mutant stops and is KILLED, evidence early_stop: true",
+             (_okR, _repR, [(e["caught"], e.get("early_stop")) for e in _evR]), (True, [], [(True, True)] * 2))
+        _stops = [json.loads(r["argv"][-1]) for r in _logR if STOP_FLAG in r["argv"]]
+        case("⭐ #481 2: two probes, then each mutant's argv ends `--self-test --suite-stop <JSON>`, at = its wants",
+             ([r["argv"][:2] for r in _logR if STOP_FLAG in r["argv"]] == [["--self-test", STOP_FLAG]] * 4,
+              [s.get("probe") or s.get("at") for s in _stops]),
+             (True, ["first", "red", ["f returns one"], ["f returns one"]]))
+        _nonces = [s.get("nonce") for s in _stops]
+        case("⭐ #481 22: every run gets a FRESH non-empty nonce, never one the harness holds in its env or argv",
+             (len(set(_nonces)), all(_nonces), any(n in " ".join(sys.argv) + " ".join(os.environ.values())
+                                                   for n in _nonces)), (4, True, False))
+        case("⭐ #481 11: the stop travels in argv ONLY — no PLAN_CODE_STOP* name, no nonce in any env value",
+             [(k, n) for r in _logR for n in _nonces for k, v in r["env"].items()
+              if k.startswith("PLAN_CODE_STOP") or n in v], [])
+        # 1-ext: a mutant that REMOVES the opt-in is still run with a stop (the clean text decides)
+        _offm = {"name": "off", "file": "s.py", "expect": "f returns one",
+                 "edits": [["= True\n\n\ndef f():\n    return 1", "= False\n\n\ndef f():\n    return 2"]]}
+        (_okO, _repO, _evO, _), _logO = _real(_es_fixture(str(log)), [_offm])
+        case("⭐ #481 1-ext: a mutant that turns the opt-in OFF is still stopped — the CLEAN text decides",
+             (_okO, [e.get("early_stop") for e in _evO], sum(STOP_FLAG in r["argv"] for r in _logO)),
+             (True, [True], 3))
+        # 4: the survivor's re-run gets no stop
+        _surv = {"name": "sv", "file": "s.py", "expect": "c4 later",
+                 "edits": [['st.record("c4 later", True)', 'st.record("c4 later", 1 == 1)']]}
+        (_okS, _repS, _evS, _svS), _logS = _real(_es_fixture(str(log)), [_surv])
+        case("⭐ #481 4: a SURVIVOR's re-run is never given a stop — only the first mutant run is",
+             (_okS, _svS, [STOP_FLAG in r["argv"] for r in _logS]), (False, ["sv"], [True, True, True, False]))
+        # 9 F1: the stop probe must stop
+        for _lbl, _src in (
+                ("the suite never records (its body swallows the stop)",
+                 _es_fixture(str(log), body="    try:\n        st.record('x', True)\n    except BaseException:\n"
+                                            "        pass\n").replace('    st.record("c1 unrelated", True)\n', "")
+                 .replace('    st.record("f returns one"', '    0 and st.record("f returns one"')
+                 .replace('    st.record("g returns two"', '    0 and st.record("g returns two"')
+                 .replace('    st.record("c4 later", True)\n', "")),
+                ("the dispatch drops the stop", _es_fixture(str(log)).replace(
+                    "sys.exit(_self_test(suite_stop.stop_arg(sys.argv[1:])))", "sys.exit(_self_test(None))")),
+                ("the wrapper ends the process with 0", _es_fixture(str(log), wrap="    os._exit(0)\n"))):
+            (_okF, _repF, _evF, _), _logF = _real(_src, [_fm])
+            case(f"⭐ #481 9 F1: {_lbl} — the stop probe fails, so its mutants are NOT CHECKED and none is run",
+                 (_okF, [e["measured"] for e in _evF], any("F1:" in r for r in _repF),
+                  sum(STOP_FLAG in r["argv"] and "at" in r["argv"][-1] for r in _logF)),
+                 (False, [False], True, 0))
+        # 10 F1b: a LATER case that ends the process with 0 passes the stop probe, and the red probe catches it
+        _late = _es_fixture(str(log), body='    if st._stop_probe != "first":\n        sys.stdout.flush(); os._exit(0)\n')
+        (_okB, _repB, _evB, _), _logB = _real(_late, [_fm])
+        case("⭐ #481 10 F1b: a later case that ends the process with 0 fails the RED probe — NOT CHECKED",
+             (_okB, [e["measured"] for e in _evB], any("F1b:" in r for r in _repB)), (False, [False], True))
+        # 16: a later raw print of the want's name — early KILLED, full not attributed
+        _raw = _es_fixture(str(log), body='    if f() != 1:\n        print("  [FAIL] f returns one: raw")\n')
+        (_okW, _repW, _evW, _), _ = _real(_raw, [_fm])
+        case("⭐ #481 16: a later RAW print of the same name — the stopped run is KILLED (it never got there)",
+             (_okW, [e["caught"] for e in _evW]), (True, [True]))
+        # 17: a late SystemExit(5) after run, in a FULL run, is rc 0 — the module's rc wins
+        (_okL, _repL, _evL, _svL), _ = _real(_es_fixture(str(log), wrap="    raise SystemExit(5)\n"),
+                                             [_surv])
+        case("⭐ #481 17: a SystemExit(5) after `run` cannot fake a stop — rc 0, a survivor",
+             (_okL, _svL), (False, ["sv"]))
+        # 13: an earlier, UNRELATED red does not stop the suite before the want
+        _r13 = {"name": "r13", "file": "s.py", "expect": "g returns two",
+                "edits": [FMUT, ["def g():\n    return 2", "def g():\n    return 3"]]}
+        (_ok13, _rep13, _ev13, _), _ = _real(_es_fixture(str(log)), [_r13])
+        case("⭐ #481 13: an earlier unrelated red (f) does not stop the suite; the want (g) does — KILLED",
+             (_ok13, [(e["caught"], e.get("early_stop")) for e in _ev13]), (True, [(True, True)]))
+        # 3: a CONTROL of an opted-in target is never given a stop
+        _runs()
+        _rcC = control_parts(dd, "s.py", None)[0]
+        case("⭐ #481 3: a CONTROL of an opted-in target runs with no stop and is green",
+             (_rcC, [STOP_FLAG in r["argv"] for r in _runs()]), (0, [False]))
+        # build-481 r1 H1 (attack A): a LATER case that REPLACES the process. Stopped, the suite ends at the want: KILLED.
+        # Full, `g()` execs a child that exits 0 before anything is reported: SURVIVED. `exec` is a STOP_NAMES member,
+        # so the entry is routed FULL and gets the full verdict; with no member (the CONTROL) it is a false KILLED.
+        _exm = {"name": "ex", "file": "s.py", "expect": "f returns one",
+                "edits": [FMUT, ["def g():\n    return 2",
+                                 "def g():\n    os.execv(sys.executable, [sys.executable, '-c', 'pass'])"]]}
+        _names, _newn = STOP_NAMES, new_names
+        globals()["STOP_NAMES"] = ()
+        globals()["new_names"] = lambda _s, _e: []      # the control has NEITHER rule: no list, no new-name rule
+        try:
+            (_okX0, _, _evX0, _), _ = _real(_es_fixture(str(log)), [_exm])
+        finally:
+            globals()["STOP_NAMES"] = _names
+            globals()["new_names"] = _newn
+        # Phase 6: the same class through a name NOBODY listed. `g()` points stdout at /dev/null with `posix`, so a
+        # full run reports nothing after it. No `STOP_NAMES` member is spelled; rule 4 routes the entry FULL.
+        _unl = {"name": "unl", "file": "s.py", "expect": "f returns one",
+                "edits": [FMUT, ["def g():\n    return 2",
+                                 "def g():\n    import posix\n    posix.dup2(posix.open('/dev/null', 1), 1)\n"
+                                 "    return 2"]]}
+        (_okU, _, _evU, _svU), _ = _real(_es_fixture(str(log)), [_unl])
+        case("⭐ #481 P6 (real suite): an edit that brings in a module no list names (`posix`) is routed FULL by new "
+             "name and judged by the full run",
+             [(e.get("early_stop"), "by new name" in e.get("early_stop_reason", "")) for e in _evU], [(False, True)])
+        (_okX, _, _evX, _svX), _ = _real(_es_fixture(str(log)), [_exm])
+        case("⭐ #481 H1 (real suite): a later case that execs is KILLED stopped (control, no names) but routed FULL "
+             "by name and SURVIVED",
+             ((_okX0, [(e["caught"], e.get("early_stop")) for e in _evX0]),
+              (_okX, _svX, [(e["caught"], e.get("early_stop"), "by name" in e.get("early_stop_reason", ""))
+                            for e in _evX])),
+             ((True, [(True, True)]), (False, ["ex"], [(False, False, True)])))
+        # 12/15: verdicts equal, early and full
+        (_ok15, _rep15, _ev15, _), _ = _real(_es_fixture(str(log), body='    st.record("f returns one", True)\n'), [_fm])
+        case("⭐ #481 15: a LATER duplicate of the want's name through the module is refused by the module, so "
+             "the red probe fails and the mutant is NOT CHECKED — as the full rule's red control would leave it",
+             (_ok15, [e["measured"] for e in _ev15], any("F1b:" in r for r in _rep15)), (False, [False], True))
+        # build-481 r1 XM1/L1 — plan behaviour 15 itself: the clean suite is VALID, and the MUTANT introduces a later
+        # duplicate of the want's name. Stopped, it ends at the want and never reaches the duplicate; full (the same
+        # suite not opted in), the module reports the duplicate as `duplicate case name: …`, so the want is still
+        # red exactly once. Both verdicts are KILLED.
+        # (Phase 6: the find text holds every word the replacement uses, so the edit brings in no new name.)
+        _dupf = ('    st.record("f returns one", f() == 1, "got %r want 1" % f())\n'
+                 '    st.record("g returns two", g() == 2, "got %r want 2" % g())\n'
+                 '    st.record("c4 later", True)\n')
+        _dupm = {"name": "dup", "file": "s.py", "expect": "f returns one",
+                 "edits": [FMUT, [_dupf, _dupf + '    st.record("f returns one", True)\n']]}
+        (_okD, _repD, _evD, _), _ = _real(_es_fixture(str(log)), [_dupm])
+        (_okDf, _repDf, _evDf, _), _ = _real(_es_fixture(str(log), opt="OTHER = True"), [_dupm])
+        case("⭐ #481 15: a MUTANT that adds a later duplicate of the want's name to a valid suite is KILLED stopped "
+             "AND full",
+             ([(e["caught"], e.get("attributed"), e.get("early_stop")) for e in _evD], _okD,
+              [(e["caught"], e.get("attributed"), e.get("early_stop")) for e in _evDf], _okDf),
+             ([(True, True, True)], True, [(True, True, None)], True))
+    # the restated constants ARE the module's
+    import suite_stop as _ss_mod
+    case("⭐ #481: the harness's STOPPED_RC, PROBE_RC, STOP_TOKEN and RED_PROBE are suite_stop's",
+         (STOPPED_RC, PROBE_RC, STOP_TOKEN, RED_PROBE),
+         (_ss_mod.STOPPED_RC, _ss_mod.PROBE_RC, _ss_mod.TOKEN, _ss_mod.RED_PROBE))
+
+
 def _self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
@@ -3615,6 +4646,22 @@ def _self_test_body() -> int:
          _seen_t, [333.0, SUITE_TIMEOUT])
     case("...and a suite over that limit is still rc 2, CANNOT RUN, naming the limit it ran under",
          (_rc_l, "CANNOT RUN" in _se_l and "333.0s" in _se_l and "NOT CHECKED" in _se_l), (2, True))
+    _argv_s: list = []
+
+    def _argv_seen(*a, **k):
+        _argv_s.append(list(a[0]))
+        return _sp.CompletedProcess(a[0], 0, "", "")
+
+    _sp.run = _argv_seen
+    try:
+        run_suite_parts(pathlib.Path("."), "whatever.py", stop={"at": ["w"], "nonce": "n1"})
+        run_suite_parts(pathlib.Path("."), "whatever.py", stop=None)
+    finally:
+        _sp.run = _real
+    case("⭐ backlog #481: a GIVEN stop travels as ONE `--suite-stop <JSON>` argument pair at the argv's end; "
+         "no stop adds no flag",
+         ([v[-2:] for v in _argv_s[:1]], [STOP_FLAG in v for v in _argv_s]),
+         ([[STOP_FLAG, json.dumps({"at": ["w"], "nonce": "n1"})]], [True, False]))
 
     # ⛔ THE SHARD'S BUDGET (r1 F1; r2 F1/F3; architecture review 2026-11-08, sweep-deadline). The job's limit is
     # the RUNNER's evaluated `timeout-minutes`, aliased into the step's env as LIMIT_VAR; nothing reads ci.yml.
@@ -5878,6 +6925,8 @@ def _self_test_body() -> int:
                                       "scripts/session-state.py",
                                       # ⟳ 2026-11-12, backlog #586 slice 2: the strace-log path resolver.
                                       "scripts/strace_reads.py",
+                                      # backlog #481 plan Task 1: the early-stop reporter, with its manifest.
+                                      "scripts/suite_stop.py",
                                       # ⟳ PR #496 r2 X1: the sweep-red alert, out of shell into a tested helper.
                                       # backlog #588: the sweep's cost-table generator, with its manifest.
                                       "scripts/sweep-costs.py",
@@ -8665,6 +9714,7 @@ def _self_test_body() -> int:
              all("CANNOT RUN" in p for p in _probs) and any("supabase" in p for p in _probs),
              True)
 
+    _self_test_early_stop(case)   # backlog #481, plan Task 2
     print(f"\n{ok}/{ok+fail} passed")
     # The case count in the docstring is quoted in docs/dev-process.md. Derived, so
     # it cannot drift silently the way `# 12 cases` did against a 19-case suite.
