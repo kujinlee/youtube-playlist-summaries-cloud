@@ -479,5 +479,16 @@
     "expect": [
       "⛔ a DELETED document gains nothing — even a legacy UTF-16 one — while an edit still fires"
     ]
+  },
+  {
+    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+    "file": "scripts/check-doc-citations.py",
+    "edits": [
+      [
+        "            except BaseException as exc:            # noqa: BLE001 - REPORTED as the case's value\n                got = _raised(exc)",
+        "            except BaseException as exc:            # noqa: BLE001 - REPORTED as the case's value\n                got = exc"
+      ]
+    ],
+    "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   }
 ]

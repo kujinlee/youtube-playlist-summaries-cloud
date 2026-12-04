@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fail-printers-798-r1-claude.md": "100644 b192b6c69b5dc322a3885f6259b11b56f0fce58a",
+    "docs/reviews/codex/fail-printers-798-r1-codex.md": "100644 b8ca34342d5b31aead3a423da853af1432aacbc8",
+    "docs/reviews/verdicts/fail-printers-798-r1-codex.verdict.json": "100644 13973d5f8f74300f20f5bf69b8a14e6234c04803"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3e9dcc7d85f7ede669d5b8e96f639a4170052d79",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-798-r1-claude.txt",
+  "reason": "claude half filed: 9210 chars, names 3e9dcc7d85f7",
+  "refused": false,
+  "review": "fail-printers-798-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fail-printers-798",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
