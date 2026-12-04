@@ -3,8 +3,9 @@
 > **Anchor:** `dev-speed` — **ADR:** none
 > **Goal:** A change gets its verdict as fast as the evidence allows, with mutation coverage identical.
 
-**Status: DRAFT 2026-12-03, written for backlog #811. Review rounds 1 to 3 are folded (§11 to §13); not
-approved, nothing here is built.** This is a Phase 1 artifact. The owner's approval on the walkthrough page
+**Status: APPROVED by the owner 2026-12-03 15:48 on the walkthrough page (Q1 D, Q2 A, Q3 A — each the
+recommended option; §9 records the answers). Written for backlog #811; review rounds 1 to 3 are folded (§11
+to §13); nothing here is built yet.** This is a Phase 1 artifact. The owner's approval on the walkthrough page
 (`docs/explainers/2026-12-03-brief-concurrency-control-spec-walkthrough.html`) is the gate. §9 lists three
 questions for the owner, each with options and a recommendation, and four decisions the coordinator made.
 Measurements were taken at `origin/master` `a26af4c6`; every number says whether it is MEASURED, RECORDED
@@ -804,7 +805,18 @@ gate is the only slice aimed at 12-03 and the cheapest; the logs prove the loade
 the seven-reader migration. Declined: the backlog before the logs (the larger single split, 29 → 21, on the
 hardest migration with the loader unproven), and the backlog first (12-03 could repeat until the gate ships).
 
-### Open for the owner (numbered in the walkthrough page's order)
+### Answered by the owner (2026-12-03 15:47–15:48, on the walkthrough page)
+
+| Card | Answer |
+|---|---|
+| Q1 | **D** — one heavy run: the gate, then GitHub's group behind it (S1b after its probe) |
+| Q2 | **A** — one Markdown file per row, one loader |
+| Q3 | **A** — the grant now in its turn, the refusal hook only after the probe |
+| APPROVE | Approved with the answers above; none of the coordinator's decisions overturned |
+
+The options as they were put to the owner follow, unchanged.
+
+### The owner's questions as asked (numbered in the walkthrough page's order)
 
 **Q1. How many pull-request CI runs may be in flight, and who enforces it?**
 - A. One heavy run (a pull-request run or a batch run, not one of each), enforced by the client-side gate
