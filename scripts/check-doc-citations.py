@@ -177,7 +177,7 @@ FAILS IF
   * the cited line is blank or whitespace-only;
   * `git` cannot be run, or the base ref does not resolve — which is CANNOT RUN (rc=2), never a pass.
 
-  --self-test  # 78 cases. Most are over DOCUMENTS this file builds with an injected
+  --self-test  # 79 cases. Most are over DOCUMENTS this file builds with an injected
                resolver, so the rule needs no repository. ⟳ #291: there is no hunk-header reader
                and no diff text in this suite at all; the cases that build a throwaway git
                repository do so because the properties they witness are GIT's — NUL splitting, the
@@ -1228,8 +1228,16 @@ def self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
-    """78 cases. The count is declared in the module docstring and verified by running this."""
+    """79 cases. The count is declared in the module docstring and verified by running this."""
     passed = failed = 0
 
     def case(name: str, got, want=True) -> None:
@@ -1248,13 +1256,23 @@ def _self_test_body() -> int:
             try:
                 got = got()
             except BaseException as exc:            # noqa: BLE001 - REPORTED as the case's value
-                got = exc
+                got = _raised(exc)
         if got == want:
             passed += 1
         else:
             failed += 1
             # COLUMN 0, NO INDENT: `parse_fail_names` reads startswith("[FAIL] ") and slices [7:].
             print(f"[FAIL] {name}: got {got!r} want {want!r}", file=sys.stderr)
+
+    # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
+    # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
+    # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
+    # construction, so the counters are restored around it. Compared to True; no case name holds the delimiter.
+    _counts = (passed, failed)
+    _attributes = __import__("fixture_git").runner_attributes_raise(lambda n, t: case(n, t, 1))
+    passed, failed = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: _attributes, True)
 
     world = {
         "lib/a.ts": ["const a = 1", "", "export default a"],

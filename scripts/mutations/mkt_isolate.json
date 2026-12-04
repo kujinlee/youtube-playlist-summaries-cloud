@@ -581,5 +581,16 @@
    ]
   ],
   "expect": "run_isolated bounds the measured probes by its own timeout (a probe that sleeps 30 s, timeout 2)"
+ },
+ {
+  "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = _raised(e)",
+    "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = f\"RAISED {type(e).__name__}: {e}\""
+   ]
+  ],
+  "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
  }
 ]
