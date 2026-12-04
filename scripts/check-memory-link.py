@@ -18,7 +18,7 @@ absent — that is a fresh clone, and the remedy is one command. It exits 1 only
 and points somewhere WRONG, which is a misconfiguration no one intended.
 
     python3 scripts/check-memory-link.py
-    python3 scripts/check-memory-link.py --self-test  # 15 cases
+    python3 scripts/check-memory-link.py --self-test  # 16 cases
 """
 from __future__ import annotations
 
@@ -87,6 +87,14 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     ok = fail = 0
 
@@ -96,13 +104,23 @@ def _self_test_body() -> int:
             got = thunk()
         except Exception as exc:  # noqa: BLE001 - a raise IS the failure here
             fail += 1
-            print(f"[FAIL] {label}: got {f'raised {type(exc).__name__}: {exc}'!r} want {want!r}")
+            print(f"[FAIL] {label}: got {_raised(exc)!r} want {want!r}")
             return
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {label}: got {got!r} want {want!r}")
+
+    # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
+    # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
+    # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
+    # construction, so the counters are restored around it. Compared to True; no case name holds the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(lambda n, t: check(n, t, 1))
+    ok, fail = _counts
+    check("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: _attributes, True)
 
     T = "/repo/docs/memory"
     check("a correct link with entries is OK", lambda: link_verdict(True, True, T, T, 145)[0], OK)
@@ -154,7 +172,7 @@ def _self_test_body() -> int:
     except Exception as exc:  # noqa: BLE001
         fail += 1
         print(f"[FAIL] this guard's slug agrees with recall-llm's own memory_dir: "
-              f"got {f'raised {type(exc).__name__}: {exc}'!r} want agreement")
+              f"got {_raised(exc)!r} want agreement")
 
     if fail:
         print(f"\n{ok} passed, {fail} FAILED")

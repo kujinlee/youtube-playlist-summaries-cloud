@@ -443,5 +443,382 @@
     "expect": [
       "#680 r3 C2: parse_round counts a key that NORMALISES to `findings` — spaced, double- and single-quoted"
     ]
+  },
+  {
+    "name": "backlog #661: the severity alias is never applied, so Major is refused again",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        f[\"severity\"] = SEVERITY_ALIASES.get(f[\"severity\"].lower(), f[\"severity\"])",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "#661 severity Major is read as High"
+    ]
+  },
+  {
+    "name": "backlog #661: MAJOR lands on Medium, so an open Major no longer holds convergence",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "\"high\": \"High\", \"major\": \"High\",",
+        "\"high\": \"High\", \"major\": \"Medium\","
+      ]
+    ],
+    "expect": [
+      "#661 a Major left filed blocks convergence, as a High does"
+    ]
+  },
+  {
+    "name": "backlog #656: the one slice under the branch is not read",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if len(slices) == 1:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#656 a branch whose ONE subject is slice-qualified reads that slice, and says so"
+    ]
+  },
+  {
+    "name": "backlog #656: several slices fall through to the bare branch instead of refusing",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if slices:\n        raise ValueError",
+        "    if False:\n        raise ValueError"
+      ]
+    ],
+    "expect": [
+      "#656 ...with SEVERAL slices it refuses and names them, rather than merging their r1s"
+    ]
+  },
+  {
+    "name": "backlog #656: the slice prefix loses its dash boundary",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "s.startswith(branch + \"-\")",
+        "s.startswith(branch)"
+      ]
+    ],
+    "expect": [
+      "#656 a prefix that is not a dash boundary is not a slice (hse vs hsex-b)"
+    ]
+  },
+  {
+    "name": "backlog #656: rounds_for reads every owned round file, not its own subject's",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    for name in owned.get(subject, []):\n",
+        "    for name in [n for ns in owned.values() for n in ns]:\n"
+      ]
+    ],
+    "expect": [
+      "#656 rounds_for reads ITS subject only — `hse` does not read `hse-redesign-rN`"
+    ]
+  },
+  {
+    "name": "backlog #656: an explicit --subject is ignored",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if explicit is not None:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#656 an explicit --subject is read as given"
+    ]
+  },
+  {
+    "name": "r1 XH1: ROUND_FILE drops the optional -<suffix>, so a phase-suffixed round is skipped",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "(?:-(?P<suffix>[a-z][a-z0-9]*))?-coordinator",
+        "-coordinator"
+      ]
+    ],
+    "expect": [
+      "#661 r1 XH1 rounds_for reads a phase-suffixed round as its subject's, ordered by the header"
+    ]
+  },
+  {
+    "name": "r1 XH1: a name claiming the subject's round that does not parse is skipped, not refused",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    elif strict is None:\n        raise RoundRefusal(",
+        "    elif strict is None:\n        return None\n        raise RoundRefusal("
+      ]
+    ],
+    "expect": [
+      "#661 r1 XH1 a name claiming a round of `d` that does not parse REFUSES, not skipped"
+    ]
+  },
+  {
+    "name": "r1 XM2: a / branch is read as its raw name",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if \"/\" in branch:\n        return _resolve_slashed(branch, subjects)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#661 r2 XH1 feat/x with rounds only under the last segment REFUSES, naming --subject x"
+    ]
+  },
+  {
+    "name": "r2 XH1: rounds under BOTH forms read the dashed one without naming the segment",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        also = f\"; '{seg}' also has rounds",
+        "        also = \"\" and f\"; '{seg}' also has rounds"
+      ]
+    ],
+    "expect": [
+      "#661 r2 XH1 with rounds under BOTH forms the dashed one is read, and the segment is NAMED"
+    ]
+  },
+  {
+    "name": "r1 CL3: an empty --subject is read as given",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        if not explicit.strip():\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "#661 r1 CL3 an empty --subject REFUSES"
+    ]
+  },
+  {
+    "name": "r1 CL3: a --subject with no rounds recorded says nothing",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "(None if explicit in subjects else",
+        "(None if True else"
+      ]
+    ],
+    "expect": [
+      "#661 r1 CL3 a --subject with no rounds recorded SAYS so"
+    ]
+  },
+  {
+    "name": "r1 CL2: main() reads the branch's rounds, not the resolved subject's",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        rounds = rounds_for(subject)\n",
+        "        rounds = rounds_for(branch)\n"
+      ]
+    ],
+    "expect": [
+      "#661 r1 CL2 main() reads the slice the branch resolves to, not the branch"
+    ]
+  },
+  {
+    "name": "r2 XH1: a / branch whose rounds are only under its last segment reads that segment",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if has(seg):\n        raise ValueError(",
+        "    if has(seg):\n        return resolve_subject(seg, subjects, None)\n        raise ValueError("
+      ]
+    ],
+    "expect": [
+      "#661 r2 XH1 feat/x with rounds only under the last segment REFUSES, naming --subject x"
+    ]
+  },
+  {
+    "name": "r2 XH2: the header's subject is ignored and the name alone decides ownership",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    declared = declared_subject(text)\n    strict = ROUND_FILE.match(name)\n",
+        "    declared = None\n    strict = ROUND_FILE.match(name)\n"
+      ]
+    ],
+    "expect": [
+      "#661 r2 XH2 (a) `a-r4-findings-r1` whose header says `subject: a, round: 4` is a's round 4"
+    ]
+  },
+  {
+    "name": "r2 XM1: an unparseable name refuses even when its header names another subject",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if declared is not None:\n        if declared not in claims:\n",
+        "    if declared is not None and strict:\n        if declared not in claims:\n"
+      ]
+    ],
+    "expect": [
+      "#661 r2 XM1 (c) an unparseable name whose header names ANOTHER subject does not make `a` refuse"
+    ]
+  },
+  {
+    "name": "r2 XH2: declared_subject keeps the quotes around a quoted subject",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    value = quoted.group(2) if quoted else",
+        "    value = m.group(1) if quoted else"
+      ]
+    ],
+    "expect": [
+      "#661 r2 XH2 declared_subject reads a quoted subject, and None without a header or a subject"
+    ]
+  },
+  {
+    "name": "P6 H1: a header naming a subject the name cannot mean is accepted, not refused",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        if declared not in claims:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "#661 r3 H1 `a-r3` whose header says `subject: a-prev` REFUSES for a — never [1, 2] and STOP"
+    ]
+  },
+  {
+    "name": "P6 H1: rounds_for skips a refused file instead of refusing the read",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if mine:\n        raise ValueError(",
+        "    if False:\n        raise ValueError("
+      ]
+    ],
+    "expect": [
+      "#661 r3 H1 (quoted block) a header-less `a-r3` whose later yaml block names `zz` REFUSES for a"
+    ]
+  },
+  {
+    "name": "P6 H1: a refusal names only the name's subjects, so the header's subject reads on without the round",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "raise RoundRefusal(name, claims + [declared],",
+        "raise RoundRefusal(name, claims,"
+      ]
+    ],
+    "expect": [
+      "#661 r3 H1 ...and refuses for the subject its header names too, so the round is nobody's silently"
+    ]
+  },
+  {
+    "name": "P6 H1: every refused file refuses every subject, not only its candidates",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    mine = [r for r in refused if subject in r.candidates]\n",
+        "    mine = refused\n"
+      ]
+    ],
+    "expect": [
+      "#661 r3 H1 ...while a subject the file could not belong to still reads its own rounds"
+    ]
+  },
+  {
+    "name": "P6 H1 (comment): declared_subject keeps a trailing YAML comment in the subject",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "re.sub(r\"(?:^|[ \\t])#.*$\", \"\", m.group(1))",
+        "m.group(1)"
+      ]
+    ],
+    "expect": [
+      "#661 r3 H1 (comment) `subject: a   # slice a` is a's round 3: the open Blocking is seen"
+    ]
+  },
+  {
+    "name": "P6: a header-less name with two readings is given to the greedy one",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    elif len(claims) > 1:\n",
+        "    elif False:\n"
+      ]
+    ],
+    "expect": [
+      "#661 P6 a header-less `u-r4-findings-r1` could be u's round 4 or u-r4-findings' round 1: BOTH refuse"
+    ]
+  },
+  {
+    "name": "P6: a name's round number disagreeing with the header's is accepted",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if exact and number is not None and number != int(strict[\"n\"]):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#661 P6 a name's round number and its header's must agree on an UNSUFFIXED name; a suffixed one is exempt"
+    ]
+  },
+  {
+    "name": "P6: the round-number check reaches a SUFFIXED name, refusing a legitimate -rN-phase6 round",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    exact = strict is not None and strict[\"suffix\"] is None and strict[\"subject\"] == subject\n",
+        "    exact = strict is not None and strict[\"subject\"] == subject\n"
+      ]
+    ],
+    "expect": [
+      "#661 r1 XH1 rounds_for reads a phase-suffixed round as its subject's, ordered by the header"
+    ]
+  },
+  {
+    "name": "P6 #804: recorded_subjects omits a refused file's candidates, so a branch resolves around it",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    return sorted(set(owned) | {c for r in refused for c in r.candidates})\n",
+        "    return sorted(set(owned))\n"
+      ]
+    ],
+    "expect": [
+      "#661 r3 L1 (#804) branch x beside `x-y-r1` whose header says `subject: q`: the slice read REFUSES — the file is neither counted for x nor dropped"
+    ]
+  },
+  {
+    "name": "P6 #805: recorded_subjects reads file names only, never the header",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    owned, refused = round_index(files)\n    return sorted(",
+        "    owned, refused = round_index([(n, \"\") for n, _t in files])\n    return sorted("
+      ]
+    ],
+    "expect": [
+      "#661 r3 L2 (#805) a file whose header names the SHORTER subject is recorded under it, not as a slice"
+    ]
+  },
+  {
+    "name": "r4 BLOCKER: an unreadable round file raises for every subject instead of refusing for its own",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        except (OSError, UnicodeDecodeError):\n            out.append((f.name, None))",
+        "        except (OSError, UnicodeDecodeError):\n            raise"
+      ]
+    ],
+    "expect": [
+      "#661 r4 BLOCKER an unreadable unrelated round file leaves a's read untouched"
+    ]
   }
 ]
