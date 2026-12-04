@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/review-decision-661-r3-claude.md": "100644 291405c30ad728b595b985e8be1501298c9798c7"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6dd83b2796f30b330e06a9f5b59092fe6ead3547",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-661-r3-claude.txt",
+  "reason": "claude half filed: 8567 chars, names 6dd83b2796f3",
+  "refused": false,
+  "review": "review-decision-661-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-decision-661",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
