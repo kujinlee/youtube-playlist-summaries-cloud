@@ -97,6 +97,18 @@
       ]
     },
     {
+      "id": "transcript-browser",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "later",
+      "package": "comprehensibility",
+      "files": [
+        "scripts/transcript_browser.py"
+      ]
+    },
+    {
       "id": "ask-answerer",
       "effort": 3,
       "roles": [

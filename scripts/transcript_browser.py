@@ -25,7 +25,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test
+    python3 scripts/transcript_browser.py --self-test  # 22 cases
 """
 from __future__ import annotations
 
