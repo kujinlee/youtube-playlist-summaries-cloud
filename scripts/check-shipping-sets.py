@@ -2985,6 +2985,11 @@ def _self_test_body() -> int:
         # sets) against the branch before the fold (69bb545f), which reproduces 377. Gained: `check-selftest-counts.py`
         # -> `suite_stop.py` (its POPULATION now names the reporter, whose --self-test it runs). Both are on the map
         # (`--map`: 0 gaps). Lost: 0.
+        # ⟳ 2026-12-04 backlog #481 build r3 fold (ba56e9a1), pin found stale at the merge of master into build-481:
+        # 378 + 3 = 381 / a7e95e4c9de44f0b, diffed (sorted sets) against origin/master's `git archive` (8e947b0a), which
+        # reproduces 375 / 79e232f2d04dcf16; the branch tip before the merge (6e9af6e6) is already 381. Gained:
+        # `check-plan-code.py` -> `explainer-serve.py`, `check-usage-pace.py`, `check-main-drivable.py` (the `_adopters`
+        # tuple that names the guards whose dispatch opts in to the early stop). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2996,7 +3001,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (378, "9d55e1a98bd2aef8", []))
+             (381, "a7e95e4c9de44f0b", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
