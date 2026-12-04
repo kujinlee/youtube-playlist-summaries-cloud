@@ -3,7 +3,10 @@
 > **Anchor:** `comprehensibility-suite` — **ADR:** 0010, 0016
 > **Goal:** Each status and explainer page answers one question under one design, so the project can be understood from its pages.
 
-**Status:** 🟠 needs-you — DRAFT written 2026-12-02 while the owner was away; not reviewed; nothing here is built.
+**Status:** APPROVED by the owner 2026-12-03 20:45 on the walkthrough page, Q1–Q5 each answered A (the
+recommended option; §6 records the answers). Written 2026-12-02 while the owner was away. ⚠ The adversarial
+review has NOT run: it runs before the plan, and a finding that would change an answer goes back to the owner.
+Nothing here is built.
 Five choices in §6 are the owner's, each with options and a recommended one. The walkthrough page is
 `docs/explainers/2026-12-02-brief-comprehensibility-suite-spec-walkthrough.html`. This is a Phase 1 artifact
 for backlog #384.
@@ -135,7 +138,20 @@ that overlap remain a review question.
 **FAILS IF, for backlog #384 as a whole** (the row's own line, kept): a reader asks a status question and
 two pages give different answers, or a page exists whose declared question another page also declares.
 
-## 6. Questions for the owner — five open
+## 6. Questions for the owner — ANSWERED 2026-12-03
+
+**The owner's answers (2026-12-03 20:43–20:45, on the walkthrough page) — each is the recommended option:**
+
+| # | Answer |
+|---|---|
+| Q1 | A — this one; the 11-02 spec is kept as history |
+| Q2 | A — two groups, re-sourced |
+| Q3 | A — yes, when the same function computes it and it is a link to the owner page |
+| Q4 | A — its own page type, named walkthrough |
+| Q5 | A — rename to needs-you, old name kept as was |
+| APPROVE | Approved with the answers above |
+
+The questions as they were put to the owner follow, unchanged.
 
 | # | Question | Options | Recommended |
 |---|---|---|---|
