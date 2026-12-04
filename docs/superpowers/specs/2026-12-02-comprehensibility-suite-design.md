@@ -4,12 +4,16 @@
 > **Goal:** Each status and explainer page answers one question under one design, so the project can be understood from its pages.
 
 **Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:44 on the walkthrough page, Q1–Q5 each answered A (the
-recommended option; §6 records the answers). Adversarial review rounds 1 and 2 are FOLDED (round 1: Codex
-CX1–CX7, Claude H1–H2, M1–M7, L1–L4; round 2: Codex R2-1–R2-8, every one caused by round 1's fold, so round 2's
-fold uses the smallest mechanism the repository already has, and states a BOUND where a check would need a new
-one; `docs/reviews/codex/comp-suite-spec-r1-codex.md`, `docs/reviews/claude/comp-suite-spec-r1-claude.md`,
-`docs/reviews/codex/comp-suite-spec-r2-codex.md`); the review is IN PROGRESS — later rounds run before the plan,
-and a finding that would change an answer goes back to the owner (one has: M5, §6 Q5). Nothing here is built.
+recommended option; §6 records the answers). Adversarial review rounds 1–3 and the Phase 6 architecture review are
+FOLDED (round 1: Codex CX1–CX7, Claude H1–H2, M1–M7, L1–L4; round 2: Codex R2-1–R2-8; round 3: Claude F1–F8;
+`docs/reviews/codex/comp-suite-spec-r1-codex.md`, `docs/reviews/claude/comp-suite-spec-r1-claude.md`,
+`docs/reviews/codex/comp-suite-spec-r2-codex.md`, `docs/reviews/claude/comp-suite-spec-r3-claude.md`). Rounds 2 and
+3 thrashed, so Phase 6 was convened (`docs/reviews/architecture-review-2026-12-04-comp-suite-spec.md`); its
+direction (b) is folded: **this spec states PROPERTIES, and the owning backlog rows' plans pick the MECHANISMS**.
+Every requirement is in one of three forms, defined under *In plain words*. **A FAILS IF here is an observation; the
+detector that makes it is named by the owning row's plan, not by this spec.** Round 4 (Codex) is next, under the
+round cap (from round 4 a finding is filed unless it is a BLOCKER), and reads the spec against the three forms. A
+finding that would change an answer goes back to the owner (one has: M5, §6 Q5). Nothing here is built.
 Written 2026-12-02 while the owner was away. The walkthrough page is
 `docs/explainers/2026-12-02-brief-comprehensibility-suite-spec-walkthrough.html`. This is a Phase 1 artifact
 for backlog #384.
@@ -36,6 +40,16 @@ owner (§6), and §5 and §6 then say exactly what each answer requires. It desi
 **Vocabulary used below.** `status: needs-you` is the backlog STATUS facet value (backlog #471, not built).
 NEEDS YOU is the goal tree's section. The node `needs-you` is the renamed `dashboard-decisions` (§6 Q5). The
 three are kept apart in writing on purpose (round 1, M5).
+
+**Three forms, and no fourth (Phase 6 review §4).** Every requirement in §3, §5 and §6 is one of:
+1. **DECIDED** — a property an owner answer requires, with a FAILS IF written as what a reader or a run would
+   observe, and the backlog row whose plan picks the mechanism. No flag, literal, file, fixture or reader is named.
+2. **BUILT TODAY** — a statement about existing code, citing a symbol, with a row in §7 marked READ or COUNTED.
+3. **BOUND** — what nothing observes today, with its lagging observation and the open row that would close it, or
+   the words "no row; accepted".
+
+Mechanism detail the earlier folds wrote here is now a **plan note**: a one-line pointer to the row whose plan
+owns it (backlog #479, #473, #493, or the Q4-A work), recorded in §5's *Plan notes*.
 
 ## 1. The pages today — read from code at `09b913d6`, not from the backlog row
 
@@ -65,7 +79,7 @@ the frozen hand-written pages written before the gate**:
 | 6 | a walkthrough page | hand-written, composed | the coordinator, `scripts/brief-compose.py` |
 | 7 | `docs/asks/` | a store, not a page | the `needs-you` skill; shown inside page 1 |
 | 8 | `/work-lines-archive`, `/dashboard-archive` | frozen | none; `RETIRED_FILES` redirects the old urls |
-| 9 | the legacy hand-written pages: the fragments `LEGACY_UNTYPED` lists (§5: its first contents are the gate's PR's `docs/explainers/` fragments) | frozen, untyped | none (old status briefs from the retired `/brief` skill, and topic and walkthrough pages written before page types existed) |
+| 9 | the legacy hand-written pages: every page tracked under `docs/explainers/` when backlog #479's gate lands that declares no type (counted below) | frozen, untyped | none (old status briefs from the retired `/brief` skill, and topic and walkthrough pages written before page types existed) |
 
 **What the file names say today (round 1, M1 — re-counted at `09b913d6`).** 42 page fragments. By the
 date-prefix rule, 24 are named `<date>-brief-…` and 18 `<date>-topic-…`; by substring, 24 carry `-brief-` and
@@ -82,16 +96,36 @@ echo "$F" | grep -c -- '-topic-'                           # 21 (substring)
 echo "$F" | grep walkthrough                               # 10 names
 ```
 
+**The legacy population is wider than the fragments (round 3, F4; BUILT TODAY, COUNTED at `84e237f3`).** The
+same tree holds 84 composed pages (`*.html` that are not `*.fragment.html`). 40 have a fragment and **44 have
+none** (41 dated; 3 not: `dashboard-archive` and `work-lines-archive`, row 8, and `frag-plan-mode-question`).
+**2 fragments have no page** (`2026-10-15-brief-status-alignment`, `2026-10-28-topic-suite-roles-review`). The
+fragment-less pages include a third name form, `<date>-explanation-…` (7 pages), which the `-brief-`/`-topic-`
+counts above do not see. Row 9 is defined by rule, so all of these are in it. The command:
+
+```bash
+N=$(git ls-tree --name-only HEAD docs/explainers/ | sed 's#.*/##')
+P=$(echo "$N" | grep '\.html$' | grep -v '\.fragment\.html$' | sed 's/\.html$//' | sort)
+R=$(echo "$N" | grep '\.fragment\.html$' | sed 's/\.fragment\.html$//' | sort)
+echo "$P" | wc -l                                            # 84 composed pages
+comm -23 <(echo "$P") <(echo "$R") | wc -l                   # 44 with no fragment
+comm -13 <(echo "$P") <(echo "$R")                           # the 2 fragments with no page
+echo "$P" | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}-explanation-'   # 7
+```
+
+Nothing owns or inventories the 44 fragment-less pages and the 2 page-less fragments: **backlog candidate (to be
+filed).**
+
 ## 2. Each page: role, reader, one question, source, links, and what it must NOT show
 
 The questions for pages 1, 3 and 4 are **revised from** the 2026-11-23 spec's (its §3 table; round 1, L3):
 `/goal-tree` adds "what waits on me" because NEEDS YOU is on it, and `/features` says "each part" for "it".
-The others are the 2026-11-02 spec's (its §2), with the dashboard and brief rows removed. **The sentences
-in this table are the ones §5's `PAGE_QUESTIONS` holds**, word for word.
+The others are the 2026-11-02 spec's (its §2), with the dashboard and brief rows removed. **This table's
+question column is the canon for each page type's sentence** (§5).
 
 The *Must NOT show* column is taken from the 11-23 spec §3 (*Does NOT show*) and the 11-02 spec §2 (*Must
 NOT restate*), less the retired pages' cells (round 1, M4). A number another page owns may appear only as
-§5's Q3 clause allows.
+§5's Q3 property allows.
 
 | Page | Role | Reader, moment | Its ONE question | Source of truth | Links out to | Must NOT show |
 |---|---|---|---|---|---|---|
@@ -108,17 +142,16 @@ The legacy status briefs once had a question in the 11-02 spec §2 (*"Where did 
 day D, and what decision did it need then?"*). Its skill is gone, so the question is **retired with it**
 and no live page declares it (round 1, H2).
 
-**Legacy pages are still readable, so the reader-level test covers them (round 2, R2-6).** A frozen page has
-no question of its own, but a reader can still open one and take it as a current answer. Two rules, using what
-exists:
-- **The review reads them.** §5's architecture-review step reads every page TYPE and also every legacy page a
-  live page links to (an `href` on a built generated page, or in a typed fragment, naming a `LEGACY_UNTYPED`
-  file). **FAILS IF** an architecture review record after the plan names the types it read and not the linked
-  legacy pages, or does not say none were linked.
-- **BOUND, not built:** a legacy page carries no "historical" banner. Its file name starts with its date, and
-  that is all that marks it. A legacy page opened directly (not through a link) is outside the review. The
-  lagging observation is backlog #384's own: a reader takes a legacy page's answer as current and it differs
-  from a live page's. Adding a banner is new work, not part of this spec.
+**Legacy pages are still readable, so the reader-level test covers them (round 2, R2-6; round 3, F4).** A frozen
+page has no question of its own, but a reader can still open one and take it as a current answer. Two rules:
+- **DECIDED (owned by backlog #479's plan, which adds it to the architecture-review step):** the review reads
+  every page TYPE and also every legacy PAGE (§1 row 9) that a live page links to — a link on a built generated
+  page, or on a typed hand-written page, whose target is a legacy page. **FAILS IF** an architecture review record
+  after the plan names the types it read and not the linked legacy pages, or does not say none were linked.
+- **BOUND:** a legacy page carries no "historical" banner; its date-prefixed name is all that marks it, and a
+  legacy page opened directly (not through a link) is outside the review. Lagging observation: backlog #384's
+  own — a reader takes a legacy page's answer as current and it differs from a live page's. A banner is new work:
+  **backlog candidate (to be filed).**
 
 **The suite's one principle** stands, in the owner's words (2026-10-28 20:47): *"pages provides a
 perspective view which contains links to other pages."*
@@ -137,18 +170,20 @@ perspective view which contains links to other pages."*
 | Work-lines | absorbed by the goal tree; archived | 11-02 spec §1, D2 |
 | Briefs as a skill | dropped | the owner 2026-11-23 20:01, recorded in backlog #478 |
 | Every key is a link, drawn by one function | built: `key_link`, `link_keys` in `scripts/page_markup.py` | 11-02 spec §3; backlog #470 closed |
-| Pages rebuild after a merge | built as an **attempted** rebuild, **for a merge a session runs as `gh pr merge`** only: `.claude/hooks/regen-pages.sh` fires on a Bash command whose text contains it and hands the payload to `scripts/regen-pages.py --hook`. It never blocks and always exits 0; each generator has its own timeout, one failing does not stop the others, and every page NOT rebuilt is named in the hook's output. A merge in the GitHub UI or another clone is not rebuilt (round 1, CX5; round 2, R2-7) | 11-02 spec §1 D3, and its §5 *A page being current* row, which states the limitation |
+| Pages rebuild after a merge | built as an **attempted** rebuild, **for a merge a session runs as `gh pr merge`** only: `.claude/hooks/regen-pages.sh` fires on a Bash command whose text contains it and hands the payload to `scripts/regen-pages.py --hook`. It never blocks and always exits 0; each generator has its own timeout, one failing does not stop the others, and every page NOT rebuilt is named on the hook's stdout (`scripts/regen-pages.py --hook`; the hook then exits 0). A merge in the GitHub UI or another clone is not rebuilt (round 1, CX5; round 2, R2-7) | 11-02 spec §1 D3, and its §5 *A page being current* row, which states the limitation |
 | Tags are four closed facets: goal, area, kind, status | goal and area built; **status not built** (backlog #471) | 11-02 spec §4; 11-23 spec for the goal facet |
 | "What changed since T" is a query on the goal tree | decided, **not built** (backlog #392) | 11-02 spec §1, R3 |
 | An explainer declares its subject | decided, **not built** (backlog #475, backlog #476) | 11-02 spec §1, R7 |
 | A check that no two pages declare one question | decided, built last, **not built** (backlog #479) | 11-02 spec §8, choice 9 |
 | Where the explain pages and the backlog page live when shipped to another project | a separate goal (`harness-ships-elsewhere`). **INFERRED**, not cited: that it moves producers and not page roles (the explain-plugin wave-1 spec §3 is a component scope list and does not say so; round 1, L4) | explain-plugin wave-1 spec §3 |
 
-**FAILS IF (the freshness row, as built — an attempt, not a guarantee):** a session runs `gh pr merge`, and
-afterwards a generated page is served that was built from a tree older than that merge **while the hook's
-output for that merge did not name the page as not rebuilt**. A page the hook named as not rebuilt (a
-generator failed or timed out) is the hook working as built: it is stale and said so, once, in a channel the
-session reads. A merge outside a session is a stated limit, not a failure.
+**BOUND (the freshness row; round 2, R2-7; round 3, F1).** A merge a session runs as `gh pr merge` triggers an
+attempted rebuild. A page the hook did not rebuild (a generator failed or timed out) is named only on the hook's
+stdout, and the hook exits 0 (`.claude/hooks/regen-pages.sh`: "this hook's exit code carries NO information"). That
+channel is measured to reach nobody (backlog #493, open: "hook stdout on exit 0 is the channel measured on
+2026-09-11 … to reach nobody"). So **a failed rebuild leaves a stale page silently today.** Lagging observation: a
+served page older than the merge, with no `/_stale` banner when the change was not in its `PAGE_SOURCES` entry.
+Backlog #493's build closes it. A merge outside a session is not rebuilt at all: a stated limit, no row; accepted.
 
 **BOUND (what `/_stale` does not see):** the server's `/_stale` banner compares a page with the files its
 `PAGE_SOURCES` entry in `scripts/regen-pages.py` lists (a directory only where the server's `DIR_SOURCES`
@@ -186,130 +221,49 @@ No further page merge or retirement is proposed. The overlaps left are inside pa
 
 ## 5. The gate — backlog #479, restated for today's pages
 
-**Page types.** Six: the four `REGENERABLE` keys (`goal-tree`, `backlog-table`, `features`, `goals`), plus
-`topic` and `walkthrough`. Section 1's row 9 is not a type: those pages are frozen and listed, below.
+**Page types.** Six: the four `REGENERABLE` keys (`goal-tree`, `backlog-table`, `features`, `goals`), plus `topic`
+and `walkthrough`. Each declares one question; §2's question column is the canon for its sentence. §1 row 9 is not
+a type.
 
-**Where each declaration lives (round 1, M6).**
-- The four generated pages: `PAGE_QUESTIONS`, a module-level literal dict in the registered page runner
-  (`scripts/regen-pages.py`), beside `REGENERABLE` and `PAGE_SOURCES`, keyed by the same keys; each value is
-  `(question_id, sentence)`. It travels with the project's registration because these pages are the
-  project's.
-- `topic` and `walkthrough`: `PAGE_TYPES`, a module-level literal dict in `scripts/brief-compose.py`, their
-  one producer, same value shape. They ship with the composer, so no project's runner re-declares them.
-- **Reader: the new gate script only**, reading both literals from source with `ast`, as `register_pages`
-  reads the runner. The server is unchanged: `_TABLES` in `scripts/explainer-serve.py` stays the three
-  tables it fills.
-- **FAILS IF** adding `PAGE_QUESTIONS` to the runner makes `register_pages` refuse it (the runner's own
-  suite case over the real tables shows this).
+**DECIDED, owned by backlog #479's plan.** FAILS IF any of these is observed:
+- two page types declare the same question;
+- a page type has no declaration;
+- a new hand-written page enters `docs/explainers/` with no declared type (a legacy page, §1 row 9, needs none);
+- a page other than `/goal-tree` shows the NEEDS YOU section or the agenda;
+- (Q3-A) where `/goal-tree` draws the open-row number `/features` owns for a node, it differs from that page's
+  number for the node, or is not a link to that page.
 
-**How a hand-written page declares its type (round 1, CX3 + H2; round 2, R2-1).** The type is a meta tag
-in the page's FRAGMENT, `<meta name="page-type" content="topic|walkthrough">`, and the gate reads it there,
-never from the file name (Q4-A keeps old names, so a name cannot carry it). `brief-compose.py` gains an
-OPTIONAL `--type topic|walkthrough`, and has two modes, told apart by `--out`, which already exists:
-- **A new hand-written page** — no `--out`, so the composer names the file itself. `--type` is REQUIRED here:
-  without it the composer refuses and writes nothing. With it, the composer writes the meta into the fragment
-  it saves beside the page (and so into the page) and names the default output `<date>-<type>-<slug>.html`
-  (§6.2).
-- **A composition with `--out`** — the four generators (`goal-tree.write_page`, `gen-backlog-page`,
-  `gen-features-page`, `gen-goals-page`, each passing `--out` to lift the Ask tray) and the in-page answer's
-  recompose (`ask_answerer.compose_with_brief_compose`). `--type` is optional: without it the composer writes
-  the fragment's content as given, so a generated page gets no type meta (its type is its `REGENERABLE` key)
-  and a recomposed typed page keeps the meta its fragment already carries. With it, the meta is written as
-  above.
+**DECIDED, owned by the Q4-A work.** A new hand-written page is given its type when it is composed, and nothing
+else the composer does today changes. FAILS IF a new page is composed with no type, or the composer's own suite or
+any generator's composed page changes otherwise.
 
-The plan lists every invocation by `grep -rn 'brief-compose.py' scripts .claude .agents` and states the mode
-of each. Read at `bda42b5c`: the five above pass `--out`; two do not and gain `--type` — the composer
-command in `.agents/skills/shared/explainer-delivery.md`, and the first-page case in
-`scripts/check-explain-wave1.py` (`--slug first-page`, no `--out`).
+**BOUND.** Each of these is read at the architecture review, not gated (no row; accepted):
+- "computed by the owner page's own function" (Q3-A). BUILT TODAY: `goal-tree.read_open_rows` calls
+  `gen-features-page.open_rows_by_node`, and `open_rows_line` prints `len` of a node's list. Lagging observation:
+  the two pages show different numbers for one node;
+- the *Must NOT show* cells with no marking element (all but the NEEDS YOU section and the agenda);
+- two differently worded questions that overlap: the reviewer reads §2's question column against every page type
+  and the linked legacy pages (§2), and records any pair one reader could take as the same question.
 
-**FAILS IF:** the composer writes a page when neither `--type` nor `--out` is given; any of the five `--out`
-callers' existing self-test cases goes red, or its composed page loses its tray; a recompose of a fragment
-carrying a `page-type` meta writes a page without it; a page composed with `--type walkthrough` has no
-`page-type` meta in its fragment.
+**FAILS IF, for backlog #384 as a whole** (the row's own line, verbatim; round 1, CX4 + L1): *"after the spec, a
+reader asks a status question and two pages give different answers, or a page exists whose stated question another
+page also answers."* A reader-level observation; the gate checks only its textual part.
 
-**BOUND:** a hand-written page composed with `--out` and no `--type` is untyped and the composer does not
-refuse it. The gate below catches it when its fragment is committed to `docs/explainers/`, not before.
-
-**Existing pages: a frozen list, ratcheted against the merge base (round 2, R2-4).** `LEGACY_UNTYPED` is a
-literal list of fragment file names in the gate script. A listed fragment needs no meta.
-- **Its first contents** are written by the plan's task that creates the gate: every `*.fragment.html` that
-  `git ls-tree --name-only HEAD docs/explainers/` lists on that branch, generated by that command and committed
-  with it, so the reviewers of that PR review the list as a diff. At `bda42b5c` that command lists 42.
-- **It may only shrink**, checked the way `check-ask-store.f1_problems` checks the ask store: with `--base
-  <ref>` the gate reads `LEGACY_UNTYPED` from the gate script at `git merge-base <ref> HEAD` (through `git
-  show`, parsed with `ast`) and refuses any name at HEAD that is not in that set. CI runs it with `--base
-  "origin/$GITHUB_BASE_REF"`, as it runs `check-ask-store.py`.
-- **A rename** is a new name: refused, so a renamed legacy page must be typed. **A deletion** removes the name,
-  which is a shrink and allowed.
-- **No gate script at the merge base** (the PR that creates it): the ratchet has nothing to compare and says
-  so in its output; that PR's list is checked by review only. **A merge base that cannot be read**, or a gate
-  script there that cannot be parsed: CANNOT RUN, never a pass.
-
-**Owned numbers (round 1, CX2 + M3; round 2, R2-3).** A literal `OWNED_COUNTS` in the gate script lists each
-number one page owns and another page may show. Today it has ONE entry, and it is exactly this:
-- **The quantity:** for one node of `docs/features.md`, the number of its open primary backlog rows — `len` of
-  that node's list in `gen-features-page.open_rows_by_node(nodes, backlog_text)`; `None` when the node claims
-  no area (`NO_AREA`), and absent when the slug is no node.
-- **Owner page:** `/features`, whose card for that node lists those rows and prints their count
-  (`gen-features-page.rendered_gap_counts` reads both back from the built page).
-- **Borrower:** `/goal-tree`, in `p.open-rows`, as the text *"M open on /features"*, inside an `<a>` whose href
-  is `/features#goal-<slug>`. Its producer pipeline today: `goal-tree.read_open_rows` calls
-  `open_rows_by_node`; `_open_rows_for` passes each node's list to `open_rows_line`, which prints `len(gaps)`.
-  The same line's *"N open backlog rows not shown here"* is `/goal-tree`'s OWN number (the rows no thread on
-  the page names), and the per-severity tally beside it is `gap_counts` over that subset; neither is the
-  borrowed number.
-
-What the gate checks, for each `OWNED_COUNTS` entry: it builds both pages from ONE fixture tree and backlog,
-at two fixtures with DIFFERENT counts for the same node, plus a node with 0 open rows, a `NO_AREA` node and a
-slug that is no node. **FAILS IF:** the borrowed number for a node differs from the owner page's number for
-that node; it is not inside an `<a>` whose href is on the owner page; a 0-row node's line is missing (a goal
-with nothing open must read as 0); a `NO_AREA` node or a non-node slug draws a number rather than
-`gen-features-page.NO_AREA` or `goal-tree.NOT_A_NODE`.
-
-**BOUND, stated rather than gated:** the check is on rendered VALUES. A borrower that computes the same
-number its own way passes it at these fixtures; "computed by the owner page's own function" (Q3-A) is read in
-review, against the pipeline named above, not proven by the gate. The round 1 idea of an `ast` check for a
-call in the borrowing module is dropped: an unused call beside an independent count passes it. The lagging
-observation is a backlog shape the fixtures do not cover, where the two pages show different numbers.
-
-**FAILS IF (the declarations and the pages)** any one of these holds:
-- two page types declare the same id, or the same sentence;
-- a `REGENERABLE` key, `topic` or `walkthrough` has no declaration, or a declaration names a type that is none
-  of the six;
-- a declared sentence does not occur, character for character, in §2's *Its ONE question* column of this
-  spec (the gate reads this file; round 2, R2-5);
-- a fragment in `docs/explainers/` that is not in `LEGACY_UNTYPED` has no `page-type` meta, has one naming an
-  unknown type, or has two;
-- with `--base`, `LEGACY_UNTYPED` holds a name its merge-base copy does not;
-- a built generated page other than `/goal-tree` contains a `<section class="needs …">` (the NEEDS YOU
-  section `goal-tree.needs_html` draws) or a `<section class="agenda…">` (the agenda);
-- any input the gate reads — a declaration file, this spec, a fragment, a built page, the merge base — cannot
-  be read or parsed: the gate says CANNOT RUN and exits non-zero, never passes.
-
-**What the *Must NOT show* column contributes, made concrete (round 2, R2-5).** Only the two elements above
-are observable today: each is a section one producer draws under a class no other producer uses. The other
-cells (a row's detail, a node's documents, progress on an item, intent and decisions, current state, how
-something was built) have no element that marks them, and the since-T control and the open-PR list are not
-built (backlog #392). Those cells are a BOUND: read at each architecture review, below. When a build adds an
-element that marks one of them (backlog #392's control, for one), that build adds it to this list.
-
-**Negative cases the gate's self-test must hold** — one per independent condition above, each a fixture that
-must fail: same id; same sentence; a missing declaration for each of the six; an unknown type; a sentence not
-in §2; a fragment with no meta, with an unknown type, with two metas; a name added to `LEGACY_UNTYPED` with
-its page in one commit (R2-4's case); a renamed legacy fragment; the NEEDS YOU section on `/features`; the
-agenda on `/backlog-table`; each unreadable input; and, for `OWNED_COUNTS`, a borrower whose linked number is
-off by one at the second fixture only, one whose number is unlinked, and one that drops the 0-row line.
-
-**Bound:** the gate catches identical declarations, the two listed elements and the declared owned numbers.
-A number not in `OWNED_COUNTS`, the *Must NOT show* cells above, and two differently worded questions that
-overlap remain a review question: at each architecture review, the reviewer reads §2's question column
-against every page type, and the linked legacy pages (§2), and records any pair one reader could take as the
-same question.
-
-**FAILS IF, for backlog #384 as a whole** (the row's own line, verbatim; round 1, CX4 + L1): *"after the
-spec, a reader asks a status question and two pages give different answers, or a page exists whose stated
-question another page also answers."* This is a reader-level observation; the gate above checks only its
-textual part.
+**Plan notes** (mechanism the earlier folds designed here, moved out by the Phase 6 review; each belongs in its
+row's text, so the plan's author meets it):
+- *backlog #479:* where the declarations live and how the gate reads them (rounds 1–2 proposed literals in the
+  page runner and the composer); the runner is found through `scripts/explainer-pages.json`, as
+  `explainer-serve.register_pages` finds it (round 3, F8) — say which the gate does.
+- *backlog #479:* the legacy list and how it may only shrink; a moved or renamed gate script must not skip that
+  comparison (round 3, F7); the list is keyed by PAGE, since a link names the composed page, never its fragment
+  (round 3, F4).
+- *backlog #479:* the owned-number check: a quiet node with 0 open rows draws no line by decision
+  (`goal-tree.open_rows_line`, `zero=False`, backlog #768), and the zero line's text, `0 open backlog rows on
+  /features`, differs from the non-zero `· M open on /features` (round 3, F3).
+- *backlog #479:* one negative case per DECIDED property above (round 2, R2-5).
+- *Q4-A:* `brief-compose.py --reship-seed` writes a page with no content and must stay unbroken; the composer
+  suite's `rootcase` and `first` cases assert a `-brief-` name; a recompose must never leave two type declarations
+  (round 3, F2; round 2, R2-1).
 
 ## 6. Questions for the owner — ANSWERED 2026-12-03
 
@@ -343,10 +297,15 @@ qualified as `status: needs-you` under that ask.
 Each of the five is reversible: Q1, Q4 and Q5 are names and notes; Q2 and Q3 change two rows' text (#473 open;
 #768 closed, its rule carried into §5).
 
+**Q3-A's stated reason, after review (round 3, F6).** The answer stands. Its recommendation said "same function,
+drawn as a link" is checkable; after review only the *drawn as a link, same value* half is gated, and the *same
+function* half is read in review (§5 BOUND).
+
 ### 6.1 Q2-A, made exact — the rewritten backlog #473 (round 1, CX1 + H1)
 
 Nothing below changes Q2-A's two groups or their sources; it fixes each word the answer left open, using
-mechanisms that exist today wherever one does.
+mechanisms that exist today wherever one does. `goal-tree.consolidate` is the canon; the text below is a reading of
+it at `09b913d6` (BUILT TODAY, §7).
 
 **The sources and their predicates.**
 - **An open ask:** an ask in `docs/asks/` that `check-ask-store.read_asks` returns, read through
@@ -389,10 +348,11 @@ it stays in *waiting until picked* if it waits on the owner.
 **Transitions.**
 - When a live entry stops being live (the ask is answered, the ledger entry removed), its row's item returns
   to *waiting until picked* on the next build — if the row is still waiting on the owner.
-- An answer to an ask that references a row is written to that row (`NEEDS-OWNER answered`, or the row
-  closed) **in the same commit** as the ask's answer. So the row leaves both groups at once, and an answered
-  item never shows as *waiting until picked*. This keeps the 11-02 spec's *answering is ordered* rule on the
-  new sources.
+- **BOUND today, owned by backlog #473's build (round 3, F5).** The 11-02 spec's *answering is ordered* rule
+  wants an answer to an ask that references a row written to that row (`NEEDS-OWNER answered`, or the row closed)
+  in the same commit as the ask's answer. No writer does that today: the `needs-you` skill's *Recording an answer*
+  step appends to the ask file only (`.agents/skills/needs-you/SKILL.md`). Lagging observation: an answered ask
+  whose row still shows in *waiting until picked*.
 
 **Unreadable sources.** As today, a source that cannot be read is NOT READ and named (`needs_not_read`),
 never empty. An unreadable ask or ledger source makes BOTH groups NOT READ: a row's group depends on whether
@@ -410,9 +370,9 @@ shown, with an ask's identity left unmerged.
 - an entry that names a row without referencing it is in neither group, or a kind conflict is shown without
   its `conflict` text;
 - an entry carrying the same identity token twice does not reference its row;
-- an ask whose answer is recorded leaves its row in *waiting until picked*;
 - a group whose source could not be read shows as empty rather than NOT READ;
-- a page other than `/goal-tree` shows the NEEDS YOU count.
+- a page other than `/goal-tree` shows the NEEDS YOU section (§5's DECIDED property; a bare count elsewhere is a
+  *Must NOT show* cell, §5's BOUND; round 3, F8).
 
 ### 6.2 Q1, Q4 and Q5, each with its FAILS IF (round 1, L2 + CX6)
 
@@ -422,12 +382,10 @@ shown, with an ask's identity left unmerged.
   (`check-goal-status.HEAD_LINES`) carry no path to this file; or no line among those 18 holds both that path
   and the words `current design` (round 2, R2-8: a bare path, or a path under "see also", does not say which
   document is current).
-- **Q4-A.** `brief-compose.py`'s `main` requires `--type topic|walkthrough` when it names the file itself
-  (no `--out`; §5 gives both modes, round 2, R2-1) and then names its default output
-  `<date>-<type>-<slug>.html`; `.agents/skills/shared/explainer-delivery.md`'s composer command gains
-  `--type`. **FAILS IF** `brief-compose.py` writes a page when neither `--type` nor `--out` is given; or its
-  default output name for `--type walkthrough` does not contain `-walkthrough-`; or a fragment added to
-  `docs/explainers/` after the plan's merge carries `-brief-` in its name.
+- **Q4-A** (DECIDED, owned by the Q4-A work; mechanism in §5's plan notes). A new walkthrough page's default
+  name contains `-walkthrough-`; old files keep their names. **FAILS IF** a new walkthrough page's default name
+  lacks `-walkthrough-`, or a hand-written page added to `docs/explainers/` after the gate lands carries `-brief-`
+  in its name (round 3, F8).
 - **Q5-A**, under the ask above. **FAILS IF** `docs/features.md` has no node `needs-you` carrying
   `was: dashboard-decisions`; or `check-features.resolve` does not resolve `dashboard-decisions` to
   `needs-you`; or this spec uses the facet value as a bare `needs-you`.
@@ -444,11 +402,11 @@ shown, with an ask's identity left unmerged.
 | `PAGE_SOURCES["goals"]` names a file `gen-goals-page.py` never reads | COUNTED | `grep -c roadmap-to-launch scripts/gen-goals-page.py` = 0 |
 | The rebuild hook's trigger | READ | `.claude/hooks/regen-pages.sh`'s header |
 | `brief-compose.py`'s default name | READ | `--out`'s help and the default in `main` |
-| The composer's callers and which pass `--out` | READ | `grep -rn 'brief-compose.py' scripts .claude .agents` at `bda42b5c`; each call site named in §5 |
 | What `consolidate` merges: one distinct `(row, kind)`, kinds by source, conflicts kept | READ | `identity`, `_item`, `needs_from_asks`, `needs_from_ledger`, `needs_from_backlog`, `consolidate` in `scripts/goal-tree.py`, same commit |
-| The borrowed count's pipeline | READ | `read_open_rows`, `_open_rows_for`, `open_rows_line` in `scripts/goal-tree.py`; `open_rows_by_node`, `rendered_gap_counts` in `scripts/gen-features-page.py` |
-| The merge-base ratchet pattern | READ | `check-ask-store.f1_problems` and its `--base` step in `.github/workflows/ci.yml` |
-| The rebuild hook never blocks and names pages not rebuilt | READ | `.claude/hooks/regen-pages.sh`'s header |
+| The borrowed count's pipeline | READ | `read_open_rows`, `_open_rows_for`, `open_rows_line` in `scripts/goal-tree.py`; `open_rows_by_node` in `scripts/gen-features-page.py` |
+| The legacy population: 84 composed pages, 44 with no fragment, 2 fragments with no page, 7 `-explanation-` pages | COUNTED | §1's second command, at `84e237f3` |
+| The `needs-you` skill records an answer in the ask file only | READ | `.agents/skills/needs-you/SKILL.md`, *Recording an answer* |
+| The rebuild hook never blocks, and names pages not rebuilt on its stdout only, then exits 0 | READ | `.claude/hooks/regen-pages.sh`'s header and last two lines; that stdout reaches nobody is backlog #493's measurement, not re-measured |
 | Which rows are open or closed | READ | each row's first and Status cells in `docs/backlog.md`, same commit; no row was re-verified against code |
 | What each earlier spec decided | READ | the cited sections; the owner's words were not re-checked against a transcript |
 | That no further page should merge | ARGUED | §2: no two questions coincide; not tested with a reader |
