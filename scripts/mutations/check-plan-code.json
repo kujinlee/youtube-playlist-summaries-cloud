@@ -1265,7 +1265,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        shutil.copytree(src, dst, ignore=shutil.ignore_patterns(\"__pycache__\"))",
+        "        shutil.copytree(src, dst, ignore=STAGE_IGNORE)",
         "        shutil.copytree(src, dst)"
       ]
     ],
@@ -4262,8 +4262,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    parts = _greedy_cut(muts, weights, hi)",
-        "    parts = _greedy_cut(muts, weights, lo)"
+        "    parts = _greedy_cut(muts, weights, hi, reserve)",
+        "    parts = _greedy_cut(muts, weights, lo, reserve)"
       ]
     ],
     "expect": "⭐ #588: the cost cut keeps EVERY mutation exactly once, IN ORDER, in exactly N non-empty shards"
@@ -4401,15 +4401,37 @@
     "expect": "⛔ r1: a table that is not UTF-8 is (None, a reason), never a crash of every shard"
   },
   {
-    "name": "backlog #588 r1: an uncosted target bigger than a shard's share is priced at the defaults",
+    "name": "backlog #649: the per-target clause comes back — an unpriced target over one shard's share is refused again",
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        if uncosted[t] > share:",
-        "        if False:"
+        "    uncosted = {m[\"file\"] for m in muts if m[\"file\"] not in costs[\"targets\"]}\n",
+        "    uncosted = {m[\"file\"] for m in muts if m[\"file\"] not in costs[\"targets\"]}\n    if any(sum(1 for m in muts if m[\"file\"] == t) > 4 for t in uncosted):\n        return \"an unpriced target is over one shard's share\"\n"
       ]
     ],
-    "expect": "...and an uncosted target bigger than one shard's share is refused even at 95% — 5 entries, share 4"
+    "expect": "⛔ #649: an unpriced target OVER one shard's share (5 entries, share 4 at N=30) is cut by the table and DEALT — approved, at most ceil(5/30) = 1 of it in any shard, round-robin's own most, and the line says dealt"
+  },
+  {
+    "name": "backlog #649: the coverage rule counts unpriced TARGETS where it must count ENTRIES",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    priced = sum(1 for m in muts if m[\"file\"] in costs[\"targets\"])",
+        "    priced = len(muts) - len(uncosted)"
+      ]
+    ],
+    "expect": "...ONE MORE uncosted entry is under 95%, and the table is not used"
+  },
+  {
+    "name": "backlog #649: the refusal text says 'manifest entries' again, the r1 model, while it judges the pool",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        return (f\"the cost table prices {priced} of the {len(muts)} entries this run partitions, under \"",
+        "        return (f\"the cost table prices {priced} of {len(muts)} manifest entries, under \""
+      ]
+    ],
+    "expect": "⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no 'manifest entries', no 'share', no 'block'; the fallback line carries it; and that run's shard is round-robin's"
   },
   {
     "name": "backlog #588 r1: a table pricing under 95% of the manifest is used",
@@ -4427,11 +4449,11 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    why = cost_coverage(costs, muts, total)",
+        "    why = cost_coverage(costs, muts)",
         "    why = None"
       ]
     ],
-    "expect": "⭐ r1: sweep_costs_for is the table when it covers the manifest, else (None, the coverage reason) — 60 uncosted entries over a share of 36"
+    "expect": "⭐ r1: sweep_costs_for is the table when it covers the list, else (None, the coverage reason) — 60 uncosted entries beside 192 priced is 76%"
   },
   {
     "name": "backlog #588 r1: the run reads the table without the coverage rule, so the run and main disagree",
@@ -4467,15 +4489,37 @@
     "expect": "⭐ r2: several UNPRICED targets cannot sit together in one shard — coverage approves Codex's input, no shard holds over ceil(190/38) = 5 unpriced entries, and the slowest REAL shard is round-robin's 195 s"
   },
   {
-    "name": "backlog #588 r2: the deal starts at shard 1 whatever the priced cut left empty, so a shard can be empty",
+    "name": "backlog #588 r2: the deal visits shards in NUMBER order whatever the priced cut left empty, so a shard can be empty",
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    first = sum(1 for run in runs if run) % total",
-        "    first = 0"
+        "    order = sorted(range(len(runs)), key=lambda s: (load[s], s))",
+        "    order = list(range(len(runs)))"
       ]
     ],
     "expect": "⭐ r2: the deal starts at the first shard the priced cut left EMPTY, and a shard keeps manifest order — [n2 z0] [z1] [n0] [n1]"
+  },
+  {
+    "name": "backlog #649 r1: the deal starts after the priced cut's last run, by shard NUMBER, not lightest priced load first",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    load = [shard_estimate(run, costs) for run in runs]\n    order = sorted(range(len(runs)), key=lambda s: (load[s], s))",
+        "    load = [shard_estimate(run, costs) for run in runs]\n    order = [(sum(1 for run in runs if run) + k) % total for k in range(total)]"
+      ]
+    ],
+    "expect": "⛔ #649 r1: the deal goes LIGHTEST priced load first and the cut keeps room for it — on BOTH halves' inputs cut + deal is no slower than round-robin (Codex 102 s = 102 s, Claude 100 s = 100 s; the old deal gave 103 s and 135 s), and no shard holds over ceil(4/N) = 1 unpriced entry"
+  },
+  {
+    "name": "backlog #649 r1: the priced cut keeps NO room for the deal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                     [(q + (k < r)) * slot for k in range(total)] if q or r else ())",
+        "                     ())"
+      ]
+    ],
+    "expect": "⛔ #649 r1: the deal goes LIGHTEST priced load first and the cut keeps room for it — on BOTH halves' inputs cut + deal is no slower than round-robin (Codex 102 s = 102 s, Claude 100 s = 100 s; the old deal gave 103 s and 135 s), and no shard holds over ceil(4/N) = 1 unpriced entry"
   },
   {
     "name": "backlog #588 r2: a shard lists its dealt entries after its priced ones, not in manifest order",
@@ -4674,5 +4718,16 @@
       ]
     ],
     "expect": "⭐ a MUTANT whose suite exits 4 (cases NOT RUN) is NOT CHECKED with the count, red, and never 'SURVIVED' nor 'caught' (S6 r1)"
+  },
+  {
+    "name": "#565 r1 Claude M1: sampled_root keeps no docs/reviews file, and the real-tree case still passes",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                 per_dir: int = 2) -> list[str]:",
+        "                 per_dir: int = 0) -> list[str]:"
+      ]
+    ],
+    "expect": "...and the sample really is the real tree: no left-out file is staged, and the kept ones arrive as regular files, min(2, files) per real docs/reviews directory, with the source's bytes"
   }
 ]

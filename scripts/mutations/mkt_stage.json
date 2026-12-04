@@ -1058,5 +1058,16 @@
    ]
   ],
   "expect": "declare: a directory of the installed tree that cannot be listed is CANNOT RUN — never a declaration silently missing what is under it (review r1 XM7; the control declares the hidden file)"
+ },
+ {
+  "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+  "file": "scripts/mkt_stage.py",
+  "edits": [
+   [
+    "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = _raised(e)",
+    "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = f\"RAISED {type(e).__name__}: {e}\""
+   ]
+  ],
+  "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
  }
 ]

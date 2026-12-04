@@ -2,7 +2,7 @@
 """Package declared files into a throwaway local marketplace, and install one of its plugins in a stranger's world
 (marketplace-inventory plan, Task 3; spec §6 and §7 item 0).
 
-    python3 scripts/mkt_stage.py --self-test  # 119 cases
+    python3 scripts/mkt_stage.py --self-test  # 120 cases
     python3 scripts/mkt_stage.py --out DIR --package NAME --version V [--skill PATH]... [--file PATH]...
                                  [--marketplace NAME]
     python3 scripts/mkt_stage.py --declare docs/marketplace/components.json docs/marketplace/shipping-sets.json
@@ -644,6 +644,14 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     ok = fail = live_fail = fs_fail = 0
 
@@ -652,12 +660,22 @@ def _self_test_body() -> int:
         try:
             got = got_fn()
         except Exception as e:      # a crash is a red case, named, never a pass
-            got = f"RAISED {type(e).__name__}: {e}"
+            got = _raised(e)
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {name}: got {got!r} want {want!r}")
+
+    # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
+    # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
+    # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
+    # construction, so the counters are restored around it. Compared to True; no case name holds the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(lambda n, t: case(n, t, 1))
+    ok, fail = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: _attributes, True)
 
     def raises(fn):
         """The CannotRun message `fn` raised, or what it returned instead (a red case either way)."""
@@ -759,7 +777,7 @@ def _self_test_body() -> int:
         try:
             got = got_fn()
         except Exception as e:
-            got = f"RAISED {type(e).__name__}: {e}"
+            got = _raised(e)
         if got == want:
             print(f"FS ok: `{name}`; not in the count below")
         else:
@@ -1778,7 +1796,7 @@ def _self_test_body() -> int:
         try:
             got = live()
         except Exception as e:
-            got = f"RAISED {type(e).__name__}: {e}"
+            got = _raised(e)
         if got == (0, True):
             print(f"LIVE ok: `{LIVE}` (and a broken manifest fails it); not in the count below")
         else:

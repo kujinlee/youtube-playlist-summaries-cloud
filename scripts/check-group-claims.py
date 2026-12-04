@@ -2,7 +2,7 @@
 """Every grouping on the backlog page is a CLAIM, and a claim has to be able to be wrong.
 
     python3 scripts/check-group-claims.py            # check the shipped GROUPS
-    python3 scripts/check-group-claims.py --self-test  # 30 cases
+    python3 scripts/check-group-claims.py --self-test  # 31 cases
 
 WHY THIS EXISTS, and it is a policy guard rather than a defect guard. Adopted from
 `docs/backlog.md` row #90 on 2026-09-11. A backlog page carries three things that all look like
@@ -266,6 +266,14 @@ def self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     ok = fail = 0
 
@@ -276,13 +284,23 @@ def _self_test_body() -> int:
         try:
             v = got() if callable(got) else got
         except Exception as e:                                # noqa: BLE001
-            v = f"raised {e!r}"
+            v = _raised(e)
         if v == want:
             ok += 1
             print(f"  ok     {name}")
         else:
             fail += 1
             print(f"  [FAIL] {name}: got {v!r}, want {want!r}")
+
+    # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
+    # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
+    # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
+    # construction, so the counters are restored around it. Compared to True; no case name holds the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(lambda n, t: case(n, t, 1))
+    ok, fail = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: _attributes, True)
 
     G = lambda t, f, x, m: (t, f, x, m)                       # noqa: E731
     ALL, OPEN = {1, 2, 3, 4}, {1, 2, 3}
@@ -389,8 +407,8 @@ def _self_test_body() -> int:
          load_rows(THREE), ({7}, set()))
 
     print(f"\n{ok}/{ok + fail} passed")
-    if ok + fail != 30:
-        print(f"  [DRIFT] the docstring declares 30 cases; the suite ran {ok + fail}")
+    if ok + fail != 31:
+        print(f"  [DRIFT] the docstring declares 31 cases; the suite ran {ok + fail}")
         return 1
     return 1 if fail else 0
 

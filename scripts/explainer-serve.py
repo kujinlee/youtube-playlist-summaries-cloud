@@ -1022,7 +1022,7 @@ def source_shell(rel: str, text: str) -> str:
 <title>{rel}</title><style>
 :root{{--bg:#f6f5f2;--card:#fffefb;--ink:#1a1c22;--soft:#4b5060;--faint:#838a9b;--rule:#ddd9d0;
   --accent:#3f4bb8;--codebg:#f0eee9}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#14151a;--card:#1c1e25;--ink:#eceef4;--soft:#b4bac9;
+@media (prefers-color-scheme:dark){{:root{{--bg:#14151a;--card:#1c1e25;--ink:#d5d8e0;--soft:#b4bac9;
   --faint:#7d8496;--rule:#2e313b;--accent:#8f9bf0;--codebg:#1a1c22}}}}
 *{{box-sizing:border-box}}
 body{{background:var(--bg);color:var(--ink);margin:0;

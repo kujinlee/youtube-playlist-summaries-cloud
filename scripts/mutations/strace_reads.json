@@ -2275,5 +2275,16 @@
    ]
   ],
   "expect": "r3: a socket path in the copy is kept in the read view (never taken for a SHADOW)"
+ },
+ {
+  "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+  "file": "scripts/strace_reads.py",
+  "edits": [
+   [
+    "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = _raised(e)",
+    "        except Exception as e:      # a crash is a red case, named, never a pass\n            got = f\"RAISED {type(e).__name__}: {e}\""
+   ]
+  ],
+  "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
  }
 ]

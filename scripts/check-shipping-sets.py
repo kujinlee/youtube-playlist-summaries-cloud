@@ -2,7 +2,7 @@
 """The component map, checked for completeness against what is on disk (marketplace-inventory plan, Task 5;
 spec §3: "every supporting artifact maps to a component, to a package, or to a written exclusion").
 
-    python3 scripts/check-shipping-sets.py --self-test  # 213 cases
+    python3 scripts/check-shipping-sets.py --self-test  # 214 cases
     python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP]
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP] --subset NAME
@@ -1523,6 +1523,14 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     ok = fail = 0
 
@@ -1531,12 +1539,22 @@ def _self_test_body() -> int:
         try:
             got = got_fn()
         except Exception as e:      # a crash is a red case, named, never a pass
-            got = f"RAISED {type(e).__name__}: {e}"
+            got = _raised(e)
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {name}: got {got!r} want {want!r}")
+
+    # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
+    # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
+    # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
+    # construction, so the counters are restored around it. Compared to True; no case name holds the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(lambda n, t: case(n, t, 1))
+    ok, fail = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: _attributes, True)
 
     def world(files: dict, hooks=()) -> Path:
         """A git repository holding `files` (path -> text) and a settings.json registering `hooks`."""
@@ -2954,6 +2972,10 @@ def _self_test_body() -> int:
         # `check-stalled-work.py` -> `check-review-rounds.py` (it loads the half-name shape's one owner by path). The
         # edge to `codex-review.py` stays (the ⭐ #614 identity case). Both targets are exclusions (`--map`: 0 gaps).
         # Lost: 0.
+        # ⟳ 2026-12-02 backlog #768 (branch goal-open-rows, PR #683): 374 + 1 = 375 / 79e232f2d04dcf16, diffed (sorted
+        # sets) against origin/master's `git archive` (ac66cfa1), which reproduces 374. Gained: `goal-tree.py` ->
+        # `gen-features-page.py` (the open-rows line counts through /features' own `open_rows_by_node`, by load).
+        # `--map`: 0 gaps. Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -2965,7 +2987,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (374, "e2f8524dfab05e3d", []))
+             (375, "79e232f2d04dcf16", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
