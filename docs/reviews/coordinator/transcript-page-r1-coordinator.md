@@ -53,8 +53,10 @@ classified as the owner's prompt and passes the owner-only filter.
 
 **R1-CL-M1:** the shipping declaration adds `transcript_browser.py` to a package's installed files without
 `marked.min.js`, so an installed plugin always answers /transcripts with 500; the server's docstring says the
-module is not shipped. Decision: it is NOT shipped (it is the owner's local tool); remove it from the package and
-keep the docstring.
+module is not shipped. Decision (revised during the fold): it IS shipped, with `scripts/vendor/marked.min.js` beside
+it, and the docstring is corrected. Leaving it out is impossible while the shipped `explainer-serve.py` imports it:
+`check-shipping-sets --closure` reports that as a gap, and making the import optional would only hide it from the
+checker.
 
 **Lows:** L1 search highlighting garbles `&lt;` when the query is `lt`/`gt`/`amp`; L2 one unreadable `.jsonl` fails
 the whole build (skip it and say how many were skipped); L4 the server's transcript cases leak a temp directory.
