@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fail-printers-798-r2-claude.md": "100644 28854891132ed24a19e3a15e795623983cfa5eef"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "02b06afcf81e03531f82ca1c9ffa03a1558fde1c",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-798-r2-claude.txt",
+  "reason": "claude half filed: 11240 chars, names 02b06afcf81e",
+  "refused": false,
+  "review": "fail-printers-798-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fail-printers-798",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

@@ -792,5 +792,16 @@
     "expect": [
       "fetch asks gh only for PRs merged on or after --since (R2-F7: at two distinct dates)"
     ]
+  },
+  {
+    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+    "file": "scripts/ci-durations.py",
+    "edits": [
+      [
+        "        except Exception as exc:  # noqa: BLE001 - a raise IS the failure here\n            got = _raised(exc)",
+        "        except Exception as exc:  # noqa: BLE001 - a raise IS the failure here\n            got = f\"raised {type(exc).__name__}: {exc}\""
+      ]
+    ],
+    "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   }
 ]

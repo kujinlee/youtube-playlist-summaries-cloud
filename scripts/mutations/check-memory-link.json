@@ -86,5 +86,16 @@
    ]
   ],
   "expect": "slug_for replaces every non-alphanumeric, including dots and slashes"
+ },
+ {
+  "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+  "file": "scripts/check-memory-link.py",
+  "edits": [
+   [
+    "            fail += 1\n            print(f\"[FAIL] {label}: got {_raised(exc)!r} want {want!r}\")",
+    "            fail += 1\n            print(f\"[FAIL] {label}: got {f'raised {type(exc).__name__}: {exc}'!r} want {want!r}\")"
+   ]
+  ],
+  "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
  }
 ]

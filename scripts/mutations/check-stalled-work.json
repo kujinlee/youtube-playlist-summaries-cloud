@@ -1989,5 +1989,16 @@
     "expect": [
       "⭐ #614 identity: codex-review refuses ⇔ check-stalled-work --scratch reports, over an independent list (3 refused, 6 accepted, so it cannot pass vacuously)"
     ]
+  },
+  {
+    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "            fail += 1\n            print(f\"[FAIL] {label}: got {_raised(exc)!r} want {want!r}\")",
+        "            fail += 1\n            print(f\"[FAIL] {label}: got {f'raised {type(exc).__name__}: {exc}'!r} want {want!r}\")"
+      ]
+    ],
+    "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   }
 ]
