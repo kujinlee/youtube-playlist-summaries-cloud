@@ -531,5 +531,31 @@
     "expect": [
       "T2 row 7: a crash in --status (RuntimeError) returns 2, says CANNOT RUN and NOT RUN, names the type"
     ]
+  },
+  {
+    "name": "--status: the CannotRun branch is deleted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except CannotRun as exc:\n            out(f\"ci-capacity --status: CANNOT RUN — {exc}. Treat the heavy-run count as NOT RUN.\")\n            return 2\n        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)",
+        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)"
+      ]
+    ],
+    "expect": [
+      "T2 row 7: an expected CANNOT RUN is not reported as a crash"
+    ]
+  },
+  {
+    "name": "--status: the catch widens to BaseException",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN — crashed with",
+        "        except BaseException as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN — crashed with"
+      ]
+    ],
+    "expect": [
+      "T2 row 7: a KeyboardInterrupt in --status escapes main, never reported as CANNOT RUN"
+    ]
   }
 ]

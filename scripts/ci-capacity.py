@@ -1059,6 +1059,7 @@ def _task2_cases(case) -> None:
     text = "\n".join(printed)
     case("T2 row 7: --status that cannot run returns 2", rc, 2)
     case("T2 row 7: the text says CANNOT RUN and NOT RUN", "CANNOT RUN" in text and "NOT RUN" in text, True)
+    case("T2 row 7: an expected CANNOT RUN is not reported as a crash", "crashed" in text, False)
     printed = []
     rc = attempt(lambda: main(["--status"], run=fake({"in_progress": [row(31, branch="x$(rm -rf ~)")]}),
                               out=printed.append))
@@ -1230,6 +1231,12 @@ def _task2_cases(case) -> None:
     rc = attempt(lambda: main(["--status"], run=fake({}, default=RuntimeError("boom")), out=printed.append))
     case("T2 row 7: a crash in --status (RuntimeError) returns 2, says CANNOT RUN and NOT RUN, names the type",
          (rc, any("CANNOT RUN" in ln and "NOT RUN" in ln and "RuntimeError" in ln for ln in printed)), (2, True))
+    try:
+        interrupted = main(["--status"], run=fake({}, default=KeyboardInterrupt()), out=lambda _l: None)
+    except KeyboardInterrupt:
+        interrupted = "escaped"
+    case("T2 row 7: a KeyboardInterrupt in --status escapes main, never reported as CANNOT RUN",
+         interrupted, "escaped")
     got = attempt(lambda: gh_runs(fake({"in_progress": [dict(row(42), databaseId="42")]})))
     case("T2 row 9: a string databaseId is CannotRun naming the field and the type",
          raised_cannot(got, "databaseId", "str"), True)
