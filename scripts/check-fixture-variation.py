@@ -499,6 +499,18 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     "check-agent-long-call.py": (
         "decide.doc", "decide.env", "main.argv", "main.env", "main.stdin_text",
     ),
+    # backlog #811 S1 Task 1: the CI capacity gate's count and table, pinned in the commit that creates it. DERIVED
+    # by running `analyse()` on the delivered source; every parameter varied, none exempt.
+    # ⟳ Task 2 (reading GitHub): re-derived — 14 -> 30 keys, none lost. `deadline_run`, the five `gh_*` readers and
+    # `main` join; all varied by a case except `main.now`/`main.stdin_text`, EXEMPT with their reason.
+    "ci-capacity.py": (
+        "ci_heavy_jobs.ci_text", "deadline_run.seconds", "decide.limit", "decide.reservations", "decide.runs",
+        "decide.start", "dispatch_triggers.text", "gh_in_flight.limit", "gh_in_flight.run", "gh_light.limit",
+        "gh_light.run", "gh_prs.limit", "gh_prs.run", "gh_recent.limit", "gh_recent.run", "gh_runs.limit",
+        "gh_runs.run", "heavy_in_flight.runs", "in_flight.runs", "is_heavy.r", "load_table.path", "main.argv",
+        "main.now", "main.out", "main.run", "main.stdin_text", "pull_request_types.text", "table_drift.ci_text",
+        "table_drift.strace_text", "table_drift.table",
+    ),
     # The idle-stop guard (owner 2026-11-16 02:51), pinned in the commit that creates it. DERIVED by running
     # `analyse()` on the delivered source; `decide` is varied by every rule case, main.* EXEMPT with its reason.
     # ⟳ round-1 fold: − `asks_owner.text` (the prose question test is GONE: XM2/CM1); + `decide.own`,
@@ -1588,6 +1600,10 @@ EXEMPT: dict[str, str] = {
     "check-agent-long-call.py:main.argv": "main() has ONE call site, `drive` (one call site keeps check-main-drivable fast); the payloads and environments it decides on are varied at `decide`, which main only forwards to, and `drive` passes four distinct payload texts",
     "check-agent-long-call.py:main.env": "main() has ONE call site, `drive` (one call site keeps check-main-drivable fast); the payloads and environments it decides on are varied at `decide`, which main only forwards to, and `drive` passes four distinct payload texts",
     "check-agent-long-call.py:main.stdin_text": "main() has ONE call site, `drive` (one call site keeps check-main-drivable fast); the payloads and environments it decides on are varied at `decide`, which main only forwards to, and `drive` passes four distinct payload texts",
+    # backlog #811 S1 Task 2: ci-capacity.py's main() takes the plan's fixed signature now, but no mode built so far
+    # reads these two; the hook (Task 5) is their first reader and varies them, which retires these rows.
+    "ci-capacity.py:main.now": "no mode built through Task 2 reads `now` (only `--status` and `--self-test` exist); the plan fixes main's signature, and the reservation clock that reads it arrives with Task 4 and 5's `--hook`/`--ask`",
+    "ci-capacity.py:main.stdin_text": "no mode built through Task 2 reads `stdin_text` (only `--status` and `--self-test` exist); the plan fixes main's signature, and the hook payload that reads it arrives with Task 5's `--hook`",
     # The idle-stop guard (owner 2026-11-16): main() is driven from one helper.
     "check-idle-stop.py:main.argv": "main() has ONE call site, `drive` (one call site keeps check-main-drivable fast); the payloads, worlds and clocks it decides on are varied at `decide`, which main only forwards to, and `drive` passes six distinct payloads, two HOMEs, two clocks, two argvs and two gh answers",
     "check-idle-stop.py:main.gh": "main() has ONE call site, `drive` (one call site keeps check-main-drivable fast); the payloads, worlds and clocks it decides on are varied at `decide`, which main only forwards to, and `drive` passes six distinct payloads, two HOMEs, two clocks, two argvs and two gh answers",

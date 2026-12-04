@@ -1313,7 +1313,10 @@ jobs:
     # margin included). It is for honest edits; it is NOT a boundary against an edit written to get past it (shell
     # indirection such as `printf -v`, an env variable rewritten in the step). What ends any overrun at run time is
     # check-plan-code's budget stop (`ci_deadline`), which prints what did not finish before the job is killed.
-    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 125 || 65 }}
+    # ⟳ 2026-12-04, backlog #811 S1 (PR #698): the schedule 125 -> 130. master fitted with 2 s to spare; this PR's 66
+    # mutations for `ci-capacity.py` (priced 3.5 s each, hand-timed) tipped `--fit` to 7,416 s against 7,380, and it named
+    # 126 min. The limit moves rather than N, for the runner-wave reason above; 130 is the next round number.
+    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 130 || 65 }}
     strategy:
       # ⛔ NOT fail-fast. A surviving mutation in shard 3 says nothing about shards 4-8, and
       # cancelling them turns one finding into an unknown — the reader needs every survivor
@@ -1330,7 +1333,7 @@ jobs:
       # slowest: 1,043 s); the schedule runs TWO seeds (`--seeds`, backlog #506), so a shard is up to ~2x that and
       # the run nearer 4 x ~35-50 ≈ 140-200 min — an estimate, not a measurement. The cap changes the RUN's wall
       # time, not a job's: queued time is not charged to `timeout-minutes`, and each shard keeps its 60 min
-      # (`&sweep-limit`; ~2 x 1,043 s ≈ 35 min fits — ⟳ backlog #754: 125 min since 2026-11-30, the fit checked by
+      # (`&sweep-limit`; ~2 x 1,043 s ≈ 35 min fits — ⟳ backlog #754: 125 min since 2026-11-30, 130 since 2026-12-04 (backlog #811), the fit checked by
       # `sweep-costs.py --fit`; the wave arithmetic above is from a lighter manifest). Every other event keeps today's behaviour: 256 is GitHub's
       # matrix maximum, so it caps nothing. `strategy` accepts the `github` context (GitHub's documented context
       # availability for `jobs.<job_id>.strategy`: github, needs, vars, inputs).
