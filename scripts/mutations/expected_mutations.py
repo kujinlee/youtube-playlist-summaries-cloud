@@ -696,7 +696,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-09-11: backlog #90's grouping policy gets its guard, and the guard gets its
     # manifest in the SAME commit — a policy guard with no mutations is a rule nothing
     # checks back, which is the shape `check-ratchet-contract` refuses by name (R4).
-    "scripts/check-group-claims.py": 11,
+    "scripts/check-group-claims.py": 12,  # 11 -> 12 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
 
     # ⟳ 2026-11-03, backlog #470: 14 -> 23. key_link / link_keys / link_html: nine new decision
     # lines, incl. the PR-without-repo mutation MOVED here from goal-tree.json.
@@ -869,7 +869,7 @@ EXPECTED_MUTATIONS = {
     # "Produce one with" from the absent-results refusal, but the case asserts that `--outputFile=`
     # appears in the message and that token is on the NEXT fragment. The mutation READ like the one
     # the case names and touched a different string. Retargeted to the fragment carrying the claim.
-    "scripts/check-test-counts.py": 11,
+    "scripts/check-test-counts.py": 12,  # 11 -> 12 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-09-08, R4 manifest debt 2 -> 1. Every target is in the PURE half, and the two most
     # valuable pin defects this guard has already paid for: r9 M1 (schema qualification unstripped,
     # so an ordinary READABLE relation derived as OUT OF REACH) and r9 M3 (the grantee side used a
@@ -1142,7 +1142,7 @@ EXPECTED_MUTATIONS = {
     # mutations' code is deleted: the Phase 6 review (docs/reviews/coordinator/architecture-review-2026-12-01-754-
     # ci-sweep-shape.md, prototype A) found the runtime headroom check defends only against a deliberately hidden
     # ci.yml edit, which is out of #754's threat model and not closable in-step; ci_deadline's budget stop owns an overrun.
-    "scripts/check-plan-code.py": 373,   # 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN); master's 370 -> 375 -> 370 (backlog #754, above) nets 0, so the merge is 370 + 3 = 373;   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
+    "scripts/check-plan-code.py": 374,   # 373 -> 374 (backlog #565 r1, Claude M1: `per_dir: int = 2` -> `0` is killed by the real-tree case that now counts the staged docs/reviews files against min(2, files) per real directory; the #217 r2 anchor moved to `ignore=STAGE_IGNORE`, same mutant); 372 -> 373 (explain wave 1 S6 review r1, backlog #762: a mutant whose suite exits 4 is NOT CHECKED, never SURVIVED); 370 -> 372 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN); master's 370 -> 375 -> 370 (backlog #754, above) nets 0, so the merge is 370 + 3 = 373;   # ⟳ 2026-10-21 r4: +2, SWEEP_RELEVANT_ROOTS — one
     # entry for the collapse back to `scripts/` only (the hole Codex PROVED with
     # .agents/skills/shared/handoff-path.md, 25/25 -> 24/25) and one for dropping the `docs`
     # exclusion, which would revert backlog #173's pinned decision and its whole saving.
@@ -1516,7 +1516,7 @@ EXPECTED_MUTATIONS = {
     # second pass (added paths from --diff-filter=A, tags peeled): -2 header-path entries, +5, -> 68.
     # ⟳ PR #443 r2 (SPLIT): +8 for the folds — forced diff prefixes and the unreadable-path refusal (F1),
     # GIT_NO_REPLACE_OBJECTS (F4), the absolute hooks path and its upgrade (F3), the redacted NAME hit (F5) -> 76.
-    "scripts/check-plan-leak.py": 76,
+    "scripts/check-plan-leak.py": 77,  # 76 -> 77 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-11-01, backlog #438: the per-PR battery runner joins at 23, pinned in the commit that creates it.
     # Each entry is killed by the case it names: the three FAILS-IF lines of the row, CANNOT RUN, the tracer.
     # ⟳ PR #465 r1 fold: 23 -> 10. The skip ledger, its tracer and its digest are DELETED (both halves reproduced
@@ -1590,7 +1590,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-26, dashboard-retire S3 Task 14: 114 -> 117. The WCAG formula moved in from the
     # retired generator, with one mutation per term: the channel weights, the lighter-over-darker
     # ordering, and the 0.05 flare term.
-    "scripts/page_chrome.py": 117,
+    "scripts/page_chrome.py": 118,  # 117 -> 118 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-09-16 — `peer-sites.py` arrives WITH its manifest rather than as debt, which is
     # backlog #122's lesson applied at birth: that file spent months unratcheted and seeding it
     # immediately found two live defects. Probing these seven before shipping found three more in
@@ -1664,7 +1664,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-24, PR #628 review round 3 (Claude F3): 52 -> 57 — a decision card's click kept out of the paid
     # answerer: `pending()`'s filter, the page panel's, the anchored section shape, the `ANSWER: ` prefix, and
     # --status's skipped list.
-    "scripts/ask_answerer.py": 61,  # 60 -> 61 (explain wave 1 S6 review r1, backlog #762: the real half keyed on the shipping map, never on docs/explainers existing); 57 -> 60 (explain wave 1 S6 plan Task 9, backlog #762: the repo-reading cases split into a fixture half that always runs and a real half that is NOT RUN outside this tree)
+    "scripts/ask_answerer.py": 62,  # 61 -> 62 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case); 60 -> 61 (explain wave 1 S6 review r1, backlog #762: the real half keyed on the shipping map, never on docs/explainers existing); 57 -> 60 (explain wave 1 S6 plan Task 9, backlog #762: the repo-reading cases split into a fixture half that always runs and a real half that is NOT RUN outside this tree)
     # ⟳ 2026-09-01, backlog #79: the theme-token coverage guard joins the manifest in the same
     # commit that adds it, rather than as a follow-up. Its four entries cover both ratchet
     # directions (a token stops being forced OUT of the allowlist; the allowlist may name a
@@ -2003,7 +2003,7 @@ EXPECTED_MUTATIONS = {
     # bases (1), and the worktree created inside plan's clean-up (R3-F3, 1). Not added: the review's "cut = n",
     # which is EQUIVALENT — dropping the shared heading relabels its section to None in all four lists alike.
     # ⟳ 2026-11-11 backlog #495 r1 Codex 5: 95 -> 96 — a FLAKY line read as a failing mutation (`failures`).
-    "scripts/batch-ci.py": 105,  # 96 -> 105 (goal node tree S3 Task 16: the features.md entry, the tree arm, P8 compare, _merge3 wanted + both-sides, the line exclusion, parser problems, the policy scope, a parser that cannot load)
+    "scripts/batch-ci.py": 106,  # 105 -> 106 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case); 96 -> 105 (goal node tree S3 Task 16: the features.md entry, the tree arm, P8 compare, _merge3 wanted + both-sides, the line exclusion, parser problems, the policy scope, a parser that cannot load)
     # backlog #397 (2026-11-09): the CI-duration tripwire, pinned in the commit that creates it. 25: the 25%
     # threshold in three directions, both sample minimums, the median, the zero baseline, the slowest-shard group
     # row and its derivation, the skipped-job filter, the idempotent append, the run picker, the week step, the
@@ -2018,7 +2018,7 @@ EXPECTED_MUTATIONS = {
     # the retry-and-replace of an incomplete snapshot and the torn refusal (R2-F2), any unrecorded PR is rc 2 and an
     # unmeasured job is NOT MEASURED (R2-F1), an empty jobs list (R2-F3), the lock (R2-F5), the week checked against
     # the merge date (R2-F6), and the constant --since (R2-F7). One expect renamed with its case, none retired.
-    "scripts/ci-durations.py": 61,
+    "scripts/ci-durations.py": 62,  # 61 -> 62 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # backlog #361 (2026-10-28): the compaction snapshot/audit/print, pinned in the commit that creates it.
     # ⟳ 18 -> 21 (the automated review of a13f0b8f, MEDIUM): the prefix-only answer fallback RETIRES with its subject
     # (the behaviour is now forbidden), and four are added — the fallback restored, pasted content shown, the real
@@ -2089,7 +2089,7 @@ EXPECTED_MUTATIONS = {
     # 55 - 5 + 18 = 68.
     # ⟳ r2 fold: the 18 shlex-clause entries retired, 14 added, one per template clause. 68 - 18 + 14 = 64.
     # ⟳ r3 fold: +3, each widening the path position (a space, `$`, `~user`) and each expecting the r3 F1 case. 64 + 3 = 67.
-    "scripts/check-compaction-boundary.py": 67,
+    "scripts/check-compaction-boundary.py": 68,  # 67 -> 68 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # backlog #455 (2026-11-01): a subagent's foreground Bash call that can block past 270 s is refused. Pinned in the
     # commit that creates it (21). ⟳ r1 fold: the sleep and watch rules removed, the effective timeout read the way
     # the harness reads it — one entry per clause of that reading, the exemptions, the deny JSON and NOT CHECKED: 29.
@@ -2133,7 +2133,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-07, backlog #512: 13 -> 19, the block's own temp directory (TMPDIR, tempfile.tempdir set and given
     # back, removed on every exit, the fresh HOME inside it). r1 fold: 19 -> 23, the restore of TMPDIR and the
     # cache EXACTLY, from an unset TMPDIR and a None cache, on a refused block too (Codex R1-F1, Claude R1-F1).
-    "scripts/fixture_git.py": 30,  # 28 -> 30 (explain wave 1 S6 review r1, backlog #762: is_source_repository: the shipping map, a file, marks this repository); 23 -> 28 (explain wave 1 S6 plan Task 8, backlog #762: rc 4 = every case that ran passed and N were NOT RUN)
+    "scripts/fixture_git.py": 32,  # 31 -> 32 (backlog #798 r1: the runner probe's raise carries the got-delimiter)
     # ⟳ 2026-09-07. Third of PR #247's four, and the money one — backlog #26's trigger. Six
     # targets in the PURE halves: the per-occurrence line scan (the r12 blocking defect), the
     # comment/code bucket, the SQL string blanker, block-comment NESTING, the SQL line-comment
@@ -2322,7 +2322,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-10-15, backlog #49. Seven entries rather than manifest debt; the blank-line,
     # out-of-range, ambiguous-suffix, two scope clauses, the CANNOT-RUN code and the
     # injected reader each have a case that names them.
-    "scripts/check-doc-citations.py": 37,
+    "scripts/check-doc-citations.py": 38,  # 37 -> 38 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-10-29, backlog #394: 9 -> 14 — the marker-only exemption: applied, byte-identical, not for a
     # new row, not for an unmarked line, and only against the SAME file's removed lines.
     # ⟳ 2026-10-29, PR #442 r1: 14 -> 15 — an invalid marker is judged, never raised; 15 -> 16 — removed
@@ -2363,7 +2363,7 @@ EXPECTED_MUTATIONS = {
     # ⟳⟳ 2026-09-30, round 3 H1: 91 -> 94. `unanswerable_if_armed` and its two boundaries —
     # `prepared_prompt` and `do_arm` — because #202 fixed the conjunction on `--fire` and left it
     # alive on `--arm`, which is B1's error a third time.
-    "scripts/recall-llm.py": 96,
+    "scripts/recall-llm.py": 97,  # 96 -> 97 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-10-28, owner decision D3 (backlog #363): every generated page rebuilt on merge — the
     # merge match, the threads path, the per-generator timeout, the advisory exit codes, a crashed
     # generator named, and silence on an unrelated command.
@@ -2462,7 +2462,7 @@ EXPECTED_MUTATIONS = {
     # against the delivered script it reddened NOTHING, because the live index is under budget on
     # either count. The docstring argued bytes-vs-chars was load-bearing and no case witnessed it.
     "scripts/check-memory-index-budget.py": 28,
-    "scripts/check-memory-link.py": 8,
+    "scripts/check-memory-link.py": 9,  # 8 -> 9 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # 2026-11-19 (memory hygiene option B, part 1): the memory-shape guard joins with 36 — one or more
     # per rule, per history marker, per CANNOT RUN arm, and the two-hop reachability bound in both
     # directions (hop 2 dropped; reachability made transitive).
@@ -2539,7 +2539,7 @@ EXPECTED_MUTATIONS = {
     # for \d) is killed by the twin case that binds it to codex-review.py's literal HALF_NAME_RE.
     # ⟳ 2026-12-02, backlog #793: 152 -> 152 — the twin mutation is retired with the twin (HALF_RE is loaded from
     # check-review-rounds.py); one new: a private copy widened to .txt in its place is killed by the ⭐ #614 identity case.
-    "scripts/check-stalled-work.py": 152,
+    "scripts/check-stalled-work.py": 153,  # 152 -> 153 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # backlog #399 (2026-10-30): the usage pacing hook's rules, its override and its two hook paths.
     # ⟳ PR #446 r1 fold: 27 -> 63. One retired with its subject (the REFUSE text no longer names the
     # override, so "drops the override hint" became its inverse) and 37 new: the timestamp bounds, the
@@ -2671,7 +2671,7 @@ EXPECTED_MUTATIONS = {
     # changed), 13 ADDED: F1 old-path absence, F1 verdict, F1 rc, F1/F4 hook line, F6 O_EXCL, F4 write catch,
     # F2 live HEAD x2, F3 registration + its HEAD, F5 expiry, F7 quoting + non-printable withheld.
     # ARITHMETIC: 39 + 13 = 52.
-    "scripts/prune-merged-worktrees.py": 52,
+    "scripts/prune-merged-worktrees.py": 53,  # 52 -> 53 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-11-12, backlog #586 slice 2: the strace-log path resolver, pinned in the commit that creates it.
     # One entry per refusal and per cwd-model rule, the #602 location rule's allowed roots one each.
     # ⟳ 2026-11-12, backlog #586 slice 3: the default-deny classifier and record assembly. One entry per measured-
@@ -2680,18 +2680,18 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-12, slice 3 round 1 fold: 22 anchors re-bound in place (the resolver refactor), 19 added for the new
     # branches (SHADOW argument, the cross-run view, `_meets` both directions, `_cross_forms`, bare descriptors).
     # ARITHMETIC: 184 + 19 = 203. ⟳ round 2 fold: 3 added (a SHADOW `..`, a SHADOW /proc link, the `cross` flag) = 206; 1 re-bound (the resolver refusal, now `cross=True`), 1 re-targeted (a socket SHADOW now names the link check). ⟳ round 3 fold: 2 re-bound (the SHADOW `..` and /proc lines moved into the shared branch), 1 added (a SHADOW argument skips the link checks), 1 re-targeted (a socket taken for a SHADOW no longer reddens a link case; it drops the socket from the READ view, now a case) = 207.
-    "scripts/strace_reads.py": 207,
+    "scripts/strace_reads.py": 208,  # 207 -> 208 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-11-15, marketplace-inventory plan Task 2: the stranger-world isolation tool, pinned in the commit that
     # creates it. One entry per build_world refusal and env rule, per preflight reason, per read_audit rule (parse,
     # dedupe, posix_spawn echo, unobservable entries), per run_isolated rule (path, PATH lookup, log reset, env, cwd,
     # timeout), the hook itself and the CLI's three exits: 34.
     # ⟳ PR #594 round 2 fold: 50 + 7 = 57 — `run_isolated` measures the world, the three "inside the repository"
     # sites compare folded (one entry per site), `_reaches` folds, `fold` folds case and Unicode form. 4 re-bound.
-    "scripts/mkt_isolate.py": 53,
+    "scripts/mkt_isolate.py": 54,  # 53 -> 54 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # 2026-11-19, marketplace-inventory plan Task 13: the seeded stranger repository, pinned in the commit that
     # creates it (5): fixed dates, the correctly-empty flag, the non-empty-out refusal, known-facts beside the
     # repository, the full git log. +2 at the r1 fold (Claude CM3): two typed facts drifting from their committed file.
-    "scripts/mkt_seed_repo.py": 11,
+    "scripts/mkt_seed_repo.py": 12,  # 11 -> 12 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # 2026-11-22, marketplace-inventory plan Task 18: the shipped-corpus build, pinned in the commit that creates it.
     # One entry per group-table rule (first row, sizes), per build rule (exclusion, paraphrase, index filter, stale
     # source, missing paraphrase, non-empty out), per quote rule (per paragraph, blockquote, ellipsis, six-word runs,
@@ -2712,7 +2712,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ PR #620 round-2 fold: 61 — the letters-only view (r2 X1: searched, whitespace deleted), master's link-reduced
     # reading (r2 X2: the output's, the regex's reduction, the source quote's), anything on stderr (r2 X3), and a
     # closed <details> (r2 X4: read as closed, its summary shown, an image's alt in it hidden, its close ends it).
-    "scripts/build-shipped-corpus.py": 74,
+    "scripts/build-shipped-corpus.py": 75,  # 74 -> 75 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # 2026-11-22, marketplace-inventory plan Task 19: the inventory guard, pinned in the commit that creates it. One
     # entry per load-bearing clause: the checkpoint (population, ratio, majority, the two CANNOT RUNs), every
     # row_errors rule (backlog #696 a, c and f among them), every inventory-level rule, the exit-code ranking,
@@ -2726,7 +2726,7 @@ EXPECTED_MUTATIONS = {
     # (any keys, the closed check), recall.a and recall.b (each undeclared, each of any type), and scan (undeclared,
     # of any type). Three entries re-anchored on the new declarations. A mutation of the key list itself is NOT
     # attributable: every clean fixture case goes red with it, so it was measured caught and left out.
-    "scripts/check-inventory.py": 144,
+    "scripts/check-inventory.py": 145,  # 144 -> 145 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-11-15, marketplace-inventory plan Task 3: the staging tool, pinned in the commit that creates it. One
     # entry per refusal in `plan` and its helpers (declared-path shape, absent, outside, dangling, cycle, kind, the
     # .agents/skills and .claude-plugin rules, empty, collision), per `stage` refusal and write rule (names, out
@@ -2743,7 +2743,7 @@ EXPECTED_MUTATIONS = {
     # and the --declare CLI. None retired.
     # ⟳ 2026-11-16 review r1 fold (XM7): 95 + 1 = 96 — a directory declare cannot list is CANNOT RUN (the walk's
     # onerror). One anchor re-bound (declare's walk root); none retired.
-    "scripts/mkt_stage.py": 96,
+    "scripts/mkt_stage.py": 97,  # 96 -> 97 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-11-16, marketplace-inventory plan Task 5: the component-map completeness check, pinned in the commit that
     # creates it (58): the candidate derivation (git listing, each seed source, transitivity), the executable edges
     # (each import form, each command word, the prefix strips, the tree bounds), every load_map rule, the exclusion
@@ -2783,7 +2783,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-01 S5 Task 6 review r1 fold: 227 + 2 = 229 — the subset run dropping its unresolved lines and tally
     # (Codex H1 = Claude L1), and a subset with no skill walked over its scripts alone (Codex M3); the rc-1-at-zero
     # entry re-bound (its print line gained `closure_notes`).
-    "scripts/check-shipping-sets.py": 229,
+    "scripts/check-shipping-sets.py": 230,  # 229 -> 230 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, Task 1 Part B): pinned in the commit that creates it (4) — the
     # ratchet dropped, a required NOT RUN read as MET, the 404 rule accepting a 400, the first line read as "contains".
     # ⟳ 2026-11-30 Task 1 review r1 fold: 4 + 6 = 10 — the suite tally (Codex C1), the page list and its seed (Codex
@@ -2798,7 +2798,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-01 S5 (Task 6), merged after S4: 19 + 1 = 20 — subset-gate-fires read as rc 1 alone (a refusal would pass).
     # ⟳ 2026-12-01 S5 Task 6 review r1 fold: 20 + 1 = 21 — subset-gate-closed reading the last line alone, so a gap
     # line beside `0 gaps` passes (Codex H1); the subset-gate-fires entry re-bound onto the gap-line rule.
-    "scripts/check-explain-wave1.py": 45,  # 43 -> 45 (explain wave 1 S7 review r2/r3, backlog #762: the refusal handler never loads the map reader, an out-of-range --port refused); 38 -> 43 (explain wave 1 S7 review r1, backlog #762: step 4's port half, step 5's named command, the base-prefix rc, the CannotRun and OSError catches); 27 -> 38 (explain wave 1 S7 plan Task 11, backlog #762: the acceptance run — the --world guard, step 2 rc, step 4 body, step 7 path check, CANNOT RUN rc, one build_world, the outside survivor check, foreign_paths not a prefix test, no /etc exemption, unobservable printed, no EXPLAINER_SERVE_ROOT in world.env); merge of master (21, above) and S6 (18 -> 22 -> 24): 21 + 6 = 27 — 22 -> 24 (explain wave 1 S6 review r1, backlog #762: target 16 meets the page root absent; _env creates no root without a port); 18 -> 22 (explain wave 1 S6 plan Task 10, backlog #762: the page root read from EXPLAINER_SERVE_ROOT, the seed remedy, the seed current, target 16: target 16 accepts a page under <HOME>/explainers, a contract naming the bootstrap; _env drops a root without a port; the fetch never reads the mention)
+    "scripts/check-explain-wave1.py": 46,  # 45 -> 46 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case); 43 -> 45 (explain wave 1 S7 review r2/r3, backlog #762: the refusal handler never loads the map reader, an out-of-range --port refused); 38 -> 43 (explain wave 1 S7 review r1, backlog #762: step 4's port half, step 5's named command, the base-prefix rc, the CannotRun and OSError catches); 27 -> 38 (explain wave 1 S7 plan Task 11, backlog #762: the acceptance run — the --world guard, step 2 rc, step 4 body, step 7 path check, CANNOT RUN rc, one build_world, the outside survivor check, foreign_paths not a prefix test, no /etc exemption, unobservable printed, no EXPLAINER_SERVE_ROOT in world.env); merge of master (21, above) and S6 (18 -> 22 -> 24): 21 + 6 = 27 — 22 -> 24 (explain wave 1 S6 review r1, backlog #762: target 16 meets the page root absent; _env creates no root without a port); 18 -> 22 (explain wave 1 S6 plan Task 10, backlog #762: the page root read from EXPLAINER_SERVE_ROOT, the seed remedy, the seed current, target 16: target 16 accepts a page under <HOME>/explainers, a contract naming the bootstrap; _env drops a root without a port; the fetch never reads the mention)
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, plan Task 5): pinned in the commit that creates it (2) — the presence
     # case passing for an absent hook, and the warned case accepting a silent exit 0 (the broken hook of behaviour 3).
     # ⟳ r1 M1 (3): the absent branch of `_run_hook` reading as a silent pass, killed by case 1's count of the
@@ -2888,5 +2888,5 @@ EXPECTED_MUTATIONS = {
     # first-store rule); detector 4 section openers (M1: the exact span, the heading, the body bound, the acting
     # verbs); the invocation/read shared dedup (m6). ⟳ 2026-11-23 option 1 (owner): 228 -> 232 — a stop below the
     # install depth is NOT JUDGED (dropped / a named part / beside a judged line / emitted under the judged kind).
-    "scripts/check-publishability.py": 232,
+    "scripts/check-publishability.py": 233,  # 232 -> 233 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
 }

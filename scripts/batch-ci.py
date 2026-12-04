@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 185 cases
+    python3 scripts/batch-ci.py --self-test              # 186 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -1353,6 +1353,14 @@ def _self_test() -> int:
         return _self_test_body()
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     import os                                       # the fixture's commits need an identity; `isolated()`
     os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",    # restores the caller's
@@ -1366,6 +1374,22 @@ def _self_test_body() -> int:
         else:
             fail += 1
             print(f"[FAIL] {label}: got {got!r} want {want!r}")
+
+    def ran_to_end(name, thunk):
+        """`thunk()`; a crash in it is a NAMED red case, never a dead suite."""
+        try:
+            thunk()
+        except Exception as exc:                    # a crash in the fixture is a red case, never a dead suite
+            case(name, _raised(exc), None)
+
+    # backlog #798 r1 M2: the probe drives THIS suite's crash runner with a block that raises, and reads the `[FAIL]`
+    # line it printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge)
+    # — so the old f-string back in the runner's `except` turns this case red. Compared to True; no case name holds
+    # the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(ran_to_end)
+    ok, fail = _counts
+    case("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)", _attributes, True)
 
     def guarded(fn):
         try:
@@ -1867,10 +1891,7 @@ def _self_test_body() -> int:
                           classify(_r(1, "success"), [])[0])), ("red", "green"))
 
     # ── end to end, over real git repositories and a fake gh ──
-    try:
-        _e2e(case)
-    except Exception as exc:                        # a crash in the fixture is a red case, never a dead suite
-        case("the end-to-end fixture ran to completion", f"raised {type(exc).__name__}: {exc}", None)
+    ran_to_end("the end-to-end fixture ran to completion", lambda: _e2e(case))
 
     if fail:
         print(f"\n{ok} passed, {fail} FAILED")
