@@ -1,0 +1,288 @@
+[
+  {
+    "name": "suite_stop: remove a name from left on a PASSED record too",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "        if not passed:\n            self._stop_left.discard(name)\n",
+        "        self._stop_left.discard(name)\n        if not passed:\n"
+      ]
+    ],
+    "expect": [
+      "5 at c2, c2 green: a full run, rc 0"
+    ]
+  },
+  {
+    "name": "suite_stop: stop when left is smaller than the wants, not when it is empty",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "(self._stop_wants and not self._stop_left)",
+        "(self._stop_wants and len(self._stop_left) < len(self._stop_wants))"
+      ]
+    ],
+    "expect": [
+      "3 at c2 and c4, both red: stops after c4, never after c2"
+    ]
+  },
+  {
+    "name": "suite_stop: drop the sticky re-raise once the stop has fired",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "        if self._stop_fired:\n            self._stop_raised += 1\n            raise Stopped()\n        refusal",
+        "        refusal"
+      ]
+    ],
+    "expect": [
+      "6 sticky: a record after a swallowed stop raises again and counts nothing"
+    ]
+  },
+  {
+    "name": "suite_stop: return 1 where the stopped run returns STOPPED_RC",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "rc = PROBE_RC if st._stop_probe == \"first\" else STOPPED_RC",
+        "rc = PROBE_RC if st._stop_probe == \"first\" else 1"
+      ]
+    ],
+    "expect": [
+      "2 at c2, c2 red: c3-c5 not run, the summary printed, rc 5"
+    ]
+  },
+  {
+    "name": "suite_stop: drop the fired-but-not-reached check in run",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    swallowed = st._stop_fired and (not st._stop_reached or st._stop_raised > 1)\n",
+        "    swallowed = False\n"
+      ]
+    ],
+    "expect": [
+      "7 a swallowed stop with later work: rc 2 and 'stop swallowed' (F3)"
+    ]
+  },
+  {
+    "name": "suite_stop: skip the summary print on a stopped run",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    print(summary.format(passed=st.passed, ran=st.ran, failed=st.ran - st.passed))\n",
+        "    if not st._stop_reached:\n        print(summary.format(passed=st.passed, ran=st.ran, failed=st.ran - st.passed))\n"
+      ]
+    ],
+    "expect": [
+      "16 a stopped run prints a parseable summary last, its total the cases that ran"
+    ]
+  },
+  {
+    "name": "suite_stop: call the tail after a recorded failure too, and take None as rc 0",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "        if st.passed == st.ran and tail is not None:\n            said = tail(st)\n            if said is None:\n                pass\n",
+        "        if tail is not None:\n            said = tail(st)\n            if said is None:\n                rc = 0\n"
+      ]
+    ],
+    "expect": [
+      "9 a tail only adds red and is never asked after a failure: (i) green + tail 1, (ii) red + a flagging tail, (iii) a tail green only because a later case wrote a file, full then stopped"
+    ]
+  },
+  {
+    "name": "suite_stop: drop the exit hook's registration",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    atexit.register(_exit_hook)\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "21 the module's rc is the process's rc, whatever the wrapper does after run: full 1, stopped 5"
+    ]
+  },
+  {
+    "name": "suite_stop: print the exit token without the nonce",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "print(f\"{TOKEN} {_HOOK['rc']} {_HOOK['nonce']}\")",
+        "print(f\"{TOKEN} {_HOOK['rc']}\")"
+      ]
+    ],
+    "expect": [
+      "22 the exit token: a stopped child's last stdout line is 'suite_stop: exit 5 n1'; a full child prints none"
+    ]
+  },
+  {
+    "name": "suite_stop: drop the flush before os._exit",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    sys.stdout.flush()\n    sys.stderr.flush()\n    os._exit",
+        "    os._exit"
+      ]
+    ],
+    "expect": [
+      "23 the hook flushes: with stdout a pipe, the summary and the token are both captured"
+    ]
+  },
+  {
+    "name": "suite_stop: treat a tail's 2 as 1",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "                rc = said\n",
+        "                rc = 1\n"
+      ]
+    ],
+    "expect": [
+      "24 a tail returning 2 is rc 2; a tail returning 'x' is rc 2 and prints tail returned 'x'"
+    ]
+  },
+  {
+    "name": "suite_stop: let a failed fatal=2 record that emptied left return STOPPED_RC",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    elif st.fatal == 2:\n",
+        "    elif st.fatal == 2 and not st._stop_reached:\n"
+      ]
+    ],
+    "expect": [
+      "25 a fatal record: (i) fatal=2 failed ends the body, rc 2 both modes; (ii) fatal=1 failed ends it, full 1 and stopped 5; (iii) fatal=2 passed: the body continues"
+    ]
+  },
+  {
+    "name": "suite_stop: print the duplicate under its own name",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "            return f\"duplicate case name: {name}\"",
+        "            return name"
+      ]
+    ],
+    "expect": [
+      "10 a duplicate name: one [FAIL] a and one [FAIL] duplicate case name: a"
+    ]
+  },
+  {
+    "name": "suite_stop: fall back to stop_arg(sys.argv) when stop is None",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    cfg, err = _parse(stop)\n",
+        "    cfg, err = _parse(stop if stop is not None else stop_arg(sys.argv))\n"
+      ]
+    ],
+    "expect": [
+      "11 the configuration is the argument only: (i) stop=None with the variable set and the flag in sys.argv is a full run; (ii) two runs in one process each honour their own list; (iii) no read of os.environ or sys.argv in the module"
+    ]
+  },
+  {
+    "name": "suite_stop: the stop probe returns STOPPED_RC",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "rc = PROBE_RC if st._stop_probe == \"first\"",
+        "rc = STOPPED_RC if st._stop_probe == \"first\""
+      ]
+    ],
+    "expect": [
+      "13 the stop probe stops after the first record, green or red, prints the summary, rc 6"
+    ]
+  },
+  {
+    "name": "suite_stop: drop the red probe's synthetic record",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "        st._count(RED_PROBE, False, None)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "14 the red probe: all 3 run, [FAIL] suite_stop red probe once, rc 1"
+    ]
+  },
+  {
+    "name": "suite_stop: catch only Exception around the body",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    except BaseException as e:  # noqa: BLE001 — any other end",
+        "    except Exception as e:  # noqa: BLE001 — any other end"
+      ]
+    ],
+    "expect": [
+      "17 a later case raising SystemExit(0): full rc 1 with 'suite body ended early: SystemExit'; stopped rc 5"
+    ]
+  },
+  {
+    "name": "suite_stop: stop_arg returns None always",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    if \"--suite-stop\" not in argv:\n        return None\n",
+        "    return None\n"
+      ]
+    ],
+    "expect": [
+      "28 the stop works inside the real isolated(): with the flag rc 5, c3 not run, the token last; without it a full run, rc 1, no token"
+    ]
+  },
+  {
+    "name": "suite_stop: stop_arg returns None when the flag is last",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "return argv[i + 1] if i + 1 < len(argv) else \"\"",
+        "return argv[i + 1] if i + 1 < len(argv) else None"
+      ]
+    ],
+    "expect": [
+      "30 stop_arg reads only the list it is given: absent None, 'X', last '', and None while sys.argv holds it"
+    ]
+  },
+  {
+    "name": "suite_stop: accept a stop argument with no nonce",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    if not isinstance(nonce, str) or not nonce:\n        return None, \"no nonce\"\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "12 a malformed stop argument is rc 2, each, never a silent full run"
+    ]
+  },
+  {
+    "name": "suite_stop: declared_tail accepts only the two-space form",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "DECLARATION = re.compile(r\"--self-test\\s+#\\s*(\\d+)\\s+cases\")",
+        "DECLARATION = re.compile(r\"--self-test  # (\\d+)\\s+cases\")"
+      ]
+    ],
+    "expect": [
+      "29 declared_tail: None for each declaration form at 3; [DRIFT] and 1 at 4; 2 with no declaration"
+    ]
+  },
+  {
+    "name": "suite_stop: a stop re-raised to run after a swallow is not swallowed",
+    "file": "scripts/suite_stop.py",
+    "edits": [
+      [
+        "    swallowed = st._stop_fired and (not st._stop_reached or st._stop_raised > 1)",
+        "    swallowed = st._stop_fired and not st._stop_reached"
+      ]
+    ],
+    "expect": [
+      "7b a swallowed stop whose LATER record re-raises it to run: rc 2 and 'stop swallowed', never 5 (F3)"
+    ]
+  }
+]

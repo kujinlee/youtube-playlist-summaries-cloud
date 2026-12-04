@@ -1261,17 +1261,6 @@
     "expect": "...and the other half of the race: no suite the harness spawns may WRITE a cache either, or this run poisons the next one"
   },
   {
-    "name": "#217 r2: the staged tree carries the repo's __pycache__ in, so a mutant .pyc arrives looking current",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "        shutil.copytree(src, dst, ignore=STAGE_IGNORE)",
-        "        shutil.copytree(src, dst)"
-      ]
-    ],
-    "expect": "⛔ no bytecode cache reaches a staged tree — the source is copied, the compiled artefact is not, or a mutant .pyc arrives looking current and the next importer silently gets it"
-  },
-  {
     "name": "the digit class goes back to UNICODE-WIDE `\\\\d`, so an Arabic-Indic eight parses as 8 and a CI index of `٠` becomes shard 1 of N — round 6 L1/L2",
     "file": "scripts/check-plan-code.py",
     "edits": [
@@ -3920,8 +3909,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    missing = [w for w in wants if fails.count(w) != 1]",
-        "    missing = []"
+        "    missing = [w for w in wants if fails.count(w) != 1]\n    if missing:\n        return [], (f\"its one re-run went red, but NOT via",
+        "    missing = []\n    if missing:\n        return [], (f\"its one re-run went red, but NOT via"
       ]
     ],
     "expect": [
@@ -3947,8 +3936,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "if fails.count(w) != 1]",
-        "if w not in fails]"
+        "\"which is not a kill\")\n    fails = parse_fail_names(out)\n    missing = [w for w in wants if fails.count(w) != 1]",
+        "\"which is not a kill\")\n    fails = parse_fail_names(out)\n    missing = [w for w in wants if w not in fails]"
       ]
     ],
     "expect": [
@@ -4258,17 +4247,6 @@
     "expect": "...and the estimate the cut balances is the one built from the table, term for term"
   },
   {
-    "name": "backlog #588: the cut takes the FAILING cap, so it makes more runs than there are shards",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "    parts = _greedy_cut(muts, weights, hi, reserve)",
-        "    parts = _greedy_cut(muts, weights, lo, reserve)"
-      ]
-    ],
-    "expect": "⭐ #588: the cost cut keeps EVERY mutation exactly once, IN ORDER, in exactly N non-empty shards"
-  },
-  {
     "name": "backlog #588: fewer greedy runs than shards are not split, so the last shards are EMPTY",
     "file": "scripts/check-plan-code.py",
     "edits": [
@@ -4401,39 +4379,6 @@
     "expect": "⛔ r1: a table that is not UTF-8 is (None, a reason), never a crash of every shard"
   },
   {
-    "name": "backlog #649: the per-target clause comes back — an unpriced target over one shard's share is refused again",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "    uncosted = {m[\"file\"] for m in muts if m[\"file\"] not in costs[\"targets\"]}\n",
-        "    uncosted = {m[\"file\"] for m in muts if m[\"file\"] not in costs[\"targets\"]}\n    if any(sum(1 for m in muts if m[\"file\"] == t) > 4 for t in uncosted):\n        return \"an unpriced target is over one shard's share\"\n"
-      ]
-    ],
-    "expect": "⛔ #649: an unpriced target OVER one shard's share (5 entries, share 4 at N=30) is cut by the table and DEALT — approved, at most ceil(5/30) = 1 of it in any shard, round-robin's own most, and the line says dealt"
-  },
-  {
-    "name": "backlog #649: the coverage rule counts unpriced TARGETS where it must count ENTRIES",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "    priced = sum(1 for m in muts if m[\"file\"] in costs[\"targets\"])",
-        "    priced = len(muts) - len(uncosted)"
-      ]
-    ],
-    "expect": "...ONE MORE uncosted entry is under 95%, and the table is not used"
-  },
-  {
-    "name": "backlog #649: the refusal text says 'manifest entries' again, the r1 model, while it judges the pool",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "        return (f\"the cost table prices {priced} of the {len(muts)} entries this run partitions, under \"",
-        "        return (f\"the cost table prices {priced} of {len(muts)} manifest entries, under \""
-      ]
-    ],
-    "expect": "⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no 'manifest entries', no 'share', no 'block'; the fallback line carries it; and that run's shard is round-robin's"
-  },
-  {
     "name": "backlog #588 r1: a table pricing under 95% of the manifest is used",
     "file": "scripts/check-plan-code.py",
     "edits": [
@@ -4443,17 +4388,6 @@
       ]
     ],
     "expect": "...ONE MORE uncosted entry is under 95%, and the table is not used"
-  },
-  {
-    "name": "backlog #588 r1: sweep_costs_for skips the coverage rule, so a stale table is used silently",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "    why = cost_coverage(costs, muts)",
-        "    why = None"
-      ]
-    ],
-    "expect": "⭐ r1: sweep_costs_for is the table when it covers the list, else (None, the coverage reason) — 60 uncosted entries beside 192 priced is 76%"
   },
   {
     "name": "backlog #588 r1: the run reads the table without the coverage rule, so the run and main disagree",
@@ -4487,39 +4421,6 @@
       ]
     ],
     "expect": "⭐ r2: several UNPRICED targets cannot sit together in one shard — coverage approves Codex's input, no shard holds over ceil(190/38) = 5 unpriced entries, and the slowest REAL shard is round-robin's 195 s"
-  },
-  {
-    "name": "backlog #588 r2: the deal visits shards in NUMBER order whatever the priced cut left empty, so a shard can be empty",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "    order = sorted(range(len(runs)), key=lambda s: (load[s], s))",
-        "    order = list(range(len(runs)))"
-      ]
-    ],
-    "expect": "⭐ r2: the deal starts at the first shard the priced cut left EMPTY, and a shard keeps manifest order — [n2 z0] [z1] [n0] [n1]"
-  },
-  {
-    "name": "backlog #649 r1: the deal starts after the priced cut's last run, by shard NUMBER, not lightest priced load first",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "    load = [shard_estimate(run, costs) for run in runs]\n    order = sorted(range(len(runs)), key=lambda s: (load[s], s))",
-        "    load = [shard_estimate(run, costs) for run in runs]\n    order = [(sum(1 for run in runs if run) + k) % total for k in range(total)]"
-      ]
-    ],
-    "expect": "⛔ #649 r1: the deal goes LIGHTEST priced load first and the cut keeps room for it — on BOTH halves' inputs cut + deal is no slower than round-robin (Codex 102 s = 102 s, Claude 100 s = 100 s; the old deal gave 103 s and 135 s), and no shard holds over ceil(4/N) = 1 unpriced entry"
-  },
-  {
-    "name": "backlog #649 r1: the priced cut keeps NO room for the deal",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "                     [(q + (k < r)) * slot for k in range(total)] if q or r else ())",
-        "                     ())"
-      ]
-    ],
-    "expect": "⛔ #649 r1: the deal goes LIGHTEST priced load first and the cut keeps room for it — on BOTH halves' inputs cut + deal is no slower than round-robin (Codex 102 s = 102 s, Claude 100 s = 100 s; the old deal gave 103 s and 135 s), and no shard holds over ceil(4/N) = 1 unpriced entry"
   },
   {
     "name": "backlog #588 r2: a shard lists its dealt entries after its priced ones, not in manifest order",
@@ -4718,6 +4619,521 @@
       ]
     ],
     "expect": "⭐ a MUTANT whose suite exits 4 (cases NOT RUN) is NOT CHECKED with the count, red, and never 'SURVIVED' nor 'caught' (S6 r1)"
+  },
+  {
+    "name": "backlog #481: a CONTROL of an opted-in target is given a stop",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if not seeds:\n        return run_suite_parts(d, name)\n",
+        "    if not seeds:\n        return run_suite_parts(d, name, **({\"stop\": {\"probe\": \"first\", \"nonce\": \"x\"}} if opts_in((d / name).read_text())[0] else {}))\n"
+      ]
+    ],
+    "expect": "⭐ #481 3: a CONTROL of an opted-in target runs with no stop and is green"
+  },
+  {
+    "name": "backlog #481: a stopped run is accepted without its wants being red exactly once",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "this run's exit token.\"\"\"\n    fails = parse_fail_names(out)\n    missing = [w for w in wants if fails.count(w) != 1]",
+        "this run's exit token.\"\"\"\n    fails = parse_fail_names(out)\n    missing = []"
+      ]
+    ],
+    "expect": [
+      "⭐ #481 8 F5 (i) the want not red: rc 5 is NOT CHECKED, never KILLED",
+      "⭐ #481 8 F5 (iii) the want red TWICE: rc 5 is NOT CHECKED, never KILLED"
+    ]
+  },
+  {
+    "name": "backlog #481: a stopped run is accepted without a summary line",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if summary_total(out) is None:\n        return \"it printed no summary line\"",
+        "    if False:\n        return \"it printed no summary line\""
+      ]
+    ],
+    "expect": "⭐ #481 8 F5 (ii) no summary: rc 5 is NOT CHECKED, never KILLED"
+  },
+  {
+    "name": "backlog #481: the stop is ALSO exported as an environment variable",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                           env=mutation_env(d, seed))",
+        "                           env=dict(mutation_env(d, seed), **({\"PLAN_CODE_STOP\": json.dumps(stop)} if stop else {})))"
+      ]
+    ],
+    "expect": "⭐ #481 11: the stop travels in argv ONLY — no PLAN_CODE_STOP* name, no nonce in any env value"
+  },
+  {
+    "name": "backlog #481: the opt-in is read from the MUTATED source",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        early = not seeds and opts_in(clean)[0]",
+        "        early = not seeds and opts_in(src)[0]"
+      ]
+    ],
+    "expect": "⭐ #481 1-ext: a mutant that turns the opt-in OFF is still stopped — the CLEAN text decides"
+  },
+  {
+    "name": "backlog #481: the stop probe is passed without its rc being PROBE_RC",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if (rc != PROBE_RC or summary_total(out) is None",
+        "    if (summary_total(out) is None"
+      ]
+    ],
+    "expect": "⭐ #481 9 F1: a stop probe exiting 0, whatever it prints, fails — its mutants are NOT CHECKED"
+  },
+  {
+    "name": "backlog #481: the red probe is skipped",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    nonce = secrets.token_hex(8)\n    rc, so, se = run_suite_parts(d, name, limit=limit, stop={\"probe\": \"red\"",
+        "    return None\n    rc, so, se = run_suite_parts(d, name, limit=limit, stop={\"probe\": \"red\""
+      ]
+    ],
+    "expect": "⭐ #481 10 F1b: a later case that ends the process with 0 fails the RED probe — NOT CHECKED"
+  },
+  {
+    "name": "backlog #481: a stopped run is accepted without its exit token",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if last_stdout_line(so) != f\"{STOP_TOKEN} {STOPPED_RC} {nonce}\":",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #481 8 F5 (v) no token: rc 5 is NOT CHECKED, never KILLED",
+      "⭐ #481 8 F5 (iv) the token on stderr only: rc 5 is NOT CHECKED, never KILLED"
+    ]
+  },
+  {
+    "name": "backlog #481: the stopped run's token is compared by prefix only",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if last_stdout_line(so) != f\"{STOP_TOKEN} {STOPPED_RC} {nonce}\":\n        return \"its last stdout line is not this run's exit token\"",
+        "    if not last_stdout_line(so).startswith(f\"{STOP_TOKEN} {STOPPED_RC} {nonce}\"):\n        return \"its last stdout line is not this run's exit token\""
+      ]
+    ],
+    "expect": "⭐ #481 8 F5 (vi) another run's nonce: rc 5 is NOT CHECKED, never KILLED"
+  },
+  {
+    "name": "backlog #481: stop_routing routes nothing",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    edits = entry.get(\"edits\") or []\n    for find, repl in edits:",
+        "    return None\n    edits = entry.get(\"edits\") or []\n    for find, repl in edits:"
+      ]
+    ],
+    "expect": "⭐ #481 21: a ROUTED entry runs with NO stop and is KILLED by the full rule, not refused as F2"
+  },
+  {
+    "name": "backlog #481: stop_routing drops its by-name test",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if name in find or name in repl:",
+        "            if False:"
+      ]
+    ],
+    "expect": "...and one whose FIND text spells a member (`suite_stop.run`) is routed too"
+  },
+  {
+    "name": "backlog #481: the exit path drops the function a `tail=` names",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            tails |= {k.value.id for k in node.keywords if k.arg == \"tail\" and isinstance(k.value, ast.Name)}",
+        "            pass"
+      ]
+    ],
+    "expect": "...an edit in the function the `tail=` keyword names is routed by place"
+  },
+  {
+    "name": "backlog #481: the exit path drops the `__main__` block",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if isinstance(node, ast.If) and _is_main_guard(node.test):",
+        "        if False:"
+      ]
+    ],
+    "expect": "...an edit in the `__main__` block is routed by place"
+  },
+  {
+    "name": "backlog #481: F2 is applied to a routed entry too",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if stop is not None and rc == 1 and all(fails.count(w) == 1 for w in stop[\"at\"]):",
+        "        if (stop is not None or early) and rc == 1 and all(fails.count(w) == 1 for w in (stop or {\"at\": mut.get(\"expect\") if isinstance(mut.get(\"expect\"), list) else [mut.get(\"expect\")]})[\"at\"]):"
+      ]
+    ],
+    "expect": "⭐ #481 21: a ROUTED entry runs with NO stop and is KILLED by the full rule, not refused as F2"
+  },
+  {
+    "name": "backlog #481: every mutant run reuses one nonce",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                    stop = {\"at\": _wants, \"nonce\": secrets.token_hex(8)}",
+        "                    stop = {\"at\": _wants, \"nonce\": \"0\" * 16}"
+      ]
+    ],
+    "expect": "⭐ #481 22: every run gets a FRESH non-empty nonce, never one the harness holds in its env or argv"
+  },
+  {
+    "name": "backlog #481 r1 H1: STOP_NAMES loses the exec family and the bare kill",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "\"SystemExit\", \"exec\", \"kill\",",
+        "\"SystemExit\", \"os.kill\","
+      ]
+    ],
+    "expect": [
+      "⭐ #481 H1: every process-ending name of `os` (exec*, kill*, _exit, abort), dotted or bare, is routed by name",
+      "⭐ #481 H1 (real suite): a later case that execs is KILLED stopped (control, no names) but routed FULL by name and SURVIVED"
+    ]
+  },
+  {
+    "name": "backlog #481 r1 M2: STOP_NAMES loses argv",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "\"argv\", \"_stop_\")",
+        "\"_stop_\")"
+      ]
+    ],
+    "expect": "⭐ #481 M2: an edit whose behaviour reads `sys.argv` is routed FULL by name"
+  },
+  {
+    "name": "backlog #481 r1 M1: edit_places reads every edit in the CLEAN source",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        cur = \"\".join(t for t, *_ in pieces)",
+        "        cur = clean_src"
+      ]
+    ],
+    "expect": "⭐ #481 M1: a later edit of a multi-edit entry is placed where the harness applies it — on the exit path — while edit 1 alone, in `_body`, is not routed"
+  },
+  {
+    "name": "backlog #481 r1 L2: opts_in accepts an aliased exit path",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    alias = _alias_problem(tree)",
+        "    alias = None"
+      ]
+    ],
+    "expect": "⭐ #481 L2: an opted-in source that aliases suite_stop, suite_stop.run or an entry is a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 r3 M1: an argparse `a.self_test` read is refused again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if not (node.attr == \"self_test\" and isinstance(node.ctx, ast.Load)\n                    and _is_truth_test(node, parents.get(node))):",
+        "            if True:"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M1: the four adopters' REAL dispatch (`if a.self_test:`, `import suite_stop as _ss_mod`) opts in"
+  },
+  {
+    "name": "backlog #481 r3 M1: an aliased `import suite_stop as m` is refused again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if isinstance(node, ast.ImportFrom) and node.module == \"suite_stop\":",
+        "        if isinstance(node, ast.Import) and mods:\n            return \"an alias\"\n        elif isinstance(node, ast.ImportFrom) and node.module == \"suite_stop\":"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M1: the four adopters' REAL dispatch (`if a.self_test:`, `import suite_stop as _ss_mod`) opts in"
+  },
+  {
+    "name": "backlog #481 r3 M1: an alias of suite_stop may reach `.run`",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "up.value is node and up.attr != \"run\"\n",
+        "up.value is node\n"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M1: ...while `a._self_test`, `self_test` bound or called, and an alias's `.run`/dunder/bare use stay a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 r3 M1: any read of `X.self_test` counts as a truth test",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    return ((isinstance(up, (ast.If, ast.While, ast.IfExp, ast.Assert)) and up.test is node)",
+        "    return True or ((isinstance(up, (ast.If, ast.While, ast.IfExp, ast.Assert)) and up.test is node)"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M1: ...while `a._self_test`, `self_test` bound or called, and an alias's `.run`/dunder/bare use stay a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 r3 M2: STOP_NAMES loses `_stop_`",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "\"faulthandler\", \"argv\", \"_stop_\")",
+        "\"faulthandler\", \"argv\")"
+      ]
+    ],
+    "expect": "⭐ #481 r3 M2: every State attribute a stop sets differently is `_stop_*`, and a body reading one (`st._stop_wants`) is routed FULL by name"
+  },
+  {
+    "name": "backlog #481 r3 L1: stop_aliases finds no alias",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            if direct or not words.isdisjoint(found):",
+        "            if False:"
+      ]
+    ],
+    "expect": "⭐ #481 r3 L1: an edit naming a clean alias of a member is routed FULL by alias — `ARGS = sys.argv`, `q = os._exit`, `from os import _exit as q`"
+  },
+  {
+    "name": "backlog #481 r3 L1: stop_aliases makes one pass, not a fixpoint",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                found |= names\n                grew = True",
+        "                found |= names"
+      ]
+    ],
+    "expect": "...an alias of an alias bound EARLIER in the source (`B = lambda: ARGS` before `ARGS = sys.argv`) too"
+  },
+  {
+    "name": "backlog #481 r3 L1: stop_routing never asks stop_aliases",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    aliases = stop_aliases(clean_src)\n",
+        "    aliases = frozenset()\n"
+      ]
+    ],
+    "expect": "⭐ #481 r3 L1: an edit naming a clean alias of a member is routed FULL by alias — `ARGS = sys.argv`, `q = os._exit`, `from os import _exit as q`"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): rule 4 removed",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if new:\n        return (f\"an edit brings in",
+        "    if False:\n        return (f\"an edit brings in"
+      ]
+    ],
+    "expect": "⭐ #481 P6: a CALL the edit brings in to a function whose clean body reads the stop (`_h(st)`), and a read by a name built at runtime (`vars(st)[...]`), are routed FULL by new name — neither spells a member"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): keywords count as new names",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "if not keyword.iskeyword(w)}",
+        "if True}"
+      ]
+    ],
+    "expect": "...while an edit that brings in NO identifier stays eligible: a changed number, an operator, a keyword, a deleted clause, a name its find text already holds"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): no widening to the left",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        while a > 0 and (",
+        "        while False and ("
+      ]
+    ],
+    "expect": "⭐ #481 P6: an edit that only DELETES text between two fragments (`_ex = 1; it` → `_exit`) brings in the identifier it joins — routed FULL by new name, though neither text holds a whole word"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): no widening to the right",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        while b < len(cur) and (",
+        "        while False and ("
+      ]
+    ],
+    "expect": "⭐ #481 P6: an edit that only DELETES text between two fragments (`_ex = 1; it` → `_exit`) brings in the identifier it joins — routed FULL by new name, though neither text holds a whole word"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): later edits read in the clean text",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        cur = cur[:at] + repl + cur[end:]\n    return sorted(out)",
+        "    return sorted(out)"
+      ]
+    ],
+    "expect": "...and a later edit is read in the text the earlier ones LEFT: one that lands in an earlier replacement is found there, and what it brings in is reported"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): any helper may be called",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "and not node.attr.startswith(\"__\") and node.attr != \"run\"\n              and not (node.attr in STOP_CALLS",
+        "and not node.attr.startswith(\"__\") and node.attr != \"run\"\n              and not (True"
+      ]
+    ],
+    "expect": "⭐ #481 P6 (r4 L1): a helper of suite_stop reached through the module or its alias (`ss._collect(...)`, `h = suite_stop._arm`, `suite_stop.stop_arg` uncalled) is a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): a listed call need not be a call",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "and not (node.attr in STOP_CALLS and isinstance(parents.get(node), ast.Call)\n                       and parents[node].func is node)):",
+        "and not (node.attr in STOP_CALLS)):"
+      ]
+    ],
+    "expect": "⭐ #481 P6 (r4 L1): a helper of suite_stop reached through the module or its alias (`ss._collect(...)`, `h = suite_stop._arm`, `suite_stop.stop_arg` uncalled) is a LOAD PROBLEM"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): classes and constants refused",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "and not node.attr[:1].isupper()\n",
+        "\n"
+      ]
+    ],
+    "expect": "...while its constants, its classes and `stop_arg`/`declared_tail`/`run` CALLED opt in"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): STOP_CALLS loses stop_arg",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "STOP_CALLS = (\"run\", \"stop_arg\", \"declared_tail\")",
+        "STOP_CALLS = (\"run\", \"declared_tail\")"
+      ]
+    ],
+    "expect": "...while its constants, its classes and `stop_arg`/`declared_tail`/`run` CALLED opt in"
+  },
+  {
+    "name": "backlog #481 Phase 6 (routing): a digit starts an identifier",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "_IDENT = re.compile(r\"(?<!\\w)[^\\W\\d]\\w*\")",
+        "_IDENT = re.compile(r\"\\w+\")"
+      ]
+    ],
+    "expect": "...while an edit that brings in NO identifier stays eligible: a changed number, an operator, a keyword, a deleted clause, a name its find text already holds"
+  },
+  {
+    "name": "#217 r2: the staged tree carries the repo's __pycache__ in, so a mutant .pyc arrives looking current",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        shutil.copytree(src, dst, ignore=STAGE_IGNORE)",
+        "        shutil.copytree(src, dst)"
+      ]
+    ],
+    "expect": "⛔ no bytecode cache reaches a staged tree — the source is copied, the compiled artefact is not, or a mutant .pyc arrives looking current and the next importer silently gets it"
+  },
+  {
+    "name": "backlog #588: the cut takes the FAILING cap, so it makes more runs than there are shards",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    parts = _greedy_cut(muts, weights, hi, reserve)",
+        "    parts = _greedy_cut(muts, weights, lo, reserve)"
+      ]
+    ],
+    "expect": "⭐ #588: the cost cut keeps EVERY mutation exactly once, IN ORDER, in exactly N non-empty shards"
+  },
+  {
+    "name": "backlog #649: the per-target clause comes back — an unpriced target over one shard's share is refused again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    uncosted = {m[\"file\"] for m in muts if m[\"file\"] not in costs[\"targets\"]}\n",
+        "    uncosted = {m[\"file\"] for m in muts if m[\"file\"] not in costs[\"targets\"]}\n    if any(sum(1 for m in muts if m[\"file\"] == t) > 4 for t in uncosted):\n        return \"an unpriced target is over one shard's share\"\n"
+      ]
+    ],
+    "expect": "⛔ #649: an unpriced target OVER one shard's share (5 entries, share 4 at N=30) is cut by the table and DEALT — approved, at most ceil(5/30) = 1 of it in any shard, round-robin's own most, and the line says dealt"
+  },
+  {
+    "name": "backlog #649: the coverage rule counts unpriced TARGETS where it must count ENTRIES",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    priced = sum(1 for m in muts if m[\"file\"] in costs[\"targets\"])",
+        "    priced = len(muts) - len(uncosted)"
+      ]
+    ],
+    "expect": "...ONE MORE uncosted entry is under 95%, and the table is not used"
+  },
+  {
+    "name": "backlog #649: the refusal text says 'manifest entries' again, the r1 model, while it judges the pool",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        return (f\"the cost table prices {priced} of the {len(muts)} entries this run partitions, under \"",
+        "        return (f\"the cost table prices {priced} of {len(muts)} manifest entries, under \""
+      ]
+    ],
+    "expect": "⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no 'manifest entries', no 'share', no 'block'; the fallback line carries it; and that run's shard is round-robin's"
+  },
+  {
+    "name": "backlog #588 r1: sweep_costs_for skips the coverage rule, so a stale table is used silently",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    why = cost_coverage(costs, muts)",
+        "    why = None"
+      ]
+    ],
+    "expect": "⭐ r1: sweep_costs_for is the table when it covers the list, else (None, the coverage reason) — 60 uncosted entries beside 192 priced is 76%"
+  },
+  {
+    "name": "backlog #588 r2: the deal visits shards in NUMBER order whatever the priced cut left empty, so a shard can be empty",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    order = sorted(range(len(runs)), key=lambda s: (load[s], s))",
+        "    order = list(range(len(runs)))"
+      ]
+    ],
+    "expect": "⭐ r2: the deal starts at the first shard the priced cut left EMPTY, and a shard keeps manifest order — [n2 z0] [z1] [n0] [n1]"
+  },
+  {
+    "name": "backlog #649 r1: the deal starts after the priced cut's last run, by shard NUMBER, not lightest priced load first",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    load = [shard_estimate(run, costs) for run in runs]\n    order = sorted(range(len(runs)), key=lambda s: (load[s], s))",
+        "    load = [shard_estimate(run, costs) for run in runs]\n    order = [(sum(1 for run in runs if run) + k) % total for k in range(total)]"
+      ]
+    ],
+    "expect": "⛔ #649 r1: the deal goes LIGHTEST priced load first and the cut keeps room for it — on BOTH halves' inputs cut + deal is no slower than round-robin (Codex 102 s = 102 s, Claude 100 s = 100 s; the old deal gave 103 s and 135 s), and no shard holds over ceil(4/N) = 1 unpriced entry"
+  },
+  {
+    "name": "backlog #649 r1: the priced cut keeps NO room for the deal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                     [(q + (k < r)) * slot for k in range(total)] if q or r else ())",
+        "                     ())"
+      ]
+    ],
+    "expect": "⛔ #649 r1: the deal goes LIGHTEST priced load first and the cut keeps room for it — on BOTH halves' inputs cut + deal is no slower than round-robin (Codex 102 s = 102 s, Claude 100 s = 100 s; the old deal gave 103 s and 135 s), and no shard holds over ceil(4/N) = 1 unpriced entry"
   },
   {
     "name": "#565 r1 Claude M1: sampled_root keeps no docs/reviews file, and the real-tree case still passes",
