@@ -24,7 +24,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 148 cases
+    python3 scripts/ci-capacity.py --self-test  # 193 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -522,77 +522,112 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
 
 
-def _on_block(text: str) -> list:
-    """The code lines of the top-level `on:` block, as (indent, text). An inline `on: …` is one pseudo-line."""
-    out, inside = [], False
+# THE TRIGGER SCANS: a CLOSED-LINE reader that REPORTS what it cannot read (backlog #811 S1 Task 1, Phase 6 REDESIGN,
+# `docs/reviews/architecture-review-2026-12-04-build-811-trigger-scan.md`). It does not parse YAML values.
+#
+# WHAT IT IS FOR. Its only consumer is this script's own self-test (plan Task 1 rows 11-12): nothing at run time
+# reads it.
+# It is a drift detector for the gate's rule (a pull-request event starts a `CI` run; no manual start exists), so a MISS
+# (a real filter or dispatch trigger read as none) is the UNSAFE direction, and a false report the price: one red case
+# naming the line, on the pull request that edited the workflow.
+#
+# THE RULE IT ENFORCES: workflow `on:` blocks are written in BLOCK form with ONE-LINE values. Every other form is
+# returned as `unread: <line>`, never skipped. A CLOSED line cannot open anything a later line would continue: no
+# backslash, no unpaired quote, no brace, no block indicator, no anchor, alias or tag; a quoted item holds no quote of
+# either kind and no `#`, so `_code`'s comment split cannot cut inside one that was accepted. The six rules:
+#   1. before `on:`, every code line is a top-level `key: plain words` line (a string opened there could hold a
+#      false `on:`);
+#   2. the `on:` line is exactly `on:`, at column 0, with no value; no such line is one unread entry;
+#   3. every code line of its block is a closed line; a tab in the indentation is unread;
+#   4. the lines at the block's first indent are the events, each exactly `name:`; a line indented less is unread;
+#   5. after the block, a top-level code line that is not a bare key, or is `on` again, is unread;
+#   6. under `pull_request`, the lines at its first descendant's indent are its keys (a dash, or less indent, is unread);
+#      the one whose key is `types` is the filter. Deeper lines are values and are not read.
+_KEYW = r"[A-Za-z_][A-Za-z_-]*"
+_BARE = r"[A-Za-z0-9_.][A-Za-z0-9_./*-]*"
+_ITEM = rf"""(?:{_BARE}|'[^'"\\#]*'|"[^'"\\#]*")"""
+_LIST = rf"\[\s*{_ITEM}(?:\s*,\s*{_ITEM})*\s*\]"
+_CLOSED = re.compile(rf"^(?P<dash>- +)?(?:(?P<key>{_KEYW}):(?: +(?:{_ITEM}|{_LIST}))?|(?P<item>{_ITEM}))$")
+_BEFORE_ON = re.compile(rf"^(?!on:){_KEYW}:(?: +[A-Za-z0-9_. -]+)?$")
+_BARE_KEY = re.compile(rf"^(?!on\s*:){_KEYW}:(?:\s|$)")
+NO_ON_LINE = "no top-level `on:` line was read (workflow `on:` blocks are written in block form with one-line values)"
+
+
+def _on_events(text: str) -> tuple:
+    """(events, unread). events: [(name, [(indent, match, body)])], one per line at the `on:` block's first indent, with
+    the closed lines under it; name is None for an event line that is not exactly `name:`. unread: each line the reader
+    does not model, as its text. An empty `unread` means every line boundary read is a real one."""
+    lines, unread, state = [], [], "before"
     for raw in text.splitlines():
         line = _code(raw)
         if not line.strip():
             continue
-        if _indent(line) == 0:
-            m = re.match(r"""^(?:on|"on"|'on')\s*:\s*(.*)$""", line)
-            inside = bool(m)
-            if m and m.group(1):
-                out.append((1, m.group(1)))
+        lead, body = line[:len(line) - len(line.lstrip())], line.strip()
+        if state == "after":
+            if not lead and not _BARE_KEY.match(line):                    # rule 5
+                unread.append(body)
             continue
-        if inside:
-            out.append((_indent(line), line.strip()))
-    return out
-
-
-# A `pull_request` KEY, bare or quoted, anywhere on a line (a flow map `{pull_request: ...}` puts it mid-line);
-# `pull_request_target:` is not one.
-_PR_KEY = re.compile(r"""(?<![\w-])["']?pull_request["']?\s*:""")
-_TYPES_KEY = re.compile(r"""^["']?types["']?\s*:""")
-
-
-def _flow_value(rest: str) -> str:
-    """The value at the start of `rest` (the text after a key's colon on one line): it ends at a `,` or a closing
-    bracket at depth 0, so a later sibling in the same flow map is not part of it. A bracket or comma inside a quoted
-    string is text, not structure."""
-    depth, quote = 0, None
-    for i, ch in enumerate(rest):
-        if quote:
-            if ch == quote:
-                quote = None
-        elif ch in "\"'":
-            quote = ch
-        elif ch in "[{":
-            depth += 1
-        elif ch in "]}":
-            if depth == 0:
-                return rest[:i]
-            depth -= 1
-        elif ch == "," and depth == 0:
-            return rest[:i]
-    return rest
+        if lead.strip(" "):                                               # rule 3: a tab in the indentation
+            unread.append(body)
+            continue
+        if state == "before":
+            if line == "on:":                                             # rule 2
+                state = "inside"
+            elif lead or not _BEFORE_ON.match(line):                      # rule 1
+                unread.append(body)
+            continue
+        if not lead:                                                      # the block ends here
+            state = "after"
+            if not _BARE_KEY.match(line):                                 # rule 5
+                unread.append(body)
+            continue
+        m = _CLOSED.match(body)                                           # rule 3
+        if not m or (m.group("item") and not m.group("dash")):
+            unread.append(body)
+            continue
+        lines.append((len(lead), m, body))
+    if state == "before":                                                 # rule 2
+        unread.append(NO_ON_LINE)
+    events = []
+    first = lines[0][0] if lines else None
+    for ind, m, body in lines:
+        if ind < first:                                                   # rule 4
+            unread.append(body)
+        elif ind == first:
+            exact = not m.group("dash") and m.group("key") and body == m.group("key") + ":"
+            if not exact:                                                 # rule 4
+                unread.append(body)
+            events.append((m.group("key") if exact else None, []))
+        else:
+            events[-1][1].append((ind, m, body))
+    return events, unread
 
 
 def pull_request_types(text: str) -> list:
-    """Each `types:` filter under a `pull_request` trigger. A filter means some pull-request event starts NO run,
-    which this gate's rule does not model, so the case wants the repository's files to report none. Read in the
-    block form, the inline form (`pull_request: {types: [...]}`) and a flow map (`on: {pull_request: {types:
-    [...]}}`): a line whose `pull_request` VALUE on that line holds `types` is reported (`_flow_value`; a sibling
-    trigger's `types` is not the pull_request value's)."""
-    found, pr_indent = [], None
-    for ind, line in _on_block(text):
-        if pr_indent is not None and ind <= pr_indent:
-            pr_indent = None
-        m = _PR_KEY.search(line)
-        if m:
-            if re.search(r"\btypes\b", _flow_value(line[m.end():])):
-                found.append(line)
-            if m.start() == 0:
-                pr_indent = ind
+    """Each `types:` filter line under the `pull_request` event (`types: [opened]`), after one `unread: <line>` per line
+    the closed-line reader does not model. A filter means some pull-request event starts NO run, which the gate's rule
+    does not model, so the case wants the repository's files to return `[]`."""
+    events, unread = _on_events(text)
+    found = [f"unread: {u}" for u in unread]
+    for name, kids in events:
+        if name != "pull_request" or not kids:
             continue
-        if pr_indent is not None and _TYPES_KEY.match(line):
-            found.append(line)
+        depth = kids[0][0]
+        for ind, m, body in kids:
+            if ind > depth:                                               # a value, not read
+                continue
+            if ind < depth or m.group("dash") or not m.group("key"):      # rule 6
+                found.append(f"unread: {body}")
+            elif m.group("key") == "types":
+                found.append(body)
     return found
 
 
 def dispatch_triggers(text: str) -> list:
-    """Each `workflow_dispatch` trigger in the `on:` block (a manual start the gate does not count)."""
-    return [line for _, line in _on_block(text) if re.search(r"\bworkflow_dispatch\b", line)]
+    """`workflow_dispatch:` for each event of that name in the `on:` block (a manual start the gate does not count),
+    after one `unread: <line>` per line the closed-line reader does not model."""
+    events, unread = _on_events(text)
+    return [f"unread: {u}" for u in unread] + ["workflow_dispatch:" for name, _ in events if name == "workflow_dispatch"]
 
 
 def _shards(text: str, job: str) -> list:
@@ -792,39 +827,152 @@ def _self_test_body() -> int:
     err = scan_err(ci_schedule_parallel, "jobs:\n")
     case("row 10: no schedule max-parallel value is CannotRun", "0 schedule `max-parallel`" in err, True)
 
+    # rows 11-12: the trigger scans (Phase 6 REDESIGN,
+    # docs/reviews/architecture-review-2026-12-04-build-811-trigger-scan.md). A MISS is the unsafe direction and a false
+    # report the price, so every form the closed-line reader does not model is pinned as a REPORT: `unread: <line>`
+    # entries. `unread only` = a non-empty answer whose every entry is unread.
+    def unread_only(out):
+        return bool(out) and all(x.startswith("unread: ") for x in out)
+
     fixture_types = "name: X\non:\n  pull_request:\n    types: [ready_for_review]\n    branches: [master]\njobs:\n  a:\n    types: x\n"
-    case("row 11: a types: filter under pull_request is reported",
+    case("row 11: a types: filter under pull_request is reported, nothing unread",
          pull_request_types(fixture_types), ["types: [ready_for_review]"])
-    case("row 11: an inline pull_request types filter is reported",
-         pull_request_types("on:\n  pull_request: {types: [opened]}\n"), ["pull_request: {types: [opened]}"])
+    case("row 11: a types: filter written as a block list is reported",
+         pull_request_types("on:\n  pull_request:\n    types:\n      - opened\n"), ["types:"])
     case("row 11: a types: line outside the on: block is not reported",
          pull_request_types("on:\n  pull_request:\n    branches: [master]\njobs:\n  a:\n    types: [x]\n"), [])
     case("row 11: a deeper types: line after the on: block closed is not reported",
          pull_request_types("on:\n  pull_request:\n    branches: [master]\njobs:\n    types: [x]\n"), [])
-    case("row 11: a flow-map on: {pull_request: {types: [...]}} is reported",
-         pull_request_types("on: {pull_request: {types: [opened]}}\n"), ["{pull_request: {types: [opened]}}"])
-    case("row 11: a double-quoted \"pull_request\" key's types: is reported",
-         pull_request_types('on:\n  "pull_request":\n    types: [opened]\n'), ["types: [opened]"])
-    case("row 11: a single-quoted 'pull_request' key's inline types is reported",
-         pull_request_types("on:\n  'pull_request': {types: [opened]}\n"), ["'pull_request': {types: [opened]}"])
     case("row 11: a types: under a sibling trigger after pull_request is not reported",
          pull_request_types("on:\n  pull_request:\n    branches: [master]\n  issues:\n    types: [opened]\n"), [])
-    case("row 11: a flow-map sibling trigger's types is not pull_request's",
-         pull_request_types("on: {pull_request: {}, issues: {types: [opened]}}\n"), [])
-    case("row 11: a filtered flow-map pull_request before a filtered sibling is reported once",
-         pull_request_types("on: {pull_request: {types: [opened]}, issues: {types: [closed]}}\n"),
-         ["{pull_request: {types: [opened]}, issues: {types: [closed]}}"])
-    case("row 11: a quoted bracket inside the pull_request value does not end it",
-         pull_request_types('on: {pull_request: {branches: ["a}b"], types: [opened]}}\n'),
-         ['{pull_request: {branches: ["a}b"], types: [opened]}}'])
     case("row 11: a types: under pull_request_target is not reported",
          pull_request_types("on:\n  pull_request_target:\n    types: [opened]\n"), [])
-    for wf in ("ci.yml", "schema-gates.yml", "strace-measure.yml"):
-        wf_text = (WORKFLOWS / wf).read_text()
-        case(f"row 11: the repository's {wf} has no pull_request types: filter", pull_request_types(wf_text), [])
-        case(f"row 11: the repository's {wf} with a types: injected under its pull_request reports it",
-             pull_request_types(wf_text.replace("\n  pull_request:\n", "\n  pull_request:\n    types: [opened]\n", 1)),
-             ["types: [opened]"])
+    case("row 11: paths items src/types/** and - types: x under pull_request are values, not read",
+         pull_request_types("on:\n  pull_request:\n    paths:\n      - src/types/**\n      - types: x\n"), [])
+    case("row 11: branches: [types] is a value, not a filter",
+         pull_request_types("on:\n  pull_request:\n    branches: [types]\n"), [])
+    case("row 11: a bare pull_request: with no children reports nothing",
+         pull_request_types("on:\n  pull_request:\n  push:\n"), [])
+    # round 1's forms: each is now REPORTED as unread, never read as a filter or as none
+    case("row 11: an inline pull_request: {types: [...]} is reported as unread",
+         pull_request_types("on:\n  pull_request: {types: [opened]}\n"), ["unread: pull_request: {types: [opened]}"])
+    case("row 11: a flow-map on: {pull_request: {types: [...]}} is reported as unread",
+         pull_request_types("on: {pull_request: {types: [opened]}}\n"),
+         ["unread: on: {pull_request: {types: [opened]}}", f"unread: {NO_ON_LINE}"])
+    case("row 11: a double-quoted \"pull_request\" key is reported as unread",
+         pull_request_types('on:\n  "pull_request":\n    types: [opened]\n'),
+         ['unread: "pull_request":', "unread: types: [opened]"])
+    case("row 11: a single-quoted 'pull_request' key's inline value is reported",
+         unread_only(pull_request_types("on:\n  'pull_request': {types: [opened]}\n")), True)
+    # R2-CX-M1: the sibling's filter is never pull_request's; the flow form is reported as unread (the stated price)
+    case("row 11: R2-CX-M1 on: {pull_request: {}, issues: {types: [opened]}} is unread only",
+         unread_only(pull_request_types("on: {pull_request: {}, issues: {types: [opened]}}\n")), True)
+    case("row 11: a filtered flow-map pull_request before a filtered sibling is reported",
+         unread_only(pull_request_types("on: {pull_request: {types: [opened]}, issues: {types: [closed]}}\n")), True)
+    case("row 11: a quoted bracket inside the pull_request value is reported",
+         unread_only(pull_request_types('on: {pull_request: {branches: ["a}b"], types: [opened]}}\n')), True)
+    # round 3 (R3-CL-L1..L4) and its note: each is a report, never a silent []
+    case("row 11: R3-CL-L1 an escaped quote in a flow value is reported",
+         unread_only(pull_request_types('on: {pull_request: {branches: ["a\\"}}, x"], types: [opened]}}\n')), True)
+    case("row 11: R3-CL-L2 an apostrophe in a plain scalar is reported",
+         unread_only(pull_request_types("on: {pull_request: {branches: [x'y, [z'], q], types: [opened]}}\n")), True)
+    case("row 11: R3-CL-L3 mismatched brackets are reported",
+         unread_only(pull_request_types("on: {pull_request: {branches: a]}, issues: {types: [x]}}\n")), True)
+    case("row 11: R3-CL-L4 a closed quote then a sibling filter is unread only",
+         unread_only(pull_request_types('on: {pull_request: {branches: ["a"]}, issues: {types: [x]}}\n')), True)
+    case("row 11: R3-CL-L4 single quotes then a sibling filter is unread only",
+         unread_only(pull_request_types("on: {pull_request: {branches: ['a}']}, issues: {types: [x]}}\n")), True)
+    case("row 11: a ' #' inside a quoted string is reported",
+         unread_only(pull_request_types('on: {pull_request: {branches: ["a #b"], types: [opened]}}\n')), True)
+    # the seven misses the review found, plus a tab indent, no on:, a later `? on`
+    case("row 11: a flow map on the line after pull_request: is reported",
+         pull_request_types("on:\n  pull_request:\n    {types: [opened]}\n"), ["unread: {types: [opened]}"])
+    case("row 11: an escaped key \"pull\\x5frequest\" is reported",
+         pull_request_types('on:\n  "pull\\x5frequest":\n    types: [opened]\n'),
+         ['unread: "pull\\x5frequest":', "unread: types: [opened]"])
+    case("row 11: an alias value pull_request: *pr is reported",
+         pull_request_types("x: &pr\n  types: [opened]\non:\n  pull_request: *pr\n"),
+         ["unread: x: &pr", "unread: types: [opened]", "unread: pull_request: *pr"])
+    case("row 11: a complex key ? on is reported",
+         pull_request_types("? on\n: {pull_request: {types: [opened]}}\n"),
+         ["unread: ? on", "unread: : {pull_request: {types: [opened]}}", f"unread: {NO_ON_LINE}"])
+    case("row 11: a whole-document flow map is reported",
+         unread_only(pull_request_types("{on: {pull_request: {types: [opened]}}, jobs: {}}\n")), True)
+    case("row 11: a quoted string continued at column 0 is reported",
+         pull_request_types('on:\n  push:\n    branches: ["a\nb"]\n  pull_request:\n    types: [opened]\n'),
+         ['unread: branches: ["a', 'unread: b"]'])
+    case("row 11: a flow list continued at column 0 is reported",
+         pull_request_types("on:\n  push:\n    branches: [a,\nb]\n  pull_request:\n    types: [opened]\n"),
+         ["unread: branches: [a,", "unread: b]"])
+    case("row 11: a tab in the indentation is reported",
+         pull_request_types("on:\n\tpull_request:\n\t\ttypes: [opened]\n"),
+         ["unread: pull_request:", "unread: types: [opened]"])
+    case("row 11: no on: line at all is reported", pull_request_types("name: X\njobs:\n  a:\n"),
+         ["unread: a:", f"unread: {NO_ON_LINE}"])
+    case("row 11: a later ? on duplicate is reported",
+         pull_request_types("on:\n  pull_request:\njobs:\n? on\n: {pull_request: {types: [opened]}}\n"),
+         ["unread: ? on", "unread: : {pull_request: {types: [opened]}}"])
+    case("row 11: a ? on right after the block is reported where the block ends",
+         pull_request_types("on:\n  push:\n? on\n: {pull_request: {types: [opened]}}\n"),
+         ["unread: ? on", "unread: : {pull_request: {types: [opened]}}"])
+    case("row 11: a second on: after the block is reported",
+         pull_request_types("on:\n  push:\njobs:\non:\n  pull_request:\n    types: [opened]\n"), ["unread: on:"])
+    case("row 11: a quoted \"types\" key is reported",
+         pull_request_types('on:\n  pull_request:\n    "types": [opened]\n'),
+         ['unread: "types": [opened]'])
+    case("row 11: types : with a space before the colon is reported",
+         pull_request_types("on:\n  pull_request:\n    types : [opened]\n"), ["unread: types : [opened]"])
+    # each rule, pinned where the others would not catch its loss
+    case("row 11: rule 1, a string opened before on: is reported",
+         pull_request_types('name: "x\non:\n  push:\njobs: y"\n"on":\n  pull_request:\n    types: [opened]\n'),
+         ['unread: name: "x', 'unread: "on":'])
+    case("row 11: rule 1, a top-level on: with a value is not the on: line",
+         pull_request_types("on: push\n"), ["unread: on: push", f"unread: {NO_ON_LINE}"])
+    case("row 11: rule 3, a bare item with no dash is unread",
+         pull_request_types("on:\n  push:\n    branches: a\n      b\n"), ["unread: b"])
+    case("row 11: rule 4, an event with a value is unread", pull_request_types("on:\n  pull_request: types\n"),
+         ["unread: pull_request: types"])
+    case("row 11: rule 4, an event indented less than the first is unread",
+         pull_request_types("on:\n    pull_request:\n  push:\n"), ["unread: push:"])
+    case("row 11: rule 6, a dashed line at pull_request's key depth is unread",
+         pull_request_types("on:\n  pull_request:\n    - types: [opened]\n"), ["unread: - types: [opened]"])
+    case("row 11: rule 6, a key shallower than pull_request's first is unread",
+         pull_request_types("on:\n  pull_request:\n      branches: [master]\n    types: [opened]\n"),
+         ["unread: types: [opened]"])
+    # the grammar's alternatives, each pinned at its edge
+    case("row 11: grammar, an alias is not a bare item",
+         pull_request_types("on:\n  push:\n    branches: *b\n"), ["unread: branches: *b"])
+    case("row 11: grammar, a single-quoted item holds no double quote",
+         pull_request_types("on:\n  push:\n    branches: ['a\"b']\n"), ["unread: branches: ['a\"b']"])
+    case("row 11: grammar, a double-quoted item holds no backslash",
+         pull_request_types('on:\n  push:\n    branches: ["a\\\\"]\n  pull_request:\n    types: [opened]\n'),
+         ['unread: branches: ["a\\\\"]', "types: [opened]"])
+    case("row 11: grammar, a flow list holds only items",
+         pull_request_types("on:\n  push:\n    branches: [a, {b: c}]\n"),
+         ["unread: branches: [a, {b: c}]"])
+    # the price, pinned so a change in it shows as a red case
+    case("row 11: the price, on: push is unread only", unread_only(pull_request_types("on: push\n")), True)
+    case("row 11: the price, on: [push, pull_request] is unread only",
+         unread_only(pull_request_types("on: [push, pull_request]\n")), True)
+    case("row 11: the price, a block sequence under on: is unread only",
+         pull_request_types("on:\n  - push\n  - pull_request\n"), ["unread: - push", "unread: - pull_request"])
+    # row 11's "the repository's own workflow files": every .yml/.yaml in the directory, however many there are
+    wfs = sorted(list(WORKFLOWS.glob("*.yml")) + list(WORKFLOWS.glob("*.yaml")))
+    case("row 11: the workflow directory holds at least one .yml/.yaml file", bool(wfs), True)
+    injected = set()
+    for p in wfs:
+        wf_text = p.read_text()
+        case(f"row 11: the repository's {p.name} reads clean, no filter and nothing unread",
+             pull_request_types(wf_text), [])
+        case(f"row 11: the repository's {p.name} dispatch scan reads nothing unread",
+             [x for x in dispatch_triggers(wf_text) if x.startswith("unread: ")], [])
+        if "\n  pull_request:\n" in wf_text:
+            injected.add(p.name)
+            case(f"row 11: the repository's {p.name} with a types: injected under its pull_request reports it",
+                 pull_request_types(wf_text.replace("\n  pull_request:\n", "\n  pull_request:\n    types: [opened]\n", 1)),
+                 ["types: [opened]"])
+    case("row 11: the three known workflows were each read and injected",
+         {"ci.yml", "schema-gates.yml", "strace-measure.yml"} <= injected, True)
     case("row 12: workflow_dispatch under on: of CI is reported",
          dispatch_triggers("name: CI\non:\n  pull_request:\n  workflow_dispatch:\njobs:\n  a:\n"),
          ["workflow_dispatch:"])
@@ -832,6 +980,10 @@ def _self_test_body() -> int:
          dispatch_triggers("on:\n  # workflow_dispatch: is not here\n  pull_request:\n"), [])
     case("row 12: a workflow_dispatch key after the on: block closed is not reported",
          dispatch_triggers("on:\n  pull_request:\njobs:\n  workflow_dispatch:\n"), [])
+    case("row 12: an escaped \"workflow\\x5fdispatch\" key is reported",
+         dispatch_triggers('on:\n  "workflow\\x5fdispatch":\n  pull_request:\n'), ['unread: "workflow\\x5fdispatch":'])
+    case("row 12: on: [push, workflow_dispatch] is reported",
+         unread_only(dispatch_triggers("on: [push, workflow_dispatch]\n")), True)
     case("row 12: the real ci.yml has no dispatch trigger", dispatch_triggers(ci_text), [])
     case("row 12: the real ci.yml with a workflow_dispatch injected under on: reports it",
          dispatch_triggers(re.sub(r"^on:\n", "on:\n  workflow_dispatch:\n", ci_text, count=1, flags=re.M)),
