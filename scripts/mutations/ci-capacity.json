@@ -121,8 +121,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            return 2\n        for line in lines:\n",
-        "            return 0\n        for line in lines:\n"
+        "            return 2\n        except Exception as exc:",
+        "            return 0\n        except Exception as exc:"
       ]
     ],
     "expect": [
@@ -517,6 +517,19 @@
     ],
     "expect": [
       "T2 row 10: the pull-request query asks for OPEN pull requests"
+    ]
+  },
+  {
+    "name": "--status lets an unexpected crash escape",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)",
+        "        except KeyError as exc:                                  # noqa: BLE001 - a crash is CANNOT RUN (plan)"
+      ]
+    ],
+    "expect": [
+      "T2 row 7: a crash in --status (RuntimeError) returns 2, says CANNOT RUN and NOT RUN, names the type"
     ]
   }
 ]

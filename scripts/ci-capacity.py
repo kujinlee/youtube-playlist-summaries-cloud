@@ -1226,6 +1226,10 @@ def _task2_cases(case) -> None:
     rc = attempt(lambda: main(["--status"], run=fake({}, default=(0, "[" * 200000, "")), out=printed.append))
     case("T2 row 7: --status on JSON nested past the stack returns 2 and says CANNOT RUN",
          (rc, any("CANNOT RUN" in ln for ln in printed)), (2, True))
+    printed = []
+    rc = attempt(lambda: main(["--status"], run=fake({}, default=RuntimeError("boom")), out=printed.append))
+    case("T2 row 7: a crash in --status (RuntimeError) returns 2, says CANNOT RUN and NOT RUN, names the type",
+         (rc, any("CANNOT RUN" in ln and "NOT RUN" in ln and "RuntimeError" in ln for ln in printed)), (2, True))
     got = attempt(lambda: gh_runs(fake({"in_progress": [dict(row(42), databaseId="42")]})))
     case("T2 row 9: a string databaseId is CannotRun naming the field and the type",
          raised_cannot(got, "databaseId", "str"), True)
@@ -1253,6 +1257,10 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
             lines = status_lines(run if run is not None else deadline_run())
         except CannotRun as exc:
             out(f"ci-capacity --status: CANNOT RUN — {exc}. Treat the heavy-run count as NOT RUN.")
+            return 2
+        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)
+            out(f"ci-capacity --status: CANNOT RUN — crashed with {type(exc).__name__}: "
+                f"{' '.join(str(exc).split())[:200]}. Treat the heavy-run count as NOT RUN.")
             return 2
         for line in lines:
             out(line)
