@@ -362,5 +362,44 @@
     "expect": [
       "row 13: not_limited null is CannotRun naming not_limited"
     ]
+  },
+  {
+    "name": "the trigger scan reads the whole rest of the line, not the pull_request value",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "re.search(r\"\\btypes\\b\", _flow_value(line[m.end():]))",
+        "re.search(r\"\\btypes\\b\", line[m.end():])"
+      ]
+    ],
+    "expect": [
+      "row 11: a flow-map sibling trigger's types is not pull_request's"
+    ]
+  },
+  {
+    "name": "the pull_request value scan treats a quoted bracket as structure",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        elif ch in \"\\\"'\":\n            quote = ch\n",
+        "        elif False:\n            quote = ch\n"
+      ]
+    ],
+    "expect": [
+      "row 11: a quoted bracket inside the pull_request value does not end it"
+    ]
+  },
+  {
+    "name": "a not_limited row with an empty what is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or not row[\"what\"] or row[\"what\"] in seen:",
+        " or row[\"what\"] in seen:"
+      ]
+    ],
+    "expect": [
+      "row 13: a not_limited row with an empty what is CannotRun naming not_limited[0].what"
+    ]
   }
 ]

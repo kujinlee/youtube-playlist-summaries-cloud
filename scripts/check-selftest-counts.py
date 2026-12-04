@@ -187,7 +187,7 @@ POPULATION: frozenset[str] = frozenset({
     "check-agent-large-read.py",
     # ⟳ 2026-11-20 (backlog #685): pinned in the commit that creates it.
     "check-rm-backup.py",
-    # ⟳ 2026-12-04 (backlog #811 S1 Task 1): the CI capacity gate, pinned in the commit that creates it.
+    # ⟳ 2026-12-04 (backlog #811 S1 Task 1): the CI capacity gate, pinned in ddea6b83, a commit AFTER the one that created it.
     "ci-capacity.py",
     # ⟳ 2026-10-26 (backlog #223): pinned in the commit that creates it.
     "check-hook-commands.py",

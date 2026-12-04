@@ -24,7 +24,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 144 cases
+    python3 scripts/ci-capacity.py --self-test  # 148 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -546,19 +546,41 @@ _PR_KEY = re.compile(r"""(?<![\w-])["']?pull_request["']?\s*:""")
 _TYPES_KEY = re.compile(r"""^["']?types["']?\s*:""")
 
 
+def _flow_value(rest: str) -> str:
+    """The value at the start of `rest` (the text after a key's colon on one line): it ends at a `,` or a closing
+    bracket at depth 0, so a later sibling in the same flow map is not part of it. A bracket or comma inside a quoted
+    string is text, not structure."""
+    depth, quote = 0, None
+    for i, ch in enumerate(rest):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            if depth == 0:
+                return rest[:i]
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return rest[:i]
+    return rest
+
+
 def pull_request_types(text: str) -> list:
     """Each `types:` filter under a `pull_request` trigger. A filter means some pull-request event starts NO run,
     which this gate's rule does not model, so the case wants the repository's files to report none. Read in the
     block form, the inline form (`pull_request: {types: [...]}`) and a flow map (`on: {pull_request: {types:
-    [...]}}`): a line whose `pull_request` key is followed on that line by `types` is reported (a later sibling's
-    `types` in the same flow map is reported too: over-reporting only turns the case red)."""
+    [...]}}`): a line whose `pull_request` VALUE on that line holds `types` is reported (`_flow_value`; a sibling
+    trigger's `types` is not the pull_request value's)."""
     found, pr_indent = [], None
     for ind, line in _on_block(text):
         if pr_indent is not None and ind <= pr_indent:
             pr_indent = None
         m = _PR_KEY.search(line)
         if m:
-            if re.search(r"\btypes\b", line[m.end():]):
+            if re.search(r"\btypes\b", _flow_value(line[m.end():])):
                 found.append(line)
             if m.start() == 0:
                 pr_indent = ind
@@ -787,6 +809,14 @@ def _self_test_body() -> int:
          pull_request_types("on:\n  'pull_request': {types: [opened]}\n"), ["'pull_request': {types: [opened]}"])
     case("row 11: a types: under a sibling trigger after pull_request is not reported",
          pull_request_types("on:\n  pull_request:\n    branches: [master]\n  issues:\n    types: [opened]\n"), [])
+    case("row 11: a flow-map sibling trigger's types is not pull_request's",
+         pull_request_types("on: {pull_request: {}, issues: {types: [opened]}}\n"), [])
+    case("row 11: a filtered flow-map pull_request before a filtered sibling is reported once",
+         pull_request_types("on: {pull_request: {types: [opened]}, issues: {types: [closed]}}\n"),
+         ["{pull_request: {types: [opened]}, issues: {types: [closed]}}"])
+    case("row 11: a quoted bracket inside the pull_request value does not end it",
+         pull_request_types('on: {pull_request: {branches: ["a}b"], types: [opened]}}\n'),
+         ['{pull_request: {branches: ["a}b"], types: [opened]}}'])
     case("row 11: a types: under pull_request_target is not reported",
          pull_request_types("on:\n  pull_request_target:\n    types: [opened]\n"), [])
     for wf in ("ci.yml", "schema-gates.yml", "strace-measure.yml"):
@@ -874,6 +904,7 @@ def _self_test_body() -> int:
         ("not_limited []", setter("not_limited", []), "not_limited"),
         ("not_limited [1]", setter("not_limited", [1]), "not_limited[0]"),
         ("a not_limited row with no what", lambda d: d["not_limited"][1].pop("what"), "not_limited[1]"),
+        ("a not_limited row with an empty what", setter("not_limited", 0, "what", ""), "not_limited[0].what"),
         ("a not_limited row with an unknown key", setter("not_limited", 2, "extra", 1), "not_limited[2]"),
         ("a not_limited row with jobs \"6\"", setter("not_limited", 2, "jobs", "6"), "not_limited[2].jobs"),
         ("a not_limited row with both counts", setter("not_limited", 0, "jobs_at_once", 3), "not_limited[0]"),
