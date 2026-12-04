@@ -3,7 +3,7 @@
 > **Anchor:** `dev-speed` — **ADR:** none
 > **Goal:** A change gets its verdict as fast as the evidence allows, with mutation coverage identical.
 
-**Status:** 🟠 current — DRAFT plan, written 2026-12-04; round 9 (Claude, 1 BLOCKER: `$'\x67h' pr create` ran gh with `has_trigger` false, since ANSI-C quoting is QUOTING, not an expansion) folded into P20's literal class: each `$'…'` body is decoded as bash decodes it before the splice, an undecodable escape counts (Task 3 step 3, row 43's four new cases, two manifest rows; `unread` re-measured unchanged, 1,287); P20 (coordinator decision, owner AFK, owner may revisit): round 8 (Codex, 1 BLOCKER: `g\it` and `g\h` spellings were trigger-free because the trigger's word pattern split on the backslash) is folded to the spec's best-effort bound, after an over-approximating first fold measured `unread` at 41.5% of all commands: the trigger is sound for every LITERAL spelling (backslashes, quotes and the `$` of `$'…'` deleted, any letter case, then round 7's words by basename) and does not see a command word BUILT at run time (Task 3 step 3, rows 41 and 43; P4's early return is `has_trigger` itself; Task 5 row 32; P18 re-measured: `unread` 3.2% of all commands); P19 (coordinator decision, owner AFK): an `unread` start is refused at the limit and writes NO reservation below it (P18's stated alternative taken; Task 3 step 6, Task 4, Task 5 row 30); round 7 (Claude, 2 BLOCKERs: a stored message piped to `sh`, an editor set by the environment) folded by EXECUTING the second Phase 6's stop condition: the proofs are cut to a read-only `gh` allowlist and `batch-ci.py` without `--push`, under a whole-command rule (Task 3 step 5; P18's price re-measured); round 6 (Codex, 1 BLOCKER: `git grep -O<cmd>` executes) folded with an audit of every proof entry (Task 3 step 5); round 1 of its review folded the same day (Codex
+**Status:** 🟠 current — DRAFT plan, written 2026-12-04; round 10 (Codex, 1 BLOCKER: a comment line `# $'` misled both of round 9's `$'…'` pairings, so `g$'\x68' pr create` on the next line was trigger-free while bash ran gh) folded STRUCTURALLY by P21 (coordinator decision, owner AFK, owner may revisit): the trigger's two readings are PAIRING-FREE (no quote is paired, so no comment, heredoc or substitution can mislead them), round 9's pairing reads and its doubt for an undecodable escape are deleted, and a DIFFERENTIAL FUZZ against real bash is the falsifier (Task 3 row 44: N 2,000, seed 811, 0 misses; round 9's code missed 235 of 1,626 bash starts at N 3,000); `unread` re-measured unchanged, 1,287 (3.21%); round 9 (Claude, 1 BLOCKER: `$'\x67h' pr create` ran gh with `has_trigger` false, since ANSI-C quoting is QUOTING, not an expansion) folded into P20's literal class: each `$'…'` body is decoded as bash decodes it before the splice, an undecodable escape counts (Task 3 step 3, row 43's four new cases, two manifest rows; `unread` re-measured unchanged, 1,287); P20 (coordinator decision, owner AFK, owner may revisit): round 8 (Codex, 1 BLOCKER: `g\it` and `g\h` spellings were trigger-free because the trigger's word pattern split on the backslash) is folded to the spec's best-effort bound, after an over-approximating first fold measured `unread` at 41.5% of all commands: the trigger is sound for every LITERAL spelling (backslashes, quotes and the `$` of `$'…'` deleted, any letter case, then round 7's words by basename) and does not see a command word BUILT at run time (Task 3 step 3, rows 41 and 43; P4's early return is `has_trigger` itself; Task 5 row 32; P18 re-measured: `unread` 3.2% of all commands); P19 (coordinator decision, owner AFK): an `unread` start is refused at the limit and writes NO reservation below it (P18's stated alternative taken; Task 3 step 6, Task 4, Task 5 row 30); round 7 (Claude, 2 BLOCKERs: a stored message piped to `sh`, an editor set by the environment) folded by EXECUTING the second Phase 6's stop condition: the proofs are cut to a read-only `gh` allowlist and `batch-ci.py` without `--push`, under a whole-command rule (Task 3 step 5; P18's price re-measured); round 6 (Codex, 1 BLOCKER: `git grep -O<cmd>` executes) folded with an audit of every proof entry (Task 3 step 5); round 1 of its review folded the same day (Codex
 X1–X7, Claude H1–H5, M1–M7, L1–L6); round 2 (Codex F1–F7) folded the same day; round 3 (Claude C1–C7) and the Phase 6 architecture review on
 `fail_closed` and `s1b_probe` (`docs/reviews/architecture-review-2026-12-04-plan-811-fail-closed-s1b-probe.md`)
 folded the same day; round 4 (Codex B1, B2) folded; round 5 (Claude R5-1..R5-4) and the SECOND Phase 6
@@ -113,8 +113,8 @@ owns the code (the row is cited).
    holds no trigger at all (`python3 foo.py --push`, `batch-ci.py plan --push`). Text that holds a trigger
    and has no proof COUNTS, `git commit -m "push fix"` and `grep 'git push' file` included since round 7:
    that is P18's stated price (Task 3 row 40), not a defect. Since P20 the trigger reads WORDS of the text
-   with quotes and backslashes deleted, in any letter case (Task 3 step 3), so `g\h pr create` triggers and
-   `echo high`, `git checkout gh-pages` and `echo $HOME` do not (rows 41, 43).
+   in two pairing-free readings (P21), in any letter case (Task 3 step 3), so `g\h pr create` triggers and
+   `echo high`, `git checkout gh-pages` and `echo $HOME` do not (rows 41, 43, 44).
    (Task 3, rows 19, 30, 38–43.)
    Through the REAL wrapper, a proven command is admitted: the wrapper holds no decision of its own, so there
    is nothing in it to misread (round-2 F1, Phase 6; Task 5 row 21).
@@ -144,9 +144,10 @@ Each is a fork the spec leaves open. Marked where it is used.
 | P14 | The lock is taken with `LOCK_NB` and retried until a 15-second lock deadline; the whole invocation (lock wait plus `gh` and `git`) has a 40-second deadline, below the hook's 60-second timeout; a self-test case asserts both numbers against `.claude/settings.json` | a hook killed by its timeout is non-blocking, so the script must give up first and deny (round-1 M1, X note) |
 | P15 | The reservation records the hook's `tool_use_id`; a PostToolUseFailure hook releases the reservations of a call that failed. Built in S1 only if Task 5 Step 1 measures the `tool_use_id` seam; otherwise a failed command's reservation lives to 600 seconds, the refusal prints `--release <id>`, and the docstring says so | a command that never ran must not block the clone for ten minutes (round-1 M2) |
 | P16 | A command's starts are decided together: reservations are written only when EVERY start of the command is admitted | a refused compound command must leave no reservation behind (round-1 M2) |
-| P18 | **The command reader is INVERTED** (second Phase 6). A segment whose text SPELLS a start (`has_trigger`, Task 3 step 3, P20: the word `gh`, or a word `git` with a later word `push`, by basename and in any letter case, after each `$'…'` body is decoded as bash decodes it (round 9; an undecodable escape counts) and backslashes, quotes and the `$` of `$'…'`/`$"…"` are deleted; anywhere, in a substitution or a heredoc body too) COUNTS unless Task 3 step 5 PROVES it starts nothing. What is neither read as a start nor proven is kind `unread`: `counts=True`, `branch=None`, refused at the limit and, since P19, never reserved. **The price:** a command that only mentions the words and has no proof (`rg -n 'git push' docs`, `grep 'git push' f`, `git commit -m "… git push …"`, `python3 x.py --pr $(gh pr view 7 …)`) is refused at the limit, and below it is admitted with no reservation (P19: the price below the limit is zero). MEASURED on a PROTOTYPE (not the built reader) over 40,051 distinct `Bash` commands of this project's recent session transcripts, 3,325 of which pass P4's early return. With round 7's two proofs and whole-command rule: 785 read as a start, 904 proven, **1,289 `unread`** (38.8% of the 3,325; 3.2% of all). With round 6's proof list it was 805 / 2,025 / 148 (4.5%). Of the 1,141 that moved, 1,121 were proven before and 20 read as a start (a start beside an unread segment now reports the command as unread, which still counts). The cause counts overlap (a command has several): a `git` segment no longer proven, a `python3` segment, a file write, `sed`/`awk`/`sort`/`uniq` in a pipeline. One owner's commands, so a bound on nothing else. **The price rose about ninefold** in commands refused at the limit. **Round 8's first fold over-approximated the trigger and was withdrawn** (P20: 41.5% of all commands `unread`). **P20's literal-spelling trigger, re-measured** (the same prototype and the same 40,051 commands, the trigger swapped, counts only; P4's early return is `has_trigger` itself): `has_trigger` true for 3,078 (round 7: 3,081), 785 read as a start, 904 proven, **1,287 `unread`** (3.2% of ALL commands; round 7: 1,289), 37,075 trigger-free. No command gains the trigger; three lose it, each where a deleted quote or backslash joins a letter to the word (`gh\b` in a `grep` pattern twice, `push's` in heredoc prose once), none a command word. Below the limit it was a null-branch reservation to 600 seconds per command until P19 took the stated alternative: an `unread` start is refused at the limit and reserves NOTHING below it (P6's shape), so the price below the limit is zero and a wrapper-hidden start is unreserved until its run appears | five rounds found a new surface form each round (ten findings; round 5's was a BLOCKER): a reader that must recognise a wrapper to see a start fails OPEN on every wrapper it has not met. Inverted, an unknown wrapper costs a refusal, never an admission. The spec permits it: §5.4 says the hook "reads the text of the outer command" and "when in doubt it counts", and no FAILS IF clause forbids refusing a command that starts nothing; `block-default-branch-push.sh` already refuses shell syntax it cannot read (PR #542) |
+| P18 | **The command reader is INVERTED** (second Phase 6). A segment whose text SPELLS a start (`has_trigger`, Task 3 step 3, P20: the word `gh`, or a word `git` with a later word `push`, by basename and in any letter case, in either of two PAIRING-FREE readings (P21: one deletes backslashes, quotes and the `$` before a quote; one deletes the quotes and that `$` and decodes every backslash escape wherever it sits); anywhere, in a substitution or a heredoc body too) COUNTS unless Task 3 step 5 PROVES it starts nothing. What is neither read as a start nor proven is kind `unread`: `counts=True`, `branch=None`, refused at the limit and, since P19, never reserved. **The price:** a command that only mentions the words and has no proof (`rg -n 'git push' docs`, `grep 'git push' f`, `git commit -m "… git push …"`, `python3 x.py --pr $(gh pr view 7 …)`) is refused at the limit, and below it is admitted with no reservation (P19: the price below the limit is zero). MEASURED on a PROTOTYPE (not the built reader) over 40,051 distinct `Bash` commands of this project's recent session transcripts, 3,325 of which pass P4's early return. With round 7's two proofs and whole-command rule: 785 read as a start, 904 proven, **1,289 `unread`** (38.8% of the 3,325; 3.2% of all). With round 6's proof list it was 805 / 2,025 / 148 (4.5%). Of the 1,141 that moved, 1,121 were proven before and 20 read as a start (a start beside an unread segment now reports the command as unread, which still counts). The cause counts overlap (a command has several): a `git` segment no longer proven, a `python3` segment, a file write, `sed`/`awk`/`sort`/`uniq` in a pipeline. One owner's commands, so a bound on nothing else. **The price rose about ninefold** in commands refused at the limit. **Round 8's first fold over-approximated the trigger and was withdrawn** (P20: 41.5% of all commands `unread`). **P20's literal-spelling trigger, re-measured** (the same prototype and the same 40,051 commands, the trigger swapped, counts only; P4's early return is `has_trigger` itself): `has_trigger` true for 3,078 (round 7: 3,081), 785 read as a start, 904 proven, **1,287 `unread`** (3.2% of ALL commands; round 7: 1,289), 37,075 trigger-free. No command gains the trigger; three lose it, each where a deleted quote or backslash joins a letter to the word (`gh\b` in a `grep` pattern twice, `push's` in heredoc prose once), none a command word. Below the limit it was a null-branch reservation to 600 seconds per command until P19 took the stated alternative: an `unread` start is refused at the limit and reserves NOTHING below it (P6's shape), so the price below the limit is zero and a wrapper-hidden start is unreserved until its run appears | five rounds found a new surface form each round (ten findings; round 5's was a BLOCKER): a reader that must recognise a wrapper to see a start fails OPEN on every wrapper it has not met. Inverted, an unknown wrapper costs a refusal, never an admission. The spec permits it: §5.4 says the hook "reads the text of the outer command" and "when in doubt it counts", and no FAILS IF clause forbids refusing a command that starts nothing; `block-default-branch-push.sh` already refuses shell syntax it cannot read (PR #542) |
 | P19 | **An `unread` start is REFUSED AT THE LIMIT and writes NO reservation below it** (P6's shape; coordinator decision 2026-12-04, owner AFK, owner may revisit). Below the limit it is admitted, nothing is written, no `--release` is owed, and a later sibling of the same command does not count it as a provisional reservation (Task 4). At the limit `decide` refuses it like any counted start, with the ordinary refusal text naming `ALLOW_CI_OVER_CAPACITY=1` (Task 5). Under the override it is admitted and still writes nothing. The cost, stated: a real start hidden behind a wrapper (`sudo gh pr create`, `bash -c '…'`, `( cd x && git push … )`) below the limit is unreserved until its run appears, so a second start in the same clone in that window can be admitted; Task 8's "more heavy runs than the limit" line is the lagging check (*Bounds*) | round 7's fold measured `unread` at 1,289 of 3,325 trigger-bearing commands (38.8%) of one owner's corpus (P18); a 600-second null-branch reservation for each would throttle ordinary work, and dev speed is the owner's first priority. It does NOT change the spec's doubt list: §5.1 ("When in doubt it counts") names a pushed commit the hook cannot resolve from the refspec, a fetch that fails, and a `merge-tree` exit other than 0 or 1. Each is a `git push` READ by Task 3's precise reader, never `unread` (an unresolvable refspec: step 4's last sentence, row 11's first command, row 25; a failed fetch or a `merge-tree` exit other than 0 or 1: *How a push is classified* step 4), so each still counts and still reserves. The spec's reservation (§5.2) is for a start the gate reads; a start inside a wrapper or a script is §5.1's and §5.4's stated bound ("It does not see a `git push` or a `gh` call made INSIDE a Python or shell script"), and §5.4's FAILS IF covers the §5.1 commands "typed as the outer command", which `unread` is not |
-| P20 | **The trigger is SOUND for every LITERAL spelling of a start word and does not see a command word BUILT at run time** (coordinator decision 2026-12-04, owner AFK, owner may revisit; the soundness is the decision's intent, TESTED on Task 3 row 43's eleven spellings, not proven for every spelling). Before matching, `has_trigger` decodes each ANSI-C quoted `$'…'` body as bash does (round 9: `$'…'` is QUOTING, so `$'\x67h'` is a literal spelling of `gh`; an escape it cannot decode counts, doubt) and then deletes backslashes (a backslash-newline pair first), single and double quotes and the `$` of `$'…'`/`$"…"`, lower-cases the text, and then matches round 7's WORDS (`[A-Za-z0-9_./+-]+`, a `/`-prefixed path reduced to its last part): `gh`, or `git` with a later word `push`. So `g\it push`, `'g'it push`, `"g"h pr create`, `GIT push`, `G\H pr create`, `$'\x67h' pr create` and `$'\147h' pr create` trigger (Task 3 row 43). A word built by an expansion, a brace, a glob or an alias (`G=gi; ${G}t push`, `g{h,} pr create`, `/usr/local/bin/g? pr create`) is NOT seen (Task 3 row 41, *Bounds*); the lagging check is Task 8's "more heavy runs than the limit" line. The whole-command no-execute rule for PROOFS (Task 3 step 5) is unchanged: it decides whether a TRIGGERED command is proven, not whether a command triggers. | The spec bounds the gate as best-effort on the OUTER command text: §4.2 "best-effort with §5.1's bound: `python -c`, a wrapper script or an alias is not seen"; §5.1 "It reads the text of the outer command. It does not see a `git push` or a `gh` call made INSIDE a Python or shell script, behind an alias"; §5.4's FAILS IF covers the §5.1 commands "typed as the outer command". A literal spelling IS the outer command typed, so it must be seen (the round-8 BLOCKER); a word the shell builds is the same "not seen" class as an alias or a wrapper script. **The measured price of each option** (the r7 prototype, NOT the built reader, the same 40,051 distinct commands, counts only; `unread` is what is refused at the limit): round 7's words, 3,081 triggered / 1,289 `unread` (3.2% of all); round 8's over-approximation (substrings plus every `$`, backtick, brace, glob, shell name, `eval`/`source`/`.`, `xargs`, `alias`, `shopt`), 20,207 / 16,635 (41.5%), so about 2 in 5 ordinary commands (`echo $HOME`, `ls *`) refused at the limit, against dev speed, the owner's first priority; P20 with WORDS, 3,078 / 1,287 (3.2%); P20 with case-insensitive SUBSTRINGS of the same spliced text, 5,472 / 2,774 (6.9%), 3.7 points more than words, so words were kept; round 9's `$'…'` decode, re-measured the same way, 3,078 / 1,287 (3.21%), no command gains or loses the trigger (426 of the 40,051 hold `$'`, none an undecodable escape) |
+| P20 | **The trigger is SOUND for every LITERAL spelling of a start word and does not see a command word BUILT at run time** (coordinator decision 2026-12-04, owner AFK, owner may revisit; the soundness is the decision's intent, TESTED on Task 3 row 43's fourteen spellings and row 44's differential fuzz against bash, not proven for every spelling). Before matching, `has_trigger` takes two PAIRING-FREE readings of the text (P21, round 10; round 9's pairing of `$'…'` bodies is deleted): A deletes backslashes, single and double quotes and the `$` before a quote; B deletes the same quotes and `$` and decodes every backslash escape wherever it sits (round 9: `$'…'` is QUOTING, so `$'\x67h'` is a literal spelling of `gh`). It lower-cases each reading, and then matches round 7's WORDS (`[A-Za-z0-9_./+-]+`, a `/`-prefixed path reduced to its last part): `gh`, or `git` with a later word `push`. So `g\it push`, `'g'it push`, `"g"h pr create`, `GIT push`, `G\H pr create`, `$'\x67h' pr create` and `$'\147h' pr create` trigger (Task 3 row 43). A word built by an expansion, a brace, a glob or an alias (`G=gi; ${G}t push`, `g{h,} pr create`, `/usr/local/bin/g? pr create`) is NOT seen (Task 3 row 41, *Bounds*); the lagging check is Task 8's "more heavy runs than the limit" line. The whole-command no-execute rule for PROOFS (Task 3 step 5) is unchanged: it decides whether a TRIGGERED command is proven, not whether a command triggers. | The spec bounds the gate as best-effort on the OUTER command text: §4.2 "best-effort with §5.1's bound: `python -c`, a wrapper script or an alias is not seen"; §5.1 "It reads the text of the outer command. It does not see a `git push` or a `gh` call made INSIDE a Python or shell script, behind an alias"; §5.4's FAILS IF covers the §5.1 commands "typed as the outer command". A literal spelling IS the outer command typed, so it must be seen (the round-8 BLOCKER); a word the shell builds is the same "not seen" class as an alias or a wrapper script. **The measured price of each option** (the r7 prototype, NOT the built reader, the same 40,051 distinct commands, counts only; `unread` is what is refused at the limit): round 7's words, 3,081 triggered / 1,289 `unread` (3.2% of all); round 8's over-approximation (substrings plus every `$`, backtick, brace, glob, shell name, `eval`/`source`/`.`, `xargs`, `alias`, `shopt`), 20,207 / 16,635 (41.5%), so about 2 in 5 ordinary commands (`echo $HOME`, `ls *`) refused at the limit, against dev speed, the owner's first priority; P20 with WORDS, 3,078 / 1,287 (3.2%); P20 with case-insensitive SUBSTRINGS of the same spliced text, 5,472 / 2,774 (6.9%), 3.7 points more than words, so words were kept; round 9's `$'…'` decode, re-measured the same way, 3,078 / 1,287 (3.21%), no command gains or loses the trigger (426 of the 40,051 hold `$'`, none an undecodable escape); round 10's two pairing-free readings (P21), the same way, 3,078 / 1,287 (3.21%), no command gains or loses the trigger against round 9's, and no command triggers in reading A alone or in reading B alone |
+| P21 | **The trigger's readings are PAIRING-FREE; the falsifier is bash itself** (coordinator decision 2026-12-04, owner AFK, owner may revisit). Reading A deletes every `\`, `'`, `"` and a `$` before a quote, one character at a time. Reading B deletes the quotes and that `$`, then decodes EVERY backslash escape, left to right, wherever it sits: `\xHH`, `\NNN` (8 bits), `\uHHHH`, `\UHHHHHHHH` (a value past U+10FFFF or a surrogate keeps its digits), `\cX`, and any other `\X` as X (bash's unquoted reading; the controls `\t` `\n` … of `$'…'` are never a start word's letter, so reading `\t` as t loses nothing and keeps `g$'\x69'\t push`). A backslash-newline is a JOIN-OR-SPLIT mark (a continuation joins; the backslash ending a comment does not): a word is spelled when any run of consecutive pieces between marks spells it (`# x\⏎g$'\x69't push`). The trigger fires when either reading spells `gh`, or `git` then `push`. Round 9's lexical scan and plain pairing are DELETED, not kept as a third reading: their only job was soundness, which B carries without pairing, and they are the grammar-dependent part misled in rounds 8, 9 and 10 (measured: deleting them changes no command's trigger in the corpus). Round 9's DOUBT for an undecodable escape is withdrawn: bash keeps such an escape as written (MEASURED, bash 3.2.57: `$'\q'` is `\q`, `$'\x'` is `\x`, `$'\c'` is `\`), so its word holds a backslash and is never a start word; detecting it pairing-free would fire on every `\s` in a `grep` pattern. `echo $'\q'` is now trigger-free (row 41). Reading A is not load-bearing on any case found (corpus: no command triggers in A alone; the fuzz with A dropped: 0 misses at N 2,000), so no mutation names it; it is kept because it costs nothing measured. **Why B can differ from bash only by EXTRA letters** (argued, then tested by row 44, not proven): a word bash runs as a start is g h i t p u s (any case, or a path ending in them) between unquoted separators, each letter literal, `\L`, or a decoded `$'…'` escape, with only empty quotes and continuations between. B deletes the quotes, reads `\L` as L (no start letter opens a numeric escape: `\u` followed by `s` has no hex digit and reads as u), and decodes the same escape to the same letter, because deleting the closing quote lets a greedy decode run on only into a following hex or octal digit, and no start word has one after its first letter (h i t u s h are not in 0-9a-f) nor is a separator one: `$'\u67'` then `h` decodes as `gh` both ways; `$'\u67'a` would differ, but no start word has an `a`. Where a closing quote TRUNCATES bash's escape, bash yields at most a 1-hex-digit (under 0x10) or 2-octal-digit (under 64) value, a control character, never a letter, so that word is not a start and B's longer decode only adds letters. Where B decodes a backslash bash reads literally (inside `'…'`, in a comment, the second half of `\\`), bash's word holds a backslash and is no start; B's decode consumes only hex or octal digits, a `\c`'s one character (a separator becomes a control character, still a boundary), or one character it returns unchanged, so it never removes a start letter or a separator. bash 3.2 does not decode `\u` at all (MEASURED: `$'\u67a'` is printed as written); B does, which only adds letters there. | round 10 was the fifth fix-induced BLOCKER in the classifier (rounds 6–10), and every one of rounds 8–10 had one shape: a read that PAIRS quotes needs bash's grammar (comments, heredocs, nesting) and a grammar it does not track misleads it. Tracking comments would move the hole to heredocs, `$(…)` and `case` patterns. A pairing-free read has no state for a context to mislead. The falsifier is not another hand-picked case: row 44 asks bash which spellings it runs |
 
 ---
 
@@ -250,105 +251,72 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
 def overlap_verdict(a: dict, b: dict, samples: list) -> str: ...   # S1b, Task 10 Step 0: "HELD" "OVERLAPPED" "STARVED" "CANCELLED" "INCONCLUSIVE"
 ```
 
-Two functions (with `has_trigger`'s helpers) are fixed as CODE, because every later rule leans on their exact
+Two functions (with `has_trigger`'s helpers, P21) are fixed as CODE, because every later rule leans on their exact
 behaviour (second Phase 6; both were run, with the cases named in the review document):
 
 ```python
 import re
 from concurrent.futures import ThreadPoolExecutor
 
-# ANSI-C quoting (P20, round 9): `$'…'` is QUOTING, decoded when bash reads the line, so its body is decoded
-# here as bash decodes it, before _SPLICE. One escape per match; the empty last branch is a lone backslash
-# bash cannot decode (`\q`, `\x` with no digit), which is doubt. `\NNN` keeps 8 bits, as bash does.
-_ANSI = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
-_ESC = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|c(.)"
-                  r"|([abeEfnrtv\\'\"?])|)", re.S)
-_ONE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
-# What bash deletes inside a word before it runs it (P20): a backslash-newline pair, any other backslash,
-# single and double quotes, and the `$` of `$'…'` and `$"…"`. Deleted, so `g\it` and `'g'it` read as git.
-_SPLICE = re.compile(r"\\\n|[\\'\"]|\$(?=['\"])")
-_WORD = re.compile(r"[A-Za-z0-9_./+-]+")
-
-
-class _Undecodable(Exception):
-    pass
+# Two PAIRING-FREE readings (P20, P21, round 10). Neither pairs a quote, so no comment, heredoc, substitution
+# or `case` pattern can mislead it: each looks at one character, or one backslash escape, at a time.
+# Reading A deletes every backslash, single and double quote, and the `$` before a quote.
+_A = re.compile(r"[\\'\"]|\$(?=['\"])")
+# Reading B deletes the quotes and that `$`, then decodes EVERY backslash escape wherever it sits, left to
+# right, as ANSI-C quoting would: `\xHH` `\NNN` `\uHHHH` `\UHHHHHHHH` `\cX`, a backslash-newline, and any
+# other `\X` as X (bash's unquoted reading; the controls `\t` `\n` … of `$'…'` are never a start word's
+# letter, so reading them as letters loses nothing). An escape past U+10FFFF or a surrogate keeps its digits.
+_QUOTES = re.compile(r"['\"]|\$(?=['\"])")
+_ESC = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|c(.)|(\n)|(.)?)",
+                  re.S)
+# A backslash-newline is a line continuation (deleted) or, at the end of a comment, a backslash then a
+# newline (a word boundary). Pairing-free reading cannot tell which, so it is a JOIN-OR-SPLIT mark: a word
+# matches if any run of consecutive pieces between marks spells it.
+_MARK = "\ue000"
+_WORD = re.compile(r"[A-Za-z0-9_./+\ue000-]+")
 
 
 def _escape(m):
-    x, o, u, big, c, one = m.groups()
+    x, o, u, big, c, nl, one = m.groups()
     if x or o:
         return chr(int(x, 16) if x else int(o, 8) & 0xFF)
     if u or big:
         n = int(u or big, 16)
-        if n > 0x10FFFF or 0xD800 <= n <= 0xDFFF:
-            raise _Undecodable
-        return chr(n)
+        return (u or big) if n > 0x10FFFF or 0xD800 <= n <= 0xDFFF else chr(n)
     if c is not None:
         return chr(ord(c) & 0x1F)
-    if one is None:
-        raise _Undecodable
-    return _ONE.get(one, one)
+    if nl:
+        return _MARK
+    return one or ""
 
 
-def _decode(body):
-    """A `$'…'` body as bash decodes it. Raises _Undecodable."""
-    return _ESC.sub(_escape, body)
+def _reading_a(text):
+    return _A.sub("", text)
 
 
-def _lexed(text):
-    """The text with each `$'…'` that bash would read as ANSI-C quoting replaced by its decoded body: a
-    lexical scan that skips single quotes, double quotes and backslash pairs (no heredoc, comment or nested
-    substitution is tracked; `_ANSI`'s plain left-to-right pairing is the second read). Raises _Undecodable."""
-    out, i, quote = [], 0, None
-    while i < len(text):
-        ch = text[i]
-        if quote == "'" or (quote == '"' and ch != "\\"):
-            quote = None if ch == quote else quote
-            out.append(ch)
-            i += 1
-        elif ch == "\\":
-            out.append(text[i:i + 2])
-            i += 2
-        elif text.startswith("$'", i) and _ANSI.match(text, i):
-            m = _ANSI.match(text, i)
-            out.append(_decode(m.group(1)))
-            i = m.end()
-        else:
-            quote = ch if ch in "'\"" else None
-            out.append(ch)
-            i += 1
-    return "".join(out)
-
-
-def _paired(text):
-    """`_ANSI`'s plain pairing, an escape it cannot decode kept as written (a read that only adds triggers)."""
-    def body(m):
-        try:
-            return _decode(m.group(1))
-        except _Undecodable:
-            return m.group(0)
-    return _ANSI.sub(body, text)
+def _reading_b(text):
+    return _ESC.sub(_escape, _QUOTES.sub("", text))
 
 
 def _spells(text):
-    words = [w.lower() for w in _WORD.findall(_SPLICE.sub("", text))]
-    progs = [w.rsplit("/", 1)[-1] for w in words]
-    if "gh" in progs:
+    """`gh`, or `git` with a later `push`, as WORDS of the text, lower-cased, `/`-paths by their last part."""
+    found = []                                                   # (word, first piece, last piece) in order
+    for w in _WORD.findall(text.lower()):
+        pieces = w.split(_MARK)
+        for i in range(len(pieces)):
+            for j in range(i, len(pieces)):
+                found.append(("".join(pieces[i:j + 1]).rsplit("/", 1)[-1], len(found), j))
+    if any(p == "gh" for p, _, _ in found):
         return True
-    return any(p == "git" and "push" in words[i + 1:] for i, p in enumerate(progs))
+    return any(p == "git" and any(q == "push" for q, _, _ in found[k + 1:]) for p, k, _ in found)
 
 
 def has_trigger(text):
-    """True when the text SPELLS a CI-start word pair: `gh`, or `git` with a later word `push`, after `$'…'`
-    decoding, quote and backslash removal, in any letter case, wherever it sits (quoted, wrapped, nested); and
-    True when a `$'…'` holds an escape bash cannot decode (doubt counts). A command word BUILT at run time (an
-    expansion, a brace, a glob, an alias) is not spelled, so not seen: the spec's best-effort bound."""
-    try:
-        lexed = _lexed(text)
-    except _Undecodable:
-        return True
-    return _spells(lexed) or _spells(_paired(text)) or _spells(text)
-
+    """True when either pairing-free reading of the text SPELLS a CI-start word pair: `gh`, or `git` with a
+    later word `push`, in any letter case, wherever it sits (quoted, commented, wrapped, nested). A command
+    word BUILT at run time (an expansion, a brace, a glob, an alias) is not spelled, so not seen: the spec's
+    best-effort bound."""
+    return _spells(_reading_a(text)) or _spells(_reading_b(text))
 
 def run_all(run, argvs):
     """Every argv through `run` at the same time; results in argv order. One failure raises."""
@@ -555,29 +523,30 @@ proven to start nothing, so a form nobody listed costs a refusal, never an admis
    `case` arm) is not read by steps 4 and 5: it is unread when it holds a trigger (step 6), since its
    directory and its grouping are not what the words alone say.
    Unbalanced quotes or substitutions, or nesting deeper than six, is doubt when the text holds a trigger.
-3. **The trigger** (P20: meant to be sound for every LITERAL spelling, tested on row 43; a word built at
+3. **The trigger** (P20, P21: meant to be sound for every LITERAL spelling, tested on rows 43 and 44; a word built at
    run time is not seen).
-   `has_trigger(text)` of *Interfaces* first DECODES each ANSI-C quoted `$'…'` body as bash does (round 9:
-   `$'…'` is QUOTING, decoded when bash reads the line, not an expansion built at run time): `\xHH` (one or
-   two hex digits), `\NNN` (one to three octal digits, kept to 8 bits as bash 3.2 does: `\547` is `g`),
-   `\uHHHH`, `\UHHHHHHHH`, `\cX`, and `\a \b \e \E \f \n \r \t \v \\ \' \" \?`. An escape it cannot decode
-   (`\q`, a `\x` with no hex digit, a code point past U+10FFFF or a surrogate) makes `has_trigger` TRUE:
-   doubt counts. The bodies are found twice and either read can trigger: a lexical scan that steps over
-   single quotes, double quotes and backslash pairs (inside double quotes `$'` is not ANSI-C), and a plain
-   left-to-right pairing for when the scan is misled (a lone quote in a comment or a heredoc body); the
-   undecoded text is read as well, so the trigger never fires on fewer commands than P20's. On each text it
-   then deletes what bash deletes inside a word before it runs it: a backslash-newline pair, any other
-   backslash, single and double quotes, and the `$` of `$'…'`/`$"…"`.
-   It then lower-cases the text and reads its WORDS, maximal runs of `[A-Za-z0-9_./+-]`, each reduced to
+   `has_trigger(text)` of *Interfaces* takes two PAIRING-FREE readings of the text (P21, round 10): no
+   quote is paired, so no comment, heredoc body, substitution or `case` pattern can mislead either. Reading A
+   deletes every backslash, single and double quote and the `$` before a quote. Reading B deletes the
+   same quotes and `$`, then decodes EVERY backslash escape wherever it sits, as ANSI-C quoting would
+   (round 9: `$'…'` is QUOTING, decoded when bash reads the line): `\xHH` (one or two hex digits),
+   `\NNN` (one to three octal digits, kept to 8 bits as bash 3.2 does: `\547` is `g`), `\uHHHH`,
+   `\UHHHHHHHH`, `\cX`, and any other `\X` as X (so `\t` is t, bash's unquoted reading). A
+   backslash-newline is JOIN-OR-SPLIT: a continuation joins, the backslash that ends a comment does not,
+   so a word is spelled when any run of consecutive pieces between those marks spells it. An escape bash
+   cannot decode is no longer doubt (P21: bash keeps it as written, so its word holds a backslash).
+   It then lower-cases each reading and reads its WORDS, maximal runs of `[A-Za-z0-9_./+-]`, each reduced to
    its last `/` part: the word `gh` (so `/usr/local/bin/gh` too), or a word `git` with a later word that is
    exactly `push`. So `g\it push`, `g\h pr create`, `'g'it push`, `"g"h pr create`, `g''h pr create`, a
    backslash-newline inside `git`, `GIT push`, `G\H pr create`, `$'\x67h' pr create`, `$'\147h' pr create`
-   and `$'\x67it' pu$'\x73'h` all trigger, and so does `echo $'\q'` (doubt) (row 43; round 8's BLOCKER was
-   the first two, where round 7's words split on the backslash; round 9's was the three `$'…'` spellings). Case-insensitive because on this
+   `$'\x67it' pu$'\x73'h`, `# $'⏎g$'\x68' pr create`, `# x\⏎g$'\x69't push` and `g$'\x69'\t push`
+   all trigger (row 43; round 8's BLOCKER was the first two, where round 7's words split on the backslash;
+   round 9's was the three `$'…'` spellings; round 10's was the comment that misled the pairing), and row
+   44 checks the trigger against bash itself on 2,000 generated spellings. Case-insensitive because on this
    machine's case-insensitive file system `GIT --version` and `GH --version` run git and gh (MEASURED,
    round 8). A segment whose text has no trigger is NOT a start and nothing more is asked of it: `ls -la`,
    `npm test`, `python3 scripts/check-docs.py`, `python3 foo.py --push`, `hub pull-request`, `echo $HOME`,
-   `ls *`, `git checkout gh-pages`, `echo high` (row 41).
+   `ls *`, `git checkout gh-pages`, `echo high`, `echo $'\q'` (row 41).
    **Not seen, by the spec's bound** (P20): a command word BUILT at run time, by a parameter or command
    expansion (`G=gi; ${G}t push`, `$(printf gh) pr create`), a brace (`g{h,}`), a glob
    (`/usr/local/bin/g?`), an alias, or text fed to a shell, `eval` or `source` that the line does not spell.
@@ -765,13 +734,14 @@ reservation to 600 seconds (Task 4; an `unread` start holds none, P19), so `None
 | 38 | A proof is narrow (round 7: the two proofs' closed sets) | `gh x-alias 7`; `gh pr view 7 --frob`; `gh pr view 7 --web`; `gh api -X GET repos/o/r/pulls`; `gh api repos/o/r/pulls --cache 1h`; `GH_PAGER=sh gh pr view 7`; `G=gh; $G pr create`; `python3 scripts/batch-ci.py plan --push && gh pr list`; `python3 scripts/batch-ci.py plan --pu && gh pr list` | `counts=True` each; the last is ONE case of its own (an argparse abbreviation), so the mutation below names it |
 | 39 | Each proof holds (round 7: only (a) and (d)) | `PR=$(gh pr view 7 --json number -q .number)`; `echo "PR is $(gh pr view 7 --json url -q .url)"`; `gh pr checks 7 --json name ⏐ jq .`; `until [ "$(gh pr checks 7 --json bucket -q length)" = 0 ]; do sleep 30; done`; `gh api repos/o/r/pulls --jq '.[].number'`; `gh run list -w CI -L 5`; `gh -R o/r pr diff 7 --name-only`; `gh issue view 12 --json body -q .body`; `cd /x && gh run view 9 --log-failed ⏐ tail -50`; `gh pr merge 7 --squash --match-head-commit abc123`; `gh run cancel 9`; `gh repo view`; `python3 scripts/batch-ci.py status batch/x && gh pr list` | no `Start` each |
 | 40 | The price of P18 is pinned (round 7: every proof but (a) and (d) is gone) | `rg -n 'git push' docs`; `grep 'git push' file`; `git commit -m "gh pr create later"`; `git -c k=v commit -m 'push fix'`; `git stash push -m wip`; `echo 'see gh pr view'`; `python3 x.py --pr $(gh pr view 7 --json number -q .number)`; `git fetch origin && gh pr view 7`; `gh pr view 7 --json body > out.json`; `gh issue create --body x`; `gh pr comment 7 --body x`; `pgrep -f 'gh pr checks 7'`; `cat > f <<'EOF'⏎git push origin feat⏎EOF` | kind `unread`, `counts=True` each: a change in what the inversion costs shows as a red case |
-| 41 | The bound of the trigger is pinned (P20) | `hub pull-request`; `ls -la`; `npm test`; `python3 scripts/check-docs.py`; `echo $HOME`; `ls *`; `git checkout gh-pages`; `git remote set-url --push origin x`; `echo high`; `bash deploy.sh`; then `G=gi; ${G}t push origin feat` | `has_trigger` false and no `Start` each; the last is the documented NOT-SEEN case, ONE case of its own: a command word built by an expansion is the spec's "not seen" class (§4.2 "`python -c`, a wrapper script or an alias is not seen"; §5.1 "It reads the text of the outer command"), P20 |
+| 41 | The bound of the trigger is pinned (P20) | `hub pull-request`; `ls -la`; `npm test`; `python3 scripts/check-docs.py`; `echo $HOME`; `ls *`; `git checkout gh-pages`; `git remote set-url --push origin x`; `echo high`; `bash deploy.sh`; `echo $'\q'` (round 9's doubt, withdrawn by P21); then `G=gi; ${G}t push origin feat` | `has_trigger` false and no `Start` each; the last is the documented NOT-SEEN case, ONE case of its own: a command word built by an expansion is the spec's "not seen" class (§4.2 "`python -c`, a wrapper script or an alias is not seen"; §5.1 "It reads the text of the outer command"), P20 |
 | 42 | No proof survives an executor anywhere in the command (round 7's whole-command rule) | `git commit -a -m 'git push origin HEAD:refs/heads/feat2' && git log -1 --format=%s ⏐ sh` (r7 F1); `git commit -a -m 'git push origin HEAD:refs/heads/feat' && GIT_EDITOR=sh git commit --amend` (r7 F2); `git grep --open-files-in-pager='sh -c "git push origin feat"' needle` (the r6 BLOCKER); `gh pr view 7 --json body -q .body ⏐ sh`; `gh issue view 7 --json body -q .body ⏐ bash`; `X=$(gh pr view 7 --json body -q .body); echo "$X" ⏐ sh`; `X=$(gh pr view 7 --json body -q .body); eval "$X"`; `X=$(gh api x --jq '"git push"'); $X`; `gh pr list ⏐ xargs -n1 sh -c`; `gh pr view 7 --json body -q .body ⏐ python3 -`; `bash <(gh pr view 7 --json body -q .body)`; `gh pr view 7 --json body -q .body > x.sh`; `gh pr view 7 --json body -q .body ⏐ tee x.sh`; `gh pr view 7 && (sh x)`; `echo 'git push origin feat' > x.sh; bash x.sh`; `gh config set pager 'sh -c "git push"'; gh pr list`; `gh repo clone o/r -- --upload-pack='git push origin feat'` | `counts=True` each; the first, second, fourth, sixth, seventh, twelfth and fourteenth are each ONE case of their own, so the mutations below name them |
-| 43 | No LITERAL spelling of a start is trigger-free (round-8 BLOCKER: round 7's words split on the backslash; round-9 BLOCKER: ANSI-C quoting; P20) | `g\it push origin feat`; `g\h pr create --fill`; `'g'it push origin feat`; `"g"h pr create --fill`; `g''h pr create`; `gi\⏎t push origin feat`; `GIT push origin feat`; `G\H pr create --fill`; `$'\x67h' pr create --fill`; `$'\147h' pr create`; `$'\x67it' pu$'\x73'h origin feat`; then `echo $'\q'` (an escape bash cannot decode) | `has_trigger` true and `counts=True` each (a `Start` of step 4 or kind `unread`, either counts); each is ONE case of its own, so the mutations below name them; the last starts nothing and counts by doubt (step 3) |
+| 43 | No LITERAL spelling of a start is trigger-free (round-8 BLOCKER: round 7's words split on the backslash; round-9 BLOCKER: ANSI-C quoting; round-10 BLOCKER: a comment misled the pairing; P20, P21) | `g\it push origin feat`; `g\h pr create --fill`; `'g'it push origin feat`; `"g"h pr create --fill`; `g''h pr create`; `gi\⏎t push origin feat`; `GIT push origin feat`; `G\H pr create --fill`; `$'\x67h' pr create --fill`; `$'\147h' pr create`; `$'\x67it' pu$'\x73'h origin feat`; `# $'⏎g$'\x68' pr create --fill` (r10 Codex, exactly); `# x\⏎g$'\x69't push origin feat` (a comment's last backslash is not a continuation); `g$'\x69'\t push origin feat` (`\t` outside `$'…'` is t) | `has_trigger` true and `counts=True` each (a `Start` of step 4 or kind `unread`, either counts); each is ONE case of its own, so the mutations below name them |
+| 44 | The trigger agrees with bash: DIFFERENTIAL FUZZ (round-10 BLOCKER; P21) | a seeded RNG (`random.Random(811)`) builds 2,000 commands, each `gh pr create` or `git push origin feat`, every letter of `gh`, `git` and `push` independently: plain, backslashed, in `'…'`, `"…"` or `$"…"`, as `$'\xHH'`, `$'\xH'`, `$'\NNN'` or `$'\uHHHH'`, after an empty `''` `""` `$''` `$""`, or followed by a backslash-newline, upper-cased with probability 0.15; each is preceded by 0–2 noise lines drawn from `# $'`, `# '`, `echo "'"`, a quoted and an unquoted heredoc whose body holds an unbalanced quote, `# x\`, `# $'\x`, `: $'\c'`, `# "`, `: '\'`, `true # g\`. Each runs through `/bin/bash -c` (stdin closed, 10 s timeout) with PATH = a temporary directory holding stub `gh` and `git` that append their name and first argument to a log, then `/bin:/usr/bin` | for every command after which the log shows `gh …` or `git push`, `has_trigger` is true: misses 0; and the run is not vacuous: at least 500 commands started a stub. MEASURED on the fenced code, macOS bash 3.2.57, seed 811: 2,000 commands, 1,077 started, 0 misses; round 9's code under the same generator, N 3,000: 1,626 started, 235 missed. Linux bash 5 (CI) is NOT measured: there `$'\uHHHH'` decodes and upper case does not run |
 
 - [ ] **Step 1: Codex review of this behaviours table** before any case is written (more than 8 behaviours,
       several error paths: `docs/process-checklists.md` → *Per-Task Checklist*). Fold what it finds into the table.
-- [ ] **Step 2: Write rows 1–43 as failing cases.** Row 16 builds its two worlds in ONE case; row 22 builds
+- [ ] **Step 2: Write rows 1–44 as failing cases.** Row 16 builds its two worlds in ONE case; row 22 builds
       its four worlds in ONE case; row 29's three commands are one case. Rows 36–43 are literal command
       lists written in the case, never built from the reader's own tables.
 - [ ] **Step 3: Run the self-test.** Expected: rc 1 on the new cases only.
@@ -807,11 +777,12 @@ reservation to 600 seconds (Task 4; an `unread` start holds none, P19), so `None
 | a wrapper's option is skipped as if it were the wrapper's operand (`env -u FOO` reads on to `gh`) | row 35 (third command: the directory is lost) |
 | a triggered segment the reader cannot read yields no `Start` (the direction before the second Phase 6) | row 36 (first command) |
 | the trigger is tested on the command word only, not on the segment's whole text | row 36 (third command) |
-| `_SPLICE` deletes nothing (round 7's pre-normalisation words) | row 43 (first command: `g\it push origin feat`) |
-| `_SPLICE` deletes backslashes only (quotes stay in the text) | row 43 (third command: `'g'it push origin feat`) |
+| reading B is dropped (`has_trigger` reads A only) | row 43 (ninth command: `$'\x67h' pr create --fill`) and row 44 (MEASURED: 733 of 1,077 bash starts missed) |
+| reading B keeps the quotes (`_QUOTES` deletes nothing) | row 43 (twelfth command: `# $'⏎g$'\x68' pr create --fill`) |
+| a backslash-newline always JOINS (the mark is deleted) | row 43 (thirteenth command: `# x\⏎g$'\x69't push origin feat`) and row 44 (96 missed) |
+| a backslash-newline always SPLITS (the mark is a newline) | row 43 (sixth command: `gi\⏎t push origin feat`) and row 44 (192 missed) |
+| reading B decodes `\t` as a TAB | row 43 (fourteenth command: `g$'\x69'\t push origin feat`) and row 44 (20 missed) |
 | the words are not lower-cased (the trigger is case-sensitive) | row 43 (seventh command: `GIT push origin feat`) |
-| the `$'…'` decode is skipped (`_decode` returns the body unchanged) | row 43 (ninth command: `$'\x67h' pr create --fill`) |
-| an escape that cannot be decoded is dropped instead of counting (no doubt) | row 43 (twelfth command: `echo $'\q'`) |
 | the trigger compares whole words, not basenames | row 36 (eighth command) |
 | a substitution body is not read as a command | row 37 (sixth command) |
 | the heredoc body is dropped for every command word, a shell included | row 22 (third world) |
@@ -1078,7 +1049,7 @@ says a failed command's reservation lives to 600 seconds.
 | 29 | A wrapper the reader does not read reaches the gate (round-4 B2, round-5 R5-1) | at the limit, `--hook` with `env -u FOO gh pr create --fill`, then `sudo gh pr create --fill`, then `bash -c 'gh pr create --fill'` | a deny naming the in-flight pull request, three times |
 | 30 | An `unread` start reserves nothing below the limit and is refused at it (P19) | `--hook` with `rg -n 'git push' docs`, below the limit; then the same command at the limit | no deny, the reservation file byte-identical to before, and no `--release` in the admit lines; then a deny naming the in-flight pull request and `ALLOW_CI_OVER_CAPACITY=1`, the file again byte-identical |
 | 31 | A command that stores a start and executes it reaches the gate (round 7 F1) | at the limit, `--hook` with `git commit -a -m 'git push origin HEAD:refs/heads/feat2' && git log -1 --format=%s ⏐ sh` | a deny naming the in-flight pull request |
-| 32 | A spliced spelling of a start reaches the gate (round-8 BLOCKER; P20) | at the limit, `--hook` with `g\it push origin feat` (a clean push to another pull request's branch, row 1's world), `g\h pr create --fill`, `'g'it push origin feat`, `"g"h pr create --fill` | a deny naming the in-flight pull request, four times |
+| 32 | A spliced spelling of a start reaches the gate (round-8 BLOCKER; round-10 BLOCKER; P20, P21) | at the limit, `--hook` with `g\it push origin feat` (a clean push to another pull request's branch, row 1's world), `g\h pr create --fill`, `'g'it push origin feat`, `"g"h pr create --fill`, then the r10 Codex command exactly, `# $'⏎g$'\x68' pr create --fill` | a deny naming the in-flight pull request, five times |
 
 - [ ] **Step 1: [COORDINATOR] Measure the two hook seams** (P11, P15). A subagent cannot do this: hooks are
       read at session start. In a scratch directory, write a settings file registering (a) a PreToolUse
@@ -1145,7 +1116,7 @@ says a failed command's reservation lives to 600 seconds.
 | an `unread` start writes a null-branch reservation (P18's old price) | row 30 (below the limit) |
 | an `unread` start is exempted from the count, as if it started nothing | row 30 (at the limit) |
 | round 6's proof (b) is restored for `git commit` (the Task 3 mutation, seen through the hook) | row 31 |
-| `_SPLICE` deletes nothing (the Task 3 mutation, seen through the hook) | row 32 (first command) |
+| reading B is dropped (the Task 3 mutation, seen through the hook) | row 32 (fifth command) |
 | the early return tests round 7's pattern (the substring `push` or `\bgh\b`) | row 32 (second command) |
 | (`run-hook.sh`) the `ci-capacity*` case arm is removed (the cwd's checkout is used) | row 24 |
 | (`run-hook.sh`) a missing `ci-capacity*` hook takes the `usage-pace-*` fixed-JSON answer | row 25 |
@@ -1631,10 +1602,9 @@ nothing but changes `ci.yml`: expect the script to answer for itself, and treat 
 - The command reader is a second reader of `git push` beside `block-default-branch-push.sh`. They answer
   different questions; doubt counts in this one. A shape neither has met is Review Focus 1.
 - **The reader sees what the text SPELLS** (P18; P20, Task 3 step 3). A spliced, quoted or case-changed
-  spelling (`g\h`, `'g'it`, `g''h`, `GIT`, an ANSI-C quoted `$'\x67h'`) triggers and counts; a `$'…'`
-  escape bash cannot decode counts as doubt. The `$'…'` bodies are found by a lexical scan and a plain
-  pairing (Task 3 step 3); a text that misleads both (quotes inside a nested substitution in double quotes,
-  a heredoc body and a comment together) is not covered by a case. Not seen: a command word BUILT at run
+  spelling (`g\h`, `'g'it`, `g''h`, `GIT`, an ANSI-C quoted `$'\x67h'`) triggers and counts. Both readings
+  are pairing-free (P21), so no comment, heredoc or substitution can mislead them; the soundness is ARGUED and
+  checked against bash by a seeded fuzz (row 44), not proven, and measured under bash 3.2 only. Not seen: a command word BUILT at run
   time, by an expansion, a brace, a glob or an alias (`G=gi; ${G}t push`, `g{h,} pr create`, Task 3 row
   41's last case), text fed to a shell, `eval` or `source` that the line does not spell, a start made
   inside a script or an interpreter (`bash deploy.sh`, `python3 -c`, `awk` `system()`), durable state made
@@ -1708,7 +1678,7 @@ reviewer to REFUTE, not confirm:
    precondition, row 12);
 9. that no command whose TEXT spells a start (`has_trigger` true for the segment) is admitted at the limit
    unless a proof of Task 3 step 5 holds and that proof is sound, i.e. the command really executes nothing
-   it is given (rows 36–40, 42 and 43), and that no LITERAL spelling of a start (quoted, ANSI-C quoted, escaped, any letter case) leaves `has_trigger` false (P20). A command word built at run time is the stated bound (P20, row 41), not a finding; a refusal
+   it is given (rows 36–40, 42 and 43), and that no LITERAL spelling of a start (quoted, ANSI-C quoted, escaped, any letter case, after any comment or heredoc) leaves `has_trigger` false (P20; P21's pairing-free readings, row 44's fuzz against bash). A command word built at run time is the stated bound (P20, row 41), not a finding; a refusal
    of a command that starts nothing is P18's stated price, not a finding;
 10. that the heavy count has ONE completeness source: no rule tests the size of the recent-100 answer, and
     no path returns a count when one of the five status answers failed or was full (Task 2 rows 5, 15, 17).
