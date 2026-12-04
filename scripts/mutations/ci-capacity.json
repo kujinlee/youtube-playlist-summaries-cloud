@@ -286,19 +286,6 @@
     ]
   },
   {
-    "name": "the pull_request key is matched only bare and at the start of a line",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        m = _PR_KEY.search(line)\n",
-        "        m = re.match(r\"pull_request\\s*:\", line)\n"
-      ]
-    ],
-    "expect": [
-      "row 11: a flow-map on: {pull_request: {types: [...]}} is reported"
-    ]
-  },
-  {
     "name": "a count is any number >= 1 (1.5 admitted)",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -364,32 +351,6 @@
     ]
   },
   {
-    "name": "the trigger scan reads the whole rest of the line, not the pull_request value",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "re.search(r\"\\btypes\\b\", _flow_value(line[m.end():]))",
-        "re.search(r\"\\btypes\\b\", line[m.end():])"
-      ]
-    ],
-    "expect": [
-      "row 11: a flow-map sibling trigger's types is not pull_request's"
-    ]
-  },
-  {
-    "name": "the pull_request value scan treats a quoted bracket as structure",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        elif ch in \"\\\"'\":\n            quote = ch\n",
-        "        elif False:\n            quote = ch\n"
-      ]
-    ],
-    "expect": [
-      "row 11: a quoted bracket inside the pull_request value does not end it"
-    ]
-  },
-  {
     "name": "a not_limited row with an empty what is accepted",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -400,6 +361,344 @@
     ],
     "expect": [
       "row 13: a not_limited row with an empty what is CannotRun naming not_limited[0].what"
+    ]
+  },
+  {
+    "name": "trigger scan rule 1 dropped: anything before on: is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            elif lead or not _BEFORE_ON.match(line):                      # rule 1\n",
+        "            elif False:\n"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 1, a string opened before on: is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 1: a top-level on: with a value passes as a key before on:",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_BEFORE_ON = re.compile(rf\"^(?!on:){_KEYW}",
+        "_BEFORE_ON = re.compile(rf\"^{_KEYW}"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 1, a top-level on: with a value is not the on: line"
+    ]
+  },
+  {
+    "name": "trigger scan rule 2: on: with a value is taken as the on: line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if line == \"on:\":",
+        "            if re.match(r\"on\\s*:\", line):"
+      ]
+    ],
+    "expect": [
+      "row 11: the price, on: push is unread only"
+    ]
+  },
+  {
+    "name": "trigger scan rule 2: no on: line reports nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if state == \"before\":                                                 # rule 2\n        unread.append(NO_ON_LINE)\n",
+        "    if False:\n        unread.append(NO_ON_LINE)\n"
+      ]
+    ],
+    "expect": [
+      "row 11: no on: line at all is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 3: a tab in the indentation is read as indentation",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if lead.strip(\" \"):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "row 11: a tab in the indentation is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 3: a bare item with no dash is a closed line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not m or (m.group(\"item\") and not m.group(\"dash\")):",
+        "        if not m:"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 3, a bare item with no dash is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 3: the closed-line grammar loses its end anchor (a prefix is enough)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "|(?P<item>{_ITEM}))$\")",
+        "|(?P<item>{_ITEM}))\")"
+      ]
+    ],
+    "expect": [
+      "row 11: a flow list continued at column 0 is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 4: a line indented less than the first event joins the last event",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if ind < first:                                                   # rule 4\n            unread.append(body)\n",
+        "        if False:\n            unread.append(body)\n"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 4, an event indented less than the first is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 4: an event line with a value is an event",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " and body == m.group(\"key\") + \":\"",
+        ""
+      ]
+    ],
+    "expect": [
+      "row 11: rule 4, an event with a value is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 5: a top-level line after the block is never read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if not lead and not _BARE_KEY.match(line):                    # rule 5\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 11: a second on: after the block is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 5: a second on: key after the block is a bare key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_BARE_KEY = re.compile(rf\"^(?!on\\s*:){_KEYW}",
+        "_BARE_KEY = re.compile(rf\"^{_KEYW}"
+      ]
+    ],
+    "expect": [
+      "row 11: a second on: after the block is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 5: the line that ends the block is not read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if not _BARE_KEY.match(line):                                 # rule 5\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 11: a ? on right after the block is reported where the block ends"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: a dashed line at pull_request's key depth is a key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if ind < depth or m.group(\"dash\") or not m.group(\"key\"):      # rule 6",
+        "            if ind < depth or not m.group(\"key\"):"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 6, a dashed line at pull_request's key depth is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: a key shallower than pull_request's first is a key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if ind < depth or m.group(\"dash\")",
+        "if m.group(\"dash\")"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 6, a key shallower than pull_request's first is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: values deeper than pull_request's keys are read as keys",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if ind > depth:                                               # a value, not read\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 11: paths items src/types/** and - types: x under pull_request are values, not read"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: the filter key is misspelled",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "elif m.group(\"key\") == \"types\":",
+        "elif m.group(\"key\") == \"type\":"
+      ]
+    ],
+    "expect": [
+      "row 11: a types: filter under pull_request is reported, nothing unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: the filter is read under pull_request_target instead",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if name != \"pull_request\" or not kids:",
+        "if name != \"pull_request_target\" or not kids:"
+      ]
+    ],
+    "expect": [
+      "row 11: a types: filter under pull_request is reported, nothing unread"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a bare item is any run of non-separators (an alias passes)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_BARE = r\"[A-Za-z0-9_.][A-Za-z0-9_./*-]*\"",
+        "_BARE = r\"[^\\s,\\[\\]]+\""
+      ]
+    ],
+    "expect": [
+      "row 11: grammar, an alias is not a bare item"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a single-quoted item may hold a double quote",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "'[^'\"\\\\#]*'|",
+        "'[^']*'|"
+      ]
+    ],
+    "expect": [
+      "row 11: grammar, a single-quoted item holds no double quote"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a double-quoted item may hold a backslash",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "|\"[^'\"\\\\#]*\")",
+        "|\"[^\"]*\")"
+      ]
+    ],
+    "expect": [
+      "row 11: grammar, a double-quoted item holds no backslash"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a flow list holds anything between brackets",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_LIST = rf\"\\[\\s*{_ITEM}(?:\\s*,\\s*{_ITEM})*\\s*\\]\"",
+        "_LIST = r\"\\[.*\\]\""
+      ]
+    ],
+    "expect": [
+      "row 11: grammar, a flow list holds only items"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a key may be quoted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?P<key>{_KEYW}):",
+        "(?P<key>[^:\\s]+):"
+      ]
+    ],
+    "expect": [
+      "row 11: a double-quoted \"pull_request\" key is reported as unread"
+    ]
+  },
+  {
+    "name": "trigger scan pull_request_types drops the unread entries",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    found = [f\"unread: {u}\" for u in unread]\n",
+        "    found = []\n"
+      ]
+    ],
+    "expect": [
+      "row 11: no on: line at all is reported"
+    ]
+  },
+  {
+    "name": "trigger scan dispatch_triggers drops the unread entries",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return [f\"unread: {u}\" for u in unread] + [\"workflow_dispatch:\"",
+        "    return [] + [\"workflow_dispatch:\""
+      ]
+    ],
+    "expect": [
+      "row 12: an escaped \"workflow\\x5fdispatch\" key is reported"
+    ]
+  },
+  {
+    "name": "trigger scan dispatch_triggers misspells the event",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if name == \"workflow_dispatch\"]",
+        "if name == \"workflow-dispatch\"]"
+      ]
+    ],
+    "expect": [
+      "row 12: workflow_dispatch under on: of CI is reported"
+    ]
+  },
+  {
+    "name": "trigger scan the self-test reads only *.yaml workflow files (the repository's *.yml are never read)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "wfs = sorted(list(WORKFLOWS.glob(\"*.yml\")) + list(WORKFLOWS.glob(\"*.yaml\")))",
+        "wfs = sorted(list(WORKFLOWS.glob(\"*.yaml\")))"
+      ]
+    ],
+    "expect": [
+      "row 11: the workflow directory holds at least one .yml/.yaml file"
     ]
   }
 ]
