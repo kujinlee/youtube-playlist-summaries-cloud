@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/plan-811-r7-claude.md": "100644 1418fb8a7f57d7751f1b226d7031738bc4191b5f"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "49269c091bf24378920847e10f94a4c223669e9d",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-811-plan-r7-claude.txt",
+  "reason": "claude half filed: 8062 chars, names 49269c091bf2",
+  "refused": false,
+  "review": "plan-811-r7-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-811",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

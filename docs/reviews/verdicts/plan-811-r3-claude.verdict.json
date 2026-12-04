@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/plan-811-r3-claude.md": "100644 b41684bb4ae68e0c8f1ca0ad0b1e3352d9cc0095"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d650a21fdb985366e618c1a735c8185b53cd47f3",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 11394 chars, names d650a21fdb98",
+  "refused": false,
+  "review": "plan-811-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/plan-811",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
