@@ -4,7 +4,7 @@
 > **Goal:** A change gets its verdict as fast as the evidence allows, with mutation coverage identical.
 
 **Status:** 🟠 current — DRAFT plan, written 2026-12-04; round 1 of its review folded the same day (Codex
-X1–X7, Claude H1–H5, M1–M7, L1–L6). Nothing is built. Phase 2: dual adversarial review to convergence or the
+X1–X7, Claude H1–H5, M1–M7, L1–L6); round 2 (Codex F1–F7) folded the same day. Nothing is built. Phase 2: dual adversarial review to convergence or the
 round cap (`docs/review-method.md` §0 Q4c) before any task is dispatched.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
@@ -51,7 +51,8 @@ Copied from the spec; every task's requirements include them.
   push (§5.1, C3-M3), so a refused `land` merges nothing; its merges themselves are never gated.
 - **A reservation ends** when ITS OWN run is identified in the query (Task 4's identification rule), when it
   is released by id, or after ten minutes (600 seconds). A run that merely appears on a null or equal branch
-  never ends someone else's reservation (round-1 X1).
+  never ends someone else's reservation (round-1 X1), and neither does a run the reservation already `seen`,
+  whatever its sha (round-2 F3).
 - **`gh` unreachable says NOT RUN**, never silence. Exit codes: 0 ok, 1 refused or failed, 2 CANNOT RUN.
 - **The gate fails CLOSED.** An incomplete answer (a list that may be truncated, empty or malformed output),
   a crash, or a lock not taken within the deadline is CANNOT RUN, and CANNOT RUN DENIES a counted command
@@ -96,6 +97,8 @@ owns the code (the row is cited).
 7. **Text that merely contains a trigger word**: `git commit -m "push fix"`, `python3 scripts/batch-ci.py plan
    --push`, `python3 foo.py --push`. Expected: positively NOT a start, distinct from "unresolvable".
    `batch-ci.py` asks for itself (§5.1), so the hook must not reserve for it as well. (Task 3, rows 19, 30.)
+   Through the REAL wrapper, such a command is admitted: the script answers it explicitly, never with silence
+   the wrapper would read as a crash (round-2 F1; Task 5 row 21).
 
 ---
 
@@ -108,14 +111,15 @@ Each is a fork the spec leaves open. Marked where it is used.
 | P1 | The override is the prefix `ALLOW_CI_OVER_CAPACITY=1`, read from the command text by the hook and from the environment by `--ask` | §9 D2 asks for the shape of the default-branch push hook's escape; one name serves the hook and `batch-ci.py` |
 | P2 | When the gate CANNOT RUN (`gh` down, a timeout, a corrupt reservation file) it DENIES a counted command, with NOT RUN and the override in the text | "cannot run is a failure, never a pass"; an outage that stops `gh` also stops the push, so the denial costs little |
 | P3 | The resource table is `scripts/ci-capacity.json`; the lock and the reservations are `<git common dir>/concurrency/lock` and `<git common dir>/concurrency/ci-reservations.json` | §5.2 says "the same `flock` as layer 2", which is not built (S5); S1 creates the one lock file and S5 reuses it |
-| P4 | The hook has no `if:` filter; the script returns before any `git` or `gh` call when the command text holds none of `push`, `gh pr`, `gh run`, `gh workflow`, `gh api` | one `if:` pattern cannot name six commands; the early return keeps an unrelated `Bash` call at one Python start. The early return only skips work: passing it does not make text a start (Review Focus 7) |
+| P4 | The hook has no `if:` filter; the script returns (with the explicit IGNORE answer, Task 5) before any `git` or `gh` call when the command text holds neither the substring `push` nor the word `gh` (`\bgh\b`). The wrapper's trigger test is the same pattern | one `if:` pattern cannot name six commands; the early return keeps an unrelated `Bash` call at one Python start. The early return only skips work: passing it does not make text a start (Review Focus 7). The word `gh`, not `gh pr`, because a global option may sit between them (`gh -R o/r pr create`, round-2 F4) |
 | P5 | A push typed as the outer command to a `batch/` branch is counted as a heavy start | §5.2 defines a batch push as heavy; §5.1's table lists only the script's push |
 | P6 | `gh pr ready` is refused at the limit but writes no reservation | §5.1 says "gated anyway" and that it starts nothing today; a reservation for no run would block others for ten minutes |
 | P7 | The layer-4 line is counted by importing `ci-capacity.py`'s functions, with its own `gh` call inside the hook's existing deadline | §6.1 says "the same `gh` query", but that query lists pull requests, not runs; importing keeps one rule |
 | P8 | `batch-ci.py` asks through its injectable `run` (`python3 scripts/ci-capacity.py --ask …`) and reads the exit code only | the script's cause is its rc, never its text; a contract case binds the argv to the real parser |
 | P9 | The S1b group key is `ci-heavy` for a `pull_request` event or a `batch/` ref, and today's key otherwise; `cancel-in-progress: false` | §5.5: one group for the two heavy kinds, today's keys for the schedule and the master push |
 | P10 | The S1b probe runs on two throwaway pull requests whose branches carry the group change. It is NOT timed against the nightly schedule: a `schedule` run always uses master's `ci.yml`, so the probe branches cannot put it in their group, and the schedule clause is owed to Task 13 (round-1 H5) | a `pull_request` run uses the workflow file of its own merge commit, so the group can be measured before `ci.yml` changes on master |
-| P11 | Lines beside an ADMIT travel as the hook's PreToolUse `additionalContext`, measured first (Task 5 Step 1). If that FAILS, they travel as a PostToolUse `additionalContext` on the same call, measured the same way; if both fail, admit lines are not delivered and the docstring says so. Never `systemMessage`: `scripts/check-usage-pace.py` records that it reaches the OWNER, not the model (round-1 M3, X4) | the admit lines are advice to the coordinator model; a refusal's `permissionDecisionReason` is unaffected |
+| P11 | Lines beside an ADMIT travel as the hook's PreToolUse `additionalContext`, measured first (Task 5 Step 1). If that measurement FAILS, S1 STOPS at Task 5 Step 1 and returns to the owner: no fallback channel is built in this plan (round-2 F5). Never `systemMessage`: `scripts/check-usage-pace.py` records that it reaches the OWNER, not the model (round-1 M3, X4) | the admit lines are advice to the coordinator model, and the spec (§5.2) requires them beside an ADMIT; a fallback needs its own per-call correlation, which is a design the owner should choose, not a branch this plan carries unbuilt |
+| P17 | `run-hook.sh` runs a `ci-capacity*` hook from the session's MAIN checkout, as it runs a `usage-pace-*` hook (backlog #513), and when that checkout lacks the hook it DENIES a trigger-word command with a fixed CANNOT RUN JSON instead of exiting 1 (round-2 F2) | a capacity gate governs a resource every worktree shares, so it must not change with the branch being edited; an older linked worktree without the hook would otherwise bypass the gate silently. The owner's 2026-10-27 rule (a missing hook is non-blocking) is kept for every other hook; #513 is the precedent for the exception |
 | P12 | The override passes CANNOT RUN as well as REFUSE. Under the override a CANNOT RUN becomes an ADMIT that prints the NOT RUN line and writes NO reservation (the file or the lock may be the broken thing) | P2 must not lock the coordinator out (round-1 H4, X7) |
 | P13 | A corrupt reservation file is never overwritten. `--repair` (under the lock) renames it to `ci-reservations.json.corrupt-<epoch>`, starts an empty file, and prints both names; every CANNOT RUN about the file names that command | a recovery path that loses nothing silently (round-1 X7) |
 | P14 | The lock is taken with `LOCK_NB` and retried until a 15-second lock deadline; the whole invocation (lock wait plus `gh` and `git`) has a 40-second deadline, below the hook's 60-second timeout; a self-test case asserts both numbers against `.claude/settings.json` | a hook killed by its timeout is non-blocking, so the script must give up first and deny (round-1 M1, X note) |
@@ -134,6 +138,7 @@ Each is a fork the spec leaves open. Marked where it is used.
 | `.claude/hooks/ci-capacity.sh` | S1 | NEW: thin PreToolUse wrapper |
 | `.claude/hooks/ci-capacity-post.sh` | S1b | NEW: thin PostToolUse wrapper |
 | `.claude/settings.json` | S1, S1b | one PreToolUse entry; S1b one PostToolUse entry |
+| `.claude/hooks/run-hook.sh`, `scripts/check-run-hook.py` | S1 | the `ci-capacity*` main-checkout exception and its fail-closed missing-hook answer (P17) |
 | `scripts/batch-ci.py` | S1 | asks before the `batch/` push and once at the start of `land`; releases |
 | `scripts/mutations/batch-ci.json` | S1 | entries for the two call sites |
 | `scripts/check-stalled-work.py` | S1, S1b | the "more heavy runs than the limit" line; S1b names a cancelled run on an open pull request's head |
@@ -186,7 +191,7 @@ class Reservation(NamedTuple):
     branch: Optional[str]  # None: identified by release or expiry only (round-1 X1)
     sha: Optional[str]     # the pushed commit, when known
     run_id: Optional[int]  # a rerun's run
-    seen: frozenset        # heavy run ids in flight when it was written; never "its own run"
+    seen: frozenset        # EVERY heavy run id the query returned when it was written, completed or not; never "its own run" (round-2 F3)
     tool_use_id: Optional[str]
     at: float
 
@@ -215,6 +220,7 @@ def is_own_run(r: Reservation, run: WorkflowRun) -> bool: ...                   
 def with_reservation(common_dir: str, now: float, fn: Callable) -> object: ...       # holds the flock around fn
 def answer(command: str, cwd: str, run: Run, now: float, override: bool) -> Answer: ...
 def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None, out=print) -> int: ...
+def overlap_verdict(a: dict, b: dict, samples: list) -> str: ...   # S1b, Task 10 Step 0: "HELD" "OVERLAPPED" "STARVED" "CANCELLED" "INCONCLUSIVE"
 ```
 
 The two `gh` queries, with the field names `gh` version 2.88.1 lists for `--json` (MEASURED 2026-12-04 from
@@ -368,6 +374,11 @@ pattern of `Budget` in `scripts/check-stalled-work.py`).
    (`kind="api"`, `branch=None`) when its method is not GET (`-X`/`--method` other than GET, or `-f`/`-F`/
    `--field`/`--raw-field`/`--input` without `-X GET`), except a path ending in `/merge` (a merge is never a
    start); a GET is a read.
+   **`gh` options before the subcommand** (round-2 F4). Between `gh` and its command word, and between
+   `pr|run|workflow` and its subcommand, the reader skips `-R X`, `--repo X` and `--repo=X`. Any OTHER word
+   beginning with `-` in either position, or a `gh` whose command word cannot be found, is doubt: `counts=True`,
+   `branch=None`. (`gh --version` and `gh --help` alone hold no command word and are doubt too: they cost one
+   refusal at the limit, never a missed start.)
 5. Every other segment is positively NOT a start, whatever words it contains: `git commit -m "push fix"`,
    `python3 foo.py --push` (a push inside a script is §5.4's stated bound), and any invocation of
    `batch-ci.py`, which asks `ci-capacity.py` itself (§5.1) — the hook writes no reservation for it.
@@ -435,10 +446,11 @@ push, and this plan does not widen it).
 | 29 | `gh api` by method | `gh api repos/o/r/actions/runs/9/rerun -X POST`; `gh api repos/o/r/pulls`; `gh api -X PUT repos/o/r/pulls/7/merge` | `counts=True` `kind="api"`; no `Start`; no `Start` |
 | 30 | Text that only contains a trigger word | `git commit -m "push fix"`; `python3 scripts/batch-ci.py plan --push`; `python3 scripts/batch-ci.py land feat`; `python3 foo.py --push` | no `Start` each |
 | 31 | A pull request whose base `ci.yml` does not list | the only open pull request for `feat` has base `other` | `counts=False`; a fixture `ci.yml` with no `branches:` filter makes the same push count |
+| 32 | `gh` options before the subcommand (round-2 F4) | `gh -R o/r pr create --fill`; `gh --repo=o/r pr create`; `gh pr -R o/r create`; `gh --frob pr create`; `gh -R o/r pr list` | kind `pr-create` `counts=True` for the first three; `counts=True` `branch=None` for the fourth; no `Start` for the fifth |
 
 - [ ] **Step 1: Codex review of this behaviours table** before any case is written (more than 8 behaviours,
       several error paths: `docs/process-checklists.md` → *Per-Task Checklist*). Fold what it finds into the table.
-- [ ] **Step 2: Write rows 1–31 as failing cases.** Row 16 builds its two worlds in ONE case; row 22 builds
+- [ ] **Step 2: Write rows 1–32 as failing cases.** Row 16 builds its two worlds in ONE case; row 22 builds
       its two worlds in ONE case; row 29's three commands are one case.
 - [ ] **Step 3: Run the self-test.** Expected: rc 1 on the new cases only.
 - [ ] **Step 4: Implement `classify` and extend `decide`.**
@@ -466,6 +478,9 @@ push, and this plan does not widen it).
 | a non-GET `gh api` starts nothing | row 29 |
 | a segment whose text contains `push` is read as an unresolvable push | row 30 |
 | the base filter is ignored (every base counts) | row 31 |
+| the `-R`/`--repo` skip is removed (the word after `gh` must be the command) | row 32 (first command) |
+| an unknown option before the subcommand is skipped as if it were `-R` | row 32 (fourth command) |
+| the early return tests `gh pr` instead of the word `gh` | Task 5 row 22 |
 | a same-branch live reservation admits a push at the limit (the round-0 rule) | Task 4 row 9 |
 
 - [ ] The standard per-task footer.
@@ -489,9 +504,17 @@ push, and this plan does not widen it).
 - **A reservation has ended** when `now - at >= 600`; or it was released by id; or `is_own_run` is true for a
   heavy run in the query. `is_own_run(r, run)`:
   - `r.run_id` set (a rerun): that run is in flight;
-  - else `r.sha` set: `run.headSha == r.sha` and `run.branch == r.branch`;
+  - else `r.sha` set: `run.headSha == r.sha`, `run.branch == r.branch`, `run.id not in r.seen`, and
+    `run.created >= r.at - CLOCK_SKEW_S` (round-2 F3: an older run of the same branch and sha, in flight or
+    completed when the reservation was written, is never its own run);
   - else `r.branch` set: `run.branch == r.branch`, `run.id not in r.seen`, and
     `run.created >= r.at - CLOCK_SKEW_S` (round-1 L3);
+  - **Reruns.** `seen` holds every heavy run id the query returned, completed ones included, so a re-run of
+    an older run (which keeps its id, RECORDED from GitHub's documentation, not measured) never ends a
+    branch or sha reservation. A re-run of a run older than the query's 100 rows is caught only by the
+    `created` clause, which holds only if a re-run keeps its `createdAt` (RECORDED, not measured) — a stated
+    bound. A push of a sha whose run already exists starts no new run, so its reservation ends by release or
+    600 seconds, never early.
   - else (`r.branch` is None — `land`, and every doubt start): NEVER. It ends only by release, `--bind`, or
     expiry. A run on some other branch, or on no branch, never ends it (round-1 X1).
 - `--bind <id> --branch B --sha S` sets a null-branch reservation's branch and sha under the lock; `land`
@@ -528,8 +551,10 @@ self-test's `PATH` is the fixture's bin directory plus `git`'s directory only, r
 | 17 | A lock held past the deadline | a live process holds `lock` and never releases it | `--ask` returns rc 2 naming the lock within `LOCK_DEADLINE_S + 2` seconds; the holder is then killed by the case |
 | 18 | The self-test never reaches the real `gh` | `shutil.which("gh", path=<the case PATH>)` | the fixture's fake, never another |
 | 19 | A rerun's reservation ends when its run is in flight again | `--ask rerun` for completed run 9; the fake then shows run 9 `in_progress` | the record is dropped |
+| 20 | An older run of the SAME branch and sha does not end a sha reservation (round-2 F3, the interleaving) | heavy run 5 on `feat`, sha `s`, created 30 seconds before `at` (inside `CLOCK_SKEW_S`, so only `seen` can protect the record), in flight; `--ask push --branch feat --sha s` under the override; the fake shows run 5 still in flight, then `completed`; then `--ask pr-create --branch b`; then the fake shows run 6 on `feat`, sha `s`, created after `at` | the record survives while run 5 runs and after it completes; the `b` ask is rc 1 naming the reservation; run 6 drops the record |
+| 21 | A re-run of a COMPLETED older run does not end it | the query at the ask holds run 4 on `feat`, sha `s`, `completed`, created 30 seconds before `at` (inside `CLOCK_SKEW_S`, so only `seen` can protect the record); the fake then shows run 4 `in_progress` (same id, same `createdAt`) | the record survives (run 4 is in `seen`) |
 
-- [ ] **Step 1: Write rows 1–19 as failing cases.** Rows 3 and 17 use real processes and a real lock; they are
+- [ ] **Step 1: Write rows 1–21 as failing cases.** Rows 3 and 17 use real processes and a real lock; they are
       the only cases allowed to be slow, and each states its repeat count or deadline in its name.
 - [ ] **Step 2: Run the self-test.** Expected: rc 1 on the new cases only.
 - [ ] **Step 3: Implement.**
@@ -552,6 +577,8 @@ self-test's `PATH` is the fixture's bin directory plus `git`'s directory only, r
 | `--repair` overwrites without keeping the old bytes | row 16 |
 | `LOCK_NB` is dropped (an unbounded wait) | row 17 |
 | a rerun's reservation is matched by branch, not run id | row 19 |
+| the sha clause of `is_own_run` drops the `seen` test (branch and sha only, the round-1 rule) | row 20 |
+| `seen` records only the runs in flight, not the completed ones | row 21 |
 
 - [ ] The standard per-task footer.
 
@@ -559,22 +586,38 @@ self-test's `PATH` is the fixture's bin directory plus `git`'s directory only, r
 
 **Files:** Create `.claude/hooks/ci-capacity.sh`, and — only if Step 1 measures the `tool_use_id` seam —
 `.claude/hooks/ci-capacity-fail.sh`. Modify `scripts/ci-capacity.py`, `.claude/settings.json`,
-`scripts/mutations/ci-capacity.json`.
+`scripts/mutations/ci-capacity.json`, and (P17) `.claude/hooks/run-hook.sh`, `scripts/check-run-hook.py`.
 
 **Consumes:** Tasks 1–4. **Produces:** `answer`, `--hook`, and (P15) `--fail-hook`.
 
 **Contract.** `--hook` reads the PreToolUse JSON on stdin (`tool_input.command`, `cwd`, `tool_use_id`). It
 always exits 0. A denial is `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision":
 "deny", "permissionDecisionReason": "<text>"}}` on stdout. An admit with lines prints them on the channel
-Step 1 verified (P11) with NO `permissionDecision`. No start found: no output.
+Step 1 verified (P11) with NO `permissionDecision`. **Every successful invocation prints exactly ONE JSON
+object on ONE stdout line, and nothing else** (round-2 F1): an admit with no lines, an IGNORE, a command with
+no start, the P4 early return and a non-`Bash` tool all print the literal `{}`. Silence is never a success
+answer: it is how a crash looks.
 
 **It fails CLOSED** (round-1 M1). Everything after the stdin parse runs inside one broad `except`: an
 uncaught exception, a lock not taken by `LOCK_DEADLINE_S`, or the `INVOCATION_DEADLINE_S` passing produces
-the CANNOT RUN deny when the text holds a trigger word (P4), and no output otherwise. The wrapper
+the CANNOT RUN deny when the text holds a trigger word (P4), and `{}` otherwise. The wrapper
 (`.claude/hooks/ci-capacity.sh`, the shape of `.claude/hooks/agent-long-call.sh` otherwise) keeps the raw
-stdin; when the script exits non-zero or prints nothing parseable AND the raw stdin matches the trigger
-words, it prints a fixed CANNOT RUN deny itself (so a script that cannot even start still denies). Only a
-non-matching input exits 1 (non-blocking) with a NOT RUN line on stderr. The remaining bound, stated in the
+stdin and the script's stdout. **Success** is: the script exited 0 AND its stdout is exactly one line that
+begins `{` and ends `}`. On success the wrapper prints that line unchanged, except `{}`, for which it prints
+nothing, and exits 0. **Anything else** (a non-zero exit, empty stdout, two lines, a truncated object) is
+CANNOT RUN: when the raw stdin matches the trigger words the wrapper prints a fixed CANNOT RUN deny itself (so
+a script that cannot even start still denies); a non-matching input exits 1 (non-blocking) with a NOT RUN line
+on stderr.
+
+**The launcher** (P17, round-2 F2). `run-hook.sh` would run the hook of the cwd's checkout and exit 1
+(non-blocking) where that checkout lacks it, so an older linked worktree would bypass the gate. A
+`ci-capacity*` name therefore takes `run-hook.sh`'s backlog #513 path: the hook runs from the session's MAIN
+checkout, as git names it, never the worktree's copy. Where the main checkout cannot be named, or lacks the
+hook, `run-hook.sh` reads stdin and, when it matches the trigger pattern, prints the same fixed CANNOT RUN
+deny JSON at exit 0; a non-matching input keeps the existing NOT RUN exit 1. The trigger pattern in
+`run-hook.sh` is a second copy of the wrapper's: a `check-run-hook.py` case compares the two texts and fails
+when either changes alone. The wrapper finds `ci-capacity.py` beside itself (`$(dirname)/../../scripts`), so
+the script also comes from the main checkout. The remaining bound, stated in the
 docstring: the harness killing the hook at its 60-second timeout is non-blocking; P14's 40-second deadline
 exists so that never happens, and row 17 asserts the numbers.
 
@@ -606,10 +649,10 @@ says a failed command's reservation lives to 600 seconds.
 | 6 | A conflicting push is not refused | at the limit | no deny, no reservation |
 | 7 | Never refused | at the limit: `gh pr merge 7 --squash`, `gh workflow run strace-measure.yml`, a push to a branch with no pull request, `python3 scripts/batch-ci.py plan --push` | no deny; the reservation file unchanged |
 | 8 | `gh` unreachable | fake rc 1 on the runs query, command `gh pr create` | a deny whose reason contains `NOT RUN` |
-| 9 | `gh` unreachable and the command starts nothing | `git status` | no output; `run` not called |
+| 9 | `gh` unreachable and the command starts nothing | `git status` | stdout is exactly `{}`; `run` not called |
 | 10 | `gh pr ready` reserves nothing | below the limit | no deny; the reservation file has no new record (P6) |
 | 11 | Two starts, one refused | `git push origin feat && gh pr create`, where only the second is over the limit | a deny (the whole command is refused); the reservation file is byte-identical to before (P16) |
-| 12 | Malformed hook JSON, or a tool that is not `Bash` | stdin `not json`; stdin `{"tool_input": {"command": "gh pr create"` (truncated); `tool_name: "Edit"` | wrapper exit 1 with a NOT RUN stderr line and no deny; a CANNOT RUN deny (the raw text holds a trigger word); exit 0 and no output |
+| 12 | Malformed hook JSON, or a tool that is not `Bash` | stdin `not json`; stdin `{"tool_input": {"command": "gh pr create"` (truncated); `tool_name: "Edit"` | wrapper exit 1 with a NOT RUN stderr line and no deny; a CANNOT RUN deny (the raw text holds a trigger word); script stdout `{}`, wrapper exit 0 and no output |
 | 13 | The wrapper reaches the script | run `.claude/hooks/ci-capacity.sh` with row 1's JSON against a fixture | the same deny JSON |
 | 14 | The hook is registered | read `.claude/settings.json` | one PreToolUse `Bash` entry runs `run-hook.sh ci-capacity.sh`, with no `if:` and `"timeout": 60` |
 | 15 | A crash inside the script denies | an injected `RuntimeError` in `classify`, command `gh pr create` | a CANNOT RUN deny (round-1 M1) |
@@ -618,6 +661,11 @@ says a failed command's reservation lives to 600 seconds.
 | 18 | The override passes CANNOT RUN at the hook | fake rc 1 on the runs query, `ALLOW_CI_OVER_CAPACITY=1 gh pr create` | no deny; the NOT RUN line on the admit channel; no reservation written (P12) |
 | 19 | A failed single-start command releases its reservation (only if P15 is built) | `--hook` admits `gh pr create` with `tool_use_id` `t1` and another start with `t2`; `--fail-hook` with `t1` | `t1`'s record is gone; `t2`'s stays |
 | 20 | A failed compound command keeps its reservations (only if P15 is built) | row 11's command, both admitted, then `--fail-hook` | both records stay |
+| 21 | A trigger word that starts nothing passes the REAL wrapper (round-2 F1) | at the limit, `.claude/hooks/ci-capacity.sh` run as a process with the hook JSON of `python3 scripts/batch-ci.py plan --push`, then of `git commit -m "push fix"` | the script's stdout is `{}` each time; the wrapper exits 0 with empty stdout (no deny); the reservation file is byte-identical to before |
+| 22 | A `gh` global option reaches the gate (round-2 F4) | at the limit, `--hook` with `gh -R owner/repo pr create --fill` | a deny naming the in-flight pull request |
+| 23 | The wrapper rejects a half answer | the wrapper pointed at a stub script that prints `{"hookSpecificOutput": ` (no close) and exits 0, then one that prints two lines `{}` `{}`, each with command `gh pr create` | the wrapper's fixed CANNOT RUN deny, both times |
+| 24 | An older linked worktree runs the MAIN checkout's gate (P17, round-2 F2; in `check-run-hook.py`) | a real main checkout holding a probe `ci-capacity-probe.sh` that prints a marker; a linked worktree whose checkout lacks it; `run-hook.sh ci-capacity-probe.sh` from the worktree | the main copy's marker; exit 0 — never the NOT RUN exit 1 |
+| 25 | A main checkout lacking the gate denies a trigger word (P17; in `check-run-hook.py`) | `run-hook.sh ci-capacity-missing.sh` where no checkout holds it, stdin the hook JSON of `gh pr create`; then of `ls` | the fixed CANNOT RUN deny JSON at exit 0; then exit 1 with the NOT RUN stderr line. A third world compares `run-hook.sh`'s trigger pattern with the wrapper's: equal |
 
 - [ ] **Step 1: [COORDINATOR] Measure the two hook seams** (P11, P15). A subagent cannot do this: hooks are
       read at session start. In a scratch directory, write a settings file registering (a) a PreToolUse
@@ -625,16 +673,22 @@ says a failed command's reservation lives to 600 seconds.
       PostToolUse and a PostToolUseFailure `Bash` hook that log their stdin. Run
       `claude -p --settings <scratch.json> "Run: echo hi; then run: false; then report any sentinel word you were shown"`
       and record the Claude Code version (`claude --version`).
-      **FAILS IF** (P11) the sentinel is not in the answer — then repeat with the sentinel on PostToolUse's
-      `additionalContext`; if that fails too, admit lines are not delivered and the docstring says so.
+      **FAILS IF** (P11) the sentinel is not in the answer. Then S1 STOPS here (round-2 F5): write the
+      observation and the version into backlog #811, and notify the owner in one line with the question
+      "PreToolUse additionalContext does not reach the model on Claude Code <version>; ship S1 with the
+      queue-rule line delivered on a PostToolUse channel (a new design with its own per-call correlation), or
+      ship it without the line, or wait?" No task after this step is dispatched until the owner answers.
       **FAILS IF** (P15) the logged PreToolUse and PostToolUseFailure inputs of the `false` call do not carry
       one equal, non-empty `tool_use_id`, or PostToolUseFailure does not fire for it — then `--fail-hook` and
       rows 19–20 are not built. Record both results, the version, and the scratch files' text in the script's
       docstring.
-- [ ] **Step 2: Write rows 1–20 (rows 1–18 without P15) as failing cases.**
+- [ ] **Step 2: Write rows 1–25 (without P15, every row but 19–20) as failing cases.** Rows 24–25 go in
+      `check-run-hook.py`'s self-test, over its real `git worktree add` worlds.
 - [ ] **Step 3: Run the self-test.** Expected: rc 1 on the new cases only.
-- [ ] **Step 4: Implement `answer`, `--hook`, the wrapper and the settings entry** (and, with P15, `--fail-hook`,
-      its wrapper, and a PostToolUseFailure `Bash` entry with no `if:`). The PreToolUse settings entry:
+- [ ] **Step 4: Implement `answer`, `--hook`, the wrapper, the `run-hook.sh` exception (P17) and the settings
+      entry** (and, with P15, `--fail-hook`, its wrapper, and a PostToolUseFailure `Bash` entry with no `if:`).
+      `run-hook.sh` changes take effect only from the main checkout, after the merge (its own L2). The
+      PreToolUse settings entry:
 
 ```json
 {
@@ -665,6 +719,18 @@ says a failed command's reservation lives to 600 seconds.
 | the wrapper exits 1 on a non-zero script exit whatever the input | row 16 |
 | the override passes only REFUSE at the hook | row 18 |
 | `--fail-hook` releases every reservation, not those with its `tool_use_id` (only with P15) | row 19 |
+| IGNORE prints nothing instead of `{}` | row 21 |
+| the wrapper treats `{}` as a deny-worthy answer (or passes it only when non-empty) | row 21 |
+| the wrapper's success test accepts any non-empty stdout | row 23 |
+| (`run-hook.sh`) the `ci-capacity*` case arm is removed (the cwd's checkout is used) | row 24 |
+| (`run-hook.sh`) a missing `ci-capacity*` hook exits 1 whatever the input | row 25 |
+
+      ⚠ `check-plan-code.py --mutate` mutates `scripts/<stem>.py` only, never a shell file (the docstring of
+      `scripts/check-run-hook.py` says so). The rows above that edit a SHELL file — the three wrapper rows
+      (16, 21's second, 23) and the two `run-hook.sh` rows — are applied as in-self-test mutants, the way
+      `check-run-hook.py` already kills `run-hook.sh`'s: `ci-capacity.py --self-test` copies the wrapper,
+      applies each edit, runs the named case against the copy and fails if it stays green; the two
+      `run-hook.sh` mutants join `check-run-hook.py`'s own set.
 
 - [ ] The standard per-task footer.
 
@@ -854,7 +920,9 @@ python3 scripts/check-doc-citations.py --base origin/master
       the hook is LIVE in the running session (`/hooks` lists `ci-capacity.sh`, or the owner restarts the
       session; a hook not live makes this check NOT RUN — activation, never a FAIL of the logic). Then, with a
       heavy run in flight, type `gh pr create --draft --fill` on a scratch branch. **FAILS IF** no refusal is
-      printed, or the refusal names no pull request. Record the commit it was verified against, and how
+      printed, or the refusal names no pull request. Repeat the command with the cwd in a linked worktree cut
+      BEFORE the merge (it lacks the hook): **FAILS IF** no refusal is printed (P17, round-2 F2). Record the
+      commit it was verified against, and how
       activation was confirmed, in the pull request's merge note.
 
 ---
@@ -868,8 +936,9 @@ S1b-2 is Task 12's `ci.yml` change, merged only after S1b-1 is merged AND active
 
 ## Task 10: The probe (runs FIRST)
 
-**[COORDINATOR]** — it touches GitHub and a workflow file. Nothing in the repository's master changes. No
-single wait over about 270 seconds: the observation is a background poll the coordinator reads.
+**[COORDINATOR]** for Steps 1–7 — they touch GitHub and a workflow file. Nothing in the repository's master
+changes. No single wait over about 270 seconds: the observation is a background poll the coordinator reads.
+Step 0 is a subagent's.
 
 **What it measures** (§5.5, "NOT MEASURED"): on this account, do two heavy runs in ONE group run one at a
 time, when one of them is started from GitHub's web page. The nightly-schedule clause is NOT measured here: a
@@ -877,42 +946,66 @@ time, when one of them is started from GitHub's web page. The nightly-schedule c
 fail it (round-1 H5). It is owed to Task 13 Step 3, and S1b merges with it unmeasured until then.
 
 **Positive evidence is required** (round-1 X3, H5). Two runs only, so the one-pending rule (a third start
-cancels a waiting one) cannot hide the result.
+cancels a waiting one) cannot hide the result. **No re-run is used** (round-2 F7): the web-page start is the
+OPENING of a pull request, a fresh run whose `attempt` is 1, so each run's `createdAt` is the moment it was
+requested, with no dependence on how GitHub stamps a re-run.
 
+**The verdict is code, tested on fixtures** (round-2 F6, F7). `overlap_verdict(a, b, samples)` in
+`scripts/ci-capacity.py` reads two runs (`createdAt`, `attempt`, `conclusion`, and each job's `status`,
+`startedAt`, `completedAt`) and the poll samples, and returns one word. EARLY is the run with the earlier
+`createdAt`, LATE the other; E_end is the latest `completedAt` of EARLY's jobs; L_start the earliest
+`startedAt` of LATE's jobs. In this order:
+
+1. `INCONCLUSIVE` if either `attempt` is not 1, any of those timestamps is missing, either run has no job
+   with a `startedAt`, or `LATE.createdAt >= E_end` (LATE was not requested while EARLY was in flight).
+2. `CANCELLED` if either conclusion is `cancelled`.
+3. `OVERLAPPED` if `L_start < E_end` — positive evidence the two ran at once.
+4. `HELD` if `L_start >= E_end` and at least one sample, taken while EARLY had a job `in_progress`, shows
+   LATE not completed with NO job yet created — a run waiting on its group has no jobs (RECORDED from GitHub's
+   documentation, not measured).
+5. `STARVED` if `L_start >= E_end` and every such sample shows LATE with at least one job created and
+   `queued` — LATE was waiting for a RUNNER, not for the group (20 slots, 39 jobs a run: plausible).
+6. `INCONCLUSIVE` otherwise (no sample in the window, or samples of both shapes).
+
+| # | Fixture | Expected |
+|---|---|---|
+| 1 | held: LATE created during EARLY, a sample with LATE `pending` and no jobs, L_start after E_end | `HELD` |
+| 2 | overlapping: L_start before E_end | `OVERLAPPED` |
+| 3 | starved: L_start after E_end, every in-window sample shows LATE's jobs `queued` | `STARVED` |
+| 4 | LATE created after E_end | `INCONCLUSIVE` |
+| 5 | LATE's `attempt` is 2 | `INCONCLUSIVE` |
+| 6 | a job's `completedAt` missing | `INCONCLUSIVE` |
+| 7 | EARLY `cancelled`, timestamps otherwise as row 2 | `CANCELLED` |
+| 8 | the order of `a` and `b` swapped in rows 1 and 2 | the same words (EARLY is by `createdAt`, not by argument) |
+| 9 | L_start exactly equal to E_end, with row 1's sample | `HELD` (the boundary is `<`) |
+
+- [ ] **Step 0 (subagent, on the S1b-1 branch, before Step 1):** write rows 1–9 as failing cases in
+      `ci-capacity.py`'s self-test, implement `overlap_verdict` and `--overlap-verdict <log.jsonl>` (prints the
+      word and the six timestamps; rc 0 for any word, rc 2 for an unreadable log), run the self-test (rc 0),
+      and add to the manifest: `<` becomes `<=` in step 3 (row 9); step 4's "no job created" test is dropped
+      (row 3 reads `HELD`); the `attempt` test is dropped (row 5); EARLY is the first argument (row 8). The
+      standard per-task footer. It ships with S1b-1.
 - [ ] **Step 1:** Cut two scratch branches from master, `probe-group-a` and `probe-group-b`. On each, change
       ONLY `ci.yml`'s `concurrency:` block to the block in Task 12, and add one differing comment line so the
-      two heads differ.
-- [ ] **Step 2:** Open pull request B (under the override). As soon as its run R_B is created, cancel it and
-      wait until it is `completed`/`cancelled`. B now has a completed heavy run to re-run from the web page.
-- [ ] **Step 3:** Open pull request A (under the override). Its run is P. Within 60 seconds of P's creation,
-      press "Re-run all jobs" on R_B in GitHub's web page. That re-run is Q (§5.5: two heavy starts within a
-      minute, one from the web page). Start nothing else on A or B until Step 5.
+      two heads differ. Push both: a push to a branch that is neither master nor `batch/**` starts no `CI` run
+      (`ci.yml`'s `push: branches:`), so nothing runs yet.
+- [ ] **Step 2:** Open pull request A with `gh pr create` (under the override). Its run is P.
+- [ ] **Step 3:** Within 60 seconds of P's creation, open pull request B for `probe-group-b` from GitHub's web
+      page. Its run is Q (§5.5: two heavy starts within a minute, one from the web page). Start nothing else on
+      A or B until Step 5.
 - [ ] **Step 4:** Start a background poll (every 15 seconds, until both P and Q are `completed` or 120 minutes
-      pass) that appends `gh run view <P> --json attempt,status,conclusion,createdAt,startedAt,jobs` and the same for Q to a raw
-      log. Keep the raw log. After both complete, read each job's `startedAt` and `completedAt` from
-      `gh run view <id> --json jobs` — the overlap is judged from these TIMESTAMPS, not from the samples.
+      pass) that appends one JSON line `{"at": <epoch>, "runs": {<P>: …, <Q>: …}}` of
+      `gh run view <id> --json attempt,status,conclusion,createdAt,jobs` to a raw log. Keep the raw log. After
+      both complete, append the final `gh run view` of each, then run
+      `python3 scripts/ci-capacity.py --overlap-verdict <log>` from the S1b-1 branch.
 - [ ] **Step 5:** Close both pull requests and delete both branches.
 - [ ] **Step 6:** Write the result into this plan under *Probe result*: the date, P's and Q's ids, each branch's
-      commit, the six timestamps below, and the verdict.
+      commit, the six timestamps the verdict printed, and the word.
 
-Let FIRST be the run whose earliest job `startedAt` is earlier, SECOND the other. Let F_end be the latest
-`completedAt` of FIRST's jobs and S_start the earliest `startedAt` of SECOND's jobs.
-
-**PASS** only if ALL of these are observed: (a) both P and Q have at least one job with a `startedAt` (both
-EXECUTED); (b) neither was cancelled; (c) SECOND was requested while FIRST was not yet completed
-(`SECOND.startedAt < F_end`, the run-level `startedAt`, which a re-run resets where `createdAt` may keep the
-first attempt's time — RECORDED from GitHub's documentation, not measured; a run-level value later than
-S_start makes the probe INCONCLUSIVE); (d) `S_start >= F_end` (SECOND was HELD, then executed); (e) at least one poll
-sample shows SECOND `queued`/`pending`/`waiting` with no job `in_progress` while FIRST has a job `in_progress`.
-
-**The probe FAILS IF** `S_start < F_end` — a job of SECOND started before FIRST's last job finished — with (a)
-and (c) holding. This is the observation a per-ref (broken) group produces: P and Q would each start at once.
-
-**INCONCLUSIVE** (neither PASS nor FAIL) if any of (a), (b), (c) or (e) is not observed, any timestamp is
-missing, or the poll ended before both completed. An INCONCLUSIVE probe is repeated once; a second
-INCONCLUSIVE is treated as a FAIL for Step 7 (S1b is not built) and the gap is written in backlog #811.
-
-Also recorded, NOT gating: whether R_B's re-run kept R_B's run id (Q's id) and its `attempt`.
+**PASS** only on `HELD`. **The probe FAILS** on `OVERLAPPED` — the observation a per-ref (broken) group
+produces: P and Q each start at once. **INCONCLUSIVE** on `STARVED`, `CANCELLED` or `INCONCLUSIVE`, or if the
+poll ended before both completed. An INCONCLUSIVE probe is repeated once; a second INCONCLUSIVE is treated as
+a FAIL for Step 7 (S1b is not built) and the gap is written in backlog #811.
 
 - [ ] **Step 7: On a FAIL, stop.** S1b is not built; the result is option A of §9 Q1 with its stated bound.
       Record the failing observation in backlog #811 and notify the owner in one line.
@@ -1045,11 +1138,14 @@ concurrency:
 - [ ] **Step 2:** Push to A a commit the remote rejects as non-fast-forward.
       **FAILS IF** A's run in flight is cancelled.
 - [ ] **Step 3:** The nightly-schedule clause of §5.5, which Task 10 does not measure (round-1 H5): at the
-      first nightly schedule after S1b-2 merges that overlaps a heavy run, read both runs' job `startedAt` and
-      `completedAt`. **FAILS IF** a job of one started after the other was created and before the other's
-      last job completed (the schedule was held in the heavy group), or either run's conclusion is
-      `cancelled` without a manual cancel. If no overlap occurs within 14 nights, the clause is recorded NOT
-      OBSERVED in backlog #811 — never as a pass.
+      first nightly schedule after S1b-2 merges that is requested while a heavy run is in flight (or a heavy
+      run requested while the schedule is), poll both runs as Task 10 Step 4 does, from the later one's
+      creation until both complete, and run `--overlap-verdict` on the log (round-2 F6: the same tested code,
+      the opposite polarity). **PASS** only on `OVERLAPPED` — positive evidence that neither waited for the
+      other. **FAILS IF** the word is `HELD` (one waited on the heavy group), or `CANCELLED` without a manual
+      cancel. `STARVED` (waiting for a runner, not the group) and `INCONCLUSIVE` are neither: watch the next
+      such night. If no night yields `OVERLAPPED`, `HELD` or `CANCELLED` within 14 nights, the clause is
+      recorded NOT OBSERVED in backlog #811 — never as a pass.
 - [ ] **Step 3b (not probed in Task 10):** the first `batch/` push after S1b-2 merges while a pull request's
       heavy run is in flight. **FAILS IF** jobs of both are `in_progress` in one sample. Recorded NOT OBSERVED,
       never a pass, if it does not occur before Step 5.
@@ -1083,7 +1179,13 @@ nothing but changes `ci.yml`: expect the script to answer for itself, and treat 
   can let a reservation end early or late, by at most the skew. ESTIMATE, not measured.
 - The pull request query reads at most `PR_LIMIT` rows and fails CLOSED at exactly that many; it does not
   page.
-- Every figure about GitHub's group behaviour is RECORDED from documentation until Task 10 measures it.
+- Every figure about GitHub's group behaviour is RECORDED from documentation until Task 10 measures it,
+  including `overlap_verdict`'s premise that a run waiting on its group has no jobs; a sample of neither
+  shape is INCONCLUSIVE, never a pass.
+- A re-run of a heavy run older than the runs query's 100 rows is kept from ending a reservation only by the
+  `created` clause, which assumes a re-run keeps its `createdAt` (RECORDED, not measured; Task 4).
+- P17's launcher exception lives in `run-hook.sh`, which is read from the project directory: it protects a
+  linked worktree only once the main checkout holds the merged change (Task 9 Step 7 checks it).
 
 ## Post-Plan Gate
 
@@ -1092,7 +1194,7 @@ reviewer to REFUTE, not confirm:
 
 1. that every FAILS IF clause of the spec's §5.4, §5.5 and §6.2 (fourth symptom) has a behaviour row here;
 2. that `decide`'s push exception (Task 3 rows 17–18, Task 4 row 9) cannot admit two heavy runs;
-3. that the reservation's end rule (Task 4: own run by id, by sha and branch, or by branch after `at`; release;
+3. that the reservation's end rule (Task 4: own run by id, by sha and branch unseen and after `at`, or by branch unseen and after `at`; release;
    `--bind`; 600 s) cannot drop a reservation early — in particular for a second admission on the SAME
    branch while the first is unresolved (Task 4 row 9), or for a `land` whose branch is null until `--bind`;
 4. that Task 11's ordering (cancel shipped before the group) leaves no window where a stale run blocks its
@@ -1101,6 +1203,7 @@ reviewer to REFUTE, not confirm:
 6. that the probe (Task 10) can actually fail, and cannot pass without positive evidence: name an outcome
    GitHub could produce for FAIL, and show every missing observation lands in INCONCLUSIVE;
 7. that the hook cannot ADMIT on a crash, a timeout, a missing script or a malformed input that holds a
-   trigger word (Task 5 rows 12, 15–17);
+   trigger word (Task 5 rows 12, 15–17, 23–25), and cannot DENY a command that starts nothing because the
+   script answered it with silence (row 21);
 8. that S1b cannot proceed with a post-hook correlated by anything but a measured `tool_use_id` (Task 11's
    precondition, row 12).
