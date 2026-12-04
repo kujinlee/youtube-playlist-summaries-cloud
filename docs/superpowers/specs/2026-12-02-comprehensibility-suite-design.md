@@ -11,8 +11,9 @@ FOLDED (round 1: Codex CX1–CX7, Claude H1–H2, M1–M7, L1–L4; round 2: Cod
 3 thrashed, so Phase 6 was convened (`docs/reviews/architecture-review-2026-12-04-comp-suite-spec.md`); its
 direction (b) is folded: **this spec states PROPERTIES, and the owning backlog rows' plans pick the MECHANISMS**.
 Every requirement is in one of three forms, defined under *In plain words*. **A FAILS IF here is an observation; the
-detector that makes it is named by the owning row's plan, not by this spec.** Round 4 (Codex) is next, under the
-round cap (from round 4 a finding is filed unless it is a BLOCKER), and reads the spec against the three forms. A
+detector that makes it is named by the owning row's plan, not by this spec.** Round 4 (Codex) CONVERGED
+(`docs/reviews/codex/comp-suite-spec-r4-codex.md`): its 2 Medium + 1 Low non-blockers are FILED under the round cap as
+backlog #813 for the plan, and the Phase 6 review's two candidates as backlog #814. The spec review is CLOSED. A
 finding that would change an answer goes back to the owner (one has: M5, §6 Q5). Nothing here is built.
 Written 2026-12-02 while the owner was away. The walkthrough page is
 `docs/explainers/2026-12-02-brief-comprehensibility-suite-spec-walkthrough.html`. This is a Phase 1 artifact
