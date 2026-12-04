@@ -2900,5 +2900,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 13 -> 39 in the round-1 fold: the 26 lines the fold added (the marked sanitiser and URL allow-list, the CSP and
     # its nonce, the refresh Origin rule, output confined to the ignored cache and failing closed, per-session sections,
     # teammate messages, skipped files), each killed by a case seen red by hand first.
-    "scripts/transcript_browser.py": 39,
+    # ⟳ 39 -> 42 in the round-2 fold (R2-CX-H1): the CSP's img-src 'self', and an image keeping its URL only on this
+    # origin and only as http(s) — each killed by a case seen red by hand first.
+    "scripts/transcript_browser.py": 42,
 }

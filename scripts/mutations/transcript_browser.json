@@ -192,7 +192,7 @@
       ]
     ],
     "expect": [
-      "render (direct): markdown still renders — bold, a safe https link and image, raw HTML as text"
+      "render (direct): markdown still renders — bold, a safe https link, a same-origin image, raw HTML as text"
     ]
   },
   {
@@ -261,11 +261,11 @@
     ]
   },
   {
-    "name": "an image with an unsafe URL keeps it — a javascript:/data: src survives",
+    "name": "an image's URL is not checked at all — a javascript:/data: src survives",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "image(href,title,text){if(!SAFE_URL.test(String(href||'')))return esc(text);",
+        "image(href,title,text){href=selfImg(href);if(!href)return esc(text);",
         "image(href,title,text){"
       ]
     ],
@@ -505,6 +505,45 @@
     ],
     "expect": [
       "write: a page git would NOT ignore is refused before a byte is written; nothing is left"
+    ]
+  },
+  {
+    "name": "the CSP lets images load from any http(s) host — an image URL carries transcript text away (r2 R2-CX-H1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "img-src 'self'; ",
+        "img-src 'self' http: https:; "
+      ]
+    ],
+    "expect": [
+      "GET: the CSP's img-src is exactly 'self' — no image loads from another host (r2 R2-CX-H1)"
+    ]
+  },
+  {
+    "name": "an image keeps any http(s) URL, not only this origin's — a remote image is requested (r2 R2-CX-H1)",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "&&u.origin===location.origin?h",
+        "?h"
+      ]
+    ],
+    "expect": [
+      "render (direct): a remote image — https, protocol-relative, uppercase HTTPS — becomes its alt text, no <img> and no link, so no transcript text leaves in an image URL (r2 R2-CX-H1)"
+    ]
+  },
+  {
+    "name": "an image's resolved scheme is not checked — on an opaque (file://) origin a data:/javascript: src survives",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "/^https?:$/.test(u.protocol)&&u.origin",
+        "u.origin"
+      ]
+    ],
+    "expect": [
+      "render (opened as a file://, an opaque origin like data:'s): no image keeps a data:/javascript: URL"
     ]
   }
 ]

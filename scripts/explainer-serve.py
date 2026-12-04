@@ -5019,10 +5019,13 @@ def _transcript_cases(case) -> None:
         code, body = drive("GET", "/transcripts")
         pol = last.get("headers", {}).get("Content-Security-Policy", "")
         m = re.search(r"'nonce-([^']+)'", pol)
+        img = re.search(r"(?:^|;)\s*img-src([^;]*)", pol)
         return (code, "connect-src 'self'" in pol, "form-action 'self'" in pol,
-                bool(m) and body.count(f'<script nonce="{m.group(1)}">'.encode()) == 3)
-    case("transcripts: GET /transcripts SENDS the page's Content-Security-Policy, whose nonce its scripts carry",
-         with_world(lambda: csp_sent() == (200, True, True, True)))
+                bool(m) and body.count(f'<script nonce="{m.group(1)}">'.encode()) == 3,
+                img.group(1).strip() if img else None)
+    case("transcripts: GET /transcripts SENDS the page's Content-Security-Policy, whose nonce its scripts carry and "
+         "whose img-src is exactly 'self' (r2 R2-CX-H1)",
+         with_world(lambda: csp_sent() == (200, True, True, True, "'self'")))
     case("transcripts: a refresh with NO Origin, or another port's, is 403 and builds nothing (r1 R1-CX-M1)",
          with_world(lambda: (drive("POST", "/transcripts/refresh", payload={"days": 2})[0],
                              drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7392",
