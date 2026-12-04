@@ -43,8 +43,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "                if t is None or t < since or d.get(\"isSidechain\"):",
-        "                if t is None or d.get(\"isSidechain\"):"
+        "            if t is None or t < since or d.get(\"isSidechain\"):",
+        "            if t is None or d.get(\"isSidechain\"):"
       ]
     ],
     "expect": [
@@ -70,12 +70,12 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    if rc == 1 or inside == 0:",
-        "    if False:"
+        "    raise CannotRun(f\"{path} is NOT confirmed git-ignored",
+        "    return\n    raise CannotRun(f\"{path} is NOT confirmed git-ignored"
       ]
     ],
     "expect": [
-      "git-ignored: an output path git would TRACK is refused, and nothing is written there"
+      "write: a page git would NOT ignore is refused before a byte is written; nothing is left"
     ]
   },
   {
@@ -83,8 +83,8 @@
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        "    if out.parent.parts[-2:] == pathlib.PurePath(OUT_REL).parent.parts:",
-        "    if False:"
+        "    if not marker.is_file() or marker.read_text(encoding=\"utf-8\") != \"*\\n\":\n",
+        "    if False:\n"
       ]
     ],
     "expect": [
@@ -92,16 +92,16 @@
     ]
   },
   {
-    "name": "the self-ignoring marker is written into ANY directory — docs/ would ignore itself and the refusal never fires",
+    "name": "the marker is written but ignores nothing — the page and its temporary file are left trackable",
     "file": "scripts/transcript_browser.py",
     "edits": [
       [
-        " == pathlib.PurePath(OUT_REL).parent.parts:",
-        " == out.parent.parts[-2:]:"
+        "        marker.write_text(\"*\\n\", encoding=\"utf-8\")",
+        "        marker.write_text(\"#\\n\", encoding=\"utf-8\")"
       ]
     ],
     "expect": [
-      "git-ignored: an output path git would TRACK is refused, and nothing is written there"
+      "git-ignored: the default output path is under .cache/transcripts and git check-ignore accepts it"
     ]
   },
   {
@@ -167,6 +167,344 @@
     ],
     "expect": [
       "refresh: while a build runs, a second one is refused 409 — one build at a time"
+    ]
+  },
+  {
+    "name": "md() stops escaping — a reply or long prompt can carry live HTML into the page",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "return f'<div class=\"mdsrc\">{html.escape(text)}</div>'",
+        "return f'<div class=\"mdsrc\">{text}</div>'"
+      ]
+    ],
+    "expect": [
+      "render: a reply's AND a long prompt's markdown source is ESCAPED into the page (md() escapes)"
+    ]
+  },
+  {
+    "name": "the page renders text instead of markdown — the sanitised markdown path is never exercised",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "d.innerHTML=mdHtml(el.textContent)",
+        "d.textContent=el.textContent"
+      ]
+    ],
+    "expect": [
+      "render (direct): markdown still renders — bold, a safe https link and image, raw HTML as text"
+    ]
+  },
+  {
+    "name": "the page is written in place, not renamed over — a failed build leaves a half page",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        os.replace(tmp, out)\n",
+        "        out.write_text(page, encoding=\"utf-8\")\n"
+      ]
+    ],
+    "expect": [
+      "write: a failed rename raises, leaves the previous page byte-for-byte, and no .tmp file remains"
+    ]
+  },
+  {
+    "name": "symlinked transcript files are skipped — sessions reached through a link vanish",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    for f in sorted(projects.glob(\"*.jsonl\")):\n        try:",
+        "    for f in sorted(projects.glob(\"*.jsonl\")):\n        if f.is_symlink():\n            continue\n        try:"
+      ]
+    ],
+    "expect": [
+      "load: a symlinked session file is read; a dangling one is SKIPPED, counted on the page and in the build's answer, and the rest still builds"
+    ]
+  },
+  {
+    "name": "marked's html renderer passes raw HTML — an <img onerror> in a transcript runs",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        " html(h){return esc(h)},",
+        " html(h){return h},"
+      ]
+    ],
+    "expect": [
+      "render (direct): hostile text runs NO script — no on* attribute, no script element, no javascript:/data: URL, nothing executed (node + jsdom; CANNOT RUN is red)"
+    ]
+  },
+  {
+    "name": "the URL allow-list accepts anything — a javascript: link survives",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "const SAFE_URL=/^(https?:\\/\\/|mailto:|#)/i;",
+        "const SAFE_URL=/^/i;"
+      ]
+    ],
+    "expect": [
+      "render (direct): hostile text runs NO script — no on* attribute, no script element, no javascript:/data: URL, nothing executed (node + jsdom; CANNOT RUN is red)"
+    ]
+  },
+  {
+    "name": "a link's href is not escaped — a quote breaks out into an on* attribute",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "'<a href=\"'+esc(href)+'\"'",
+        "'<a href=\"'+href+'\"'"
+      ]
+    ],
+    "expect": [
+      "render (direct): hostile text runs NO script — no on* attribute, no script element, no javascript:/data: URL, nothing executed (node + jsdom; CANNOT RUN is red)"
+    ]
+  },
+  {
+    "name": "an image with an unsafe URL keeps it — a javascript:/data: src survives",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "image(href,title,text){if(!SAFE_URL.test(String(href||'')))return esc(text);",
+        "image(href,title,text){"
+      ]
+    ],
+    "expect": [
+      "render (direct): hostile text runs NO script — no on* attribute, no script element, no javascript:/data: URL, nothing executed (node + jsdom; CANNOT RUN is red)"
+    ]
+  },
+  {
+    "name": "search marks are written through innerHTML — a search re-parses transcript text as HTML",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "const f=document.createDocumentFragment();",
+        "const f=document.createElement('span');f.innerHTML=n.data.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(re,'<mark>$1</mark>');n.replaceWith(...f.childNodes);return;"
+      ]
+    ],
+    "expect": [
+      "search: highlighting builds <mark> elements and leaves `x<y` intact when the query is `lt` (L1)"
+    ]
+  },
+  {
+    "name": "the temp file survives a failed write — a stray file is left beside the page",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        tmp.unlink(missing_ok=True)\n        raise",
+        "        raise"
+      ]
+    ],
+    "expect": [
+      "write: a failed rename raises, leaves the previous page byte-for-byte, and no .tmp file remains"
+    ]
+  },
+  {
+    "name": "the output need not be under the cache dir — the page can land anywhere",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if out.parent.parts[-2:] != CACHE_PARTS:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "git-ignored: an output path git would TRACK is refused, and nothing is written there"
+    ]
+  },
+  {
+    "name": "the ignore check passes when git fails — a page can land on a trackable path",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if inside == 128 and \"not a git repository\" in why.lower():",
+        "    if inside in (128, -1):"
+      ]
+    ],
+    "expect": [
+      "write: git cannot run (-1) is a REFUSAL — fails closed, no page and no temporary file"
+    ]
+  },
+  {
+    "name": "the temp file's path is not checked ignored — it can be committed mid-build",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            ensure_ignored(tmp)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "write: a temporary file git would NOT ignore is refused before a byte is written; nothing is left"
+    ]
+  },
+  {
+    "name": "the open section is shared across sessions — interleaved sessions mix their sections",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        sec = cur.get(d[\"_s\"])",
+        "        sec = secs[-1] if secs else None"
+      ]
+    ],
+    "expect": [
+      "sections: two sessions whose records interleave keep their OWN replies and tool results"
+    ]
+  },
+  {
+    "name": "tool results are not keyed by session — one session's result lands in another's",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "results.get((d[\"_s\"], b.get(\"id\")), \"\")",
+        "results.get((d[\"_s\"], b.get(\"id\")), \"\") if False else next((v for k, v in results.items() if k[1] == b.get(\"id\")), \"\")"
+      ]
+    ],
+    "expect": [
+      "sections: two sessions whose records interleave keep their OWN replies and tool results"
+    ]
+  },
+  {
+    "name": "teammate/agent messages are classified as the owner's",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            elif c.startswith(\"Another Claude session\") or HARNESS_TAG.match(c):",
+        "            elif c.startswith((\"<task-notification\", \"Another Claude session\")):"
+      ]
+    ],
+    "expect": [
+      "sections: a teammate's or another session's message is an EVENT, never the owner's"
+    ]
+  },
+  {
+    "name": "unreadable files are skipped silently — the page does not say what it left out",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    skip = (f' <span class=\"skipped\">",
+        "    skip = \"\" and (f' <span class=\"skipped\">"
+      ]
+    ],
+    "expect": [
+      "load: a symlinked session file is read; a dangling one is SKIPPED, counted on the page and in the build's answer, and the rest still builds"
+    ]
+  },
+  {
+    "name": "one unreadable file aborts the whole build",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "        except OSError as exc:\n            skipped.append",
+        "        except ImportError as exc:\n            skipped.append"
+      ]
+    ],
+    "expect": [
+      "load: a symlinked session file is read; a dangling one is SKIPPED, counted on the page and in the build's answer, and the rest still builds"
+    ]
+  },
+  {
+    "name": "sidechain records are shown as if they were the main session",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "if t is None or t < since or d.get(\"isSidechain\"):",
+        "if t is None or t < since:"
+      ]
+    ],
+    "expect": [
+      "load: a sidechain (subagent) record never appears"
+    ]
+  },
+  {
+    "name": "a refresh with no Origin is accepted — any non-browser client can trigger a build",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    if not origin or origin == \"null\":\n        return",
+        "    if not origin or origin == \"null\":\n        return None\n        return"
+      ]
+    ],
+    "expect": [
+      "refresh_refused: no Origin, `null`, another port, another host, https, a path — refused; the same host:port — allowed"
+    ]
+  },
+  {
+    "name": "the refresh accepts another port's Origin on loopback",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "            or u.netloc.lower() != host.strip().lower()):",
+        "            or u.hostname != host.split(':')[0]):"
+      ]
+    ],
+    "expect": [
+      "refresh_refused: no Origin, `null`, another port, another host, https, a path — refused; the same host:port — allowed"
+    ]
+  },
+  {
+    "name": "the CSP drops connect-src 'self' — injected script could send text off the machine",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "\"connect-src 'self'; form-action 'self'; ",
+        "\"form-action 'self'; "
+      ]
+    ],
+    "expect": [
+      "GET: the CSP header lets only this response's nonce'd scripts run, and connects/posts only to 'self'"
+    ]
+  },
+  {
+    "name": "the nonce slot is not filled — the page's own scripts are blocked or the CSP is void",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    page = page.replace(NONCE_SLOT, f'<script nonce=\"{nonce}\">')\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "GET: the CSP header lets only this response's nonce'd scripts run, and connects/posts only to 'self'"
+    ]
+  },
+  {
+    "name": "the nonce is a constant — a planted script can carry it",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    nonce = secrets.token_urlsafe(18)",
+        "    nonce = \"fixed\""
+      ]
+    ],
+    "expect": [
+      "GET: a second response carries a DIFFERENT nonce"
+    ]
+  },
+  {
+    "name": "an image's src is not escaped — a quote breaks out into an on* attribute",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "'<img src=\"'+esc(href)+'\" alt",
+        "'<img src=\"'+href+'\" alt"
+      ]
+    ],
+    "expect": [
+      "render (direct): hostile text runs NO script — no on* attribute, no script element, no javascript:/data: URL, nothing executed (node + jsdom; CANNOT RUN is red)"
+    ]
+  },
+  {
+    "name": "the final page path is not checked ignored before the rename",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    d = cache_dir(out)\n    ensure_ignored(out)\n",
+        "    d = cache_dir(out)\n"
+      ]
+    ],
+    "expect": [
+      "write: a page git would NOT ignore is refused before a byte is written; nothing is left"
     ]
   }
 ]

@@ -491,6 +491,24 @@ HARNESS_TREE = (
     # regex fallback), so without this entry every case that calls `check` goes red and the control with it.
     # 1.6 MB, the package only: the bundle carries its own dependencies.
     "node_modules/markdown-it",
+    # ⟳ 2026-12-04, side job transcript-page (round-1 fold): `transcript_browser`'s self-test RUNS its built page under
+    # node + jsdom over hostile transcript text, and a missing jsdom is CANNOT RUN (red, never a pass) — so without
+    # these its control is red (measured: 36/41) and none of its 39 mutations is measured. jsdom is NOT self-contained:
+    # these are its package closure as `package-lock.json` resolves it (38 packages, ~16 MB, ~500 files in jsdom
+    # itself), copied by `stage_tree` with the rest of the tree. A package that drops out of the closure is merely extra; one
+    # that joins it makes that control red, loudly — so a hand-kept list is safe here.
+    "node_modules/@asamuzakjp/css-color", "node_modules/@csstools/color-helpers", "node_modules/@csstools/css-calc",
+    "node_modules/@csstools/css-color-parser", "node_modules/@csstools/css-parser-algorithms",
+    "node_modules/@csstools/css-tokenizer", "node_modules/agent-base", "node_modules/cssstyle",
+    "node_modules/data-urls", "node_modules/debug", "node_modules/decimal.js", "node_modules/entities",
+    "node_modules/html-encoding-sniffer", "node_modules/http-proxy-agent", "node_modules/https-proxy-agent",
+    "node_modules/iconv-lite", "node_modules/is-potential-custom-element-name", "node_modules/jsdom",
+    "node_modules/ms", "node_modules/nwsapi", "node_modules/parse5", "node_modules/punycode",
+    "node_modules/rrweb-cssom", "node_modules/safer-buffer", "node_modules/saxes", "node_modules/symbol-tree",
+    "node_modules/tldts", "node_modules/tldts-core", "node_modules/tough-cookie", "node_modules/tr46",
+    "node_modules/w3c-xmlserializer", "node_modules/webidl-conversions", "node_modules/whatwg-encoding",
+    "node_modules/whatwg-mimetype", "node_modules/whatwg-url", "node_modules/ws", "node_modules/xml-name-validator",
+    "node_modules/xmlchars",
     # ⟳ 2026-09-10, backlog #110 r3 finding L-4. `gen-backlog-page`'s suite reads the awk program
     # out of `.claude/hooks/regen-backlog-page.sh` and RUNS it — that hook is the channel the
     # warning reaches a human through, and it is shell with no `--self-test` of its own. Without

@@ -2996,6 +2996,9 @@ def _self_test_body() -> int:
         # `transcript_browser.py` -> `fixture_git.py` (its self-test's isolation) and `check-selftest-counts.py` ->
         # `transcript_browser.py` (its POPULATION row). `transcript_browser.py` is component
         # `transcript-browser` in comprehensibility (`--map`: 0 gaps). Lost: 0.
+        # ⟳ 2026-12-04 transcript-page round-1 fold (R1-CL-M1: the module SHIPS, with `scripts/vendor/marked.min.js` added
+        # beside it): re-derived, still 384 / 2448549aa33683a6, diffed (sorted sets) against origin/master's `git archive`
+        # (0c68872e), which reproduces 381 / a7e95e4c9de44f0b; the same three edges gained (a `.js` file adds none). Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines

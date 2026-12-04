@@ -105,7 +105,8 @@
       "phase": "later",
       "package": "comprehensibility",
       "files": [
-        "scripts/transcript_browser.py"
+        "scripts/transcript_browser.py",
+        "scripts/vendor/marked.min.js"
       ]
     },
     {

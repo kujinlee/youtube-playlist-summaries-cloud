@@ -2897,5 +2897,8 @@ EXPECTED_MUTATIONS = {
     # 2026-12-04, side job transcript-page: the explainer server's /transcripts page arrives WITH its manifest —
     # escaping, the days bound, the per-record cut, CANNOT RUN, the git-ignore refusal and its marker scope,
     # the failure banner's set/clear/show, the built stamp, and one-build-at-a-time.
-    "scripts/transcript_browser.py": 13,
+    # ⟳ 13 -> 39 in the round-1 fold: the 26 lines the fold added (the marked sanitiser and URL allow-list, the CSP and
+    # its nonce, the refresh Origin rule, output confined to the ignored cache and failing closed, per-session sections,
+    # teammate messages, skipped files), each killed by a case seen red by hand first.
+    "scripts/transcript_browser.py": 39,
 }

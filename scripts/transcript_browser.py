@@ -13,10 +13,20 @@ is the MAIN checkout's path with every non-alphanumeric character turned into `-
 
 ⛔ PRIVATE OUTPUT, AND THE REPOSITORY IS PUBLIC
 -----------------------------------------------
-The page quotes transcript text. It is written ONLY to `<repo>/.cache/transcripts/transcripts.html`, and the
-build writes `.cache/transcripts/.gitignore` (`*`) before the page, so the directory ignores itself whatever the
-root `.gitignore` says. Before any write it asks `git check-ignore` and REFUSES a path git would track (an
-`--out` pointed at `docs/`, say). It is never registered with a page runner or a composer.
+The page quotes transcript text. It is written ONLY into a `.cache/transcripts/` directory (by default
+`<repo>/.cache/transcripts/transcripts.html`; any other `--out` is REFUSED), and the build writes
+`.cache/transcripts/.gitignore` (`*`) before the page, so the directory ignores itself whatever the root
+`.gitignore` says. Before any write it asks `git check-ignore` about the page AND its temporary file, and REFUSES
+unless git says ignored or says there is no repository at all: a git that cannot run is a refusal (fails CLOSED).
+The temporary file is removed on every failure. It is never registered with a page runner or a composer.
+
+⛔ TRANSCRIPT TEXT IS UNTRUSTED
+------------------------------
+It holds web pages, file contents and other sessions' text, so it must never run script in the page. Two layers:
+(1) `MD_JS`, the page's marked configuration: raw HTML renders as escaped text, and a link or image keeps its URL
+only when it starts `http://`, `https://`, `mailto:` or `#`; and (2) `csp()`, the Content-Security-Policy the
+server sends with every GET: only this response's nonce'd scripts run, and nothing connects or posts anywhere but
+this server. The self-test RUNS the built page under node (jsdom) over hostile inputs.
 
 FAIL LOUD
 ---------
@@ -25,7 +35,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 22 cases
+    python3 scripts/transcript_browser.py --self-test  # 42 cases
 """
 from __future__ import annotations
 
@@ -36,14 +46,19 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import subprocess
 import sys
+import tempfile
 import threading
+import urllib.parse
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 MARKED = SCRIPTS / "vendor" / "marked.min.js"
 OUT_REL = ".cache/transcripts/transcripts.html"
+CACHE_PARTS = pathlib.PurePath(OUT_REL).parent.parts   # ('.cache', 'transcripts'): the ONLY place a page is written
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
 PROJECTS_ENV = "TRANSCRIPTS_PROJECTS_DIR"
 DEFAULT_DAYS = 3
 MAX_DAYS = 30
@@ -71,7 +86,7 @@ def _git_out(cwd: pathlib.Path, *args: str) -> tuple[int, str]:
         p = subprocess.run(["git", *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            timeout=GIT_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return 128, str(exc)
+        return -1, f"git did not run: {exc}"   # never 128: that exit is git's own answer, which ensure_ignored reads
     return p.returncode, (p.stdout or p.stderr).strip()
 
 
@@ -93,23 +108,32 @@ def default_out(repo: pathlib.Path = REPO) -> pathlib.Path:
     return repo / OUT_REL
 
 
-def ensure_ignored(out: pathlib.Path) -> None:
-    """Make `out`'s directory ignore itself, then REFUSE unless git agrees the path is ignored (or it is in no
-    repository at all). Called before every write: the page quotes private transcripts and the repo is public."""
+def cache_dir(out: pathlib.Path) -> pathlib.Path:
+    """REFUSE an output outside a `.cache/transcripts/` directory; else create it and make it ignore itself.
+    ⟳ r1 (R1-CX-H1): an `--out` anywhere else is refused outright, so no page and no temporary file can land in a
+    directory whose ignore rules are someone else's."""
+    if out.parent.parts[-2:] != CACHE_PARTS:
+        raise CannotRun(f"{out} is not inside a .cache/transcripts directory — the page quotes private "
+                        f"transcripts, so it is written ONLY there; nothing was written")
     out.parent.mkdir(parents=True, exist_ok=True)
-    # The marker goes ONLY into this module's own directory (`.cache/transcripts`). Written anywhere else it would
-    # make ANY directory ignore itself — `docs/` included — and the refusal below could never fire.
-    if out.parent.parts[-2:] == pathlib.PurePath(OUT_REL).parent.parts:
-        marker = out.parent / ".gitignore"
-        if not marker.is_file() or marker.read_text(encoding="utf-8") != "*\n":
-            marker.write_text("*\n", encoding="utf-8")
-    rc, said = _git_out(out.parent, "check-ignore", "-q", out.name)
+    marker = out.parent / ".gitignore"
+    if not marker.is_file() or marker.read_text(encoding="utf-8") != "*\n":
+        marker.write_text("*\n", encoding="utf-8")
+    return out.parent
+
+
+def ensure_ignored(path: pathlib.Path) -> None:
+    """REFUSE unless git says `path` is ignored, or says it is in no repository at all. Fails CLOSED (r1 R1-CL-L3):
+    a git that cannot run, times out, or answers anything else is a refusal. Called for the page AND its temporary
+    file before a byte of transcript text is written: the page quotes private transcripts and the repo is public."""
+    rc, said = _git_out(path.parent, "check-ignore", "-q", path.name)
     if rc == 0:
         return
-    inside, _ = _git_out(out.parent, "rev-parse", "--is-inside-work-tree")
-    if rc == 1 or inside == 0:
-        raise CannotRun(f"{out} is NOT git-ignored — the page quotes private transcripts and would be "
-                        f"committable there; nothing was written")
+    inside, why = _git_out(path.parent, "rev-parse", "--is-inside-work-tree")
+    if inside == 128 and "not a git repository" in why.lower():
+        return   # git ran and says there is no repository here: nothing can commit the file
+    raise CannotRun(f"{path} is NOT confirmed git-ignored (check-ignore exit {rc}{': ' + said[:200] if said else ''}; "
+                    f"rev-parse exit {inside}) — the page quotes private transcripts; nothing was written")
 
 
 def _out() -> pathlib.Path:
@@ -185,39 +209,59 @@ def tool_view(name, inp):
     return kv(inp)
 
 
-def load(projects: pathlib.Path, days: int, at: dt.datetime) -> list[dict]:
-    """Every main-thread record of the last `days` days, oldest first. A missing directory is CANNOT RUN."""
+def load(projects: pathlib.Path, days: int, at: dt.datetime) -> tuple[list[dict], list[str]]:
+    """Every main-thread record of the last `days` days, oldest first, and the files SKIPPED as unreadable.
+    A missing directory is CANNOT RUN. ⟳ r1 (R1-CL-L2): one unreadable file (a dangling symlink, no permission) is
+    skipped and NAMED — on the page and in the refresh's answer — instead of failing every build. A symlinked file
+    that resolves is read like any other."""
     if not projects.is_dir():
         raise CannotRun(f"no transcript directory at {projects} — set {PROJECTS_ENV} to the right one")
     tz = at.tzinfo
     since = at - dt.timedelta(days=days)
-    recs = []
+    recs, skipped = [], []
     for f in sorted(projects.glob("*.jsonl")):
-        if dt.datetime.fromtimestamp(f.stat().st_mtime, tz) < since:
+        try:
+            got = _read_session(f, tz, since)
+        except OSError as exc:
+            skipped.append(f"{f.name} ({type(exc).__name__})")
             continue
-        sess = f.name[:8]
-        with f.open(encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                # a cheap prefilter: most lines are tool results and progress records, and parsing them is the cost
-                if '"user"' not in line and '"assistant"' not in line and '"queued_command"' not in line:
-                    continue
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(d, dict) or d.get("type") not in ("user", "assistant", "attachment"):
-                    continue
-                t = ts(d, tz)
-                if t is None or t < since or d.get("isSidechain"):
-                    continue
-                d["_t"], d["_s"] = t, sess
-                recs.append(d)
+        recs.extend(got)
     recs.sort(key=lambda d: d["_t"])
-    return recs
+    return recs, skipped
+
+
+def _read_session(f: pathlib.Path, tz, since: dt.datetime) -> list[dict]:
+    if dt.datetime.fromtimestamp(f.stat().st_mtime, tz) < since:
+        return []
+    got = []
+    with f.open(encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            # a cheap prefilter: most lines are tool results and progress records, and parsing them is the cost
+            if '"user"' not in line and '"assistant"' not in line and '"queued_command"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or d.get("type") not in ("user", "assistant", "attachment"):
+                continue
+            t = ts(d, tz)
+            if t is None or t < since or d.get("isSidechain"):
+                continue
+            d["_t"], d["_s"] = t, f.stem   # the session: the WHOLE file stem, so two sessions never share a key
+            got.append(d)
+    return got
+
+
+# A user record whose text opens with a hyphenated tag (`<teammate-message …>`, `<cross-session-message …>`,
+# `<task-notification>`, `<system-reminder>`) was written by the harness or another agent, never typed by the owner.
+HARNESS_TAG = re.compile(r"\s*<[a-z]+(?:-[a-z]+)+[\s>]")
 
 
 def sections(recs: list[dict]) -> list[dict]:
-    secs, cur, results = [], None, {}
+    """One section per prompt. ⟳ r1 (R1-CX-M2): the open section, and the tool results, are kept PER SESSION, so two
+    sessions whose records interleave in time never put one's reply under the other's prompt."""
+    secs, cur, results = [], {}, {}
     for d in recs:
         c = (d.get("message") or {}).get("content")
         if d.get("type") == "user" and isinstance(c, list):
@@ -226,7 +270,7 @@ def sections(recs: list[dict]) -> list[dict]:
                     r = b.get("content")
                     if isinstance(r, list):
                         r = "\n".join(x.get("text", "") for x in r if isinstance(x, dict))
-                    results[b.get("tool_use_id")] = r or ""
+                    results[(d["_s"], b.get("tool_use_id"))] = r or ""
     for d in recs:
         c = (d.get("message") or {}).get("content")
         kind = text = None
@@ -241,33 +285,35 @@ def sections(recs: list[dict]) -> list[dict]:
                 kind, text = "scheduled", c
             elif c.startswith("<local-command") or c.startswith("<command-"):
                 continue
-            elif c.startswith(("<task-notification", "Another Claude session")):
+            elif c.startswith("Another Claude session") or HARNESS_TAG.match(c):
+                # ⟳ r1 (R1-CL-M2): a teammate's or another agent's message is an EVENT, never the owner's words
                 kind, text = "event", re.sub(r"<[^>]+>", " ", c)
             else:
                 kind, text = "owner", c
         if kind:
-            cur = {"t": d["_t"], "kind": kind, "text": text, "sess": d["_s"], "items": []}
-            secs.append(cur)
+            cur[d["_s"]] = {"t": d["_t"], "kind": kind, "text": text, "sess": d["_s"], "items": []}
+            secs.append(cur[d["_s"]])
             continue
-        if cur is None or d.get("type") != "assistant" or not isinstance(c, list):
+        sec = cur.get(d["_s"])
+        if sec is None or d.get("type") != "assistant" or not isinstance(c, list):
             continue
         for b in c:
             if not isinstance(b, dict):
                 continue
             if b.get("type") == "text" and str(b.get("text", "")).strip():
-                cur["items"].append(("text", d["_t"], b["text"]))
+                sec["items"].append(("text", d["_t"], b["text"]))
             elif b.get("type") == "tool_use":
                 inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                 label = inp.get("description") or inp.get("file_path") or str(inp.get("prompt", ""))[:80] or ""
-                cur["items"].append(("tool", d["_t"], (str(b.get("name", "?")), label, inp,
-                                                        results.get(b.get("id"), ""))))
+                sec["items"].append(("tool", d["_t"], (str(b.get("name", "?")), label, inp,
+                                                        results.get((d["_s"], b.get("id")), ""))))
     return secs
 
 
 ICON = {"event": "⚙", "owner": "💬", "mid-turn": "💬↪", "scheduled": "⏰", "compaction": "📦"}
 
 
-def render(secs: list[dict], days: int, built: dt.datetime, marked: str) -> str:
+def render(secs: list[dict], days: int, built: dt.datetime, marked: str, skipped: list[str] = ()) -> str:
     by_day: dict[str, list[dict]] = {}
     for s in secs:
         by_day.setdefault(s["t"].strftime("%a %m-%d"), []).append(s)
@@ -305,10 +351,12 @@ def render(secs: list[dict], days: int, built: dt.datetime, marked: str) -> str:
     meta = (f'<meta name="transcripts-built" content="{built.isoformat(timespec="seconds")}">'
             f'<meta name="transcripts-days" content="{days}">')
     lib = marked.replace("</script", "<\\/script")
-    return (PAGE.replace("@@HEADMETA@@", meta, 1)
-            .replace("@@META@@", f"last {days} day(s) · built {built.strftime('%m-%d %H:%M')} · {len(secs)} sections", 1)
-            .replace("@@BODY@@", "\n".join(body), 1)
-            .replace("__MARKED__", lib, 1))
+    skip = (f' <span class="skipped">· ⚠ {len(skipped)} unreadable file(s) SKIPPED: '
+            f'{html.escape(", ".join(skipped))}</span>' if skipped else "")
+    slots = {"@@HEADMETA@@": meta, "__MARKED__": lib, "__PAGE_JS__": PAGE_JS, "@@BODY@@": "\n".join(body),
+             "@@META@@": f"last {days} day(s) · built {built.strftime('%m-%d %H:%M')} · {len(secs)} sections" + skip}
+    # ONE pass over the template: a slot's name inside transcript text (or a file name) is never itself filled
+    return re.sub("|".join(map(re.escape, slots)), lambda m: slots[m.group(0)], PAGE)
 
 
 # ── the build, and the two responses the explainer server routes to ─────────────────────────────
@@ -321,13 +369,29 @@ def build(days: int, out: pathlib.Path | None = None, projects: pathlib.Path | N
         raise CannotRun(f"the vendored marked.js is missing at {MARKED}")
     marked = MARKED.read_text(encoding="utf-8")
     at = now()
-    secs = sections(load(projects, days, at))
-    page = render(secs, days, at, marked)
+    recs, skipped = load(projects, days, at)
+    secs = sections(recs)
+    write_private(out, render(secs, days, at, marked, skipped))
+    return {"out": str(out), "sections": len(secs), "built": at.strftime("%m-%d %H:%M"), "days": days,
+            "skipped": skipped}
+
+
+def write_private(out: pathlib.Path, page: str) -> None:
+    """Write `page` to `out` ATOMICALLY, and only where git ignores it. ⟳ r1 (R1-CX-H1, R1-CL-L3): the directory
+    must be a `.cache/transcripts/` one; the temporary file is a fresh `mkstemp` name in it, checked ignored BEFORE a
+    byte is written, and removed on ANY failure — a refusal, a full disk, a failed rename."""
+    d = cache_dir(out)
     ensure_ignored(out)
-    tmp = out.with_name(f".{out.name}.{os.getpid()}.tmp")
-    tmp.write_text(page, encoding="utf-8")
-    os.replace(tmp, out)
-    return {"out": str(out), "sections": len(secs), "built": at.strftime("%m-%d %H:%M"), "days": days}
+    fd, name = tempfile.mkstemp(dir=d, prefix=f".{out.name}.", suffix=".tmp")
+    tmp = pathlib.Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            ensure_ignored(tmp)
+            fh.write(page)
+        os.replace(tmp, out)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _failed(exc: BaseException) -> str:
@@ -344,7 +408,7 @@ font:13px system-ui;color:#333;box-shadow:0 2px 6px #0002">
 <input id="tb-days" type="number" min="1" max="%(max)d" value="%(days)d" style="width:3.5em"> days
 <button id="tb-refresh" style="font-weight:600;cursor:pointer">Refresh</button>
 <span id="tb-msg" style="color:#a33;font-weight:600">%(err)s</span></div>
-<script>
+<script nonce="%(nonce)s">
 document.getElementById('tb-refresh').onclick=async()=>{
   const b=document.getElementById('tb-refresh'),m=document.getElementById('tb-msg');
   b.disabled=true;b.textContent='Refreshing…';m.textContent='';
@@ -364,25 +428,60 @@ def _error_page(msg: str) -> bytes:
             + html.escape(msg) + "</p><p><a href=\"/\">explainers</a></p></body>").encode()
 
 
-def page_response() -> tuple[int, bytes]:
-    """GET /transcripts: the page with its bar, building it first when there is none. 500 with the reason when
-    no page can be served; a page from before a FAILED refresh is served with that failure in red."""
+def csp(nonce: str) -> str:
+    """The Content-Security-Policy of every /transcripts GET (r1 BLOCKER, second layer). What it ALLOWS, and why:
+    - script-src 'nonce-…': only the page's own three script elements, which carry this response's fresh nonce, run.
+      No inline handler attribute and no script a transcript smuggles in can run, even if the render let one through.
+    - style-src 'unsafe-inline': the page's <style> element and the bar's style attributes. Styles cannot run script.
+    - img-src 'self' http: https:: a picture in a reply still shows (the render keeps only http(s) image URLs).
+    - connect-src 'self' and form-action 'self': the Refresh fetch goes to THIS server and nowhere else, so text in a
+      transcript cannot send the page's contents away.
+    - default-src 'none', object-src 'none', base-uri 'none', frame-ancestors 'none': nothing else loads, no plugin,
+      no <base> rewriting the page's relative URLs, and no other site frames the page."""
+    return ("default-src 'none'; "
+            f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self' http: https:; "
+            "connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+
+
+NONCE_SLOT = '<script nonce="@@NONCE@@">'   # only the template's own tags: transcript text is escaped, so no `<script`
+
+
+def refresh_refused(origin: str | None, host: str | None) -> str | None:
+    """Why POST /transcripts/refresh is REFUSED, or None. ⟳ r1 (R1-CX-M1): a refresh must carry an Origin, and it must
+    be this very server (http, a loopback host, the same host:port as the Host header). A request with NO Origin is
+    refused here — unlike the server's shared `cross_site`, which lets an Origin-less request through for its other
+    routes — because a rebuild reads every private transcript and only this page's own button should start one."""
+    if not origin or origin == "null":
+        return "a refresh needs an Origin header naming this server"
+    u = urllib.parse.urlsplit(origin)
+    if (u.scheme != "http" or u.hostname not in LOOPBACK or u.path or not host
+            or u.netloc.lower() != host.strip().lower()):
+        return f"a refresh from {origin!r} is not from this server ({host!r})"
+    return None
+
+
+def page_response() -> tuple[int, bytes, dict]:
+    """GET /transcripts: the page with its bar, building it first when there is none, and the headers to send (the
+    CSP). 500 with the reason when no page can be served; a page from before a FAILED refresh is served with that
+    failure in red."""
+    nonce = secrets.token_urlsafe(18)
+    headers = {"Content-Security-Policy": csp(nonce)}
     out = _out()
     if not out.is_file():
         if not LOCK.acquire(timeout=BUILD_WAIT):
-            return 503, _error_page(f"a build has run for over {BUILD_WAIT} s — try again")
+            return 503, _error_page(f"a build has run for over {BUILD_WAIT} s — try again"), headers
         try:
             if not out.is_file():
                 build(DEFAULT_DAYS)
                 STATE["error"] = None
         except Exception as exc:  # noqa: BLE001 — every failure is SAID on the page, never a blank one
-            return 500, _error_page(_failed(exc))
+            return 500, _error_page(_failed(exc)), headers
         finally:
             LOCK.release()
     try:
         page = out.read_text(encoding="utf-8")
     except OSError as exc:
-        return 500, _error_page(_failed(exc))
+        return 500, _error_page(_failed(exc)), headers
     m = re.search(r'name="transcripts-built" content="([^"]+)"', page)
     d = re.search(r'name="transcripts-days" content="(\d+)"', page)
     built = dt.datetime.fromisoformat(m.group(1)).strftime("%m-%d %H:%M") if m else "UNKNOWN"
@@ -391,9 +490,10 @@ def page_response() -> tuple[int, bytes]:
         when, msg = STATE["error"]  # type: ignore[misc]
         err = f"REFRESH FAILED at {when}: {msg} — the page below is from {built}, NOT fresh"
     bar = BAR % {"built": html.escape(built), "days": int(d.group(1)) if d else DEFAULT_DAYS,
-                 "max": MAX_DAYS, "err": html.escape(err)}
+                 "max": MAX_DAYS, "err": html.escape(err), "nonce": nonce}
+    page = page.replace(NONCE_SLOT, f'<script nonce="{nonce}">')
     page, n = re.subn(r"</body>", lambda _m: bar + "</body>", page, count=1)
-    return 200, (page if n else page + bar).encode()
+    return 200, (page if n else page + bar).encode(), headers
 
 
 def refresh_response(payload: dict) -> tuple[int, bytes]:
@@ -414,8 +514,47 @@ def refresh_response(payload: dict) -> tuple[int, bytes]:
     return 200, json.dumps({"ok": True, **info}).encode()
 
 
+# The page's script. ⛔ TRANSCRIPT TEXT IS UNTRUSTED (r1 BLOCKER): every markdown render goes through `mdHtml`, the
+# ONE place a string becomes HTML, and marked is configured so raw HTML in the source comes out as ESCAPED TEXT and a
+# link or image keeps its URL only when it starts with http://, https://, mailto: or # (`SAFE_URL`, a literal prefix:
+# an entity such as `javascript&colon;` never matches it, and the URL is escaped again on the way out). The search
+# highlighter builds text nodes and <mark> elements, never markup (r1 L1). The self-test RUNS this under jsdom.
+PAGE_JS = r"""
+const SAFE_URL=/^(https?:\/\/|mailto:|#)/i;
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+if(window.marked)marked.use({gfm:true,breaks:true,renderer:{
+ html(h){return esc(h)},
+ link(href,title,text){if(!SAFE_URL.test(String(href||'')))return text;
+  return '<a href="'+esc(href)+'"'+(title?' title="'+esc(title)+'"':'')+' rel="noopener noreferrer">'+text+'</a>'},
+ image(href,title,text){if(!SAFE_URL.test(String(href||'')))return esc(text);
+  return '<img src="'+esc(href)+'" alt="'+esc(text)+'"'+(title?' title="'+esc(title)+'"':'')+'>'}}});
+function mdHtml(src){return marked.parse(src)}
+function render(root){if(!window.marked)return;root.querySelectorAll('.mdsrc').forEach(el=>{const d=document.createElement('div');d.className='md';
+ d.innerHTML=mdHtml(el.textContent);el.replaceWith(d)})}
+document.addEventListener('toggle',e=>{if(e.target.open)render(e.target)},true);
+const secs=[...document.querySelectorAll('details.sec')];
+function setAll(o){secs.forEach(s=>{if(s.style.display!=='none')s.open=o})}
+document.getElementById('exp').addEventListener('click',()=>setAll(true));
+document.getElementById('col').addEventListener('click',()=>setAll(false));
+function unmark(){document.querySelectorAll('mark').forEach(m=>m.replaceWith(m.textContent));document.normalize()}
+function markIn(el,words){const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);const ns=[];while(w.nextNode())ns.push(w.currentNode);
+ const re=new RegExp('('+words.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');
+ ns.forEach(n=>{const parts=n.data.split(re);if(parts.length<2)return;const f=document.createDocumentFragment();
+  parts.forEach((p,i)=>{if(!p)return;if(i%2){const m=document.createElement('mark');m.textContent=p;f.appendChild(m)}else f.appendChild(document.createTextNode(p))});
+  n.replaceWith(f)})}
+function run(){unmark();const q=document.getElementById('q').value.trim().toLowerCase();const words=q?q.split(/\s+/):[];
+ const mine=document.getElementById('mine').checked;let n=0;
+ secs.forEach(s=>{const ok=(!mine||s.classList.contains('owner')||s.classList.contains('mid-turn'))&&words.every(w=>s.textContent.toLowerCase().includes(w));
+  s.style.display=ok?'':'none';if(ok)n++;s.open=!!(ok&&words.length);if(ok&&words.length){render(s);markIn(s,words);s.querySelectorAll('details.tool').forEach(t=>{if(t.querySelector('mark'))t.open=true})}});
+ document.querySelectorAll('h2.day').forEach(h=>{let e=h.nextElementSibling,any=false;while(e&&e.tagName==='DETAILS'){if(e.style.display!=='none')any=true;e=e.nextElementSibling}h.style.display=any?'':'none'});
+ document.getElementById('cnt').textContent=words.length||mine?n+' of '+secs.length+' sections match':secs.length+' sections';}
+let tm;document.getElementById('q').addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(run,250)});
+document.getElementById('mine').addEventListener('change',run);run();
+"""
+
+
 PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-@@HEADMETA@@<title>Transcript Browser</title><script>__MARKED__</script><style>
+@@HEADMETA@@<title>Transcript Browser</title><script nonce="@@NONCE@@">__MARKED__</script><style>
 :root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#77756e;--card:#fff;--line:#e4e1d8;--acc:#b4532a;--mark:#ffe27a;--code:#f1eee6}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171716;--fg:#e8e6df;--mut:#9a978e;--card:#21211f;--line:#34332f;--acc:#e0875c;--mark:#6b5a12;--code:#2b2a27}}
 body{background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,system-ui,sans-serif;margin:0;padding:0 16px 80px}
@@ -448,27 +587,9 @@ pre.del{border-left:3px solid #c0392b} pre.add{border-left:3px solid #2e8b57}
 <input id="q" placeholder="Search (all words must appear) — e.g. tally features" autofocus>
 <div class="bar"><span id="cnt" class="muted"></span>
 <label><input type="checkbox" id="mine" style="width:auto"> only sections that start with your message</label>
-<button onclick="setAll(true)">Expand all</button><button onclick="setAll(false)">Collapse all</button></div></header>
+<button id="exp">Expand all</button><button id="col">Collapse all</button></div></header>
 <main>@@BODY@@</main>
-<script>
-function render(root){if(!window.marked)return;root.querySelectorAll('.mdsrc').forEach(el=>{const d=document.createElement('div');d.className='md';
- d.innerHTML=marked.parse(el.textContent,{gfm:true,breaks:true});el.replaceWith(d)})}
-document.addEventListener('toggle',e=>{if(e.target.open)render(e.target)},true);
-const secs=[...document.querySelectorAll('details.sec')];
-function setAll(o){secs.forEach(s=>{if(s.style.display!=='none')s.open=o})}
-function unmark(){document.querySelectorAll('mark').forEach(m=>m.replaceWith(m.textContent));document.normalize()}
-function markIn(el,words){const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);const ns=[];while(w.nextNode())ns.push(w.currentNode);
- const re=new RegExp('('+words.map(x=>x.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')).join('|')+')','gi');
- ns.forEach(n=>{if(!re.test(n.data))return;re.lastIndex=0;const f=document.createElement('span');f.innerHTML=n.data.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(re,'<mark>$1</mark>');n.replaceWith(...f.childNodes)})}
-function run(){unmark();const q=document.getElementById('q').value.trim().toLowerCase();const words=q?q.split(/\\s+/):[];
- const mine=document.getElementById('mine').checked;let n=0;
- secs.forEach(s=>{const ok=(!mine||s.classList.contains('owner')||s.classList.contains('mid-turn'))&&words.every(w=>s.textContent.toLowerCase().includes(w));
-  s.style.display=ok?'':'none';if(ok)n++;s.open=!!(ok&&words.length);if(ok&&words.length){render(s);markIn(s,words);s.querySelectorAll('details.tool').forEach(t=>{if(t.querySelector('mark'))t.open=true})}});
- document.querySelectorAll('h2.day').forEach(h=>{let e=h.nextElementSibling,any=false;while(e&&e.tagName==='DETAILS'){if(e.style.display!=='none')any=true;e=e.nextElementSibling}h.style.display=any?'':'none'});
- document.getElementById('cnt').textContent=words.length||mine?n+' of '+secs.length+' sections match':secs.length+' sections';}
-let tm;document.getElementById('q').addEventListener('input',()=>{clearTimeout(tm);tm=setTimeout(run,250)});
-document.getElementById('mine').addEventListener('change',run);run();
-</script></body></html>"""
+<script nonce="@@NONCE@@">__PAGE_JS__</script></body></html>"""
 
 
 # ── --self-test ──────────────────────────────────────────────────────────────────────────────────
@@ -508,6 +629,86 @@ def _world(td: pathlib.Path, t0: dt.datetime) -> pathlib.Path:
     return proj
 
 
+# Every way a transcript could try to run script in the page, all SYNTHETIC: raw HTML with handlers, a script
+# element, an svg onload, javascript:/data: URLs in links and images (plain, entity-encoded, mixed case, autolink).
+HOSTILE = "\n\n".join([
+    '<img src=x onerror="window.__pwned=1">',
+    "<script>window.__pwned=2</script>",
+    '<svg onload="window.__pwned=3"><circle r="1"/></svg>',
+    "[jslink](javascript:window.__pwned=4)",
+    "![jsimg](javascript:window.__pwned=5)",
+    "[datalink](data:text/html;base64,PHNjcmlwdD4=) ![dataimg](data:image/svg+xml;base64,PHN2Zz4=)",
+    "[entlink](javascript&colon;window.__pwned=6) [entlink2](&#106;avascript:window.__pwned=6)",
+    "[mixed](JaVaScRiPt:window.__pwned=7) <javascript:window.__pwned=8>",
+    '<a href="javascript:window.__pwned=9">raw anchor</a> <IMG SRC=x OnError=window.__pwned=10>',
+    '[quotefixture](https://example.invalid/a"onmouseover="window.__pwned=11) '
+    '![quoteimg](https://example.invalid/b"onerror="window.__pwned=12)',
+    "**boldfixture** [safefixture](https://example.invalid/ok) ![picfixture](https://example.invalid/p.png)",
+    "zzhostile x<y ltfixture",
+])
+
+
+def _hostile_world(td: pathlib.Path, t0: dt.datetime) -> pathlib.Path:
+    """The hostile text as an assistant reply AND as a long owner prompt (both render through markdown)."""
+    proj = td / "hostile"
+    proj.mkdir()
+    m = dt.timedelta(minutes=1)
+    _jsonl(proj / "eeeeeeee-0005.jsonl", [
+        {"type": "user", "timestamp": _iso(t0 - 20 * m), "message": {"content": "hostile prompt " + HOSTILE}},
+        {"type": "assistant", "timestamp": _iso(t0 - 19 * m), "message": {"content": [
+            {"type": "text", "text": "hostile reply\n\n" + HOSTILE}]}}])
+    return proj
+
+
+# Loads a built page in jsdom WITH its scripts, then renders it twice: every section directly, and (in a fresh
+# window) through the search box, which renders the sections it matches. Prints what came out, as JSON.
+JSDOM_DRIVER = r"""
+const fs=require('fs');
+const {JSDOM}=require(require.resolve('jsdom',{paths:[process.argv[3]]}));
+const html=fs.readFileSync(process.argv[2],'utf8');
+const SAFE=/^(https?:\/\/|mailto:|#)/i;
+function open(){return new JSDOM(html,{runScripts:'dangerously',pretendToBeVisual:true})}
+function scan(w){const d=w.document,main=d.querySelector('main');const on=[],bad=[];
+ main.querySelectorAll('*').forEach(e=>{for(const a of e.attributes){const n=a.name.toLowerCase();
+  if(n.startsWith('on'))on.push(e.tagName+'.'+n);
+  if(['href','src','action','formaction','xlink:href','srcset','background','data'].includes(n)&&!SAFE.test(a.value.trim()))bad.push(e.tagName+'.'+n+'='+a.value.slice(0,40))}});
+ const md=[...main.querySelectorAll('.md')];
+ return {scripts:d.querySelectorAll('script').length,mainScripts:main.querySelectorAll('script,iframe,object,embed').length,
+  on,bad,pwned:w.__pwned===undefined?null:w.__pwned,mdBlocks:md.length,left:main.querySelectorAll('.mdsrc').length,
+  strong:md.some(x=>[...x.querySelectorAll('strong')].some(s=>s.textContent==='boldfixture')),
+  safeLink:md.some(x=>!!x.querySelector('a[href="https://example.invalid/ok"]')),
+  safeImg:md.some(x=>!!x.querySelector('img[src="https://example.invalid/p.png"]')),
+  rawAsText:md.some(x=>x.textContent.includes('<img src=x onerror=')),
+  marks:main.querySelectorAll('mark').length,ltIntact:main.textContent.includes('x<y')}}
+const a=open();a.window.eval("secs.forEach(s=>{s.open=true;render(s)})");
+const b=open();b.window.eval("document.getElementById('q').value='zzhostile lt';run()");
+process.stdout.write(JSON.stringify({direct:scan(a.window),search:scan(b.window)}));
+"""
+
+
+def _drive_page(page: pathlib.Path) -> object:
+    """Run `page` under node + jsdom; the JSON it prints, or a `CANNOT RUN …` string (a red case, never a pass)."""
+    import shutil
+    node = shutil.which("node")
+    if node is None:
+        return "CANNOT RUN — node is not on PATH, so the page's render could not be driven"
+    drv = page.parent / ".drive-page.js"
+    drv.write_text(JSDOM_DRIVER, encoding="utf-8")
+    try:
+        p = subprocess.run([node, str(drv), str(page), str(REPO)], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"CANNOT RUN — node did not run: {exc}"
+    finally:
+        drv.unlink(missing_ok=True)
+    if p.returncode != 0:
+        return f"CANNOT RUN — node exit {p.returncode}: {(p.stderr or p.stdout).strip()[-300:]}"
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        return f"CANNOT RUN — node printed no JSON: {p.stdout[-200:]!r}"
+
+
 def _git(cwd: pathlib.Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           timeout=GIT_TIMEOUT)
@@ -521,7 +722,6 @@ def _self_test() -> int:
 
 
 def _self_test_body() -> int:
-    import tempfile
     cases: list[tuple[str, bool]] = []
 
     def case(name: str, got: object, want: object) -> None:
@@ -601,10 +801,22 @@ def _self_test_body() -> int:
                  (code1, code2, built1 and built1.group(1) != (built2 and built2.group(1)),
                   "late fixture sprocket" in page2, json.loads(body2).get("ok")),
                  (200, 200, True, True, True))
-            gp_code, gp = page_response()
+            gp_code, gp, gp_headers = page_response()
             case("GET: the bar names when the page was built, and carries the days and a Refresh button",
                  (gp_code, f"built <b>{t2.strftime('%m-%d %H:%M')}</b>" in gp.decode(),
                   'id="tb-refresh"' in gp.decode(), 'value="3"' in gp.decode()), (200, True, True, True))
+            csp_got = gp_headers.get("Content-Security-Policy", "")
+            nonce = re.search(r"'nonce-([^']+)'", csp_got)
+            gps = gp.decode()
+            case("GET: the CSP header lets only this response's nonce'd scripts run, and connects/posts only to 'self'",
+                 (all(x in csp_got for x in ("default-src 'none'", "connect-src 'self'", "form-action 'self'",
+                                             "object-src 'none'", "base-uri 'none'")),
+                  "unsafe-inline" in csp_got.split("script-src")[1].split(";")[0] if "script-src" in csp_got else None,
+                  bool(nonce) and gps.count(f'<script nonce="{nonce.group(1)}">') == 3,
+                  "@@NONCE@@" in gps, len(re.findall(r"<script(?![^>]*nonce=)", gps)), " onclick=" in gps),
+                 (True, False, True, False, 0, False))
+            case("GET: a second response carries a DIFFERENT nonce",
+                 bool(nonce) and nonce.group(1) not in page_response()[2].get("Content-Security-Policy", ""), True)
 
             before = out.read_bytes()
             bad = [refresh_response(p)[0] for p in
@@ -625,7 +837,7 @@ def _self_test_body() -> int:
 
             globals()["MARKED"] = td / "no-such-marked.js"
             fcode, fbody = refresh_response({"days": 3})
-            gcode, gbody = page_response()
+            gcode, gbody, _ = page_response()
             case("failure: a failed build answers 500 and says why",
                  (fcode, "marked" in fbody.decode()), (500, True))
             case("failure: the page still served says the refresh FAILED and is from an earlier build",
@@ -638,7 +850,7 @@ def _self_test_body() -> int:
             # ── a missing transcript directory is CANNOT RUN, never an empty page ──
             CONFIG.update(out=td / "fresh" / OUT_REL, projects=td / "no-such-projects")
             STATE["error"] = None
-            mcode, mbody = page_response()
+            mcode, mbody, _ = page_response()
             case("missing transcript dir: GET is 500 CANNOT RUN naming the directory, and no page is written",
                  (mcode, "CANNOT RUN" in mbody.decode(), "no-such-projects" in mbody.decode(),
                   (td / "fresh" / OUT_REL).exists()), (500, True, True, False))
@@ -681,6 +893,159 @@ def _self_test_body() -> int:
             case("projects_dir / default_out: a second checkout gets its own slug and its own output path",
                  (attempt(lambda: projects_dir(g2)), default_out(g2), want2 != want_slug),
                  (pathlib.Path.home() / ".claude" / "projects" / want2, g2 / OUT_REL, True))
+
+            # ── r1: the BLOCKER — hostile transcript text must not run script, by RUNNING the page's own render ──
+            hproj = _hostile_world(td, t0)
+            hout = td / "hrepo" / OUT_REL
+            attempt(lambda: build(3, out=hout, projects=hproj))
+            hpage = hout.read_text(encoding="utf-8") if hout.is_file() else ""
+            body_src = html.escape("hostile reply\n\n" + HOSTILE)
+            case("render: a reply's AND a long prompt's markdown source is ESCAPED into the page (md() escapes)",
+                 (f'<div class="mdsrc">{body_src}</div>' in hpage,
+                  f'<div class="mdsrc">{html.escape("hostile prompt " + HOSTILE)}</div>' in hpage,
+                  '<svg onload="window.__pwned=3">' in hpage), (True, True, False))
+            drove = _drive_page(hout) if hout.is_file() else "CANNOT RUN — no page was built"
+            for path in ("direct", "search"):
+                r = drove.get(path) if isinstance(drove, dict) else drove
+                case(f"render ({path}): hostile text runs NO script — no on* attribute, no script element, no "
+                     f"javascript:/data: URL, nothing executed (node + jsdom; CANNOT RUN is red)",
+                     {k: r.get(k) for k in ("scripts", "mainScripts", "on", "bad", "pwned", "left")}
+                     if isinstance(r, dict) else r,
+                     {"scripts": 2, "mainScripts": 0, "on": [], "bad": [], "pwned": None, "left": 0})
+                case(f"render ({path}): markdown still renders — bold, a safe https link and image, raw HTML as text",
+                     {k: r.get(k) for k in ("strong", "safeLink", "safeImg", "rawAsText")} if isinstance(r, dict)
+                     else r, {"strong": True, "safeLink": True, "safeImg": True, "rawAsText": True})
+            sr = drove.get("search") if isinstance(drove, dict) else drove
+            case("search: highlighting builds <mark> elements and leaves `x<y` intact when the query is `lt` (L1)",
+                 (sr.get("marks", 0) > 0, sr.get("ltIntact")) if isinstance(sr, dict) else sr, (True, True))
+
+            # ── r1: the atomic write — a failed rename leaves the old page whole and no temporary file ──
+            good = hout.read_bytes() if hout.is_file() else b""
+            real_replace = os.replace
+
+            def broken_replace(a, b):
+                raise OSError("fixture: rename failed")
+            os.replace = broken_replace
+            try:
+                failed = attempt(lambda: build(5, out=hout, projects=hproj))
+            finally:
+                os.replace = real_replace
+            case("write: a failed rename raises, leaves the previous page byte-for-byte, and no .tmp file remains",
+                 (str(failed).startswith("raised OSError"), hout.read_bytes() == good,
+                  sorted(x.name for x in hout.parent.iterdir() if x.name.endswith(".tmp"))), (True, True, []))
+
+            # ── r1: output only under .cache/transcripts; the ignore check fails CLOSED ──
+            stray = td / "plainrepo" / "notcache" / "transcripts.html"
+            case("write: an output outside a .cache/transcripts directory is refused, and its directory never made",
+                 (str(attempt(lambda: build(3, out=stray, projects=hproj))).startswith("raised CannotRun"),
+                  stray.parent.exists()), (True, False))
+            real_git = globals()["_git_out"]
+            for label, fake in (("git cannot run (-1)", lambda cwd, *a: (-1, "git did not run: fixture")),
+                                ("git exits 128 for another reason",
+                                 lambda cwd, *a: (128, "fatal: fixture: unsafe repository"))):
+                gfail = td / f"gitfail-{len(label)}" / OUT_REL
+                globals()["_git_out"] = fake
+                try:
+                    res = attempt(lambda: build(3, out=gfail, projects=hproj))
+                finally:
+                    globals()["_git_out"] = real_git
+                case(f"write: {label} is a REFUSAL — fails closed, no page and no temporary file",
+                     (str(res).startswith("raised CannotRun"), gfail.exists(),
+                      sorted(x.name for x in gfail.parent.iterdir() if x.name.endswith(".tmp"))
+                      if gfail.parent.is_dir() else []), (True, False, []))
+
+            for which, unignored in (("temporary file", ".tmp"), ("page", ".html")):
+                def one_not_ignored(cwd, *a, _end=unignored):   # git ignores one of the two files, not the other
+                    return (1, "") if a[:1] == ("check-ignore",) and a[-1].endswith(_end) else real_git(cwd, *a)
+                tout = g / f"check{unignored}" / OUT_REL   # INSIDE a repository: the check-ignore answer decides
+                globals()["_git_out"] = one_not_ignored
+                try:
+                    tres = attempt(lambda: build(3, out=tout, projects=hproj))
+                finally:
+                    globals()["_git_out"] = real_git
+                case(f"write: a {which} git would NOT ignore is refused before a byte is written; nothing is left",
+                     (str(tres).startswith("raised CannotRun"), tout.exists(),
+                      sorted(x.name for x in tout.parent.iterdir() if x.name.endswith(".tmp"))
+                      if tout.parent.is_dir() else []), (True, False, []))
+
+            # ── r1: which files are read — a symlink is followed, a dangling one is skipped and NAMED (L2) ──
+            lproj = td / "linked"
+            lproj.mkdir()
+            elsewhere = td / "elsewhere"
+            elsewhere.mkdir()
+            _jsonl(elsewhere / "ffffffff-0006.jsonl", [
+                {"type": "user", "timestamp": _iso(t0 - dt.timedelta(minutes=8)),
+                 "message": {"content": "symlinked fixture flange"}}])
+            (lproj / "ffffffff-0006.jsonl").symlink_to(elsewhere / "ffffffff-0006.jsonl")
+            (lproj / "99999999-dang.jsonl").symlink_to(td / "no-such-target.jsonl")
+            _jsonl(lproj / "abababab-0007.jsonl", [
+                {"type": "user", "timestamp": _iso(t0 - dt.timedelta(minutes=7)),
+                 "message": {"content": "plain fixture washer"}},
+                {"type": "user", "timestamp": _iso(t0 - dt.timedelta(minutes=6)), "isSidechain": True,
+                 "message": {"content": "sidechain fixture bolt"}}])
+            lout = td / "lrepo" / OUT_REL
+            linfo = attempt(lambda: build(3, out=lout, projects=lproj))
+            lpage = lout.read_text(encoding="utf-8") if lout.is_file() else ""
+            case("load: a symlinked session file is read; a dangling one is SKIPPED, counted on the page and in the "
+                 "build's answer, and the rest still builds",
+                 ("symlinked fixture flange" in lpage, "plain fixture washer" in lpage,
+                  "1 unreadable file(s) SKIPPED: 99999999-dang.jsonl" in lpage,
+                  linfo.get("skipped") if isinstance(linfo, dict) else linfo),
+                 (True, True, True, ["99999999-dang.jsonl (FileNotFoundError)"]))
+            case("load: a sidechain (subagent) record never appears", "sidechain fixture bolt" in lpage, False)
+
+            # ── r1: sections per session; a teammate's message is never the owner's ──
+            m1 = dt.timedelta(minutes=1)
+            sproj = td / "sessions"
+            sproj.mkdir()
+            _jsonl(sproj / "11111111-aaaa.jsonl", [
+                {"type": "user", "timestamp": _iso(t0 - 10 * m1), "message": {"content": "prompt for session one"}},
+                {"type": "assistant", "timestamp": _iso(t0 - 8 * m1), "message": {"content": [
+                    {"type": "text", "text": "answer belonging to one"},
+                    {"type": "tool_use", "id": "tu-same", "name": "Bash", "input": {"description": "tool of one"}}]}},
+                {"type": "user", "timestamp": _iso(t0 - 7 * m1), "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "tu-same", "content": "result of one"}]}}])
+            _jsonl(sproj / "11111111-bbbb.jsonl", [
+                {"type": "user", "timestamp": _iso(t0 - 9 * m1), "message": {"content": "prompt for session two"}},
+                {"type": "assistant", "timestamp": _iso(t0 - 6 * m1), "message": {"content": [
+                    {"type": "text", "text": "answer belonging to two"},
+                    {"type": "tool_use", "id": "tu-same", "name": "Bash", "input": {"description": "tool of two"}}]}},
+                {"type": "user", "timestamp": _iso(t0 - 5 * m1), "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "tu-same", "content": "result of two"}]}},
+                {"type": "user", "timestamp": _iso(t0 - 4 * m1), "message": {"content":
+                    '<teammate-message teammate_id="fixture">fixture teammate note</teammate-message>'}},
+                {"type": "user", "timestamp": _iso(t0 - 3 * m1), "message": {"content":
+                    '<cross-session-message from="fixture">fixture peer note</cross-session-message>'}}])
+            got_secs = attempt(lambda: sections(load(sproj, 3, t0)[0]))
+            by = {s["text"]: s for s in got_secs} if isinstance(got_secs, list) else {}
+
+            def items(key):
+                return [(i[0], i[2] if i[0] == "text" else (i[2][1], i[2][3])) for i in by.get(key, {}).get("items", [])]
+            case("sections: two sessions whose records interleave keep their OWN replies and tool results",
+                 (items("prompt for session one"), items("prompt for session two")),
+                 ([("text", "answer belonging to one"), ("tool", ("tool of one", "result of one"))],
+                  [("text", "answer belonging to two"), ("tool", ("tool of two", "result of two"))]))
+            case("sections: a teammate's or another session's message is an EVENT, never the owner's",
+                 sorted((s["kind"], s["text"].strip()) for s in got_secs if "note" in s["text"])
+                 if isinstance(got_secs, list) else got_secs,
+                 [("event", "fixture peer note"), ("event", "fixture teammate note")])
+
+            empty = td / "no-sessions"
+            empty.mkdir()
+            case("load/sections: the same sessions a day later through a one-day window are gone, an empty "
+                 "directory gives nothing, and no records make no sections",
+                 attempt(lambda: (load(sproj, 1, t0 + dt.timedelta(days=2)), load(empty, 3, t0), sections([]))),
+                 (([], []), ([], []), []))
+
+            # ── r1: the refresh must come from THIS server ──
+            case("refresh_refused: no Origin, `null`, another port, another host, https, a path — refused; "
+                 "the same host:port — allowed",
+                 [refresh_refused(o, "127.0.0.1:7421") is None for o in
+                  (None, "", "null", "http://127.0.0.1:7422", "http://evil.example:7421", "https://127.0.0.1:7421",
+                   "http://127.0.0.1:7421/x", "http://127.0.0.1:7421")]
+                 + [refresh_refused("http://localhost:7421", "localhost:7421") is None,
+                    refresh_refused("http://127.0.0.1:7421", None) is None],
+                 [False] * 7 + [True, True, False])
         finally:
             CONFIG.clear(); CONFIG.update(saved[0])
             STATE.clear(); STATE.update(saved[1])

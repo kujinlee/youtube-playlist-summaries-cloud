@@ -200,6 +200,7 @@
     "scripts/regen-pages.py",
     "scripts/session-state.py",
     "scripts/transcript_browser.py",
+    "scripts/vendor/marked.min.js",
     "skills/explain-topic/SKILL.md",
     "skills/explain-topic/seed-page.html",
     "skills/needs-you/SKILL.md",
@@ -387,9 +388,10 @@
     },
     "transcript-browser": {
      "files": [
-      "scripts/transcript_browser.py"
+      "scripts/transcript_browser.py",
+      "scripts/vendor/marked.min.js"
      ],
-     "expected_count": 1
+     "expected_count": 2
     }
    }
   },

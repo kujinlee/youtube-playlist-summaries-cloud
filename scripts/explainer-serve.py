@@ -1512,15 +1512,17 @@ SERVE_TOKEN = ""
 
 
 STOP = "/__stop"
-# The transcript browser (scripts/transcript_browser.py owns the page, its build and both answers). Private text, so
-# the GET gets the POST rule too: a rebound Host or another site's Origin is refused, exactly as `/__whoami` is.
+# The transcript browser (scripts/transcript_browser.py owns the page, its build, both answers, the page's CSP and
+# the refresh's Origin rule). Private text, so the GET gets the POST rule too: a rebound Host or another site's
+# Origin is refused, exactly as `/__whoami` is. ⟳ r1 (R1-CX-M1): the refresh is STRICTER than the shared
+# `cross_site` — it needs a present Origin naming this server (`transcript_browser.refresh_refused`).
 TRANSCRIPTS = "/transcripts"
 TRANSCRIPTS_REFRESH = "/transcripts/refresh"
 
 
 def _transcript_module():
-    """The transcript browser, imported LAZILY: it is this repository's private tooling, not part of the server a
-    plugin ships, so a copy of the server without it still starts — and its two routes say CANNOT RUN instead."""
+    """The transcript browser, imported LAZILY. It ships beside this server (with `scripts/vendor/marked.min.js`,
+    r1 R1-CL-M1), but a copy of the server without it still starts — and its two routes say CANNOT RUN instead."""
     try:
         import transcript_browser
     except ImportError as exc:
@@ -2882,10 +2884,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args):  # noqa: A002 — name fixed by the base class
         sys.stderr.write("  %s\n" % (format % args))
 
-    def _send(self, code: int, body: bytes, ctype: str) -> None:
+    def _send(self, code: int, body: bytes, ctype: str, headers: "dict[str, str] | None" = None) -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (headers or {}).items():   # e.g. /transcripts' Content-Security-Policy
+            self.send_header(k, v)
         # The page is same-origin with this server, so no CORS header is needed — and its absence
         # is what stops any OTHER site in the browser from reading private source through it.
         self.end_headers()
@@ -2906,8 +2910,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if foreign:
                 return self._send(403, b"refused: cross-site", "text/plain; charset=utf-8")
             tb, why = _transcript_module()
-            code, body = tb.page_response() if tb else (500, why.encode())
-            return self._send(code, body, "text/html; charset=utf-8" if tb else "text/plain; charset=utf-8")
+            code, body, headers = tb.page_response() if tb else (500, why.encode(), {})
+            return self._send(code, body, "text/html; charset=utf-8" if tb else "text/plain; charset=utf-8",
+                              headers=headers)
         if path in ("/", "/latest"):
             # ⟳ backlog #627 r1 (Codex 3): both copies' pages, so a page merged but not in the working tree is
             # listed and can be /latest. The index names its source too.
@@ -3151,6 +3156,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if cross_site(self.headers.get("Origin"), self.headers.get("Host")):
             return self._send(403, b"refused: this POST did not come from a page this server served. "
                                    b"Nothing was recorded.", "text/plain; charset=utf-8")
+        if route == TRANSCRIPTS_REFRESH:
+            tb, why = _transcript_module()
+            refused = tb.refresh_refused(self.headers.get("Origin"), self.headers.get("Host")) if tb else None
+            if refused:
+                return self._send(403, json.dumps({"ok": False, "error": f"refused: {refused}"}).encode(),
+                                  "application/json")
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -4941,6 +4952,7 @@ def _transcript_cases(case) -> None:
     import tempfile as _tf
     tb, why = _transcript_module()
     assert tb, why
+    last: dict = {}   # the headers of the newest drive()
 
     def drive(method, route, *, origin=None, host="127.0.0.1:7391", payload=None):
         got = {}
@@ -4949,8 +4961,10 @@ def _transcript_cases(case) -> None:
         raw = b"" if payload is None else json.dumps(payload).encode()
         h.headers = {"Content-Length": str(len(raw)), "Host": host, **({"Origin": origin} if origin else {})}
         h.rfile = io.BytesIO(raw)
-        h._send = lambda code, body, ctype: got.update(code=code, body=body, ctype=ctype)
+        h._send = lambda code, body, ctype, headers=None: got.update(code=code, body=body, ctype=ctype,
+                                                                     headers=headers or {})
         (h.do_GET if method == "GET" else h.do_POST)()
+        last.clear(); last.update(got)
         return got.get("code"), got.get("body", b"")
 
     td = pathlib.Path(_tf.mkdtemp(prefix="transcripts-"))
@@ -5000,6 +5014,37 @@ def _transcript_cases(case) -> None:
     case("transcripts: a foreign Origin's POST /transcripts/refresh is 403 and builds nothing",
          with_world(lambda: (drive("POST", "/transcripts/refresh", origin="https://evil.example",
                                    payload={"days": 2})[0], out_now().exists()) == (403, False)))
+
+    def csp_sent():
+        code, body = drive("GET", "/transcripts")
+        pol = last.get("headers", {}).get("Content-Security-Policy", "")
+        m = re.search(r"'nonce-([^']+)'", pol)
+        return (code, "connect-src 'self'" in pol, "form-action 'self'" in pol,
+                bool(m) and body.count(f'<script nonce="{m.group(1)}">'.encode()) == 3)
+    case("transcripts: GET /transcripts SENDS the page's Content-Security-Policy, whose nonce its scripts carry",
+         with_world(lambda: csp_sent() == (200, True, True, True)))
+    case("transcripts: a refresh with NO Origin, or another port's, is 403 and builds nothing (r1 R1-CX-M1)",
+         with_world(lambda: (drive("POST", "/transcripts/refresh", payload={"days": 2})[0],
+                             drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7392",
+                                   payload={"days": 2})[0], out_now().exists()) == (403, 403, False)))
+
+    def real_send_headers():   # the REAL _send (drive() replaces it), so its loop over `headers` is what is tested
+        sent = []
+        h = object.__new__(Handler)
+        h.send_response = lambda code: sent.append(("status", code))
+        h.send_header = lambda k, v: sent.append((k, v))
+        h.end_headers = lambda: None
+        h.wfile = io.BytesIO()
+        h._send(200, b"x", "text/html", headers={"Content-Security-Policy": "default-src 'none'"})
+        return ("Content-Security-Policy", "default-src 'none'") in sent, h.wfile.getvalue()
+    case("transcripts: the server's _send emits every extra header it is given (the CSP reaches the browser)",
+         lambda: real_send_headers() == (True, b"x"))
+
+    def cleanup():   # r1 L4: the cases run AFTER this function returns, so the last one removes their directory
+        import shutil
+        shutil.rmtree(td, ignore_errors=True)
+        return not td.exists()
+    case("transcripts: the cases' temporary directory is removed (runs last)", cleanup)
 
 
 def _self_test() -> int:
