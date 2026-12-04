@@ -94,9 +94,10 @@ owns the code (the row is cited).
    names the file and the `--repair` command, and is never silently overwritten; a dead holder's reservation
    ends at 600 seconds. (Task 4, rows 5–6, 16.)
 5. **More rows than the query returns.** Expected: when the runs answer holds exactly the requested number of
-   rows and the last one is not completed, or the open-PR answer holds exactly its limit, the gate says CANNOT
-   RUN (the answer may be truncated). Empty stdout is CANNOT RUN; `[]` is a valid answer. (Task 2, rows 5,
-   10–11.)
+   rows and the last one is not completed, or an in-flight status answer or the open-PR answer holds exactly
+   its limit, the gate says CANNOT RUN (the answer may be truncated). Empty stdout is CANNOT RUN; `[]` is a
+   valid answer. An in-flight run older than the recent 100 is counted (round-4 B1). (Task 2, rows 5,
+   10–11, 14–15.)
 6. **A `gh` subcommand the reader does not list** (`gh pr update-branch`, a future one, `gh api -X POST …`).
    Expected: only an explicit allowlist of read-only subcommands starts nothing; any other `gh pr|run|workflow`
    subcommand, and a non-GET `gh api`, counts. (Task 3, rows 27–29.)
@@ -237,6 +238,17 @@ the tool's own field list; neither names `mergeable`):
   workflow. `gh run list --help` lists `-w, --workflow`; that it accepts the FILE name is RECORDED from
   `gh`'s documentation, not measured: Task 9 Step 7's live check is where a wrong filter shows, as a missing
   refusal)
+- heavy runs IN FLIGHT, whatever their age (round-4 B1): the same command once per in-flight status,
+  `--status <s>` for each of `queued`, `in_progress`, `waiting`, `requested`, `pending` (the values
+  `gh run list --help` lists for `-s, --status`, MEASURED 2026-12-04 from gh 2.88.1's help text; that the
+  filter selects by a re-run's CURRENT status is RECORDED, not measured). `gh_runs` returns the union, by
+  `databaseId`, of these five answers and the recent-100 answer above. A status answer holding exactly
+  `limit` rows is CANNOT RUN naming the status and the limit, whatever its rows' statuses (`gh` pages
+  internally up to `--limit`, so fewer rows is the whole set). So an older run re-run behind 100 newer
+  completed `CI` runs is still counted. ⚠ Stated bound: a run in an in-flight status NOT among the five
+  (a new GitHub status word) is seen only within the recent 100. Cost: six `gh` calls under the lock
+  instead of one (ESTIMATE, not measured: about 1 to 3 seconds more; all of them are inside the one
+  invocation's `INVOCATION_DEADLINE_S`, P14, so a slow `gh` is CANNOT RUN, never a hook timeout)
 - light runs, for Task 6's lines and `--status` only: the same command without `--workflow`. A list that may
   be truncated here adds the line `light runs: the list may be incomplete`; it is never CANNOT RUN and never
   changes a verdict
@@ -346,8 +358,10 @@ pattern of `Budget` in `scripts/check-stalled-work.py`).
 | 11 | Empty or whitespace stdout from either query | fake rc 0, stdout `""`, then `"\n"` | `CannotRun` each time; stdout `[]` is a valid empty list |
 | 12 | The heavy count does not depend on other workflows' rows (round-3 C5) | the argv `gh_runs` builds; then a fake whose unfiltered list holds 100 completed `Schema gates` rows and whose `ci.yml` list holds one `CI` pull-request run in flight | the argv holds `--workflow` and `ci.yml`; `in_flight` returns that one run |
 | 13 | A truncated LIGHT list is advice | the unfiltered query returns exactly `limit` rows, the last not completed | no `CannotRun`; the lines hold `light runs: the list may be incomplete` |
+| 14 | An in-flight re-run behind 100 newer completed runs is counted (round-4 B1) | a fake `run` answering by argv: the recent `ci.yml` query returns 100 completed `CI` pull-request runs, all created after run 7; the `--status in_progress` query returns run 7 (a `CI` pull-request run, `in_progress`, created before all 100); the other four status queries return `[]`; then `decide` for a `pr-create` at limit 1 | `heavy_in_flight` holds run 7; `decide` returns `REFUSE`. The argv list holds one `--status` query for each of the five statuses |
+| 15 | A full in-flight status answer is truncation | the `--status queued` query returns exactly `limit` rows, every one `queued` | `CannotRun` naming `queued` and the limit |
 
-- [ ] **Step 1: Write rows 1–13 as failing cases.** `main` is driven with `run=` and `out=` injected.
+- [ ] **Step 1: Write rows 1–15 as failing cases.** `main` is driven with `run=` and `out=` injected.
 - [ ] **Step 2: Run the self-test.** Expected: rc 1 on the new cases only.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run the self-test.** Expected: rc 0.
@@ -363,6 +377,8 @@ pattern of `Budget` in `scripts/check-stalled-work.py`).
 | empty stdout is parsed as `[]` | row 11 |
 | the heavy query drops `--workflow ci.yml` | row 12 |
 | a truncated light list returns `CannotRun` | row 13 |
+| the five in-flight status queries are dropped (heavy runs come only from the recent 100) | row 14 |
+| the truncation test on a status answer is removed (exactly `limit` rows is accepted) | row 15 |
 
 - [ ] The standard per-task footer.
 
@@ -378,8 +394,15 @@ pattern of `Budget` in `scripts/check-stalled-work.py`).
    (with `<<-`, after leading tabs). A heredoc whose terminator never appears is doubt: the whole text counts
    with `branch=None` if it holds a trigger word.
 2. The rest is split on `&&`, `||`, `;`, `|`, `&` and NEWLINE outside quotes (a backslash-newline joins lines).
-3. In each segment, leading `NAME=value` words and the wrapper words `env` (with its `NAME=value` words),
-   `command`, `nohup`, `time`, `nice [-n N]`, `timeout [flags] DURATION` are skipped. A leading `cd <dir>`
+3. In each segment, leading `NAME=value` words and the wrapper words `env` (with its `NAME=value` words
+   and options, below), `command`, `nohup`, `time`, `nice [-n N]`, `timeout [flags] DURATION` are skipped.
+   **`env`'s options** (round-4 B2). After `env`, until the first word that is neither
+   an option nor `NAME=value`: `-i`, `-`, `--ignore-environment`, `-0`, `--null`, `-v`, `--debug` are skipped;
+   `-u NAME`, `-uNAME`, `--unset NAME`, `--unset=NAME` are skipped with their operand; `-C DIR`, `-CDIR`,
+   `--chdir DIR`, `--chdir=DIR` are skipped and change the directory the rest is resolved in, as `cd` does;
+   `--` ends the options. Any other word beginning with `-` (`-S`, `--split-string`, `-P`, `-L`, `-U`, an
+   unknown flag), or an option whose operand is missing, is doubt when the segment's text holds the word
+   `gh` or the words `git` and `push`: `counts=True`, `branch=None`. A leading `cd <dir>`
    segment and `git -C <dir>` change the directory the rest is resolved in; `git -c k=v` and
    `--git-dir=…`/`--work-tree=…` are git global options, skipped (a `--git-dir` the reader cannot resolve is
    doubt).
@@ -481,10 +504,11 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | 32 | `gh` options before the subcommand (round-2 F4) | `gh -R o/r pr create --fill`; `gh --repo=o/r pr create`; `gh pr -R o/r create`; `gh --frob pr create`; `gh -R o/r pr list` | kind `pr-create` `counts=True` for the first three; `counts=True` `branch=None` for the fourth; no `Start` for the fifth |
 | 33 | `gh repo sync` by its branch flag (round-3 C7) | `gh repo sync o/r -b feat`; `gh repo sync o/r --branch feat`; `gh repo sync`; `gh repo view` | kind `pr-update`, `counts=True`, branch `feat` for the first two; `counts=True` `branch=None` for the third; no `Start` for the fourth |
 | 34 | A `gh pr` start carries its branch (round-3 C4) | on branch `feat`: `gh pr create --fill`; `gh pr create --head other --fill`; `gh pr ready 7` (the query's PR 7 heads `seven`); `gh pr ready 99` (not in the query); `gh pr create` on a detached HEAD | branches `feat` (sha = `feat`'s tip), `other`, `seven`; then `branch=None` `counts=True` twice |
+| 35 | `env` options do not hide a start (round-4 B2) | `env -u FOO gh pr create --fill`; `env -i gh pr create --fill`; `env --unset=FOO -- gh pr create --fill`; `env - X=1 gh pr create --fill`; `env -C <fixture> git push origin feat` run from another cwd; `env -S 'gh pr create --fill'`; `env --frob gh pr create --fill`; `env -u && ls` (the operand missing) | kind `pr-create` `counts=True` for the first four; row 5's `Start` for the fifth; `counts=True` `branch=None` for the sixth and seventh; no `Start` for the eighth (no trigger word) |
 
 - [ ] **Step 1: Codex review of this behaviours table** before any case is written (more than 8 behaviours,
       several error paths: `docs/process-checklists.md` → *Per-Task Checklist*). Fold what it finds into the table.
-- [ ] **Step 2: Write rows 1–34 as failing cases.** Row 16 builds its two worlds in ONE case; row 22 builds
+- [ ] **Step 2: Write rows 1–35 as failing cases.** Row 16 builds its two worlds in ONE case; row 22 builds
       its two worlds in ONE case; row 29's three commands are one case.
 - [ ] **Step 3: Run the self-test.** Expected: rc 1 on the new cases only.
 - [ ] **Step 4: Implement `classify` and extend `decide`.**
@@ -516,6 +540,9 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
 | an unknown option before the subcommand is skipped as if it were `-R` | row 32 (fourth command) |
 | `gh repo sync` is read as starting nothing | row 33 (first command) |
 | `pr-create` leaves `branch` unset when `--head` is absent | row 34 (first command) |
+| `env`'s option handling is removed (`env` skips only `NAME=value` words) | row 35 (first command) |
+| an unknown `env` option is skipped as if it were `-i` | row 35 (seventh command) |
+| `env -C DIR` is skipped without changing the directory | row 35 (fifth command) |
 | the early return tests `gh pr` instead of the word `gh` | Task 5 row 22 |
 | a same-branch live reservation admits a push at the limit (the round-0 rule) | Task 4 row 9 |
 
@@ -751,6 +778,7 @@ says a failed command's reservation lives to 600 seconds.
 | 26 | The override passes a crash (round-3 C1) | an injected `RuntimeError` in the push classification, then in `decide`, then the lock held past its deadline; command `ALLOW_CI_OVER_CAPACITY=1 gh pr create` each time | no deny; the NOT RUN line on the admit channel; no reservation written |
 | 27 | A parser crash is UNKNOWN, and the override still passes | an injected `RuntimeError` in the Task 3 parser; `gh pr merge 7 --squash`, then the same with the override prefix, then `ls` | the NOT RUN deny (the stated bound); no deny; empty stdout |
 | 28 | One mapping, every cell | `answer`'s final mapping called directly with each combination of `starts` (none, some, UNKNOWN), `outcome` (ADMIT, REFUSE, CANNOT RUN) and `override`: 18 cells, compared with a literal table written in the case | equal; a deny in exactly 5 cells (some+REFUSE, some+CANNOT RUN, and UNKNOWN with each of the three outcomes, all without the override); no deny in any of the 9 override cells or the 6 known-none cells |
+| 29 | An `env` option reaches the gate (round-4 B2) | at the limit, `--hook` with `env -u FOO gh pr create --fill` | a deny naming the in-flight pull request |
 
 - [ ] **Step 1: [COORDINATOR] Measure the two hook seams** (P11, P15). A subagent cannot do this: hooks are
       read at session start. In a scratch directory, write a settings file registering (a) a PreToolUse
@@ -772,7 +800,7 @@ says a failed command's reservation lives to 600 seconds.
       one equal, non-empty `tool_use_id`, or PostToolUseFailure does not fire for it — then `--fail-hook` and
       rows 19–20 are not built. Record both results, the version, and the scratch files' text in the script's
       docstring.
-- [ ] **Step 2: Write rows 1–28 (without P15, every row but 19–20) as failing cases.** Rows 24–25 go in
+- [ ] **Step 2: Write rows 1–29 (without P15, every row but 19–20) as failing cases.** Rows 24–25 go in
       `check-run-hook.py`'s self-test, over its real `git worktree add` worlds.
 - [ ] **Step 3: Run the self-test.** Expected: rc 1 on the new cases only.
 - [ ] **Step 4: Implement `answer`, `--hook`, the wrapper, the `run-hook.sh` exception (P17) and the settings
@@ -813,6 +841,7 @@ says a failed command's reservation lives to 600 seconds.
 | the override is read after step 4 (a crash loses it) | row 26 |
 | UNKNOWN `starts` is read as none | row 27 (first command) |
 | the mapping denies under the override on CANNOT RUN | row 28 |
+| `env`'s option handling is removed (`env` skips only `NAME=value` words) | row 29 |
 | (`run-hook.sh`) the `ci-capacity*` case arm is removed (the cwd's checkout is used) | row 24 |
 | (`run-hook.sh`) a missing `ci-capacity*` hook takes the `usage-pace-*` fixed-JSON answer | row 25 |
 
