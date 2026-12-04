@@ -3,7 +3,7 @@
 > **Anchor:** `dev-speed` — **ADR:** none
 > **Goal:** A change gets its verdict as fast as the evidence allows, with mutation coverage identical.
 
-**Status:** 🟠 current — DRAFT plan, written 2026-12-04; round 7 (Claude, 2 BLOCKERs: a stored message piped to `sh`, an editor set by the environment) folded by EXECUTING the second Phase 6's stop condition: the proofs are cut to a read-only `gh` allowlist and `batch-ci.py` without `--push`, under a whole-command rule (Task 3 step 5; P18's price re-measured); round 6 (Codex, 1 BLOCKER: `git grep -O<cmd>` executes) folded with an audit of every proof entry (Task 3 step 5); round 1 of its review folded the same day (Codex
+**Status:** 🟠 current — DRAFT plan, written 2026-12-04; P19 (coordinator decision, owner AFK): an `unread` start is refused at the limit and writes NO reservation below it (P18's stated alternative taken; Task 3 step 6, Task 4, Task 5 row 30); round 7 (Claude, 2 BLOCKERs: a stored message piped to `sh`, an editor set by the environment) folded by EXECUTING the second Phase 6's stop condition: the proofs are cut to a read-only `gh` allowlist and `batch-ci.py` without `--push`, under a whole-command rule (Task 3 step 5; P18's price re-measured); round 6 (Codex, 1 BLOCKER: `git grep -O<cmd>` executes) folded with an audit of every proof entry (Task 3 step 5); round 1 of its review folded the same day (Codex
 X1–X7, Claude H1–H5, M1–M7, L1–L6); round 2 (Codex F1–F7) folded the same day; round 3 (Claude C1–C7) and the Phase 6 architecture review on
 `fail_closed` and `s1b_probe` (`docs/reviews/architecture-review-2026-12-04-plan-811-fail-closed-s1b-probe.md`)
 folded the same day; round 4 (Codex B1, B2) folded; round 5 (Claude R5-1..R5-4) and the SECOND Phase 6
@@ -141,7 +141,8 @@ Each is a fork the spec leaves open. Marked where it is used.
 | P14 | The lock is taken with `LOCK_NB` and retried until a 15-second lock deadline; the whole invocation (lock wait plus `gh` and `git`) has a 40-second deadline, below the hook's 60-second timeout; a self-test case asserts both numbers against `.claude/settings.json` | a hook killed by its timeout is non-blocking, so the script must give up first and deny (round-1 M1, X note) |
 | P15 | The reservation records the hook's `tool_use_id`; a PostToolUseFailure hook releases the reservations of a call that failed. Built in S1 only if Task 5 Step 1 measures the `tool_use_id` seam; otherwise a failed command's reservation lives to 600 seconds, the refusal prints `--release <id>`, and the docstring says so | a command that never ran must not block the clone for ten minutes (round-1 M2) |
 | P16 | A command's starts are decided together: reservations are written only when EVERY start of the command is admitted | a refused compound command must leave no reservation behind (round-1 M2) |
-| P18 | **The command reader is INVERTED** (second Phase 6). A segment whose text holds a start's words (`has_trigger`: the word `gh`, or `git` with a later word `push`, quoted or not, in a substitution or a heredoc body) COUNTS unless Task 3 step 5 PROVES it starts nothing. What is neither read as a start nor proven is kind `unread`: `counts=True`, `branch=None`, reserved like any doubt. **The price:** a command that only mentions the words and has no proof (`rg -n 'git push' docs`, `grep 'git push' f`, `git commit -m "… git push …"`, `python3 x.py --pr $(gh pr view 7 …)`) is refused at the limit, and below it holds a null-branch reservation to 600 seconds or `--release`; the admit and the refusal both name `--release <id>`. MEASURED on a PROTOTYPE (not the built reader) over 40,051 distinct `Bash` commands of this project's recent session transcripts, 3,325 of which pass P4's early return. With round 7's two proofs and whole-command rule: 785 read as a start, 904 proven, **1,289 `unread`** (38.8% of the 3,325; 3.2% of all). With round 6's proof list it was 805 / 2,025 / 148 (4.5%). Of the 1,141 that moved, 1,121 were proven before and 20 read as a start (a start beside an unread segment now reports the command as unread, which still counts). The cause counts overlap (a command has several): a `git` segment no longer proven, a `python3` segment, a file write, `sed`/`awk`/`sort`/`uniq` in a pipeline. One owner's commands, so a bound on nothing else. **The price rises about ninefold**: below the limit each such command holds a null-branch reservation to 600 seconds or `--release`; at the limit it is refused. **The alternative, now the stronger one:** an `unread` start is refused at the limit and reserves NOTHING below it (P6's shape), which removes the false reservation (the price below the limit falls to zero) and leaves a wrapper-hidden start unreserved until its run appears | five rounds found a new surface form each round (ten findings; round 5's was a BLOCKER): a reader that must recognise a wrapper to see a start fails OPEN on every wrapper it has not met. Inverted, an unknown wrapper costs a refusal, never an admission. The spec permits it: §5.4 says the hook "reads the text of the outer command" and "when in doubt it counts", and no FAILS IF clause forbids refusing a command that starts nothing; `block-default-branch-push.sh` already refuses shell syntax it cannot read (PR #542) |
+| P18 | **The command reader is INVERTED** (second Phase 6). A segment whose text holds a start's words (`has_trigger`: the word `gh`, or `git` with a later word `push`, quoted or not, in a substitution or a heredoc body) COUNTS unless Task 3 step 5 PROVES it starts nothing. What is neither read as a start nor proven is kind `unread`: `counts=True`, `branch=None`, refused at the limit and, since P19, never reserved. **The price:** a command that only mentions the words and has no proof (`rg -n 'git push' docs`, `grep 'git push' f`, `git commit -m "… git push …"`, `python3 x.py --pr $(gh pr view 7 …)`) is refused at the limit, and below it is admitted with no reservation (P19: the price below the limit is zero). MEASURED on a PROTOTYPE (not the built reader) over 40,051 distinct `Bash` commands of this project's recent session transcripts, 3,325 of which pass P4's early return. With round 7's two proofs and whole-command rule: 785 read as a start, 904 proven, **1,289 `unread`** (38.8% of the 3,325; 3.2% of all). With round 6's proof list it was 805 / 2,025 / 148 (4.5%). Of the 1,141 that moved, 1,121 were proven before and 20 read as a start (a start beside an unread segment now reports the command as unread, which still counts). The cause counts overlap (a command has several): a `git` segment no longer proven, a `python3` segment, a file write, `sed`/`awk`/`sort`/`uniq` in a pipeline. One owner's commands, so a bound on nothing else. **The price rose about ninefold** in commands refused at the limit. Below the limit it was a null-branch reservation to 600 seconds per command until P19 took the stated alternative: an `unread` start is refused at the limit and reserves NOTHING below it (P6's shape), so the price below the limit is zero and a wrapper-hidden start is unreserved until its run appears | five rounds found a new surface form each round (ten findings; round 5's was a BLOCKER): a reader that must recognise a wrapper to see a start fails OPEN on every wrapper it has not met. Inverted, an unknown wrapper costs a refusal, never an admission. The spec permits it: §5.4 says the hook "reads the text of the outer command" and "when in doubt it counts", and no FAILS IF clause forbids refusing a command that starts nothing; `block-default-branch-push.sh` already refuses shell syntax it cannot read (PR #542) |
+| P19 | **An `unread` start is REFUSED AT THE LIMIT and writes NO reservation below it** (P6's shape; coordinator decision 2026-12-04, owner AFK, owner may revisit). Below the limit it is admitted, nothing is written, no `--release` is owed, and a later sibling of the same command does not count it as a provisional reservation (Task 4). At the limit `decide` refuses it like any counted start, with the ordinary refusal text naming `ALLOW_CI_OVER_CAPACITY=1` (Task 5). Under the override it is admitted and still writes nothing. The cost, stated: a real start hidden behind a wrapper (`sudo gh pr create`, `bash -c '…'`, `( cd x && git push … )`) below the limit is unreserved until its run appears, so a second start in the same clone in that window can be admitted; Task 8's "more heavy runs than the limit" line is the lagging check (*Bounds*) | round 7's fold measured `unread` at 1,289 of 3,325 trigger-bearing commands (38.8%) of one owner's corpus (P18); a 600-second null-branch reservation for each would throttle ordinary work, and dev speed is the owner's first priority. It does NOT change the spec's doubt list: §5.1 ("When in doubt it counts") names a pushed commit the hook cannot resolve from the refspec, a fetch that fails, and a `merge-tree` exit other than 0 or 1. Each is a `git push` READ by Task 3's precise reader, never `unread` (an unresolvable refspec: step 4's last sentence, row 11's first command, row 25; a failed fetch or a `merge-tree` exit other than 0 or 1: *How a push is classified* step 4), so each still counts and still reserves. The spec's reservation (§5.2) is for a start the gate reads; a start inside a wrapper or a script is §5.1's and §5.4's stated bound ("It does not see a `git push` or a `gh` call made INSIDE a Python or shell script"), and §5.4's FAILS IF covers the §5.1 commands "typed as the outer command", which `unread` is not |
 
 ---
 
@@ -571,8 +572,8 @@ proven to start nothing, so a form nobody listed costs a refusal, never an admis
 6. **Unread counts.** A triggered segment that is neither a start of step 4 nor proven by step 5 yields one
    `Start` with kind `unread`: `counts=True`, `branch=None`, `sha=None`, `replaces` empty. `sudo gh pr
    create`, `timeout -k 5 60 gh pr create`, `bash -c 'gh pr create'`, `sh -c 'git push origin feat'`
-   (round-5 R5-1), `xargs git push`, `env -u FOO gh pr create`, `( cd x; git push )`. Its reservation ends by
-   `--release` or at 600 seconds (Task 4), and the admit lines name the id (Task 5 row 30).
+   (round-5 R5-1), `xargs git push`, `env -u FOO gh pr create`, `( cd x; git push )`. It is refused at the
+   limit and writes NO reservation below it (P19; Task 4, Task 5 row 30).
 7. Several refspecs in one push yield one `Start` each.
 
 **How a push is classified** (§5.1). For `git push [flags] [<remote> [<refspec>…]]`:
@@ -597,7 +598,7 @@ is released or expires. Below the limit `decide` counts heavy runs plus live res
 push, and this plan does not widen it).
 
 **Where a `gh pr` start gets its `branch` and `sha`** (round-3 C4). A start with `branch=None` holds its
-reservation to 600 seconds (Task 4), so `None` is for doubt only, never a default:
+reservation to 600 seconds (Task 4; an `unread` start holds none, P19), so `None` is for doubt only, never a default:
 - `pr-create`: the value of `--head` or `-H` (an `owner:branch` value gives `branch`); with neither, the
   current branch of the command's directory. `sha` is that branch's local tip.
 - `pr-ready <n>` and `pr-update <n>`: the head of pull request `<n>` in the open-PR query; with no argument,
@@ -742,6 +743,9 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
   later start of the same command** (round-3 C3): otherwise each sibling sees an empty world and one command
   starts two heavy runs. The push exception's "NO live reservation" counts the provisional ones too. A
   refused sibling refuses the whole command and nothing is written.
+- **An `unread` start writes no reservation** (P19), as `pr-ready` writes none (P6). It counts, so `decide`
+  refuses it at the limit; below the limit it is admitted, nothing is written (under the override too), it is
+  not a provisional reservation for a later sibling, and no `--release` is owed.
 - **A reservation has ended** when `now - at >= 600`; or it was released by id; or `is_own_run` is true for a
   heavy run in the query. `is_own_run(r, run)`:
   - `r.run_id` set (a rerun): that run is in flight;
@@ -756,7 +760,7 @@ reservation to 600 seconds (Task 4), so `None` is for doubt only, never a defaul
     `created` clause, which holds only if a re-run keeps its `createdAt` (RECORDED, not measured) — a stated
     bound. A push of a sha whose run already exists starts no new run, so its reservation ends by release or
     600 seconds, never early.
-  - else (`r.branch` is None — `land`, and every doubt start): NEVER. It ends only by release, `--bind`, or
+  - else (`r.branch` is None — `land`, and every doubt start that writes one; `unread` writes none, P19): NEVER. It ends only by release, `--bind`, or
     expiry. A run on some other branch, or on no branch, never ends it (round-1 X1).
 - `--bind <id> --branch B --sha S` sets a null-branch reservation's branch and sha under the lock; `land`
   calls it after its refresh push, so that reservation then ends when its own run appears.
@@ -864,7 +868,7 @@ normal path, a crash, a deadline, an unreadable stdin and the override. In this 
 | some | REFUSE | no | the REFUSED deny |
 | some | CANNOT RUN | no | the NOT RUN deny |
 | UNKNOWN | any (read as CANNOT RUN) | no | the NOT RUN deny |
-| some | REFUSE | yes | an admit that prints the line and writes the reservation (P1) |
+| some | REFUSE | yes | an admit that prints the line and writes the reservation (P1; an `unread` start writes none, P19) |
 | some | CANNOT RUN | yes | an admit that prints the NOT RUN line; no reservation (P12) |
 | UNKNOWN | any (read as CANNOT RUN) | yes | an admit that prints the NOT RUN line; no reservation (P12) |
 
@@ -953,7 +957,7 @@ says a failed command's reservation lives to 600 seconds.
 | 27 | A parser crash is UNKNOWN, and the override still passes | an injected `RuntimeError` in the Task 3 parser; `gh pr merge 7 --squash`, then the same with the override prefix, then `ls` | the NOT RUN deny (the stated bound); no deny; empty stdout |
 | 28 | One mapping, every cell | `answer`'s final mapping called directly with each combination of `starts` (none, some, UNKNOWN), `outcome` (ADMIT, REFUSE, CANNOT RUN) and `override`: 18 cells, compared with a literal table written in the case | equal; a deny in exactly 5 cells (some+REFUSE, some+CANNOT RUN, and UNKNOWN with each of the three outcomes, all without the override); no deny in any of the 9 override cells or the 6 known-none cells |
 | 29 | A wrapper the reader does not read reaches the gate (round-4 B2, round-5 R5-1) | at the limit, `--hook` with `env -u FOO gh pr create --fill`, then `sudo gh pr create --fill`, then `bash -c 'gh pr create --fill'` | a deny naming the in-flight pull request, three times |
-| 30 | An `unread` start below the limit is admitted and says how to release it (P18) | below the limit, `--hook` with `rg -n 'git push' docs` | no deny; one new reservation with a null branch; the admit lines hold `--release` and that reservation's id |
+| 30 | An `unread` start reserves nothing below the limit and is refused at it (P19) | `--hook` with `rg -n 'git push' docs`, below the limit; then the same command at the limit | no deny, the reservation file byte-identical to before, and no `--release` in the admit lines; then a deny naming the in-flight pull request and `ALLOW_CI_OVER_CAPACITY=1`, the file again byte-identical |
 | 31 | A command that stores a start and executes it reaches the gate (round 7 F1) | at the limit, `--hook` with `git commit -a -m 'git push origin HEAD:refs/heads/feat2' && git log -1 --format=%s ⏐ sh` | a deny naming the in-flight pull request |
 
 - [ ] **Step 1: [COORDINATOR] Measure the two hook seams** (P11, P15). A subagent cannot do this: hooks are
@@ -1018,7 +1022,8 @@ says a failed command's reservation lives to 600 seconds.
 | UNKNOWN `starts` is read as none | row 27 (first command) |
 | the mapping denies under the override on CANNOT RUN | row 28 |
 | a triggered segment the reader cannot read yields no `Start` | row 29 (second command) |
-| the admit lines of an `unread` start omit the release id | row 30 |
+| an `unread` start writes a null-branch reservation (P18's old price) | row 30 (below the limit) |
+| an `unread` start is exempted from the count, as if it started nothing | row 30 (at the limit) |
 | round 6's proof (b) is restored for `git commit` (the Task 3 mutation, seen through the hook) | row 31 |
 | (`run-hook.sh`) the `ci-capacity*` case arm is removed (the cwd's checkout is used) | row 24 |
 | (`run-hook.sh`) a missing `ci-capacity*` hook takes the `usage-pace-*` fixed-JSON answer | row 25 |
@@ -1524,6 +1529,9 @@ nothing but changes `ci.yml`: expect the script to answer for itself, and treat 
 - A reservation whose command was denied by another hook, by the permission prompt, or failed as a compound
   command lives to 600 seconds (P15); the refusal it causes names `--release <id>`. A `land` reservation
   (branch null) ends only by `--bind`, `--release` or 600 seconds.
+- An `unread` start below the limit writes no reservation (P19). A real start hidden behind a wrapper is
+  therefore unreserved until its run appears, and a second start in the same clone in that window can be
+  admitted. Task 8's line is the lagging check.
 - `is_own_run`'s branch-and-time rule (Task 4) trusts the local clock to within `CLOCK_SKEW_S`; a larger skew
   can let a reservation end early or late, by at most the skew. ESTIMATE, not measured.
 - The pull request query reads at most `PR_LIMIT` rows and fails CLOSED at exactly that many; it does not
