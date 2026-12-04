@@ -17,15 +17,28 @@ NOT covered, each by name: a `git push` or `gh` call inside any other script, be
 function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; a
 scheduled run. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
 
-    python3 scripts/ci-capacity.py --self-test  # 37 cases
+READING GITHUB. `gh` only, through an injected `Run`; the default kills its process group at the
+INVOCATION_DEADLINE_S deadline. The heavy count's completeness rests on five self-certifying `--status`
+queries (exactly `limit` rows is CANNOT RUN); `gh` unreachable, a non-zero exit, empty or malformed output, a
+row missing a field, or an open-pull-request list that fills its limit is CANNOT RUN, never silence. No query
+names GitHub's `mergeable` field.
+
+    python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
+    python3 scripts/ci-capacity.py --self-test  # 91 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
+import os
 import re
+import signal
+import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
 
@@ -58,6 +71,13 @@ class WorkflowRun(NamedTuple):
     status: str          # anything but "completed" is in flight
     conclusion: str      # "" while in flight
     created: float       # epoch seconds, from createdAt
+
+
+class OpenPR(NamedTuple):
+    number: int
+    branch: str          # headRefName
+    sha: str             # headRefOid
+    base: str            # baseRefName
 
 
 class Start(NamedTuple):
@@ -125,6 +145,333 @@ def decide(start: Start, runs: list, reservations: list, limit: int) -> str:
         return "ADMIT"
     heavy = heavy_in_flight(runs)
     return "REFUSE" if len(heavy) + len(reservations) >= limit else "ADMIT"
+
+
+# --- reading GitHub ---------------------------------------------------------------------------------------
+#
+# ONE completeness source per question. The heavy COUNT is complete because of `gh_in_flight` alone: five
+# `--status` queries, each certifying ITSELF (fewer than `limit` rows is the whole set; exactly `limit` is
+# CannotRun). `gh_recent` (no `--status`) can only ADD a run; its row count is never tested. No query names
+# GitHub's `mergeable` field. Stated bound: a run in an in-flight status NOT among the five is counted only while
+# it is among the recent 100.
+
+RUN_FIELDS = "databaseId,workflowName,event,headBranch,headSha,status,conclusion,createdAt"
+PR_FIELDS = "number,headRefName,headRefOid,baseRefName"
+RUNS_LIMIT = 100
+LIGHT_INCOMPLETE = "light runs: the list may be incomplete"
+
+
+def deadline_run(seconds: float = INVOCATION_DEADLINE_S) -> Run:
+    """The default `Run`: ONE monotonic deadline from now for every call it makes (P14). Each call is its own
+    PROCESS GROUP, killed whole when the deadline passes (the pattern of `Budget` in check-stalled-work.py: a
+    plain timeout kills the child and then waits on a pipe a grandchild still holds). A child that cannot start
+    or outlives the deadline is CannotRun. Safe to call from several threads at once (`run_all`)."""
+    end = time.monotonic() + seconds
+
+    def run(argv: list) -> tuple:
+        left = end - time.monotonic()
+        if left <= 0:
+            raise CannotRun(f"the {seconds:g}s deadline passed before {argv[:3]}")
+        try:
+            p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                 text=True, errors="surrogateescape", start_new_session=True)
+        except OSError as exc:
+            raise CannotRun(f"{argv[0]} failed to start: {exc}") from None
+        try:
+            out, err = p.communicate(timeout=left)
+        except subprocess.TimeoutExpired:
+            for kill in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):
+                try:
+                    kill()
+                except OSError:
+                    pass
+            try:
+                p.communicate(timeout=1)
+            except subprocess.TimeoutExpired:
+                for pipe in (p.stdout, p.stderr):
+                    pipe.close()
+                try:
+                    p.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
+            raise CannotRun(f"the {seconds:g}s deadline passed during {argv[:3]}") from None
+        return p.returncode, out, err
+    return run
+
+
+# --- has_trigger and run_all: fixed as CODE by the plan (Interfaces), copied as written ------------------
+
+# THE PRE-STEP, shared by both readings (P21, round 11). Bash removes a backslash-newline (a line
+# continuation) BEFORE it tokenises, so `g$\⏎'\x68'` is `g$'\x68'`, which is `gh`. A backslash that ends a
+# comment, sits inside `'…'` or is itself escaped is NOT one (`# x\⏎git push` runs git), and pairing-free
+# reading cannot tell which, so every backslash-newline becomes a JOIN-OR-SPLIT mark before either reading:
+# a word matches if any run of consecutive pieces between marks spells it.
+_CONT = "\\\n"
+_MARK = ""
+# Two PAIRING-FREE readings (P20, P21, round 10). Neither pairs a quote, so no comment, heredoc, substitution
+# or `case` pattern can mislead it: each looks at one character, or one backslash escape, at a time.
+# Reading A deletes every backslash, single and double quote, and EVERY `$` (round 11: a `$` is never a start
+# word's letter, and a word bash runs beside a `$` it keeps is no start, so deleting a `$` can only join).
+_A = re.compile(r"[\\'\"$]")
+# Reading B deletes the quotes and every `$`, then decodes EVERY backslash escape wherever it sits, left to
+# right, as ANSI-C quoting would: `\xHH` `\NNN` `\uHHHH` `\UHHHHHHHH` `\cX`, and any other `\X` as X (bash's
+# unquoted reading; the controls `\t` `\n` … of `$'…'` are never a start word's letter, so reading them as
+# letters loses nothing; a backslash before the mark returns the mark). An escape past U+10FFFF or a
+# surrogate keeps its digits.
+_QUOTES = re.compile(r"['\"$]")
+_ESC = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|c(.)|(.)?)",
+                  re.S)
+_WORD = re.compile(r"[A-Za-z0-9_./+-]+")
+
+
+def _escape(m):
+    x, o, u, big, c, one = m.groups()
+    if x or o:
+        return chr(int(x, 16) if x else int(o, 8) & 0xFF)
+    if u or big:
+        n = int(u or big, 16)
+        return (u or big) if n > 0x10FFFF or 0xD800 <= n <= 0xDFFF else chr(n)
+    if c is not None:
+        return chr(ord(c) & 0x1F)
+    return one or ""
+
+
+# THE NUL TRUNCATION (P21, round 12). Bash ends an ANSI-C quoted body at the first NUL it decodes (`\0`, `\x00`,
+# `\c@`, ...) and drops the rest of that body: `g$'\c@junk'h` is `gh`. Pairing-free, a NUL escape is read BOTH ways:
+# kept (reading B) and truncated, where it drops itself and the text after it up to the next `'` that is not part
+# of an escape (or the end of the text); it looks only FORWARD to the next quote character and pairs nothing. A
+# start word's own NUL escapes are one CONTIGUOUS run of the text's NUL escapes (a NUL escape outside `$'...'`
+# keeps a backslash or a digit in its word), so each contiguous run is truncated on its own, the rest kept.
+_NUL_TAIL = re.compile(r"(?:\\.|[^'\\])*", re.S)
+NUL_RUNS_LIMIT = 32                 # more NUL escapes than this: the trigger fires (fail closed; P14's deadline)
+
+
+def _nul_spans(text):
+    return [(m.start(), _NUL_TAIL.match(text, m.end()).end()) for m in _ESC.finditer(text) if _escape(m) == "\0"]
+
+
+def _truncated(text, spans):
+    """The text once for each contiguous run of `spans`, that run's spans dropped."""
+    for i in range(len(spans)):
+        for j in range(i, len(spans)):
+            out, at = [], 0
+            for s, e in spans[i:j + 1]:
+                if s >= at:
+                    out.append(text[at:s])
+                at = max(at, e)
+            yield "".join(out) + text[at:]
+
+
+def _reading_a(text):
+    return _A.sub("", text)
+
+
+def _reading_b(text):
+    return _ESC.sub(_escape, _QUOTES.sub("", text))
+
+
+def _spells(text):
+    """`gh`, or `git` with a later `push`, as WORDS of the text, lower-cased, `/`-paths by their last part."""
+    found = []                                                   # (word, first piece, last piece) in order
+    for w in _WORD.findall(text.lower()):
+        pieces = w.split(_MARK)
+        for i in range(len(pieces)):
+            for j in range(i, len(pieces)):
+                found.append(("".join(pieces[i:j + 1]).rsplit("/", 1)[-1], len(found), j))
+    if any(p == "gh" for p, _, _ in found):
+        return True
+    return any(p == "git" and any(q == "push" for q, _, _ in found[k + 1:]) for p, k, _ in found)
+
+
+# THE UNESCAPE LEVELS (P21, round 13). Inside backticks bash removes the backslash of `\\`, `\``, `\$` (and,
+# within double quotes, `\"`) BEFORE it parses the body, so `` `g$'\\x68' pr create` `` runs `g$'\x68'`, `gh`.
+# Pairing-free, the WHOLE text is read again with one such level removed wherever a pair sits (left to right, as
+# bash pairs backslashes), up to BT_DEPTH levels, each through every reading above. A union: level 0 is the text
+# as typed, so a level can only ADD a trigger. Past BT_DEPTH, a text still unescaping that holds a backtick fires.
+_UNESC = re.compile(r"\\([\\`$\"])")
+BT_DEPTH = 6                        # step 2's nesting cap; deeper is doubt there, a trigger here
+
+
+def _spelled(text):
+    """Either pairing-free reading, or reading B with a NUL run truncated, spells a start (one unescape level)."""
+    text = text.replace(_CONT, _MARK)                            # the pre-step, before either reading
+    if _spells(_reading_a(text)) or _spells(_reading_b(text)):
+        return True
+    spans = _nul_spans(text)                                     # round 12: B again, each NUL run truncated
+    return len(spans) > NUL_RUNS_LIMIT or any(_spells(_reading_b(t)) for t in _truncated(text, spans))
+
+
+def has_trigger(text):
+    """True when any reading of the text, at any backtick unescape level, SPELLS a CI-start word pair: `gh`,
+    or `git` with a later word `push`, in any letter case, wherever it sits (quoted, commented, wrapped,
+    nested). A command word BUILT at run time (an expansion, a brace, a glob, an alias) is not spelled, so not
+    seen: the spec's best-effort bound."""
+    for _ in range(BT_DEPTH + 1):                                # level 0 is the text as typed
+        if _spelled(text):
+            return True
+        nxt = _UNESC.sub(r"\1", text)                           # round 13: one unescape level, everywhere
+        if nxt == text:
+            return False
+        text = nxt
+    return "`" in text                                           # still unescaping past BT_DEPTH: fail closed
+
+
+def run_all(run, argvs):
+    """Every argv through `run` at the same time; results in argv order. One failure raises."""
+    with ThreadPoolExecutor(max_workers=len(argvs)) as pool:
+        return list(pool.map(run, argvs))
+
+
+def _guarded(run: Run) -> Run:
+    """`run`, with a child that cannot start (`gh` missing) turned into CannotRun."""
+    def call(argv):
+        try:
+            return run(argv)
+        except OSError as exc:
+            raise CannotRun(f"{argv[0]} cannot be started: {exc}") from None
+    return call
+
+
+def _rows(result: tuple, what: str) -> list:
+    """A `gh --json` answer as a list of rows. A non-zero exit, empty output or anything but a JSON list is
+    CannotRun: an answer the gate cannot read is never an empty one."""
+    rc, out, err = result
+    if rc != 0:
+        raise CannotRun(f"gh exited {rc} reading {what}: {' '.join(str(err).split())[:200]}")
+    if not str(out).strip():
+        raise CannotRun(f"gh printed empty output reading {what}")
+    try:
+        rows = json.loads(out)
+    except ValueError:
+        raise CannotRun(f"gh printed something that is not JSON reading {what}") from None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise CannotRun(f"gh printed something that is not a JSON list of objects reading {what}")
+    return rows
+
+
+def _field(row: dict, name: str, kind: type, what: str):
+    """One field of a `gh` row, of exactly `kind`. Missing or mistyped is CannotRun, never a default."""
+    if name not in row:
+        raise CannotRun(f"a row of {what} has no field {name}")
+    v = row[name]
+    if not isinstance(v, kind) or isinstance(v, bool):
+        raise CannotRun(f"a row of {what} has field {name} of type {type(v).__name__}, not {kind.__name__}")
+    return v
+
+
+def _epoch(stamp: str, what: str) -> float:
+    try:
+        return dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+    except ValueError:
+        raise CannotRun(f"a row of {what} has a createdAt that is not YYYY-MM-DDTHH:MM:SSZ") from None
+
+
+def _workflow_runs(result: tuple, what: str) -> list:
+    return [WorkflowRun(_field(r, "databaseId", int, what), _field(r, "workflowName", str, what),
+                        _field(r, "event", str, what), _field(r, "headBranch", str, what),
+                        _field(r, "headSha", str, what), _field(r, "status", str, what),
+                        _field(r, "conclusion", str, what), _epoch(_field(r, "createdAt", str, what), what))
+            for r in _rows(result, what)]
+
+
+def _runs_argv(limit: int, status: Optional[str] = None, heavy: bool = True) -> list:
+    """`gh run list` for `CI` only (heavy; round-3 C5), or for every workflow (the light list)."""
+    return (["gh", "run", "list"] + (["--workflow", "ci.yml"] if heavy else [])
+            + ["--limit", str(limit), "--json", RUN_FIELDS] + (["--status", status] if status else []))
+
+
+def _in_flight_argvs(limit: int) -> list:
+    return [_runs_argv(limit, status=s) for s in IN_FLIGHT_STATUSES]
+
+
+def _in_flight_from(results: list, limit: int) -> list:
+    """The five status answers, each certifying itself. One failed answer fails all: no partial union."""
+    out = []
+    for status, res in zip(IN_FLIGHT_STATUSES, results):
+        runs = _workflow_runs(res, f"the CI runs in status {status}")
+        if len(runs) >= limit:
+            raise CannotRun(f"the CI runs in status {status} filled the {limit}-row limit: the list may be "
+                            f"truncated")
+        out.extend(runs)
+    return out
+
+
+def _union(inflight: list, recent: list) -> list:
+    """Both answers, a run held in both kept ONCE (by `databaseId`), the in-flight answer's copy first."""
+    merged = {}
+    for r in inflight + recent:
+        merged.setdefault(r.id, r)
+    return list(merged.values())
+
+
+def gh_in_flight(run: Run, limit: int = RUNS_LIMIT) -> list:
+    """Every `CI` run in flight, whatever its age: the ONLY completeness source for the heavy count."""
+    return _union(_in_flight_from(run_all(_guarded(run), _in_flight_argvs(limit)), limit), [])
+
+
+def gh_recent(run: Run, limit: int = RUNS_LIMIT) -> list:
+    """The newest `limit` `CI` runs, completed or not. Adds only: its size is never CannotRun."""
+    return _workflow_runs(_guarded(run)(_runs_argv(limit)), "the recent CI runs")
+
+
+def gh_runs(run: Run, limit: int = RUNS_LIMIT) -> list:
+    """`gh_in_flight` ∪ `gh_recent` by `databaseId`, the six queries issued TOGETHER through `run_all`."""
+    argvs = _in_flight_argvs(limit) + [_runs_argv(limit)]
+    *status_results, recent_result = run_all(_guarded(run), argvs)
+    inflight = _in_flight_from(status_results, limit)
+    recent = _workflow_runs(recent_result, "the recent CI runs")
+    return _union(inflight, recent)
+
+
+def gh_light(run: Run, limit: int = RUNS_LIMIT) -> tuple:
+    """Every workflow's newest `limit` runs (advice for the light-run lines and `--status`), and the advice lines:
+    a list that fills the limit may be truncated, which is said, never CannotRun and never a verdict."""
+    runs = _workflow_runs(_guarded(run)(_runs_argv(limit, heavy=False)), "the recent runs of every workflow")
+    return runs, ((LIGHT_INCOMPLETE,) if len(runs) >= limit else ())
+
+
+def gh_prs(run: Run, limit: int = PR_LIMIT) -> list:
+    """The open pull requests. Exactly `limit` rows may be truncated, so it is CannotRun naming the limit: a
+    target beyond the returned page never reads as "no pull request" (round-1 X5)."""
+    what = "the open pull requests"
+    rows = _rows(_guarded(run)(["gh", "pr", "list", "--state", "open", "--limit", str(limit),
+                                "--json", PR_FIELDS]), what)
+    if len(rows) >= limit:
+        raise CannotRun(f"{what} filled the {limit}-row limit: the list may be truncated")
+    return [OpenPR(_field(r, "number", int, what), _field(r, "headRefName", str, what),
+                   _field(r, "headRefOid", str, what), _field(r, "baseRefName", str, what)) for r in rows]
+
+
+# --- --status ---------------------------------------------------------------------------------------------
+
+def _shape():
+    """check-stalled-work.py's `shape`: every string printed about a branch passes through it (the repository is
+    public). Loaded lazily, so the hook path that prints no branch never imports it."""
+    import importlib.util
+    mod = sys.modules.get("check_stalled_work")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("check_stalled_work",
+                                                      ROOT / "scripts" / "check-stalled-work.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["check_stalled_work"] = mod                  # its dataclasses resolve their own module
+        spec.loader.exec_module(mod)
+    return mod.shape
+
+
+def status_lines(run: Run) -> list:
+    """The heavy count against the limit, then each run in flight: heavy ones marked HEAVY, light ones `light`."""
+    limit = load_table(TABLE)["heavy_runs_in_flight"]["limit"]
+    heavy = heavy_in_flight(gh_runs(run))
+    light, advice = gh_light(run)
+    heavy_ids = {r.id for r in heavy}
+    others = [r for r in in_flight(light) if r.id not in heavy_ids and not is_heavy(r)]
+    shape = _shape()
+
+    def line(mark, r):
+        return (f"  {mark}  run {r.id}  {shape(r.workflow, 'workflow name')}  {shape(r.event, 'event')}  "
+                f"{shape(r.branch, 'branch')}  {shape(r.status, 'status')}")
+    return ([f"CI capacity: {len(heavy)} heavy run{'' if len(heavy) == 1 else 's'} in flight, limit {limit}"]
+            + [line("HEAVY", r) for r in heavy] + [line("light", r) for r in others] + list(advice))
 
 
 # --- the workflow scans (a line scan: PyYAML is not installed) --------------------------------------------
@@ -357,15 +704,303 @@ def _self_test_body() -> int:
     case("row 13: a limit below 1 is CannotRun naming the key",
          err is not None and "heavy_runs_in_flight.limit" in err, True)
 
+    _task2_cases(case)
+
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
 
 
-def main(argv=None) -> int:
+def _task2_cases(case) -> None:
+    """Task 2: reading GitHub, and CANNOT RUN. Every `gh` answer comes from a fake `run`; one real child."""
+    import os
+    import tempfile
+    import threading
+    import time
+
+    def attempt(fn):
+        """The value, or ("raised", the exception's class name, its text)."""
+        try:
+            return fn()
+        except Exception as exc:                                    # noqa: BLE001 - a case reports any raise
+            return ("raised", type(exc).__name__, str(exc))
+
+    def raised_cannot(got, *words):
+        return (isinstance(got, tuple) and got[:2] == ("raised", "CannotRun")
+                and all(w in got[2] for w in words))
+
+    def row(rid, workflow="CI", event="pull_request", branch="feat", status="in_progress", conclusion="",
+            created="2026-12-04T01:00:00Z", sha="b" * 40):
+        return {"databaseId": rid, "workflowName": workflow, "event": event, "headBranch": branch,
+                "headSha": sha, "status": status, "conclusion": conclusion, "createdAt": created}
+
+    def key(argv):
+        if argv[:3] == ["gh", "pr", "list"]:
+            return "prs"
+        if "--status" in argv:
+            return argv[argv.index("--status") + 1]
+        return "recent" if "--workflow" in argv else "light"
+
+    def fake(answers, default=(0, "[]", "")):
+        """A `run` answering by argv kind: a status word, "recent", "light" or "prs". A value is a tuple
+        (rc, stdout, stderr), a list of rows (rc 0), or an exception to raise."""
+        calls, lock = [], threading.Lock()
+
+        def run(argv):
+            with lock:
+                calls.append(list(argv))
+            got = answers.get(key(argv), default)
+            if isinstance(got, BaseException):
+                raise got
+            if isinstance(got, list):
+                return 0, json.dumps(got), ""
+            return got
+        run.calls = calls
+        return run
+
+    # row 1: rows become WorkflowRuns
+    two = [row(11), row(12, workflow="Schema gates", event="push", branch="master", status="completed",
+                       conclusion="success", created="2026-12-04T02:00:00Z", sha="c" * 40)]
+    got = attempt(lambda: gh_recent(fake({"recent": two})))
+    case("T2 row 1: two JSON rows become two WorkflowRuns, fields mapped", got,
+         [WorkflowRun(11, "CI", "pull_request", "feat", "b" * 40, "in_progress", "", 1796346000.0),
+          WorkflowRun(12, "Schema gates", "push", "master", "c" * 40, "completed", "success", 1796349600.0)])
+
+    # row 2: gh exits non-zero
+    bad = (1, "", "HTTP 502")
+    got = attempt(lambda: gh_runs(fake({}, default=bad)))
+    case("T2 row 2: gh exiting non-zero is CannotRun", raised_cannot(got, "HTTP 502"), True)
+
+    # row 3: not a JSON list
+    for out in ("{}", "not json"):
+        got = attempt(lambda: gh_runs(fake({}, default=(0, out, ""))))
+        case(f"T2 row 3: stdout {out!r} is CannotRun", raised_cannot(got), True)
+
+    # row 4: gh missing; a real child past the deadline
+    got = attempt(lambda: gh_runs(fake({"queued": FileNotFoundError(2, "No such file", "gh")})))
+    case("T2 row 4: gh missing (FileNotFoundError) is CannotRun", raised_cannot(got), True)
+    got = attempt(lambda: gh_prs(fake({"prs": FileNotFoundError(2, "No such file", "gh")})))
+    case("T2 row 4: gh missing for the pull-request list is CannotRun", raised_cannot(got), True)
+    with tempfile.TemporaryDirectory() as d:
+        pidfile = Path(d) / "pid"
+        t0 = time.monotonic()
+        got = attempt(lambda: deadline_run(1)(["sh", "-c", f"sleep 30 & echo $! > {pidfile}; wait"]))
+        took = time.monotonic() - t0
+        case("T2 row 4: a real child past a 1-second deadline is CannotRun",
+             raised_cannot(got, "deadline"), True)
+        case("T2 row 4: the deadline returned within a few seconds, not the child's 30", took < 5, True)
+        pid = int(pidfile.read_text().strip()) if pidfile.exists() else None
+
+        def alive(p):
+            try:
+                os.kill(p, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            return True
+        end = time.monotonic() + 3
+        while pid is not None and alive(pid) and time.monotonic() < end:
+            time.sleep(0.05)                                    # a killed grandchild is reaped by init
+        case("T2 row 4: the sleeping grandchild is dead afterwards", pid is not None and not alive(pid), True)
+        case("T2 row 4: a real child within the deadline answers (rc, stdout, stderr)",
+             attempt(lambda: deadline_run(5)(["sh", "-c", "echo out; echo err >&2; exit 3"])), (3, "out\n", "err\n"))
+        case("T2 row 4: a missing executable through the real runner is CannotRun",
+             raised_cannot(attempt(lambda: deadline_run(5)([str(Path(d) / "no-such-gh")]))), True)
+
+    # row 5: the recent answer adds and never certifies
+    seven = row(7, status="in_progress", created="2026-12-01T00:00:00Z")
+    full = [row(100 + i, status="completed", conclusion="success") for i in range(99)] + [seven]
+    got = attempt(lambda: heavy_in_flight(gh_runs(fake({"recent": full, "in_progress": [seven]}))))
+    case("T2 row 5: a full recent answer whose last row is in flight is no CannotRun",
+         isinstance(got, list), True)
+    case("T2 row 5: run 7 in both answers is held exactly once",
+         [r.id for r in got] if isinstance(got, list) else got, [7])
+
+    # rows 6-7: --status
+    printed = []
+    rc = attempt(lambda: main(["--status"], run=fake({
+        "in_progress": [row(21, branch="feat-a")],
+        "recent": [row(21, branch="feat-a")],
+        "light": [row(21, branch="feat-a"), row(22, workflow="strace-measure", branch="feat-b", status="queued"),
+                  row(23, workflow="Schema gates", status="completed", conclusion="success")]}),
+        out=printed.append))
+    text = "\n".join(printed)
+    case("T2 row 6: --status returns 0", rc, 0)
+    case("T2 row 6: --status prints the count and the limit", "1 heavy run in flight, limit 1" in text, True)
+    case("T2 row 6: --status prints the heavy run once, marked",
+         [ln for ln in printed if "run 21" in ln], ["  HEAVY  run 21  CI  pull_request  feat-a  in_progress"])
+    case("T2 row 6: --status prints the light run once, unmarked",
+         [ln for ln in printed if "run 22" in ln], ["  light  run 22  strace-measure  pull_request  feat-b  queued"])
+    case("T2 row 6: --status does not print a completed run", "run 23" in text, False)
+    printed = []
+    rc = attempt(lambda: main(["--status"], run=fake({}, default=(1, "", "HTTP 502")), out=printed.append))
+    text = "\n".join(printed)
+    case("T2 row 7: --status that cannot run returns 2", rc, 2)
+    case("T2 row 7: the text says CANNOT RUN and NOT RUN", "CANNOT RUN" in text and "NOT RUN" in text, True)
+    printed = []
+    rc = attempt(lambda: main(["--status"], run=fake({"in_progress": [row(31, branch="x$(rm -rf ~)")]}),
+                              out=printed.append))
+    case("T2 row 6: a branch name outside the safe set is withheld, never printed",
+         (rc, any("rm -rf" in ln for ln in printed)), (0, False))
+
+    # row 8: no query names mergeable
+    spy = fake({})
+    attempt(lambda: gh_runs(spy))
+    attempt(lambda: gh_prs(spy))
+    attempt(lambda: gh_light(spy))
+    case("T2 row 8: the argvs were collected", len(spy.calls), 8)
+    case("T2 row 8: no argv element names mergeable",
+         [a for argv in spy.calls for a in argv if "mergeable" in a.lower()], [])
+
+    # row 9: a missing field
+    nostatus = {k: v for k, v in row(41).items() if k != "status"}
+    got = attempt(lambda: gh_runs(fake({"in_progress": [nostatus]})))
+    case("T2 row 9: a row without status is CannotRun naming the field", raised_cannot(got, "status"), True)
+    got = attempt(lambda: gh_prs(fake({"prs": [{"number": 1, "headRefName": "a", "headRefOid": "b"}]})))
+    case("T2 row 9: a pull request without baseRefName is CannotRun", raised_cannot(got, "baseRefName"), True)
+
+    # row 10: the open-PR answer may be truncated
+    def prs(n):
+        return [{"number": i, "headRefName": f"other-{i}", "headRefOid": "d" * 40, "baseRefName": "master"}
+                for i in range(n)]
+    got = attempt(lambda: gh_prs(fake({"prs": prs(PR_LIMIT)})))
+    case("T2 row 10: exactly PR_LIMIT open pull requests is CannotRun naming the limit",
+         raised_cannot(got, str(PR_LIMIT)), True)
+    got = attempt(lambda: gh_prs(fake({"prs": prs(PR_LIMIT - 1)})))
+    case("T2 row 10: PR_LIMIT - 1 open pull requests is a list",
+         (len(got), got[0]) if isinstance(got, list) else got,
+         (PR_LIMIT - 1, OpenPR(0, "other-0", "d" * 40, "master")))
+
+    # row 11: empty or whitespace stdout
+    for out in ("", "\n"):
+        got = attempt(lambda: gh_runs(fake({}, default=(0, out, ""))))
+        case(f"T2 row 11: gh_runs on stdout {out!r} is CannotRun", raised_cannot(got, "empty"), True)
+        got = attempt(lambda: gh_prs(fake({"prs": (0, out, "")})))
+        case(f"T2 row 11: gh_prs on stdout {out!r} is CannotRun", raised_cannot(got, "empty"), True)
+    case("T2 row 11: stdout [] is a valid empty list", attempt(lambda: gh_runs(fake({}))), [])
+
+    # row 12: the heavy count does not depend on other workflows' rows
+    spy = fake({})
+    attempt(lambda: gh_runs(spy))
+    case("T2 row 12: gh_runs builds six argvs, each with --workflow ci.yml",
+         (len(spy.calls), sum(a[a.index("--workflow") + 1] == "ci.yml" for a in spy.calls if "--workflow" in a)),
+         (6, 6))
+
+    def by_filter(argv):
+        if "--workflow" not in argv:                             # the unfiltered list: 100 completed Schema gates
+            return 0, json.dumps([row(200 + i, workflow="Schema gates", status="completed",
+                                      conclusion="success") for i in range(100)]), ""
+        if argv[argv.index("--workflow") + 1] != "ci.yml":
+            return 0, "[]", ""
+        one = [row(51)]
+        if "--status" in argv:
+            return 0, json.dumps(one if argv[argv.index("--status") + 1] == "in_progress" else []), ""
+        return 0, json.dumps(one), ""
+    got = attempt(lambda: in_flight(gh_runs(by_filter)))
+    case("T2 row 12: in_flight returns the one CI run, whatever the unfiltered list holds",
+         [r.id for r in got] if isinstance(got, list) else got, [51])
+
+    # row 13: a truncated LIGHT list is advice
+    lightfull = [row(300 + i, workflow="Schema gates", status="completed", conclusion="success")
+                 for i in range(99)] + [row(399, workflow="Schema gates", status="queued")]
+    got = attempt(lambda: gh_light(fake({"light": lightfull})))
+    case("T2 row 13: a full light list is no CannotRun, and its lines hold the advice",
+         got[1] if isinstance(got, tuple) and got[:1] != ("raised",) else got,
+         ("light runs: the list may be incomplete",))
+    got = attempt(lambda: gh_light(fake({"light": lightfull[1:]})))
+    case("T2 row 13: a light list under the limit carries no advice",
+         got[1] if isinstance(got, tuple) and got[:1] != ("raised",) else got, ())
+
+    # row 14: an in-flight re-run behind 100 newer completed runs is counted
+    old7 = row(7, status="in_progress", created="2026-11-01T00:00:00Z")
+    newer = [row(1000 + i, status="completed", conclusion="success", created="2026-12-04T03:00:00Z")
+             for i in range(100)]
+    spy = fake({"recent": newer, "in_progress": [old7]})
+    got = attempt(lambda: gh_runs(spy))
+    case("T2 row 14: heavy_in_flight holds run 7",
+         [r.id for r in heavy_in_flight(got)] if isinstance(got, list) else got, [7])
+    case("T2 row 14: decide for a pr-create at limit 1 refuses",
+         decide(Start("pr-create", "feat", None, True, frozenset()), got, [], 1) if isinstance(got, list) else got,
+         "REFUSE")
+    case("T2 row 14: one --status query for each of the five statuses",
+         sorted(a[a.index("--status") + 1] for a in spy.calls if "--status" in a), sorted(IN_FLIGHT_STATUSES))
+
+    # row 15: a full in-flight status answer is truncation
+    queued = [row(500 + i, status="queued") for i in range(100)]
+    got = attempt(lambda: gh_runs(fake({"queued": queued})))
+    case("T2 row 15: exactly limit queued rows is CannotRun naming queued and the limit",
+         raised_cannot(got, "queued", "100"), True)
+    got = attempt(lambda: gh_runs(fake({"queued": queued[1:]})))
+    case("T2 row 15: limit - 1 queued rows is a list", len(got) if isinstance(got, list) else got, 99)
+    got = attempt(lambda: gh_in_flight(fake({"queued": queued})))
+    case("T2 row 15: gh_in_flight alone applies the same rule", raised_cannot(got, "queued", "100"), True)
+
+    # row 16: the six queries are in flight together
+    barrier, seen = threading.Barrier(6, timeout=5), []
+
+    def together(argv):
+        seen.append(list(argv))
+        barrier.wait()
+        return 0, "[]", ""
+    got = attempt(lambda: gh_runs(together))
+    case("T2 row 16: gh_runs returns when all six wait at once", got, [])
+    case("T2 row 16: the six argvs are the five statuses and the one with none",
+         sorted((a[a.index("--status") + 1] if "--status" in a else "") for a in seen),
+         sorted(IN_FLIGHT_STATUSES + ("",)))
+
+    # the limit is the caller's, at every reader: the truncation tests read it, never 100 or PR_LIMIT
+    three = [row(700 + i, status="pending") for i in range(3)]
+    spy = fake({"pending": three})
+    got = attempt(lambda: gh_runs(spy, limit=3))
+    case("T2 row 15: gh_runs at limit 3 refuses three pending rows, naming 3",
+         raised_cannot(got, "pending", "3-row"), True)
+    case("T2 row 15: gh_runs passes its limit to every query",
+         sorted({a[a.index("--limit") + 1] for a in spy.calls}), ["3"])
+    got = attempt(lambda: gh_runs(fake({"pending": three}), limit=4))
+    case("T2 row 15: gh_runs at limit 4 accepts three pending rows", len(got) if isinstance(got, list) else got, 3)
+    spy = fake({"in_progress": [row(81)]})
+    got = attempt(lambda: gh_in_flight(spy, limit=2))
+    case("T2 row 15: gh_in_flight at limit 2 answers one run, five queries at --limit 2",
+         ([r.id for r in got] if isinstance(got, list) else got, len(spy.calls),
+          sorted({a[a.index("--limit") + 1] for a in spy.calls})), ([81], 5, ["2"]))
+    spy = fake({"recent": [row(91), row(92)]})
+    got = attempt(lambda: gh_recent(spy, limit=2))
+    case("T2 row 5: gh_recent at its limit is still a list, never CannotRun, asked at --limit 2",
+         ([r.id for r in got] if isinstance(got, list) else got, spy.calls[0][spy.calls[0].index("--limit") + 1]),
+         ([91, 92], "2"))
+    got = attempt(lambda: gh_light(fake({"light": [row(93), row(94)]}), limit=2))
+    case("T2 row 13: gh_light at limit 2 with two rows carries the advice",
+         got[1] if isinstance(got, tuple) and got[:1] != ("raised",) else got, (LIGHT_INCOMPLETE,))
+    got = attempt(lambda: gh_prs(fake({"prs": prs(5)}), limit=5))
+    case("T2 row 10: gh_prs at limit 5 with five rows is CannotRun naming 5", raised_cannot(got, "5-row"), True)
+    got = attempt(lambda: gh_prs(fake({"prs": prs(4)}), limit=5))
+    case("T2 row 10: gh_prs at limit 5 with four rows is a list", len(got) if isinstance(got, list) else got, 4)
+    lines = []
+    rc = attempt(lambda: main([], run=fake({}), out=lines.append))
+    case("T2: main with no mode is a usage error (rc 2), printing nothing to out", (rc, lines), (2, []))
+
+    # row 17: one failed status query fails the whole answer
+    got = attempt(lambda: gh_runs(fake({"waiting": (1, "", "HTTP 403"), "in_progress": [row(61)],
+                                        "recent": [row(61)]})))
+    case("T2 row 17: one failed status query is CannotRun, never the union of the rest",
+         raised_cannot(got, "waiting"), True)
+
+
+def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None,
+         out=print) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if "--self-test" in argv:
         return _self_test()
-    print("usage: ci-capacity.py --self-test", file=sys.stderr)
+    if "--status" in argv:
+        try:
+            lines = status_lines(run if run is not None else deadline_run())
+        except CannotRun as exc:
+            out(f"ci-capacity --status: CANNOT RUN — {exc}. Treat the heavy-run count as NOT RUN.")
+            return 2
+        for line in lines:
+            out(line)
+        return 0
+    print("usage: ci-capacity.py --status | --self-test", file=sys.stderr)
     return 2
 
 

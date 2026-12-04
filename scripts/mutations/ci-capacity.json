@@ -76,5 +76,174 @@
     "expect": [
       "row 9: a shard added to ci.yml's list is drift on the 39"
     ]
+  },
+  {
+    "name": "gh_runs returns [] when gh exits non-zero",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if rc != 0:\n",
+        "    if rc != 0:\n        return []\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 2: gh exiting non-zero is CannotRun"
+    ]
+  },
+  {
+    "name": "the union keeps a run once per answer that holds it (no de-duplication by databaseId)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return list(merged.values())\n",
+        "    return inflight + recent\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 5: run 7 in both answers is held exactly once"
+    ]
+  },
+  {
+    "name": "a full recent answer whose last row is in flight raises CannotRun (round 3's rule restored)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    recent = _workflow_runs(recent_result, \"the recent CI runs\")\n",
+        "    recent = _workflow_runs(recent_result, \"the recent CI runs\")\n    if len(recent) >= limit and recent[-1].status != \"completed\":\n        raise CannotRun(\"the recent CI runs may be truncated\")\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 5: a full recent answer whose last row is in flight is no CannotRun"
+    ]
+  },
+  {
+    "name": "--status returns 0 on CannotRun",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            return 2\n        for line in lines:\n",
+        "            return 0\n        for line in lines:\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 7: --status that cannot run returns 2"
+    ]
+  },
+  {
+    "name": "a missing status defaults to \"completed\"",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_field(r, \"status\", str, what)",
+        "r.get(\"status\", \"completed\")"
+      ]
+    ],
+    "expect": [
+      "T2 row 9: a row without status is CannotRun naming the field"
+    ]
+  },
+  {
+    "name": "the open-PR truncation test is removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(rows) >= limit:\n        raise CannotRun(f\"{what} filled",
+        "    if False:\n        raise CannotRun(f\"{what} filled"
+      ]
+    ],
+    "expect": [
+      "T2 row 10: exactly PR_LIMIT open pull requests is CannotRun naming the limit"
+    ]
+  },
+  {
+    "name": "empty stdout is parsed as []",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not str(out).strip():\n        raise CannotRun(f\"gh printed empty output reading {what}\")\n",
+        "    if not str(out).strip():\n        return []\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 11: gh_runs on stdout '' is CannotRun"
+    ]
+  },
+  {
+    "name": "the heavy query drops --workflow ci.yml",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "([\"--workflow\", \"ci.yml\"] if heavy else [])",
+        "[]"
+      ]
+    ],
+    "expect": [
+      "T2 row 12: in_flight returns the one CI run, whatever the unfiltered list holds"
+    ]
+  },
+  {
+    "name": "a truncated light list returns CannotRun",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return runs, ((LIGHT_INCOMPLETE,) if len(runs) >= limit else ())\n",
+        "    if len(runs) >= limit:\n        raise CannotRun(\"the light list may be truncated\")\n    return runs, ()\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 13: a full light list is no CannotRun, and its lines hold the advice"
+    ]
+  },
+  {
+    "name": "the five in-flight status queries are dropped (heavy runs come only from the recent 100)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    argvs = _in_flight_argvs(limit) + [_runs_argv(limit)]\n",
+        "    argvs = [_runs_argv(limit)]\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 14: heavy_in_flight holds run 7"
+    ]
+  },
+  {
+    "name": "the truncation test on a status answer is removed (exactly limit rows is accepted)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if len(runs) >= limit:\n            raise CannotRun(f\"the CI runs in status",
+        "        if False:\n            raise CannotRun(f\"the CI runs in status"
+      ]
+    ],
+    "expect": [
+      "T2 row 15: exactly limit queued rows is CannotRun naming queued and the limit"
+    ]
+  },
+  {
+    "name": "the six queries are issued one after another",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    *status_results, recent_result = run_all(_guarded(run), argvs)\n",
+        "    *status_results, recent_result = [_guarded(run)(a) for a in argvs]\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 16: gh_runs returns when all six wait at once"
+    ]
+  },
+  {
+    "name": "a status query that fails is skipped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for status, res in zip(IN_FLIGHT_STATUSES, results):\n",
+        "    for status, res in zip(IN_FLIGHT_STATUSES, results):\n        if res[0] != 0:\n            continue\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 17: one failed status query is CannotRun, never the union of the rest"
+    ]
   }
 ]
