@@ -106,6 +106,7 @@
       "scripts/mutations/check-transcript-references.json",
       "scripts/mutations/check-usage-pace.json",
       "scripts/mutations/check-vocabulary-collisions.json",
+      "scripts/mutations/ci-capacity.json",
       "scripts/mutations/ci-durations.json",
       "scripts/mutations/codex-frontier-model.json",
       "scripts/mutations/codex-review.json",
@@ -139,7 +140,7 @@
       "scripts/mutations/sweep-red-alert.json",
       "scripts/mutations/transcript_browser.json"
      ],
-     "expected_count": 113
+     "expected_count": 114
     },
     "mutation-sweep-job": {
      "files": [

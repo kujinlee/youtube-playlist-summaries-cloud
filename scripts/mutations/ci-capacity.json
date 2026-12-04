@@ -1,0 +1,860 @@
+[
+  {
+    "name": "is_heavy accepts any workflow name",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if r.workflow != HEAVY_WORKFLOW:\n        return False\n",
+        "    if False:\n        return False\n"
+      ]
+    ],
+    "expect": [
+      "row 3: another workflow's pull-request run is light"
+    ]
+  },
+  {
+    "name": "is_heavy drops the batch/ prefix test: every push is heavy",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(r.event == \"push\" and (r.branch or \"\").startswith(\"batch/\"))",
+        "r.event == \"push\""
+      ]
+    ],
+    "expect": [
+      "row 2: a push to master is not heavy"
+    ]
+  },
+  {
+    "name": "in_flight counts only in_progress, not every status but completed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if r.status != \"completed\"]",
+        "if r.status == \"in_progress\"]"
+      ]
+    ],
+    "expect": [
+      "row 4: every status but completed is in flight"
+    ]
+  },
+  {
+    "name": "decide compares with > instead of >=: one run over the limit admits a second",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "len(heavy) + len(reservations) >= limit",
+        "len(heavy) + len(reservations) > limit"
+      ]
+    ],
+    "expect": [
+      "row 6: at the limit a counted start is refused"
+    ]
+  },
+  {
+    "name": "decide counts only runs whose event equals the start's kind",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    heavy = heavy_in_flight(runs)\n",
+        "    heavy = [r for r in heavy_in_flight(runs) if r.event == start.kind]\n"
+      ]
+    ],
+    "expect": [
+      "row 7: a batch run in flight refuses a pr-create start"
+    ]
+  },
+  {
+    "name": "the 39 check reads the table's own value on both sides",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "table[\"heavy_jobs_per_heavy_run\"][\"value\"], ci_heavy_jobs(ci_text)),",
+        "table[\"heavy_jobs_per_heavy_run\"][\"value\"], table[\"heavy_jobs_per_heavy_run\"][\"value\"]),"
+      ]
+    ],
+    "expect": [
+      "row 9: a shard added to ci.yml's list is drift on the 39"
+    ]
+  },
+  {
+    "name": "gh_runs returns [] when gh exits non-zero",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if rc != 0:\n",
+        "    if rc != 0:\n        return []\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 2: gh exiting non-zero is CannotRun"
+    ]
+  },
+  {
+    "name": "the union keeps a run once per answer that holds it (no de-duplication by databaseId)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return list(merged.values())\n",
+        "    return inflight + recent\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 5: run 7 in both answers is held exactly once"
+    ]
+  },
+  {
+    "name": "a full recent answer whose last row is in flight raises CannotRun (round 3's rule restored)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    recent = _workflow_runs(recent_result, \"the recent CI runs\")\n",
+        "    recent = _workflow_runs(recent_result, \"the recent CI runs\")\n    if len(recent) >= limit and recent[-1].status != \"completed\":\n        raise CannotRun(\"the recent CI runs may be truncated\")\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 5: a full recent answer whose last row is in flight is no CannotRun"
+    ]
+  },
+  {
+    "name": "--status returns 0 on CannotRun",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            return 2\n        except Exception as exc:",
+        "            return 0\n        except Exception as exc:"
+      ]
+    ],
+    "expect": [
+      "T2 row 7: --status that cannot run returns 2"
+    ]
+  },
+  {
+    "name": "a missing status defaults to \"completed\"",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_field(r, \"status\", str, what)",
+        "r.get(\"status\", \"completed\")"
+      ]
+    ],
+    "expect": [
+      "T2 row 9: a row without status is CannotRun naming the field"
+    ]
+  },
+  {
+    "name": "the open-PR truncation test is removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(rows) >= limit:\n        raise CannotRun(f\"{what} filled",
+        "    if False:\n        raise CannotRun(f\"{what} filled"
+      ]
+    ],
+    "expect": [
+      "T2 row 10: exactly PR_LIMIT open pull requests is CannotRun naming the limit"
+    ]
+  },
+  {
+    "name": "empty stdout is parsed as []",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not str(out).strip():\n        raise CannotRun(f\"gh printed empty output reading {what}\")\n",
+        "    if not str(out).strip():\n        return []\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 11: gh_runs on stdout '' is CannotRun"
+    ]
+  },
+  {
+    "name": "the heavy query drops --workflow ci.yml",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "([\"--workflow\", \"ci.yml\"] if heavy else [])",
+        "[]"
+      ]
+    ],
+    "expect": [
+      "T2 row 12: in_flight returns the one CI run, whatever the unfiltered list holds"
+    ]
+  },
+  {
+    "name": "a truncated light list returns CannotRun",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return runs, ((LIGHT_INCOMPLETE,) if len(runs) >= limit else ())\n",
+        "    if len(runs) >= limit:\n        raise CannotRun(\"the light list may be truncated\")\n    return runs, ()\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 13: a full light list is no CannotRun, and its lines hold the advice"
+    ]
+  },
+  {
+    "name": "the five in-flight status queries are dropped (heavy runs come only from the recent 100)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    argvs = _in_flight_argvs(limit) + [_runs_argv(limit)]\n",
+        "    argvs = [_runs_argv(limit)]\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 14: heavy_in_flight holds run 7"
+    ]
+  },
+  {
+    "name": "the truncation test on a status answer is removed (exactly limit rows is accepted)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if len(runs) >= limit:\n            raise CannotRun(f\"the CI runs in status",
+        "        if False:\n            raise CannotRun(f\"the CI runs in status"
+      ]
+    ],
+    "expect": [
+      "T2 row 15: exactly limit queued rows is CannotRun naming queued and the limit"
+    ]
+  },
+  {
+    "name": "the six queries are issued one after another",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    *status_results, recent_result = run_all(_guarded(run), argvs)\n",
+        "    *status_results, recent_result = [_guarded(run)(a) for a in argvs]\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 16: gh_runs returns when all six wait at once"
+    ]
+  },
+  {
+    "name": "a status query that fails is skipped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for status, res in zip(IN_FLIGHT_STATUSES, results):\n",
+        "    for status, res in zip(IN_FLIGHT_STATUSES, results):\n        if res[0] != 0:\n            continue\n"
+      ]
+    ],
+    "expect": [
+      "T2 row 17: one failed status query is CannotRun, never the union of the rest"
+    ]
+  },
+  {
+    "name": "the heavy-job count de-duplicates the shard list (a repeated shard is not a job)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return 1 + len(_shards(ci_text, \"mutation-sweep\"))\n",
+        "    return 1 + len(set(_shards(ci_text, \"mutation-sweep\")))\n"
+      ]
+    ],
+    "expect": [
+      "row 9: a repeated shard is a job of its own: verify + [1, 1, 2] is 4"
+    ]
+  },
+  {
+    "name": "a shard list with an empty element is read as the elements that remain",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not lists[0].strip() or not all(shards):\n",
+        "    shards = [x for x in shards if x]\n    if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 9: a shard list with an empty element [1,,2] is CannotRun naming the shard list"
+    ]
+  },
+  {
+    "name": "ci_heavy_jobs no longer requires a verify job",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    _job_block(ci_text, \"verify\")\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "row 9: a ci.yml with no verify job is CannotRun naming verify"
+    ]
+  },
+  {
+    "name": "a count is any number >= 1 (1.5 admitted)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return isinstance(v, int) and not isinstance(v, bool) and v >= 1\n",
+        "    return v >= 1\n"
+      ]
+    ],
+    "expect": [
+      "row 13: a limit of 1.5 is CannotRun naming heavy_runs_in_flight.limit"
+    ]
+  },
+  {
+    "name": "malformed JSON text escapes as ValueError, not CannotRun",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    except (OSError, ValueError) as exc:\n        raise CannotRun(f\"the resource table",
+        "    except OSError as exc:\n        raise CannotRun(f\"the resource table"
+      ]
+    ],
+    "expect": [
+      "row 13: malformed JSON text is CannotRun naming the file"
+    ]
+  },
+  {
+    "name": "the schema check is removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if type(doc[\"schema\"]) is not int or doc[\"schema\"] != TABLE_SCHEMA:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 13: schema 2 is CannotRun naming schema"
+    ]
+  },
+  {
+    "name": "an unknown top-level key is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for k in doc:\n        if k not in _TABLE_KEYS:\n",
+        "    for k in ():\n        if k not in _TABLE_KEYS:\n"
+      ]
+    ],
+    "expect": [
+      "row 13: an unknown top-level key is CannotRun naming unexpected"
+    ]
+  },
+  {
+    "name": "not_limited is not checked to be a non-empty list",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not isinstance(rows, list) or not rows:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 13: not_limited null is CannotRun naming not_limited"
+    ]
+  },
+  {
+    "name": "a not_limited row with an empty what is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or not row[\"what\"] or row[\"what\"] in seen:",
+        " or row[\"what\"] in seen:"
+      ]
+    ],
+    "expect": [
+      "row 13: a not_limited row with an empty what is CannotRun naming not_limited[0].what"
+    ]
+  },
+  {
+    "name": "trigger scan rule 1 dropped: anything before on: is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            elif lead or not _BEFORE_ON.match(line):                      # rule 1\n",
+        "            elif False:\n"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 1, a string opened before on: is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 1: a top-level on: with a value passes as a key before on:",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_BEFORE_ON = re.compile(rf\"^(?!on:){_KEYW}",
+        "_BEFORE_ON = re.compile(rf\"^{_KEYW}"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 1, a top-level on: with a value is not the on: line"
+    ]
+  },
+  {
+    "name": "trigger scan rule 2: on: with a value is taken as the on: line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if line == \"on:\":",
+        "            if re.match(r\"on\\s*:\", line):"
+      ]
+    ],
+    "expect": [
+      "row 11: the price, on: push is unread only"
+    ]
+  },
+  {
+    "name": "trigger scan rule 2: no on: line reports nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if state == \"before\":                                                 # rule 2\n        unread.append(NO_ON_LINE)\n",
+        "    if False:\n        unread.append(NO_ON_LINE)\n"
+      ]
+    ],
+    "expect": [
+      "row 11: no on: line at all is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 3: a tab in the indentation is read as indentation",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if lead.strip(\" \"):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "row 11: a tab in the indentation is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 3: a bare item with no dash is a closed line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not m or (m.group(\"item\") and not m.group(\"dash\")):",
+        "        if not m:"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 3, a bare item with no dash is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 3: the closed-line grammar loses its end anchor (a prefix is enough)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "|(?P<item>{_ITEM}))$\")",
+        "|(?P<item>{_ITEM}))\")"
+      ]
+    ],
+    "expect": [
+      "row 11: a flow list continued at column 0 is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 4: a line indented less than the first event joins the last event",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if ind < first:                                                   # rule 4\n            unread.append(body)\n",
+        "        if False:\n            unread.append(body)\n"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 4, an event indented less than the first is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 4: an event line with a value is an event",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " and body == m.group(\"key\") + \":\"",
+        ""
+      ]
+    ],
+    "expect": [
+      "row 11: rule 4, an event with a value is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 5: a top-level line after the block is never read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if not lead and not _BARE_KEY.match(line):                    # rule 5\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 11: a second on: after the block is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 5: a second on: key after the block is a bare key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_BARE_KEY = re.compile(rf\"^(?!on\\s*:){_KEYW}",
+        "_BARE_KEY = re.compile(rf\"^{_KEYW}"
+      ]
+    ],
+    "expect": [
+      "row 11: a second on: after the block is reported"
+    ]
+  },
+  {
+    "name": "trigger scan rule 5: the line that ends the block is not read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if not _BARE_KEY.match(line):                                 # rule 5\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 11: a ? on right after the block is reported where the block ends"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: a dashed line at pull_request's key depth is a key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if ind < depth or m.group(\"dash\") or not m.group(\"key\"):      # rule 6",
+        "            if ind < depth or not m.group(\"key\"):"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 6, a dashed line at pull_request's key depth is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: a key shallower than pull_request's first is a key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if ind < depth or m.group(\"dash\")",
+        "if m.group(\"dash\")"
+      ]
+    ],
+    "expect": [
+      "row 11: rule 6, a key shallower than pull_request's first is unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: values deeper than pull_request's keys are read as keys",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if ind > depth:                                               # a value, not read\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "row 11: paths items src/types/** and - types: x under pull_request are values, not read"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: the filter key is misspelled",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "elif m.group(\"key\") == \"types\":",
+        "elif m.group(\"key\") == \"type\":"
+      ]
+    ],
+    "expect": [
+      "row 11: a types: filter under pull_request is reported, nothing unread"
+    ]
+  },
+  {
+    "name": "trigger scan rule 6: the filter is read under pull_request_target instead",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if name != \"pull_request\" or not kids:",
+        "if name != \"pull_request_target\" or not kids:"
+      ]
+    ],
+    "expect": [
+      "row 11: a types: filter under pull_request is reported, nothing unread"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a bare item is any run of non-separators (an alias passes)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_BARE = r\"[A-Za-z0-9_.][A-Za-z0-9_./*-]*\"",
+        "_BARE = r\"[^\\s,\\[\\]]+\""
+      ]
+    ],
+    "expect": [
+      "row 11: grammar, an alias is not a bare item"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a single-quoted item may hold a double quote",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "'[^'\"\\\\#]*'|",
+        "'[^']*'|"
+      ]
+    ],
+    "expect": [
+      "row 11: grammar, a single-quoted item holds no double quote"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a double-quoted item may hold a backslash",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "|\"[^'\"\\\\#]*\")",
+        "|\"[^\"]*\")"
+      ]
+    ],
+    "expect": [
+      "row 11: grammar, a double-quoted item holds no backslash"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a flow list holds anything between brackets",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_LIST = rf\"\\[\\s*{_ITEM}(?:\\s*,\\s*{_ITEM})*\\s*\\]\"",
+        "_LIST = r\"\\[.*\\]\""
+      ]
+    ],
+    "expect": [
+      "row 11: grammar, a flow list holds only items"
+    ]
+  },
+  {
+    "name": "trigger scan grammar: a key may be quoted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?P<key>{_KEYW}):",
+        "(?P<key>[^:\\s]+):"
+      ]
+    ],
+    "expect": [
+      "row 11: a double-quoted \"pull_request\" key is reported as unread"
+    ]
+  },
+  {
+    "name": "trigger scan pull_request_types drops the unread entries",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    found = [f\"unread: {u}\" for u in unread]\n",
+        "    found = []\n"
+      ]
+    ],
+    "expect": [
+      "row 11: no on: line at all is reported"
+    ]
+  },
+  {
+    "name": "trigger scan dispatch_triggers drops the unread entries",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return [f\"unread: {u}\" for u in unread] + [\"workflow_dispatch:\"",
+        "    return [] + [\"workflow_dispatch:\""
+      ]
+    ],
+    "expect": [
+      "row 12: an escaped \"workflow\\x5fdispatch\" key is reported"
+    ]
+  },
+  {
+    "name": "trigger scan dispatch_triggers misspells the event",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if name == \"workflow_dispatch\"]",
+        "if name == \"workflow-dispatch\"]"
+      ]
+    ],
+    "expect": [
+      "row 12: workflow_dispatch under on: of CI is reported"
+    ]
+  },
+  {
+    "name": "trigger scan the self-test reads only *.yaml workflow files (the repository's *.yml are never read)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "wfs = sorted(list(WORKFLOWS.glob(\"*.yml\")) + list(WORKFLOWS.glob(\"*.yaml\")))",
+        "wfs = sorted(list(WORKFLOWS.glob(\"*.yaml\")))"
+      ]
+    ],
+    "expect": [
+      "row 11: the workflow directory holds at least one .yml/.yaml file"
+    ]
+  },
+  {
+    "name": "each call gets its own deadline",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    end = time.monotonic() + seconds\n\n    def run(argv: list) -> tuple:\n        left = end - time.monotonic()",
+        "\n    def run(argv: list) -> tuple:\n        end = time.monotonic() + seconds\n        left = end - time.monotonic()"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: ONE deadline for every call: the second 0.7 s call past a shared 1 s deadline is CannotRun"
+    ]
+  },
+  {
+    "name": "--status counts heavy runs from the light list",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "heavy = heavy_in_flight(gh_runs(run))",
+        "heavy = heavy_in_flight(gh_light(run)[0])"
+      ]
+    ],
+    "expect": [
+      "T2 row 6: --status prints the count and the limit"
+    ]
+  },
+  {
+    "name": "a JSON list of non-objects is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):",
+        "if not isinstance(rows, list):"
+      ]
+    ],
+    "expect": [
+      "T2 row 3: a JSON list of non-objects is CannotRun"
+    ]
+  },
+  {
+    "name": "JSON nested past the stack escapes as RecursionError",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    except (ValueError, RecursionError):",
+        "    except ValueError:"
+      ]
+    ],
+    "expect": [
+      "T2 row 3: JSON nested past the stack is CannotRun, never a RecursionError"
+    ]
+  },
+  {
+    "name": "a field of the wrong type is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not isinstance(v, kind) or isinstance(v, bool):",
+        "    if isinstance(v, bool):"
+      ]
+    ],
+    "expect": [
+      "T2 row 9: a string databaseId is CannotRun naming the field and the type"
+    ]
+  },
+  {
+    "name": "a boolean passes as an int field",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or isinstance(v, bool):\n        raise CannotRun(f\"a row of {what} has field",
+        ":\n        raise CannotRun(f\"a row of {what} has field"
+      ]
+    ],
+    "expect": [
+      "T2 row 9: a boolean databaseId is CannotRun, never the int 1"
+    ]
+  },
+  {
+    "name": "a malformed createdAt reads as epoch 0",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"a row of {what} has a createdAt that is not YYYY-MM-DDTHH:MM:SSZ\") from None",
+        "        return 0.0"
+      ]
+    ],
+    "expect": [
+      "T2 row 9: a createdAt that is a date only is CannotRun"
+    ]
+  },
+  {
+    "name": "gh_runs discards the recent answer",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return _union(inflight, recent)",
+        "    return _union(inflight, [])"
+      ]
+    ],
+    "expect": [
+      "T2 row 5: a run in flight that only the recent answer holds is counted"
+    ]
+  },
+  {
+    "name": "the pull-request query asks for closed pull requests",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[\"gh\", \"pr\", \"list\", \"--state\", \"open\",",
+        "[\"gh\", \"pr\", \"list\", \"--state\", \"closed\","
+      ]
+    ],
+    "expect": [
+      "T2 row 10: the pull-request query asks for OPEN pull requests"
+    ]
+  },
+  {
+    "name": "--status lets an unexpected crash escape",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)",
+        "        except KeyError as exc:                                  # noqa: BLE001 - a crash is CANNOT RUN (plan)"
+      ]
+    ],
+    "expect": [
+      "T2 row 7: a crash in --status (RuntimeError) returns 2, says CANNOT RUN and NOT RUN, names the type"
+    ]
+  },
+  {
+    "name": "--status: the CannotRun branch is deleted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except CannotRun as exc:\n            out(f\"ci-capacity --status: CANNOT RUN — {exc}. Treat the heavy-run count as NOT RUN.\")\n            return 2\n        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)",
+        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)"
+      ]
+    ],
+    "expect": [
+      "T2 row 7: an expected CANNOT RUN is not reported as a crash"
+    ]
+  },
+  {
+    "name": "--status: the catch widens to BaseException",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except Exception as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN — crashed with",
+        "        except BaseException as exc:                                 # noqa: BLE001 - a crash is CANNOT RUN (plan)\n            out(f\"ci-capacity --status: CANNOT RUN — crashed with"
+      ]
+    ],
+    "expect": [
+      "T2 row 7: a KeyboardInterrupt in --status escapes main, never reported as CANNOT RUN"
+    ]
+  }
+]

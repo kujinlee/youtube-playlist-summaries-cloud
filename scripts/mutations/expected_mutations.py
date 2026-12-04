@@ -2544,6 +2544,7 @@ EXPECTED_MUTATIONS = {
     # for \d) is killed by the twin case that binds it to codex-review.py's literal HALF_NAME_RE.
     # ⟳ 2026-12-02, backlog #793: 152 -> 152 — the twin mutation is retired with the twin (HALF_RE is loaded from
     # check-review-rounds.py); one new: a private copy widened to .txt in its place is killed by the ⭐ #614 identity case.
+    "scripts/ci-capacity.py": 66,  # backlog #811 S1: 6 (Task 1, pinned here late) + 13 (Task 2: reading GitHub, CANNOT RUN) + 9 (Task 1 round-1 fold: malformed table/shards, flow-map trigger) + 3 (round-2 fold: the pull_request value scan, its quote handling, an empty what); Phase 6 fold 31 -> 54: 3 retired with `_PR_KEY`/`_flow_value` (deleted), 26 new for the closed-line reader (its six rules, each grammar alternative, both scans' unread entries, the workflow glob); Task 2 folds +12: 9 (Task 2 round-1 fold: the shared deadline, the heavy count's source, the list/field/bool/createdAt checks, nested JSON, the recent answer, --state open) + 1 (Task 2 round-2 fold: a crash in --status is CANNOT RUN) + 2 (Task 2 round-3 fold: the CannotRun branch, the narrow catch)
     "scripts/check-stalled-work.py": 153,  # 152 -> 153 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # backlog #399 (2026-10-30): the usage pacing hook's rules, its override and its two hook paths.
     # ⟳ PR #446 r1 fold: 27 -> 63. One retired with its subject (the REFUSE text no longer names the
