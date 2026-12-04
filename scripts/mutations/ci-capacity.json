@@ -401,5 +401,122 @@
     "expect": [
       "row 13: a not_limited row with an empty what is CannotRun naming not_limited[0].what"
     ]
+  },
+  {
+    "name": "each call gets its own deadline",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    end = time.monotonic() + seconds\n\n    def run(argv: list) -> tuple:\n        left = end - time.monotonic()",
+        "\n    def run(argv: list) -> tuple:\n        end = time.monotonic() + seconds\n        left = end - time.monotonic()"
+      ]
+    ],
+    "expect": [
+      "T2 row 4: ONE deadline for every call: the second 0.7 s call past a shared 1 s deadline is CannotRun"
+    ]
+  },
+  {
+    "name": "--status counts heavy runs from the light list",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "heavy = heavy_in_flight(gh_runs(run))",
+        "heavy = heavy_in_flight(gh_light(run)[0])"
+      ]
+    ],
+    "expect": [
+      "T2 row 6: --status prints the count and the limit"
+    ]
+  },
+  {
+    "name": "a JSON list of non-objects is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):",
+        "if not isinstance(rows, list):"
+      ]
+    ],
+    "expect": [
+      "T2 row 3: a JSON list of non-objects is CannotRun"
+    ]
+  },
+  {
+    "name": "JSON nested past the stack escapes as RecursionError",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    except (ValueError, RecursionError):",
+        "    except ValueError:"
+      ]
+    ],
+    "expect": [
+      "T2 row 3: JSON nested past the stack is CannotRun, never a RecursionError"
+    ]
+  },
+  {
+    "name": "a field of the wrong type is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not isinstance(v, kind) or isinstance(v, bool):",
+        "    if isinstance(v, bool):"
+      ]
+    ],
+    "expect": [
+      "T2 row 9: a string databaseId is CannotRun naming the field and the type"
+    ]
+  },
+  {
+    "name": "a boolean passes as an int field",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or isinstance(v, bool):\n        raise CannotRun(f\"a row of {what} has field",
+        ":\n        raise CannotRun(f\"a row of {what} has field"
+      ]
+    ],
+    "expect": [
+      "T2 row 9: a boolean databaseId is CannotRun, never the int 1"
+    ]
+  },
+  {
+    "name": "a malformed createdAt reads as epoch 0",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"a row of {what} has a createdAt that is not YYYY-MM-DDTHH:MM:SSZ\") from None",
+        "        return 0.0"
+      ]
+    ],
+    "expect": [
+      "T2 row 9: a createdAt that is a date only is CannotRun"
+    ]
+  },
+  {
+    "name": "gh_runs discards the recent answer",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return _union(inflight, recent)",
+        "    return _union(inflight, [])"
+      ]
+    ],
+    "expect": [
+      "T2 row 5: a run in flight that only the recent answer holds is counted"
+    ]
+  },
+  {
+    "name": "the pull-request query asks for closed pull requests",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[\"gh\", \"pr\", \"list\", \"--state\", \"open\",",
+        "[\"gh\", \"pr\", \"list\", \"--state\", \"closed\","
+      ]
+    ],
+    "expect": [
+      "T2 row 10: the pull-request query asks for OPEN pull requests"
+    ]
   }
 ]

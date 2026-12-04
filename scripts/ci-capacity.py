@@ -244,7 +244,7 @@ def deadline_run(seconds: float = INVOCATION_DEADLINE_S) -> Run:
 # reading cannot tell which, so every backslash-newline becomes a JOIN-OR-SPLIT mark before either reading:
 # a word matches if any run of consecutive pieces between marks spells it.
 _CONT = "\\\n"
-_MARK = ""
+_MARK = "\ue000"
 # Two PAIRING-FREE readings (P20, P21, round 10). Neither pairs a quote, so no comment, heredoc, substitution
 # or `case` pattern can mislead it: each looks at one character, or one backslash escape, at a time.
 # Reading A deletes every backslash, single and double quote, and EVERY `$` (round 11: a `$` is never a start
@@ -258,7 +258,7 @@ _A = re.compile(r"[\\'\"$]")
 _QUOTES = re.compile(r"['\"$]")
 _ESC = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|c(.)|(.)?)",
                   re.S)
-_WORD = re.compile(r"[A-Za-z0-9_./+-]+")
+_WORD = re.compile(r"[A-Za-z0-9_./+\ue000-]+")
 
 
 def _escape(m):
@@ -379,7 +379,7 @@ def _rows(result: tuple, what: str) -> list:
         raise CannotRun(f"gh printed empty output reading {what}")
     try:
         rows = json.loads(out)
-    except ValueError:
+    except (ValueError, RecursionError):                          # RecursionError: JSON nested past the stack
         raise CannotRun(f"gh printed something that is not JSON reading {what}") from None
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise CannotRun(f"gh printed something that is not a JSON list of objects reading {what}")
@@ -1043,7 +1043,7 @@ def _task2_cases(case) -> None:
     rc = attempt(lambda: main(["--status"], run=fake({
         "in_progress": [row(21, branch="feat-a")],
         "recent": [row(21, branch="feat-a")],
-        "light": [row(21, branch="feat-a"), row(22, workflow="strace-measure", branch="feat-b", status="queued"),
+        "light": [row(22, workflow="strace-measure", branch="feat-b", status="queued"),
                   row(23, workflow="Schema gates", status="completed", conclusion="success")]}),
         out=printed.append))
     text = "\n".join(printed)
@@ -1199,13 +1199,48 @@ def _task2_cases(case) -> None:
     case("T2 row 10: gh_prs at limit 5 with four rows is a list", len(got) if isinstance(got, list) else got, 4)
     lines = []
     rc = attempt(lambda: main([], run=fake({}), out=lines.append))
-    case("T2: main with no mode is a usage error (rc 2), printing nothing to out", (rc, lines), (2, []))
+    case("T2: main with no mode is a usage error (rc 1, never the CANNOT RUN 2), printing nothing to out",
+         (rc, lines), (1, []))
 
     # row 17: one failed status query fails the whole answer
     got = attempt(lambda: gh_runs(fake({"waiting": (1, "", "HTTP 403"), "in_progress": [row(61)],
                                         "recent": [row(61)]})))
     case("T2 row 17: one failed status query is CannotRun, never the union of the rest",
          raised_cannot(got, "waiting"), True)
+
+    # round-1 fold: every line the reads depend on is pinned by a case
+    t0 = time.monotonic()
+    shared = deadline_run(1)
+    first = attempt(lambda: shared(["sleep", "0.7"]))
+    second = attempt(lambda: shared(["sleep", "0.7"]))
+    took = time.monotonic() - t0
+    case("T2 row 4: ONE deadline for every call: the second 0.7 s call past a shared 1 s deadline is CannotRun",
+         (first[0] if isinstance(first, tuple) else first, raised_cannot(second, "deadline"), took < 2),
+         (0, True, True))
+    got = attempt(lambda: gh_runs(fake({"in_progress": (0, "[1, 2]", "")})))
+    case("T2 row 3: a JSON list of non-objects is CannotRun", raised_cannot(got, "list of objects"), True)
+    got = attempt(lambda: gh_runs(fake({}, default=(0, "[" * 200000, ""))))
+    case("T2 row 3: JSON nested past the stack is CannotRun, never a RecursionError",
+         raised_cannot(got, "not JSON"), True)
+    printed = []
+    rc = attempt(lambda: main(["--status"], run=fake({}, default=(0, "[" * 200000, "")), out=printed.append))
+    case("T2 row 7: --status on JSON nested past the stack returns 2 and says CANNOT RUN",
+         (rc, any("CANNOT RUN" in ln for ln in printed)), (2, True))
+    got = attempt(lambda: gh_runs(fake({"in_progress": [dict(row(42), databaseId="42")]})))
+    case("T2 row 9: a string databaseId is CannotRun naming the field and the type",
+         raised_cannot(got, "databaseId", "str"), True)
+    got = attempt(lambda: gh_runs(fake({"in_progress": [dict(row(43), databaseId=True)]})))
+    case("T2 row 9: a boolean databaseId is CannotRun, never the int 1", raised_cannot(got, "databaseId", "bool"), True)
+    got = attempt(lambda: gh_runs(fake({"in_progress": [row(44, created="2026-12-04")]})))
+    case("T2 row 9: a createdAt that is a date only is CannotRun", raised_cannot(got, "createdAt"), True)
+    eight = row(8, status="in_progress")
+    got = attempt(lambda: heavy_in_flight(gh_runs(fake({"recent": [eight]}))))
+    case("T2 row 5: a run in flight that only the recent answer holds is counted",
+         [r.id for r in got] if isinstance(got, list) else got, [8])
+    spy = fake({})
+    attempt(lambda: gh_prs(spy))
+    case("T2 row 10: the pull-request query asks for OPEN pull requests",
+         [a[a.index("--state"):a.index("--state") + 2] for a in spy.calls if "--state" in a], [["--state", "open"]])
 
 
 def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None,
@@ -1223,7 +1258,7 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
             out(line)
         return 0
     print("usage: ci-capacity.py --status | --self-test", file=sys.stderr)
-    return 2
+    return 1                                                     # a usage error is "failed" (1), never CANNOT RUN (2)
 
 
 if __name__ == "__main__":
