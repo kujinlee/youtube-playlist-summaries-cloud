@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/stalled-work-prompt-skip-r1-claude.md": "100644 4ad87119d5d89e7b466401ebf2d128c538e4c7e2",
+    "docs/reviews/codex/stalled-work-prompt-skip-r1-codex.md": "100644 0f103c22b3819000b07f6c960d8de701c8b9e885",
+    "docs/reviews/verdicts/stalled-work-prompt-skip-r1-codex.verdict.json": "100644 ef5fe2cfc0d0f161790f4f47ead2e835b4fca4b2"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "71a242983ff5110f14f1665486ac782a308dea45",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-614-r1-codex.txt",
+  "reason": "claude half filed: 6189 chars, names 71a242983ff5",
+  "refused": false,
+  "review": "stalled-work-prompt-skip-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/stalled-work-prompt-skip",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

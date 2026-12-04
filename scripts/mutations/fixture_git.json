@@ -385,5 +385,30 @@
       ]
     ],
     "expect": "is_source_repository: the tree holding the shipping map (docs/marketplace/components.json) is this repository; a consumer with its own pages but no map is not, nor is a map that is a directory"
+  },
+  {
+    "name": "the got-delimiter is broken up in the message only, so the joining \": \" plus a message starting got re-forms it (backlog #798 r1 M1)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "    return f\"{prefix} {type(exc).__name__}\" + f\": {msg}\".replace(\": got\", \":got\")",
+        "    return f\"{prefix} {type(exc).__name__}: \" + msg.replace(\": got\", \":got\")"
+      ]
+    ],
+    "expect": [
+      "raised: a message that STARTS with got (or is just got) still parses back to the case name, and limit=None keeps the whole message",
+      "runner_attributes_raise: True for a runner printing through raised, False for one interpolating the exception, False for one that lets the raise out"
+    ]
+  },
+  {
+    "name": "the probe's raise carries no got-delimiter, so a runner interpolating the exception passes it (backlog #798 r1 M2)",
+    "file": "scripts/fixture_git.py",
+    "edits": [
+      [
+        "        raise ValueError(\"got 1: got 2\")",
+        "        raise ValueError(\"x\")"
+      ]
+    ],
+    "expect": "runner_attributes_raise: True for a runner printing through raised, False for one interpolating the exception, False for one that lets the raise out"
   }
 ]

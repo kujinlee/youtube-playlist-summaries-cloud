@@ -84,7 +84,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 252 cases
+    python3 scripts/check-stalled-work.py --self-test  # 255 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -147,7 +147,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CLEAR, STALLED_RC, CANNOT_RUN = 0, 1, 2
 STALLED_STATES = ("STALE-AGENDA", "STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT", "DIRTY-NO-CI", "UNPROCESSED")
-HALF_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-(?P<who>claude|codex)\.md$")
+
+
+def _load_review_rounds():
+    """check-review-rounds.py, loaded by path beside this file, no bytecode written (the per-prompt hook writes none).
+    backlog #793: it OWNS the review-half filename shape; codex-review.py refuses a prompt of that shape through the
+    same object, so what --scratch reports and what codex-review refuses cannot drift."""
+    spec = importlib.util.spec_from_file_location("_review_rounds_for_stalled_work",
+                                                  Path(__file__).with_name("check-review-rounds.py"))
+    mod = importlib.util.module_from_spec(spec)
+    saved_rr, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = saved_rr
+    return mod
+
+
+HALF_RE = _load_review_rounds().HALF_NAME_RE
 COORD_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-coordinator\.md$")
 MAINLINE = "refs/remotes/origin/master"
 # backlog #545 r1 (Claude R1-F3): the ONLY base a `pull_request` workflow runs for — ci.yml and schema-gates.yml
@@ -1120,6 +1137,14 @@ def _row(number, ref, oid, draft=True, cross=False, commit_oid=None, date=None, 
     return r
 
 
+def _raised(exc: BaseException) -> str:
+    """A case that RAISED, as the text its `[FAIL]` line carries (backlog #798). `fixture_git.raised` cuts the
+    message and breaks up a `": got "` inside it, so `check-plan-code.parse_fail_names`, which reads the case
+    name up to the LAST `": got "`, still reads THIS case's name whatever the message says."""
+    import fixture_git
+    return fixture_git.raised(exc)
+
+
 def _self_test_body() -> int:
     import shutil
     import tempfile
@@ -1132,13 +1157,23 @@ def _self_test_body() -> int:
             got = thunk()
         except Exception as exc:  # noqa: BLE001 - a raise IS the failure here
             fail += 1
-            print(f"[FAIL] {label}: got {f'raised {type(exc).__name__}: {exc}'!r} want {want!r}")
+            print(f"[FAIL] {label}: got {_raised(exc)!r} want {want!r}")
             return
         if got == want:
             ok += 1
         else:
             fail += 1
             print(f"[FAIL] {label}: got {got!r} want {want!r}")
+
+    # backlog #798 r1 M2: the probe drives THIS runner with a case that raises, and reads the `[FAIL]` line the
+    # runner printed back by `check-plan-code.parse_fail_names`'s rule (typed in `fixture_git`, so no import edge) —
+    # so the old f-string back at the runner's `except` turns this case red. The probe's case is red by
+    # construction, so the counters are restored around it. Compared to True; no case name holds the delimiter.
+    _counts = (ok, fail)
+    _attributes = __import__("fixture_git").runner_attributes_raise(lambda n, t: check(n, t, 1))
+    ok, fail = _counts
+    check("a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)",
+         lambda: _attributes, True)
 
     def _raises(thunk) -> bool:
         try:
@@ -2106,7 +2141,9 @@ def _self_test_body() -> int:
         check("main without --hook prints EVERY line: all 10 unfolded halves, uncapped",
               lambda: sum(ln.startswith("UNPROCESSED") for ln in MC[1].split("\n")), 10)
         MK = _drive_main(["--repo", str(QUIET), "--scratch", str(many), "--hook"], "{}", [], NOW)
-        MKB = json.loads(MK[1])["hookSpecificOutput"]["additionalContext"].split("\n")
+        # #793 r1 L-d: an EMPTY block (an owner that stops matching these names) reads as no lines, so the
+        # check below reports a FAIL and the suite reaches the identity case, never a JSONDecodeError here.
+        MKB = json.loads(MK[1])["hookSpecificOutput"]["additionalContext"].split("\n") if MK[1] else []
         check("main --hook: the block holds 8 of the 10, the OLDEST, then the summary naming all 10",
               lambda: ([ln.split()[2] for ln in MKB if ln.startswith("UNPROCESSED")], MKB[-1].split(" (")[0]),
               ([f"many{i}" for i in range(9, 1, -1)], "stalled-work: showing 8 of 10"))
@@ -2323,6 +2360,38 @@ def _self_test_body() -> int:
         os.environ.clear()
         os.environ.update(saved)
         shutil.rmtree(tmp, ignore_errors=True)
+
+    # ── backlog #614: codex-review.py REFUSES a prompt named like a review half ──────────────────────────────────
+    # Both files take the shape from check-review-rounds.py (backlog #793), so there is no twin to compare. The ⭐
+    # identity case stays HERE, the file that can see both answers: codex-review.py may not import this one (it would
+    # pull this unshipped reporter into the closure that reaches codex-review, check-shipping-sets.py, PR #678).
+    # Loaded by path, no bytecode written.
+    def _codex_review():
+        spec = importlib.util.spec_from_file_location("_codex_review_for_stalled_work",
+                                                      Path(__file__).with_name("codex-review.py"))
+        mod = importlib.util.module_from_spec(spec)
+        saved_b, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            sys.dont_write_bytecode = saved_b
+        return mod
+    cr = _codex_review()
+    # ⭐ IDENTITY over an INDEPENDENT literal list (never either side's own set), holding both answers: refused by
+    # codex-review exactly when --scratch would REPORT the name (`unfolded` with no coordinator doc).
+    names614 = ("s6-r1-codex.md", "w2spec-r12-claude.md", "a-b-r3-claude.md", "s6-r1-coordinator.md",
+                "s6-codex-r1.md", "prompt-s6-r1-codex.txt", "s6-r1-codex.txt", "s6-r1-codex.md.bak", "notes.md")
+    check("⭐ #614 identity: codex-review refuses ⇔ check-stalled-work --scratch reports, over an independent list "
+          "(3 refused, 6 accepted, so it cannot pass vacuously)",
+          lambda: ([(n, cr.prompt_name_refusal(n) is not None) for n in names614],
+                   [unfolded(n, {}) for n in names614]),
+          ([(n, unfolded(n, {})) for n in names614], [True] * 3 + [False] * 6))
+    # `unfolded` at distinct literal names and a NON-empty round map (check-fixture-variation: the identity case
+    # above passes `n` and `{}` at both its call sites): a reached round folds, the next round does not.
+    check("unfolded: a coordinator doc at round 2 folds the r2 half and leaves the r3 half unfolded",
+          lambda: (unfolded("s6-r2-codex.md", {"s6": (2, "t")}), unfolded("s6-r3-claude.md", {"s6": (2, "t")}),
+                   unfolded("other-r1-codex.md", {"s6": (9, "t")})),
+          (False, True, True))
 
     if fail:
         print(f"\n{ok} passed, {fail} FAILED")

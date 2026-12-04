@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/step-caps-360-r1-claude.md": "100644 16906d231a17af119c02fe5db253615bcfecc834",
+    "docs/reviews/codex/step-caps-360-r1-codex.md": "100644 f3883356e9d0f51fa03ed4020cb8e63d1ea6a592",
+    "docs/reviews/verdicts/step-caps-360-r1-codex.verdict.json": "100644 1f0d2772f6f18bf13b125c6303c21d47243b58bd"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0d930ce6fd276a6b91fc2f03a08ce41ea8b0de2e",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/-Users-kujinlee-code-agentic-ai-docs-youtube-playlist-summaries-cloud/ca92d502-e60f-45ae-8940-518395e3c285/scratchpad/prompt-360-r1-claude.txt",
+  "reason": "claude half filed: 9664 chars, names 0d930ce6fd27",
+  "refused": false,
+  "review": "step-caps-360-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/step-caps-360",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

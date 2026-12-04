@@ -237,7 +237,7 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
     'codex-review.py': (
         'classify.exit_code', 'classify.message', 'classify.min_chars',
         'classify.out_path', 'classify.stdout', 'classify.timed_out',
-        'dir_snapshot.directory', 'intrusions.after', 'intrusions.before',
+        'dir_snapshot.directory',
         'intrusions.ours', 'quarantine.created', 'quarantine.dest',
         'unexpected_writes.before', 'verdict_record.attempts',
         # ⟳ 2026-09-23, folding review-identity-176 r1: `verdict_record.exit_code` and

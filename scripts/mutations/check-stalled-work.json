@@ -1976,5 +1976,29 @@
     "expect": [
       "#647: the log read is the one under the checkout given — two checkouts, two answers"
     ]
+  },
+  {
+    "name": "#793: the reporter stops taking the half-name shape from its owner (a private copy widened to .txt)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "HALF_RE = _load_review_rounds().HALF_NAME_RE\n",
+        "HALF_RE = re.compile(r\"^(?P<subject>.+)-r(?P<n>\\d+)-(?P<who>claude|codex)\\.(?:md|txt)$\")\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #614 identity: codex-review refuses ⇔ check-stalled-work --scratch reports, over an independent list (3 refused, 6 accepted, so it cannot pass vacuously)"
+    ]
+  },
+  {
+    "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "            fail += 1\n            print(f\"[FAIL] {label}: got {_raised(exc)!r} want {want!r}\")",
+        "            fail += 1\n            print(f\"[FAIL] {label}: got {f'raised {type(exc).__name__}: {exc}'!r} want {want!r}\")"
+      ]
+    ],
+    "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   }
 ]

@@ -2,7 +2,7 @@
 """Record the verdict a CLAUDE review half leaves — the same record a Codex run leaves.
 
     python3 scripts/record-review-verdict.py --review-id <subject>-r<N>-claude --head <sha> [--prompt <brief>]
-    python3 scripts/record-review-verdict.py --self-test  # 100 cases
+    python3 scripts/record-review-verdict.py --self-test  # 101 cases
 
 Run by the COORDINATOR after a Claude half is filed at `docs/reviews/claude/<review-id>.md`.
 
@@ -221,6 +221,11 @@ def main(argv: "list[str]", root: "str | None" = None) -> int:
     problem = writer_problem(args.review_id)
     if problem:
         return refuse(problem)
+    # backlog #614: the brief a Claude half was dispatched with, named like a half, is reported by
+    # `check-stalled-work --scratch` as UNPROCESSED on every prompt. The rule is codex-review's, imported.
+    prompt_problem = _cx.prompt_name_refusal(args.prompt)
+    if prompt_problem:
+        return refuse(f"REFUSED — {prompt_problem}")  # the reason only; this tool's own prefix (r3 L1)
     vpath = _in_root(_cx.verdict_path(args.review_id), root)
     rpath = _in_root(_cx.promotion_path(args.review_id, WRITER), root)
     for path in (vpath, rpath):
@@ -446,8 +451,15 @@ def _self_test_body() -> int:
         rc, out = run("--review-id", "x-r1-codex", "--head", h1)
         case("a Codex id through this door: refused", rc, RC_REFUSED)
         os.remove(os.path.join(root, "docs/reviews/claude/x-r1-codex.md"))
+        # backlog #614: everything else here would be RECORDED (the next case records it), so only the prompt-name
+        # rule can refuse this one.
+        rc, out = run("--review-id", rid, "--head", h1, "--prompt", "/s/x-r1-claude.md")
+        case("#614: a --prompt named like a review half: refused with the naming rule, nothing written",
+             (rc, _cx.PROMPT_NAME_RULE in out, os.path.exists(os.path.join(root, verdict)),
+              "REFUSED —" in out, "CANNOT RUN" in out, "Nothing was dispatched" in out),
+             (RC_REFUSED, True, False, True, False, False))
 
-        rc, out = run("--review-id", rid, "--head", h1[:8])
+        rc, out = run("--review-id", rid, "--head", h1[:8], "--prompt", "/s/prompt-x-r1-claude.txt")
         case("a Claude half that names its head is RECORDED", rc, RC_WRITTEN)
         _v = json.loads(pathlib.Path(root, verdict).read_text(encoding="utf-8")) \
             if os.path.exists(os.path.join(root, verdict)) else {}

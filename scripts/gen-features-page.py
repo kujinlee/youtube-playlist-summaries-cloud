@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 72 cases
+    python3 scripts/gen-features-page.py --self-test  # 78 cases
 
 WHY THIS EXISTS
 ---------------
@@ -333,12 +333,18 @@ def state_html(n: Node) -> str:
 NO_AREA = "claims no area — gaps not counted"
 
 
+def claims_no_area(n: Node, band, nodes_by_slug: dict[str, Node]) -> bool:
+    """True when `n` claims no area, inherits none, and its backlog `band` is empty — its gaps are NOT
+    COUNTED, so "0" would read as "nothing open". PURE. ⛔ THE ONE PREDICATE: this page's `gaps_html` and
+    `/goal-tree`'s open-row line (backlog #768 r1 CM1, via `open_rows_by_node`) both ask it."""
+    return not n.areas and not inherits_area(n, nodes_by_slug) and not band
+
+
 def gaps_html(n: Node, fragments: dict, order: list[str], nodes_by_slug: dict[str, Node]) -> str:
     """The open-gap count. ⛔ A node that claims no area and inherits none says so (spec §3.2): no
     backlog row can land under it by tag, so "0 gaps" would read as "nothing open" — the misreading
     the count was added to end. (An `epic:` can still place a row there; such a node shows its count.)"""
-    if not n.areas and not inherits_area(n, nodes_by_slug) \
-            and not (fragments.get(n.slug) or {}).get("backlog"):
+    if claims_no_area(n, (fragments.get(n.slug) or {}).get("backlog"), nodes_by_slug):
         return f'<span class="gaps none">{esc(NO_AREA)}</span>'
     gaps = open_gaps(fragments.get(n.slug) or {})
     return f'<span class="gaps{" open" if gaps else ""}">{esc(gap_label(gaps, order))}</span>'
@@ -939,15 +945,42 @@ def backlog_band(placed: dict[str, list[dict]], glyphs: dict[str, str]) -> list[
     } for r in sorted(rows, key=lambda r: (r["closed"], r["num"]))]
 
 
+def backlog_bands(nodes: list[Node], rows: list[dict]) -> dict[str, list[dict]]:
+    """Each node's Known-gaps band, by slug: `match_rows` then `backlog_band`. PURE over the backlog
+    page's tag rule. ⛔ THE ONE PLACEMENT: this page's `collect` and `/goal-tree`'s per-goal open-row
+    line (backlog #768, `open_rows_by_node`) both read it, so the two pages cannot place a row apart."""
+    matched = match_rows(nodes, rows)
+    glyphs = sev_glyphs(backlog_page().SEVERITY)
+    return {n.slug: backlog_band(matched[n.slug], glyphs) for n in nodes}
+
+
+def open_rows_by_node(nodes: list, backlog_text: str) -> "dict[str, list | None]":
+    """{slug: the node's OPEN, PRIMARY rows} — `open_gaps` over the band `backlog_bands` builds from
+    `backlog_text`, parsed by the shipped backlog parser: exactly what a card on this page counts.
+    `/goal-tree` calls this (backlog #768) and never counts a second way. A node whose card says
+    `NO_AREA` (`claims_no_area`) maps to None, never `[]`: not counted is not zero (r1 CM1).
+
+    ⛔ RAISES — never a silent zero (r1 XH1/CH1) — on an unparseable table, on ANY line the parser
+    refused to read (its `unread` out-parameter: a dropped open row would undercount), and on a backlog
+    with no row in an `Items` table (empty, table-less or garbled text parses to `[]` without raising)."""
+    unread: list[str] = []
+    rows = backlog_page().parse(backlog_text.split("\n"), unread=unread)
+    if unread:
+        raise ValueError(f"{len(unread)} backlog line(s) the row parser could not read, first {unread[0][:60]!r}")
+    if not any(r.get("section") == "Items" for r in rows):
+        raise ValueError("no row read from an Items table — an empty, table-less or garbled backlog, not 0 open rows")
+    bands, slugs = backlog_bands(nodes, rows), by_slug(nodes)
+    return {n.slug: None if claims_no_area(n, bands[n.slug], slugs) else open_gaps({"backlog": bands[n.slug]})
+            for n in nodes}
+
+
 def collect(nodes: list[Node]) -> tuple[dict[str, dict], dict]:
     """(fragments keyed by node slug, notes about what could not be derived)."""
     notes: dict = {}
     docs_by_slug = anchor_documents(DOCS)
 
     adr_files = {p.name[:4]: p.name for p in sorted((DOCS / "adr").glob("[0-9][0-9][0-9][0-9]-*.md"))}
-    rows = backlog_rows()
-    matched = match_rows(nodes, rows)
-    glyphs = sev_glyphs(backlog_page().SEVERITY)
+    bands = backlog_bands(nodes, backlog_rows())
     reviews = sorted(p for p in (DOCS / "reviews").rglob("*.md")) if (DOCS / "reviews").is_dir() else []
     subjects = git_subjects()
     notes["git"] = subjects is not None
@@ -958,7 +991,7 @@ def collect(nodes: list[Node]) -> tuple[dict[str, dict], dict]:
     for n in nodes:
         f: dict[str, list] = {k: [] for k, _ in SECTIONS}
 
-        f["backlog"] = backlog_band(matched[n.slug], glyphs)
+        f["backlog"] = bands[n.slug]
 
         # A number with no file is `check-features`' refusal (`adr_problems`), not this page's.
         for num in n.adrs:
@@ -984,11 +1017,11 @@ CSS = """
         --structure-bg:#eceef9;--good-bg:#e7f2ec;--pending-bg:#f6efdd;
         --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
         --ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-  @media (prefers-color-scheme:dark){:root{--bg:#14151a;--card:#1c1e25;--ink:#eceef4;
+  @media (prefers-color-scheme:dark){:root{--bg:#14151a;--card:#1c1e25;--ink:#d5d8e0;
         --ink-soft:#b4bac9;--ink-faint:#7d8496;--rule:#2e313b;--structure:#8f9bf0;--good:#5fc394;
         --defect:#e88a76;--pending:#d9a441;--structure-bg:#1b1e33;--good-bg:#16261f;
         --pending-bg:#262013}}
-  :root[data-theme="dark"]{--bg:#14151a;--card:#1c1e25;--ink:#eceef4;--ink-soft:#b4bac9;
+  :root[data-theme="dark"]{--bg:#14151a;--card:#1c1e25;--ink:#d5d8e0;--ink-soft:#b4bac9;
         --ink-faint:#7d8496;--rule:#2e313b;--structure:#8f9bf0;--good:#5fc394;--defect:#e88a76;
         --pending:#d9a441;--structure-bg:#1b1e33;--good-bg:#16261f;--pending-bg:#262013}
   :root[data-theme="light"]{--bg:#f6f5f2;--card:#fffefb;--ink:#1a1c22;--ink-soft:#4b5060;
@@ -1559,8 +1592,8 @@ def _self_test_body() -> int:
     check("over the REAL tree, the nodes that claim no area are exactly these",
           sorted(n.slug for n in _real_nodes
                  if NO_AREA in _found(re.search(rf'href="#{frag_id(n.slug)}">(.*?)(?:</li>|<ul>)', _rix, re.S), 1)),
-          ["cloud-sync", "dev-infrastructure", "memory-hygiene", "memory-recall", "platform", "product",
-           "serve-path-bounding", "share-and-download", "shared-dig-deeper", "token-usage"])
+          ["cloud-sync", "dev-infrastructure", "platform", "product",
+           "serve-path-bounding", "share-and-download", "shared-dig-deeper"])
     _cards = re.findall(r"<details class=\"node[^\"]*\"[^>]*>", _tree)
     check("every card is a <details>, and every one is FOLDED",
           (len(_cards), [c for c in _cards if " open" in c]), (len(nested + nodes), []))
@@ -2192,6 +2225,43 @@ def _self_test_body() -> int:
            [d for d in _dup_ids(str(_coll_page)) if not any(f"`{d}`" in p for p in _g6)],
            len(_g6), "does not validate" in str(_coll_page)),
           ([], [], ["f-x", "goal-y"], [], 2, True))
+
+    # backlog #768: `/goal-tree` reads a goal's open rows through `open_rows_by_node` — the band this page's `collect`
+    # builds (`backlog_bands`) put through `open_gaps`, so a CLOSED row and a row SHARED in (primary elsewhere) are
+    # out, and each row keeps the severity glyph the card shows.
+    _bl768 = ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+              "|---|------|---------|------|--------|--------|\n"
+              "| 5 | 🟠 **five** | x | S | (alpha) | open |\n| 6 | 🟡 **six** | x | S | (alpha) | ✅ done |\n"
+              "| 7 | 🟢 **seven** | x | S | (beta) (alpha) | open |\n")
+    _n768, _ = parse_features("## T\n### a\nfor: A.\nareas: alpha\n### b\nfor: B.\nareas: beta\n")
+    check("backlog #768: open_rows_by_node is the card's count — closed and shared-in rows out, glyphs kept",
+          (_caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(_n768, _bl768).items()}),
+           _caught(lambda: {k: [(e["num"], e["sev"]) for e in v] for k, v in open_rows_by_node(
+               _n768[1:], _bl768 + "| 8 | 🔴 **eight** | x | S | (beta) | open |\n").items()})),
+          ({"a": [(5, "🟠")], "b": [(7, "🟢")]}, {"b": [(7, "🟢"), (8, "🔴")]}))
+    # r1 XH1/CH1: each input the parser reads as `[]` without raising, and one row it refuses, RAISES — never 0.
+    _head768 = "# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n|---|------|---------|------|--------|--------|\n"
+    for _what, _txt in (("an empty backlog", ""), ("a backlog with no Items table", "# Backlog\n\nnothing\n"),
+                        ("a garbled backlog", "garbage\n"),
+                        ("a backlog with an unread open row beside a read one", _head768 + "| ⭐5 | 🟠 **five** | x | S | (alpha) | open |\n"
+                         "| 6 | 🟡 **six** | x | S | (alpha) | open |\n")):
+        check(f"backlog #768 r1 XH1: {_what} RAISES in open_rows_by_node — never a silent zero",
+              str(_caught(lambda: open_rows_by_node(_n768, _txt))).startswith("raised ValueError"), True)
+    # r1 CM1: ONE predicate (`claims_no_area`) for the card and /goal-tree, at TWO distinct trees and backlogs: in the
+    # second, `n` claims and inherits no area (its index line says NO_AREA, its count is None) while `k` inherits `a`'s.
+    def _cm1(tree, frags):
+        byn, ix = open_rows_by_node(tree[0], tree[1]), render_index(tree[0], frags, sev_order())
+        return [(n.slug, byn[n.slug] is None,
+                 NO_AREA in _found(re.search(rf'href="#{frag_id(n.slug)}">(.*?)(?:</li>|<ul>)', ix, re.S), 1))
+                for n in tree[0]]
+    _nk768, _ = parse_features("## T\n### a\nfor: A.\nareas: alpha\n#### k\nfor: K.\n### n\nfor: N.\n")
+    _bl768b = _bl768 + "| 9 | 🔴 **nine** | x | S | (alpha) | open |\n"
+    _fr768a = {s: {"backlog": b} for s, b in backlog_bands(_n768, backlog_page().parse(_bl768.split("\n"))).items()}
+    _fr768b = {s: {"backlog": b} for s, b in backlog_bands(_nk768, backlog_page().parse(_bl768b.split("\n"))).items()}
+    check("backlog #768 r1 CM1: a no-area node is None (not counted) in open_rows_by_node exactly where its card says "
+          "NO_AREA — at two distinct trees, so neither a fixed answer nor a second rule passes",
+          (_cm1((_n768, _bl768), _fr768a), _cm1((_nk768, _bl768b), _fr768b)),
+          ([("a", False, False), ("b", False, False)], [("a", False, False), ("k", False, False), ("n", True, True)]))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
