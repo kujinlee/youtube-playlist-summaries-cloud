@@ -15606,6 +15606,57 @@
       ],
       "status": "scanned"
     },
+    "transcript-browser": {
+      "findings": [
+        {
+          "detector": 2,
+          "file": "scripts/transcript_browser.py",
+          "id": "transcript-browser:2:1",
+          "kind": "install-root",
+          "line": 94,
+          "target": ".",
+          "text": "def projects_dir(repo: pathlib.Path = REPO) -> pathlib.Path:"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/transcript_browser.py",
+          "id": "transcript-browser:2:2",
+          "kind": "install-root-unjudged",
+          "line": 1108,
+          "target": null,
+          "text": "sys.path.insert(0, str(SCRIPTS))"
+        },
+        {
+          "detector": 6,
+          "file": "scripts/transcript_browser.py",
+          "id": "transcript-browser:6:1",
+          "kind": "executable",
+          "line": 87,
+          "term": "git",
+          "text": "p = subprocess.run([\"git\", *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,"
+        },
+        {
+          "detector": 6,
+          "file": "scripts/transcript_browser.py",
+          "id": "transcript-browser:6:2",
+          "kind": "executable",
+          "line": 711,
+          "term": "node",
+          "text": "node = shutil.which(\"node\")"
+        }
+      ],
+      "mentions": [
+        {
+          "detector": 4,
+          "file": "scripts/transcript_browser.py",
+          "kind": "tool-name",
+          "line": 208,
+          "term": "SendMessage",
+          "text": "if name == \"SendMessage\":"
+        }
+      ],
+      "status": "scanned"
+    },
     "velocity-docs": {
       "findings": [
         {
