@@ -2990,10 +2990,26 @@ def _self_test_body() -> int:
         # reproduces 375 / 79e232f2d04dcf16; the branch tip before the merge (6e9af6e6) is already 381. Gained:
         # `check-plan-code.py` -> `explainer-serve.py`, `check-usage-pace.py`, `check-main-drivable.py` (the `_adopters`
         # tuple that names the guards whose dispatch opts in to the early stop). Lost: 0.
+        # ⟳ 2026-12-04 side job transcript-page (branch transcript-page): 381 + 3 = 384 / 2448549aa33683a6, diffed
+        # (sorted sets) against origin/master's `git archive` (f7f0bb6b), which reproduces 381 / a7e95e4c9de44f0b.
+        # Gained: `explainer-serve.py` -> `transcript_browser.py` (the /transcripts routes' lazy import),
+        # `transcript_browser.py` -> `fixture_git.py` (its self-test's isolation) and `check-selftest-counts.py` ->
+        # `transcript_browser.py` (its POPULATION row). `transcript_browser.py` is component
+        # `transcript-browser` in comprehensibility (`--map`: 0 gaps). Lost: 0.
+        # ⟳ 2026-12-04 transcript-page round-1 fold (R1-CL-M1: the module SHIPS, with `scripts/vendor/marked.min.js` added
+        # beside it): re-derived, still 384 / 2448549aa33683a6, diffed (sorted sets) against origin/master's `git archive`
+        # (0c68872e), which reproduces 381 / a7e95e4c9de44f0b; the same three edges gained (a `.js` file adds none). Lost: 0.
         # ⟳ 2026-12-04 backlog #811 S1 Tasks 1-2 (branch build-811-s1): 381 + 3 = 384 / 704a0a3097ad615a, diffed (sorted
         # sets) against origin/master's `git archive`, which reproduces 381 / a7e95e4c9de44f0b. Gained: `ci-capacity.py` ->
         # `check-stalled-work.py` and `fixture_git.py` (its imports), and `check-selftest-counts.py` -> `ci-capacity.py`
         # (its POPULATION runs the new suite). Lost: 0.
+        # ⟳ 2026-12-04 merge of master (with backlog #811 S1, PR #698) into transcript-page: 387 / 8255b64aba2347ff =
+        # 381 + 3 (transcript-page) + 3 (ci-capacity), exactly the UNION of the two parents, measured after every conflict
+        # was resolved and staged. Lost: 0.
+        # ⟳ 2026-12-04 transcript-page CI fold (the explain wave-1 install had no transcript browser): 387 - 1 = 386 /
+        # 525700b5e750a598. Lost: `explainer-serve.py` -> `transcript_browser.py` ONLY — the server now loads the module
+        # by the path its registration names (`"transcripts"` in explainer-pages.json), so it is a data-named load, not
+        # an edge; re-adding exactly that one pair to the live set reproduces 387 / 8255b64aba2347ff. Gained: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -3005,7 +3021,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (384, "704a0a3097ad615a", []))
+             (386, "525700b5e750a598", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the

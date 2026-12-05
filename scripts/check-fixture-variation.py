@@ -682,6 +682,10 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
     "sweep-red-alert.py": ("check_records.records", "flaky_body.event", "flaky_body.names", "flaky_body.run_url",
                            "flaky_body.sha", "read_records.record_dir", "red_body.event", "red_body.run_url",
                            "red_body.sha", "red_body.sweep", "step_run_block.workflow_text"),
+    # 2026-12-04, side job transcript-page: the explainer server's /transcripts page, pinned in the commit that creates
+    # it. DERIVED by running `analyse()` on the delivered source: 7 keys, each varied by a case.
+    "transcript_browser.py": ("build.days", "build.out", "build.projects", "default_out.repo", "parse_days.raw",
+                              "projects_dir.repo", "refresh_response.payload"),
     # backlog #588 (2026-11-14): the sweep cost-table builder, pinned in the PR that creates it. DERIVED by running
     # `analyse()` on the delivered source: 7 keys, each varied by a case that names what the second value decides.
     "sweep-costs.py": ("attribute.mine", "attribute.parsed", "attribute.render", "build_table.records",

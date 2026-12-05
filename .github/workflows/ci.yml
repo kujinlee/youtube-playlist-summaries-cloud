@@ -1316,7 +1316,10 @@ jobs:
     # ⟳ 2026-12-04, backlog #811 S1 (PR #698): the schedule 125 -> 130. master fitted with 2 s to spare; this PR's 66
     # mutations for `ci-capacity.py` (priced 3.5 s each, hand-timed) tipped `--fit` to 7,416 s against 7,380, and it named
     # 126 min. The limit moves rather than N, for the runner-wave reason above; 130 is the next round number.
-    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 130 || 65 }}
+    # ⟳ 2026-12-04, side job transcript-page (PR #699): every other event 65 -> 70. master fitted it with 34 s to spare;
+    # this PR's 12 explainer-serve mutations (the optional /transcripts route) took `--fit` to 3,794 s against 3,780, and it
+    # named 66 min. The limit moves rather than N, for the runner-wave reason above; 70 is the next round number.
+    timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 130 || 70 }}
     strategy:
       # ⛔ NOT fail-fast. A surviving mutation in shard 3 says nothing about shards 4-8, and
       # cancelling them turns one finding into an unknown — the reader needs every survivor

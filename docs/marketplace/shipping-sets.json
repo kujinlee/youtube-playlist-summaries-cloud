@@ -137,9 +137,10 @@
       "scripts/mutations/strace_reads.json",
       "scripts/mutations/suite_stop.json",
       "scripts/mutations/sweep-costs.json",
-      "scripts/mutations/sweep-red-alert.json"
+      "scripts/mutations/sweep-red-alert.json",
+      "scripts/mutations/transcript_browser.json"
      ],
-     "expected_count": 113
+     "expected_count": 114
     },
     "mutation-sweep-job": {
      "files": [
@@ -199,6 +200,8 @@
     "scripts/page_markup.py",
     "scripts/regen-pages.py",
     "scripts/session-state.py",
+    "scripts/transcript_browser.py",
+    "scripts/vendor/marked.min.js",
     "skills/explain-topic/SKILL.md",
     "skills/explain-topic/seed-page.html",
     "skills/needs-you/SKILL.md",
@@ -381,6 +384,13 @@
      "files": [
       "skills/explain-topic/SKILL.md",
       "skills/explain-topic/seed-page.html"
+     ],
+     "expected_count": 2
+    },
+    "transcript-browser": {
+     "files": [
+      "scripts/transcript_browser.py",
+      "scripts/vendor/marked.min.js"
      ],
      "expected_count": 2
     }
