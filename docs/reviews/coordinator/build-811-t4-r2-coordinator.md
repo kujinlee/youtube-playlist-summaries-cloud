@@ -14,9 +14,9 @@ halves:
   claude: "GAP: alternation, one reviewer per round in rounds 2+ (backlog #339)"
   codex: ran
 findings:
-  - {id: R2-CX-B1, severity: BLOCKER, aim: deliverable, fix_induced: true, component: hook-path, disposition: fix}
-  - {id: R2-CX-M1, severity: Medium, aim: deliverable, fix_induced: true, component: parallel-parts, disposition: fix}
-  - {id: R2-CX-L1, severity: Low, aim: deliverable, fix_induced: true, component: ci-workflow, disposition: fix}
+  - {id: R2-CX-B1, severity: BLOCKER, aim: deliverable, fix_induced: true, component: hook-path, disposition: fixed}
+  - {id: R2-CX-M1, severity: Medium, aim: deliverable, fix_induced: true, component: parallel-parts, disposition: fixed}
+  - {id: R2-CX-L1, severity: Low, aim: deliverable, fix_induced: true, component: ci-workflow, disposition: fixed}
 ```
 
 **The round-1 bet held for its components:** every round-1 reproduction now ends rc 2 CANNOT RUN (or rc 0 under the
