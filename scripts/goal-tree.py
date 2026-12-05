@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 667 cases
+    python3 scripts/goal-tree.py --self-test                 # 686 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -111,6 +111,8 @@ import os
 import pathlib
 import re
 import sys
+import threading
+import time
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
@@ -770,25 +772,126 @@ def _ledger_owed(entry: dict, src: "dict | None" = None) -> dict:
     return out
 
 
-def measure_worktrees(ledger: list, measure=None) -> dict:
+MEASURE_BUDGET_S = 20   # backlog #815 R1-CX-B2: the measuring pass's TOTAL time (43 real checkouts took 7.8 s, 12-04)
+
+
+def measure_worktrees(ledger: list, measure=None, base=None, budget_s=None, resolve=None, deadline=None) -> dict:
     """backlog #672. Every worktree a ledger entry DECLARES (`session-state.py --add --worktree`), measured ONCE by
     the watchdog's own function (`agent-watchdog.py:newest_change_ns`, injectable as `measure`) — never a second
     walk. path -> {"changed": the newest change as a local SECOND_FMT stamp} | {"gone": True} (no such directory) |
-    {"unread": "<Type>: <why>"} (the watchdog could not read it: CANNOT RUN, never a time and never running)."""
-    measure = measure or _WD.newest_change_ns
-    out: dict = {}
-    for e in ledger or []:
-        p = e.get("worktree") if isinstance(e, dict) else None
-        if not isinstance(p, str) or not p or p in out:
+    {"unread": "<Type>: <why>"} (the watchdog could not read it: CANNOT RUN, never a time and never running).
+    backlog #815 r1: a relative path is read against `base` (the MAIN checkout, R1-CX-M1), and paths naming ONE
+    directory (a symlink, `/var` and `/private/var`) are measured once; a reading whose path is not its realpath
+    carries it as `real`, the key every join compares (R1-CL-L1). The pass has a TOTAL budget of `budget_s` seconds
+    (R1-CX-B2), or until `deadline` (a `time.monotonic()` instant, shared with `list_checkouts`): it runs in a daemon
+    thread, and a path not measured when the budget runs out reads NOT READ — kept, never dropped, and never waited on
+    (a stalled filesystem no longer holds the page). ⛔ r2 R2-CX-B1: EVERY filesystem call on a path — the realpath
+    (`resolve`, injectable), the existence check and the walk — runs inside that thread, so a lookup that never
+    returns leaves its path NOT READ on time; a path whose realpath did not finish carries no `real`."""
+    measure, resolve = measure or _WD.newest_change_ns, resolve or os.path.realpath
+    budget_s = (max(0.0, deadline - time.monotonic()) if deadline is not None else
+                MEASURE_BUDGET_S if budget_s is None else budget_s)
+    paths = list(dict.fromkeys(e["worktree"] for e in ledger or []
+                               if isinstance(e, dict) and isinstance(e.get("worktree"), str) and e["worktree"]))
+    real: dict = {}                      # path as declared -> its realpath, read against `base`
+    done: dict = {}                      # realpath -> its reading: ONE measurement per directory
+    lock, stop = threading.Lock(), threading.Event()
+
+    def walk():
+        for p in paths:
+            if stop.is_set():
+                return
+            try:
+                r = resolve(os.path.join(base, p) if base else p)
+            except Exception as exc:   # noqa: BLE001 - NOT READ, named (this thread cannot raise to us)
+                with lock:
+                    done[("unresolved", p)] = {"unread": _SS.clean(f"{type(exc).__name__}: {exc}", 160)}
+                continue
+            with lock:
+                real[p] = r
+                if r in done:          # a symlink, `/var` and `/private/var`: its directory is already measured
+                    continue
+            # a symlink's own lstat is the link's time, not the work's, so the REALPATH is what is measured
+            try:
+                got = ({"gone": True} if not os.path.isdir(r) else
+                       {"changed": _dt.datetime.fromtimestamp(measure(r) / 1e9).strftime(SECOND_FMT)})
+            except Exception as exc:   # noqa: BLE001 - NOT READ, named, never a time (this thread cannot raise to us)
+                got = {"unread": _SS.clean(f"{type(exc).__name__}: {exc}", 160)}
+            with lock:
+                done[r] = got
+    worker = threading.Thread(target=walk, name="measure-worktrees", daemon=True)
+    worker.start()
+    worker.join(budget_s)
+    stop.set()
+    with lock:
+        done, real = dict(done), dict(real)
+    late = {"unread": f"not measured within {budget_s:g} s (the measuring pass's time budget, backlog #815)"}
+    return {p: dict(done.get(real.get(p, ("unresolved", p))) or late)
+            | ({"real": real[p]} if real.get(p, p) != p else {}) for p in paths}
+
+
+def _worktree_records(text: str) -> list:
+    """PURE (backlog #815). Every record of `git worktree list --porcelain -z` as {"path", "branch", "bare"}, in git's
+    order. A detached head has branch None. ⛔ r2 R2-CX-B2: the listing is NUL-delimited — each line ends in NUL and a
+    record in one more — because a path may hold a newline, which the line-based form splits into a path that reads
+    gone."""
+    out = []
+    for block in text.split("\0\0"):
+        rec = dict((ln.split(" ", 1) + [""])[:2] for ln in block.split("\0") if ln)
+        if "worktree" not in rec:
             continue
-        if not os.path.isdir(p):
-            out[p] = {"gone": True}
-            continue
-        try:
-            out[p] = {"changed": _dt.datetime.fromtimestamp(measure(p) / 1e9).strftime(SECOND_FMT)}
-        except (_WD.CannotRun, OSError, ValueError, OverflowError) as exc:
-            out[p] = {"unread": _SS.clean(f"{type(exc).__name__}: {exc}", 160)}
+        b = rec.get("branch")
+        out.append({"path": rec["worktree"], "branch": b.removeprefix("refs/heads/") if b else None,
+                    "bare": "bare" in rec})
     return out
+
+
+def parse_worktree_list(text: str) -> list:
+    """PURE (backlog #815). `git worktree list --porcelain -z` as [{"path", "branch"}], in git's order. A `bare` record
+    holds no checkout, so it is dropped. ⛔ A `prunable` one is KEPT (r1 R1-CX-B1): git says its gitdir link is
+    broken, not that its directory is gone — files there can still be edited. It is measured, and a missing
+    directory reads `gone`."""
+    return [{"path": r["path"], "branch": r["branch"]} for r in _worktree_records(text) if not r["bare"]]
+
+
+def list_checkouts(main: pathlib.Path, run, resolve=None, budget_s=None, deadline=None) -> tuple:
+    """backlog #815. (every checkout but the main one, None), or (None, why) — CANNOT RUN, never an empty list.
+    Asked from the MAIN checkout, so a page built in a private clone (`regen-pages.py`) still lists the owner's
+    worktrees. ⛔ The MAIN checkout is EXCLUDED: it holds the owner's own edits, which are not agent work — counted, it
+    would make Running now say something runs whenever the owner touches a file. ⛔ It is found by PATH (realpath),
+    never by position (r1 R1-CX-M2): a bare main record is excluded before the bare ones are dropped, so the first
+    linked checkout is never lost; a listing that does not name the main checkout is CANNOT RUN. ⛔ r2 R2-CX-B1: the
+    realpaths (`resolve`, injectable) run inside a deadline — `budget_s` seconds, or until `deadline`, the instant
+    `measure_worktrees` shares — and a listing they cannot finish in time is CANNOT RUN."""
+    resolve = resolve or os.path.realpath
+    rc, out = run(["git", "worktree", "list", "--porcelain", "-z"], main, 30)
+    if rc != 0:
+        return None, f"git worktree list exited {rc}: {_SS.clean(out, 160)}"
+    recs = _worktree_records(out)
+    if not recs:
+        return None, "git worktree list named no checkout, not even the main one"
+    budget_s = (max(0.0, deadline - time.monotonic()) if deadline is not None else
+                MEASURE_BUDGET_S if budget_s is None else budget_s)
+    got: dict = {}
+
+    def identify():
+        try:
+            got["ids"] = resolve(str(main)), [resolve(r["path"]) for r in recs]
+        except Exception as exc:   # noqa: BLE001 - CANNOT RUN, named (this thread cannot raise to us)
+            got["error"] = _SS.clean(f"{type(exc).__name__}: {exc}", 160)
+    worker = threading.Thread(target=identify, name="list-checkouts", daemon=True)
+    worker.start()
+    worker.join(budget_s)
+    ids, err = dict(got).get("ids"), dict(got).get("error")
+    if ids is None:
+        return None, (f"the checkouts git listed could not be resolved ({err})" if err else
+                      f"the checkouts git listed were not resolved within {budget_s:g} s (the measuring pass's time "
+                      "budget, backlog #815)")
+    me, reals = ids
+    if me not in reals:
+        return None, f"git worktree list did not name the main checkout {_SS.clean(str(main), 160)}"
+    return [{"path": r["path"], "branch": r["branch"]} for r, real in zip(recs, reals)
+            if not r["bare"] and real != me], None
 
 
 def _ledger_worktree(entry: dict, src: dict) -> dict:
@@ -838,9 +941,9 @@ def worktree_build(wt: dict, now) -> dict:
 def _builds(entries: list, now) -> dict:
     """backlog #672: what a NOW entry carries — the `builds` of every worktree its entries declare, judged at `now`
     (the reader's clock). Only when one is declared, so an item with none is the dict it was before."""
-    got = [worktree_build(e["worktree"], now) for e in entries
-           if isinstance(e, dict) and isinstance(e.get("worktree"), dict)]
-    return {"builds": got} if got else {}
+    got = [worktree_build(e["worktree"], now) | ({"key": _wt_key(e["worktree"])} if e["worktree"].get("path") else {})
+           for e in entries if isinstance(e, dict) and isinstance(e.get("worktree"), dict)]
+    return {"builds": got} if got else {}   # r2 R2-CX-M1: each carries its checkout's `key`, so it is counted once
 
 
 def _building(x: dict) -> bool:
@@ -1290,6 +1393,52 @@ def derive_thread(t: dict, src: dict, now: "str | None" = None, by_row: bool = F
     return out
 
 
+def _wt_key(wt: dict) -> str:
+    """backlog #815 r1 (R1-CX-M1, R1-CL-L1): the identity a worktree is joined by — the realpath its measurement
+    recorded (`real`), else its path, normalised. Never the spelling alone: a symlink or a relative path names the
+    same directory."""
+    return wt.get("real") or os.path.normpath(wt["path"])
+
+
+def _checkout_facts(src: dict, now: str) -> dict:
+    """backlog #815: what the snapshot says about the checkouts `collect` listed. `checkouts_unread` — the list could
+    not be read (CANNOT RUN). `checkouts_active` — each checkout whose reading is building, ahead or NOT READ at the
+    snapshot's time, with that reading: one quiet then can never be building later, and a gone one is no place work
+    happens. ⛔ r1 R1-CL-B1: a DECLARED one is kept too, with the ids of the entries declaring it (`declared`) — whether
+    it joins an item is decided where the items are known (`agenda_digest`), never here: an entry that names only a
+    merged thread, or waits on the owner, reaches no item. Each key only when it has something, so a tree with
+    neither fingerprints as before; a source that never tried (a test's hand-built one) holds neither."""
+    out: dict = {}
+    if src.get("checkouts_error"):
+        out["checkouts_unread"] = _SS.clean(src["checkouts_error"], 200)
+    if src.get("checkouts") is None:
+        return out
+    wts = src.get("worktrees") or {}
+    decl: dict = {}
+    for e in src["ledger"]:
+        if isinstance(e, dict) and isinstance(e.get("worktree"), str) and e["worktree"]:
+            key = _wt_key({"path": e["worktree"]} | (wts.get(e["worktree"]) or {}))
+            decl.setdefault(key, []).append(_SS.clean(e.get("id", ""), 60))
+    active = []
+    for c in src["checkouts"]:
+        got = wts.get(c["path"]) or {"unread": "not measured in this snapshot"}
+        if got.get("gone") or worktree_build(got, now)["state"] == "quiet":
+            continue
+        ids = decl.get(_wt_key({"path": c["path"]} | got))
+        active.append({"path": c["path"], "branch": c.get("branch")} | got | ({"declared": ids} if ids else {}))
+    if active:
+        out["checkouts_active"] = active
+    return out
+
+
+def _open_ci(src: dict) -> dict:
+    """backlog #816: each open PR's checks as one phrase (session-state's `check_summary`) — the detail its Running
+    line carries. Keyed by the number as TEXT, which is what a logged snapshot reads back."""
+    ci = {str(n): _SS.check_summary(p.get("statusCheckRollup")) for n, p in sorted((src.get("open") or {}).items())
+          if isinstance(p, dict)}
+    return {"open_ci": ci} if ci else {}
+
+
 def derive(goals: list[dict], src: dict, now: str) -> dict:
     """PURE. Goals + sources -> one snapshot. `cannot` lists every source that could not be read."""
     src = dict(src, ledger=resolve_ledger(src["ledger"], src.get("nodes")))   # a goal written before a rename (Task 14)
@@ -1350,7 +1499,7 @@ def derive(goals: list[dict], src: dict, now: str) -> dict:
             parked_loose.append({"id": _SS.clean(e.get("id", ""), 60), "what": _SS.clean(e.get("what", ""), 160),
                                  "landed": [t["key"] for t in hits]})
     return {"at": now, "head": src.get("head"), "repo": src.get("repo"), "goals": out_goals,
-            "undeclared": undeclared, "inflight_loose": loose, "parked_loose": parked_loose, "needs": list(src.get("needs") or []),
+            "undeclared": undeclared, **_checkout_facts(src, now), **_open_ci(src), "inflight_loose": loose, "parked_loose": parked_loose, "needs": list(src.get("needs") or []),
             "needs_not_read": [f"{k}: {src['errors'][k]}" for k in NEEDS_SOURCES if src["errors"].get(k)],
             "ledger_problems": list(src.get("ledger_problems") or []) + thread_problems + ref_problems,
             "plans": list(src.get("plans") or []), "plan_notes": list(src.get("plan_notes") or []),
@@ -1837,7 +1986,22 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             errors["ledger"] = why
         else:
             src["ledger"], src["ledger_problems"], _raw = _SS._parse(data)
-            src["worktrees"] = measure_worktrees(src["ledger"])   # backlog #672: the watchdog's measure, once each
+            src["worktrees"] = {}   # backlog #672: measured below, with every checkout, by the watchdog's measure
+    # backlog #815: EVERY checkout git names (the main one excepted, see list_checkouts), measured by the same function
+    # in the same pass as the declared ones — one reading per path. Unreadable is `checkouts_error`, never an empty list.
+    # r2 R2-CX-B1: ONE deadline for every filesystem call on a checkout path — the listing's realpaths and the pass
+    deadline = time.monotonic() + MEASURE_BUDGET_S
+    if main_why:
+        src["checkouts_error"] = f"the main checkout could not be named ({main_why})"
+    else:
+        src["checkouts"], why = list_checkouts(main, run, deadline=deadline)
+        if why:
+            src["checkouts_error"] = why
+    if "worktrees" in src or src.get("checkouts"):   # the ledger was read, or git named checkouts: once each
+        src["worktrees"] = measure_worktrees(list(src["ledger"]) + [{"worktree": c["path"]}
+                                                                    for c in src.get("checkouts") or []],
+                                             base=None if main_why else str(main),   # r1 R1-CX-M1: relative to MAIN
+                                             deadline=deadline)
     if src["ledger_problems"]:
         # ⛔ X1: an unreadable ledger line may be an owner-wait, so the source is NOT READ — the
         # readable entries are still used.
@@ -2302,15 +2466,18 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
     goals = snap.get("goals") or []
     now, named = [], frozenset().union(*(_refset(st["refs"]) for st in ag["steps"]))
     late, seen = [], set()
+    listed: set = set()   # backlog #815 r1 R1-CL-B1: the worktrees the LISTED items carry — the join, never the ledger
     for i, g in sorted(zip(goal_numbers(goals), goals), key=lambda ig: ig[0]):  # the TREE's numbers (r1 Codex M1)
         # backlog #514 (d): an entry placed by its goal field is in flight under that goal, with the wait the entry
         # declares (`--add --waits`, r1) or none recorded. `running` stays False: the ledger cannot see whether a
         # background job or agent is running — it is listed as OWED (with its wait), never claimed as running.
         # backlog #672: …unless the worktree it DECLARES changed within the watchdog's window — then it is running
+        placed = [u for u in g.get("placed") or [] if isinstance(u, dict) and "id" in u and not u.get("parked")]
         now += [_run_if_building({"label": u["id"], "goal": goal_head(i, g["slug"]), "running": False,
                                   "what": _one_line(u.get("what")), "waits": u.get("waits")}
                                  | _owed_keys([u], u.get("blockers")) | _builds([u], judge))
-                for u in g.get("placed") or [] if isinstance(u, dict) and "id" in u and not u.get("parked")]
+                for u in placed]
+        listed |= _carried(placed)
         for t in g["threads"]:
             label = t["key"].split(" · ", 1)[-1]
             # the ledger's `inflight` flag, not only the state: a thread whose row has not landed reads `cannot` while
@@ -2336,6 +2503,7 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
                      # one PR reached by two declarations is ONE item (r1 Codex M1): merged by EVERY PR (r2 M1)
                      "prs": list(ops)} | _owed_keys(t.get("entries") or [], t.get("blockers"), t.get("waits"))
                     | _builds(t.get("entries") or [], judge)))
+                listed |= _carried(t.get("entries") or [])
             ended = t.get("merged_at")
             if (t["state"] == "merged" and isinstance(ended, str) and _STAMP.fullmatch(ended)
                     and _STAMP.fullmatch(ag["at"]) and ended > ag["at"]
@@ -2344,15 +2512,37 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
                 late.append(f"{label} (merged {ended[5:]})")
     # r1 Codex M2: ledger work no goal claims is in flight too — the tree lists it under IN FLIGHT, UNDER NO GOAL
     # r1 Codex M2 (agenda-digest): its purpose too — the ledger's `what`, cut to one line
+    loose = [u for u in snap.get("inflight_loose") or [] if isinstance(u, dict) and "id" in u]
     now += [_run_if_building({"label": u["id"], "goal": "no goal", "what": _one_line(u.get("what")), "running": False,
                               "waits": u.get("waits")}   # backlog #514 r1: the wait the entry declares, else none
                              | _owed_keys([u], u.get("blockers")) | _builds([u], judge))
-            for u in snap.get("inflight_loose") or [] if isinstance(u, dict) and "id" in u]
+            for u in loose]
+    listed |= _carried(loose)
     # owner 11-05 15:45: an open PR no goal declares is RUNNING work too — listed by its title, not only counted
     # kept OUT of `now`, so the text lines are unchanged; the page lists them under Running now
     stray = [{"label": f"PR #{u['pr']}", "goals": ["no goal"], "what": _one_line(u.get("title")), "running": True,
-              "waits": None}
+              "waits": None, "prs": [u["pr"]]}   # backlog #816: its PR, whose CI state the page says
              for u in snap.get("undeclared") or [] if isinstance(u, dict) and isinstance(u.get("pr"), int)]
+    # backlog #815: an active checkout no LISTED item carries is its own line — UNDECLARED, or declared by an entry the
+    # page lists nowhere (r1 R1-CL-B1: its thread merged, or it waits on the owner) — judged at the READER's clock like
+    # every declared worktree, so it leaves Running now QUIET_MIN after its last change. r1 R1-CL-L3: only `building`
+    # is running; a future or unreadable time is NOT READ, shown and never counted as running (a declared one is Owed)
+    for c in snap.get("checkouts_active") or []:
+        if not (isinstance(c, dict) and c.get("path")) or _wt_key(c) in listed:
+            continue
+        b = worktree_build(c, judge)
+        if b["state"] == "quiet":
+            continue
+        if b["state"] == "ahead":
+            b = {"state": "unread", "text": f"worktree NOT READ ({b['text']})"}
+        ids = [str(i) for i in c.get("declared") or []]
+        stray.append({"label": c.get("branch") or "detached HEAD",
+                      "goals": [f"declared by {', '.join(ids)}" if ids else "UNDECLARED"],
+                      "note": (f"its ledger entry {', '.join(ids)} is listed nowhere on this page (its thread has "
+                               "landed, or it waits on the owner)" if ids else
+                               "UNDECLARED — no ledger entry declares this checkout"),
+                      "what": _one_line(c["path"], 200), "running": b["state"] == "building", "waits": None,
+                      "builds": [b]})
     focus: dict[str, list[dict]] = {}
     sg = step_goals(snap, ag)
     for st in ag["steps"]:
@@ -2371,8 +2561,15 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
     # while All steps still shows an open one
     left = sum(st["state"] not in ("merged", "closed") for st in ag["steps"])
     return {"now": now, "undeclared": len(snap.get("undeclared") or []), "stray": stray, "focus": focus, "left": left, "at": at,
+            "checkouts_unread": snap.get("checkouts_unread"),   # backlog #815: CANNOT RUN, said under Running now
             "mins": mins,
             "late": late, "done": bool(ag["steps"]) and all(st["state"] in ("merged", "closed") for st in ag["steps"])}
+
+
+def _carried(entries: list) -> set:
+    """backlog #815 r1 R1-CL-B1: the join keys (`_wt_key`) of every worktree these entries declare."""
+    return {_wt_key(e["worktree"]) for e in entries if isinstance(e, dict) and isinstance(e.get("worktree"), dict)
+            and e["worktree"].get("path")}
 
 
 def _run_if_building(x: dict) -> dict:
@@ -2401,11 +2598,14 @@ def agenda_recap(d: dict) -> str:
     sentence read off the digest: how much is in flight, across how many goals, and where the next steps lean."""
     goals_now = {x["goal"] for x in d["now"] if x["goal"] != "no goal"}
     items = agenda_now_items(d)   # one piece of work under two goals is ONE piece
-    run = sum(x["running"] for x in items) + len(d.get("stray") or [])   # an undeclared open PR is running too
+    # an undeclared open PR is running too; a NOT READ checkout is not (r1 R1-CL-L3)
     items = items + list(d.get("stray") or [])
+    run = _running_count(items)
     # owner 11-05 15:45: say what is RUNNING apart from what is OWED — never "in flight" for work nobody is doing
-    head = (f"{run} running and {len(items) - run} owed across {len(goals_now)} "
+    head = (f"{run} running and {sum(not x.get('running') for x in items)} owed across {len(goals_now)} "
             f"goal{'s' if len(goals_now) != 1 else ''}" if items else "Nothing is running or owed")
+    if d.get("checkouts_unread"):   # backlog #815: the checkouts were not read, so "nothing" is never claimed
+        head = (head if items else "No declared work is running or owed") + " (⚠ CANNOT RUN: the checkouts were not read)"
     left = d.get("left", 0)   # every step not done, a free one too; a step under two goals counts once
     if not left:
         return head + "; no step of the plan is left."
@@ -2413,6 +2613,23 @@ def agenda_recap(d: dict) -> str:
         return head + f"; {left} step{'s' if left != 1 else ''} left, none on a goal's work."
     top, steps = max(d["focus"].items(), key=lambda kv: len(kv[1]))   # ties keep the first goal, in step order
     return head + f"; the plan's next steps lean on {top} ({len(steps)} of {left} left)."
+
+
+def _running_count(items: list) -> int:
+    """PURE (backlog #815 r2, R2-CX-M1). How many pieces of work are RUNNING. The unit is the CHECKOUT: a running item
+    whose building worktrees were all counted already (two listed items carrying one checkout) adds nothing — both
+    items stay listed. A running item with no building worktree (an open PR) is one piece of work."""
+    seen: set = set()
+    n = 0
+    for x in items:
+        if not x.get("running"):
+            continue
+        keys = {b["key"] for b in x.get("builds") or [] if b.get("state") == "building" and b.get("key")}
+        if keys and keys <= seen:
+            continue
+        seen |= keys
+        n += 1
+    return n
 
 
 def _one_line(text, limit: int = 140) -> str:
@@ -2444,6 +2661,8 @@ def agenda_now_items(d: dict) -> list[dict]:
     for g in groups:   # backlog #652 r1 F4: an item with no declared date carries no `undated_waits`, as before
         if "until" not in g["item"]:
             g["item"].pop("undated_waits", None)
+        if g["prs"]:      # backlog #816: the open PRs the item IS, so its line can say their CI state
+            g["item"]["prs"] = sorted(g["prs"])
     return [g["item"] for g in groups]
 
 
@@ -3253,14 +3472,25 @@ def agenda_html(snap: dict, now=None) -> str:
     busy = lambda x: "".join(f' <span class="what">· {html.escape(b["text"])}</span>' if b["state"] == "building"
                              else f' <span class="waits warn">{html.escape(b["text"])}</span>'
                              for b in x.get("builds") or [])
+    # backlog #816: an open PR's line says its CI state, whatever its worktree's age
+    ci_map = snap.get("open_ci") or {}
+    ci = lambda x: "".join(f' <span class="what">· PR #{n} CI: {html.escape(str(ci_map[str(n)]))}</span>'
+                           for n in x.get("prs") or [] if str(n) in ci_map)
     owed = [x for x in items if not x["running"]]
+    unread = d.get("checkouts_unread")
     # owner 11-05 15:45 (card A): RUNNING apart from OWED, and each owed item says what it waits for
-    parts.append('<div class="digest"><div><h3>Running now</h3><ul>' + "".join(item(x, busy(x)) for x in run)
-        + ("" if run else "<li>nothing running</li>")
+    parts.append('<div class="digest"><div><h3>Running now</h3><ul>'
+        + "".join(item(x, ci(x) + busy(x) + (f' <span class="waits warn">{html.escape(x["note"])}</span>'
+                                             if x.get("note") else "")) for x in run)
+        # backlog #815: the checkouts unread is CANNOT RUN, and then the section never says `nothing running`
+        + (f'<li class="warn">⚠ CANNOT RUN — {html.escape(unread)}: a checkout no ledger entry declares cannot be '
+           'seen</li>' if unread else "")
+        + ("" if run or unread else "<li>nothing running</li>")
         + (f'<li class="warn">{d["undeclared"]} of these PRs no goal declares (UNDECLARED, below)</li>'
            if d["undeclared"] else "") + "</ul>"
         + f'<p class="lede">open PRs, and ledger work whose declared worktree changed in the last {_WD.QUIET_MIN} '
-          'min: any other background job or agent is not visible to this page</p>'
+          'min, and any other checkout that did (UNDECLARED; the main checkout is the owner\'s and never counted): '
+          'any other background job or agent is not visible to this page</p>'
         + '<h3>Owed — not being worked</h3><ul>' + "".join(item(x, _owed_html(x, d["at"], repo)) for x in owed)
         + ("" if owed else "<li>nothing owed</li>") + "</ul></div>")
     parts.append('<div><h3>Focus — the next steps, by goal</h3>' + "".join(
@@ -4317,6 +4547,321 @@ def _cases_672(case) -> None:
              "stamps the snapshot with THAT reading",
              (_rc, events[-1], _logged[-1]["at"] if _logged else None),
              (0, "clock", minute(t0 + 60 * (events.count("clock") - 1))))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+        if saved_env is not None:
+            os.environ[_SS.MAIN_CHECKOUT_ENV] = saved_env
+
+
+def _cases_815(case) -> None:
+    """backlog #815 (owner 12-04 09:27: the page said nothing was running while two agents built) and backlog #816 (an
+    open PR is running whatever its worktree's age). Running now reads EVERY checkout `git worktree list` names — the
+    main one excepted — and an active one no ledger entry declares is its own UNDECLARED line. Its own world: the
+    checkouts are REAL directories measured by the watchdog's function, `git worktree list` is a fake `run`, and every
+    stamp is against a FIXED instant."""
+    import shutil, tempfile
+    root = pathlib.Path(tempfile.mkdtemp(prefix="gt-815-")).resolve()
+    saved_env = os.environ.pop(_SS.MAIN_CHECKOUT_ENV, None)
+    try:
+        t0 = 29_383_333 * 60                          # a whole minute, so every gap below is whole minutes
+        minute = lambda epoch: _dt.datetime.fromtimestamp(epoch).strftime(MINUTE_FMT)
+
+        def tree(name, epoch):
+            """A git-worktree-shaped directory whose every file, git file and directory was last changed at `epoch`."""
+            w = root / name
+            (w / ".git").mkdir(parents=True)
+            (w / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
+            (w / "src").mkdir()
+            (w / "src" / "a.py").write_text("x\n")
+            for q in (w / ".git" / "HEAD", w / "src" / "a.py", w / ".git", w / "src", w):
+                os.utime(q, (epoch, epoch))
+            return str(w)
+
+        # the MAIN checkout is changed NOW (the wall clock, far after t0): read as a checkout it would be `ahead` and
+        # listed — so it is listed only if the exclusion is missing
+        m = root / "main"
+        (m / ".claude").mkdir(parents=True)
+        (m / ".git").mkdir()
+        (m / "docs").mkdir()
+        (m / ASKS_REL).mkdir()
+        (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        fresh, declared, quiet = tree("side-job", t0), tree("declared", t0), tree("quiet", t0 - 180 * 60)
+        gone = str(root / "pruned")
+        ent = {"id": "hse-d", "what": "build slice D", "on_done": "d", "at": "11-13 06:00", "worktree": declared}
+        (m / ".claude" / "inflight.jsonl").write_text(json.dumps(ent) + "\n")
+        z = lambda text: text.replace("\n", "\0")   # `git worktree list --porcelain -z` (r2 R2-CX-B2): NUL-delimited
+        porcelain = z("".join(f"worktree {p}\nHEAD 0123abcd\n{tail}\n\n" for p, tail in (
+            (str(m), "branch refs/heads/master"), (fresh, "branch refs/heads/side-job-815"),
+            (declared, "branch refs/heads/hse-d"), (quiet, "detached"),
+            (gone, "branch refs/heads/old\nprunable gitdir file points to non-existent location"))))
+
+        def run_(listing):
+            def run(cmd, cwd, timeout):
+                if cmd[:3] == ["git", "worktree", "list"]:
+                    return listing
+                if cmd[:2] == ["git", "rev-parse"]:
+                    return 0, str(m / ".git") + "\n"
+                if cmd[:2] == ["git", "fetch"]:
+                    return 0, ""
+                if cmd[:2] == ["git", "log"]:
+                    return 0, "abc1234\t2026-11-03 19:09\tone (#20)\n"
+                if cmd[:3] == ["gh", "pr", "list"]:
+                    return 0, "[]"
+                if cmd[:2] == ["gh", "repo"]:
+                    return 0, '{"nameWithOwner": "o/r"}'
+                return 1, "unexpected"
+            return run
+
+        goals = parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #11 · split the section\n')
+        plan = {"id": 1, "at": "2025-11-13 00:00", "window": "w", "change_if": None, "steps": []}
+        strip = lambda raw: re.sub(r"<[^>]+>", "", raw)
+
+        def page(listing, at):
+            """-> (Running now as text, the whole page as text, the snapshot) for one `git worktree list` answer."""
+            src = collect(m, run_(listing), read_plans=lambda d: ([], []))
+            snap = dict(derive(goals, src, minute(at)), agenda=plan)
+            raw = agenda_html(snap, minute(at))
+            return strip(raw.split("<h3>Running now</h3>", 1)[1].split("<h3>Owed", 1)[0]), strip(raw), snap
+
+        run5, all5, snap5 = page((0, porcelain), t0 + 5 * 60)
+        case("⭐ backlog #815 FALSIFIER: an active checkout NO ledger entry declares is listed under Running now by its "
+             "branch, marked UNDECLARED, with its path and how recently it changed — never hidden",
+             ("side-job-815" in run5, "UNDECLARED — no ledger entry declares" in run5, fresh in run5, "building · last change 5 min ago" in run5),
+             (True, True, True, True))
+        case("⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED "
+             "one); the MAIN checkout is never listed; a quiet or pruned checkout is not running",
+             ([c["path"] for c in snap5.get("checkouts_active") or []], run5.count(declared), "hse-d" in run5,
+              str(m) in run5, "master" in run5, quiet in run5, gone in run5, "UNDECLARED" in all5.split("Owed — not being worked", 1)[1]),
+             ([fresh, declared], 0, True, False, False, False, False, False))
+        run180, _, _ = page((0, porcelain), t0 + 180 * 60)
+        _replay = strip(agenda_html(snap5, minute(t0 + 180 * 60)).split("<h3>Running now</h3>", 1)[1].split("<h3>Owed", 1)[0])
+        case("⭐ backlog #815: ONE undeclared checkout at two ages — 5 min (listed) and 3 h (not running) — in ONE case; "
+             "and the 5-min snapshot READ 3 h later no longer lists it (judged at the reader's clock)",
+             ("side-job-815" in run5, "side-job-815" in run180, "side-job-815" in _replay), (True, False, False))
+        runx, allx, snapx = page((128, "fatal: not a git repository"), t0 + 5 * 60)
+        case("⭐ backlog #815: an unreadable `git worktree list` is a ⚠ CANNOT RUN line under Running now — never an "
+             "empty section, never `nothing running`, and the recap never says nothing is running",
+             ("⚠ CANNOT RUN" in runx, "git worktree list exited 128" in runx, "nothing running" in allx.lower(),
+              "side-job-815" in runx, "hse-d" in runx),
+             (True, True, False, False, True))
+        run_q, all_q, _ = page((128, "fatal: not a git repository"), t0 + 180 * 60)   # the declared one is quiet now
+        _bare = {"now": [], "stray": [], "focus": {}, "left": 0}
+        case("⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap "
+             "says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`",
+             ("⚠ CANNOT RUN" in run_q, "nothing running" in all_q.lower(),
+              agenda_recap(dict(_bare, checkouts_unread="git worktree list exited 128")),
+              agenda_recap(_bare)),
+             (True, False, "No declared work is running or owed (⚠ CANNOT RUN: the checkouts were not read); no step "
+                           "of the plan is left.", "Nothing is running or owed; no step of the plan is left."))
+        def no_main(cmd, cwd, timeout):
+            return (1, "fatal: not a git repository") if cmd[:2] == ["git", "rev-parse"] else run_((0, porcelain))(
+                cmd, cwd, timeout)
+        case("backlog #815: when the main checkout cannot be named, the checkouts are CANNOT RUN and say why — never "
+             "listed from somewhere else",
+             (collect(m, no_main, read_plans=lambda d: ([], [])).get("checkouts_error") or "")[:36],
+             "the main checkout could not be named")
+        case("backlog #815: an EMPTY `git worktree list` (not even the main checkout) is CANNOT RUN too, never none",
+             "⚠ CANNOT RUN" in page((0, ""), t0 + 5 * 60)[0], True)
+        case("backlog #815 (fixture variation): parse_worktree_list reads each record's path and branch — a detached "
+             "head has none, a bare record is dropped, a prunable one is KEPT (R1-CX-B1) — over two listings",
+             (parse_worktree_list(porcelain), parse_worktree_list(z("worktree /b\nbare\n\nworktree /c\nHEAD 1\n"
+                                                                      "branch refs/heads/feat/x\n"))),
+             ([{"path": str(m), "branch": "master"}, {"path": fresh, "branch": "side-job-815"},
+               {"path": declared, "branch": "hse-d"}, {"path": quiet, "branch": None}, {"path": gone, "branch": "old"}],
+              [{"path": "/c", "branch": "feat/x"}]))
+
+        # backlog #815 round 1 (R1-*): each world below is a way active work stayed invisible, or the page stalled
+        def page_with(ledger, paths, at, goal_text=None, listing=None):
+            """-> (Running now, the whole page, the snapshot) for THIS ledger and these listed (path, branch) checkouts
+            beside the main one; the block's own ledger is put back after."""
+            (m / ".claude" / "inflight.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ledger))
+            listing = z(listing or "".join(f"worktree {p}\nHEAD 0123abcd\nbranch refs/heads/{b}\n\n"
+                                           for p, b in [(str(m), "master")] + list(paths)))
+            try:
+                src = collect(m, run_((0, listing)), read_plans=lambda d: ([], []))
+            finally:
+                (m / ".claude" / "inflight.jsonl").write_text(json.dumps(ent) + "\n")
+            snap = dict(derive(parse_threads(goal_text) if goal_text else goals, src, minute(at)), agenda=plan)
+            raw = agenda_html(snap, minute(at))
+            return strip(raw.split("<h3>Running now</h3>", 1)[1].split("<h3>Owed", 1)[0]), strip(raw), snap
+
+        two_threads = ('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · backlog #11 · split the section\n'
+                       '- fix · PR #20 · the merged work\n')
+        w_merged, w_live, w_placed = tree("merged-wt", t0), tree("live-wt", t0), tree("placed-wt", t0)
+        _e = lambda i, what, wt, **kw: {"id": i, "what": what, "on_done": "d", "at": "11-13 06:00", "worktree": wt} | kw
+        run_b1, _, _ = page_with([_e("fu", "follow-up to PR #20", w_merged), _e("live", "work on backlog #11", w_live),
+                                  _e("pl", "placed work", w_placed, goal="g")],
+                                 [(w_merged, "follow-up-20"), (w_live, "live-11"), (w_placed, "placed-g")],
+                                 t0 + 5 * 60, two_threads)
+        case("⭐ R1-CL-B1 FALSIFIER: a building checkout whose ledger entry names only a MERGED thread is listed (the entry "
+             "never reaches the page), marked as declared by that entry; one whose entry is LISTED — on a live thread, "
+             "or placed by its goal — joins it, never a second line",
+             ("follow-up-20" in run_b1, "declared by fu" in run_b1, "live-11" in run_b1, "placed-g" in run_b1,
+              "UNDECLARED —" in run_b1, run_b1.count("building · last change 5 min ago")),
+             (True, True, False, False, False, 3))
+        w_owner = tree("owner-wt", t0)
+        run_ow, _, _ = page_with([_e("ow", _SS.OWNER_MARKER + " pick the design", w_owner)], [(w_owner, "owner-b")],
+                                 t0 + 5 * 60)
+        case("⭐ R1-CL-B1 (owner-wait route): a building checkout whose entry waits on the OWNER (listed nowhere under "
+             "Running now or Owed) is listed, marked as declared by that entry",
+             ("owner-b" in run_ow, "declared by ow" in run_ow, "building · last change 5 min ago" in run_ow),
+             (True, True, True))
+        w_prun = tree("prunable-wt", t0)
+        prun_listing = (f"worktree {m}\nHEAD 1\nbranch refs/heads/master\n\nworktree {w_prun}\nHEAD 1\n"
+                        f"branch refs/heads/prun-b\nprunable gitdir file points to non-existent location\n\n"
+                        f"worktree {gone}\nHEAD 1\nbranch refs/heads/old\nprunable gitdir file points to non-existent "
+                        "location\n\n")
+        run_pr, _, _ = page_with([], [], t0 + 5 * 60, listing=prun_listing)
+        case("⭐ R1-CX-B1: a PRUNABLE record whose directory still exists is measured and listed (git's word is about its "
+             "gitdir link, not its files); one whose directory is gone is not",
+             ("prun-b" in run_pr, run_pr.count("building · last change 5 min ago"), gone in run_pr),
+             (True, 1, False))
+        import threading, time
+        w_slow = tree("slow-wt", t0)
+
+        def budget(seconds):
+            release = threading.Event()
+
+            def slow(p):
+                if p == w_slow:
+                    release.wait(0.3)
+                return t0 * 10 ** 9
+            begun = time.monotonic()
+            got = measure_worktrees([{"worktree": w_live}, {"worktree": w_slow}, {"worktree": w_merged}], slow,
+                                    budget_s=seconds)
+            took = time.monotonic() - begun
+            release.set()
+            return ([sorted(got[p]) for p in (w_live, w_slow, w_merged)],
+                    (got[w_merged].get("unread") or "")[:27], took < 0.25)
+        case("⭐ R1-CX-B2/R1-CL-M1: the measuring pass has a TOTAL time budget — with a measurement stalled past it, the "
+             "checkouts not measured in time read NOT READ (kept, never dropped) and the pass returns on time; with "
+             "room, every one is measured",
+             (budget(0.1), budget(2)[0]),
+             (([["changed"], ["unread"], ["unread"]], "not measured within 0.1 s (", True),
+              [["changed"], ["changed"], ["changed"]]))
+        w_real = tree("real-wt", t0)
+        w_ln = str(root / "real-ln")
+        os.symlink(w_real, w_ln)
+        (m / ".claude" / "worktrees").mkdir(parents=True, exist_ok=True)
+        w_rel = tree("main/.claude/worktrees/rel", t0)
+        run_id, _, snap_id = page_with([_e("ln", "symlinked work", w_ln), _e("rel", "relative work",
+                                                                               ".claude/worktrees/rel")],
+                                       [(w_real, "ln-b"), (w_rel, "rel-b")], t0 + 5 * 60)
+        calls = []
+        one = measure_worktrees([{"worktree": w_ln}, {"worktree": w_real}], lambda p: calls.append(p) or t0 * 10 ** 9)
+        rel = ".claude/worktrees/rel"   # the same relative path against two bases: only the main checkout holds it
+        at_main, at_root = (measure_worktrees([{"worktree": rel}], lambda p: t0 * 10 ** 9, base=b)[rel]
+                            for b in (str(m), str(root)))
+        case("⭐ R1-CX-M1/R1-CL-L1: a ledger path that is a SYMLINK to a listed checkout, and one RELATIVE to the main "
+             "checkout, each join their checkout (no UNDECLARED line); one directory is measured once",
+             ("ln-b" in run_id, "rel-b" in run_id, "UNDECLARED —" in run_id,
+              run_id.count("building · last change 5 min ago"), len(calls), one[w_ln]["changed"] == one[w_real]["changed"],
+              at_main.get("real") == os.path.realpath(w_rel), "changed" in at_main, at_root.get("gone")),
+             (False, False, False, 2, 1, True, True, True, True))
+        case("⭐ R1-CX-M2/R1-CL-N1: the MAIN checkout is found by PATH, not position — listed second it is still "
+             "excluded; a BARE main record leaves the linked checkout after it; a listing that never names the main "
+             "checkout is CANNOT RUN",
+             (list_checkouts(m, lambda c, d, t: (0, z(f"worktree /a\nHEAD 1\nbranch refs/heads/a\n\nworktree {m}\n"
+                                                      "HEAD 1\nbranch refs/heads/master\n"))),
+              list_checkouts(pathlib.Path("/repo.git"), lambda c, d, t: (0, z("worktree /repo.git\nbare\n\nworktree "
+                                                                           "/active\nHEAD 1\nbranch refs/heads/x\n"))),
+              (list_checkouts(m, lambda c, d, t: (0, z("worktree /a\nHEAD 1\n")))[1] or "")[:45]),
+             (([{"path": "/a", "branch": "a"}], None), ([{"path": "/active", "branch": "x"}], None),
+              "git worktree list did not name the main check"))
+        w_ahead, w_nogit = tree("ahead-wt", t0 + 120 * 60), root / "nogit-wt"
+        w_nogit.mkdir()
+        (w_nogit / "a.py").write_text("x\n")
+        run_l3, all_l3, _ = page_with([], [(w_ahead, "ahead-b"), (str(w_nogit), "nogit-b")], t0 + 5 * 60)
+        case("R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ "
+             "and NOT counted as running (as a declared one in that state is Owed)",
+             ("ahead-b" in run_l3, "nogit-b" in run_l3, run_l3.count("NOT READ"), "0 running" in all_l3),
+             (True, True, 2, True))
+
+        # backlog #815 round 2 (R2-*): a path lookup that hangs, a path git prints across two lines, a checkout counted twice
+        hang = threading.Event()
+
+        def stuck(p):
+            """realpath, except that the slow checkout's lookup does not return (an Event no one sets until the case
+            ends; capped at 3 s so a regression reads red instead of hanging the suite)."""
+            if os.path.normpath(p) == w_slow:
+                hang.wait(3)
+            return os.path.realpath(p)
+        slow_listing = (f"worktree {m}\nHEAD 1\nbranch refs/heads/master\n\nworktree {w_slow}\nHEAD 1\n"
+                        "branch refs/heads/slow-b\n\n").replace("\n", "\0")
+        begun = time.monotonic()
+        got_b1 = measure_worktrees([{"worktree": w_live}, {"worktree": w_slow}], lambda p: t0 * 10 ** 9, budget_s=0.1,
+                                   resolve=stuck)
+        took_m = time.monotonic() - begun
+        begun = time.monotonic()
+        lst_b1, why_b1 = list_checkouts(m, lambda c, d, t: (0, slow_listing), resolve=stuck,   # the SHARED deadline
+                                        deadline=time.monotonic() + 0.1)
+        took_l = time.monotonic() - begun
+        # the other spelling of each bound: the measure under the SHARED deadline, the listing under its own budget
+        begun = time.monotonic()
+        got_b1d = measure_worktrees([{"worktree": w_slow}], lambda p: t0 * 10 ** 9, resolve=stuck,
+                                    deadline=time.monotonic() + 0.2)
+        lst_b1b, why_b1b = list_checkouts(m, lambda c, d, t: (0, slow_listing), resolve=stuck, budget_s=0.2)
+        took_d = time.monotonic() - begun
+        hang.set()
+        case("⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on "
+             "time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by "
+             "the shared deadline is CANNOT RUN, on time",
+             (sorted(got_b1[w_live]), (got_b1[w_slow].get("unread") or "")[:27], took_m < 0.6,
+              lst_b1, (why_b1 or "")[:40], took_l < 0.6,
+              (got_b1d[w_slow].get("unread") or "")[:22], lst_b1b, (why_b1b or "")[:60], took_d < 1.0),
+             (["changed"], "not measured within 0.1 s (", True,
+              None, "the checkouts git listed were not resolv", True,
+              "not measured within 0.", None, "the checkouts git listed were not resolved within 0.2 s (the", True))
+        import subprocess
+        g_main = root / "git-main"
+        g_main.mkdir()
+
+        def git(*a):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=master", *a],
+                           cwd=g_main, capture_output=True, stdin=subprocess.DEVNULL, check=True, timeout=60)
+        nl = str(root / "active\ncheckout")
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "x")
+        git("worktree", "add", "-q", "-b", "nl-815", nl)
+        lst_nl, why_nl = list_checkouts(g_main, _SS._run)
+        got_nl = measure_worktrees([{"worktree": c["path"]} for c in lst_nl or []])
+        case("⭐ R2-CX-B2: a REAL git worktree whose path holds a NEWLINE is listed whole (the NUL-delimited listing) and "
+             "measured — never split into a path that reads gone",
+             (lst_nl, why_nl, sorted(got_nl.get(nl) or {})),
+             ([{"path": nl, "branch": "nl-815"}], None, ["changed"]))
+        w_same = tree("same-wt", t0)
+        _one_co = page_with([_e("m1-a", "first half", w_same, goal="g"), _e("m1-b", "second half", w_same, goal="g")],
+                            [(w_same, "same-b")], t0 + 5 * 60)
+        _two_co = page_with([_e("m1-a", "first half", w_live, goal="g"), _e("m1-b", "second half", w_placed, goal="g")],
+                            [(w_live, "live-b"), (w_placed, "placed-b")], t0 + 5 * 60)
+        case("⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both "
+             "listed and count once; two items on two checkouts count twice",
+             [("m1-a" in r, "m1-b" in r, "1 running and 0 owed" in a, "2 running and 0 owed" in a)
+              for r, a, _ in (_one_co, _two_co)],
+             [(True, True, True, False), (True, True, False, True)])
+
+        # backlog #816: an open PR is running whatever its worktree's age; its CI state is the line's detail
+        gpr =parse_threads('## GOAL g\n> 2026-01-01 00:00 "q"\n- fix · PR #451 · review the open work\n')
+        opened = {451: {"number": 451, "title": "open work", "isDraft": False,
+                        "statusCheckRollup": [{"conclusion": "SUCCESS"}, {"status": "IN_PROGRESS"}]},
+                  452: {"number": 452, "title": "stray work", "isDraft": False,
+                        "statusCheckRollup": [{"conclusion": "FAILURE"}]}}
+
+        def pr_run(wt, at):
+            src = {"merged_by_pr": {}, "merged_rows": [], "merged_at": {}, "open": opened, "all": {451: "OPEN", 452: "OPEN"},
+                   "all_merge_sha": {}, "all_merged_at": {}, "all_closed_at": {}, "ledger_problems": [],
+                   "ledger": [{"id": "pr-451", "what": "build PR #451", "on_done": "d", "at": "11-13 06:00",
+                               "worktree": wt}],
+                   "head": "c", "repo": "o/r", "errors": {}, "fates_error": None, "fates": {}, "closed_rows": set()}
+            src["worktrees"] = measure_worktrees(src["ledger"])
+            snap = dict(derive(gpr, src, minute(at)), agenda=plan)
+            return strip(agenda_html(snap, minute(at)).split("<h3>Running now</h3>", 1)[1].split("<h3>Owed", 1)[0])
+        case("⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under "
+             "Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR "
+             "no goal declares, carry the CI state",
+             [("review the open work" in r, "PR #451 CI: 1 pending · 1 pass" in r, "PR #452 CI: 1 fail" in r)
+              for r in (pr_run(declared, t0 + 5 * 60), pr_run(declared, t0 + 180 * 60))],
+             [(True, True, True), (True, True, True)])
     finally:
         shutil.rmtree(root, ignore_errors=True)
         if saved_env is not None:
@@ -8334,6 +8879,7 @@ def _self_test_cases(*, outside: dict) -> int:
 
     _cases_650(case)
     _cases_672(case)
+    _cases_815(case)
     _self_test_cases_768(case)
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

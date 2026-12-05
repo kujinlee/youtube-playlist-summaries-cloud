@@ -3377,7 +3377,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        + f'<p class=\"lede\">open PRs, and ledger work whose declared worktree changed in the last {_WD.QUIET_MIN} '\n          'min: any other background job or agent is not visible to this page</p>'\n",
+        "        + f'<p class=\"lede\">open PRs, and ledger work whose declared worktree changed in the last {_WD.QUIET_MIN} '\n          'min, and any other checkout that did (UNDECLARED; the main checkout is the owner\\'s and never counted): '\n          'any other background job or agent is not visible to this page</p>'\n",
         ""
       ]
     ],
@@ -3390,8 +3390,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ len(d.get(\"stray\") or [])   # an undeclared open PR is running too",
-        "+ 0   #"
+        "    items = items + list(d.get(\"stray\") or [])\n    run = _running_count(items)\n",
+        "    run = _running_count(items)\n    items = items + list(d.get(\"stray\") or [])\n"
       ]
     ],
     "expect": [
@@ -4883,8 +4883,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "| _builds([u], judge))\n                for u in g.get(\"placed\") or []",
-        "| _builds([u], judge))\n                for u in []"
+        "                for u in placed]",
+        "                for u in []]"
       ]
     ],
     "expect": [
@@ -5759,8 +5759,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        if not os.path.isdir(p):\n            out[p] = {\"gone\": True}",
-        "        if False:\n            out[p] = {\"gone\": True}"
+        "{\"gone\": True} if not os.path.isdir(r) else",
+        "{\"gone\": True} if False else"
       ]
     ],
     "expect": [
@@ -5772,8 +5772,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "out[p] = {\"unread\": _SS.clean(f\"{type(exc).__name__}: {exc}\", 160)}",
-        "out[p] = {\"unread\": \"x\"}"
+        "got = {\"unread\": _SS.clean(f\"{type(exc).__name__}: {exc}\", 160)}",
+        "got = {\"unread\": \"x\"}"
       ]
     ],
     "expect": [
@@ -5863,8 +5863,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "src[\"worktrees\"] = measure_worktrees(src[\"ledger\"])",
-        "src[\"worktrees\"] = {}"
+        "src[\"worktrees\"] = measure_worktrees(list(src[\"ledger\"]) + [",
+        "src[\"worktrees\"] = {} if True else measure_worktrees(list(src[\"ledger\"]) + ["
       ]
     ],
     "expect": [
@@ -5902,8 +5902,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "measure = measure or _WD.newest_change_ns",
-        "measure = measure or (lambda p: 0)"
+        "measure, resolve = measure or _WD.newest_change_ns, resolve",
+        "measure, resolve = measure or (lambda p: 0), resolve"
       ]
     ],
     "expect": [
@@ -6032,8 +6032,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "or {\"unread\": \"not measured in this snapshot\"}",
-        "or {\"changed\": \"9999-12-31 23:59\"}"
+        ".get(p) or {\"unread\": \"not measured in this snapshot\"}",
+        ".get(p) or {\"changed\": \"9999-12-31 23:59\"}"
       ]
     ],
     "expect": [
@@ -7768,5 +7768,548 @@
       ]
     ],
     "expect": "backlog #768 r1 CM1/CL1: a no-area goal reads /features' NO_AREA (linked), a goal that is no node reads NOT_A_NODE (unlinked) — never '0 open backlog rows'"
+  },
+  {
+    "name": "backlog #815: the MAIN checkout counted as agent work",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if not r[\"bare\"] and real != me], None",
+        "            if not r[\"bare\"]], None"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "backlog #815: a failed `git worktree list` read as its (empty) output",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc != 0:\n        return None, f\"git worktree list exited",
+        "    if False:\n        return None, f\"git worktree list exited"
+      ]
+    ],
+    "expect": "⭐ backlog #815: an unreadable `git worktree list` is a ⚠ CANNOT RUN line under Running now — never an empty section, never `nothing running`, and the recap never says nothing is running"
+  },
+  {
+    "name": "backlog #815: an empty `git worktree list` read as no checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if not recs:\n        return None, \"git worktree list named no checkout",
+        "    if False:\n        return None, \"git worktree list named no checkout"
+      ],
+      [
+        "    if me not in reals:\n        return None",
+        "    if False:\n        return None"
+      ]
+    ],
+    "expect": "backlog #815: an EMPTY `git worktree list` (not even the main checkout) is CANNOT RUN too, never none"
+  },
+  {
+    "name": "backlog #815: the branch kept as its full ref",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "b.removeprefix(\"refs/heads/\") if b else None",
+        "b if b else None"
+      ]
+    ],
+    "expect": "backlog #815 (fixture variation): parse_worktree_list reads each record's path and branch — a detached head has none, a bare record is dropped, a prunable one is KEPT (R1-CX-B1) — over two listings"
+  },
+  {
+    "name": "backlog #815: the listed checkouts never measured (each reads NOT READ, so a quiet one is listed)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[{\"worktree\": c[\"path\"]}\n                                                                    for c in src.get(\"checkouts\") or []]",
+        "[]"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "backlog #815: the main checkout unnamed leaves the checkouts unsaid",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        src[\"checkouts_error\"] = f\"the main checkout could not be named ({main_why})\"",
+        "        pass"
+      ]
+    ],
+    "expect": "backlog #815: when the main checkout cannot be named, the checkouts are CANNOT RUN and say why — never listed from somewhere else"
+  },
+  {
+    "name": "backlog #815: a declared checkout listed again as UNDECLARED",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "or _wt_key(c) in listed:\n",
+        ":\n"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "backlog #815: a checkout quiet at the snapshot kept in it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if got.get(\"gone\") or worktree_build(got, now)[\"state\"] == \"quiet\":",
+        "if got.get(\"gone\"):"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "backlog #815: an unreadable list not recorded in the snapshot",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if src.get(\"checkouts_error\"):\n        out[\"checkouts_unread\"]",
+        "    if False:\n        out[\"checkouts_unread\"]"
+      ]
+    ],
+    "expect": "⭐ backlog #815: an unreadable `git worktree list` is a ⚠ CANNOT RUN line under Running now — never an empty section, never `nothing running`, and the recap never says nothing is running"
+  },
+  {
+    "name": "backlog #815: an undeclared checkout judged at the snapshot's clock, not the reader's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if b[\"state\"] == \"quiet\":\n            continue\n        if b[\"state\"] == \"ahead\":",
+        "        if False:\n            continue\n        if b[\"state\"] == \"ahead\":"
+      ]
+    ],
+    "expect": "⭐ backlog #815: ONE undeclared checkout at two ages — 5 min (listed) and 3 h (not running) — in ONE case; and the 5-min snapshot READ 3 h later no longer lists it (judged at the reader's clock)"
+  },
+  {
+    "name": "backlog #815: an active undeclared checkout not listed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        stray.append({\"label\": c.get(\"branch\") or \"detached HEAD\",",
+        "        (lambda *a: None)({\"label\": c.get(\"branch\") or \"detached HEAD\","
+      ]
+    ],
+    "expect": "⭐ backlog #815 FALSIFIER: an active checkout NO ledger entry declares is listed under Running now by its branch, marked UNDECLARED, with its path and how recently it changed — never hidden"
+  },
+  {
+    "name": "backlog #815: the CANNOT RUN line dropped from Running now",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "a checkout no ledger entry declares cannot be '\n           'seen</li>' if unread else \"\")",
+        "a checkout no ledger entry declares cannot be '\n           'seen</li>' if False else \"\")"
+      ]
+    ],
+    "expect": "⭐ backlog #815: an unreadable `git worktree list` is a ⚠ CANNOT RUN line under Running now — never an empty section, never `nothing running`, and the recap never says nothing is running"
+  },
+  {
+    "name": "backlog #815: `nothing running` said while the checkouts are unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (\"\" if run or unread else \"<li>nothing running</li>\")",
+        "+ (\"\" if run else \"<li>nothing running</li>\")"
+      ]
+    ],
+    "expect": "⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`"
+  },
+  {
+    "name": "backlog #815: the recap claims nothing runs while the checkouts are unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if d.get(\"checkouts_unread\"):   # backlog #815",
+        "    if False:   # backlog #815"
+      ]
+    ],
+    "expect": "⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`"
+  },
+  {
+    "name": "backlog #816 regression guard: an open PR's CI state not said",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for n in x.get(\"prs\") or [] if str(n) in ci_map)",
+        "for n in [] if str(n) in ci_map)"
+      ]
+    ],
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
+  },
+  {
+    "name": "backlog #816 regression guard: an item's open PRs not carried to its line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if g[\"prs\"]:      # backlog #816",
+        "        if False:      # backlog #816"
+      ]
+    ],
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
+  },
+  {
+    "name": "backlog #816 regression guard: an undeclared PR's number not carried to its line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"waits\": None, \"prs\": [u[\"pr\"]]}",
+        "\"waits\": None}"
+      ]
+    ],
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
+  },
+  {
+    "name": "backlog #816 regression guard: the open PRs' CI not recorded in the snapshot",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"undeclared\": undeclared, **_checkout_facts(src, now), **_open_ci(src),",
+        "\"undeclared\": undeclared, **_checkout_facts(src, now),"
+      ]
+    ],
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
+  },
+  {
+    "name": "backlog #816 regression guard: a quiet worktree un-runs an open PR",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if _building(x) and not x.get(\"waits\"):\n        x[\"running\"] = True",
+        "    if not x.get(\"waits\") and x.get(\"builds\"):\n        x[\"running\"] = x[\"running\"] and _building(x)"
+      ]
+    ],
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
+  },
+  {
+    "name": "R1-CX-B1: a prunable record dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if \"worktree\" not in rec:\n            continue",
+        "        if \"worktree\" not in rec or \"prunable\" in rec:\n            continue"
+      ]
+    ],
+    "expect": "⭐ R1-CX-B1: a PRUNABLE record whose directory still exists is measured and listed (git's word is about its gitdir link, not its files); one whose directory is gone is not"
+  },
+  {
+    "name": "backlog #815: a bare record kept as a checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for r in _worktree_records(text) if not r[\"bare\"]]",
+        "for r in _worktree_records(text)]"
+      ]
+    ],
+    "expect": "backlog #815 (fixture variation): parse_worktree_list reads each record's path and branch — a detached head has none, a bare record is dropped, a prunable one is KEPT (R1-CX-B1) — over two listings"
+  },
+  {
+    "name": "R1-CX-M2: a listing that never names the main checkout read as fine",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if me not in reals:\n        return None",
+        "    if False:\n        return None"
+      ]
+    ],
+    "expect": "⭐ R1-CX-M2/R1-CL-N1: the MAIN checkout is found by PATH, not position — listed second it is still excluded; a BARE main record leaves the linked checkout after it; a listing that never names the main checkout is CANNOT RUN"
+  },
+  {
+    "name": "R1-CX-M2: the main checkout excluded by POSITION",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for r, real in zip(recs, reals)\n",
+        "for r, real in zip(recs[1:], reals[1:])\n"
+      ]
+    ],
+    "expect": "⭐ R1-CX-M2/R1-CL-N1: the MAIN checkout is found by PATH, not position — listed second it is still excluded; a BARE main record leaves the linked checkout after it; a listing that never names the main checkout is CANNOT RUN"
+  },
+  {
+    "name": "R1-CX-M1: ledger paths compared by spelling, not realpath",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                r = resolve(os.path.join(base, p) if base else p)",
+        "                r = os.path.join(base, p) if base else p"
+      ]
+    ],
+    "expect": "⭐ R1-CX-M1/R1-CL-L1: a ledger path that is a SYMLINK to a listed checkout, and one RELATIVE to the main checkout, each join their checkout (no UNDECLARED line); one directory is measured once"
+  },
+  {
+    "name": "R1-CX-M1: a relative ledger path read against the cwd, not the main checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "resolve(os.path.join(base, p) if base else p)",
+        "resolve(p)"
+      ]
+    ],
+    "expect": "⭐ R1-CX-M1/R1-CL-L1: a ledger path that is a SYMLINK to a listed checkout, and one RELATIVE to the main checkout, each join their checkout (no UNDECLARED line); one directory is measured once"
+  },
+  {
+    "name": "R1-CX-M1 (call site): collect never passes the main checkout as the base",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "base=None if main_why else str(main),",
+        "base=None,"
+      ]
+    ],
+    "expect": "⭐ R1-CX-M1/R1-CL-L1: a ledger path that is a SYMLINK to a listed checkout, and one RELATIVE to the main checkout, each join their checkout (no UNDECLARED line); one directory is measured once"
+  },
+  {
+    "name": "R1-CL-L1: the join key ignores the recorded realpath",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return wt.get(\"real\") or os.path.normpath(wt[\"path\"])",
+        "    return os.path.normpath(wt[\"path\"])"
+      ]
+    ],
+    "expect": "⭐ R1-CX-M1/R1-CL-L1: a ledger path that is a SYMLINK to a listed checkout, and one RELATIVE to the main checkout, each join their checkout (no UNDECLARED line); one directory is measured once"
+  },
+  {
+    "name": "R1-CX-B2: the measuring pass waits for every measurement (no budget)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    worker.start()\n    worker.join(budget_s)\n    stop.set()",
+        "    worker.start()\n    worker.join()\n    stop.set()"
+      ]
+    ],
+    "expect": "⭐ R1-CX-B2/R1-CL-M1: the measuring pass has a TOTAL time budget — with a measurement stalled past it, the checkouts not measured in time read NOT READ (kept, never dropped) and the pass returns on time; with room, every one is measured"
+  },
+  {
+    "name": "R1-CX-B2: a checkout not measured in time read as gone (dropped)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "dict(done.get(real.get(p, (\"unresolved\", p))) or late)",
+        "dict(done.get(real.get(p, (\"unresolved\", p))) or {\"gone\": True})"
+      ]
+    ],
+    "expect": "⭐ R1-CX-B2/R1-CL-M1: the measuring pass has a TOTAL time budget — with a measurement stalled past it, the checkouts not measured in time read NOT READ (kept, never dropped) and the pass returns on time; with room, every one is measured"
+  },
+  {
+    "name": "R1-CL-B1: the join decided on the ledger, not on the listed items",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " or _wt_key(c) in listed:",
+        " or c.get(\"declared\"):"
+      ]
+    ],
+    "expect": "⭐ R1-CL-B1 FALSIFIER: a building checkout whose ledger entry names only a MERGED thread is listed (the entry never reaches the page), marked as declared by that entry; one whose entry is LISTED — on a live thread, or placed by its goal — joins it, never a second line"
+  },
+  {
+    "name": "R1-CL-B1: a live thread's entries never join their checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                listed |= _carried(t.get(\"entries\") or [])\n",
+        ""
+      ]
+    ],
+    "expect": "⭐ R1-CL-B1 FALSIFIER: a building checkout whose ledger entry names only a MERGED thread is listed (the entry never reaches the page), marked as declared by that entry; one whose entry is LISTED — on a live thread, or placed by its goal — joins it, never a second line"
+  },
+  {
+    "name": "R1-CL-B1: a goal-placed entry never joins its checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        listed |= _carried(placed)",
+        "        listed |= set()"
+      ]
+    ],
+    "expect": "⭐ R1-CL-B1 FALSIFIER: a building checkout whose ledger entry names only a MERGED thread is listed (the entry never reaches the page), marked as declared by that entry; one whose entry is LISTED — on a live thread, or placed by its goal — joins it, never a second line"
+  },
+  {
+    "name": "R1-CL-B1: a loose entry never joins its checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    listed |= _carried(loose)",
+        "    listed |= set()"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "R1-CL-B1: the declaring entry not recorded on the checkout",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " | ({\"declared\": ids} if ids else {}))",
+        ")"
+      ]
+    ],
+    "expect": "⭐ R1-CL-B1 FALSIFIER: a building checkout whose ledger entry names only a MERGED thread is listed (the entry never reaches the page), marked as declared by that entry; one whose entry is LISTED — on a live thread, or placed by its goal — joins it, never a second line"
+  },
+  {
+    "name": "R1-CL-B1: a declared-but-unlisted checkout labelled UNDECLARED",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"goals\": [f\"declared by {', '.join(ids)}\" if ids else \"UNDECLARED\"],",
+        "\"goals\": [\"UNDECLARED\"],"
+      ]
+    ],
+    "expect": "⭐ R1-CL-B1 (owner-wait route): a building checkout whose entry waits on the OWNER (listed nowhere under Running now or Owed) is listed, marked as declared by that entry"
+  },
+  {
+    "name": "backlog #815: the checkout's note (UNDECLARED, or why its entry is unlisted) not rendered",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                                             if x.get(\"note\") else \"\")) for x in run)",
+        "                                             if False else \"\")) for x in run)"
+      ]
+    ],
+    "expect": "⭐ backlog #815 FALSIFIER: an active checkout NO ledger entry declares is listed under Running now by its branch, marked UNDECLARED, with its path and how recently it changed — never hidden"
+  },
+  {
+    "name": "R1-CL-L3: a NOT READ checkout counted as running",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"running\": b[\"state\"] == \"building\", \"waits\": None,",
+        "\"running\": True, \"waits\": None,"
+      ]
+    ],
+    "expect": "R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ and NOT counted as running (as a declared one in that state is Owed)"
+  },
+  {
+    "name": "R1-CL-L3: a future-stamped checkout not read as NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if b[\"state\"] == \"ahead\":\n            b = {\"state\": \"unread\"",
+        "        if False:\n            b = {\"state\": \"unread\""
+      ]
+    ],
+    "expect": "R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ and NOT counted as running (as a declared one in that state is Owed)"
+  },
+  {
+    "name": "R1-CL-L3: the recap counts every checkout line as running",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if not x.get(\"running\"):\n            continue\n        keys",
+        "        if False:\n            continue\n        keys"
+      ]
+    ],
+    "expect": "R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ and NOT counted as running (as a declared one in that state is Owed)"
+  },
+  {
+    "name": "R2-CX-B1: the measuring pass resolves every path BEFORE its deadline starts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    paths = list(dict.fromkeys(e[\"worktree\"] for e in ledger or []",
+        "    [resolve(e[\"worktree\"]) for e in ledger or [] if isinstance(e, dict) and isinstance(e.get(\"worktree\"), str)]\n    paths = list(dict.fromkeys(e[\"worktree\"] for e in ledger or []"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by the shared deadline is CANNOT RUN, on time"
+  },
+  {
+    "name": "R2-CX-B1: the listing's realpaths are waited on with no deadline",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    worker.start()\n    worker.join(budget_s)\n    ids, err",
+        "    worker.start()\n    worker.join()\n    ids, err"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by the shared deadline is CANNOT RUN, on time"
+  },
+  {
+    "name": "R2-CX-B1: a listing not resolved in time read as no checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if ids is None:\n        return None, (",
+        "    if ids is None:\n        return [], None\n        return None, ("
+      ]
+    ],
+    "expect": "⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by the shared deadline is CANNOT RUN, on time"
+  },
+  {
+    "name": "R2-CX-B1: the listing ignores the shared deadline (its own default budget instead)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "not even the main one\"\n    budget_s = (max(0.0, deadline - time.monotonic()) if deadline is not None else",
+        "not even the main one\"\n    budget_s = (max(0.0, deadline - time.monotonic()) if False else"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by the shared deadline is CANNOT RUN, on time"
+  },
+  {
+    "name": "R2-CX-B2: git asked for the line-based listing (no -z)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"--porcelain\", \"-z\"]",
+        "\"--porcelain\"]"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B2: a REAL git worktree whose path holds a NEWLINE is listed whole (the NUL-delimited listing) and measured — never split into a path that reads gone"
+  },
+  {
+    "name": "R2-CX-B2: a record's lines split at newlines, not at NUL",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for ln in block.split(\"\\0\") if ln)",
+        "for ln in block.splitlines() if ln)"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B2: a REAL git worktree whose path holds a NEWLINE is listed whole (the NUL-delimited listing) and measured — never split into a path that reads gone"
+  },
+  {
+    "name": "R2-CX-M1: one checkout counted once per item carrying it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if keys and keys <= seen:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
+  },
+  {
+    "name": "R2-CX-M1: a worktree reading carries no checkout key",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "| ({\"key\": _wt_key(e[\"worktree\"])} if e[\"worktree\"].get(\"path\") else {})",
+        "| {}"
+      ]
+    ],
+    "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
+  },
+  {
+    "name": "R2-CX-M1: the recap counts running items, not checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    run = _running_count(items)\n",
+        "    run = sum(bool(x.get(\"running\")) for x in items)\n"
+      ]
+    ],
+    "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
+  },
+  {
+    "name": "R2-CX-M1: owed read as the items less the running checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{sum(not x.get('running') for x in items)} owed",
+        "{len(items) - run} owed"
+      ]
+    ],
+    "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
   }
 ]
