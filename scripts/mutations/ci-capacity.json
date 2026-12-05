@@ -3415,5 +3415,44 @@
     "expect": [
       "T5 row 32: six spliced spellings of a start are each a deny naming PR #9"
     ]
+  },
+  {
+    "name": "T5: the hook's trust check is skipped (a foreign cwd reaches the classifier)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            elif not trusted(cwd):\n",
+        "            elif False and not trusted(cwd):\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 33: in a foreign repository (config that leaves a marker) the hook answers nothing and runs no git there; the same command in this repository's worktree is a deny naming PR #9"
+    ]
+  },
+  {
+    "name": "T5: _in_home trusts every resolvable cwd",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return mine is not None and ours is not None and mine == ours\n",
+        "    return mine is not None and ours is not None\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 33: in a foreign repository (config that leaves a marker) the hook answers nothing and runs no git there; the same command in this repository's worktree is a deny naming PR #9"
+    ]
+  },
+  {
+    "name": "T5: --fail-hook skips the trust check",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not trusted(cwd):\n            return None  ",
+        "        if False and not trusted(cwd):\n            return None  "
+      ]
+    ],
+    "expect": [
+      "T5 row 33: in a foreign repository (config that leaves a marker) the hook answers nothing and runs no git there; the same command in this repository's worktree is a deny naming PR #9"
+    ]
   }
 ]

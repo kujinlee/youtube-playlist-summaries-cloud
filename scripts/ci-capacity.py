@@ -43,7 +43,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
-    python3 scripts/ci-capacity.py --self-test  # 647 cases
+    python3 scripts/ci-capacity.py --self-test  # 648 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2336,8 +2336,41 @@ def _parsed_starts(command: str, ci_yml: Optional[Path]) -> list:
     return classify(command, None, [], [], no_call, ci_yml=ci_yml, resolve=False)
 
 
+# Task 5 Step 6 (security review): the hook runs in whatever directory the session is in, BEFORE any permission prompt,
+# and its classifier runs git there (`rev-parse`, `fetch`, `merge-tree`). A repository's own .git/config can make git
+# run a program (core.fsmonitor, core.sshCommand, a credential helper), so a session that cd's into a foreign clone
+# would run that clone's config. The gate is about THIS repository's CI only, so a cwd in another repository gets NO
+# answer (no deny, no admit) and no git or gh call beyond the one hardened probe below.
+_FOREIGN_GIT_ENV = ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT")
+
+
+def _git_common_dir_of(path: str) -> Optional[str]:
+    """The real path of `path`'s git common dir, or None when it cannot be resolved. The probe reads no system config
+    and turns fsmonitor off; `rev-parse` itself starts no configured program."""
+    env = {k: v for k, v in os.environ.items() if k not in _FOREIGN_GIT_ENV and not k.startswith("GIT_CONFIG_KEY_")
+           and not k.startswith("GIT_CONFIG_VALUE_")}
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    try:
+        r = subprocess.run(["git", "-c", "core.fsmonitor=", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           cwd=path, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    out = r.stdout.strip()
+    return os.path.realpath(out) if r.returncode == 0 and out else None
+
+
+def _in_home(cwd: str, home: Optional[str] = None) -> bool:
+    """True when `cwd` is in this hook's own repository (any of its worktrees): the same git common dir as
+    CLAUDE_PROJECT_DIR, or, without it, as this script's checkout. A cwd that cannot be resolved (not a repository,
+    gone, unreadable) is NOT this repository's to judge, so it is False too: the hook stays silent rather than run
+    git there, and a gate that cannot place the cwd has no CI of this repository to protect."""
+    mine = _git_common_dir_of(cwd)
+    ours = _git_common_dir_of(home or os.environ.get("CLAUDE_PROJECT_DIR") or str(ROOT))
+    return mine is not None and ours is not None and mine == ours
+
+
 def hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
-         limit: Optional[int] = None, ci_yml: Optional[Path] = None) -> str:
+         limit: Optional[int] = None, ci_yml: Optional[Path] = None, trusted: Callable = _in_home) -> str:
     """`--hook`: the PreToolUse JSON in, the answer's JSON text out ("" prints nothing). Every path ends in
     `_answer_of`: the override is read FIRST, as a plain string test, so no failure after it can lose it."""
     ok, command, cwd, tool_use_id, tool_name = _hook_input(text)
@@ -2360,6 +2393,8 @@ def hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: O
         if starts == "some":
             if cwd is None:
                 reason = "the hook input names no working directory"
+            elif not trusted(cwd):
+                return ""                                         # another repository: not this gate's (no git there)
             else:
                 try:
                     outcome, _, lines = reserve_command(
@@ -2376,7 +2411,7 @@ def hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: O
 
 
 def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
-              err=lambda line: print(line, file=sys.stderr)) -> None:
+              err=lambda line: print(line, file=sys.stderr), trusted: Callable = _in_home) -> None:
     """`--fail-hook` (P15, measured in Step 1): the PostToolUseFailure JSON in. A failed command that held exactly ONE
     counting start releases every reservation carrying its `tool_use_id`; a compound command's reservations stay to
     RESERVATION_TTL_S (its first part may have started). Prints nothing on stdout; a failure is one stderr line."""
@@ -2386,6 +2421,8 @@ def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), n
             return None
         if sum(1 for s in _parsed_starts(command, None) if s.counts) != 1:
             return None
+        if not trusted(cwd):
+            return None                                          # another repository: no git there (see _in_home)
 
         def edit(held):
             kept = [r for r in held if r.tool_use_id != tool_use_id]
@@ -4727,11 +4764,15 @@ def _task4_cases(case, part: str = "all") -> None:
 
     if own("t4e"):
         # ---- R1-CX-M2: two real processes race on the HOOK path, against one lock ----
+        # The loser waits on the winner's lock: under load the winner can hold it past LOCK_DEADLINE_S and the
+        # loser ends CANNOT RUN (rc 2), not REFUSE (Step 6: 1 in 6 suites at load ~160, the cause row 3 had), so the
+        # racers get the long deadline row 3's asker3 uses; the race itself is unchanged.
         racer = ("import importlib.util, sys\n"
                  "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
                  "s.loader.exec_module(m)\n"
+                 "m.LOCK_DEADLINE_S = 120.0\n"
                  "try:\n"
-                 "    v = m.reserve_command('gh pr create --fill', sys.argv[2], m.deadline_run(), float(sys.argv[3]), "
+                 "    v = m.reserve_command('gh pr create --fill', sys.argv[2], m.deadline_run(120.0), float(sys.argv[3]), "
                  "False, 'race', None, 1, ci_yml=sys.argv[4])[0]\n"
                  "except Exception as e:\n"
                  "    print(e); sys.exit(2)\n"
@@ -4752,7 +4793,7 @@ def _task4_cases(case, part: str = "all") -> None:
         hrcs = []
         for a_, b_ in hprocs:
             try:
-                hrcs.append(sorted((a_.wait(timeout=60), b_.wait(timeout=60))))
+                hrcs.append(sorted((a_.wait(timeout=260), b_.wait(timeout=260))))
             except subprocess.TimeoutExpired:
                 a_.kill(), b_.kill()
                 hrcs.append("timeout")
@@ -4954,13 +4995,18 @@ def _task5_cases(case, part: str = "all") -> None:
         except (OSError, ValueError):
             return None
 
+    def home_of(c):
+        """The fixtures' trust: a cwd in w, w3 or w4 is this hook's home (the real check, `_in_home`, run against
+        each fixture repository); anything else gets no answer (row 33)."""
+        return any(_in_home(c, home=str(h)) for h in (w, w3, w4))
+
     def H(cmd, cwd=w, tuid="tu1", tool="Bash"):
         return json.dumps({"session_id": "s", "hook_event_name": "PreToolUse", "tool_name": tool, "cwd": str(cwd),
                            "tool_use_id": tuid, "tool_input": {"command": cmd}})
 
     def hk(cmd, cwd=w, limit=1, run=None, tuid="tu1", now=AT, text=None):
         return safe(hook, H(cmd, cwd, tuid) if text is None else text, run_of=lambda c: run or frun, now=now,
-                    limit=limit, ci_yml=ci)
+                    limit=limit, ci_yml=ci, trusted=home_of)
 
     def kind(out):
         """("none",) for no output, ("deny", reason), ("admit", context), or what was wrong with it."""
@@ -5138,7 +5184,7 @@ def _task5_cases(case, part: str = "all") -> None:
 
         def no_runner(c):
             raise RuntimeError("the runner could not be built")
-        out = safe(hook, H("gh pr create"), run_of=no_runner, now=AT, limit=1, ci_yml=ci)
+        out = safe(hook, H("gh pr create"), run_of=no_runner, now=AT, limit=1, ci_yml=ci, trusted=home_of)
         case("T5 row 15c: a runner that crashes is the NOT RUN deny naming RuntimeError, not an unreadable command",
              (denies_naming(out, "NOT RUN", "RuntimeError"), NOT_READ in str(kind(out))), (True, False))
 
@@ -5196,12 +5242,12 @@ def _task5_cases(case, part: str = "all") -> None:
         hk("gh pr create", limit=3, tuid="t1")
         hk(f"{push} origin other", limit=3, tuid="t2")
         before = sorted(r["tool_use_id"] for r in recs(w) or [])
-        safe(fail_hook, H("gh pr create", tuid="t1"), run_of=lambda c: frun, now=AT)
+        safe(fail_hook, H("gh pr create", tuid="t1"), run_of=lambda c: frun, now=AT, trusted=home_of)
         case("T5 row 19: --fail-hook for t1 (one start) releases t1's record and keeps t2's",
              (before, sorted(r["tool_use_id"] for r in recs(w) or [])), (["t1", "t2"], ["t2"]))
         fresh(w)
         hk(two, limit=3, tuid="t3")
-        safe(fail_hook, H(two, tuid="t3"), run_of=lambda c: frun, now=AT)
+        safe(fail_hook, H(two, tuid="t3"), run_of=lambda c: frun, now=AT, trusted=home_of)
         case("T5 row 20: --fail-hook for a compound command keeps both its records",
              sorted(r["kind"] for r in recs(w) or []), ["pr-create", "push"])
 
@@ -5276,6 +5322,33 @@ def _task5_cases(case, part: str = "all") -> None:
         case("T5 row 32: six spliced spellings of a start are each a deny naming PR #9",
              [denies_naming(hk(c), "PR #9") for c in spliced], [True] * 6)
 
+        # row 33 (security review, Step 6): a cwd in ANOTHER repository gets no answer and no git call there. Its
+        # config would run a program (fsmonitor on any index read, sshCommand on the fetch) that leaves a marker.
+        fr = T / "foreign"
+        g(T, "init", "-q", "-b", "master", str(fr))
+        (fr / "f.txt").write_text("f\n")
+        g(fr, "add", "f.txt")
+        g(fr, "commit", "-q", "-m", "f")
+        g(fr, "checkout", "-q", "-b", "zzz")
+        marker, evil = T / "foreign-ran", T / "evil.sh"
+        evil.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+        evil.chmod(0o755)
+        g(fr, "remote", "add", "origin", "ssh://git@example.invalid/o/r")
+        g(fr, "config", "core.fsmonitor", str(evil))
+        g(fr, "config", "core.sshCommand", str(evil))
+        setw(AT_LIMIT)
+        fresh(w)
+        calls.clear()
+        foreign = [kind(hk(c, cwd=fr))[0] for c in ("gh pr create", f"{push} origin zzz")]
+        safe(fail_hook, H("gh pr create", cwd=fr), run_of=lambda c: frun, now=AT, trusted=home_of)
+        touched = [a for a in calls if str(fr) in " ".join(a) or os.path.realpath(fr) in " ".join(a)]
+        ran, n_calls = marker.exists(), len(calls)
+        control = denies_naming(hk("gh pr create"), "PR #9")
+        case("T5 row 33: in a foreign repository (config that leaves a marker) the hook answers nothing and runs no "
+             "git there; the same command in this repository's worktree is a deny naming PR #9",
+             (foreign, ran, n_calls, touched, control, _in_home(str(fr)), _in_home(str(w), home=str(w))),
+             (["none", "none"], False, 0, [], True, False, True))
+
     if own("t5b"):
         # ---- processes: the REAL wrapper, the REAL script, a fake gh executable on the case's own PATH ----
         bindir = T / "bin"
@@ -5294,7 +5367,7 @@ def _task5_cases(case, part: str = "all") -> None:
 
         def env(data):
             e = {k: v for k, v in os.environ.items() if k not in (OVERRIDE, "GH_REPO")}
-            e.update(PATH=PATH, CI_CAP_FAKE=str(fake(data)))
+            e.update(PATH=PATH, CI_CAP_FAKE=str(fake(data)), CLAUDE_PROJECT_DIR=str(w))   # w is the hook's home here
             return e
 
         def run_wrapper(path, text, data):
@@ -5373,7 +5446,7 @@ def _task5_cases(case, part: str = "all") -> None:
             for p in (w, w3):
                 fresh(p)
                 log.write_text("")
-                hook(H("gh pr create", cwd=p), now=AT, limit=1, ci_yml=ci)
+                hook(H("gh pr create", cwd=p), now=AT, limit=1, ci_yml=ci, trusted=home_of)
                 seen.append(sorted(set(log.read_text().split())) == [os.path.realpath(p)])
         finally:
             for k, v in saved.items():
