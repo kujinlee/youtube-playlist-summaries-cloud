@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "runner_slots": {"value": 20, "source": "RECORDED, ci.yml (PR #445)"},
-  "heavy_jobs_per_heavy_run": {"value": 50, "source": "MEASURED, ci.yml: verify + 49 shards"},
+  "heavy_jobs_per_heavy_run": {"value": 53, "source": "MEASURED, ci.yml: verify + 52 shards"},
   "heavy_runs_in_flight": {"limit": 1, "source": "a decision, spec section 9 Q1"},
   "not_limited": [
     {"what": "a push to master", "jobs": 2, "source": "MEASURED, the two workflow files"},

@@ -16,6 +16,13 @@ BOUND (spec §5.4), stated: the gate is a best-effort choke point on the command
 NOT covered, each by name: a `git push` or `gh` call inside any other script, behind a shell alias or
 function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; a
 scheduled run. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
+OUTSIDE HOME every spelled start is `unread` (plan P18/P19; Phase 6 of repo-trust, 2026-12-05): a start is read
+precisely only when its place is POSITIVELY home (a directory one of home's worktrees holds, or a `gh -R` /
+`GH_REPO` value naming home's repository); anything else, including "cannot tell", counts, is refused at the limit
+naming the override, and writes no reservation below it. No destination is read: another clone of home and another
+repository's CI are not distinguished, and ALLOW_CI_OVER_CAPACITY=1 is the exit for unrelated work at the limit.
+The hook's environment is not the Bash shell's: a GIT_* or GH_REPO the shell exports is invisible to it, and under
+this rule that only ever turns a precise read into `unread`.
 
 REPLACING ITS OWN RUN is ALLOW-LISTED, never modelled: only `git push origin <one refspec>` of the shapes `<name>`,
 `refs/heads/<name>`, `HEAD`, `HEAD:<name>`, `<name>:<name>` (optional `+`), a plain branch name, no global option
@@ -43,7 +50,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
-    python3 scripts/ci-capacity.py --self-test  # 657 cases
+    python3 scripts/ci-capacity.py --self-test  # 662 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -110,11 +117,6 @@ IN_FLIGHT_STATUSES = ("queued", "in_progress", "waiting", "requested", "pending"
 
 class CannotRun(Exception):
     """The gate cannot answer. Exit 2; never a pass."""
-
-
-class UnknownDestination(CannotRun):
-    """Task 5 r2 fold (R2-CX-B3): a start outside home whose destination could be home's remote, but whose repository's
-    configuration can redirect it (or names it by an expansion). The hook denies it as unknown; the override applies."""
 
 
 class WorkflowRun(NamedTuple):
@@ -278,7 +280,7 @@ LIGHT_INCOMPLETE = "light runs: the list may be incomplete"
 # run from configuration: fsmonitor (any index read), the `ext::` transport (fetch), the hooks directory (fetch runs
 # `reference-transaction` when it updates a ref, measured git 2.49). Left as configured: the transport of THIS
 # repository's own origin (`core.sshCommand`, a credential helper) — only home's config reaches a call now (Task 5 r1
-# fold: a start outside home makes no call), and the fetch needs it.
+# fold; Phase 6 of repo-trust: a start outside home is `unread` and makes no call), and the fetch needs it.
 GIT_HARDENING = ("-c", "core.fsmonitor=", "-c", "protocol.ext.allow=never", "-c", "core.hooksPath=/dev/null")
 
 
@@ -1464,52 +1466,28 @@ def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optio
     (`-c`, `--config-env`, `--git-dir`, `--work-tree`, …) changes what git resolves, so before a `push` it is doubt
     (round-1 fold: R1-CL-B3, R1-CL-L1)."""
     pushes = any(w.lit == "push" for w in rest)
+
+    def doubt():                                                 # Phase 6 (repo-trust): not positively home, no call
+        outside = cwd is not None and ctx.home is not None and not ctx.home.holds(cwd)
+        return [_unread()] if outside else [_doubt("push")]
     i = 0
     while i < len(rest):
         w = rest[i].lit
         if w is None:
-            return [_doubt("push")] if pushes else None
+            return doubt() if pushes else None
         if w == "-C":
             d = rest[i + 1].lit if i + 1 < len(rest) else None
             cwd = os.path.join(cwd, d) if cwd is not None and d and not d.startswith("~") else None
             i += 2
         elif w.startswith("-"):
-            return [_doubt("push")] if pushes else None
+            return doubt() if pushes else None
         else:
             break
     if i >= len(rest) or rest[i].lit != "push":
         return None
     if cwd is not None and ctx.home is not None and not ctx.home.holds(cwd):
-        if not ctx.home.reaches(cwd, _push_remote(rest[i + 1:], cwd)):
-            return []                                            # Task 5 r1 fold: another repository's push, no call
-        return [_doubt("push")]                                  # r2 fold (R2-CX-B3): home's remote from another clone
+        return [_unread()]                                       # Phase 6 (repo-trust): not positively home, no call
     return _read_push(rest[i + 1:], cwd, ctx, resolve)
-
-
-_PUSH_NOVALUE = _PUSH_FLAGS + ("-d", "--delete", "--all", "--mirror", "--tags", "--prune", "--no-signed")
-
-
-def _push_remote(args: list, where: str) -> Optional[str]:
-    """The `<repository>` word of a `git push` outside home (r2 fold, R2-CX-B3): the first positional, or `--repo`'s
-    value; None when git would choose it from configuration (no positional, or an option the reader does not model
-    before it), which `Home.reaches` answers for EVERY remote. A word built by an expansion is UnknownDestination."""
-    i = 0
-    while i < len(args):
-        w = args[i].lit
-        if w is None or args[i].glob:
-            raise UnknownDestination(f"the destination of a push in {where} is unknown: a word of it is an expansion "
-                                     "or a glob, so it may name this repository's remote")
-        if w == "--repo" or w.startswith("--repo="):
-            return w.split("=", 1)[1] if "=" in w else (args[i + 1].lit if i + 1 < len(args) else None)
-        if w == "--":
-            return args[i + 1].lit if i + 1 < len(args) else None
-        if w.startswith("-"):
-            if w not in _PUSH_NOVALUE and not w.startswith("--force-with-lease="):
-                return None                                      # an option not modelled: every remote is asked
-            i += 1
-            continue
-        return w
-    return None
 
 
 # `gh` subcommands read by step 4: the NON-STARTING allowlist, and the starting ones. Any other subcommand of
@@ -1651,37 +1629,38 @@ def _gh_repo(prefix: list) -> tuple:
 
 
 def _gh_place(rest: list, cwd: Optional[str], ctx: _Ctx, prefix: tuple = ()) -> tuple:
-    """(other, cwd) for a `gh pr|run|workflow` start (Task 5 r1 fold): `other` when it acts on a repository that is
-    not home (`-R`/`--repo` naming another, or no such option and a directory outside home), so it is not this gate's
-    and makes no call; else the directory its branch is read in: cwd when home holds it, None when it does not (a
-    `-R` naming home from outside reads nothing there) or the repository named cannot be placed (a counting start
-    with no branch). r2 fold: the repository is `-R`, else GH_REPO (R2-CX-B2, `_gh_repo`), else the directory's; a
-    directory outside home is home's when one of its remotes names home's remote (R2-CX-B3, `Home.reaches`)."""
+    """(home, cwd) for a `gh pr|run|workflow` start. Phase 6 (repo-trust): `home` only when the place is POSITIVELY
+    home: a `-R`/`--repo` value `Home.names` confirms; with no `-R`, a directory home holds, or a GH_REPO (`_gh_repo`)
+    naming home. GH_REPO may only ADD home: naming another, or unreadable, it changes nothing. Not home is `unread`
+    (counted, never a silent exit). `cwd` is the directory the branch is read in: cwd when home holds it, else None
+    (a counting start with no branch). An unplaced directory (cwd None) stays as before: home's, with no branch."""
     if ctx.home is None:
-        return False, cwd
-    found, value = _option(rest, ("-R", "--repo"))
-    if not found:
-        found, value = _gh_repo(list(prefix))
+        return True, cwd
     inside = cwd is not None and ctx.home.holds(cwd)
+    found, value = _option(rest, ("-R", "--repo"))
     if found:
-        named = ctx.home.names(value)
-        return named is False, (cwd if inside else None)
-    if cwd is None or inside:
-        return False, cwd
-    return not ctx.home.reaches(cwd, None), None
+        return ctx.home.names(value) is True, (cwd if inside else None)
+    if inside or cwd is None:
+        return True, cwd
+    found, value = _gh_repo(list(prefix))
+    return found and ctx.home.names(value) is True, None
 
 
 def _read_gh(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, prefix: tuple = ()) -> Optional[list]:
-    """`gh …` after its command word: the starts it makes, or None (not a start)."""
+    """`gh …` after its command word: the starts it makes, or None (not a start). Phase 6 (repo-trust): a start whose
+    place is not positively home (`_gh_place`) is `[_unread()]`, never `[]`."""
+    home, place = _gh_place(rest, cwd, ctx, prefix)
+    got = _read_gh_argv(rest, place, ctx, resolve)
+    return [_unread()] if got and not home else got
+
+
+def _read_gh_argv(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
     doubt = [_doubt(GH_DOUBT)]
     i = _gh_skip(rest, 0)
     if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
         return doubt                                              # an unknown option, or no command word
     cmd = rest[i].lit
     if cmd in _GH_STARTS:
-        other, cwd = _gh_place(rest, cwd, ctx, prefix)
-        if other:
-            return []                                            # Task 5 r1 fold: another repository's gh, no call
         i = _gh_skip(rest, i + 1)
         if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
             return doubt
@@ -2458,14 +2437,14 @@ def _seg_override(s: _Seg) -> bool:
     return any(w.lit == OVERRIDE + "=1" for w in s.words[:_skip(s.words)])
 
 
-def _override(command: str, every: bool = False) -> bool:
-    """True when `ALLOW_CI_OVER_CAPACITY=1` is a leading assignment of a segment that spells a start (`every`: of EACH
-    segment that spells one, r2 fold R2-CX-B4, for a command whose starts could not be listed)."""
+def _override(command: str) -> bool:
+    """True when `ALLOW_CI_OVER_CAPACITY=1` is a leading assignment of a segment that spells a start (the hook's answer
+    when the starts could not be listed; otherwise each start carries its own, r2 fold R2-CX-B4)."""
     try:
         segs, bad, _ = _parse(command)
         if not bad:
             spelled = [s for s in _walk(segs) if has_trigger(s.text)]
-            return bool(spelled) and (all if every else any)(_seg_override(s) for s in spelled)
+            return any(_seg_override(s) for s in spelled)
     except Exception:                                            # noqa: BLE001 - a parser crash keeps the fallback
         pass
     return bool(_OVERRIDE_AT.search(command))
@@ -2474,8 +2453,8 @@ def _override(command: str, every: bool = False) -> bool:
 # Task 5 Step 6 (security review), r1 fold (CL-B1, CL-B2, CX-B2, CL-L2): the hook runs BEFORE any permission prompt
 # and its classifier runs git (`rev-parse`, `fetch`, `merge-tree`). A repository's own .git/config can make git run a
 # program, so the gate runs git only in HOME, this hook's own clone, and decides that PER START, on the directory the
-# start resolves to (after `cd` and `git -C`) or the repository it names (`gh -R`): a start outside home is not this
-# gate's (no answer, no call); a start in home is gated whatever directory the session was in. Placing a directory
+# start resolves to (after `cd` and `git -C`) or the repository it names (`gh -R`): a start not positively home is
+# `unread` (counted, refused at the limit, no reservation, no call; Phase 6 of repo-trust); a start in home is gated whatever directory the session was in. Placing a directory
 # runs no git there: it is home when the nearest ancestor holding a `.git` is one of home's worktrees, compared by
 # device and inode after resolving symlinks (so letter case and links name the same directory). Home itself is read
 # with the hardened git of `child_env` and GIT_HARDENING.
@@ -2548,97 +2527,6 @@ class Home:
         key = _gh_repo_key(value)
         return None if key is None or self.repo is None else key == self.repo
 
-    def reaches(self, path: str, remote: Optional[str]) -> bool:
-        """Task 5 r2 fold (R2-CX-B3): the gate guards home's REMOTE, not its checkouts. Whether a start in `path`, a
-        directory outside home, reaches home's remote: its repository's remote `remote` (EVERY remote when None), or
-        `remote` itself as a URL, names `self.repo` after `_repo_key` (scheme, ssh and scp forms, `.git`, case).
-        The configuration is read as DATA only (`_foreign_config`): no git runs with that repository as its
-        repository. A key that can redirect a destination (`include*`, `url.*.insteadOf`, `url.*.pushInsteadOf`,
-        `remote.*.pushurl`) is UnknownDestination. No repository at `path`, or no readable remote of home: False."""
-        if self.repo is None:
-            return False
-        entries = _foreign_config(self.top, path)
-        if entries is None:
-            return False                                          # no repository there: git starts nothing
-        for key, _ in entries:
-            low = key.lower()                                     # git prints section and name lowercased; not
-            if low.startswith(("include.", "includeif.")) or (low.startswith("url.") and low.endswith(  # a subsection
-                    (".insteadof", ".pushinsteadof"))) or (low.startswith("remote.") and low.endswith(".pushurl")):
-                raise UnknownDestination(f"the destination of a start in {path} is unknown: its git configuration sets "
-                                         f"{key}, which can redirect it to this repository's remote")
-        urls = {}
-        for key, value in entries:
-            if key.startswith("remote.") and key.endswith(".url") and value is not None:
-                urls.setdefault(key[len("remote."):-len(".url")], []).append(value)
-        if remote is None:
-            named = [u for us in urls.values() for u in us]
-        else:
-            named = urls.get(remote, [remote])                   # a word that is no remote's name is a URL to git
-        return any(_repo_key(u) == self.repo for u in named)
-
-
-def _gitdir_of(path: str) -> Optional[tuple]:
-    """(gitdir, common dir) of the repository git would find from `path`, by READING the filesystem (a `.git`
-    directory, a `.git` file's `gitdir:` line, a gitdir's `commondir`, or a bare repository's own directory); None when
-    there is none. Nothing is executed."""
-    try:
-        p = os.path.realpath(path)
-    except (OSError, ValueError):
-        return None
-    while True:
-        dot = os.path.join(p, ".git")
-        gd = None
-        if os.path.isdir(dot):
-            gd = dot
-        elif os.path.isfile(dot):
-            try:
-                line = Path(dot).read_text(errors="replace").splitlines()[0]
-            except (OSError, IndexError):
-                line = ""
-            if not line.startswith("gitdir: "):
-                raise UnknownDestination(f"the destination of a start in {path} is unknown: {dot} is not a gitdir link")
-            gd = os.path.join(p, line[len("gitdir: "):])
-        elif all(os.path.exists(os.path.join(p, n)) for n in ("HEAD", "objects", "refs")):
-            gd = p                                                # a bare repository
-        if gd is not None:
-            common = gd
-            try:
-                common = os.path.join(gd, Path(gd, "commondir").read_text().strip())
-            except OSError:
-                pass
-            return gd, common
-        parent = os.path.dirname(p)
-        if parent == p:
-            return None
-        p = parent
-
-
-def _foreign_config(top: str, path: str) -> Optional[list]:
-    """(key, value) pairs of the configuration of the repository at `path` (its common `config` and the gitdir's
-    `config.worktree`), or None when there is no repository there. READ AS DATA (r2 fold, R2-CX-B3): `git config
-    --file <f> --no-includes --list -z`, run in HOME (`_home_git`: home's own trusted config, no GIT_* variable, the
-    hardened `-c` set). `--file` reads that one file and `--no-includes` opens no other; listing configuration runs no
-    program (no transport, hook, fsmonitor, credential helper or pager: stdout is a pipe), and the repository git
-    discovers is home, never this one. A file that exists but cannot be read is UnknownDestination."""
-    found = _gitdir_of(path)
-    if found is None:
-        return None
-    gd, common = found
-    out = []
-    for f in (os.path.join(common, "config"), os.path.join(gd, "config.worktree")):
-        if not os.path.lexists(f):
-            continue
-        rc, text, err = _home_git(top, "config", "--file", f, "--no-includes", "--list", "-z")
-        if rc == 0:
-            for rec in text.split("\0"):
-                if rec:
-                    k, _, v = rec.partition("\n")
-                    out.append((k, v if "\n" in rec else None))
-            continue
-        raise UnknownDestination(f"the destination of a start in {path} is unknown: its git configuration {f} "
-                                 f"could not be read ({' '.join(str(err).split())[:160]})")
-    return out
-
 
 def hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
          limit: Optional[int] = None, ci_yml: Optional[Path] = None, home: Optional[str] = None) -> str:
@@ -2663,12 +2551,9 @@ def hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: O
             try:
                 counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]
                 if not counting:
-                    starts = "none"                               # nothing counts, or only another repository's
+                    starts = "none"                               # nothing counts
                 else:
                     override = all(s.override for s in counting)  # r2 fold (R2-CX-B4): each start's own prefix
-            except UnknownDestination as exc:                    # r2 fold (R2-CX-B3): denied as unknown
-                starts, reason = "unknown", " ".join(str(exc).split())[:400]
-                override = _override(command, every=True)
             except Exception as exc:                             # noqa: BLE001 - a parser crash is UNKNOWN (row 27)
                 starts, reason = "unknown", _crash(exc)
         outcome, lines = "CANNOT", []
@@ -2703,7 +2588,7 @@ def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), n
             return None
         place = Home.of(home)
         if sum(1 for s in _parsed_starts(command, None, cwd, place) if s.counts) != 1:
-            return None                                          # none in home (another repository's), or several
+            return None                                          # none, or several
         at = cwd if place.holds(cwd) else place.top
 
         def edit(held):
@@ -2904,7 +2789,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 50, read from the workflow", ci_heavy_jobs(ci_text), 50)
+    case("row 9: verify + ci.yml's shard list is 53, read from the workflow", ci_heavy_jobs(ci_text), 53)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -2935,18 +2820,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 50)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 53)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 51
-    case("row 9: a table whose 50 became 51 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 51, workflow 50"])
-    case("row 9: a shard added to ci.yml's list is drift on the 50",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 54
+    case("row 9: a table whose 53 became 54 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 54, workflow 53"])
+    case("row 9: a shard added to ci.yml's list is drift on the 53",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 50, workflow 51"])
+         ["heavy_jobs_per_heavy_run: table 53, workflow 54"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -5563,13 +5448,23 @@ def _task5_cases(case, part: str = "all") -> None:
         case("T5 row 20: --fail-hook for a compound command keeps both its records",
              sorted(r["kind"] for r in recs(w) or []), ["pr-create", "push"])
 
-        # row 22: a gh global option reaches the gate
+        # row 22: a gh global option reaches the gate. Phase 6 (repo-trust): -R that Home.names does not confirm is unread
         setw(AT_LIMIT)
         fresh(w4)
+        fresh(w)
+        at22 = (denies_naming(hk("gh -R owner/repo pr create --fill", cwd=w4), "PR #9"),
+                denies_naming(hk("gh -R owner/repo pr create --fill"), "PR #9", "ALLOW_CI_OVER_CAPACITY=1"))
+        setw([])
+        below22 = []
+        for cmd, at, home_dir in (("gh -R owner/repo pr create --fill", w4, w4), ("gh -R other/x pr create --fill", w4, w4),
+                                  ("gh -R owner/repo pr create --fill", w, w)):
+            fresh(home_dir)
+            below22.append((kind(hk(cmd, cwd=at))[0], len(recs(home_dir) or [])))
+        setw(AT_LIMIT)
         case("T5 row 22: gh -R owner/repo pr create --fill at the limit is a deny naming PR #9 in the clone whose origin "
-             "is owner/repo (w4); from w (another origin) it is not this gate's: nothing",
-             (denies_naming(hk("gh -R owner/repo pr create --fill", cwd=w4), "PR #9"),
-              kind(hk("gh -R owner/repo pr create --fill"))[0]), (True, "none"))
+             "is owner/repo (w4), and from w (another origin, so unread) a deny naming PR #9 and the override; below the "
+             "limit the confirmed one reserves in w4, while -R other/x in w4 and -R owner/repo in w write nothing",
+             (at22, below22), ((True, True), [("none", 1), ("none", 0), ("none", 0)]))
 
         # row 27: a parser crash is UNKNOWN, and the override still passes
         real_parse = g_["_parse"]
@@ -5584,6 +5479,16 @@ def _task5_cases(case, part: str = "all") -> None:
              (got[0][0], "NOT RUN" in str(got[0]), got[1][0], "NOT RUN" in str(got[1]), got[2]),
              ("deny", True, "admit", True, ""))
         case("T5 row 27 (control): without the crash gh pr merge prints nothing", hk("gh pr merge 7 --squash"), "")
+        real_starts = g_["_starts"]
+        g_["_starts"] = boom
+        try:
+            seg = [kind(hk("ALLOW_CI_OVER_CAPACITY=1 echo x && gh pr merge 7 --squash"))[0],
+                   kind(hk("echo x && ALLOW_CI_OVER_CAPACITY=1 gh pr merge 7 --squash"))[0]]
+        finally:
+            g_["_starts"] = real_starts
+        case("T5 row 27 (override reader): when the starts cannot be listed, the override counts only on a segment that "
+             "spells a start: on `echo` it is the NOT RUN deny; on the gh segment it is admitted",
+             seg, ["deny", "admit"])
 
         # row 28: one mapping, every cell
         A, D = "admit", "deny"
@@ -5660,25 +5565,30 @@ def _task5_cases(case, part: str = "all") -> None:
             return [a for a in calls if str(fr) in " ".join(a) or os.path.realpath(fr) in " ".join(a)]
         fresh(w)
         calls.clear()
-        foreign = [kind(hk(c, cwd=fr))[0] for c in ("gh pr create", f"{push} origin zzz")]
+        foreign = [denies_naming(hk(c, cwd=fr), "PR #9", "ALLOW_CI_OVER_CAPACITY=1")
+                   for c in ("gh pr create", f"{push} origin zzz")]
         safe(fail_hook, H("gh pr create", cwd=fr), run_of=lambda c: frun, now=AT, home=str(w))
-        touched, n_calls = naming_fr(), len(calls)
+        touched = naming_fr()
         # from HOME, a start that moves into the foreign repository (the reviewers' variants, CL-B1)
         into = [f"cd {fr} && {push} origin feat", f"git -C {fr} {P} origin feat", f"git -C {fr} {P} origin HEAD:feat"]
         setw([])                                       # below the limit: the old code fetched in fr (feat has PR #5)
-        calls.clear()
+        fresh(w)
         moved = [kind(hk(c))[0] for c in into]
+        foreign_below = [kind(hk(c, cwd=fr))[0] for c in ("gh pr create", f"{push} origin zzz")]
+        below_body = w_body()
+        setw(AT_LIMIT)
+        moved_at = [denies_naming(hk(c), "PR #9", "ALLOW_CI_OVER_CAPACITY=1") for c in into]
         moved_touched = naming_fr()
         ran = marker.exists()
-        setw(AT_LIMIT)
         control = denies_naming(hk("gh pr create"), "PR #9")
         place = safe(Home.of, str(w))
-        case("T5 row 33: a start in a foreign repository (config that leaves a marker) gets no answer and no git call "
-             "naming it, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); the same command in home is a "
-             "deny naming PR #9",
-             (foreign, n_calls, touched, moved, moved_touched, ran, control,
+        case("T5 row 33 (Phase 6 of repo-trust): a start in a foreign repository (config that leaves a marker) is "
+             "unread: at the limit a deny naming PR #9 and the override, from its own cwd and from home (cd F &&, git -C "
+             "F, HEAD:feat); below it nothing printed and nothing written; no git call names it and no marker; the same "
+             "command in home is a deny naming PR #9",
+             (foreign, touched, moved, foreign_below, below_body, moved_at, moved_touched, ran, control,
               getattr(place, "holds", lambda p: "raised")(str(fr)), getattr(place, "holds", lambda p: "raised")(str(w))),
-             (["none", "none"], 0, [], ["none"] * 3, [], False, True, False, True))
+             ([True, True], [], ["none"] * 3, ["none"] * 2, "[]", [True] * 3, [], False, True, False, True))
         # from OUTSIDE home (a foreign repository, or a directory in no repository), a start resolved to home (CL-B2,
         # CX-B2): gated, denied at the limit, and still no git call naming the outside directory
         setw(AT_LIMIT)
@@ -5741,8 +5651,30 @@ def _task5_cases(case, part: str = "all") -> None:
             def naming(*dirs):
                 return [a for a in calls for d in dirs if str(d) in " ".join(a) or os.path.realpath(d) in " ".join(a)]
 
-            setw(AT_LIMIT)
-            # row 34 (B3): a second clone of home's remote, by home's own URL (w) and by GitHub's ssh form (w4)
+            def run_in(h, cmd, at):
+                return h4(cmd, at) if h == "4" else hk(cmd, cwd=at)
+
+            def bodies():
+                return (w_body(), resfile(w4).read_text())
+
+            def unread_both(items):
+                """Each (home, command, cwd) at the limit: a deny naming PR #9 and the override; below it: nothing
+                printed. Home's reservation files (w and w4) stay "[]" throughout."""
+                setw(AT_LIMIT)
+                fresh(w)
+                fresh(w4)
+                at = [denies_naming(run_in(*it), "PR #9", "ALLOW_CI_OVER_CAPACITY=1") for it in items]
+                at_bodies = bodies()
+                setw([])
+                below = [kind(run_in(*it))[0] for it in items]
+                below_bodies = bodies()
+                setw(AT_LIMIT)
+                return at, at_bodies, below, below_bodies
+
+            def unread_want(n):
+                return [True] * n, ("[]", "[]"), ["none"] * n, ("[]", "[]")
+
+            # row 34 (Phase 6): a second clone of home's remote is not positively home: unread
             clone2 = T / "clone2"
             g(T, "clone", "-q", str(origin), str(clone2))
             g(clone2, "checkout", "-q", "feat")
@@ -5753,32 +5685,23 @@ def _task5_cases(case, part: str = "all") -> None:
             linked, bare = T / "clone2-wt", T / "bare2.git"
             g(clone2, "worktree", "add", "-q", "-b", "wt", str(linked))
             g(T, "clone", "-q", "--bare", str(origin), str(bare))
-            fresh(w)
-            fresh(w4)
             calls.clear()
-            second = [denies_naming(hk(f"{push} origin feat", cwd=clone2), "PR #9"),
-                      denies_naming(hk(push, cwd=clone2), "PR #9"),
-                      denies_naming(hk(f"git -C {clone2} {P} origin feat"), "PR #9"),
-                      denies_naming(h4(f"{push} origin feat", sshclone), "PR #9"),
-                      denies_naming(h4(f"{push} git@github.com:owner/repo.git feat", plain), "PR #9"),
-                      denies_naming(h4(f"{push} https://GitHub.com/owner/REPO.git feat", plain), "PR #9"),
-                      denies_naming(h4("gh pr create --fill", sshclone), "PR #9"),
-                      denies_naming(h4(push, two), "PR #9"),
-                      denies_naming(hk(f"{push} origin wt", cwd=linked), "PR #9"),
-                      denies_naming(hk(f"{push} origin feat", cwd=bare), "PR #9")]
+            items34 = [("w", f"{push} origin feat", clone2), ("w", push, clone2), ("w", f"git -C {clone2} {P} origin feat", w),
+                       ("4", f"{push} origin feat", sshclone), ("4", f"{push} git@github.com:owner/repo.git feat", plain),
+                       ("4", f"{push} https://GitHub.com/owner/REPO.git feat", plain), ("4", "gh pr create --fill", sshclone),
+                       ("4", push, two), ("w", f"{push} origin wt", linked), ("w", f"{push} origin feat", bare)]
+            got34 = unread_both(items34)
             outside = naming(clone2, sshclone, plain, two, linked, bare)
-            case("T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push "
-                 "from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL "
-                 "differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, "
-                 "gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from "
-                 "a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny "
-                 "naming PR #9 at the limit, no git call naming them",
-                 (second, outside), ([True] * 10, []))
+            case("T5 row 34 (Phase 6 of repo-trust): home's remote from another clone is unread, never read as home: a "
+                 "push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp "
+                 "URL differs only in form and case, an explicit ssh and https URL argument from an unrelated "
+                 "repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, "
+                 "a push from a linked worktree of a clone and from a bare clone: each a deny naming PR #9 and the "
+                 "override at the limit, nothing printed below it, no reservation, no git call naming them",
+                 (got34, outside), (unread_want(10), []))
 
-            # row 35 (B3): an unrelated repository with a plain different remote is silent; a redirecting key is unknown
+            # row 35 (Phase 6): an unrelated repository, plain or redirecting, is unread; the override admits it
             calls.clear()
-            silent = [kind(h4(c, plain))[0] for c in (f"{push} origin feat", push, "gh pr create --fill")]
-            silent_calls = naming(plain)
             redirect = {
                 "insteadof": repo("insteadof", "foo:x", **{"url__https://github.com/owner/repo__insteadOf": "foo:"}),
                 "pushinsteadof": repo("pushinsteadof", "foo:x",
@@ -5788,26 +5711,31 @@ def _task5_cases(case, part: str = "all") -> None:
                 "include.path": repo("incl", "ssh://git@example.invalid/o/r", **{"include__path": str(T / "none.cfg")}),
                 "includeif": repo("inclif", "ssh://git@example.invalid/o/r",
                                   **{"includeIf__gitdir:**__path": str(T / "none.cfg")})}
-            unknown = [denies_naming(h4(f"{push} origin feat", r), "unknown", k) for k, r in redirect.items()]
-            unread = repo("unread", "ssh://git@example.invalid/o/r")
-            (unread / ".git" / "config").chmod(0)
+            nopush = repo("nopush", "https://github.com/owner/repo", **{"remote__origin__pushurl": "no_push"})
+            unreadable = repo("unread", "ssh://git@example.invalid/o/r")
+            items35 = [("4", c, plain) for c in (f"{push} origin feat", push, "gh pr create --fill")]
+            items35 += [("4", f"{push} origin feat", r) for r in redirect.values()]
+            items35 += [("4", f"{push} origin feat", unreadable), ("4", f'{push} "$R" feat', plain),
+                        ("4", f'{push} -u "$R" feat', nopush), ("4", f"{push} origin feat", nopush)]
+            (unreadable / ".git" / "config").chmod(0)
             try:
-                unknown.append(denies_naming(h4(f"{push} origin feat", unread), "unknown", "could not be read"))
+                got35 = unread_both(items35)
             finally:
-                (unread / ".git" / "config").chmod(0o644)
-            unknown.append(denies_naming(h4(f'{push} "$R" feat', plain), "unknown", "expansion"))
+                (unreadable / ".git" / "config").chmod(0o644)
+            fresh(w4)
             over = kind(h4(f"ALLOW_CI_OVER_CAPACITY=1 {push} origin feat", redirect["insteadof"]))[0]
+            over_body = resfile(w4).read_text()
             half = kind(h4(f"ALLOW_CI_OVER_CAPACITY=1 {push} origin feat && gh pr create", redirect["insteadof"]))[0]
             tail = kind(h4(f"ALLOW_CI_OVER_CAPACITY=1 {push} origin feat; echo done", redirect["insteadof"]))[0]
-            case("T5 row 35 (r2 fold R2-CX-B3): a repository whose remote is another is silent with no git call naming "
-                 "it; one whose config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf) is a deny "
-                 "naming the unknown destination and its key, as are an unreadable config and a destination built by an "
-                 "expansion; the override admits it, but only when it prefixes every start (a segment that starts "
-                 "nothing needs none)",
-                 (silent, silent_calls, unknown, over, half, tail), (["none"] * 3, [], [True] * 7, "admit", "deny",
-                                                                     "admit"))
+            case("T5 row 35 (Phase 6 of repo-trust; R3-CL-F5): an unrelated repository, whether its remote is another, "
+                 "its config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf), its config is "
+                 "unreadable, the destination is an expansion, or pushurl is no_push: unread, a deny naming PR #9 and "
+                 "the override at the limit, nothing printed and nothing written below it, no git call naming them; "
+                 "the override admits it at the limit and writes nothing, but passes only the start it prefixes",
+                 (got35, naming(plain, nopush, unreadable, *redirect.values()), over, over_body, half, tail),
+                 (unread_want(len(items35)), [], "admit", "[]", "deny", "admit"))
 
-            # row 36 (B3): the round-1 hostile configurations still run nothing, now that a config is read
+            # row 36 (B3): the round-1 hostile configurations run nothing, below and at the limit
             hmark = T / "hostile-ran"
             hevil = T / "hevil.sh"
             hevil.write_text(f"#!/bin/sh\ntouch '{hmark}'\nexit 1\n")
@@ -5823,39 +5751,145 @@ def _task5_cases(case, part: str = "all") -> None:
             g(sep, "remote", "add", "origin", str(origin))
             g(sep, "config", "core.fsmonitor", str(hevil))
             hostile.append(sep)
-            setw([])
-            answers = []
-            for r in hostile:
-                for c in (f"{push} origin feat", "gh pr create --fill"):
-                    fresh(w)
-                    answers.append(kind(hk(c, cwd=r))[0])
-            setw(AT_LIMIT)                                 # at the limit, so a start read as home's is a deny
-            for r in hostile:
-                for c in (f"{push} origin feat", "gh pr create --fill"):
-                    fresh(w)
-                    answers.append(kind(hk(c, cwd=r))[0])
-            case("T5 row 36 (r2 fold R2-CX-B3): the round-1 hostile configurations (fsmonitor, ext::, credential.helper, "
-                 "sshCommand, includeIf, a .git FILE) leave no marker when a push or gh pr create runs in them, below "
-                 "and at the limit; at the limit those naming home's remote (fsmonitor, credential.helper, the .git "
-                 "FILE, read through its gitdir) and the includeIf one (unknown) deny, the other two are silent",
-                 (hmark.exists(), (T / "foreign-ran").exists(), answers),
-                 (False, False, ["none"] * 8 + ["deny"] * 2 + ["none"] * 2 + ["deny"] * 2 + ["none"] * 2 + ["deny"] * 2 + ["none"] * 2
-                  + ["deny"] * 4))
+            got36 = unread_both([("w", c, r) for r in hostile for c in (f"{push} origin feat", "gh pr create --fill")])
+            case("T5 row 36 (Phase 6 of repo-trust): the round-1 hostile configurations (fsmonitor, ext::, "
+                 "credential.helper, sshCommand, includeIf, a .git FILE) leave no marker when a push or gh pr create "
+                 "runs in them; each is unread: a deny naming PR #9 and the override at the limit, nothing below it",
+                 (hmark.exists(), (T / "foreign-ran").exists(), got36), (False, False, unread_want(12)))
 
-            # row 37 (B2): GH_REPO names the repository, prefix or inherited; -R beats both
+            # row 37 (B2; Phase 6): GH_REPO may only ADD home; -R decides alone; a prefix beats the inherited value
+            def gh37(cmd, at, inherit=None):
+                if inherit is not None:
+                    os.environ["GH_REPO"] = inherit
+                try:
+                    setw(AT_LIMIT)
+                    fresh(w4)
+                    denied = denies_naming(h4(cmd, at), "PR #9")
+                    setw([])
+                    fresh(w4)
+                    k = kind(h4(cmd, at))[0]
+                    return denied, k, len(recs(w4) or [])
+                finally:
+                    os.environ.pop("GH_REPO", None)
+                    setw(AT_LIMIT)
+            via = [gh37("GH_REPO=owner/repo gh pr create --fill", plain),
+                   gh37("GH_REPO=other/x gh pr create --fill", sshclone),
+                   gh37("GH_REPO=owner/repo gh -R other/x pr create --fill", plain),
+                   gh37("gh pr create --fill", plain, inherit="owner/repo"),
+                   gh37("GH_REPO=other/x gh pr create --fill", plain, inherit="owner/repo"),
+                   gh37("GH_REPO=other/x gh pr create --fill", w4),
+                   gh37("export GH_REPO=owner/repo; gh pr create --fill", plain)]
+            case("T5 row 37 (r2 fold R2-CX-B2; Phase 6 of repo-trust, R3-CL-F4): every one is a deny naming PR #9 at the "
+                 "limit; below it, from an unrelated repository GH_REPO=<home> prefixing gh pr create, or inherited, "
+                 "is home and reserves; GH_REPO naming another (even in a clone of home), -R naming another over "
+                 "GH_REPO=<home>, a prefix naming another over an inherited <home>, and GH_REPO exported in the Bash "
+                 "shell are unread and write nothing; inside home GH_REPO naming another stays home",
+                 via, [(True, "none", 1), (True, "none", 0), (True, "none", 0), (True, "none", 1), (True, "none", 0),
+                       (True, "none", 1), (True, "none", 0)])
+
+            # row 39 (Phase 6 of repo-trust): every round-3 PoC and review hole, each in its own world, is unread.
+            nr = T / "norepo"
+            nr.mkdir()
+            two_rem = {}
+            for nm, conf in (("pushremote", {"branch__feat__pushRemote": "h"}), ("pushdefault", {"remote__pushDefault": "h"})):
+                r = repo(nm, "ssh://git@example.invalid/o/r", **conf)
+                g(r, "remote", "add", "h", str(origin))
+                two_rem[nm] = r
+            legacy_r, legacy_b = repo("legacy-remotes", None), repo("legacy-branches", None)
+            (legacy_r / ".git" / "remotes").mkdir()
+            (legacy_r / ".git" / "remotes" / "h").write_text(f"URL: {origin}\nPush: feat:feat\n")
+            (legacy_b / ".git" / "branches").mkdir(exist_ok=True)
+            (legacy_b / ".git" / "branches" / "h").write_text(f"{origin}\n")
+            tokrem = repo("token-remote", "https://x-access-token:T0K@github.com/owner/repo.git")
+            brremote = repo("branch-remote-url", None, **{"branch__feat__remote": str(origin)})
+            vcs = repo("remote-vcs", "ssh://git@example.invalid/o/r", **{"remote__origin__vcs": "x"})
+            localonly = repo("local-only", None)
+            gd = f"{w}/.git"
+            worlds = {
+                "F1 GIT_DIR=<home>/.git prefix, from a directory in no repository": (f"GIT_DIR={gd} {push} origin feat", nr),
+                "F1 GIT_DIR=<home>/.git exported in the shell earlier": (f"export GIT_DIR={gd}; {push} origin feat", plain),
+                "F1 a push after GIT_DIR was exported by an earlier command": (f"{push} origin feat", nr),
+                "F2 branch.<b>.pushRemote names home's remote": (push, two_rem["pushremote"]),
+                "F2 remote.pushDefault names home's remote": (push, two_rem["pushdefault"]),
+                "F2 a legacy .git/remotes/<name> file": (f"{push} h", legacy_r),
+                "F2 a legacy .git/branches/<name> file": (f"{push} h feat", legacy_b),
+                "F3 a token URL argument": (f"{push} https://x-access-token:T0K@github.com/owner/repo.git feat", plain),
+                "F3 ssh.github.com:443": (f"{push} ssh://git@ssh.github.com:443/owner/repo.git feat", plain),
+                "F3 an ssh host alias": (f"{push} gh-alias:owner/repo.git feat", plain),
+                "F3 a token URL as the remote": (f"{push} origin feat", tokrem),
+                "F4 export GH_REPO=<home>; gh pr create": ("export GH_REPO=owner/repo; gh pr create --fill", plain),
+                "F4 GH_REPO only in the Bash shell": ("gh pr create --fill", plain),
+                "F5 pushurl=no_push with an expanded remote": (f'{push} -u "$R" feat', nopush),
+                "N1 branch.<b>.remote is a URL": (push, brremote),
+                "N3 insteadOf rewriting to home": (f"{push} origin feat", redirect["insteadof"]),
+                "N4 GIT_CONFIG_COUNT names the remote URL": (
+                    f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.url GIT_CONFIG_VALUE_0={origin} {push} origin feat",
+                    plain),
+                "N7 remote.<n>.vcs": (f"{push} origin feat", vcs),
+                "N14 git config remote.origin.url, then push": (
+                    f"git config remote.origin.url {origin} && {push} origin feat", plain),
+                "N15 gh workflow run in a directory in no repository": ("gh workflow run ci.yml", nr),
+                "N17 HOME= prefix": (f"HOME={T} {push} origin feat", plain),
+                "N18 gh in a repository with no remote": ("gh pr create --fill", localonly),
+                "cd into a foreign repository from home": (f"cd {plain} && {push} origin feat", w),
+                "git -C a foreign repository from home": (f"git -C {plain} {P} origin feat", w),
+                "a git global option before the push, in a foreign repository": (f"git -c core.x=y {P} origin feat",
+                                                                                   plain)}
+            # the IDENTITY list: typed independently of `worlds`, so a world dropped from the table is a red case
+            WORLDS = ["F1 GIT_DIR=<home>/.git prefix, from a directory in no repository",
+                      "F1 GIT_DIR=<home>/.git exported in the shell earlier",
+                      "F1 a push after GIT_DIR was exported by an earlier command",
+                      "F2 branch.<b>.pushRemote names home's remote", "F2 remote.pushDefault names home's remote",
+                      "F2 a legacy .git/remotes/<name> file", "F2 a legacy .git/branches/<name> file",
+                      "F3 a token URL argument", "F3 ssh.github.com:443", "F3 an ssh host alias",
+                      "F3 a token URL as the remote", "F4 export GH_REPO=<home>; gh pr create",
+                      "F4 GH_REPO only in the Bash shell", "F5 pushurl=no_push with an expanded remote",
+                      "N1 branch.<b>.remote is a URL", "N3 insteadOf rewriting to home",
+                      "N4 GIT_CONFIG_COUNT names the remote URL", "N7 remote.<n>.vcs",
+                      "N14 git config remote.origin.url, then push",
+                      "N15 gh workflow run in a directory in no repository", "N17 HOME= prefix",
+                      "N18 gh in a repository with no remote", "cd into a foreign repository from home",
+                      "git -C a foreign repository from home",
+                      "a git global option before the push, in a foreign repository"]
+            calls.clear()
+            at39, at39_bodies, below39, below39_bodies = unread_both(
+                [("w", *worlds[n]) if n in worlds else ("w", "true", w) for n in WORLDS])
+            dirs39 = [d for _, d in worlds.values() if d != w] + [plain]
+            case("T5 row 39 (Phase 6 of repo-trust; R3-CL-F1..F5 and the review's holes N1-N18): each world is unread: "
+                 "at the limit a deny naming PR #9 and the override, below it nothing printed, home's reservation files "
+                 "untouched, no git call naming the world",
+                 (dict(zip(WORLDS, at39)), at39_bodies, dict(zip(WORLDS, below39)), below39_bodies, naming(*dirs39)),
+                 ({n: True for n in WORLDS}, ("[]", "[]"), {n: "none" for n in WORLDS}, ("[]", "[]"), []))
+            case("T5 row 39 (identity): the worlds table is exactly the independent literal list",
+                 sorted(worlds), sorted(WORLDS))
+            setw([])
+            fresh(w)
+            ordinary = [kind(hk(c, cwd=plain))[0] for c in (push, f"{push} origin feat", f"{push} -u origin feat",
+                                                            f"{push} origin HEAD", f"{push} --tags")]
+            case("T5 row 39 (ordinary work): below the limit a push from an unrelated repository is admitted with nothing "
+                 "printed and nothing written", (ordinary, w_body()), (["none"] * 5, "[]"))
             setw(AT_LIMIT)
+
+            # row 40 (controls): what IS positively home stays precise
+            lw = T / "w-linked"
+            g(w, "worktree", "add", "-q", str(lw), "other")
+            setw([])
+            fresh(w)
+            linked_below = (kind(hk(f"{push} origin other", cwd=lw))[0], [r.get("branch") for r in recs(w) or []])
+            setw(AT_LIMIT)
+            fresh(w)
+            linked_at = denies_naming(hk(f"{push} origin other", cwd=lw), "PR #9")
+            fresh(w)
+            over40 = (kind(hk(f"ALLOW_CI_OVER_CAPACITY=1 {push} origin feat", cwd=plain))[0], w_body())
+            setw([])
             fresh(w4)
-            via = [denies_naming(h4("GH_REPO=owner/repo gh pr create --fill", plain), "PR #9"),
-                   kind(h4("GH_REPO=other/x gh pr create --fill", sshclone))[0],
-                   kind(h4("GH_REPO=owner/repo gh -R other/x pr create --fill", plain))[0]]
-            os.environ["GH_REPO"] = "owner/repo"
-            via += [denies_naming(h4("gh pr create --fill", plain), "PR #9"),
-                    kind(h4("GH_REPO=other/x gh pr create --fill", plain))[0]]
-            os.environ.pop("GH_REPO")
-            case("T5 row 37 (r2 fold R2-CX-B2): from an unrelated repository, GH_REPO=<home> prefixing gh pr create, or "
-                 "inherited, is a deny naming PR #9; GH_REPO naming another is silent even in a clone of home; -R "
-                 "beats GH_REPO; a prefix beats the inherited value",
-                 via, [True, "none", "none", True, "none"])
+            r_home = (kind(h4("gh -R owner/repo pr create --fill", plain))[0], len(recs(w4) or []))
+            setw(AT_LIMIT)
+            g(w, "worktree", "remove", "--force", str(lw))
+            case("T5 row 40 (controls): a linked worktree of home outside home's directory is HOME (below the limit it "
+                 "reserves its own branch, other; at it a deny naming PR #9); the override admits a foreign start at the limit "
+                 "and writes nothing; gh -R <home's owner/repo> from a foreign repository is home and reserves",
+                 (linked_below, linked_at, over40, r_home), (("none", ["other"]), True, ("admit", "[]"), ("none", 1)))
 
             # row 38 (B4): the override belongs to the start it prefixes
             fresh(w)

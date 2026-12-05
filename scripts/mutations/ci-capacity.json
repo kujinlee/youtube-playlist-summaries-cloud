@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 50 check reads the table's own value on both sides",
+    "name": "the 53 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 50"
+      "row 9: a shard added to ci.yml's list is drift on the 53"
     ]
   },
   {
@@ -1825,7 +1825,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        elif w.startswith(\"-\"):\n            return [_doubt(\"push\")] if pushes else None\n",
+        "        elif w.startswith(\"-\"):\n            return doubt() if pushes else None\n",
         "        elif w.startswith(\"-\"):\n            i += 2\n"
       ]
     ],
@@ -3184,7 +3184,7 @@
       ]
     ],
     "expect": [
-      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
+      "T5 row 12: not JSON: nothing; truncated JSON: the NOT RUN deny; truncated with the override: the NOT RUN line admitted; tool Edit: nothing; exit 0 each time"
     ]
   },
   {
@@ -3309,7 +3309,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                    starts = \"none\"                               # nothing counts, or only another repository's\n",
+        "                    starts = \"none\"                               # nothing counts\n",
         "                    pass\n"
       ]
     ],
@@ -3409,42 +3409,43 @@
     ]
   },
   {
-    "name": "T5 r1 fold: a push resolved outside home is read (git runs there)",
+    "name": "Phase 6 (repo-trust): a git start not positively home is silent ([] instead of unread)",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if cwd is not None and ctx.home is not None and not ctx.home.holds(cwd):\n        if not ctx.home.reaches",
-        "    if False:\n        if not ctx.home.reaches"
+        "        return [_unread()]                                       # Phase 6 (repo-trust): not positively home, no call\n    return _read_push(",
+        "        return []                                       # Phase 6 (repo-trust): not positively home, no call\n    return _read_push("
       ]
     ],
     "expect": [
-      "T5 row 33: a start in a foreign repository (config that leaves a marker) gets no answer and no git call naming it, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); the same command in home is a deny naming PR #9"
+      "T5 row 33 (Phase 6 of repo-trust): a start in a foreign repository (config that leaves a marker) is unread: at the limit a deny naming PR #9 and the override, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); below it nothing printed and nothing written; no git call names it and no marker; the same command in home is a deny naming PR #9",
+      "T5 row 39 (Phase 6 of repo-trust; R3-CL-F1..F5 and the review's holes N1-N18): each world is unread: at the limit a deny naming PR #9 and the override, below it nothing printed, home's reservation files untouched, no git call naming the world"
     ]
   },
   {
-    "name": "T5 r1 fold: gh -R naming another repository is still this gate's",
+    "name": "Phase 6 (repo-trust): gh -R naming another repository is read as home",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        return named is False, (cwd if inside else None)",
-        "        return False, (cwd if inside else None)"
+        "        return ctx.home.names(value) is True, (cwd if inside else None)",
+        "        return True, (cwd if inside else None)"
       ]
     ],
     "expect": [
-      "T5 row 22: gh -R owner/repo pr create --fill at the limit is a deny naming PR #9 in the clone whose origin is owner/repo (w4); from w (another origin) it is not this gate's: nothing"
+      "T5 row 22: gh -R owner/repo pr create --fill at the limit is a deny naming PR #9 in the clone whose origin is owner/repo (w4), and from w (another origin, so unread) a deny naming PR #9 and the override; below the limit the confirmed one reserves in w4, while -R other/x in w4 and -R owner/repo in w write nothing"
     ]
   },
   {
-    "name": "T5 r1 fold: gh from a directory outside home is still this gate's",
+    "name": "Phase 6 (repo-trust): gh from a directory outside home is read as home",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if cwd is None or inside:\n        return False, cwd",
-        "    if True:\n        return False, cwd"
+        "    if inside or cwd is None:\n        return True, cwd",
+        "    if True:\n        return True, cwd"
       ]
     ],
     "expect": [
-      "T5 row 33: a start in a foreign repository (config that leaves a marker) gets no answer and no git call naming it, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); the same command in home is a deny naming PR #9"
+      "T5 row 39 (Phase 6 of repo-trust; R3-CL-F1..F5 and the review's holes N1-N18): each world is unread: at the limit a deny naming PR #9 and the override, below it nothing printed, home's reservation files untouched, no git call naming the world"
     ]
   },
   {
@@ -3452,8 +3453,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "named is False, (cwd if inside else None)\n    if cwd is None",
-        "named is False, cwd\n    if cwd is None"
+        "ctx.home.names(value) is True, (cwd if inside else None)",
+        "ctx.home.names(value) is True, cwd"
       ]
     ],
     "expect": [
@@ -3470,8 +3471,7 @@
       ]
     ],
     "expect": [
-      "T5 row 33: a start in a foreign repository (config that leaves a marker) gets no answer and no git call naming it, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); the same command in home is a deny naming PR #9",
-      "T5 row 33b: from a foreign repository and from a directory in no repository, cd <home> && gh pr create, git -C <home> push and gh -R <home's owner/repo> pr create are each a deny naming PR #9 at the limit, with no git call naming the outside directory and no marker; row 4's own-run push from outside is not refused; --fail-hook releases a failed one's reservation in home"
+      "T5 row 33 (Phase 6 of repo-trust): a start in a foreign repository (config that leaves a marker) is unread: at the limit a deny naming PR #9 and the override, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); below it nothing printed and nothing written; no git call names it and no marker; the same command in home is a deny naming PR #9"
     ]
   },
   {
@@ -3484,7 +3484,7 @@
       ]
     ],
     "expect": [
-      "T5 row 22: gh -R owner/repo pr create --fill at the limit is a deny naming PR #9 in the clone whose origin is owner/repo (w4); from w (another origin) it is not this gate's: nothing"
+      "T5 row 22: gh -R owner/repo pr create --fill at the limit is a deny naming PR #9 in the clone whose origin is owner/repo (w4), and from w (another origin, so unread) a deny naming PR #9 and the override; below the limit the confirmed one reserves in w4, while -R other/x in w4 and -R owner/repo in w write nothing"
     ]
   },
   {
@@ -3562,7 +3562,7 @@
       ]
     ],
     "expect": [
-      "T5 row 35 (r2 fold R2-CX-B3): a repository whose remote is another is silent with no git call naming it; one whose config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf) is a deny naming the unknown destination and its key, as are an unreadable config and a destination built by an expansion; the override admits it, but only when it prefixes every start (a segment that starts nothing needs none)"
+      "T5 row 27 (override reader): when the starts cannot be listed, the override counts only on a segment that spells a start: on `echo` it is the NOT RUN deny; on the gh segment it is admitted"
     ]
   },
   {
@@ -3670,162 +3670,6 @@
     ]
   },
   {
-    "name": "T5 r2 fold (R2-CX-B3): a push resolved outside home is never compared with home's remote",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        if not ctx.home.reaches(cwd, _push_remote(rest[i + 1:], cwd)):\n",
-        "        if True:\n"
-      ]
-    ],
-    "expect": [
-      "T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny naming PR #9 at the limit, no git call naming them"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): a push's repository word is ignored (only the configured remotes are compared)",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            continue\n        return w\n    return None\n",
-        "            continue\n        return None\n    return None\n"
-      ]
-    ],
-    "expect": [
-      "T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny naming PR #9 at the limit, no git call naming them"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): a push destination built by an expansion is read as no word",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        if w is None or args[i].glob:\n            raise UnknownDestination(",
-        "        if False:\n            raise UnknownDestination("
-      ]
-    ],
-    "expect": [
-      "T5 row 35 (r2 fold R2-CX-B3): a repository whose remote is another is silent with no git call naming it; one whose config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf) is a deny naming the unknown destination and its key, as are an unreadable config and a destination built by an expansion; the override admits it, but only when it prefixes every start (a segment that starts nothing needs none)"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): a redirecting key (include, insteadOf, pushurl) is not refused",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            if low.startswith((\"include.\", \"includeif.\")) or",
-        "            if False and low.startswith((\"include.\", \"includeif.\")) or"
-      ]
-    ],
-    "expect": [
-      "T5 row 35 (r2 fold R2-CX-B3): a repository whose remote is another is silent with no git call naming it; one whose config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf) is a deny naming the unknown destination and its key, as are an unreadable config and a destination built by an expansion; the override admits it, but only when it prefixes every start (a segment that starts nothing needs none)"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): with no repository word only origin is compared",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            named = [u for us in urls.values() for u in us]",
-        "            named = urls.get(\"origin\", [])"
-      ]
-    ],
-    "expect": [
-      "T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny naming PR #9 at the limit, no git call naming them"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): a repository word that is no remote's name is not read as a URL",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            named = urls.get(remote, [remote])",
-        "            named = urls.get(remote, [])"
-      ]
-    ],
-    "expect": [
-      "T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny naming PR #9 at the limit, no git call naming them"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): remote URLs are compared as spelled, not normalised",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        return any(_repo_key(u) == self.repo for u in named)",
-        "        return any(u == self.repo for u in named)"
-      ]
-    ],
-    "expect": [
-      "T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny naming PR #9 at the limit, no git call naming them"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): a .git FILE's gitdir line is not followed",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            gd = os.path.join(p, line[len(\"gitdir: \"):])",
-        "            gd = dot"
-      ]
-    ],
-    "expect": [
-      "T5 row 36 (r2 fold R2-CX-B3): the round-1 hostile configurations (fsmonitor, ext::, credential.helper, sshCommand, includeIf, a .git FILE) leave no marker when a push or gh pr create runs in them, below and at the limit; at the limit those naming home's remote (fsmonitor, credential.helper, the .git FILE, read through its gitdir) and the includeIf one (unknown) deny, the other two are silent"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): a linked worktree's commondir is not followed",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "                common = os.path.join(gd, Path(gd, \"commondir\").read_text().strip())",
-        "                common = gd"
-      ]
-    ],
-    "expect": [
-      "T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny naming PR #9 at the limit, no git call naming them"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): a bare repository is not recognised",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "            gd = p                                                # a bare repository",
-        "            gd = None"
-      ]
-    ],
-    "expect": [
-      "T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny naming PR #9 at the limit, no git call naming them"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): an unreadable configuration is read as empty",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        rc, text, err = _home_git(top, \"config\", \"--file\", f, \"--no-includes\", \"--list\", \"-z\")\n        if rc == 0:\n",
-        "        rc, text, err = _home_git(top, \"config\", \"--file\", f, \"--no-includes\", \"--list\", \"-z\")\n        if True:\n"
-      ]
-    ],
-    "expect": [
-      "T5 row 35 (r2 fold R2-CX-B3): a repository whose remote is another is silent with no git call naming it; one whose config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf) is a deny naming the unknown destination and its key, as are an unreadable config and a destination built by an expansion; the override admits it, but only when it prefixes every start (a segment that starts nothing needs none)"
-    ]
-  },
-  {
-    "name": "T5 r2 fold (R2-CX-B3): gh in a directory outside home is never compared with home's remote",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "    return not ctx.home.reaches(cwd, None), None",
-        "    return True, None"
-      ]
-    ],
-    "expect": [
-      "T5 row 34 (r2 fold R2-CX-B3): home's remote from another clone is gated with home's state: a push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp URL differs only in form and case, an explicit ssh and https URL argument from an unrelated repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, a push from a linked worktree of a clone (config read through commondir) and from a bare clone, each a deny naming PR #9 at the limit, no git call naming them"
-    ]
-  },
-  {
     "name": "T5 r2 fold (R2-CX-B2): a GH_REPO assignment prefixing gh is not read",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -3835,7 +3679,7 @@
       ]
     ],
     "expect": [
-      "T5 row 37 (r2 fold R2-CX-B2): from an unrelated repository, GH_REPO=<home> prefixing gh pr create, or inherited, is a deny naming PR #9; GH_REPO naming another is silent even in a clone of home; -R beats GH_REPO; a prefix beats the inherited value"
+      "T5 row 37 (r2 fold R2-CX-B2; Phase 6 of repo-trust, R3-CL-F4): every one is a deny naming PR #9 at the limit; below it, from an unrelated repository GH_REPO=<home> prefixing gh pr create, or inherited, is home and reserves; GH_REPO naming another (even in a clone of home), -R naming another over GH_REPO=<home>, a prefix naming another over an inherited <home>, and GH_REPO exported in the Bash shell are unread and write nothing; inside home GH_REPO naming another stays home"
     ]
   },
   {
@@ -3848,20 +3692,20 @@
       ]
     ],
     "expect": [
-      "T5 row 37 (r2 fold R2-CX-B2): from an unrelated repository, GH_REPO=<home> prefixing gh pr create, or inherited, is a deny naming PR #9; GH_REPO naming another is silent even in a clone of home; -R beats GH_REPO; a prefix beats the inherited value"
+      "T5 row 37 (r2 fold R2-CX-B2; Phase 6 of repo-trust, R3-CL-F4): every one is a deny naming PR #9 at the limit; below it, from an unrelated repository GH_REPO=<home> prefixing gh pr create, or inherited, is home and reserves; GH_REPO naming another (even in a clone of home), -R naming another over GH_REPO=<home>, a prefix naming another over an inherited <home>, and GH_REPO exported in the Bash shell are unread and write nothing; inside home GH_REPO naming another stays home"
     ]
   },
   {
-    "name": "T5 r2 fold (R2-CX-B2): gh's repository is -R only (GH_REPO never consulted)",
+    "name": "T5 r2 fold (R2-CX-B2): GH_REPO is never consulted outside home (it cannot ADD home)",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if not found:\n        found, value = _gh_repo(list(prefix))\n",
-        ""
+        "    found, value = _gh_repo(list(prefix))\n    return found and ctx.home.names(value) is True, None",
+        "    return False, None"
       ]
     ],
     "expect": [
-      "T5 row 37 (r2 fold R2-CX-B2): from an unrelated repository, GH_REPO=<home> prefixing gh pr create, or inherited, is a deny naming PR #9; GH_REPO naming another is silent even in a clone of home; -R beats GH_REPO; a prefix beats the inherited value"
+      "T5 row 37 (r2 fold R2-CX-B2; Phase 6 of repo-trust, R3-CL-F4): every one is a deny naming PR #9 at the limit; below it, from an unrelated repository GH_REPO=<home> prefixing gh pr create, or inherited, is home and reserves; GH_REPO naming another (even in a clone of home), -R naming another over GH_REPO=<home>, a prefix naming another over an inherited <home>, and GH_REPO exported in the Bash shell are unread and write nothing; inside home GH_REPO naming another stays home"
     ]
   },
   {
@@ -3874,7 +3718,7 @@
       ]
     ],
     "expect": [
-      "T5 row 37 (r2 fold R2-CX-B2): from an unrelated repository, GH_REPO=<home> prefixing gh pr create, or inherited, is a deny naming PR #9; GH_REPO naming another is silent even in a clone of home; -R beats GH_REPO; a prefix beats the inherited value"
+      "T5 row 37 (r2 fold R2-CX-B2; Phase 6 of repo-trust, R3-CL-F4): every one is a deny naming PR #9 at the limit; below it, from an unrelated repository GH_REPO=<home> prefixing gh pr create, or inherited, is home and reserves; GH_REPO naming another (even in a clone of home), -R naming another over GH_REPO=<home>, a prefix naming another over an inherited <home>, and GH_REPO exported in the Bash shell are unread and write nothing; inside home GH_REPO naming another stays home"
     ]
   },
   {
@@ -3917,19 +3761,6 @@
     ]
   },
   {
-    "name": "T5 r2 fold (R2-CX-B4): on an unknown destination the override of ANY start passes the command",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "                override = _override(command, every=True)",
-        "                override = _override(command)"
-      ]
-    ],
-    "expect": [
-      "T5 row 35 (r2 fold R2-CX-B3): a repository whose remote is another is silent with no git call naming it; one whose config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf) is a deny naming the unknown destination and its key, as are an unreadable config and a destination built by an expansion; the override admits it, but only when it prefixes every start (a segment that starts nothing needs none)"
-    ]
-  },
-  {
     "name": "T5 r2 fold (R2-CX-B4): a segment's override is not attached to its starts",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -3940,6 +3771,97 @@
     ],
     "expect": [
       "row 12: the override prefix does not hide the push, and marks it as its own (r2 fold R2-CX-B4)"
+    ]
+  },
+  {
+    "name": "Phase 6 (repo-trust): a gh start not positively home is silent ([] instead of unread)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return [_unread()] if got and not home else got",
+        "    return [] if got and not home else got"
+      ]
+    ],
+    "expect": [
+      "T5 row 39 (Phase 6 of repo-trust; R3-CL-F1..F5 and the review's holes N1-N18): each world is unread: at the limit a deny naming PR #9 and the override, below it nothing printed, home's reservation files untouched, no git call naming the world"
+    ]
+  },
+  {
+    "name": "Phase 6 (repo-trust): a git start outside home is a doubt, reserving in home below the limit",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return [_unread()]                                       # Phase 6 (repo-trust): not positively home, no call\n    return _read_push(",
+        "return [_doubt(\"push\")]                                       # Phase 6 (repo-trust): not positively home, no call\n    return _read_push("
+      ]
+    ],
+    "expect": [
+      "T5 row 39 (ordinary work): below the limit a push from an unrelated repository is admitted with nothing printed and nothing written"
+    ]
+  },
+  {
+    "name": "Phase 6 (repo-trust): a gh start not positively home is a doubt, reserving in home below the limit",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return [_unread()] if got and not home else got",
+        "return [_doubt(GH_DOUBT)] if got and not home else got"
+      ]
+    ],
+    "expect": [
+      "T5 row 39 (Phase 6 of repo-trust; R3-CL-F1..F5 and the review's holes N1-N18): each world is unread: at the limit a deny naming PR #9 and the override, below it nothing printed, home's reservation files untouched, no git call naming the world"
+    ]
+  },
+  {
+    "name": "Phase 6 (repo-trust): a git global option before a push outside home is a doubt (reserves in home)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return [_unread()] if outside else [_doubt(\"push\")]",
+        "        return [_doubt(\"push\")]"
+      ]
+    ],
+    "expect": [
+      "T5 row 39 (Phase 6 of repo-trust; R3-CL-F1..F5 and the review's holes N1-N18): each world is unread: at the limit a deny naming PR #9 and the override, below it nothing printed, home's reservation files untouched, no git call naming the world"
+    ]
+  },
+  {
+    "name": "Phase 6 (repo-trust): Home.holds says no to every directory (a linked worktree of home is foreign)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return _ident(p) in self.roots",
+        "return False"
+      ]
+    ],
+    "expect": [
+      "T5 row 40 (controls): a linked worktree of home outside home's directory is HOME (below the limit it reserves its own branch, other; at it a deny naming PR #9); the override admits a foreign start at the limit and writes nothing; gh -R <home's owner/repo> from a foreign repository is home and reserves"
+    ]
+  },
+  {
+    "name": "Phase 6 (repo-trust): Home.names cannot confirm any -R value (gh -R <home> from outside is unread)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return None if key is None or self.repo is None else key == self.repo",
+        "return None"
+      ]
+    ],
+    "expect": [
+      "T5 row 40 (controls): a linked worktree of home outside home's directory is HOME (below the limit it reserves its own branch, other; at it a deny naming PR #9); the override admits a foreign start at the limit and writes nothing; gh -R <home's owner/repo> from a foreign repository is home and reserves"
+    ]
+  },
+  {
+    "name": "Phase 6 (repo-trust): a start outside home raises (deny-as-unknown re-added, R3-CL-F5)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[_unread()]                                       # Phase 6 (repo-trust): not positively home, no call\n    return _read_push(",
+        "(_ for _ in ()).throw(CannotRun(\"unknown destination\"))                                       # Phase 6 (repo-trust): not positively home, no call\n    return _read_push("
+      ]
+    ],
+    "expect": [
+      "T5 row 35 (Phase 6 of repo-trust; R3-CL-F5): an unrelated repository, whether its remote is another, its config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf), its config is unreadable, the destination is an expansion, or pushurl is no_push: unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written below it, no git call naming them; the override admits it at the limit and writes nothing, but passes only the start it prefixes"
     ]
   }
 ]
