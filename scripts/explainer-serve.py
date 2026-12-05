@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 449 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 454 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -100,6 +100,7 @@ import fcntl
 import hashlib
 import hmac
 import http.server
+import importlib.util
 import inspect
 import io
 import json
@@ -208,6 +209,10 @@ REGEN_LOCKS_GUARD = threading.Lock()
 # backlog #408: a Refresh press runs the generator THROUGH the registered runner (`--page <key>`), never
 # directly. Its path, set by `register_pages`; None when no runner is registered.
 PAGE_RUNNER: pathlib.Path | None = None
+# The transcript browser's module, by the path the registration's optional "transcripts" key names; None when no such
+# key is registered. It is NEVER imported by a name this file spells: a server installed without it (explain wave 1)
+# answers its two routes 404 `not installed: transcripts`, as an absent generator is `not installed`.
+TRANSCRIPT_MODULE: pathlib.Path | None = None
 # Seconds a timed-out runner gets, after SIGTERM, to kill its generators, remove its tree and exit.
 REGEN_GRACE = 15
 # Seconds the pipes are drained after SIGKILL before they are CLOSED (review r2 F4): a descendant that left the
@@ -415,21 +420,25 @@ def register_pages(scripts: pathlib.Path = SCRIPTS) -> str | None:
     names its page runner, and fill the three page tables from that runner's literals. Returns the runner's bare
     name, or None — the tables empty — when no registration is installed. ⛔ Everything is checked BEFORE
     anything is written, so a refused registration leaves the tables as they were; the runner is never run.
-    `start` calls this once: a running server keeps what it registered."""
-    global PAGE_RUNNER
+    `start` calls this once: a running server keeps what it registered.
+    An optional `"transcripts"` key names the transcript browser's module under the runner's trust rule (a bare
+    `.py` name; when present in scripts/, a regular file resolving inside it). ABSENT from scripts/ is not a
+    refusal: that install simply has no transcript browser, and its routes answer `not installed`."""
+    global PAGE_RUNNER, TRANSCRIPT_MODULE
     reg = scripts / REGISTRATION
     if not reg.exists() and not reg.is_symlink():
         for t in (REGENERABLE, PAGE_SOURCES, REGEN_TIMEOUTS):
             t.clear()
         PAGE_RUNNER = None
+        TRANSCRIPT_MODULE = None
         return None
     try:
         data = json.loads(reg.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError, MemoryError) as e:
         # ⟳ review r1 (Codex Medium 2 = Claude M1): nesting past the decoder's stack is a refusal, not a traceback
         raise _bad(f"cannot be read as JSON ({type(e).__name__})") from None
-    if not (isinstance(data, dict) and set(data) == {"runner"}):
-        raise _bad('must be a JSON object with exactly the key "runner"')
+    if not (isinstance(data, dict) and "runner" in data and set(data) <= {"runner", "transcripts"}):
+        raise _bad('must be a JSON object with the key "runner" and, optionally, "transcripts" — no other key')
     name = data["runner"]
     if not (isinstance(name, str) and _BARE_PY.fullmatch(name) and "/" not in name and os.sep not in name):
         raise _bad(f"runner {name!r} is not a bare script name (`[A-Za-z0-9_.-]+.py`)")
@@ -441,10 +450,19 @@ def register_pages(scripts: pathlib.Path = SCRIPTS) -> str | None:
     except (OSError, UnicodeDecodeError) as e:
         raise _bad(f"the runner {name} cannot be read ({type(e).__name__})") from None
     table, sources, timeouts = _runner_tables(source, name)
+    transcripts = None
+    if "transcripts" in data:
+        tname = data["transcripts"]
+        if not (isinstance(tname, str) and _BARE_PY.fullmatch(tname) and "/" not in tname and os.sep not in tname):
+            raise _bad(f"transcripts {tname!r} is not a bare script name (`[A-Za-z0-9_.-]+.py`)")
+        transcripts = scripts / tname
+        if (transcripts.exists() or transcripts.is_symlink()) and not _resolves_inside(transcripts, scripts):
+            raise _bad(f"transcripts {tname} is not a file in scripts/ (not a regular file, or resolving outside it)")
     for t, new in ((REGENERABLE, table), (PAGE_SOURCES, sources), (REGEN_TIMEOUTS, timeouts)):
         t.clear()
         t.update(new)
     PAGE_RUNNER = runner
+    TRANSCRIPT_MODULE = transcripts
     return name
 
 
@@ -1319,7 +1337,10 @@ def index_html(root: pathlib.Path, pages: list[tuple[str, float]] | None = None,
         "h1{font-size:1.4rem}li{margin:.4rem 0}span{color:var(--ink-soft);font-size:.85rem}"
         "code{background:#0001;padding:.1em .35em;border-radius:4px}"
         + page_chrome.chrome_css() + "</style>"
-        '<h1>Explainers <a href="/transcripts" style="font-size:.9rem;font-weight:normal">· transcripts</a></h1>'
+        "<h1>Explainers</h1>"
+        + ('<p><a href="/transcripts">Transcripts</a> — this project\'s recent sessions, one searchable page</p>'
+           if TRANSCRIPT_MODULE is not None and TRANSCRIPT_MODULE.is_file() else "")
+        +
         # NO stamp and NO refresh, deliberately: this page is rendered per REQUEST, so it
         # cannot be stale and there is no generator to call. A stamp answers "is this out
         # of date?" — a question this page cannot have. Only the theme control applies.
@@ -1512,22 +1533,44 @@ SERVE_TOKEN = ""
 
 
 STOP = "/__stop"
-# The transcript browser (scripts/transcript_browser.py owns the page, its build, both answers, the page's CSP and
+# The transcript browser (the REGISTERED module owns the page, its build, both answers, the page's CSP and
 # the refresh's Origin rule). Private text, so the GET gets the POST rule too: a rebound Host or another site's
 # Origin is refused, exactly as `/__whoami` is. ⟳ r1 (R1-CX-M1): the refresh is STRICTER than the shared
-# `cross_site` — it needs a present Origin naming this server (`transcript_browser.refresh_refused`).
+# `cross_site` — it needs a present Origin naming this server (the module's `refresh_refused`).
 TRANSCRIPTS = "/transcripts"
 TRANSCRIPTS_REFRESH = "/transcripts/refresh"
 
 
+NOT_INSTALLED_TRANSCRIPTS = "not installed: transcripts"
+
+
+def _transcript_key(path: pathlib.Path) -> str:
+    """The `sys.modules` name a registered transcript module loads under: one per resolved path, so a build's lock
+    and its last error live across requests, and two registrations never share a module."""
+    return "_explainer_transcripts_" + hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:16]
+
+
 def _transcript_module():
-    """The transcript browser, imported LAZILY. It ships beside this server (with `scripts/vendor/marked.min.js`,
-    r1 R1-CL-M1), but a copy of the server without it still starts — and its two routes say CANNOT RUN instead."""
+    """(module, None) for the REGISTERED transcript browser, loaded once from its path; (None, (404, `not
+    installed: transcripts`)) when the registration names none or its file is not in scripts/ — the explain wave-1
+    install ships the server without it and without its vendored marked.js; (None, (500, CANNOT
+    RUN naming the file)) when it is there and does not load."""
+    path = TRANSCRIPT_MODULE
+    if path is None or not path.is_file():
+        return None, (404, NOT_INSTALLED_TRANSCRIPTS)
+    key = _transcript_key(path)
+    if key in sys.modules:
+        return sys.modules[key], None
     try:
-        import transcript_browser
-    except ImportError as exc:
-        return None, f"CANNOT RUN — scripts/transcript_browser.py is not beside this server ({exc})"
-    return transcript_browser, ""
+        spec = importlib.util.spec_from_file_location(key, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[key] = mod
+        spec.loader.exec_module(mod)
+    except Exception as exc:  # noqa: BLE001 — any failure to load is a named CANNOT RUN, never a traceback
+        sys.modules.pop(key, None)
+        return None, (500, f"CANNOT RUN — the registered transcript module scripts/{path.name} did not load "
+                           f"({type(exc).__name__}: {exc})")
+    return mod, None
 _NONCE_RE = re.compile(r"[0-9a-f]{32,128}")
 
 
@@ -2909,10 +2952,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             foreign = cross_site(self.headers.get("Origin"), self.headers.get("Host"))
             if foreign:
                 return self._send(403, b"refused: cross-site", "text/plain; charset=utf-8")
-            tb, why = _transcript_module()
-            code, body, headers = tb.page_response() if tb else (500, why.encode(), {})
-            return self._send(code, body, "text/html; charset=utf-8" if tb else "text/plain; charset=utf-8",
-                              headers=headers)
+            tb, failed = _transcript_module()
+            if tb is None:
+                return self._send(failed[0], failed[1].encode(), "text/plain; charset=utf-8")
+            code, body, headers = tb.page_response()
+            return self._send(code, body, "text/html; charset=utf-8", headers=headers)
         if path in ("/", "/latest"):
             # ⟳ backlog #627 r1 (Codex 3): both copies' pages, so a page merged but not in the working tree is
             # listed and can be /latest. The index names its source too.
@@ -3157,8 +3201,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(403, b"refused: this POST did not come from a page this server served. "
                                    b"Nothing was recorded.", "text/plain; charset=utf-8")
         if route == TRANSCRIPTS_REFRESH:
-            tb, why = _transcript_module()
-            refused = tb.refresh_refused(self.headers.get("Origin"), self.headers.get("Host")) if tb else None
+            tb, failed = _transcript_module()
+            if tb is None:
+                return self._send(failed[0], json.dumps({"ok": False, "error": failed[1]}).encode(),
+                                  "application/json")
+            refused = tb.refresh_refused(self.headers.get("Origin"), self.headers.get("Host"))
             if refused:
                 return self._send(403, json.dumps({"ok": False, "error": f"refused: {refused}"}).encode(),
                                   "application/json")
@@ -3179,8 +3226,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == STOP:
             return self._stop(payload)
         if route == TRANSCRIPTS_REFRESH:
-            tb, why = _transcript_module()
-            code, body = tb.refresh_response(payload) if tb else (500, json.dumps({"ok": False, "error": why}).encode())
+            code, body = tb.refresh_response(payload)
             return self._send(code, body, "application/json")
         # Reject rather than record "(empty)" — see question_text(). The 400 body names the key,
         # because the measured failure was a caller sending the RIGHT question under the WRONG name.
@@ -4946,13 +4992,36 @@ def _registration_cases(case) -> None:
          lambda: _changed_under() == (0, [200, 200, 200], 3, False, False))
 
 
+_FIX_TRANSCRIPTS = "fixture-transcripts.py"
+_FIX_TB_HEADERS = {"Content-Security-Policy": "default-src 'none'; fixture", "X-DNS-Prefetch-Control": "off",
+                   "X-Fixture": "kept"}
+
+
+def _transcripts_source(load_error: bool = False) -> str:
+    """A SYNTHETIC transcript module: the three functions the server routes to, each recording its call in `CALLS`;
+    loading it writes `loaded` beside it. Invented text only — never a transcript. `load_error`: it raises on load."""
+    return ("import json, pathlib\n"
+            "(pathlib.Path(__file__).resolve().parent / 'loaded').write_text('yes')\n"
+            + ("raise RuntimeError('fixture load failure')\n" if load_error else "")
+            + "CALLS = []\n"
+            "def page_response():\n"
+            "    CALLS.append('page')\n"
+            f"    return 203, b'<p>fixture transcripts page</p>', {_FIX_TB_HEADERS!r}\n"
+            "def refresh_refused(origin, host):\n"
+            "    CALLS.append('refused?')\n"
+            "    return None if origin == 'http://' + str(host) else 'fixture: not this server'\n"
+            "def refresh_response(payload):\n"
+            "    CALLS.append(('refresh', payload))\n"
+            "    return 202, json.dumps({'ok': True, 'fixture': True}).encode()\n")
+
+
 def _transcript_cases(case) -> None:
-    """The transcript browser's two routes and the index link (scripts/transcript_browser.py owns the page and its
-    own suite; these cases assert only the WIRING here). Synthetic fixtures only — never a real transcript."""
+    """The transcript browser's two routes and the index link — the WIRING only. The registered module owns
+    the page, its CSP, nonce, DNS-prefetch header and the refresh's Origin rule, and its own suite tests them. It is
+    REGISTERED (`"transcripts"` in scripts/explainer-pages.json), never imported by a name this file spells, so these
+    cases use a synthetic module and run the same in an install that has no transcript browser (explain wave 1)."""
     import tempfile as _tf
-    tb, why = _transcript_module()
-    assert tb, why
-    last: dict = {}   # the headers of the newest drive()
+    last: dict = {}   # the headers and content type of the newest drive()
 
     def drive(method, route, *, origin=None, host="127.0.0.1:7391", payload=None):
         got = {}
@@ -4967,74 +5036,121 @@ def _transcript_cases(case) -> None:
         last.clear(); last.update(got)
         return got.get("code"), got.get("body", b"")
 
-    td = pathlib.Path(_tf.mkdtemp(prefix="transcripts-"))
-    proj = tb._world(td, tb.now())
-    saved = (dict(tb.CONFIG), dict(tb.STATE))
-    outs: list[pathlib.Path] = []
-
-    def out_now() -> pathlib.Path:
-        return outs[-1]
-
-    def with_world(fn):
-        def run():
-            outs.append(td / f"repo{len(outs)}" / tb.OUT_REL)   # a fresh output per case: "builds nothing" is per case
-            tb.CONFIG.update(out=out_now(), projects=proj)
-            tb.STATE["error"] = None
+    @contextlib.contextmanager
+    def registered(transcripts=_FIX_TRANSCRIPTS, source=None, registration=None, extra=None, links=None):
+        """scripts/ holding the fixture runner's registration plus `"transcripts": transcripts` (None: no such key)
+        and that file (`source`, default the synthetic module; False: no file), REGISTERED; yields (scripts, the
+        registered runner's name, or the BadRegistration raised). Tables, runner and module restored after."""
+        saved = (dict(REGENERABLE), dict(PAGE_SOURCES), dict(REGEN_TIMEOUTS), globals().get("PAGE_RUNNER"),
+                 globals().get("TRANSCRIPT_MODULE"))
+        with _tf.TemporaryDirectory() as td:
+            reg = {"runner": _FIX_RUNNER, **({} if transcripts is None else {"transcripts": transcripts})}
+            files = dict(extra or {})
+            if isinstance(transcripts, str) and source is not False and not links:
+                files[transcripts] = _transcripts_source() if source is None else source
             try:
-                return fn()
+                sc = _pages_dir(pathlib.Path(td), registration=json.dumps(reg) if registration is None
+                                else registration, extra=files, links=links)
+                try:
+                    name = register_pages(sc)
+                except BadRegistration as e:
+                    name = e
+                yield sc, name
             finally:
-                tb.CONFIG.clear(); tb.CONFIG.update(saved[0])
-                tb.STATE.clear(); tb.STATE.update(saved[1])
-        return run
+                for table, old in zip((REGENERABLE, PAGE_SOURCES, REGEN_TIMEOUTS), saved[:3]):
+                    table.clear()
+                    table.update(old)
+                globals()["PAGE_RUNNER"], globals()["TRANSCRIPT_MODULE"] = saved[3], saved[4]
 
-    case("transcripts: the index header links /transcripts",
-         lambda: 'href="/transcripts"' in index_html(pathlib.Path(td), pages=[]))
-    case("transcripts: a foreign Origin's GET /transcripts is 403 and builds nothing",
-         with_world(lambda: (drive("GET", "/transcripts", origin="https://evil.example")[0], out_now().exists())
-                    == (403, False)))
-    case("transcripts: GET /transcripts builds the page on first request and serves it with the Refresh bar",
-         with_world(lambda: (lambda r: (r[0], b'id="tb-refresh"' in r[1], b"fixture question about widgets" in r[1]))(
-             drive("GET", "/transcripts")) == (200, True, True)))
-    case("transcripts: a same-origin POST /transcripts/refresh rebuilds (200), bad days is 400",
-         with_world(lambda: (drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7391",
-                                   payload={"days": 2})[0],
-                             drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7391",
-                                   payload={"days": 31})[0]) == (200, 400)))
-    def without_module():
-        held = sys.modules.get("transcript_browser")
-        sys.modules["transcript_browser"] = None   # an import of it now raises ImportError, as in a shipped copy
-        try:
-            g = drive("GET", "/transcripts")
-            p = drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7391", payload={"days": 2})
-        finally:
-            sys.modules["transcript_browser"] = held
-        return (g[0], b"CANNOT RUN" in g[1], p[0], b"CANNOT RUN" in p[1]) == (500, True, 500, True)
+    def calls(sc):
+        mod = sys.modules.get(_transcript_key(sc / _FIX_TRANSCRIPTS))
+        return list(getattr(mod, "CALLS", ["(not loaded)"]))
 
-    case("transcripts: a server copy WITHOUT transcript_browser.py answers both routes 500 CANNOT RUN", without_module)
-    case("transcripts: a foreign Origin's POST /transcripts/refresh is 403 and builds nothing",
-         with_world(lambda: (drive("POST", "/transcripts/refresh", origin="https://evil.example",
-                                   payload={"days": 2})[0], out_now().exists()) == (403, False)))
+    def both_routes():
+        g = drive("GET", "/transcripts")
+        p = drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7391", payload={"days": 2})
+        return g, p
 
-    def csp_sent():
-        code, body = drive("GET", "/transcripts")
-        pol = last.get("headers", {}).get("Content-Security-Policy", "")
-        m = re.search(r"'nonce-([^']+)'", pol)
-        img = re.search(r"(?:^|;)\s*img-src([^;]*)", pol)
-        return (code, "connect-src 'self'" in pol, "form-action 'self'" in pol,
-                bool(m) and body.count(f'<script nonce="{m.group(1)}">'.encode()) == 3,
-                img.group(1).strip() if img else None)
-    case("transcripts: GET /transcripts SENDS the page's Content-Security-Policy, whose nonce its scripts carry and "
-         "whose img-src is exactly 'self' (r2 R2-CX-H1)",
-         with_world(lambda: csp_sent() == (200, True, True, True, "'self'")))
-    def dns_prefetch_sent():
-        code, _ = drive("GET", "/transcripts")
-        return code, last.get("headers", {}).get("X-DNS-Prefetch-Control")
-    case("transcripts: GET /transcripts SENDS X-DNS-Prefetch-Control: off (r3 R3-CL-H1)",
-         with_world(lambda: dns_prefetch_sent() == (200, "off")))
-    case("transcripts: a refresh with NO Origin, or another port's, is 403 and builds nothing (r1 R1-CX-M1)",
-         with_world(lambda: (drive("POST", "/transcripts/refresh", payload={"days": 2})[0],
-                             drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7392",
-                                   payload={"days": 2})[0], out_now().exists()) == (403, 403, False)))
+    def not_installed(**kw):
+        with registered(**kw) as (sc, name):
+            (g, p) = both_routes()
+            return (name, g[0], g[1].decode().splitlines()[0] if g[1] else "", p[0],
+                    json.loads(p[1] or b"{}").get("error"), (sc / "loaded").exists())
+    case("transcripts: with no \"transcripts\" in the registration, GET /transcripts and POST /transcripts/refresh "
+         "are 404 `not installed: transcripts`, and nothing is loaded",
+         lambda: not_installed(transcripts=None)
+         == (_FIX_RUNNER, 404, "not installed: transcripts", 404, "not installed: transcripts", False))
+    case("transcripts: a registered transcripts file ABSENT from scripts/ is not installed — both routes 404, and the "
+         "registration stands (the server still starts)",
+         lambda: not_installed(source=False)
+         == (_FIX_RUNNER, 404, "not installed: transcripts", 404, "not installed: transcripts", False))
+
+    def index_under(**kw):
+        with registered(**kw) as (sc, _):
+            page = index_html(sc, pages=[])
+            return "<h1>Explainers</h1>" in page, 'href="/transcripts"' in page
+    case("transcripts: the index heading is exactly <h1>Explainers</h1>, and the index links /transcripts only when a "
+         "transcript module is registered AND installed",
+         lambda: [index_under(transcripts=None), index_under(source=False), index_under()]
+         == [(True, False), (True, False), (True, True)])
+
+    def passed_through():
+        with registered() as (sc, _):
+            code, body = drive("GET", "/transcripts")
+            return code, body, last.get("ctype"), last.get("headers"), calls(sc)
+    case("transcripts: GET /transcripts passes the module's status, body and EVERY header through unchanged",
+         lambda: passed_through() == (203, b"<p>fixture transcripts page</p>", "text/html; charset=utf-8",
+                                      _FIX_TB_HEADERS, ["page"]))
+
+    def foreign_get():
+        with registered() as (sc, _):
+            return drive("GET", "/transcripts", origin="https://evil.example")[0], calls(sc)
+    case("transcripts: a foreign Origin's GET /transcripts is 403 and never reaches the module",
+         lambda: foreign_get() in ((403, []), (403, ["(not loaded)"])))
+
+    def refresh_wiring():
+        with registered() as (sc, _):
+            ok = drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7391", payload={"days": 2})
+            refused = drive("POST", "/transcripts/refresh", payload={"days": 2})
+            foreign = drive("POST", "/transcripts/refresh", origin="https://evil.example", payload={"days": 2})
+            return (ok[0], json.loads(ok[1]), refused[0], b"fixture: not this server" in refused[1], foreign[0],
+                    calls(sc))
+    case("transcripts: a same-origin refresh reaches refresh_response with its body and passes its answer through; "
+         "the module's refusal is a 403 that never reaches refresh_response; a foreign Origin never reaches the module",
+         lambda: refresh_wiring() == (202, {"ok": True, "fixture": True}, 403, True, 403,
+                                      ["refused?", ("refresh", {"days": 2}), "refused?"]))
+
+    def load_fails():
+        with registered(source=_transcripts_source(load_error=True)) as (sc, _):
+            (g, p) = both_routes()
+            return (g[0], b"CANNOT RUN" in g[1] and _FIX_TRANSCRIPTS.encode() in g[1], p[0],
+                    "CANNOT RUN" in json.loads(p[1]).get("error", ""))
+    case("transcripts: a registered module that raises on load answers both routes 500 CANNOT RUN, naming it",
+         lambda: load_fails() == (500, True, 500, True))
+
+    # The trust rule for the "transcripts" key: the runner's (a bare name resolving to a regular file IN scripts/),
+    # each clause its own trigger. A refusal names the file, and the named module never loads.
+    def refused(**kw):
+        with registered(**kw) as (sc, name):
+            return (isinstance(name, BadRegistration) and "scripts/explainer-pages.json" in str(name),
+                    any(p.name == "loaded" for p in sc.parent.rglob("loaded")))
+    module = _transcripts_source()
+    triggers = {
+        "a name with a /": dict(transcripts="a/b.py", extra={"a/b.py": module}),
+        "a name with ..": dict(transcripts="../x.py", extra={"../x.py": module}),
+        "a name not ending .py": dict(transcripts="x.sh", extra={"x.sh": module}),
+        "a name that is not a string": dict(transcripts=3),
+        "a DIRECTORY named x.py": dict(transcripts="x.py", source=False, extra={"x.py": None}),
+        "a symlink to a module OUTSIDE scripts/": dict(
+            transcripts="linked-t.py", extra={"../outside/t.py": module}, links={"linked-t.py": "outside/t.py"}),
+        "a key other than runner and transcripts": dict(
+            registration=json.dumps({"runner": _FIX_RUNNER, "transcripts": _FIX_TRANSCRIPTS, "x": 1})),
+        "transcripts without a runner": dict(registration=json.dumps({"transcripts": _FIX_TRANSCRIPTS})),
+    }
+    for label, kw in triggers.items():
+        case(f"transcripts registration, {label}: BadRegistration naming scripts/explainer-pages.json, and the "
+             "named module never loaded",
+             lambda kw=kw: refused(**kw) == (True, False))
 
     def real_send_headers():   # the REAL _send (drive() replaces it), so its loop over `headers` is what is tested
         sent = []
@@ -5047,12 +5163,6 @@ def _transcript_cases(case) -> None:
         return ("Content-Security-Policy", "default-src 'none'") in sent, h.wfile.getvalue()
     case("transcripts: the server's _send emits every extra header it is given (the CSP reaches the browser)",
          lambda: real_send_headers() == (True, b"x"))
-
-    def cleanup():   # r1 L4: the cases run AFTER this function returns, so the last one removes their directory
-        import shutil
-        shutil.rmtree(td, ignore_errors=True)
-        return not td.exists()
-    case("transcripts: the cases' temporary directory is removed (runs last)", cleanup)
 
 
 def _self_test() -> int:
