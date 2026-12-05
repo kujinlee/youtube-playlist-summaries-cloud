@@ -3377,7 +3377,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        + f'<p class=\"lede\">open PRs, and ledger work whose declared worktree changed in the last {_WD.QUIET_MIN} '\n          'min: any other background job or agent is not visible to this page</p>'\n",
+        "        + f'<p class=\"lede\">open PRs, and ledger work whose declared worktree changed in the last {_WD.QUIET_MIN} '\n          'min, and any other checkout that did (UNDECLARED; the main checkout is the owner\\'s and never counted): '\n          'any other background job or agent is not visible to this page</p>'\n",
         ""
       ]
     ],
@@ -6032,8 +6032,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "or {\"unread\": \"not measured in this snapshot\"}",
-        "or {\"changed\": \"9999-12-31 23:59\"}"
+        ".get(p) or {\"unread\": \"not measured in this snapshot\"}",
+        ".get(p) or {\"changed\": \"9999-12-31 23:59\"}"
       ]
     ],
     "expect": [
@@ -7768,5 +7768,225 @@
       ]
     ],
     "expect": "backlog #768 r1 CM1/CL1: a no-area goal reads /features' NO_AREA (linked), a goal that is no node reads NOT_A_NODE (unlinked) — never '0 open backlog rows'"
+  },
+  {
+    "name": "backlog #815: the MAIN checkout counted as agent work",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "return recs[1:], None",
+        "return recs, None"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "backlog #815: a failed `git worktree list` read as its (empty) output",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc != 0:\n        return None, f\"git worktree list exited",
+        "    if False:\n        return None, f\"git worktree list exited"
+      ]
+    ],
+    "expect": "⭐ backlog #815: an unreadable `git worktree list` is a ⚠ CANNOT RUN line under Running now — never an empty section, never `nothing running`, and the recap never says nothing is running"
+  },
+  {
+    "name": "backlog #815: an empty `git worktree list` read as no checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if not recs:\n        return None, \"git worktree list named no checkout",
+        "    if False:\n        return None, \"git worktree list named no checkout"
+      ]
+    ],
+    "expect": "backlog #815: an EMPTY `git worktree list` (not even the main checkout) is CANNOT RUN too, never none"
+  },
+  {
+    "name": "backlog #815: a pruned record kept",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if \"worktree\" not in rec or \"bare\" in rec or \"prunable\" in rec:",
+        "if \"worktree\" not in rec or \"bare\" in rec:"
+      ]
+    ],
+    "expect": "backlog #815 (fixture variation): parse_worktree_list reads each record's path and branch — a detached head has none, a bare record and a pruned one are dropped — over two listings"
+  },
+  {
+    "name": "backlog #815: the branch kept as its full ref",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "b.removeprefix(\"refs/heads/\") if b else None",
+        "b if b else None"
+      ]
+    ],
+    "expect": "backlog #815 (fixture variation): parse_worktree_list reads each record's path and branch — a detached head has none, a bare record and a pruned one are dropped — over two listings"
+  },
+  {
+    "name": "backlog #815: the listed checkouts never measured (each reads NOT READ, so a quiet one is listed)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[{\"worktree\": c[\"path\"]}\n                                                                    for c in src.get(\"checkouts\") or []]",
+        "[]"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "backlog #815: the main checkout unnamed leaves the checkouts unsaid",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        src[\"checkouts_error\"] = f\"the main checkout could not be named ({main_why})\"",
+        "        pass"
+      ]
+    ],
+    "expect": "backlog #815: when the main checkout cannot be named, the checkouts are CANNOT RUN and say why — never listed from somewhere else"
+  },
+  {
+    "name": "backlog #815: a declared checkout listed again as UNDECLARED",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if os.path.normpath(c[\"path\"]) in mine:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "backlog #815: a checkout quiet at the snapshot kept in it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if got.get(\"gone\") or worktree_build(got, now)[\"state\"] == \"quiet\":",
+        "if got.get(\"gone\"):"
+      ]
+    ],
+    "expect": "⭐ backlog #815: a checkout a ledger entry DECLARES joins that entry (one line, never a second UNDECLARED one); the MAIN checkout is never listed; a quiet or pruned checkout is not running"
+  },
+  {
+    "name": "backlog #815: an unreadable list not recorded in the snapshot",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if src.get(\"checkouts_error\"):\n        out[\"checkouts_unread\"]",
+        "    if False:\n        out[\"checkouts_unread\"]"
+      ]
+    ],
+    "expect": "⭐ backlog #815: an unreadable `git worktree list` is a ⚠ CANNOT RUN line under Running now — never an empty section, never `nothing running`, and the recap never says nothing is running"
+  },
+  {
+    "name": "backlog #815: an undeclared checkout judged at the snapshot's clock, not the reader's",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if b and b[\"state\"] != \"quiet\":\n            stray.append",
+        "        if b:\n            stray.append"
+      ]
+    ],
+    "expect": "⭐ backlog #815: ONE undeclared checkout at two ages — 5 min (listed) and 3 h (not running) — in ONE case; and the 5-min snapshot READ 3 h later no longer lists it (judged at the reader's clock)"
+  },
+  {
+    "name": "backlog #815: an active undeclared checkout not listed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            stray.append({\"label\": c.get(\"branch\") or \"detached HEAD\"",
+        "            (lambda *a: None)({\"label\": c.get(\"branch\") or \"detached HEAD\""
+      ]
+    ],
+    "expect": "⭐ backlog #815 FALSIFIER: an active checkout NO ledger entry declares is listed under Running now by its branch, marked UNDECLARED, with its path and how recently it changed — never hidden"
+  },
+  {
+    "name": "backlog #815: the CANNOT RUN line dropped from Running now",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "a checkout no ledger entry declares cannot be '\n           'seen</li>' if unread else \"\")",
+        "a checkout no ledger entry declares cannot be '\n           'seen</li>' if False else \"\")"
+      ]
+    ],
+    "expect": "⭐ backlog #815: an unreadable `git worktree list` is a ⚠ CANNOT RUN line under Running now — never an empty section, never `nothing running`, and the recap never says nothing is running"
+  },
+  {
+    "name": "backlog #815: `nothing running` said while the checkouts are unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (\"\" if run or unread else \"<li>nothing running</li>\")",
+        "+ (\"\" if run else \"<li>nothing running</li>\")"
+      ]
+    ],
+    "expect": "⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`"
+  },
+  {
+    "name": "backlog #815: the recap claims nothing runs while the checkouts are unread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if d.get(\"checkouts_unread\"):   # backlog #815",
+        "    if False:   # backlog #815"
+      ]
+    ],
+    "expect": "⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`"
+  },
+  {
+    "name": "backlog #816: an open PR's CI state not said",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for n in x.get(\"prs\") or [] if str(n) in ci_map)",
+        "for n in [] if str(n) in ci_map)"
+      ]
+    ],
+    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+  },
+  {
+    "name": "backlog #816: an item's open PRs not carried to its line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if g[\"prs\"]:      # backlog #816",
+        "        if False:      # backlog #816"
+      ]
+    ],
+    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+  },
+  {
+    "name": "backlog #816: an undeclared PR's number not carried to its line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"waits\": None, \"prs\": [u[\"pr\"]]}",
+        "\"waits\": None}"
+      ]
+    ],
+    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+  },
+  {
+    "name": "backlog #816: the open PRs' CI not recorded in the snapshot",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"undeclared\": undeclared, **_checkout_facts(src, now), **_open_ci(src),",
+        "\"undeclared\": undeclared, **_checkout_facts(src, now),"
+      ]
+    ],
+    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+  },
+  {
+    "name": "backlog #816: a quiet worktree un-runs an open PR",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if _building(x) and not x.get(\"waits\"):\n        x[\"running\"] = True",
+        "    if not x.get(\"waits\") and x.get(\"builds\"):\n        x[\"running\"] = x[\"running\"] and _building(x)"
+      ]
+    ],
+    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
   }
 ]
