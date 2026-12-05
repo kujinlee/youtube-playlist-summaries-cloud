@@ -2585,7 +2585,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 44, read from the workflow", ci_heavy_jobs(ci_text), 44)
+    case("row 9: verify + ci.yml's shard list is 46, read from the workflow", ci_heavy_jobs(ci_text), 46)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -2616,18 +2616,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 44)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 46)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 45
-    case("row 9: a table whose 44 became 45 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 45, workflow 44"])
-    case("row 9: a shard added to ci.yml's list is drift on the 44",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 47
+    case("row 9: a table whose 46 became 47 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 47, workflow 46"])
+    case("row 9: a shard added to ci.yml's list is drift on the 46",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 44, workflow 45"])
+         ["heavy_jobs_per_heavy_run: table 46, workflow 47"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -4137,23 +4137,28 @@ def _task4_cases(case, part: str = "all") -> None:
         # LOCK_DEADLINE_S, so the case waits seconds, not the production quarter minute (S1 Task 4 speed fold).
         # `_locked` reads the module's LOCK_DEADLINE_S when it is called, so the wait below is measured against the
         # deadline this process was given; nothing in the production entry reads D17.
+        # Task 5 Step 6 (deflake): the wait is timed INSIDE the child, around `main` alone, and reported on stderr.
+        # Timed from the parent it also held the interpreter's start and the module's load, which under four
+        # concurrent copies of this suite passed the 8 s margin (3 of 4 runs measured) while the lock wait was right.
         D17 = 2.0
-        asker17 = ("import importlib.util, sys\n"
+        asker17 = ("import importlib.util, sys, time\n"
                    "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
                    "s.loader.exec_module(m)\n"
                    "m.LOCK_DEADLINE_S = float(sys.argv[2])\n"
-                   "sys.exit(m.main(sys.argv[3:]))\n")
+                   "t0 = time.monotonic(); rc = m.main(sys.argv[3:])\n"
+                   "print('\\nmain-waited %r' % (time.monotonic() - t0), file=sys.stderr)\n"
+                   "sys.exit(rc)\n")
 
         def ask17():
-            t0 = time.monotonic()
             try:
                 r = subprocess.run([sys.executable, "-c", asker17, script, str(D17), "--ask", "pr-create", "--branch",
                                     "a"], cwd=r17, env=env(empty), capture_output=True, text=True,
                                    stdin=subprocess.DEVNULL, timeout=D17 + 20)
                 got17["r"] = r.returncode, r.stdout + r.stderr
+                m17 = re.search(r"^main-waited (\S+)$", r.stderr, re.M)
+                got17["s"] = float(m17.group(1)) if m17 else -1
             except subprocess.TimeoutExpired:
-                got17["r"] = "timeout", ""
-            got17["s"] = time.monotonic() - t0
+                got17["r"], got17["s"] = ("timeout", ""), -1
         th17 = threading.Thread(target=ask17)
         th17.start()
 
@@ -4179,15 +4184,28 @@ def _task4_cases(case, part: str = "all") -> None:
             g(p, "worktree", "add", "-q", str(T / f"r3-{i}-wt"))
             pairs.append((p, T / f"r3-{i}-wt"))
 
+        # Task 5 Step 6 (deflake): each ask is the real CLI's `main`, through row 17's shim, with the lock deadline
+        # and the invocation deadline set to D3 instead of the production 15 s and 40 s. Measured: under four
+        # concurrent copies of this suite (12 cores) the winner held the lock past 15 s, so the loser exited 2
+        # (CANNOT RUN naming the lock) and the repeat read [0, 2]: the lock DID serialise them, a wall-clock deadline
+        # expired under load. The deadline is row 17's subject, not this row's; this row asserts the loser waits
+        # and then READS the winner's reservation (rc 1). With the flock removed or made shared both still admit.
+        D3 = 120.0
+        asker3 = ("import importlib.util, sys\n"
+                  "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
+                  "s.loader.exec_module(m)\n"
+                  "m.LOCK_DEADLINE_S = float(sys.argv[2])\n"
+                  "sys.exit(m.main(sys.argv[3:], run=m.deadline_run(float(sys.argv[2]))))\n")
+
         def start(cwd):
-            return subprocess.Popen([sys.executable, script, "--ask", "pr-create", "--branch", cwd.name], cwd=cwd,
-                                    env=env(empty), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                    stdin=subprocess.DEVNULL)
+            return subprocess.Popen([sys.executable, "-c", asker3, script, str(D3), "--ask", "pr-create", "--branch",
+                                     cwd.name], cwd=cwd, env=env(empty), stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         procs = [(start(a), start(b)) for a, b in pairs]
         rcs = []
         for a, b in procs:
             try:
-                rcs.append(sorted((a.wait(timeout=60), b.wait(timeout=60))))
+                rcs.append(sorted((a.wait(timeout=2 * D3 + 20), b.wait(timeout=2 * D3 + 20))))
             except subprocess.TimeoutExpired:
                 a.kill(), b.kill()
                 rcs.append("timeout")

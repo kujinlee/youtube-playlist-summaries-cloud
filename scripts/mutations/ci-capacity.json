@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 44 check reads the table's own value on both sides",
+    "name": "the 46 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 44"
+      "row 9: a shard added to ci.yml's list is drift on the 46"
     ]
   },
   {
@@ -1199,7 +1199,8 @@
     ],
     "expect": [
       "row 43 (ninth command): a literal spelling of a start triggers and counts",
-      "row 44: base generator, seed 811 (at least 500 started, 0 missed)"
+      "row 44: base generator, seed 811 (at least 500 started, 0 missed)",
+      "T5 row 32: six spliced spellings of a start are each a deny naming PR #9"
     ]
   },
   {
@@ -1534,7 +1535,8 @@
       ]
     ],
     "expect": [
-      "row 42 (first command): an executor anywhere leaves no proof"
+      "row 42 (first command): an executor anywhere leaves no proof",
+      "T5 row 31: git commit storing a push, then git log | sh, is a deny naming PR #9"
     ]
   },
   {
@@ -3131,6 +3133,287 @@
     ],
     "expect": [
       "T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one ADMIT and one REFUSE, in 4 of 4 repeats"
+    ]
+  },
+  {
+    "name": "T5: --hook prints nothing on REFUSE",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return _admit(lines) if override else _deny(\" \".join(lines))\n",
+        "        return _admit(lines) if override else None\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
+    ]
+  },
+  {
+    "name": "T5: the refusal omits the override's name",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            f\"or prefix {OVERRIDE}=1 to start it anyway.\"]",
+        "            f\"or start it anyway.\"]"
+      ]
+    ],
+    "expect": [
+      "T5 row 2: the refusal is one paragraph naming PR #9 (zzz), run 80, its age and the override"
+    ]
+  },
+  {
+    "name": "T5: CANNOT RUN prints nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return _deny(f\"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix",
+        "    return None if True else _deny(f\"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix"
+      ]
+    ],
+    "expect": [
+      "T5 row 8: gh unreachable: gh pr create is the NOT RUN deny"
+    ]
+  },
+  {
+    "name": "T5: the override check is always true",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    override = f\"{OVERRIDE}=1\" in command\n",
+        "    override = True\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
+    ]
+  },
+  {
+    "name": "T5: pr-ready is dropped from the commands the hook's starts step reads",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                if not any(s.counts for s in _parsed_starts(command, ci_yml)):\n",
+        "                if not any(s.counts and s.kind != \"pr-ready\" for s in _parsed_starts(command, ci_yml)):\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
+    ]
+  },
+  {
+    "name": "T5: rerun is dropped from the commands the hook's starts step reads",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            try:\n                if not any(s.counts for s in _parsed_starts(command, ci_yml)):\n",
+        "            try:\n                if not any(s.counts and s.kind != \"rerun\" for s in _parsed_starts(command, ci_yml)):\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written"
+    ]
+  },
+  {
+    "name": "T5: a compound command stops at its first Start",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        for s in starts:\n            if decide(s, runs, live + provisional, limit) != \"ADMIT\":",
+        "        for s in starts[:1]:\n            if decide(s, runs, live + provisional, limit) != \"ADMIT\":"
+      ]
+    ],
+    "expect": [
+      "T5 row 11: a push and a pr-create where only the second is over the limit: one deny, the file byte-identical; at limit 2 both are admitted (control)"
+    ]
+  },
+  {
+    "name": "T5: reservations are written per start, before every start is decided",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_refusal(s, runs, live + provisional, limit, now, prs())), None\n",
+        "_refusal(s, runs, live + provisional, limit, now, prs())), (live + provisional if provisional else None)\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 11: a push and a pr-create where only the second is over the limit: one deny, the file byte-identical; at limit 2 both are admitted (control)"
+    ]
+  },
+  {
+    "name": "T5: pr-ready writes a reservation",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"pr-ready\", \"unread\")",
+        "\"unread\",)"
+      ]
+    ],
+    "expect": [
+      "T5 row 10: gh pr ready below the limit is admitted and writes no record (P6); gh pr create does (control)"
+    ]
+  },
+  {
+    "name": "T5: the hook's CannotRun except returns no output",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                except CannotRun as exc:\n                    reason = \" \".join(str(exc).split())[:400]\n",
+        "                except CannotRun as exc:\n                    return \"\"\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 15: an injected RuntimeError in the push classification, then in decide: the NOT RUN deny"
+    ]
+  },
+  {
+    "name": "T5: the hook's broad except returns no output",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                    reason = _crash(exc)\n",
+        "# noqa: BLE001 - a crash is CANNOT RUN (row 15)\n                    return \"\"\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 15c: a runner that crashes is the NOT RUN deny naming RuntimeError, not an unreadable command"
+    ]
+  },
+  {
+    "name": "T5: the override passes only REFUSE at the hook",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        answer = _answer_of(starts, outcome, override, lines, reason)\n",
+        "        answer = _answer_of(starts, outcome, override and outcome == \"REFUSE\", lines, reason)\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 18: gh unreachable with the override: no deny, the NOT RUN line on the admit channel, nothing written (P12)"
+    ]
+  },
+  {
+    "name": "T5: --fail-hook releases every reservation, not those with its tool_use_id",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            kept = [r for r in held if r.tool_use_id != tool_use_id]\n",
+        "            kept = []\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 19: --fail-hook for t1 (one start) releases t1's record and keeps t2's"
+    ]
+  },
+  {
+    "name": "T5: step 4 runs, and its CANNOT RUN denies, when starts is known and none",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                    starts = \"none\"\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 21: batch-ci plan, gh pr view and gh pr merge through the real wrapper, at the limit and with gh failing: exit 0, nothing printed, the file byte-identical"
+    ]
+  },
+  {
+    "name": "T5: the override is read after step 4 (a crash loses it)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    override = f\"{OVERRIDE}=1\" in command\n    try:\n",
+        "    seen_override, override = f\"{OVERRIDE}=1\" in command, False\n    try:\n"
+      ],
+      [
+        "command, cwd, run_of(cwd), time.time() if now is None else now, override,",
+        "command, cwd, run_of(cwd), time.time() if now is None else now, seen_override,"
+      ],
+      [
+        "                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml)\n",
+        "                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml)\n                    override = seen_override\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 26: the override passes a crash in the push classification, in decide, and a lock held past its deadline: no deny, the NOT RUN line, nothing written"
+    ]
+  },
+  {
+    "name": "T5: UNKNOWN starts is read as none",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if starts == \"none\":\n        return None\n",
+        "    if starts in (\"none\", \"unknown\"):\n        return None\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 27: a parser crash: gh pr merge is the NOT RUN deny (the stated bound); with the override it is admitted with the NOT RUN line; ls prints nothing"
+    ]
+  },
+  {
+    "name": "T5: the mapping denies under the override on CANNOT RUN",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if override:\n        return _admit([f\"CI capacity: NOT RUN",
+        "    if False:\n        return _admit([f\"CI capacity: NOT RUN"
+      ]
+    ],
+    "expect": [
+      "T5 row 28: the mapping equals the literal 18-cell table, a deny in exactly 5 cells"
+    ]
+  },
+  {
+    "name": "T5: a triggered segment the reader cannot read yields no Start",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            got = [_unread()]                                     # step 6\n",
+        "            got = []\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 29: env -u, sudo and bash -c around gh pr create are each a deny naming PR #9"
+    ]
+  },
+  {
+    "name": "T5: an unread start writes a null-branch reservation (P18's old price)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if s.kind not in _NO_RESERVATION:",
+        "            if s.kind not in (\"pr-ready\",):"
+      ]
+    ],
+    "expect": [
+      "T5 row 30: an unread start below the limit: admitted, nothing written, no --release; at the limit: a deny naming PR #9 and the override, nothing written"
+    ]
+  },
+  {
+    "name": "T5: an unread start is exempted from the count at the hook, as if it started nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                if not any(s.counts for s in _parsed_starts(command, ci_yml)):\n                    starts = \"none\"\n",
+        "                if not any(s.counts and s.kind != \"unread\" for s in _parsed_starts(command, ci_yml)):\n                    starts = \"none\"\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 30: an unread start below the limit: admitted, nothing written, no --release; at the limit: a deny naming PR #9 and the override, nothing written"
+    ]
+  },
+  {
+    "name": "T5: the hook's early return tests round 7's pattern (the substring push or a gh word)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not has_trigger(command):\n            return \"\"                                             # P4",
+        "        if not re.search(r\"push|\\bgh\\b\", command):\n            return \"\"                                             # P4"
+      ]
+    ],
+    "expect": [
+      "T5 row 32: six spliced spellings of a start are each a deny naming PR #9"
     ]
   }
 ]
