@@ -20,7 +20,8 @@ scheduled run. The gate reads GitHub at one moment, and a reservation covers one
 REPLACING ITS OWN RUN is ALLOW-LISTED, never modelled: only `git push origin <one refspec>` of the shapes `<name>`,
 `refs/heads/<name>`, `HEAD`, `HEAD:<name>`, `<name>:<name>` (optional `+`), a plain branch name, no global option
 but `-C`, no `env`/assignment/substitution/write on it, nothing before it but a closed list of inert words, `cd`
-(only in a chain joined by `&&`) and read-only `git`, and (for a refspec without `:`) no `remote.origin.push` or other upstream in configuration, may
+(r3 fold: only when every separator from the start of the line to the push is `&&`, its path is absolute or starts
+`./` or `../` so bash reads no CDPATH, and nothing but `command`, `time` or `{` precedes it) and read-only `git`, and (for a refspec without `:`) no `remote.origin.push` or other upstream in configuration, may
 name the runs it replaces, and only when origin's push URL (after `pushurl` and URL rewriting) is ONE URL naming the
 repository `gh` queries from the starting directory (origin, as GH_REPO unset and `gh-resolved` or the only remote
 says), with no submodule recursion configured (r2 fold). A pre-push or reference-transaction hook, a credential helper or
@@ -35,7 +36,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 486 cases
+    python3 scripts/ci-capacity.py --self-test  # 526 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -1202,19 +1203,39 @@ def _push_start(ctx: _Ctx, cwd: str, dst: str, sha: str, tag: bool) -> Start:
     return Start("push", dst, sha, rc != 1, replaces)             # exit 1: still conflicts; any other exit but 0 counts
 
 
-_URL = re.compile(r"(?:(?:https?|ssh|git)://(?:[^@/]+@)?(?P<h1>[^/:@]+)(?::\d+)?/|(?:[^@/:]+@)?(?P<h2>[^/:@]+):)"
-                  r"(?P<path>[^:@]+?)(?:\.git)?/?")
+# r3 fold (R3-CL-H1): a STRICT grammar. Git connects to the host before a `#` or `?` (measured through a
+# loopback proxy), so a loose userinfo class let `https://evil.com#@github.com/o/r` read as github.com. Userinfo is a
+# plain user (no password: reading one gains nothing, and refusing only over-counts); the host has no `%` escape; the
+# port is the scheme's own or absent; the path is exactly owner/name.
+_PORTS = {"https": "443", "http": "80", "ssh": "22", "git": "9418"}
+_USER = r"(?:[A-Za-z0-9._~-]+@)?"
+_HOST = r"[A-Za-z0-9.-]+"
+_PART = r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+"
+_URL = re.compile(r"(?P<scheme>https?|ssh|git)://" + _USER + r"(?P<h1>" + _HOST + r")(?::(?P<port>\d+))?/(?P<p1>"
+                  + _PART + r")/?")
+_SCP = re.compile(_USER + r"(?P<h2>" + _HOST + r"):(?P<p2>" + _PART + r")/?")
 
 
 def _repo_key(url: str) -> Optional[str]:
-    """One repository's name from a URL git prints: `host/owner/name` lowercased for the https, ssh and scp-like
-    forms (a trailing `.git` or `/` dropped); any other answer as printed, so several lines never equal one name.
-    None for an empty answer."""
+    """One repository's name from a URL git prints: `host/owner/name` lowercased for the https, ssh, git and scp-like
+    forms (a trailing `.git` or `/` dropped); an absolute local path as printed. Anything else (a query, a fragment,
+    a password, a `%` host, another port or scheme, a relative path, several lines, nothing) is None: it names no
+    repository, so it never equals the queried one."""
     u = url.strip()
     m = _URL.fullmatch(u)
     if m:
-        return ((m.group("h1") or m.group("h2")) + "/" + m.group("path")).lower()
-    return u or None
+        if m.group("port") not in (None, _PORTS[m.group("scheme")]):
+            return None
+        key = m.group("h1") + "/" + m.group("p1")
+    elif _SCP.fullmatch(u):
+        m = _SCP.fullmatch(u)
+        key = m.group("h2") + "/" + m.group("p2")
+    elif u.startswith("/"):
+        return u
+    else:
+        return None
+    key = key.lower()
+    return key[:-4] if key.endswith(".git") else key
 
 
 def _home(ctx: _Ctx) -> Optional[str]:
@@ -1668,6 +1689,7 @@ def _proven(s: _Seg) -> bool:
 
 
 # Round-1 fold: what may stand BEFORE a push that keeps its own-run exception (a closed list; everything else ends it).
+_CD_KEEPS = ("command", "time", "{")    # r3 fold: the words before `cd` that keep it in this shell (measured, bash)
 _MOVERS = ("pushd", "popd", "builtin", "source", ".", "eval", "exec")
 _LOOPS = ("for", "while", "until", "select")
 _SAFE_BEFORE = _INERT + ("printf", "test", "[", ":")
@@ -1701,7 +1723,7 @@ def _keeps_exact(s: _Seg) -> bool:
 def _starts(segs: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, rule: bool) -> tuple:
     """(starts, triggered): the `Start`s of these segments and their substitution bodies, in order, and whether any
     segment at any depth held a trigger. `exact` holds while every segment before is `_keeps_exact`."""
-    out, triggered, exact, moved = [], False, ctx.exact, False
+    out, triggered, exact, moved, chain = [], False, ctx.exact, False, True
     for s in segs:
         trig = has_trigger(s.text)
         triggered |= trig
@@ -1716,8 +1738,9 @@ def _starts(segs: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, rule: bool
             out += [Start(x.kind, None, None, True, frozenset()) for x in sub_out]
         cwd = _next_cwd(s, cwd)
         moved = moved or _cd(s)
-        if moved and s.sep != "&&":
-            cwd = None             # r1 fold: a failed cd does not stop what follows `;`, `||`, `&` or `|`
+        chain = chain and s.sep == "&&"     # r3 fold (R3-CL-B2): every separator from the start of the line
+        if moved and not chain:
+            cwd = None             # a cd after `|` or `||` may not run here; a failed one does not stop `;`, `||`, `&`
         exact = exact and _keeps_exact(s)
     return out, triggered
 
@@ -1741,10 +1764,15 @@ def _next_cwd(s: _Seg, cwd: Optional[str]) -> Optional[str]:
         return None
     if ws[i].lit != "cd":
         return cwd
+    if any(w.lit not in _CD_KEEPS for w in ws[:i]):
+        return None                                               # r3 fold: `!` or a program runs the cd elsewhere
     args = ws[i + 1:]
-    if len(args) != 1 or args[0].lit is None or args[0].lit.startswith(("~", "-")) or cwd is None:
+    if len(args) != 1 or args[0].lit is None or cwd is None:
         return None
-    return os.path.normpath(os.path.join(cwd, args[0].lit))
+    a = args[0].lit
+    if not (a.startswith(("/", "./", "../")) or a in (".", "..")):
+        return None                                               # r3 fold (R3-CL-M1): bash may read CDPATH
+    return os.path.normpath(os.path.join(cwd, a))
 
 
 def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, *,
@@ -2563,6 +2591,11 @@ def _task3_cases(case) -> None:
     g(w2, "remote", "remove", "origin")                              # row 15: the fetch fails
     g(T, "clone", "-q", str(origin), str(wd))
     g(wd, "checkout", "-q", "--detach")                              # row 34: a detached HEAD
+    w3 = T / "w3"                                                    # r3 fold (R3-CL-B1): a clone with the queried
+    g(T, "clone", "-q", str(origin), str(w3))                        # origin on another branch than w, so the cd
+    g(w3, "checkout", "-q", "other")                                 # rule is the ONLY thing deciding
+    g(w3, "clone", "-q", str(origin), "sub")
+    g(w3 / "sub", "checkout", "-q", "feat")                          # r3 fold (R3-CL-M1): what a bare `cd sub` reaches
 
     ci = T / "ci.yml"
     ci.write_text("name: CI\non:\n  pull_request:\n    branches: [master]\n  push:\n    branches: [master]\n"
@@ -2880,13 +2913,38 @@ def _task3_cases(case) -> None:
          counts_doubt(cl("while true; do " + push + " origin HEAD; cd ../w2; done")), True)
     # probes from the independent build of Task 3 (70522919): each a counting start that replaces nothing
     dup = [push + " origin feat:HEAD", push + " origin feat:", push + " origin nosuch", push + " origin HEAD:",
-           "cd ../w2; " + push + " origin HEAD", "python3 - <<X\n$(gh pr create --fill)\nX",
+           "cd ../w3; " + push + " origin HEAD", "python3 - <<X\n$(gh pr create --fill)\nX",
            "echo $(" + push + " origin feat)", push + " origin feat:refs/heads/HEAD", push + " origin :",
-           "cd ../w2 && true; " + push + " origin HEAD", "cd ../w2 || " + push + " origin HEAD",
+           "cd ../w3 && true; " + push + " origin HEAD", "cd ../w3 || " + push + " origin HEAD",
            "python3 - <<X\n`gh pr create --fill`\nX"]
     for i, c in enumerate(dup):
         case(f"fold r1 (independent build, {_ORD[i]}): counts and replaces nothing",
              [bool(cl(c)), all(s.counts and not s.replaces for s in cl(c))], [True, True])
+    # r3 fold: a cd is trusted only on an `&&` chain from the start of the line (R3-CL-B2), to a path bash resolves
+    # without CDPATH (R3-CL-M1), in this shell (the directory class: `!` and program wrappers run it elsewhere). Each
+    # form was measured with bash 3.2; every refused form counts and replaces nothing (over-counting, allowed).
+    P8 = Start("push", "other", sha["other"], True, frozenset({103}))
+    case("fold r3 (R3-CL-B2): control: a cd joined by && moves the push to that clone",
+         cl("cd ../w3 && " + push + " origin HEAD"), [P8])
+    for i, c in enumerate(["echo | cd ../w3 && ", "true || cd ../w3 && ", "false || cd ../w3 && ", "cd ../w3 | cat && "]):
+        case(f"fold r3 (R3-CL-B2, {_ORD[i]}): a cd reached through | or || is not trusted: counts, replaces nothing",
+             counts_doubt(cl(c + push + " origin HEAD")), True)
+    case("fold r3 (R3-CL-M1): a bare cd sub may follow CDPATH, so it counts and replaces nothing",
+         counts_doubt(cl("cd sub && " + push + " origin HEAD", cwd=w3)), True)
+    case("fold r3 (R3-CL-M1): cd ./sub skips CDPATH and moves the push", cl("cd ./sub && " + push + " origin HEAD", cwd=w3),
+         [P5])
+    for i, c in enumerate(["! cd ../w3 && ", "nohup cd ../w3 && ", "nice cd ../w3 && ", "timeout 5 cd ../w3 && "]):
+        case(f"fold r3 (directory class, {_ORD[i]}): a cd behind ! or a program wrapper leaves this shell where it was",
+             counts_doubt(cl(c + push + " origin HEAD")), True)
+    case("fold r3 (directory class): command, time and { keep a cd in this shell",
+         [cl(c) for c in ("command cd ../w3 && " + push + " origin HEAD", "time cd ../w3 && " + push + " origin HEAD",
+                          "{ cd ../w3 && " + push + " origin HEAD; }")], [[P8]] * 3)
+    refused = ["cd - && ", "cd && ", "cd ~ && ", "cd ~/w3 && ", "popd && ", "pushd ../w3 && ", "cd -P ../w3 && ",
+               "cd -L ../w3 && ", "(cd ../w3) && ", "x=$(cd ../w3) && ", "cd ../w3 & ", "{ cd ../w3; } && ",
+               "echo; cd ../w3 && "]
+    for i, c in enumerate(refused):
+        case(f"fold r3 (directory class, already refused, {_ORD[i]}): counts and replaces nothing",
+             counts_doubt(cl(c + push + " origin HEAD")), True)
     g(w, "config", "remote.origin." + P, "refs/heads/feat:refs/heads/other")
     case("fold r1 (src-only): remote.origin.push maps feat elsewhere, so `feat` is not allow-listed",
          counts_doubt(cl(push + " origin feat")), True)
@@ -2986,6 +3044,32 @@ def _task3_cases(case) -> None:
         case(f"fold r2 (R2-CX-B1, {_ORD[i]}): another repository on the same host replaces nothing",
              cl(push + " origin feat", run=nofetch), [P5x])
         g(w, "config", "--unset", "remote.origin.pushurl")
+    # r3 fold (R3-CL-H1): git connects to the host BEFORE a `#` or `?` (measured by the reviewer through a loopback
+    # proxy), so a URL that parses only loosely must name no repository at all
+    g(w, "remote", "set-url", "origin", "https://github.com/owner/repo")
+    for i, url in enumerate(("https://evil.com#@github.com/owner/repo", "https://evil.com?@github.com/owner/repo")):
+        g(w, "config", "remote.origin.pushurl", url)
+        case(f"fold r3 (R3-CL-H1, {_ORD[i]}): a push URL whose host hides behind # or ? replaces nothing",
+             cl(push + " origin feat", run=nofetch), [P5x])
+        g(w, "config", "--unset", "remote.origin.pushurl")
+    for name, url in (("# before the @", "https://evil.com#@github.com/owner/repo"),
+                      ("? before the @", "https://evil.com?@github.com/owner/repo"),
+                      ("a backslash before the @", "ssh://evil.com\\@github.com/owner/repo"),
+                      ("a password (refused: no gain from reading one, and a `:` in userinfo is the port's spelling)",
+                       "https://user:pw@github.com/owner/repo"),
+                      ("a percent-encoded host", "https://github%2Ecom/owner/repo"),
+                      ("a port that is not the scheme's own", "https://github.com:8443/owner/repo"),
+                      ("a scheme git does not push over", "ftp://github.com/owner/repo"),
+                      ("a query", "https://github.com/owner/repo?x=1"), ("a fragment", "https://github.com/owner/repo#x"),
+                      ("a relative path (each clone resolves it against itself)", "../origin.git"),
+                      ("three path parts", "https://github.com/owner/repo/extra")):
+        case(f"fold r3 (R3-CL-H1): {name} names no repository", _repo_key(url), None)
+    case("fold r3 (R3-CL-H1): the ssh, scp-like, https and git forms name one repository",
+         [_repo_key(u) for u in ("ssh://git@github.com/Owner/Repo.git", "git@github.com:owner/repo.git",
+                                 "https://github.com/owner/repo/", "git://github.com/owner/repo", "github.com:owner/repo",
+                                 "https://user@github.com:443/owner/repo",
+                                 "git@github.com:owner/repo/")], ["github.com/owner/repo"] * 7)
+    case("fold r3 (R3-CL-H1): an absolute local path names itself", _repo_key(str(origin) + "\n"), str(origin))
     g(w, "remote", "set-url", "origin", str(origin))
     case("fold r2 (R2-CX-B1): the fixture's origin is restored, and replaces again", cl(push + " origin feat"), [P5])
 

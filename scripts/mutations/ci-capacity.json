@@ -967,7 +967,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return os.path.normpath(os.path.join(cwd, args[0].lit))",
+        "    return os.path.normpath(os.path.join(cwd, a))",
         "    return cwd"
       ]
     ],
@@ -2018,7 +2018,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if moved and s.sep != \"&&\":\n            cwd = None",
+        "        if moved and not chain:\n            cwd = None",
         "        if False:\n            cwd = None"
       ]
     ],
@@ -2213,8 +2213,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "+ \"/\" + m.group(\"path\")).lower()",
-        "+ \"/\" + m.group(\"path\"))"
+        "    key = key.lower()\n",
+        ""
       ]
     ],
     "expect": [
@@ -2226,8 +2226,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "(?P<path>[^:@]+?)(?:\\.git)?/?\")",
-        "(?P<path>[^:@]+?)/?\")"
+        "    return key[:-4] if key.endswith(\".git\") else key",
+        "    return key"
       ]
     ],
     "expect": [
@@ -2239,8 +2239,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "(?:\\.git)?/?\")",
-        "(?:\\.git)?\")"
+        "+ _PART + r\")/?\")\n_SCP",
+        "+ _PART + r\")\")\n_SCP"
       ]
     ],
     "expect": [
@@ -2252,8 +2252,12 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "(?P<h1>[^/:@]+)(?::\\d+)?/",
-        "(?P<h1>[^/:@]+)/"
+        "r\"(?P<h1>\" + _HOST + r\")(?::(?P<port>\\d+))?/(?P<p1>\"",
+        "r\"(?P<h1>\" + _HOST + r\")/(?P<p1>\""
+      ],
+      [
+        "m.group(\"port\") not in",
+        "None not in"
       ]
     ],
     "expect": [
@@ -2265,12 +2269,211 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "|(?:[^@/:]+@)?(?P<h2>[^/:@]+):)\"",
-        "|(?P<h2>\\Z)\\Z)\""
+        "    elif _SCP.fullmatch(u):",
+        "    elif False:"
       ]
     ],
     "expect": [
       "fold r2 (R2-CX-B1, first): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "a cd is trusted after | or || (only its own separator is read)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        chain = chain and s.sep == \"&&\"",
+        "        chain = s.sep == \"&&\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-B2, first): a cd reached through | or || is not trusted: counts, replaces nothing"
+    ]
+  },
+  {
+    "name": "a cd behind ! or a program wrapper moves this shell",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(w.lit not in _CD_KEEPS for w in ws[:i]):\n        return None",
+        "    if False:\n        return None"
+      ]
+    ],
+    "expect": [
+      "fold r3 (directory class, first): a cd behind ! or a program wrapper leaves this shell where it was"
+    ]
+  },
+  {
+    "name": "command, time and { are not kept before a cd",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_CD_KEEPS = (\"command\", \"time\", \"{\")",
+        "_CD_KEEPS = ()"
+      ]
+    ],
+    "expect": [
+      "fold r3 (directory class): command, time and { keep a cd in this shell"
+    ]
+  },
+  {
+    "name": "a bare relative cd is trusted though bash may read CDPATH",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not (a.startswith((\"/\", \"./\", \"../\")) or a in (\".\", \"..\")):\n        return None",
+        "    if False:\n        return None"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-M1): a bare cd sub may follow CDPATH, so it counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "a cd to ./ is not trusted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "a.startswith((\"/\", \"./\", \"../\"))",
+        "a.startswith((\"/\", \"../\"))"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-M1): cd ./sub skips CDPATH and moves the push"
+    ]
+  },
+  {
+    "name": "userinfo admits # and ? (the host is read after them)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_USER = r\"(?:[A-Za-z0-9._~-]+@)?\"",
+        "_USER = r\"(?:[^@/]+@)?\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1, first): a push URL whose host hides behind # or ? replaces nothing"
+    ]
+  },
+  {
+    "name": "userinfo admits a password",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[A-Za-z0-9._~-]+@)?\"",
+        "[A-Za-z0-9._~:-]+@)?\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a password (refused: no gain from reading one, and a `:` in userinfo is the port's spelling) names no repository"
+    ]
+  },
+  {
+    "name": "the host admits a percent escape",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_HOST = r\"[A-Za-z0-9.-]+\"",
+        "_HOST = r\"[A-Za-z0-9.%-]+\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a percent-encoded host names no repository"
+    ]
+  },
+  {
+    "name": "any port is skipped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if m.group(\"port\") not in (None, _PORTS[m.group(\"scheme\")]):\n            return None\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a port that is not the scheme's own names no repository"
+    ]
+  },
+  {
+    "name": "any scheme is read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?P<scheme>https?|ssh|git)://",
+        "(?P<scheme>[a-z]+)://"
+      ],
+      [
+        "_PORTS[m.group(\"scheme\")]",
+        "_PORTS.get(m.group(\"scheme\"))"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a scheme git does not push over names no repository"
+    ]
+  },
+  {
+    "name": "the path admits a query or fragment",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_PART = r\"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\"",
+        "_PART = r\"[A-Za-z0-9._-]+/[^/]+\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a query names no repository"
+    ]
+  },
+  {
+    "name": "the path admits more than owner/name",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[A-Za-z0-9._-]+\"\n_URL",
+        "[A-Za-z0-9._/-]+?\"\n_URL"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): three path parts names no repository"
+    ]
+  },
+  {
+    "name": "an unparsed answer is kept as printed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    else:\n        return None\n    key = key.lower()",
+        "    else:\n        return u or None\n    key = key.lower()"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a relative path (each clone resolves it against itself) names no repository"
+    ]
+  },
+  {
+    "name": "a local path names no repository",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    elif u.startswith(\"/\"):\n        return u\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "row 5: a push that merges cleanly counts and replaces its own run"
+    ]
+  },
+  {
+    "name": "the scp-like form keeps its trailing slash",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r\"):(?P<p2>\" + _PART + r\")/?\")",
+        "r\"):(?P<p2>\" + _PART + r\")\")"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): the ssh, scp-like, https and git forms name one repository"
     ]
   }
 ]
