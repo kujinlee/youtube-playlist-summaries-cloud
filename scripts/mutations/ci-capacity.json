@@ -2501,5 +2501,83 @@
     "expect": [
       "fold r4 (R4-CX-B1): two records name no repository, even when both are the same path"
     ]
+  },
+  {
+    "name": "bash 5's reading keeps an invalid \\U escape's digits instead of reading it empty (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return \"\" if invalid else _escape(m)",
+        "return _escape(m)"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, a \\U escape past 0x7fffffff, empty under bash 5 (CI-measured)): triggers and counts"
+    ]
+  },
+  {
+    "name": "bash 5's empty reading starts past 0x7fffffff, not past U+10FFFF (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "invalid = n > 0x10FFFF or",
+        "invalid = n > 0x7FFFFFFF or"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, the first \\U value past U+10FFFF): triggers and counts"
+    ]
+  },
+  {
+    "name": "bash 5's empty reading drops the surrogate range (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "invalid = n > 0x10FFFF or 0xD800 <= n <= 0xDFFF\n",
+        "invalid = n > 0x10FFFF\n"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, a \\u surrogate): triggers and counts"
+    ]
+  },
+  {
+    "name": "bash 5's empty reading also empties U+10FFFF itself (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "invalid = n > 0x10FFFF or 0xD800",
+        "invalid = n >= 0x10FFFF or 0xD800"
+      ]
+    ],
+    "expect": [
+      "row 41 (bash 5): U+10FFFF itself is valid, decoded, and splits g from h"
+    ]
+  },
+  {
+    "name": "the whole text is read by reading B alone, not by bash 5's empty reading too (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if _spells(_reading_a(text)) or any(_spells(b) for b in _readings_b(text)):",
+        "if _spells(_reading_a(text)) or _spells(_reading_b(text)):"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, a \\U escape past 0x7fffffff, empty under bash 5 (CI-measured)): triggers and counts"
+    ]
+  },
+  {
+    "name": "a truncated NUL run is read by reading B alone, not by bash 5's empty reading too (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(_spells(b) for t in _truncated(text, spans) for b in _readings_b(t))",
+        "any(_spells(_reading_b(t)) for t in _truncated(text, spans))"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, an empty \\U escape, then a NUL run truncated): triggers and counts"
+    ]
   }
 ]

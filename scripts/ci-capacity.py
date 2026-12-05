@@ -36,7 +36,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 532 cases
+    python3 scripts/ci-capacity.py --self-test  # 538 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -271,7 +271,8 @@ _A = re.compile(r"[\\'\"$]")
 # right, as ANSI-C quoting would: `\xHH` `\NNN` `\uHHHH` `\UHHHHHHHH` `\cX`, and any other `\X` as X (bash's
 # unquoted reading; the controls `\t` `\n` … of `$'…'` are never a start word's letter, so reading them as
 # letters loses nothing; a backslash before the mark returns the mark). An escape past U+10FFFF or a
-# surrogate keeps its digits.
+# surrogate keeps its digits, and (CI fold, PR #701) reading B is ALSO taken with each such escape EMPTY:
+# bash 5 on Linux decoded `$'g\Uffffffffh'` to `gh` (row 45 on CI). A union, so it can only add a trigger.
 _QUOTES = re.compile(r"['\"$]")
 _ESC = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|c(.)|(.)?)",
                   re.S)
@@ -288,6 +289,13 @@ def _escape(m):
     if c is not None:
         return chr(ord(c) & 0x1F)
     return one or ""
+
+
+def _escape_empty(m):
+    """`_escape`, except an invalid \\u/\\U escape (past U+10FFFF, or a surrogate) is EMPTY, as bash 5 reads one."""
+    n = int(m.group(3) or m.group(4) or "0", 16)
+    invalid = n > 0x10FFFF or 0xD800 <= n <= 0xDFFF
+    return "" if invalid else _escape(m)
 
 
 # THE NUL TRUNCATION (P21, round 12). Bash ends an ANSI-C quoted body at the first NUL it decodes (`\0`, `\x00`,
@@ -324,6 +332,11 @@ def _reading_b(text):
     return _ESC.sub(_escape, _QUOTES.sub("", text))
 
 
+def _readings_b(text):
+    """Reading B, then reading B with each invalid \\u/\\U escape empty (bash 5's reading; CI fold)."""
+    return [_reading_b(text), _ESC.sub(_escape_empty, _QUOTES.sub("", text))]
+
+
 def _spells(text):
     """`gh`, or `git` with `push` (either order) or with a feeder (`xargs`, `parallel`, `find -exec`), as WORDS of the
     text, lower-cased, `/`-paths by their last part."""
@@ -356,10 +369,10 @@ BT_DEPTH = 6                        # step 2's nesting cap; deeper is doubt ther
 def _spelled(text):
     """Either pairing-free reading, or reading B with a NUL run truncated, spells a start (one unescape level)."""
     text = text.replace(_CONT, _MARK)                            # the pre-step, before either reading
-    if _spells(_reading_a(text)) or _spells(_reading_b(text)):
+    if _spells(_reading_a(text)) or any(_spells(b) for b in _readings_b(text)):
         return True
     spans = _nul_spans(text)                                     # round 12: B again, each NUL run truncated
-    return len(spans) > NUL_RUNS_LIMIT or any(_spells(_reading_b(t)) for t in _truncated(text, spans))
+    return len(spans) > NUL_RUNS_LIMIT or any(_spells(b) for t in _truncated(text, spans) for b in _readings_b(t))
 
 
 def has_trigger(text):
@@ -2884,6 +2897,16 @@ def _task3_cases(case) -> None:
     for i, c in enumerate(row43):
         case(f"row 43 ({_ORD[i]} command): a literal spelling of a start triggers and counts",
              (has_trigger(c), all_counts(cl(c))), (True, True))
+    # CI fold (PR #701, Ubuntu bash 5): bash 5 decodes `$'\Uffffffff'` to NOTHING (row 45 on CI: `printf %s
+    # $'g\Uffffffffh'` printed `gh`), so reading B also reads an invalid \u/\U escape as EMPTY.
+    for name, c in (("a \\U escape past 0x7fffffff, empty under bash 5 (CI-measured)", r"g$'\Uffffffff'h pr create"),
+                    ("the first \\U value past U+10FFFF", r"g$'\U00110000'h pr create"),
+                    ("a \\u surrogate", r"g$'\ud800'h pr create"),
+                    ("an empty \\U escape, then a NUL run truncated", r"g$'\Uffffffff\0junk'h pr create")):
+        case(f"row 43 (bash 5, {name}): triggers and counts", (has_trigger(c), all_counts(cl(c))), (True, True))
+    case("row 41 (bash 5): echo $'\\Uffffffff' still has no trigger", has_trigger(r"echo $'\Uffffffff'"), False)
+    case("row 41 (bash 5): U+10FFFF itself is valid, decoded, and splits g from h",
+         has_trigger(r"g$'\U0010ffff'h pr create"), False)
 
     # Round-1 fold (build-811-t3): only an ALLOW-LISTED update shape may replace its own run. Every reviewer probe
     # that failed open, each a counting start with no replaces now (R1-CL-B1..B4, R1-CX-B1/B2, R1-CL-H2).
@@ -3116,7 +3139,7 @@ def _task3_cases(case) -> None:
 # Rows 44 and 45 run each generated command through bash. Bash's answers depend only on bash and the command, never
 # on this module, so they are CACHED (keyed by bash's version, the stub and the commands) in the temporary directory
 # the process had when this module was imported, before `fixture_git.isolated()` replaced it: a mutation run reuses
-# them and only `has_trigger` and `_reading_b` run again. A missing or unreadable entry is recomputed.
+# them and only `has_trigger` and `_readings_b` run again. A missing or unreadable entry is recomputed.
 import tempfile as _tempfile  # noqa: E402
 _BASH_CACHE = Path(_tempfile.gettempdir()) / "ci-capacity-bash-cache"
 
@@ -3164,12 +3187,12 @@ _STUB = '#!/bin/sh\nprintf "%%s %%s\\n" %s "$1" >> "%s"\n'
 
 
 def _rows_44_45() -> dict:
-    """Plan Task 3 rows 44 and 45: the fenced generators, verbatim, on this module's `has_trigger` and `_reading_b`.
+    """Plan Task 3 rows 44 and 45: the fenced generators, verbatim, on this module's `has_trigger` and `_readings_b`.
     Each value is True (pass), False, or the exception's text."""
     import random
     from collections import Counter
     from types import SimpleNamespace
-    t = SimpleNamespace(has_trigger=has_trigger, _CONT=_CONT, _MARK=_MARK, _reading_b=_reading_b,
+    t = SimpleNamespace(has_trigger=has_trigger, _CONT=_CONT, _MARK=_MARK, _readings_b=_readings_b,
                         _truncated=_truncated, _nul_spans=_nul_spans)
     BS, NL, P = "\\", "\n", "pu" + "sh"
     NOISE = ["# $'", "# '", 'echo "\'" >/dev/null', "cat <<'E' >/dev/null\nit's\nE", "cat <<E >/dev/null\nsay \"hi\nE",
@@ -3282,7 +3305,7 @@ def _rows_44_45() -> dict:
         answers = _bash_answers("diff", ["printf %s $'" + b + "'" for b in bodies], printed)
         for (esc, tail), body, bash in zip(cases, bodies, answers):
             text = ("$'" + body + "'").replace(t._CONT, t._MARK)
-            model = [t._reading_b(text)] + [t._reading_b(x) for x in t._truncated(text, t._nul_spans(text))]
+            model = t._readings_b(text) + [b for x in t._truncated(text, t._nul_spans(text)) for b in t._readings_b(x)]
             if bash is not None and bash in model:
                 continue
             if bash and set(bash) <= set("ghitpusGHITPUS"):          # bash's word could be a start: a LOSS
