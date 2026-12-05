@@ -585,11 +585,11 @@
    "mutations": 15
   },
   "scripts/ci-capacity.py": {
-   "control": 60,
-   "recontrol": 60,
-   "mutation": 60,
+   "control": 66,
+   "recontrol": 66,
+   "mutation": 66,
    "samples": 1,
-   "mutations": 278
+   "mutations": 299
   },
   "scripts/ci-durations.py": {
    "control": 0.646,

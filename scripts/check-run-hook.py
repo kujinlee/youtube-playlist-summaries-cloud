@@ -723,6 +723,8 @@ CI26 = ("P17 r1 fold CX-B1 (backlog #811): cwd in a scratch repository holding i
         "main checkout's copy runs, never the scratch one")
 CI27 = ("P17 r1 fold CX-B1 (backlog #811): the same cwd with CLAUDE_PROJECT_DIR unset: exit 1, ONE stderr line, NOT RUN, "
         "stdout empty, the scratch copy not run")
+CI28 = ("P17 r2 fold R2-CX-B1 (backlog #811): cwd at that scratch repository's root with CLAUDE_PROJECT_DIR=. (relative): "
+        "exit 1, ONE stderr line, NOT RUN, stdout empty, the scratch copy not run")
 
 
 def ci_hook_json(command: str) -> str:
@@ -743,6 +745,9 @@ def ci_capacity_cases(w: World) -> list[Case]:
                  extra={"PROBE_EXIT": "0"}),
             Case(CI27, w.paths["cirogue"], 1, NOT_RAN, args=[CI_PROBE], project=None,
                  want_err="ci-capacity: NOT RUN — the hook could not be started (CLAUDE_PROJECT_DIR is unset",
+                 want_out="", want_err_lines=1, stdin=ci_hook_json("gh pr create")),
+            Case(CI28, w.paths["cirogue"], 1, NOT_RAN, args=[CI_PROBE], project=".",
+                 want_err="ci-capacity: NOT RUN — the hook could not be started (CLAUDE_PROJECT_DIR (.) is not an absolute",
                  want_out="", want_err_lines=1, stdin=ci_hook_json("gh pr create"))]
 
 
@@ -1029,6 +1034,8 @@ MUTANTS = [
     # Backlog #811 Task 5 r1 fold (CX-B1): a ci-capacity* hook starts from CLAUDE_PROJECT_DIR, and its NOT RUN is one line.
     Mutant("M26 a ci-capacity* hook starts from the cwd's checkout (the walk), not CLAUDE_PROJECT_DIR",
            'if [ "${name#ci-capacity}" != "$name" ]; then', "if false; then", (CI26, CI27)),
+    Mutant("M28 a relative CLAUDE_PROJECT_DIR is accepted (resolved against the cwd; r2 fold R2-CX-B1)",
+           '  case $root in /*) ;; *) usage_not_run', '  case $root in *) ;; /*) usage_not_run', (CI28,)),
     Mutant("M27 a ci-capacity* NOT RUN also prints run-hook's own line (two stderr lines)",
            'usage_not_run() {\n  case $name in ci-capacity*)',
            'usage_not_run() {\n  echo "run-hook: NOT RUN $name — $1" >&2\n  case $name in ci-capacity*)',

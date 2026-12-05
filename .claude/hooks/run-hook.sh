@@ -74,6 +74,9 @@ usage_not_run() {
 if [ "${name#ci-capacity}" != "$name" ]; then
   root=${CLAUDE_PROJECT_DIR:-}
   [ -n "$root" ] || usage_not_run "CLAUDE_PROJECT_DIR is unset, so the project is unknown; the cwd is never used"
+  # Task 5 r2 fold (R2-CX-B1): a RELATIVE value (`.`) would be resolved against the cwd, which is the cwd routing
+  # again. Only an absolute path names the project; anything else is NOT RUN before git runs.
+  case $root in /*) ;; *) usage_not_run "CLAUDE_PROJECT_DIR ($root) is not an absolute path, so it would be read against the cwd; the cwd is never used";; esac
 else
   dir=$(pwd -P && echo .) || {
     case $name in usage-pace-*) usage_not_run "cannot read the cwd (backlog #688)";; esac

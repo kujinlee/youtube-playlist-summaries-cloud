@@ -650,5 +650,18 @@
     "expect": [
       "mutant M27 a ci-capacity* NOT RUN also prints run-hook's own line (two stderr lines) is killed"
     ]
+  },
+  {
+    "name": "T5 r2 fold (R2-CX-B1): a relative CLAUDE_PROJECT_DIR is never exercised (CI28 runs with it unset)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "Case(CI28, w.paths[\"cirogue\"], 1, NOT_RAN, args=[CI_PROBE], project=\".\",",
+        "Case(CI28, w.paths[\"cirogue\"], 1, NOT_RAN, args=[CI_PROBE], project=None,"
+      ]
+    ],
+    "expect": [
+      "P17 r2 fold R2-CX-B1 (backlog #811): cwd at that scratch repository's root with CLAUDE_PROJECT_DIR=. (relative): exit 1, ONE stderr line, NOT RUN, stdout empty, the scratch copy not run"
+    ]
   }
 ]
