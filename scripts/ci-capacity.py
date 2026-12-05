@@ -2762,8 +2762,8 @@ def _task3_cases(case) -> None:
     case("row 24: command is skipped", cl("command gh pr create"), [PC])
     case("row 24 (r1 fold, R1-CL-B3): git -c k=v changes what git resolves, so it is not allow-listed",
          counts_doubt(cl("git -c k=v " + push[4:] + " origin feat")), True)
-    case("row 25: git push --all is unresolved", counts_doubt(cl(push + " --all")), True)
-    case("row 25: git push --mirror is unresolved", counts_doubt(cl(push + " --mirror")), True)
+    case("row 25: git push --all is unresolved", counts_doubt(cl(push + " --all origin feat")), True)
+    case("row 25: git push --mirror is unresolved", counts_doubt(cl(push + " --mirror origin feat")), True)
     case("row 25: git --git-dir=$D push is unresolved", counts_doubt(cl("git --git-dir=$D " + push[4:])), True)
     case("row 26 (r1 fold, R1-CX-B1): several refspecs are not allow-listed: one counting start, nothing replaced",
          cl(push + " origin feat other"), [Start("push", None, None, True, none)])
