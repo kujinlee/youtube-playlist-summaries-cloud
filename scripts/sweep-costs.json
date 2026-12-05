@@ -9,6 +9,7 @@
   "hand-timed:scripts/check-explain-wave1.py@branch explain-w1-s1-instruments (new target, no CI cost before it merges \u2014 its missing row was the PR #664 CI red, Task 1 review r1: after the r1 fold its 70-case self-test runs 22.69 / 22.78 / 22.91 s locally, median 22.78 s, x1.44 for PR CI being up to 44% slower than the nightly = 32.8, rounded up to 33 s for control, re-control and each of its 10 mutations, every mutant running the whole suite; \u27f3 2026-12-01 Task 5 r3 fold: the count corrected to the pin, 19 mutations (18 + the hook_suite_rule tally clause); NOT re-priced here: its 80-case self-test ran 35 s locally in the Phase 6 review, above the 22.78 s this price was timed from; \u27f3 2026-12-01 explain wave-1 plan Task 10 (S6): the suite grew 80 -> 85 cases, its page-root case composing in a child and serving the page, and ran 24.82 / 24.02 s locally, median 24.42 x 1.44 = 35.2, rounded up to 36 s; \u27f3 2026-12-01 merge of master (S5, Task 6) into S6: 95 cases and 27 mutations (21 + 6), re-timed 24.13 / 23.76 / 25.65 s locally, median 24.13 x 1.44 = 34.7 -> 35 s, under S6's 36, so 36 is kept)",
   "hand-timed:scripts/check-regen-features-hook.py@branch explain-w1-s4-hook-cases (new target, no CI cost before it merges: its 4-case self-test runs 0.29 / 0.28 / 0.28 s locally, median 0.28 s, x1.44 for PR CI being up to 44% slower than the nightly = 0.40, rounded up to 1 s for control, re-control and each of its 5 mutations (2 at Task 5, 1 at its r1 fold, 1 at its r2 fold; \u27f3 r3 fold, Phase 6 redesign 2026-12-01: the r2 one retired and 2 added), every mutant running the whole suite)",
   "hand-timed:scripts/suite_stop.py@branch build-481 (new target, backlog #481 plan Task 1, no CI cost before it merges: its 30-case self-test runs 1.17 s locally, and the local --mutate --only run took 37.8 s for control, 21 mutations and re-control, about 1.6 s a run; x1.44 for PR CI being up to 44% slower than the nightly = 2.3, priced 2.0 s for control, re-control and each mutation, an estimate, not a CI timing)",
+  "hand-timed:scripts/transcript_browser.py@branch transcript-page (new target, no CI cost before it merges: after the round-3 fold its 48-case self-test, which drives the page under node+jsdom, runs 1.54 / 1.65 / 1.62 s locally, median 1.62 s, x1.44 for PR CI being up to 44% slower than the nightly = 2.33, rounded up to 3 s for control, re-control and each of its 44 mutations, every mutant running the whole suite; an estimate, not a CI timing)",
   "hand-timed:scripts/ci-capacity.py@branch build-811-s1 (new target, backlog #811 S1 Tasks 1-2, no CI cost before it merges: its 205-case self-test runs 2.37 / 2.37 / 2.35 s locally, median 2.37 s, x1.44 for PR CI being up to 44% slower than the nightly = 3.4, priced 3.5 s for control, re-control and each of its 66 mutations, every mutant running the whole suite; an estimate, not a CI timing)"
  ],
  "defaults": {
@@ -799,6 +800,13 @@
    "mutation": 1.807,
    "samples": 3,
    "mutations": 111
+  },
+  "scripts/transcript_browser.py": {
+   "control": 3.0,
+   "recontrol": 3.0,
+   "mutation": 3.0,
+   "samples": 1,
+   "mutations": 44
   }
  }
 }

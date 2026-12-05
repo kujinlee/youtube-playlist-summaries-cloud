@@ -285,7 +285,25 @@ ROOT_GLOBS = ("*.md",)
 # defect (`a-class-fix-needs-an-independent-copy-and-an-identity-case`).
 STAGEABLE_PREFIXES = ("scripts/", "supabase/", "docs/", "node_modules/typescript/",
                       "node_modules/markdown-it/", ".claude/hooks/", ".github/workflows/", ".agents/skills/",
-                      ".githooks/")
+                      ".githooks/",
+                      # ⟳ 2026-12-04, side job transcript-page r3 (R3-CI-M1): jsdom's package closure, which the
+                      # round-1 fold added to HARNESS_TREE for transcript_browser's self-test. Kept as a copy, by the
+                      # design above; the identity case below goes red if the two lists drift.
+                      "node_modules/@asamuzakjp/css-color/", "node_modules/@csstools/color-helpers/",
+                      "node_modules/@csstools/css-calc/", "node_modules/@csstools/css-color-parser/",
+                      "node_modules/@csstools/css-parser-algorithms/", "node_modules/@csstools/css-tokenizer/",
+                      "node_modules/agent-base/", "node_modules/cssstyle/", "node_modules/data-urls/",
+                      "node_modules/debug/", "node_modules/decimal.js/", "node_modules/entities/",
+                      "node_modules/html-encoding-sniffer/", "node_modules/http-proxy-agent/",
+                      "node_modules/https-proxy-agent/", "node_modules/iconv-lite/",
+                      "node_modules/is-potential-custom-element-name/", "node_modules/jsdom/", "node_modules/ms/",
+                      "node_modules/nwsapi/", "node_modules/parse5/", "node_modules/punycode/",
+                      "node_modules/rrweb-cssom/", "node_modules/safer-buffer/", "node_modules/saxes/",
+                      "node_modules/symbol-tree/", "node_modules/tldts/", "node_modules/tldts-core/",
+                      "node_modules/tough-cookie/", "node_modules/tr46/", "node_modules/w3c-xmlserializer/",
+                      "node_modules/webidl-conversions/", "node_modules/whatwg-encoding/",
+                      "node_modules/whatwg-mimetype/", "node_modules/whatwg-url/", "node_modules/ws/",
+                      "node_modules/xml-name-validator/", "node_modules/xmlchars/")
 # ⛔ THE FILES `HARNESS_TREE` STAGES — matched by EQUALITY, never `startswith` (backlog #658). As a
 # prefix, `.claude/settings.json` let `.claude/settings.json.bak` count as staged. ⚠ This copy is the
 # STRICTER one: `check-plan-code.py`'s `_staged_root` tests every root, a file root too, with
