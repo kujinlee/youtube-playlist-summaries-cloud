@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 53 check reads the table's own value on both sides",
+    "name": "the 55 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 53"
+      "row 9: a shard added to ci.yml's list is drift on the 55"
     ]
   },
   {
@@ -3862,6 +3862,71 @@
     ],
     "expect": [
       "T5 row 35 (Phase 6 of repo-trust; R3-CL-F5): an unrelated repository, whether its remote is another, its config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf), its config is unreadable, the destination is an expansion, or pushurl is no_push: unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written below it, no git call naming them; the override admits it at the limit and writes nothing, but passes only the start it prefixes"
+    ]
+  },
+  {
+    "name": "r4 fold (R4-CX-B1): Home.holds stops only at a .git entry, never at a bare repository",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if os.path.lexists(os.path.join(p, \".git\")) or _is_git_dir(p):",
+        "if os.path.lexists(os.path.join(p, \".git\")):"
+      ]
+    ],
+    "expect": [
+      "T5 row 41 (r4 fold R4-CX-B1): a BARE repository nested in home's worktree (its top and a directory in it) is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written below it, no git or gh argv naming it; controls: home's root, a directory merely named *.git, three *.git directories each lacking one of HEAD, objects/ and refs/, home's linked worktree nested in home and a directory in it stay home (below the limit each reserves its branch; at it a deny naming PR #9)"
+    ]
+  },
+  {
+    "name": "r4 fold (R4-CX-B1): a git directory needs no HEAD",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(os.path.isfile(head) or os.path.islink(head))",
+        "True"
+      ]
+    ],
+    "expect": [
+      "T5 row 41 (r4 fold R4-CX-B1): a BARE repository nested in home's worktree (its top and a directory in it) is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written below it, no git or gh argv naming it; controls: home's root, a directory merely named *.git, three *.git directories each lacking one of HEAD, objects/ and refs/, home's linked worktree nested in home and a directory in it stay home (below the limit each reserves its branch; at it a deny naming PR #9)"
+    ]
+  },
+  {
+    "name": "r4 fold (R4-CX-B1): a git directory needs no objects/",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "and os.path.isdir(os.path.join(p, \"objects\"))",
+        "and True"
+      ]
+    ],
+    "expect": [
+      "T5 row 41 (r4 fold R4-CX-B1): a BARE repository nested in home's worktree (its top and a directory in it) is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written below it, no git or gh argv naming it; controls: home's root, a directory merely named *.git, three *.git directories each lacking one of HEAD, objects/ and refs/, home's linked worktree nested in home and a directory in it stay home (below the limit each reserves its branch; at it a deny naming PR #9)"
+    ]
+  },
+  {
+    "name": "r4 fold (R4-CX-B1): a git directory needs no refs/",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "and os.path.isdir(os.path.join(p, \"refs\")))",
+        "and True)"
+      ]
+    ],
+    "expect": [
+      "T5 row 41 (r4 fold R4-CX-B1): a BARE repository nested in home's worktree (its top and a directory in it) is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written below it, no git or gh argv naming it; controls: home's root, a directory merely named *.git, three *.git directories each lacking one of HEAD, objects/ and refs/, home's linked worktree nested in home and a directory in it stay home (below the limit each reserves its branch; at it a deny naming PR #9)"
+    ]
+  },
+  {
+    "name": "r4 fold (R4-CX-L1): an unreadable cwd is judged outside home (in home it would be unread, not the NOT RUN deny)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        try:\n            p = os.path.realpath(path)\n        except (OSError, ValueError):\n            return False\n",
+        "        try:\n            p = os.path.realpath(path)\n            if not os.access(p, os.X_OK):\n                return False\n        except (OSError, ValueError):\n            return False\n"
+      ]
+    ],
+    "expect": [
+      "T5 row 42 (r4 fold R4-CX-L1): an unreadable cwd (deleted, or no permission) is COUNTED, never admitted silently at the limit: inside home a push and gh pr create are home, git cannot run there, so each is a NOT RUN deny naming the override at and below the limit; outside home each is unread, a deny naming PR #9 and the override at the limit and nothing printed below it; home's reservation file stays empty throughout"
     ]
   }
 ]

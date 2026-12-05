@@ -50,7 +50,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
-    python3 scripts/ci-capacity.py --self-test  # 662 cases
+    python3 scripts/ci-capacity.py --self-test  # 664 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2489,6 +2489,14 @@ def _gh_repo_key(value: Optional[str]) -> Optional[str]:
     return key[:-4] if key.endswith(".git") else key
 
 
+def _is_git_dir(p: str) -> bool:
+    """`p` is itself a git directory by git's own test (`is_git_directory`): a `HEAD` file plus `objects/` and `refs/`
+    directories. Read from the file system only; an unreadable entry reads as absent."""
+    head = os.path.join(p, "HEAD")
+    return ((os.path.isfile(head) or os.path.islink(head)) and os.path.isdir(os.path.join(p, "objects"))
+            and os.path.isdir(os.path.join(p, "refs")))
+
+
 class Home:
     """This gate's own clone: `top` (where the hook runs git when the session is elsewhere), the identities of its
     worktrees, and the repository its origin names (None when it cannot be read)."""
@@ -2509,13 +2517,17 @@ class Home:
         return cls(top, roots, _repo_key(out) if rc == 0 else None)
 
     def holds(self, path: str) -> bool:
-        """`path` is in one of home's worktrees: the nearest ancestor (itself first) holding `.git` is one of them."""
+        """`path` is in one of home's worktrees: the NEAREST repository boundary above it (itself first) is one of
+        them. A boundary is found as git's own discovery finds one, without running git (r4 fold R4-CX-B1: git would
+        run with a foreign repository as its repository): a directory holding `.git` (a directory or a file), or one
+        that is itself a git directory (a bare repository). So a bare repository nested in a home worktree is not
+        home; a miss is `unread`, the safe direction."""
         try:
             p = os.path.realpath(path)
         except (OSError, ValueError):
             return False
         while True:
-            if os.path.lexists(os.path.join(p, ".git")):
+            if os.path.lexists(os.path.join(p, ".git")) or _is_git_dir(p):
                 return _ident(p) in self.roots
             parent = os.path.dirname(p)
             if parent == p:
@@ -2789,7 +2801,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 53, read from the workflow", ci_heavy_jobs(ci_text), 53)
+    case("row 9: verify + ci.yml's shard list is 55, read from the workflow", ci_heavy_jobs(ci_text), 55)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -2820,18 +2832,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 53)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 55)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 54
-    case("row 9: a table whose 53 became 54 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 54, workflow 53"])
-    case("row 9: a shard added to ci.yml's list is drift on the 53",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 56
+    case("row 9: a table whose 55 became 56 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 56, workflow 55"])
+    case("row 9: a shard added to ci.yml's list is drift on the 55",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 53, workflow 54"])
+         ["heavy_jobs_per_heavy_run: table 55, workflow 56"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -5890,6 +5902,97 @@ def _task5_cases(case, part: str = "all") -> None:
                  "reserves its own branch, other; at it a deny naming PR #9); the override admits a foreign start at the limit "
                  "and writes nothing; gh -R <home's owner/repo> from a foreign repository is home and reserves",
                  (linked_below, linked_at, over40, r_home), (("none", ["other"]), True, ("admit", "[]"), ("none", 1)))
+
+            # row 41 (r4 fold R4-CX-B1): home is found the way git finds a repository, at the NEAREST one, and a bare
+            # repository is one. A bare repository nested in home's worktree is not home: unread, and no git runs in it.
+            nested, named, inner = w / "foreign.git", w / "named.git", w / "inner-wt"
+            g(T, "clone", "-q", "--bare", str(origin), str(nested))
+            named.mkdir()                                  # merely NAMED *.git: no HEAD, objects/, refs/: still home
+            (named / "f.txt").write_text("x\n")
+            partial = {}                                   # each lacks ONE of git's three marks: still home
+            for miss in ("HEAD", "objects", "refs"):
+                d = partial[miss] = w / f"no-{miss}.git"
+                d.mkdir()
+                if miss != "HEAD":
+                    (d / "HEAD").write_text("ref: refs/heads/master\n")
+                for sub in ("objects", "refs"):
+                    if sub != miss:
+                        (d / sub).mkdir()
+            g(w, "worktree", "add", "-q", str(inner), "other")
+            (inner / "sub").mkdir()
+            try:
+                calls.clear()
+                got41 = unread_both([("w", c, d) for d in (nested, nested / "refs")
+                                     for c in (f"{push} origin feat", push, "gh pr create --fill")])
+                in_nested = naming(nested)
+                homes41 = []
+                for d, b in ((w, "feat"), (named, "feat"), *((d, "feat") for d in partial.values()), (inner, "other"),
+                             (inner / "sub", "other")):
+                    setw([])
+                    fresh(w)
+                    below = (kind(hk(f"{push} origin {b}", cwd=d))[0], [r.get("branch") for r in recs(w) or []])
+                    setw(AT_LIMIT)
+                    fresh(w)
+                    homes41.append((below, denies_naming(hk(f"{push} origin {b}", cwd=d), "PR #9")))
+            finally:
+                setw(AT_LIMIT)
+                g(w, "worktree", "remove", "--force", str(inner))
+                shutil.rmtree(nested, ignore_errors=True)
+                for d in (named, *partial.values()):
+                    shutil.rmtree(d, ignore_errors=True)
+            case("T5 row 41 (r4 fold R4-CX-B1): a BARE repository nested in home's worktree (its top and a directory "
+                 "in it) is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override "
+                 "at the limit, nothing printed and nothing written below it, no git or gh argv naming it; controls: "
+                 "home's root, a directory merely named *.git, three *.git directories each lacking one of HEAD, "
+                 "objects/ and refs/, home's linked worktree nested in home and a directory in it stay home (below "
+                 "the limit each reserves its branch; at it a deny naming PR #9)",
+                 (got41, in_nested, homes41),
+                 (unread_want(6), [], [(("none", ["feat"]), True)] * 5 + [(("none", ["other"]), True)] * 2))
+
+            # row 42 (r4 fold R4-CX-L1): the cwd the hook is handed cannot be read (a deleted directory, or one with no
+            # permission), in home and outside it, with git run for real in the cwd it is given (gh stays the fake)
+            def real_run(c):
+                r = deadline_run(cwd=c)
+
+                def run(argv):
+                    if argv[:1] != ["git"]:
+                        return frun(argv)
+                    calls.append(list(argv))
+                    return r(argv)
+                return run
+
+            def h42(cmd, at):
+                return safe(hook, H(cmd, cwd=at), run_of=real_run, now=AT, limit=1, ci_yml=ci, home=str(w))
+            gone_in, gone_out, locked_in, locked_out = w / "gone", T / "gone-out", w / "locked", T / "locked-out"
+            for d in (gone_in, gone_out, locked_in, locked_out):
+                d.mkdir()
+            gone_in.rmdir()
+            gone_out.rmdir()
+            locked_in.chmod(0)
+            locked_out.chmod(0)
+            try:
+                got42 = []
+                for d in (gone_in, locked_in, gone_out, locked_out):
+                    for c in (f"{push} origin feat", "gh pr create --fill"):
+                        setw(AT_LIMIT)
+                        fresh(w)
+                        at = kind(h42(c, d))
+                        setw([])
+                        below = kind(h42(c, d))
+                        said = at[1] if at[0] == "deny" else ""
+                        got42.append((at[0], "NOT RUN" in said, "PR #9" in said and "unread start" in said,
+                                      "ALLOW_CI_OVER_CAPACITY=1" in said, below[0], w_body()))
+            finally:
+                setw(AT_LIMIT)
+                for d in (locked_in, locked_out):
+                    d.chmod(0o755)
+                    d.rmdir()
+            case("T5 row 42 (r4 fold R4-CX-L1): an unreadable cwd (deleted, or no permission) is COUNTED, never "
+                 "admitted silently at the limit: inside home a push and gh pr create are home, git cannot run there, "
+                 "so each is a NOT RUN deny naming the override at and below the limit; outside home each is unread, "
+                 "a deny naming PR #9 and the override at the limit and nothing printed below it; home's reservation "
+                 "file stays empty throughout",
+                 got42, [("deny", True, False, True, "deny", "[]")] * 4 + [("deny", False, True, True, "none", "[]")] * 4)
 
             # row 38 (B4): the override belongs to the start it prefixes
             fresh(w)
