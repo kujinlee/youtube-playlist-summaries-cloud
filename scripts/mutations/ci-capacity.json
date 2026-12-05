@@ -689,19 +689,6 @@
     ]
   },
   {
-    "name": "trigger scan the self-test reads only *.yaml workflow files (the repository's *.yml are never read)",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "wfs = sorted(list(WORKFLOWS.glob(\"*.yml\")) + list(WORKFLOWS.glob(\"*.yaml\")))",
-        "wfs = sorted(list(WORKFLOWS.glob(\"*.yaml\")))"
-      ]
-    ],
-    "expect": [
-      "row 11: the workflow directory holds at least one .yml/.yaml file"
-    ]
-  },
-  {
     "name": "each call gets its own deadline",
     "file": "scripts/ci-capacity.py",
     "edits": [
@@ -855,6 +842,1742 @@
     ],
     "expect": [
       "T2 row 7: a KeyboardInterrupt in --status escapes main, never reported as CANNOT RUN"
+    ]
+  },
+  {
+    "name": "merge-tree exit 1 is treated as counting",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return Start(\"push\", dst, sha, rc != 1, replaces)",
+        "    return Start(\"push\", dst, sha, True, replaces)"
+      ]
+    ],
+    "expect": [
+      "row 6: a push that still conflicts with the base does not count"
+    ]
+  },
+  {
+    "name": "merge-tree exit 0 is treated as not counting",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"push\", dst, sha, rc != 1, replaces)",
+        "\"push\", dst, sha, rc not in (0, 1), replaces)"
+      ]
+    ],
+    "expect": [
+      "row 5: a push that merges cleanly counts and replaces its own run"
+    ]
+  },
+  {
+    "name": "a failed fetch yields counts=False",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return Start(\"push\", dst, sha, True, replaces)            # a failed fetch counts",
+        "        return Start(\"push\", dst, sha, False, replaces)"
+      ]
+    ],
+    "expect": [
+      "row 15: a failed fetch counts"
+    ]
+  },
+  {
+    "name": "an unresolvable push yields no Start",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    doubt = [_doubt(\"push\")]\n    if not resolve or cwd is None or not ctx.exact:",
+        "    doubt = []\n    if not resolve or cwd is None or not ctx.exact:"
+      ]
+    ],
+    "expect": [
+      "row 11: a push to $BR is unresolved"
+    ]
+  },
+  {
+    "name": "replaces is filled for every open pull request's runs, not only this head's",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r.event == \"pull_request\" and r.branch == dst)",
+        "r.event == \"pull_request\" and any(p.branch == r.branch for p in ctx.prs))"
+      ]
+    ],
+    "expect": [
+      "row 18: another pull request's run in flight refuses"
+    ]
+  },
+  {
+    "name": "replaces is filled when two pull requests share the head",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(heads) > 1:\n        return Start(\"push\", dst, sha, True, none)",
+        "    if len(heads) > 1:\n        return Start(\"push\", dst, sha, True, frozenset(r.id for r in in_flight(ctx.runs) if r.branch == dst))"
+      ]
+    ],
+    "expect": [
+      "row 8: one branch, two open pull requests: counts, replaces nothing"
+    ]
+  },
+  {
+    "name": "--draft returns no Start",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return [_gh_start(kind, rest[i + 1:], cwd, ctx, resolve)]",
+        "        return [] if any(w.lit == \"--draft\" for w in rest) else [_gh_start(kind, rest[i + 1:], cwd, ctx, resolve)]"
+      ]
+    ],
+    "expect": [
+      "row 1: gh pr create --draft --fill counts"
+    ]
+  },
+  {
+    "name": "the push exception admits when ANY heavy run is in replaces (any for all)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "all(r.id in start.replaces for r in heavy)",
+        "any(r.id in start.replaces for r in heavy)"
+      ]
+    ],
+    "expect": [
+      "row 18: another pull request's run in flight refuses",
+      "row 18: a batch run in flight refuses"
+    ]
+  },
+  {
+    "name": "the early return is removed (the script queries on every command)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not has_trigger(command):\n        return []\n    segs, bad, skipped = _parse(command)",
+        "    _current(_Ctx(prs, runs, run, ci_yml), cwd)\n    segs, bad, skipped = _parse(command)"
+      ]
+    ],
+    "expect": [
+      "row 20: a command with none of the words starts nothing and runs nothing"
+    ]
+  },
+  {
+    "name": "cd <dir> is ignored",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return os.path.normpath(os.path.join(cwd, a))",
+        "    return cwd"
+      ]
+    ],
+    "expect": [
+      "row 9: the directory comes from cd"
+    ]
+  },
+  {
+    "name": "newline is not a separator",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self._end_seg_at(i)\n                self.i = self._bodies(i + 1)",
+        "                self._flush()\n                self.i = self._bodies(i + 1)"
+      ]
+    ],
+    "expect": [
+      "row 21: a push on a later line"
+    ]
+  },
+  {
+    "name": "a heredoc body is split into segments and read as commands",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                seg.bodies.append(body)\n                seg.text += \"\\n\" + body",
+        "                seg.subs.append(_parse(body, self.depth + 1)[0])"
+      ]
+    ],
+    "expect": [
+      "row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read"
+    ]
+  },
+  {
+    "name": "the wrapper word timeout is not skipped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        elif w == \"timeout\" and i + 1 < len(ws)",
+        "        elif w == \"timeout-\" and i + 1 < len(ws)"
+      ]
+    ],
+    "expect": [
+      "row 24: timeout 60 is skipped"
+    ]
+  },
+  {
+    "name": "--all resolves to the current branch",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if w in (\"-d\", \"--delete\"):\n                delete = True\n",
+        "            if w in (\"-d\", \"--delete\"):\n                delete = True\n            elif w == \"--all\":\n                pass\n"
+      ]
+    ],
+    "expect": [
+      "row 25: git push --all is unresolved"
+    ]
+  },
+  {
+    "name": "update-branch is added to the non-starting allowlist",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"checkout\", \"develop\", \"lock\", \"unlock\"),",
+        "\"checkout\", \"develop\", \"lock\", \"unlock\", \"update-branch\"),"
+      ]
+    ],
+    "expect": [
+      "row 27: gh pr update-branch counts with the pull request's head"
+    ]
+  },
+  {
+    "name": "an unknown gh subcommand starts nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            return doubt                                          # an unknown subcommand counts",
+        "            return []"
+      ]
+    ],
+    "expect": [
+      "row 28: an unknown gh pr subcommand counts",
+      "row 28: an unknown gh run subcommand counts"
+    ]
+  },
+  {
+    "name": "a non-GET gh api starts nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return [Start(\"api\", None, None, True, frozenset())]",
+        "    return []"
+      ]
+    ],
+    "expect": [
+      "row 29: gh api by method (POST counts as api; GET is a read; -X PUT on a merge is unread)"
+    ]
+  },
+  {
+    "name": "a segment whose text contains push is read as an unresolvable push",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if ws[i].lit == \"git\":\n        return _read_git(",
+        "    if \"push\" in s.text:\n        return [_doubt(\"push\")]\n    if ws[i].lit == \"git\":\n        return _read_git("
+      ]
+    ],
+    "expect": [
+      "row 30: git commit -m with push in its message is unread"
+    ]
+  },
+  {
+    "name": "the base filter is ignored (every base counts)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if allowed is not None and pr.base not in allowed:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "row 31: a base ci.yml does not list starts no CI run"
+    ]
+  },
+  {
+    "name": "the -R/--repo skip is removed (the word after gh must be the command)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    i = _gh_skip(rest, 0)\n",
+        "    i = 0\n"
+      ]
+    ],
+    "expect": [
+      "row 32 (first command): gh -R o/r pr create"
+    ]
+  },
+  {
+    "name": "an unknown option before the subcommand is skipped as if it were -R",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        elif ws[i].lit.startswith(\"--repo=\"):",
+        "        elif ws[i].lit.startswith(\"--\"):"
+      ]
+    ],
+    "expect": [
+      "row 32 (fourth command): gh --frob pr create is doubt"
+    ]
+  },
+  {
+    "name": "gh repo sync is read as starting nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return [Start(\"pr-update\", branch if found and resolve else None, None, True, frozenset())]",
+        "        return []"
+      ]
+    ],
+    "expect": [
+      "row 33 (first command): gh repo sync -b feat"
+    ]
+  },
+  {
+    "name": "pr-create leaves branch unset when --head is absent",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if found else _current(ctx, cwd)",
+        "if found else None"
+      ]
+    ],
+    "expect": [
+      "row 34 (first command): gh pr create carries the current branch and its tip"
+    ]
+  },
+  {
+    "name": "a wrapper's option is skipped as if it were the wrapper's operand (env -u FOO reads on to gh)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            while i < len(ws) and _assign(ws[i]):\n                i += 1\n        elif w == \"timeout\"",
+        "            while i < len(ws) and (_assign(ws[i]) or (ws[i].lit or \"\").startswith(\"-\")):\n                i += 1 + ((ws[i].lit or \"\") in (\"-u\", \"-C\", \"-S\"))\n        elif w == \"timeout\""
+      ]
+    ],
+    "expect": [
+      "row 35 (third command): a wrapper option is not read, so it is unread"
+    ]
+  },
+  {
+    "name": "a triggered segment the reader cannot read yields no Start (the direction before the second Phase 6)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            got = [_unread()]                                     # step 6",
+        "            got = []"
+      ]
+    ],
+    "expect": [
+      "row 36 (first command): a wrapper nobody listed is unread"
+    ]
+  },
+  {
+    "name": "the trigger is tested on the command word only, not on the segment's whole text",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        trig = has_trigger(s.text)\n        triggered |= trig\n",
+        "        triggered |= has_trigger(s.text)\n        trig = bool(s.words) and has_trigger(s.words[0].lit or \"\")\n"
+      ]
+    ],
+    "expect": [
+      "row 36 (third command): a wrapper nobody listed is unread"
+    ]
+  },
+  {
+    "name": "reading B is dropped (has_trigger reads A only)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if _spells(_reading_a(text)) or any(_spells(b) for b in _readings_b(text)):",
+        "    if _spells(_reading_a(text)):"
+      ],
+      [
+        "    return len(spans) > NUL_RUNS_LIMIT or any(_spells(b) for t in _truncated(text, spans) for b in _readings_b(t))",
+        "    return False"
+      ]
+    ],
+    "expect": [
+      "row 43 (ninth command): a literal spelling of a start triggers and counts",
+      "row 44: base generator, seed 811 (at least 500 started, 0 missed)"
+    ]
+  },
+  {
+    "name": "reading B keeps the quotes (_QUOTES deletes nothing)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_QUOTES = re.compile(r\"['\\\"$]\")",
+        "_QUOTES = re.compile(r\"(?!)\")"
+      ]
+    ],
+    "expect": [
+      "row 43 (twelfth command): a literal spelling of a start triggers and counts"
+    ]
+  },
+  {
+    "name": "the pre-step DELETES every backslash-newline (it always JOINS; the brief's first form)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    text = text.replace(_CONT, _MARK)",
+        "    text = text.replace(_CONT, \"\")"
+      ]
+    ],
+    "expect": [
+      "row 43 (thirteenth command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)"
+    ]
+  },
+  {
+    "name": "the continuation pre-step is dropped (a backslash-newline always SPLITS)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "text.replace(_CONT, _MARK)",
+        "text"
+      ]
+    ],
+    "expect": [
+      "row 43 (fifteenth command): a literal spelling of a start triggers and counts",
+      "row 43 (sixth command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)"
+    ]
+  },
+  {
+    "name": "a $ is deleted only before an ADJACENT quote (round 10's \\$(?=['\"]))",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_A = re.compile(r\"[\\\\'\\\"$]\")",
+        "_A = re.compile(r\"[\\\\'\\\"]|\\$(?=['\\\"])\")"
+      ],
+      [
+        "_QUOTES = re.compile(r\"['\\\"$]\")",
+        "_QUOTES = re.compile(r\"['\\\"]|\\$(?=['\\\"])\")"
+      ]
+    ],
+    "expect": [
+      "row 43 (fifteenth command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)"
+    ]
+  },
+  {
+    "name": "reading B decodes \\t as a TAB",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return one or \"\"\n",
+        "    return {\"t\": \"\\t\"}.get(one, one) or \"\"\n"
+      ]
+    ],
+    "expect": [
+      "row 43 (fourteenth command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)"
+    ]
+  },
+  {
+    "name": "the NUL truncation is dropped (has_trigger returns after A and B)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return [(m.start(), _NUL_TAIL.match(text, m.end()).end()) for m in _ESC.finditer(text) if _escape(m) == \"\\0\"]",
+        "    return []"
+      ]
+    ],
+    "expect": [
+      "row 43 (seventeenth command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)",
+      "row 45: decoder differential (no escape form loses a start letter)"
+    ]
+  },
+  {
+    "name": "every NUL escape is truncated at once, not each contiguous run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for i in range(len(spans)):\n        for j in range(i, len(spans)):",
+        "    for i in range(min(len(spans), 1)):\n        for j in range(len(spans) - 1, len(spans)):"
+      ]
+    ],
+    "expect": [
+      "row 43 (twenty-second command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)"
+    ]
+  },
+  {
+    "name": "the dropped text ends at the first ', an escaped one too ([^']*)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_NUL_TAIL = re.compile(r\"(?:\\\\.|[^'\\\\])*\", re.S)",
+        "_NUL_TAIL = re.compile(r\"[^']*\", re.S)"
+      ]
+    ],
+    "expect": [
+      "row 43 (twenty-third command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)"
+    ]
+  },
+  {
+    "name": "the unescape levels are dropped (has_trigger returns _spelled(text), round 12's trigger)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for _ in range(BT_DEPTH + 1):                                # level 0 is the text as typed",
+        "    return _spelled(text)\n    for _ in range(BT_DEPTH + 1):"
+      ]
+    ],
+    "expect": [
+      "row 43 (twenty-fourth command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)"
+    ]
+  },
+  {
+    "name": "\\\" is not unescaped (_UNESC without \")",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_UNESC = re.compile(r\"\\\\([\\\\`$\\\"])\")",
+        "_UNESC = re.compile(r\"\\\\([\\\\`$])\")"
+      ]
+    ],
+    "expect": [
+      "row 43 (thirty-first command): a literal spelling of a start triggers and counts",
+      "row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)"
+    ]
+  },
+  {
+    "name": "the words are not lower-cased (the trigger is case-sensitive)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for w in _WORD.findall(text.lower()):",
+        "    for w in _WORD.findall(text):"
+      ]
+    ],
+    "expect": [
+      "row 43 (seventh command): a literal spelling of a start triggers and counts"
+    ]
+  },
+  {
+    "name": "the trigger compares whole words, not basenames",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"\".join(pieces[i:j + 1]).rsplit(\"/\", 1)[-1]",
+        "\"\".join(pieces[i:j + 1])"
+      ]
+    ],
+    "expect": [
+      "row 36 (eighth command): a wrapper nobody listed is unread"
+    ]
+  },
+  {
+    "name": "a substitution body is not read as a command (its trigger is seen, its starts are dropped)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            out += [Start(x.kind, None, None, True, frozenset()) for x in sub_out]",
+        "            out += []"
+      ]
+    ],
+    "expect": [
+      "row 37 (sixth command): output something executes counts"
+    ]
+  },
+  {
+    "name": "the heredoc body is dropped for every command word, a shell included",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if cmd in _INTERPRETERS and \"$(\" not in body and \"`\" not in body:   #",
+        "            if True:   #"
+      ]
+    ],
+    "expect": [
+      "row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read"
+    ]
+  },
+  {
+    "name": "proof (a) accepts any gh command word (an alias or an extension)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    else:\n        return False\n    allowed = _READ_GH.get(key)",
+        "    else:\n        return True\n    allowed = _READ_GH.get(key)"
+      ]
+    ],
+    "expect": [
+      "row 38 (first command): a proof is narrow, so it counts"
+    ]
+  },
+  {
+    "name": "proof (a) accepts any option of a listed pair (its closed set is not checked)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if name not in allowed:\n                return False",
+        "            if False:\n                return False"
+      ]
+    ],
+    "expect": [
+      "row 38 (second command): a proof is narrow, so it counts"
+    ]
+  },
+  {
+    "name": "-X GET is accepted by proof (a)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"-q\", \"--jq\", \"-t\", \"--template\", \"-p\", \"--preview\"),",
+        "\"-q\", \"--jq\", \"-t\", \"--template\", \"-p\", \"--preview\", \"-X\"),"
+      ]
+    ],
+    "expect": [
+      "row 38 (fourth command): a proof is narrow, so it counts"
+    ]
+  },
+  {
+    "name": "the environment condition is removed (a NAME=value before a proven command is allowed)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if j > k or ws[j].lit == \"env\":\n        return False",
+        "    if False:\n        return False"
+      ]
+    ],
+    "expect": [
+      "row 38 (sixth command): a proof is narrow, so it counts"
+    ]
+  },
+  {
+    "name": "proof (d) accepts --push",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_BATCH_OPTS = {\"plan\": {\"--exclude\": 1},",
+        "_BATCH_OPTS = {\"plan\": {\"--exclude\": 1, \"--push\": 0},"
+      ]
+    ],
+    "expect": [
+      "row 38 (eighth command): a proof is narrow, so it counts"
+    ]
+  },
+  {
+    "name": "proof (d) matches an option by prefix, as argparse does (here: by its leading --)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if name not in opts:\n                return False",
+        "            if not any(o.startswith(name[:2]) for o in opts):\n                return False"
+      ]
+    ],
+    "expect": [
+      "row 38 (ninth command): a proof is narrow, so it counts"
+    ]
+  },
+  {
+    "name": "proof (a) is removed (a read-only gh is unread)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if _proof_a(ws[i:]) or _proof_d(ws[i:]):\n        return True\n",
+        "    if _proof_d(ws[i:]):\n        return True\n"
+      ],
+      [
+        "    return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]))\n",
+        "    return i < len(s.words) and (_proof_d(s.words[i:]))\n"
+      ]
+    ],
+    "expect": [
+      "row 39 (first command): the proof holds, no start"
+    ]
+  },
+  {
+    "name": "proof (d) is removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if _proof_a(ws[i:]) or _proof_d(ws[i:]):",
+        "if _proof_a(ws[i:]):"
+      ],
+      [
+        "(_proof_a(s.words[i:]) or _proof_d(s.words[i:]))",
+        "(_proof_a(s.words[i:]))"
+      ]
+    ],
+    "expect": [
+      "row 39 (thirteenth command): the proof holds, no start"
+    ]
+  },
+  {
+    "name": "jq is dropped from the inert list",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"jq\", \"ls\", \"done\", \"fi\", \"}\")",
+        "\"ls\", \"done\", \"fi\", \"}\")"
+      ]
+    ],
+    "expect": [
+      "row 39 (third command): the proof holds, no start"
+    ]
+  },
+  {
+    "name": "round 6's proof (b) is restored for git commit with its round-6 option set",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if got is None and trig and not (rule and _proven(s)):\n",
+        "        if got is None and trig and not (rule and _proven(s)) and not (len(s.words) > 1 and s.words[0].lit == \"git\" and s.words[1].lit == \"commit\" and all(w.lit is not None and (w.lit in (\"-a\", \"-m\", \"--amend\") or not w.lit.startswith(\"-\")) for w in s.words[2:])):\n"
+      ]
+    ],
+    "expect": [
+      "row 42 (first command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "a git segment is proven when no word after git is push",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if got is None and trig and not (rule and _proven(s)):",
+        "if got is None and trig and not (rule and _proven(s)) and not (s.words and s.words[0].lit == \"git\" and all(w.lit != \"push\" for w in s.words[1:])):"
+      ]
+    ],
+    "expect": [
+      "row 42 (second command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "the whole-command rule is removed (a proof looks at its own segment only)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    rule = all(_rule_holds(s) for s in every)",
+        "    rule = True"
+      ]
+    ],
+    "expect": [
+      "row 42 (fourth command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "the rule reads only segments at the proven segment's own depth",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    rule = all(_rule_holds(s) for s in every)",
+        "    rule = {d: all(_rule_holds(s) for s in every if s.depth == d) for d in range(PARSE_DEPTH + 2)}"
+      ],
+      [
+        "        if got is None and trig and not (rule and _proven(s)):\n",
+        "        if got is None and trig and not (rule[s.depth] and _proven(s)):\n"
+      ]
+    ],
+    "expect": [
+      "row 42 (sixth command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "the rule reads only the proven segment's pipeline and its enclosing segments (round 6's scope)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            sub_out, sub_trig = _starts(sub, None, ctx, False, rule)",
+        "            sub_out, sub_trig = _starts(sub, None, ctx, False, _rule_holds(s) and all(_rule_holds(x) for x in _walk(sub)))"
+      ]
+    ],
+    "expect": [
+      "row 42 (seventh command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "the file-write condition is removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if s.paren or s.writes:\n        return False",
+        "    if s.paren:\n        return False"
+      ]
+    ],
+    "expect": [
+      "row 42 (twelfth command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "an unquoted parenthesis in another segment is allowed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if s.paren or s.writes:",
+        "if s.paren:\n        return True\n    if s.writes:"
+      ]
+    ],
+    "expect": [
+      "row 42 (fourteenth command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "gh config is added to proof (a)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_GH_PAIRED = (\"pr\", \"run\", \"issue\", \"repo\")",
+        "_GH_PAIRED = (\"pr\", \"run\", \"issue\", \"repo\", \"config\")"
+      ],
+      [
+        "    (\"run\", \"cancel\"): (),\n}\n",
+        "    (\"run\", \"cancel\"): (),\n    (\"config\", \"set\"): (),\n}\n"
+      ]
+    ],
+    "expect": [
+      "row 42 (sixteenth command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "proof (a) accepts gh pr comment (a subcommand that stores text)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    (\"run\", \"cancel\"): (),\n}\n",
+        "    (\"run\", \"cancel\"): (),\n    (\"pr\", \"comment\"): (\"-b\", \"--body\"),\n}\n"
+      ]
+    ],
+    "expect": [
+      "row 40 (eleventh command): the price of P18 is unread"
+    ]
+  },
+  {
+    "name": "gh repo clone is added to proof (a)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(\"run\", \"cancel\"): (),\n}",
+        "(\"run\", \"cancel\"): (),\n    (\"repo\", \"clone\"): (),\n}"
+      ]
+    ],
+    "expect": [
+      "row 42 (seventeenth command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "an unread start is given the current branch",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "got = [_unread()]",
+        "got = [Start(\"unread\", _current(ctx, cwd), None, True, frozenset())]"
+      ]
+    ],
+    "expect": [
+      "row 40 (first command): the price of P18 is unread"
+    ]
+  },
+  {
+    "name": "a segment holding an unquoted parenthesis is read by step 4",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        got = _read(s, cwd, here, resolve) if trig and not s.paren else None",
+        "        got = _read(s, cwd, here, resolve) if trig else None"
+      ]
+    ],
+    "expect": [
+      "row 36 (twelfth command): a wrapper nobody listed is unread"
+    ]
+  },
+  {
+    "name": "R1-CL-H1: the own-run exception ignores a live reservation",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"ADMIT\" if not reservations and all(",
+        "\"ADMIT\" if all("
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-H1): at the limit, a live reservation refuses the own-run exception"
+    ]
+  },
+  {
+    "name": "R1-CL-H2: any remote may replace its own run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(pos) != 2 or pos[0] != \"origin\":",
+        "    if len(pos) != 2:"
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-H2, eighteenth): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "R1-CX-B1: several refspecs are read as the first",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(pos) != 2 or",
+        "    if len(pos) < 2 or"
+      ]
+    ],
+    "expect": [
+      "fold r1 (row 26, nineteenth): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "the exact flag is not read by the push reader",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not resolve or cwd is None or not ctx.exact:",
+        "    if not resolve or cwd is None:"
+      ]
+    ],
+    "expect": [
+      "fold r1 (commit, twenty-third): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "_plain admits a heads/ DWIM form",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "and not name.startswith((\"refs/\", \"heads/\", \"tags/\", \"remotes/\"))",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-B2, second): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "_plain admits any character (@)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return bool(_NAME.fullmatch(name)) and",
+        "    return bool(name) and"
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-B1, first): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "a src:dst refspec does not check its destination",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if delete or not _plain(dst) or not (",
+        "    if delete or not ("
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-B2, third): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "--delete is not read as a delete",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if w in (\"-d\", \"--delete\"):",
+        "            if w in (\"-d\",):"
+      ]
+    ],
+    "expect": [
+      "fold r1: a delete by --delete does not count"
+    ]
+  },
+  {
+    "name": "remote.origin.push is not read for a src-only refspec",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if _git(ctx, cwd, \"config\", \"--get-all\", \"remote.origin.push\")[0] != 1:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "fold r1 (src-only): remote.origin.push maps feat elsewhere, so `feat` is not allow-listed"
+    ]
+  },
+  {
+    "name": "branch.<name>.merge is not read for a src-only refspec",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return rc == 1 or (rc == 0 and out.strip() == \"refs/heads/\" + dst)",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "fold r1 (src-only): branch.feat.merge names another branch, so `feat` is not allow-listed"
+    ]
+  },
+  {
+    "name": "git's -c (and any other global option) is skipped with its value, as before the fold",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        elif w.startswith(\"-\"):\n            return [_doubt(\"push\")] if pushes else None\n",
+        "        elif w.startswith(\"-\"):\n            i += 2\n"
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-B3, seventh): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "a substitution before the push keeps the exception",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "s.writes or s.subs:\n        return False\n    i = _skip(s.words)\n    return not any(",
+        "s.writes:\n        return False\n    i = _skip(s.words)\n    return not any("
+      ]
+    ],
+    "expect": [
+      "fold r1 (substitution, twenty-fifth): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "a file write before the push keeps the exception",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if s.paren or s.writes or s.subs:\n",
+        "    if s.paren or s.subs:\n"
+      ]
+    ],
+    "expect": [
+      "fold r1 (write, twenty-eighth): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "env and assignments on a segment are not read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return not any(w.lit == \"env\" or (_assign(w) and not w.head.startswith(OVERRIDE + \"=\")) for w in s.words[:i])",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "fold r1 (env, twentieth): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "the override assignment ends the exception like any other",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " and not w.head.startswith(OVERRIDE + \"=\")",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r1: each allow-listed shape replaces its own run"
+    ]
+  },
+  {
+    "name": "any git subcommand before a push keeps the exception",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return bool(rest) and rest[0].lit in _SAFE_GIT",
+        "        return True"
+      ]
+    ],
+    "expect": [
+      "fold r1 (config, twenty-fourth): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "any command before a push keeps the exception",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return w in _SAFE_BEFORE",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-B4, eleventh): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "the push's own segment is not checked for environment",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        here = ctx._replace(exact=exact and _env_clean(s))",
+        "        here = ctx._replace(exact=exact)"
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-B4, twelfth): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "an earlier segment never ends the exception",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        exact = exact and _keeps_exact(s)",
+        "        exact = exact"
+      ]
+    ],
+    "expect": [
+      "fold r1 (checkout, twenty-second): not allow-listed, so a counting start that replaces nothing"
+    ]
+  },
+  {
+    "name": "a loop keeps the exception",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every), cwd)",
+        "    ctx = _Ctx(prs, runs, run, ci_yml, True, cwd)"
+      ]
+    ],
+    "expect": [
+      "fold r1 (loop): a while loop whose head is inert still repeats the update after a cd, so it is not allow-listed"
+    ]
+  },
+  {
+    "name": "pushd, builtin and the other movers keep the directory",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if ws[i].lit is None or ws[i].lit in _MOVERS:",
+        "    if ws[i].lit is None:"
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-B4): after pushd the directory is not known, so gh pr create is doubt"
+    ]
+  },
+  {
+    "name": "git fed by a runner with no push in the text is not a trigger",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return \"git\" in words and (\"push\" in words or bool(words & _FEEDERS))",
+        "    return \"git\" in words and \"push\" in words"
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CX-B2, fourth): git fed by xargs/parallel/find is a counting unread start"
+    ]
+  },
+  {
+    "name": "find -exec is not a feeder",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"-exec\", ",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CX-B2, sixth): git fed by xargs/parallel/find is a counting unread start"
+    ]
+  },
+  {
+    "name": "R1-CL-M1: an interpreter body that reaches a shell is never counted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(has_trigger(b) for b in skipped) and not all(",
+        "    if False and not all("
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-M1): an interpreter's body that reaches a shell counts"
+    ]
+  },
+  {
+    "name": "R1-CL-M1: an interpreter alone no longer keeps its body unread",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes)",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r1 (R1-CL-M1): an interpreter's body that reaches no shell is still not read (row 22)"
+    ]
+  },
+  {
+    "name": "a cd followed by ; or || still moves the directory",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if moved and not chain:\n            cwd = None",
+        "        if False:\n            cwd = None"
+      ]
+    ],
+    "expect": [
+      "fold r1 (independent build, fifth): counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "only the cd's own separator is read, not the rest of the chain",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        moved = moved or _cd(s)",
+        "        moved = _cd(s)"
+      ]
+    ],
+    "expect": [
+      "fold r1 (independent build, tenth): counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "an interpreter body holding $( is skipped though bash expands it",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if cmd in _INTERPRETERS and \"$(\" not in body and",
+        "            if cmd in _INTERPRETERS and"
+      ]
+    ],
+    "expect": [
+      "fold r1 (independent build, sixth): counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "an interpreter body holding a backtick is skipped though bash expands it",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"$(\" not in body and \"`\" not in body:",
+        "\"$(\" not in body:"
+      ]
+    ],
+    "expect": [
+      "fold r1 (independent build, twelfth): counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "the lexer never records a segment's separator",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.seg.sep = _SEP.match(t, i).group(0)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "row 9: the directory comes from cd"
+    ]
+  },
+  {
+    "name": "a push replaces whatever its origin's destination",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if _sends_home(ctx, cwd) else none",
+        "        if True else none"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): a push URL to another repository: counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "the starting directory is not passed, so gh's repository is never read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "for s in every), cwd)",
+        "for s in every), None)"
+      ]
+    ],
+    "expect": [
+      "row 5: a push that merges cleanly counts and replaces its own run"
+    ]
+  },
+  {
+    "name": "GH_REPO naming the queried repository is ignored",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if ctx.start is None or os.environ.get(\"GH_REPO\"):",
+        "    if ctx.start is None:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): GH_REPO names the queried repository instead, so nothing is replaced"
+    ]
+  },
+  {
+    "name": "another remote marked as gh's default is ignored",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if out.split() != [\"remote.origin.gh-resolved\", \"base\"]:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): ... with the other remote as gh's default, nothing is replaced"
+    ]
+  },
+  {
+    "name": "two remotes with no gh default are read as origin",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    elif rc != 1 or _git(ctx, ctx.start, \"remote\")[1].split() != [\"origin\"]:",
+        "    elif rc != 1:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): a second remote and no gh default: gh may query it, so nothing is replaced"
+    ]
+  },
+  {
+    "name": "a failed read of gh's default is read as none set",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    elif rc != 1 or _git(",
+        "    elif _git("
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): the queried repository's read failing replaces nothing"
+    ]
+  },
+  {
+    "name": "the push destination is not compared with the queried repository",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "rc != 0 or _repo_key(out) != home:",
+        "rc != 0:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): two push URLs: counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "an unset push.recurseSubmodules does not fall back to submodule.recurse",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if rc == 1:\n        rc, out, _ = _git(ctx, cwd, \"config\", \"--get\", \"submodule.recurse\")",
+        "    if False:\n        rc, out, _ = _git(ctx, cwd, \"config\", \"--get\", \"submodule.recurse\")"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): submodule.recurse true: counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "submodule recursion is not read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return rc == 1 or (rc == 0 and out.strip().lower() in _NO)",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): push.recurseSubmodules on-demand: counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "an explicit push.recurseSubmodules=no is read as recursion",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        ".lower() in _NO)",
+        ".lower() in ())"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): push.recurseSubmodules no still replaces"
+    ]
+  },
+  {
+    "name": "a URL's owner and name keep their case",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    key = key.lower()\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, first): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "a URL keeps its trailing .git",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return key[:-4] if key.endswith(\".git\") else key",
+        "    return key"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, first): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "a URL keeps its trailing slash",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "+ _PART + r\")/?\")\n_SCP",
+        "+ _PART + r\")\")\n_SCP"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, second): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "an ssh URL's port is not skipped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r\"(?P<h1>\" + _HOST + r\")(?::(?P<port>\\d+))?/(?P<p1>\"",
+        "r\"(?P<h1>\" + _HOST + r\")/(?P<p1>\""
+      ],
+      [
+        "m.group(\"port\") not in",
+        "None not in"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, third): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "the scp-like form is not read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    elif _SCP.fullmatch(u):",
+        "    elif False:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, first): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "a cd is trusted after | or || (only its own separator is read)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        chain = chain and s.sep == \"&&\"",
+        "        chain = s.sep == \"&&\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-B2, first): a cd reached through | or || is not trusted: counts, replaces nothing"
+    ]
+  },
+  {
+    "name": "a cd behind ! or a program wrapper moves this shell",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(w.lit not in _CD_KEEPS for w in ws[:i]):\n        return None",
+        "    if False:\n        return None"
+      ]
+    ],
+    "expect": [
+      "fold r3 (directory class, first): a cd behind ! or a program wrapper leaves this shell where it was"
+    ]
+  },
+  {
+    "name": "command, time and { are not kept before a cd",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_CD_KEEPS = (\"command\", \"time\", \"{\")",
+        "_CD_KEEPS = ()"
+      ]
+    ],
+    "expect": [
+      "fold r3 (directory class): command, time and { keep a cd in this shell"
+    ]
+  },
+  {
+    "name": "a bare relative cd is trusted though bash may read CDPATH",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not (a.startswith((\"/\", \"./\", \"../\")) or a in (\".\", \"..\")):\n        return None",
+        "    if False:\n        return None"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-M1): a bare cd sub may follow CDPATH, so it counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "a cd to ./ is not trusted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "a.startswith((\"/\", \"./\", \"../\"))",
+        "a.startswith((\"/\", \"../\"))"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-M1): cd ./sub skips CDPATH and moves the push"
+    ]
+  },
+  {
+    "name": "userinfo admits # and ? (the host is read after them)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_USER = r\"(?:[A-Za-z0-9._~-]+@)?\"",
+        "_USER = r\"(?:[^@/]+@)?\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1, first): a push URL whose host hides behind # or ? replaces nothing"
+    ]
+  },
+  {
+    "name": "userinfo admits a password",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[A-Za-z0-9._~-]+@)?\"",
+        "[A-Za-z0-9._~:-]+@)?\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a password (refused: no gain from reading one, and a `:` in userinfo is the port's spelling) names no repository"
+    ]
+  },
+  {
+    "name": "the host admits a percent escape",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_HOST = r\"[A-Za-z0-9.-]+\"",
+        "_HOST = r\"[A-Za-z0-9.%-]+\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a percent-encoded host names no repository"
+    ]
+  },
+  {
+    "name": "any port is skipped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if m.group(\"port\") not in (None, _PORTS[m.group(\"scheme\")]):\n            return None\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a port that is not the scheme's own names no repository"
+    ]
+  },
+  {
+    "name": "any scheme is read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?P<scheme>https?|ssh|git)://",
+        "(?P<scheme>[a-z]+)://"
+      ],
+      [
+        "_PORTS[m.group(\"scheme\")]",
+        "_PORTS.get(m.group(\"scheme\"))"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a scheme git does not push over names no repository"
+    ]
+  },
+  {
+    "name": "the path admits a query or fragment",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_PART = r\"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\"",
+        "_PART = r\"[A-Za-z0-9._-]+/[^/]+\""
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a query names no repository"
+    ]
+  },
+  {
+    "name": "the path admits more than owner/name",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "[A-Za-z0-9._-]+\"\n_URL",
+        "[A-Za-z0-9._/-]+?\"\n_URL"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): three path parts names no repository"
+    ]
+  },
+  {
+    "name": "an unparsed answer is kept as printed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    else:\n        return None\n    key = key.lower()",
+        "    else:\n        return u or None\n    key = key.lower()"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): a relative path (each clone resolves it against itself) names no repository"
+    ]
+  },
+  {
+    "name": "a local path names no repository",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    elif u.startswith(\"/\"):\n        return u\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "row 5: a push that merges cleanly counts and replaces its own run"
+    ]
+  },
+  {
+    "name": "the scp-like form keeps its trailing slash",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r\"):(?P<p2>\" + _PART + r\")/?\")",
+        "r\"):(?P<p2>\" + _PART + r\")\")"
+      ]
+    ],
+    "expect": [
+      "fold r3 (R3-CL-H1): the ssh, scp-like, https and git forms name one repository"
+    ]
+  },
+  {
+    "name": "a push URL is stripped of all surrounding whitespace",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    u = url[:-1] if url.endswith(\"\\n\") else url\n",
+        "    u = url.strip()\n"
+      ]
+    ],
+    "expect": [
+      "fold r4 (R4-CX-B1): a push URL differing from origin only by a trailing space replaces nothing"
+    ]
+  },
+  {
+    "name": "several records are read as one path",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if \"\\n\" in u:\n        return None                                                   # more than one record\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r4 (R4-CX-B1): two records name no repository, even when both are the same path"
+    ]
+  },
+  {
+    "name": "bash 5's reading keeps an invalid \\U escape's digits instead of reading it empty (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return \"\" if invalid else _escape(m)",
+        "return _escape(m)"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, a \\U escape past 0x7fffffff, empty under bash 5 (CI-measured)): triggers and counts"
+    ]
+  },
+  {
+    "name": "bash 5's empty reading starts past 0x7fffffff, not past U+10FFFF (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "invalid = n > 0x10FFFF or",
+        "invalid = n > 0x7FFFFFFF or"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, the first \\U value past U+10FFFF): triggers and counts"
+    ]
+  },
+  {
+    "name": "bash 5's empty reading drops the surrogate range (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "invalid = n > 0x10FFFF or 0xD800 <= n <= 0xDFFF\n",
+        "invalid = n > 0x10FFFF\n"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, a \\u surrogate): triggers and counts"
+    ]
+  },
+  {
+    "name": "bash 5's empty reading also empties U+10FFFF itself (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "invalid = n > 0x10FFFF or 0xD800",
+        "invalid = n >= 0x10FFFF or 0xD800"
+      ]
+    ],
+    "expect": [
+      "row 41 (bash 5): U+10FFFF itself is valid, decoded, and splits g from h"
+    ]
+  },
+  {
+    "name": "the whole text is read by reading B alone, not by bash 5's empty reading too (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if _spells(_reading_a(text)) or any(_spells(b) for b in _readings_b(text)):",
+        "if _spells(_reading_a(text)) or _spells(_reading_b(text)):"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, a \\U escape past 0x7fffffff, empty under bash 5 (CI-measured)): triggers and counts"
+    ]
+  },
+  {
+    "name": "a truncated NUL run is read by reading B alone, not by bash 5's empty reading too (CI fold)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(_spells(b) for t in _truncated(text, spans) for b in _readings_b(t))",
+        "any(_spells(_reading_b(t)) for t in _truncated(text, spans))"
+      ]
+    ],
+    "expect": [
+      "row 43 (bash 5, an empty \\U escape, then a NUL run truncated): triggers and counts"
     ]
   }
 ]

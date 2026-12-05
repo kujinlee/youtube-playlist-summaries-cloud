@@ -17,6 +17,18 @@ NOT covered, each by name: a `git push` or `gh` call inside any other script, be
 function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; a
 scheduled run. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
 
+REPLACING ITS OWN RUN is ALLOW-LISTED, never modelled: only `git push origin <one refspec>` of the shapes `<name>`,
+`refs/heads/<name>`, `HEAD`, `HEAD:<name>`, `<name>:<name>` (optional `+`), a plain branch name, no global option
+but `-C`, no `env`/assignment/substitution/write on it, nothing before it but a closed list of inert words, `cd`
+(r3 fold: only when every separator from the start of the line to the push is `&&`, its path is absolute or starts
+`./` or `../` so bash reads no CDPATH, and nothing but `command`, `time` or `{` precedes it) and read-only `git`, and (for a refspec without `:`) no `remote.origin.push` or other upstream in configuration, may
+name the runs it replaces, and only when origin's push URL (after `pushurl` and URL rewriting) is ONE URL naming the
+repository `gh` queries from the starting directory (origin, as GH_REPO unset and `gh-resolved` or the only remote
+says), with no submodule recursion configured (r2 fold). A pre-push or reference-transaction hook, a credential helper or
+`core.sshCommand` is code git runs that this reader does not see (plan P20's not-seen class; measured with git 2.49: a
+pre-push hook landed a second branch), so it is the BOUND's "made by a git hook", not refused. Every other update counts and replaces nothing; `git` fed by xargs, parallel or
+`find -exec` is an unread start that counts.
+
 READING GITHUB. `gh` only, through an injected `Run`; the default kills its process group at the
 INVOCATION_DEADLINE_S deadline. The heavy count's completeness rests on five self-certifying `--status`
 queries (exactly `limit` rows is CANNOT RUN); `gh` unreachable, a non-zero exit, empty or malformed output, a
@@ -24,7 +36,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 205 cases
+    python3 scripts/ci-capacity.py --self-test  # 538 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -177,11 +189,16 @@ def heavy_in_flight(runs: list) -> list:
 def decide(start: Start, runs: list, reservations: list, limit: int) -> str:
     """ADMIT or REFUSE one start. A start that does not count is always admitted; a counted one is admitted only
     while the heavy runs in flight plus the reservations held are below the limit. (Task 1: a start with an
-    empty `replaces`; the push exception is a later task's.)"""
+    empty `replaces`.) A push whose `replaces` is not empty is the one exception: at the limit it is still admitted
+    when no reservation is held and every heavy run in flight is one it cancels (its own pull request's run), since
+    the count does not grow; any other heavy run or a reservation refuses it."""
     if not start.counts:
         return "ADMIT"
     heavy = heavy_in_flight(runs)
-    return "REFUSE" if len(heavy) + len(reservations) >= limit else "ADMIT"
+    at = len(heavy) + len(reservations) >= limit
+    if start.kind == "push" and start.replaces and at:
+        return "ADMIT" if not reservations and all(r.id in start.replaces for r in heavy) else "REFUSE"
+    return "REFUSE" if at else "ADMIT"
 
 
 # --- reading GitHub ---------------------------------------------------------------------------------------
@@ -254,7 +271,8 @@ _A = re.compile(r"[\\'\"$]")
 # right, as ANSI-C quoting would: `\xHH` `\NNN` `\uHHHH` `\UHHHHHHHH` `\cX`, and any other `\X` as X (bash's
 # unquoted reading; the controls `\t` `\n` … of `$'…'` are never a start word's letter, so reading them as
 # letters loses nothing; a backslash before the mark returns the mark). An escape past U+10FFFF or a
-# surrogate keeps its digits.
+# surrogate keeps its digits, and (CI fold, PR #701) reading B is ALSO taken with each such escape EMPTY:
+# bash 5 on Linux decoded `$'g\Uffffffffh'` to `gh` (row 45 on CI). A union, so it can only add a trigger.
 _QUOTES = re.compile(r"['\"$]")
 _ESC = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|([0-7]{1,3})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|c(.)|(.)?)",
                   re.S)
@@ -271,6 +289,13 @@ def _escape(m):
     if c is not None:
         return chr(ord(c) & 0x1F)
     return one or ""
+
+
+def _escape_empty(m):
+    """`_escape`, except an invalid \\u/\\U escape (past U+10FFFF, or a surrogate) is EMPTY, as bash 5 reads one."""
+    n = int(m.group(3) or m.group(4) or "0", 16)
+    invalid = n > 0x10FFFF or 0xD800 <= n <= 0xDFFF
+    return "" if invalid else _escape(m)
 
 
 # THE NUL TRUNCATION (P21, round 12). Bash ends an ANSI-C quoted body at the first NUL it decodes (`\0`, `\x00`,
@@ -307,17 +332,29 @@ def _reading_b(text):
     return _ESC.sub(_escape, _QUOTES.sub("", text))
 
 
+def _readings_b(text):
+    """Reading B, then reading B with each invalid \\u/\\U escape empty (bash 5's reading; CI fold)."""
+    return [_reading_b(text), _ESC.sub(_escape_empty, _QUOTES.sub("", text))]
+
+
 def _spells(text):
-    """`gh`, or `git` with a later `push`, as WORDS of the text, lower-cased, `/`-paths by their last part."""
+    """`gh`, or `git` with `push` (either order) or with a feeder (`xargs`, `parallel`, `find -exec`), as WORDS of the
+    text, lower-cased, `/`-paths by their last part."""
     found = []                                                   # (word, first piece, last piece) in order
     for w in _WORD.findall(text.lower()):
         pieces = w.split(_MARK)
         for i in range(len(pieces)):
             for j in range(i, len(pieces)):
                 found.append(("".join(pieces[i:j + 1]).rsplit("/", 1)[-1], len(found), j))
-    if any(p == "gh" for p, _, _ in found):
+    words = {p for p, _, _ in found}
+    if "gh" in words:
         return True
-    return any(p == "git" and any(q == "push" for q, _, _ in found[k + 1:]) for p, k, _ in found)
+    # Round-1 fold (R1-CX-B2): `git` and `push` in EITHER order (`echo push origin feat | xargs git`), and `git` fed
+    # its words by a runner the reader cannot place (xargs, parallel, find -exec) even with no `push` in the text.
+    return "git" in words and ("push" in words or bool(words & _FEEDERS))
+
+
+_FEEDERS = {"xargs", "parallel", "-exec", "-execdir", "-ok", "-okdir"}
 
 
 # THE UNESCAPE LEVELS (P21, round 13). Inside backticks bash removes the backslash of `\\`, `\``, `\$` (and,
@@ -332,10 +369,10 @@ BT_DEPTH = 6                        # step 2's nesting cap; deeper is doubt ther
 def _spelled(text):
     """Either pairing-free reading, or reading B with a NUL run truncated, spells a start (one unescape level)."""
     text = text.replace(_CONT, _MARK)                            # the pre-step, before either reading
-    if _spells(_reading_a(text)) or _spells(_reading_b(text)):
+    if _spells(_reading_a(text)) or any(_spells(b) for b in _readings_b(text)):
         return True
     spans = _nul_spans(text)                                     # round 12: B again, each NUL run truncated
-    return len(spans) > NUL_RUNS_LIMIT or any(_spells(_reading_b(t)) for t in _truncated(text, spans))
+    return len(spans) > NUL_RUNS_LIMIT or any(_spells(b) for t in _truncated(text, spans) for b in _readings_b(t))
 
 
 def has_trigger(text):
@@ -698,6 +735,1112 @@ def table_drift(table: dict, ci_text: str, strace_text: str) -> list:
         ("a strace-measure run", not_limited.get("a strace-measure run", {}).get("jobs"), strace_jobs(strace_text)),
     )
     return [f"{key}: table {want}, workflow {got}" for key, want, got in pairs if want != got]
+
+
+# --- classify: which commands start a run (plan Task 3) ---------------------------------------------------
+#
+# INVERTED (the second Phase 6, P18): text that SPELLS a start counts unless it is proven to start nothing, so a
+# form nobody listed costs a refusal, never an admission. Steps, as the plan numbers them:
+#   1-2. `_parse` splits the text into SEGMENTS (`&& || ; | &` and newline, outside quotes and substitutions) and
+#        reads each substitution body (`$(…)`, backticks, `<(…)`, `>(…)`) as a command of its own; a heredoc body is
+#        TEXT of the segment that holds its operator, except a body fed to an interpreter (§5.4's bound).
+#   3.   a segment matters only when `has_trigger` sees a start in its text.
+#   4.   `_read` gives a triggered segment its resolved `Start`s (a push, a `gh` start), or says it starts nothing.
+#   5.   a triggered segment that is not a start is proven only by proof (a) or (d) AND the whole-command rule.
+#   6.   anything else is `unread`: counts, holds no reservation (Task 4).
+# Everything the reader cannot model (unbalanced quoting, nesting past PARSE_DEPTH, an unterminated heredoc) is one
+# `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`.
+
+PARSE_DEPTH = 6
+_INTERPRETERS = ("python3", "python", "node", "ruby", "perl")
+_SHELL_WORDS = ("if", "then", "elif", "else", "while", "until", "do", "!", "{")
+_WRAPPERS = ("command", "nohup", "nice", "time")
+_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_DURATION = re.compile(r"^\d+[smhd]?$")
+_REDIR = re.compile(r"&>>|&>|<<<|<<-|<<|<>|<&|<|>>|>\||>&|>")
+_SEP = re.compile(r";;&|;;|;&|&&|\|\||\|&|;|&|\|")
+_WRITE_OPS = (">", ">>", ">|", "&>", "&>>", "<>")
+
+
+class _Word(NamedTuple):
+    lit: Optional[str]   # the word bash passes, or None when any part of it is an expansion or a decoded escape
+    glob: bool           # holds an unquoted * ? or [
+    head: str            # its literal text before the first expansion (all of it when `lit` is not None)
+
+
+def _assign(w: _Word) -> bool:
+    """A `NAME=value` word (its value may be an expansion: `PR=$(…)`)."""
+    return bool(_ASSIGN.match(w.head))
+
+
+class _Seg:
+    """One segment: its words, its own text (substitution bodies blanked, heredoc bodies added), its parsed
+    substitution bodies, and the three facts the whole-command rule reads."""
+    def __init__(self, depth: int):
+        self.depth, self.words, self.subs, self.bodies = depth, [], [], []
+        self.paren = self.writes = False
+        self.text, self.sep = "", ";"   # sep: the operator after it; a newline or the end reads as `;`
+
+
+def _close_bt(t: str, i: int) -> int:
+    """Index of the backtick that closes one opened before i, or -1."""
+    while i < len(t):
+        if t[i] == "\\":
+            i += 2
+            continue
+        if t[i] == "`":
+            return i
+        i += 1
+    return -1
+
+
+def _close_ansi(t: str, i: int) -> int:
+    """Index of the `'` that closes a `$'…'` body starting at i (a backslash escapes the next character), or -1."""
+    while i < len(t):
+        if t[i] == "\\":
+            i += 2
+            continue
+        if t[i] == "'":
+            return i
+        i += 1
+    return -1
+
+
+def _close_dq(t: str, i: int) -> int:
+    """Index of the `"` that closes a double-quoted string starting at i, or -1."""
+    while i < len(t):
+        c = t[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == '"':
+            return i
+        if c == "`":
+            i = _close_bt(t, i + 1)
+        elif c == "$" and t[i + 1:i + 2] == "(":
+            i = _close(t, i + 2)
+        if i < 0:
+            return -1
+        i += 1
+    return -1
+
+
+def _close(t: str, i: int) -> int:
+    """Index of the `)` that closes a `$(`, `<(` or `>(` whose body starts at i, or -1."""
+    depth = 1
+    while i < len(t):
+        c = t[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "'":
+            i = t.find("'", i + 1)
+        elif c == "$" and t[i + 1:i + 2] == "'":
+            i = _close_ansi(t, i + 2)
+        elif c == '"':
+            i = _close_dq(t, i + 1)
+        elif c == "`":
+            i = _close_bt(t, i + 1)
+        elif c == "#" and (i == 0 or t[i - 1] in " \t\n;&|("):
+            i = t.find("\n", i)
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        if i < 0:
+            return -1
+        i += 1
+    return -1
+
+
+def _unescape_bt(body: str, in_dq: bool) -> str:
+    """A backtick body as bash parses it: `\\\\`, `\\``, `\\$` (and `\\"` inside double quotes) lose their backslash."""
+    keep = "\\`$\"" if in_dq else "\\`$"
+    return re.sub(r"\\([%s])" % re.escape(keep), r"\1", body)
+
+
+class _Lexer:
+    def __init__(self, t: str, depth: int):
+        self.t, self.depth, self.i = t, depth, 0
+        self.segs, self.bad, self.skipped = [], False, []
+        self.pending = []                      # (segment, delimiter, dash) whose body follows the next newline
+        self._new_seg()
+        self._new_word()
+
+    def _new_seg(self):
+        self.seg, self.start, self.blank, self.redir = _Seg(self.depth), self.i, [], None
+
+    def _new_word(self):
+        self.chars, self.inword, self.nonlit, self.glob, self.head = [], False, False, False, ""
+
+    def _expand(self):
+        """The word holds an expansion from here on: it has no literal spelling."""
+        if not self.nonlit:
+            self.head = "".join(self.chars)
+        self.nonlit = self.inword = True
+
+    def _flush(self):
+        if not self.inword:
+            return
+        lit = "".join(self.chars)
+        w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit)
+        self._new_word()
+        if self.redir is None:
+            self.seg.words.append(w)
+            return
+        op, self.redir = self.redir, None
+        if op in ("<<", "<<-"):
+            if w.lit is None:
+                self.bad = True
+            else:
+                self.pending.append((self.seg, w.lit, op == "<<-"))
+        elif op in _WRITE_OPS and w.lit != "/dev/null" and not re.fullmatch(r"&(\d+|-)", w.lit or ""):
+            self.seg.writes = True
+        elif op == ">&" and not re.fullmatch(r"\d+|-", w.lit or ""):
+            self.seg.writes = True
+
+    def _end_seg(self):
+        self._flush()
+        if self.redir is not None:
+            self.bad = True
+        own = list(self.t[self.start:self.i])
+        for a, b in self.blank:
+            own[a - self.start:b - self.start] = [" "] * (b - a)
+        self.seg.text = "".join(own)
+        if self.seg.words or self.seg.subs or self.seg.paren:
+            self.segs.append(self.seg)
+        self._new_seg()
+
+    def _sub(self, body: str, a: int, b: int):
+        """A substitution body, parsed as a command of its own one level down; its span is blanked in the text."""
+        self.blank.append((a, b))
+        self._expand()
+        if self.depth + 1 > PARSE_DEPTH:
+            self.bad = True
+            return
+        segs, bad, skipped = _parse(body, self.depth + 1)
+        self.bad |= bad
+        self.skipped += skipped
+        self.seg.subs.append(segs)
+
+    def _dollar(self, i: int, in_dq: bool) -> int:
+        """The `$` at i; returns the index after what it opens."""
+        t, nx = self.t, self.t[i + 1:i + 2]
+        if nx == "(":
+            j = _close(t, i + 2)
+            if j < 0:
+                self.bad = True
+                return len(t)
+            self._sub(t[i + 2:j], i, j + 1)
+            return j + 1
+        if nx == "{":
+            j = t.find("}", i + 2)
+            if j < 0:
+                self.bad = True
+                return len(t)
+            self._expand()
+            return j + 1
+        if nx and (nx.isalpha() or nx == "_"):
+            self._expand()
+            return re.compile(r"[A-Za-z0-9_]*").match(t, i + 2).end()
+        if nx and (nx.isdigit() or nx in "@*#?$!-"):
+            self._expand()
+            return i + 2
+        self.chars.append("$")
+        self.inword = True
+        return i + 1
+
+    def _dq(self, i: int) -> int:
+        """A double-quoted string whose body starts at i; returns the index after its closing quote."""
+        t = self.t
+        self.inword = True
+        while i < len(t):
+            c = t[i]
+            if c == '"':
+                return i + 1
+            if c == "\\":
+                nx = t[i + 1:i + 2]
+                if nx == "\n":
+                    i += 2
+                elif nx and nx in '$`"\\':
+                    self.chars.append(nx)
+                    i += 2
+                else:
+                    self.chars.append("\\")
+                    i += 1
+            elif c == "$":
+                i = self._dollar(i, True)
+            elif c == "`":
+                j = _close_bt(t, i + 1)
+                if j < 0:
+                    break
+                self._sub(_unescape_bt(t[i + 1:j], True), i, j + 1)
+                i = j + 1
+            else:
+                self.chars.append(c)
+                i += 1
+        self.bad = True
+        return len(t)
+
+    def _bodies(self, i: int) -> int:
+        """The heredoc bodies that follow the newline before i, in order; returns the index after the last."""
+        t = self.t
+        for seg, delim, dash in self.pending:
+            lines = []
+            while True:
+                if i >= len(t):
+                    self.bad = True                       # an unterminated heredoc
+                    self.pending = []
+                    return len(t)
+                e = t.find("\n", i)
+                e = len(t) if e < 0 else e
+                line = t[i:e]
+                i = e + 1
+                if (line.lstrip("\t") if dash else line) == delim:
+                    break
+                lines.append(line)
+            body = "\n".join(lines)
+            cmd = seg.words[0].lit if seg.words else None
+            if cmd in _INTERPRETERS and "$(" not in body and "`" not in body:   # another language: §5.4's bound
+                # (r1 fold: a body holding `$(` or a backtick is read, since bash runs it under an unquoted delimiter)
+                self.skipped.append(body)
+            else:
+                seg.bodies.append(body)
+                seg.text += "\n" + body
+        self.pending = []
+        return min(i, len(t))
+
+    def parse(self):
+        t = self.t
+        while self.i < len(t) and not self.bad:
+            i, c = self.i, t[self.i]
+            if c == "\\":
+                if t[i + 1:i + 2] == "\n":                     # a continuation joins
+                    self.i = i + 2
+                else:
+                    self.chars.append(t[i + 1:i + 2] or "\\")
+                    self.inword = True
+                    self.i = i + 2
+            elif c in " \t":
+                self._flush()
+                self.i += 1
+            elif c == "\n":
+                self._end_seg_at(i)
+                self.i = self._bodies(i + 1) if self.pending else i + 1
+                self.start = self.i
+            elif c == "#" and not self.inword:
+                e = t.find("\n", i)
+                self.i = len(t) if e < 0 else e
+            elif c == "'":
+                j = t.find("'", i + 1)
+                if j < 0:
+                    self.bad = True
+                    break
+                self.chars.append(t[i + 1:j])
+                self.inword = True
+                self.i = j + 1
+            elif c == "$" and t[i + 1:i + 2] == "'":
+                j = _close_ansi(t, i + 2)
+                if j < 0:
+                    self.bad = True
+                    break
+                body = t[i + 2:j]
+                if "\\" in body:
+                    self._expand()                              # a decoded escape: not compared literally
+                self.chars.append(body)
+                self.inword = True
+                self.i = j + 1
+            elif c == "$" and t[i + 1:i + 2] == '"':
+                self.i = self._dq(i + 2)
+            elif c == '"':
+                self.i = self._dq(i + 1)
+            elif c == "$":
+                self.i = self._dollar(i, False)
+            elif c == "`":
+                j = _close_bt(t, i + 1)
+                if j < 0:
+                    self.bad = True
+                    break
+                self._sub(_unescape_bt(t[i + 1:j], False), i, j + 1)
+                self.i = j + 1
+            elif c in "<>" and t[i + 1:i + 2] == "(":
+                j = _close(t, i + 2)
+                if j < 0:
+                    self.bad = True
+                    break
+                self._sub(t[i + 2:j], i, j + 1)
+                self.i = j + 1
+            elif c in "<>" or (c == "&" and t[i + 1:i + 2] == ">"):
+                if self.inword and not self.nonlit and "".join(self.chars).isdigit():
+                    self._new_word()                            # an fd number: part of the operator
+                else:
+                    self._flush()
+                op = _REDIR.match(t, i).group(0)
+                self.redir = op
+                self.i = i + len(op)
+            elif c in ";&|":
+                self.seg.sep = _SEP.match(t, i).group(0)
+                self._end_seg_at(i)
+                self.i = i + len(_SEP.match(t, i).group(0))
+                self.start = self.i
+            elif c in "()":
+                self._flush()
+                self.seg.paren = True
+                self.i += 1
+            else:
+                if c in "*?[":
+                    self.glob = True
+                self.chars.append(c)
+                self.inword = True
+                self.i += 1
+        if not self.bad:
+            self._end_seg_at(len(t))
+            if self.pending:
+                self.bad = True                                 # an unterminated heredoc
+        return self.segs, self.bad, self.skipped
+
+    def _end_seg_at(self, i: int):
+        save, self.i = self.i, i
+        self._end_seg()
+        self.i = save
+
+
+def _parse(text: str, depth: int = 0) -> tuple:
+    """(segments, bad, skipped): the text's segments, whether it holds anything the reader does not model, and the
+    heredoc bodies fed to an interpreter (not read)."""
+    return _Lexer(text, depth).parse()
+
+
+def _walk(segs: list):
+    """Every segment, at every depth."""
+    for s in segs:
+        yield s
+        for sub in s.subs:
+            yield from _walk(sub)
+
+
+def _unread() -> Start:
+    return Start("unread", None, None, True, frozenset())
+
+
+def _doubt(kind: str) -> Start:
+    """A start the reader saw but cannot resolve: counts, `branch=None` (holds its reservation, Task 4)."""
+    return Start(kind, None, None, True, frozenset())
+
+
+def _skip(ws: list) -> int:
+    """Index of the command word after step 4's PLAIN leading words (no option of any wrapper is read)."""
+    i = 0
+    while i < len(ws):
+        w = ws[i].lit
+        if _assign(ws[i]):
+            i += 1
+        elif w is None:
+            return i
+        elif w in _SHELL_WORDS or w in _WRAPPERS:
+            i += 1
+        elif w == "env":
+            i += 1
+            while i < len(ws) and _assign(ws[i]):
+                i += 1
+        elif w == "timeout" and i + 1 < len(ws) and ws[i + 1].lit is not None and _DURATION.match(ws[i + 1].lit):
+            i += 2
+        else:
+            return i
+    return i
+
+
+class _Ctx(NamedTuple):
+    prs: list
+    runs: list
+    run: Run
+    ci_yml: Optional[Path]
+    exact: bool = True   # round-1 fold: nothing before this segment can change what a push resolves to
+    start: Optional[str] = None   # r2 fold: the directory the command starts in, where `gh` resolves its repository
+
+
+def _git(ctx: _Ctx, cwd: str, *args) -> tuple:
+    return ctx.run(["git", "-C", cwd, *args])
+
+
+def _current(ctx: _Ctx, cwd: Optional[str]) -> Optional[str]:
+    """The checked-out branch of cwd, or None (no directory, or a detached HEAD)."""
+    if cwd is None:
+        return None
+    rc, out, _ = _git(ctx, cwd, "symbolic-ref", "--short", "-q", "HEAD")
+    return out.strip() or None if rc == 0 else None
+
+
+def _tip(ctx: _Ctx, cwd: Optional[str], ref: Optional[str]) -> Optional[str]:
+    if cwd is None or not ref:
+        return None
+    rc, out, _ = _git(ctx, cwd, "rev-parse", "--verify", "-q", ref + "^{commit}")
+    return out.strip() or None if rc == 0 else None
+
+
+def _bases(ctx: _Ctx) -> Optional[list]:
+    """The bases `ci.yml`'s pull_request filter lists; None (every base starts a run) when it cannot be read."""
+    try:
+        return pull_request_branches(Path(ctx.ci_yml or WORKFLOWS / "ci.yml").read_text())
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _push_start(ctx: _Ctx, cwd: str, dst: str, sha: str, tag: bool) -> Start:
+    """§5.1: whether a push of sha to the branch dst starts a heavy run, and the runs it replaces."""
+    none = frozenset()
+    if tag:
+        return Start("push", dst, sha, False, none)
+    rc, out, _ = _git(ctx, cwd, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    if rc == 0 and out.strip() == "refs/remotes/origin/" + dst:
+        return Start("push", dst, sha, False, none)               # the default branch: 2 jobs, never refused
+    if dst.startswith("batch/"):
+        return Start("batch", dst, sha, True, none)
+    heads = [p for p in ctx.prs if p.branch == dst]
+    if not heads:
+        return Start("push", dst, sha, False, none)
+    if len(heads) > 1:
+        return Start("push", dst, sha, True, none)
+    pr = heads[0]
+    allowed = _bases(ctx)
+    if allowed is not None and pr.base not in allowed:
+        return Start("push", dst, sha, False, none)               # a base ci.yml does not list starts no CI run
+    replaces = frozenset(r.id for r in in_flight(ctx.runs)
+                         if r.workflow == HEAVY_WORKFLOW and r.event == "pull_request" and r.branch == dst) \
+        if _sends_home(ctx, cwd) else none                       # r2 fold (R2-CX-B1)
+    if _git(ctx, cwd, "fetch", "-q", "origin", pr.base)[0] != 0:
+        return Start("push", dst, sha, True, replaces)            # a failed fetch counts
+    rc = _git(ctx, cwd, "merge-tree", "--write-tree", "origin/" + pr.base, sha)[0]
+    return Start("push", dst, sha, rc != 1, replaces)             # exit 1: still conflicts; any other exit but 0 counts
+
+
+# r3 fold (R3-CL-H1): a STRICT grammar. Git connects to the host before a `#` or `?` (measured through a
+# loopback proxy), so a loose userinfo class let `https://evil.com#@github.com/o/r` read as github.com. Userinfo is a
+# plain user (no password: reading one gains nothing, and refusing only over-counts); the host has no `%` escape; the
+# port is the scheme's own or absent; the path is exactly owner/name.
+_PORTS = {"https": "443", "http": "80", "ssh": "22", "git": "9418"}
+_USER = r"(?:[A-Za-z0-9._~-]+@)?"
+_HOST = r"[A-Za-z0-9.-]+"
+_PART = r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+"
+_URL = re.compile(r"(?P<scheme>https?|ssh|git)://" + _USER + r"(?P<h1>" + _HOST + r")(?::(?P<port>\d+))?/(?P<p1>"
+                  + _PART + r")/?")
+_SCP = re.compile(_USER + r"(?P<h2>" + _HOST + r"):(?P<p2>" + _PART + r")/?")
+
+
+def _repo_key(url: str) -> Optional[str]:
+    """One repository's name from a URL git prints: `host/owner/name` lowercased for the https, ssh, git and scp-like
+    forms (a trailing `.git` or `/` dropped); an absolute local path as printed. Anything else (a query, a fragment,
+    a password, a `%` host, another port or scheme, a relative path, several lines, nothing) is None: it names no
+    repository, so it never equals the queried one. Only the ONE newline ending git's record is dropped: a local path
+    is a file name, so `/r/x.git ` is another repository than `/r/x.git` (r4 fold, R4-CX-B1)."""
+    u = url[:-1] if url.endswith("\n") else url
+    if "\n" in u:
+        return None                                                   # more than one record
+    m = _URL.fullmatch(u)
+    if m:
+        if m.group("port") not in (None, _PORTS[m.group("scheme")]):
+            return None
+        key = m.group("h1") + "/" + m.group("p1")
+    elif _SCP.fullmatch(u):
+        m = _SCP.fullmatch(u)
+        key = m.group("h2") + "/" + m.group("p2")
+    elif u.startswith("/"):
+        return u
+    else:
+        return None
+    key = key.lower()
+    return key[:-4] if key.endswith(".git") else key
+
+
+def _home(ctx: _Ctx) -> Optional[str]:
+    """The repository whose runs the gate queries: `gh` resolves it in the starting directory from GH_REPO, else the
+    remote marked `gh-resolved`, else the only remote, reading its fetch URL after `insteadOf` (as `git remote -v`
+    prints it). Only origin is accepted: GH_REPO set, another remote marked, two remotes with none marked, or a
+    failed read is None (r2 fold, R2-CX-B1)."""
+    if ctx.start is None or os.environ.get("GH_REPO"):
+        return None
+    rc, out, _ = _git(ctx, ctx.start, "config", "--get-regexp", r"^remote\..*\.gh-resolved$")
+    if rc == 0:
+        if out.split() != ["remote.origin.gh-resolved", "base"]:
+            return None
+    elif rc != 1 or _git(ctx, ctx.start, "remote")[1].split() != ["origin"]:
+        return None
+    rc, out, _ = _git(ctx, ctx.start, "remote", "get-url", "origin")
+    return _repo_key(out) if rc == 0 else None
+
+
+_NO = ("no", "false", "off", "0")
+
+
+def _sends_home(ctx: _Ctx, cwd: str) -> bool:
+    """The allow-listed push updates the queried repository and nothing else (r2 fold, R2-CX-B1; measured, git 2.49):
+    origin's push URL, after `pushurl`, `pushInsteadOf` and `insteadOf`, is ONE URL naming `_home`; and no submodule
+    recursion (`push.recurseSubmodules`, or `submodule.recurse` when it is unset), which pushes the same refspec from
+    the submodule, another commit. Any other answer, or a failed read, replaces nothing."""
+    home = _home(ctx)
+    rc, out, _ = _git(ctx, cwd, "remote", "get-url", "--push", "--all", "origin")
+    if home is None or rc != 0 or _repo_key(out) != home:
+        return False
+    rc, out, _ = _git(ctx, cwd, "config", "--get", "push.recurseSubmodules")
+    if rc == 1:
+        rc, out, _ = _git(ctx, cwd, "config", "--get", "submodule.recurse")
+    return rc == 1 or (rc == 0 and out.strip().lower() in _NO)
+
+
+_PUSH_FLAGS = ("-f", "--force", "--force-with-lease", "--force-if-includes", "-u", "--set-upstream", "-q", "--quiet",
+               "-v", "--verbose", "--no-verify", "--verify", "--atomic", "--no-atomic", "--porcelain", "--progress",
+               "--no-progress", "--follow-tags", "--no-follow-tags", "--thin", "--no-thin", "-4", "-6", "--ipv4",
+               "--ipv6", "-n", "--dry-run")
+
+
+_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
+
+
+def _plain(name: str) -> bool:
+    """A branch name git resolves one way only: no `@`, glob, `:` or `..`; not `HEAD`; not a `refs/`, `heads/`,
+    `tags/` or `remotes/` form (git's DWIM turns `heads/feat` into refs/heads/feat, R1-CL-B2)."""
+    return bool(_NAME.fullmatch(name)) and ".." not in name and "//" not in name and name != "HEAD" \
+        and not name.endswith(("/", ".", ".lock")) and not name.startswith(("refs/", "heads/", "tags/", "remotes/"))
+
+
+def _allowed(spec: str, delete: bool) -> Optional[tuple]:
+    """(src, dst) when the ONE refspec is an allow-listed shape, else None. `src` is "" for a delete; `dst` is None
+    for a bare `HEAD`. Shapes: `<name>`, `refs/heads/<name>`, `HEAD`, `<src>:<name>` and `HEAD:<name>` (each dst
+    optionally `refs/heads/`), `:<name>`; an optional leading `+`. With --delete, a bare name only."""
+    sp = spec[1:] if spec.startswith("+") and not delete else spec
+    if ":" not in sp:
+        name = sp.removeprefix("refs/heads/")
+        if sp == "HEAD" and not delete:
+            return ("HEAD", None)
+        if not _plain(name):
+            return None
+        return ("", name) if delete else (sp, name)
+    src, dst = sp.split(":", 1)
+    dst = dst.removeprefix("refs/heads/")
+    if delete or not _plain(dst) or not (src in ("", "HEAD") or _plain(src)):
+        return None
+    return (src, dst)
+
+
+def _unmapped(ctx: _Ctx, cwd: str, branch: str, dst: str) -> bool:
+    """A refspec with no `:dst` follows configuration (measured, git 2.49): `remote.origin.push`, and
+    `branch.<src>.merge` under push.default=upstream, each send `feat` to another branch. True only when neither is
+    set (or the merge names dst itself); any other answer is not allow-listed."""
+    if _git(ctx, cwd, "config", "--get-all", "remote.origin.push")[0] != 1:
+        return False
+    rc, out, _ = _git(ctx, cwd, "config", "--get-all", "branch." + branch + ".merge")
+    return rc == 1 or (rc == 0 and out.strip() == "refs/heads/" + dst)
+
+
+def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list:
+    """The `Start` of `git push <args>`. INVERTED (round-1 fold): only an ALLOW-LISTED shape is resolved: the remote
+    `origin` and exactly ONE refspec `_allowed` accepts, in a command where nothing before it changes what git
+    resolves (`ctx.exact`). Anything else (no refspec, so the configured default; several; another remote; a name
+    git would DWIM) is doubt: a counting start that replaces nothing."""
+    doubt = [_doubt("push")]
+    if not resolve or cwd is None or not ctx.exact:
+        return doubt
+    delete, pos, dd = False, [], False
+    for a in args:
+        w = a.lit
+        if w is None or a.glob:
+            return doubt                                         # a $VAR or a glob
+        if not dd and w == "--":
+            dd = True
+        elif not dd and w.startswith("-"):
+            if w in ("-d", "--delete"):
+                delete = True
+            elif w not in _PUSH_FLAGS and not w.startswith("--force-with-lease="):
+                return doubt                                     # --all, --mirror, --tags, or a flag not modelled
+        else:
+            pos.append(w)
+    if len(pos) != 2 or pos[0] != "origin":
+        return doubt                                             # R1-CX-B1, R1-CL-H2: one refspec, to origin
+    got = _allowed(pos[1], delete)
+    if got is None:
+        return doubt
+    src, dst = got
+    if src == "":
+        return [Start("push", dst, None, False, frozenset())]    # a delete
+    if dst is None:                                              # a bare HEAD: the checked-out branch
+        dst = _current(ctx, cwd)
+        if dst is None:
+            return doubt
+    if ":" not in pos[1] and not _unmapped(ctx, cwd, dst if src == "HEAD" else src.removeprefix("refs/heads/"), dst):
+        return doubt                                             # a src-only refspec that configuration maps
+    tag = src == pos[1].lstrip("+") and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/tags/" + src)[0] == 0 \
+        and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/heads/" + src)[0] != 0
+    sha = _tip(ctx, cwd, src)
+    return doubt if sha is None else [_push_start(ctx, cwd, dst, sha, tag)]
+
+
+def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
+    """`git [global options] push …`, or None (not a start). `-C <dir>` is the ONE global option read: any other
+    (`-c`, `--config-env`, `--git-dir`, `--work-tree`, …) changes what git resolves, so before a `push` it is doubt
+    (round-1 fold: R1-CL-B3, R1-CL-L1)."""
+    pushes = any(w.lit == "push" for w in rest)
+    i = 0
+    while i < len(rest):
+        w = rest[i].lit
+        if w is None:
+            return [_doubt("push")] if pushes else None
+        if w == "-C":
+            d = rest[i + 1].lit if i + 1 < len(rest) else None
+            cwd = os.path.join(cwd, d) if cwd is not None and d and not d.startswith("~") else None
+            i += 2
+        elif w.startswith("-"):
+            return [_doubt("push")] if pushes else None
+        else:
+            break
+    if i >= len(rest) or rest[i].lit != "push":
+        return None
+    return _read_push(rest[i + 1:], cwd, ctx, resolve)
+
+
+# `gh` subcommands read by step 4: the NON-STARTING allowlist, and the starting ones. Any other subcommand of
+# these three counts with branch=None.
+_GH_QUIET = {"pr": ("view", "list", "checks", "diff", "status", "merge", "comment", "close", "edit", "review",
+                    "checkout", "develop", "lock", "unlock"),
+             "run": ("view", "list", "watch", "download", "cancel", "delete"),
+             "workflow": ("view", "list", "enable", "disable")}
+_GH_STARTS = {"pr": {"create": "pr-create", "reopen": "pr-reopen", "ready": "pr-ready", "update-branch": "pr-update"},
+              "run": {"rerun": "rerun"},
+              "workflow": {"run": "dispatch"}}
+GH_DOUBT = "api"     # the kind of a `gh` start the reader cannot name (an unknown option or subcommand)
+_GH_VALUE_OPTS = ("-R", "--repo", "-H", "--head", "-B", "--base", "-t", "--title", "-b", "--body", "-F",
+                  "--body-file", "-a", "--assignee", "-l", "--label", "-m", "--milestone", "-p", "--project", "-r",
+                  "--reviewer", "-T", "--template", "-j", "--job", "-f", "--field", "--ref")
+_API_VALUE_OPTS = ("-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "-p", "--preview", "--cache")
+
+
+def _gh_skip(ws: list, i: int) -> int:
+    """Past `-R X`, `--repo X` and `--repo=X` at i."""
+    while i < len(ws) and ws[i].lit is not None:
+        if ws[i].lit in ("-R", "--repo"):
+            i += 2
+        elif ws[i].lit.startswith("--repo="):
+            i += 1
+        else:
+            break
+    return i
+
+
+def _positionals(ws: list) -> list:
+    """The words that are neither an option nor an option's value (None for a word the reader cannot spell)."""
+    out, i = [], 0
+    while i < len(ws):
+        w = ws[i].lit
+        if w is not None and w.startswith("-") and len(w) > 1:
+            i += 2 if w in _GH_VALUE_OPTS else 1
+            continue
+        out.append(w)
+        i += 1
+    return out
+
+
+def _option(ws: list, names: tuple):
+    """(found, value) for the first of the options `names` (`-H x`, `--head x`, `--head=x`, `-Hx`)."""
+    for i, w in enumerate(ws):
+        x = w.lit
+        if x is None:
+            continue
+        for n in names:
+            if x == n:
+                return True, ws[i + 1].lit if i + 1 < len(ws) else None
+            if x.startswith(n + "=") and n.startswith("--"):
+                return True, x[len(n) + 1:]
+            if not n.startswith("--") and x.startswith(n) and len(x) > len(n):
+                return True, x[len(n):]
+    return False, None
+
+
+def _gh_start(kind: str, args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Start:
+    """One `gh` start, with the branch and sha it names (round-3 C4); None for doubt, never a default."""
+    none = frozenset()
+    if kind == "dispatch":
+        return Start("dispatch", None, None, False, none)
+    if not resolve:
+        return _doubt(kind)
+    pos = _positionals(args)
+    arg = pos[0] if pos else None
+    if kind == "rerun":
+        if arg is None or not arg.isdigit():
+            return _doubt("rerun")
+        hit = [r for r in ctx.runs if r.id == int(arg)]
+        if not hit:
+            return Start("rerun", None, None, True, none, int(arg))
+        return Start("rerun", hit[0].branch, hit[0].sha, is_heavy(hit[0]), none, int(arg))
+    if kind == "pr-create":
+        found, head = _option(args, ("-H", "--head"))
+        branch = (head.split(":")[-1] or None if head else None) if found else _current(ctx, cwd)
+        return Start("pr-create", branch, _tip(ctx, cwd, branch), True, none)
+    if not pos:
+        if kind == "pr-reopen":
+            return _doubt(kind)
+        branch = _current(ctx, cwd)
+        return Start(kind, branch, _tip(ctx, cwd, branch), True, none)
+    if arg is None or "://" in arg:
+        return _doubt(kind)                                       # an expansion, or a URL
+    if arg.isdigit():
+        if kind == "pr-reopen":
+            return _doubt(kind)                                   # a closed PR's number: not in the open query
+        hit = [p for p in ctx.prs if p.number == int(arg)]
+        return Start(kind, hit[0].branch, hit[0].sha, True, none) if hit else _doubt(kind)
+    hit = [p for p in ctx.prs if p.branch == arg]
+    return Start(kind, arg, hit[0].sha if hit else _tip(ctx, cwd, arg), True, none)
+
+
+def _read_api(ws: list) -> Optional[list]:
+    """`gh api`: a start (kind `api`) when its method is not GET, except a path ending in `/merge`; else None."""
+    method, field, path, dd, i = None, False, "", False, 0
+    while i < len(ws):
+        w = ws[i].lit
+        if w is None:
+            path = None if path == "" else path
+        elif not dd and w == "--":
+            dd = True
+        elif not dd and w in ("-X", "--method"):
+            method = (ws[i + 1].lit if i + 1 < len(ws) else None) or "?"
+            i += 1
+        elif not dd and (w.startswith("--method=") or (w.startswith("-X") and len(w) > 2)):
+            method = w.split("=", 1)[1] if w.startswith("--") else w[2:]
+        elif not dd and w in ("-f", "-F", "--field", "--raw-field", "--input"):
+            field = True
+            i += 1
+        elif not dd and (w.startswith(("--field=", "--raw-field=", "--input=")) or w[:2] in ("-f", "-F")):
+            field = True
+        elif not dd and w in _API_VALUE_OPTS:
+            i += 1
+        elif not dd and w.startswith("-"):
+            pass
+        elif path == "":
+            path = w
+        i += 1
+    writes = method.upper() != "GET" if method is not None else field
+    if not writes or (path and path.rstrip("/").endswith("/merge")):
+        return None                                               # a read, or a merge (never a start)
+    return [Start("api", None, None, True, frozenset())]
+
+
+def _read_gh(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
+    """`gh …` after its command word: the starts it makes, or None (not a start)."""
+    doubt = [_doubt(GH_DOUBT)]
+    i = _gh_skip(rest, 0)
+    if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
+        return doubt                                              # an unknown option, or no command word
+    cmd = rest[i].lit
+    if cmd in _GH_STARTS:
+        i = _gh_skip(rest, i + 1)
+        if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
+            return doubt
+        sub = rest[i].lit
+        if sub in _GH_QUIET[cmd]:
+            return None
+        kind = _GH_STARTS[cmd].get(sub)
+        if kind is None:
+            return doubt                                          # an unknown subcommand counts
+        return [_gh_start(kind, rest[i + 1:], cwd, ctx, resolve)]
+    if cmd == "api":
+        return _read_api(rest[i + 1:])
+    if cmd == "repo" and i + 1 < len(rest) and rest[i + 1].lit == "sync":
+        found, branch = _option(rest[i + 2:], ("-b", "--branch"))
+        return [Start("pr-update", branch if found and resolve else None, None, True, frozenset())]
+    return None
+
+
+def _read(s: _Seg, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
+    """Step 4: the segment's resolved starts, or None when its argv is not a start."""
+    ws = s.words
+    i = _skip(ws)
+    if i >= len(ws):
+        return None
+    if ws[i].lit == "git":
+        return _read_git(ws[i + 1:], cwd, ctx, resolve)
+    if ws[i].lit == "gh":
+        return _read_gh(ws[i + 1:], cwd, ctx, resolve)
+    return None
+
+
+# Step 5 (a): a read-only `gh`, each pair with its CLOSED option set (gh 2.88.1's `--help`).
+_J = ("--json", "-q", "--jq", "-t", "--template")
+_READ_GH = {
+    ("pr", "view"): ("-c", "--comments") + _J,
+    ("pr", "list"): ("-d", "--draft", "--app", "-a", "--assignee", "-A", "--author", "-B", "--base", "-H", "--head",
+                     "-l", "--label", "-L", "--limit", "-S", "--search", "-s", "--state") + _J,
+    ("pr", "checks"): ("--fail-fast", "--required", "--watch", "-i", "--interval") + _J,
+    ("pr", "diff"): ("--name-only", "--patch", "--color", "-e", "--exclude"),
+    ("pr", "status"): ("-c", "--conflict-status") + _J,
+    ("run", "list"): ("-a", "--all", "-b", "--branch", "-c", "--commit", "--created", "-e", "--event", "-L", "--limit",
+                      "-s", "--status", "-u", "--user", "-w", "--workflow") + _J,
+    ("run", "view"): ("--exit-status", "--log", "--log-failed", "-v", "--verbose", "-a", "--attempt", "-j",
+                      "--job") + _J,
+    ("run", "watch"): ("--compact", "--exit-status", "-i", "--interval"),
+    ("issue", "view"): ("-c", "--comments") + _J,
+    ("issue", "list"): ("--app", "-a", "--assignee", "-A", "--author", "-l", "--label", "-L", "--limit", "--mention",
+                        "-m", "--milestone", "-S", "--search", "-s", "--state") + _J,
+    ("repo", "view"): ("-b", "--branch") + _J,
+    ("api",): ("-i", "--include", "--paginate", "--slurp", "--silent", "--verbose", "-H", "--header", "--hostname",
+               "-q", "--jq", "-t", "--template", "-p", "--preview"),
+    ("pr", "merge"): ("-s", "--squash", "-m", "--merge", "-r", "--rebase", "-d", "--delete-branch", "--auto",
+                      "--disable-auto", "--admin", "--match-head-commit", "-t", "--subject", "-b", "--body", "-F",
+                      "--body-file", "-A", "--author-email"),
+    ("run", "cancel"): (),
+}
+_GH_PAIRED = ("pr", "run", "issue", "repo")
+
+
+def _proof_a(ws: list) -> bool:
+    """A read-only `gh` (or one of the two listed writers): every option in its pair's closed set."""
+    if not ws or ws[0].lit != "gh":
+        return False
+    i = _gh_skip(ws, 1)
+    if i >= len(ws) or ws[i].lit is None:
+        return False
+    cmd = ws[i].lit
+    if cmd == "api":
+        key, i = ("api",), i + 1
+    elif cmd in _GH_PAIRED:
+        i = _gh_skip(ws, i + 1)
+        if i >= len(ws) or ws[i].lit is None:
+            return False
+        key, i = (cmd, ws[i].lit), i + 1
+    else:
+        return False
+    allowed = _READ_GH.get(key)
+    if allowed is None:
+        return False
+    for w in ws[i:]:
+        if w.lit is None:
+            return False
+        if w.lit == "--":
+            break
+        if w.lit.startswith("-") and len(w.lit) > 1:
+            name = w.lit.split("=", 1)[0] if w.lit.startswith("--") else w.lit[:2]
+            if name not in allowed:
+                return False
+    return True
+
+
+# Step 5 (d): `batch-ci.py` without `--push`. Each subcommand's options, matched EXACTLY (argparse accepts an
+# abbreviation, so `--pu` is `--push`).
+_BATCH_OPTS = {"plan": {"--exclude": 1}, "status": {}, "land": {"--land": 0}}
+_BATCH_ARGS = {"plan": 0, "status": 1, "land": 1}
+
+
+def _proof_d(ws: list) -> bool:
+    if len(ws) < 2 or ws[0].lit not in ("python3", "python") or ws[1].lit is None:
+        return False
+    if not (ws[1].lit == "scripts/batch-ci.py" or ws[1].lit.endswith("/scripts/batch-ci.py")):
+        return False
+    rest = [w.lit for w in ws[2:]]
+    if None in rest:
+        return False
+    if not rest:
+        return True
+    sub, tail = rest[0], rest[1:]
+    if sub not in _BATCH_OPTS:
+        return False
+    opts, args, i = _BATCH_OPTS[sub], 0, 0
+    while i < len(tail):
+        t = tail[i]
+        if t.startswith("-"):
+            name = t.split("=", 1)[0]
+            if name not in opts:
+                return False
+            i += 1 + (opts[name] if "=" not in t else 0)
+        else:
+            args += 1
+            i += 1
+    return i == len(tail) and args == _BATCH_ARGS[sub]
+
+
+_INERT = ("cd", "pwd", "sleep", "date", "true", "echo", "cat", "head", "tail", "wc", "cut", "grep", "egrep", "fgrep",
+          "jq", "ls", "done", "fi", "}")
+_TEST_FLAGS = ("-z", "-n", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-f", "-d", "-e", "-s")
+
+
+def _inert(ws: list) -> bool:
+    """A trigger-free INERT shape, from its command word."""
+    w = ws[0].lit
+    if w in _INERT or w == "for":
+        return True
+    flags = [x.lit for x in ws[1:] if x.lit is not None and x.lit.startswith("-")]
+    if w == "printf":
+        return not flags
+    if w in ("[", "test"):
+        return all(f in _TEST_FLAGS for f in flags)
+    return False
+
+
+def _rule_holds(s: _Seg) -> bool:
+    """The whole-command rule for one segment: it is a proof shape or a trigger-free inert one, and it holds no
+    environment, no file write, no unquoted parenthesis and no command word that is an expansion."""
+    if s.paren or s.writes:
+        return False
+    ws = s.words
+    k = 0
+    while k < len(ws) and ws[k].lit in _SHELL_WORDS:
+        k += 1
+    j = k
+    while j < len(ws) and _assign(ws[j]):
+        j += 1
+    if j == len(ws):
+        return not has_trigger(s.text)                            # NAME=value words alone
+    if j > k or ws[j].lit == "env":
+        return False                                              # an environment before a command
+    i = _skip(ws)
+    if i >= len(ws) or ws[i].lit is None:
+        return False                                              # the command word is an expansion
+    if _proof_a(ws[i:]) or _proof_d(ws[i:]):
+        return True
+    return not has_trigger(s.text) and _inert(ws[i:])
+
+
+def _proven(s: _Seg) -> bool:
+    """Proof (a) or (d) for a triggered segment that step 4 did not read as a start."""
+    i = _skip(s.words)
+    return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]))
+
+
+# Round-1 fold: what may stand BEFORE a push that keeps its own-run exception (a closed list; everything else ends it).
+_CD_KEEPS = ("command", "time", "{")    # r3 fold: the words before `cd` that keep it in this shell (measured, bash)
+_MOVERS = ("pushd", "popd", "builtin", "source", ".", "eval", "exec")
+_LOOPS = ("for", "while", "until", "select")
+_SAFE_BEFORE = _INERT + ("printf", "test", "[", ":")
+_SAFE_GIT = ("add", "status", "log", "diff", "show", "rev-parse", "push")
+
+
+def _env_clean(s: _Seg) -> bool:
+    """No environment or file change rides on this segment: no `env`, no assignment but the override, no
+    substitution, no file write (a redirect runs before git reads its config), no parenthesis."""
+    if s.paren or s.writes or s.subs:
+        return False
+    i = _skip(s.words)
+    return not any(w.lit == "env" or (_assign(w) and not w.head.startswith(OVERRIDE + "=")) for w in s.words[:i])
+
+
+def _keeps_exact(s: _Seg) -> bool:
+    """A segment BEFORE a push that cannot change what the push resolves (R1-CL-B4, R1-CX-B1 inverted): environment
+    clean, and its command word a literal from a closed list: an inert word, `cd`, or `git add|status|log|diff|show|
+    rev-parse|push`. A checkout, a commit (a new tip), `git config`, pushd or anything unlisted ends the exception."""
+    if not _env_clean(s):
+        return False
+    i = _skip(s.words)
+    if i >= len(s.words):
+        return True
+    w, rest = s.words[i].lit, s.words[i + 1:]
+    if w == "git":
+        return bool(rest) and rest[0].lit in _SAFE_GIT
+    return w in _SAFE_BEFORE
+
+
+def _starts(segs: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, rule: bool) -> tuple:
+    """(starts, triggered): the `Start`s of these segments and their substitution bodies, in order, and whether any
+    segment at any depth held a trigger. `exact` holds while every segment before is `_keeps_exact`."""
+    out, triggered, exact, moved, chain = [], False, ctx.exact, False, True
+    for s in segs:
+        trig = has_trigger(s.text)
+        triggered |= trig
+        here = ctx._replace(exact=exact and _env_clean(s))
+        got = _read(s, cwd, here, resolve) if trig and not s.paren else None
+        if got is None and trig and not (rule and _proven(s)):
+            got = [_unread()]                                     # step 6
+        out += got or []
+        for sub in s.subs:
+            sub_out, sub_trig = _starts(sub, None, ctx, False, rule)
+            triggered |= sub_trig
+            out += [Start(x.kind, None, None, True, frozenset()) for x in sub_out]
+        cwd = _next_cwd(s, cwd)
+        moved = moved or _cd(s)
+        chain = chain and s.sep == "&&"     # r3 fold (R3-CL-B2): every separator from the start of the line
+        if moved and not chain:
+            cwd = None             # a cd after `|` or `||` may not run here; a failed one does not stop `;`, `||`, `&`
+        exact = exact and _keeps_exact(s)
+    return out, triggered
+
+
+def _cd(s: _Seg) -> bool:
+    """The segment's command word is `cd`."""
+    i = _skip(s.words)
+    return i < len(s.words) and s.words[i].lit == "cd"
+
+
+def _next_cwd(s: _Seg, cwd: Optional[str]) -> Optional[str]:
+    """The directory after a segment: a `cd <dir>` (after the plain leading words) moves it; a subshell, an
+    expansion as the command word, pushd, popd, `builtin` and the other movers make it unknown (R1-CL-B4)."""
+    if s.paren:
+        return None
+    ws = s.words
+    i = _skip(ws)
+    if i >= len(ws):
+        return cwd
+    if ws[i].lit is None or ws[i].lit in _MOVERS:
+        return None
+    if ws[i].lit != "cd":
+        return cwd
+    if any(w.lit not in _CD_KEEPS for w in ws[:i]):
+        return None                                               # r3 fold: `!` or a program runs the cd elsewhere
+    args = ws[i + 1:]
+    if len(args) != 1 or args[0].lit is None or cwd is None:
+        return None
+    a = args[0].lit
+    if not (a.startswith(("/", "./", "../")) or a in (".", "..")):
+        return None                                               # r3 fold (R3-CL-M1): bash may read CDPATH
+    return os.path.normpath(os.path.join(cwd, a))
+
+
+def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, *,
+             ci_yml: Optional[Path] = None) -> list:
+    """The `Start`s one command makes (§5.1, plan Task 3). A command whose text spells no start returns [] before
+    anything is parsed or run; text that spells one counts unless it is proven to start nothing."""
+    if not has_trigger(command):
+        return []
+    segs, bad, skipped = _parse(command)
+    if bad:
+        return [_unread()]
+    every = list(_walk(segs))
+    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every), cwd)
+    rule = all(_rule_holds(s) for s in every)
+    out, triggered = _starts(segs, cwd, ctx, True, rule)
+    if not triggered:
+        rest = command
+        for body in skipped:
+            rest = rest.replace(body, "", 1)
+        if has_trigger(rest):
+            return [_unread()]                                    # a trigger no segment holds (a comment)
+    if any(has_trigger(b) for b in skipped) and not all(
+            _rule_holds(s) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every):
+        out.append(_unread())                                     # R1-CL-M1: an unread body reaches a shell
+    return out
+
+
+def pull_request_branches(text: str) -> Optional[list]:
+    """The bases `ci.yml`'s `pull_request: branches:` filter lists, or None when every base starts a run: no
+    filter, or one the closed-line reader cannot read (an unread line, `branches-ignore`, a glob, two filters)."""
+    events, unread = _on_events(text)
+    if unread:
+        return None
+    found = None
+    for name, kids in events:
+        if not kids or name != "pull_request":
+            continue
+        depth = kids[0][0]
+        for ind, m, body in kids:
+            if ind != depth:
+                continue
+            if m.group("key") == "branches-ignore":
+                return None
+            if m.group("key") == "branches":
+                lm = re.fullmatch(r"branches:\s*\[(.*)\]", body)
+                if found is not None or not lm:
+                    return None
+                items = [x.strip().strip("'\"") for x in lm.group(1).split(",")]
+                if any(not x or any(c in x for c in "*?[]!") for x in items):
+                    return None
+                found = items
+    return found
 
 
 # --- self-test --------------------------------------------------------------------------------------------
@@ -1079,6 +2222,7 @@ def _self_test_body() -> int:
          and "cannot be read" in err, True)
 
     _task2_cases(case)
+    _task3_cases(case)
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
@@ -1404,6 +2548,784 @@ def _task2_cases(case) -> None:
     attempt(lambda: gh_prs(spy))
     case("T2 row 10: the pull-request query asks for OPEN pull requests",
          [a[a.index("--state"):a.index("--state") + 2] for a in spy.calls if "--state" in a], [["--state", "open"]])
+
+
+_ORD = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh",
+        "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth",
+        "twentieth", "twenty-first", "twenty-second", "twenty-third", "twenty-fourth", "twenty-fifth", "twenty-sixth",
+        "twenty-seventh", "twenty-eighth", "twenty-ninth", "thirtieth", "thirty-first")
+
+
+def _task3_cases(case) -> None:
+    """Task 3: which commands start a run (`classify`), and `decide` for a push that replaces its own run. Fixtures are
+    real repositories with a local bare `origin`; `gh` is never run (the `run` given to classify refuses anything but
+    git)."""
+    import tempfile
+
+    T = Path(tempfile.mkdtemp())
+
+    def g(cwd, *a):
+        r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
+                           cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        if r.returncode:
+            raise RuntimeError(f"fixture: git {' '.join(a)}: {r.stderr.strip()}")
+        return r.stdout.strip()
+
+    origin, w, w2, wd = T / "origin.git", T / "w", T / "w2", T / "wd"
+    g(T, "init", "-q", "--bare", "-b", "master", str(origin))
+    g(T, "init", "-q", "-b", "master", str(w))
+
+    def commit(name, text, msg):
+        (w / name).write_text(text)
+        g(w, "add", name)
+        g(w, "commit", "-q", "-m", msg)
+
+    commit("a.txt", "one\n", "A")
+    g(w, "tag", "v1")
+    for b in ("feat", "cfl", "other", "seven", "nopr", "batch/x"):
+        g(w, "branch", b)
+    commit("a.txt", "two\n", "B")                                  # master moves a.txt
+    for b, f in (("feat", "f.txt"), ("other", "o.txt"), ("seven", "s.txt")):
+        g(w, "checkout", "-q", b)
+        commit(f, b + "\n", b)
+    g(w, "checkout", "-q", "cfl")
+    commit("a.txt", "three\n", "C")                                # cfl conflicts with master on a.txt
+    g(w, "checkout", "-q", "-b", "cflfix")
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "master"], cwd=w,
+                   capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    (w / "a.txt").write_text("resolved\n")
+    g(w, "add", "a.txt")
+    g(w, "commit", "-q", "--no-edit")                               # the merge commit that resolves it
+    g(w, "remote", "add", "origin", str(origin))
+    g(w, "pu" "sh", "-q", "origin", "master", "feat", "cfl", "cflfix", "other", "seven", "nopr", "batch/x", "v1")
+    g(w, "fetch", "-q", "origin")
+    g(w, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    g(w, "checkout", "-q", "feat")
+    sha = {b: g(w, "rev-parse", b) for b in ("master", "feat", "cfl", "cflfix", "other", "seven", "batch/x")}
+    g(T, "clone", "-q", str(origin), str(w2))
+    g(w2, "checkout", "-q", "feat")
+    g(w2, "remote", "remove", "origin")                              # row 15: the fetch fails
+    g(T, "clone", "-q", str(origin), str(wd))
+    g(wd, "checkout", "-q", "--detach")                              # row 34: a detached HEAD
+    w3 = T / "w3"                                                    # r3 fold (R3-CL-B1): a clone with the queried
+    g(T, "clone", "-q", str(origin), str(w3))                        # origin on another branch than w, so the cd
+    g(w3, "checkout", "-q", "other")                                 # rule is the ONLY thing deciding
+    g(w3, "clone", "-q", str(origin), "sub")
+    g(w3 / "sub", "checkout", "-q", "feat")                          # r3 fold (R3-CL-M1): what a bare `cd sub` reaches
+
+    ci = T / "ci.yml"
+    ci.write_text("name: CI\non:\n  pull_request:\n    branches: [master]\n  push:\n    branches: [master]\n"
+                  "jobs:\n  t:\n    runs-on: ubuntu-latest\n")
+    ci_open = T / "ci-open.yml"
+    ci_open.write_text("name: CI\non:\n  pull_request:\n  push:\n    branches: [master]\njobs:\n  t:\n"
+                       "    runs-on: ubuntu-latest\n")
+
+    def real(argv):
+        if argv[:1] != ["git"]:
+            return 127, "", "the fixture runs git only"
+        r = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        return r.returncode, r.stdout, r.stderr
+
+    def wrun(rid, branch, workflow="CI", event="pull_request", status="in_progress", s=None):
+        return WorkflowRun(rid, workflow, event, branch, s or sha.get(branch, "c" * 40), status,
+                           "" if status != "completed" else "success", 0.0)
+
+    r101, r102, r103, r104 = wrun(101, "feat"), wrun(102, "cfl"), wrun(103, "other"), wrun(104, "batch/x", event="push")
+    r201 = wrun(201, "feat", status="completed")
+    r202 = wrun(202, "feat", workflow="Schema gates", status="completed")
+    RUNS = [r101, r102, r103, r104, r201, r202]
+    PRS = [OpenPR(5, "feat", sha["feat"], "master"), OpenPR(7, "seven", sha["seven"], "master"),
+           OpenPR(8, "other", sha["other"], "master"), OpenPR(9, "cfl", sha["cfl"], "master")]
+    none = frozenset()
+
+    def cl(cmd, cwd=w, prs=None, runs=None, run=real, ci_yml=ci):
+        try:
+            return classify(cmd, None if cwd is None else str(cwd), PRS if prs is None else prs,
+                            RUNS if runs is None else runs, run, ci_yml=ci_yml)
+        except Exception as exc:                                    # noqa: BLE001 - a case reports any raise
+            return ("raised", type(exc).__name__, str(exc))
+
+    P5 = Start("push", "feat", sha["feat"], True, frozenset({101}))
+    P7 = Start("push", "cfl", sha["cflfix"], True, frozenset({102}))
+    PC = Start("pr-create", "feat", sha["feat"], True, none)
+    U = Start("unread", None, None, True, none)
+    push = "git " + "pu" "sh"
+
+    def counts_doubt(got):
+        return isinstance(got, list) and bool(got) and all(s.counts and s.branch is None for s in got)
+
+    def all_counts(got):
+        return isinstance(got, list) and bool(got) and all(s.counts for s in got)
+
+    def all_unread(got):
+        return isinstance(got, list) and bool(got) and all(s.kind == "unread" and s.counts for s in got)
+
+    # rows 1-4: gh starts
+    case("row 1: gh pr create --draft --fill counts", cl("gh pr create --draft --fill"), [PC])
+    case("row 1: gh pr create --fill counts", cl("gh pr create --fill"), [PC])
+    case("row 2: reopen, ready and a rerun of a heavy run count",
+         [[(s.kind, s.counts) for s in cl(c)] for c in ("gh pr reopen feat", "gh pr ready 5", "gh run rerun 201")],
+         [[("pr-reopen", True)], [("pr-ready", True)], [("rerun", True)]])
+    case("row 2: a rerun names its run and that run's branch", cl("gh run rerun 201"),
+         [Start("rerun", "feat", sha["feat"], True, none, 201)])
+    case("row 3: a rerun of a light run does not count", [(s.kind, s.counts) for s in cl("gh run rerun 202")],
+         [("rerun", False)])
+    case("row 3: gh workflow run is a dispatch that does not count",
+         [(s.kind, s.counts) for s in cl("gh workflow run strace-measure.yml")], [("dispatch", False)])
+    case("row 4: a rerun whose id is not in the list counts", [(s.kind, s.counts) for s in cl("gh run rerun 999")],
+         [("rerun", True)])
+
+    # rows 5-9: a push
+    case("row 5: a push that merges cleanly counts and replaces its own run", cl(push + " origin feat"), [P5])
+    case("row 6: a push that still conflicts with the base does not count", cl(push + " origin cfl"),
+         [Start("push", "cfl", sha["cfl"], False, frozenset({102}))])
+    case("row 7: a merge commit that resolves the conflict counts", cl(push + " origin cflfix:cfl"), [P7])
+    case("row 8: one branch, two open pull requests: counts, replaces nothing",
+         cl(push + " origin feat", prs=PRS + [OpenPR(6, "feat", sha["feat"], "master")]),
+         [Start("push", "feat", sha["feat"], True, none)])
+    # r2 fold: started in wd, another clone of the queried repository (gh resolves the repository where it starts)
+    case("row 9: the directory comes from cd", cl(f"cd {w} && {push} origin HEAD:refs/heads/feat", cwd=wd), [P5])
+    case("row 9: the directory comes from git -C", cl(f"git -C {w} {push[4:]} origin feat", cwd=wd), [P5])
+    case("row 9 (r2 fold): started outside any clone, gh queries no repository there, so nothing is replaced",
+         cl(f"git -C {w} {push[4:]} origin feat", cwd=T), [Start("push", "feat", sha["feat"], True, none)])
+
+    # rows 10-16
+    case("row 10: two starts in one command", cl(push + " origin feat && gh pr create --fill"), [P5, PC])
+    case("row 11: a push to $BR is unresolved", counts_doubt(cl(push + ' origin "$BR"')), True)
+    case("row 11: a push in a subshell is unresolved", counts_doubt(cl(f"(cd x; {push})")), True)
+    case("row 11: a push in backticks is unresolved", counts_doubt(cl(f"`{push}`")), True)
+    case("row 12: the override prefix does not hide the push", cl("ALLOW_CI_OVER_CAPACITY=1 " + push + " origin feat"),
+         [P5])
+    case("row 13: a push to a branch with no pull request does not count",
+         [s.counts for s in cl(push + " origin nopr")], [False])
+    case("row 13: a push to the default branch does not count", [s.counts for s in cl(push + " origin master")],
+         [False])
+    case("row 13: a delete does not count", [s.counts for s in cl(push + " origin :feat")], [False])
+    case("row 13: a tag does not count", [s.counts for s in cl(push + " origin v1")], [False])
+    case("row 14: a push to batch/x is a batch start", cl(push + " origin batch/x"),
+         [Start("batch", "batch/x", sha["batch/x"], True, none)])
+    case("row 15: a failed fetch counts", [s.counts for s in cl(push + " origin feat", cwd=w2)], [True])
+
+    def rc2(argv):
+        return (2, "", "merge-tree failed") if "merge-tree" in argv else real(argv)
+
+    case("row 15: merge-tree exit 2 counts", [s.counts for s in cl(push + " origin cfl", run=rc2)], [True])
+
+    def prs_with(m):
+        rows = [{"number": 5, "headRefName": "feat", "headRefOid": sha["feat"], "baseRefName": "master",
+                 "mergeable": m},
+                {"number": 9, "headRefName": "cfl", "headRefOid": sha["cfl"], "baseRefName": "master", "mergeable": m}]
+        return gh_prs(lambda argv: (0, json.dumps(rows), ""))
+
+    case("row 16: the answer ignores mergeable (CONFLICTING, UNKNOWN, MERGEABLE; rows 5 and 7)",
+         [(cl(push + " origin feat", prs=prs_with(m)), cl(push + " origin cflfix:cfl", prs=prs_with(m)))
+          for m in ("CONFLICTING", "UNKNOWN", "MERGEABLE")], [([P5], [P7])] * 3)
+
+    # rows 17-18: decide for a push at the limit
+    case("row 17: the own-run exception admits at the limit", decide(P5, [r101], [], 1), "ADMIT")
+    s18 = cl(push + " origin feat", runs=[r101, r103])
+    case("row 18: another pull request's run in flight refuses",
+         decide(s18[0], [r101, r103], [], 1) if isinstance(s18, list) and s18 else s18, "REFUSE")
+    s18b = cl(push + " origin feat", runs=[r101, r104])
+    case("row 18: a batch run in flight refuses",
+         decide(s18b[0], [r101, r104], [], 1) if isinstance(s18b, list) and s18b else s18b, "REFUSE")
+    case("row 18: below the limit the push is admitted", decide(P5, [r101, r103], [], 3), "ADMIT")
+
+    # rows 19-23
+    case("row 19: gh pr merge is never a start", cl("gh pr merge 12 --squash"), [])
+    case("row 19: batch-ci.py land is never a start", cl("python3 scripts/batch-ci.py land feat"), [])
+    calls = []
+
+    def recording(argv):
+        calls.append(list(argv))
+        return real(argv)
+
+    case("row 20: a command with none of the words starts nothing and runs nothing",
+         (cl("ls -la", run=recording), cl("git status", run=recording), calls), ([], [], []))
+    case("row 20: the trigger is read from the text given (no words: False; a push: True); no query runs",
+         (has_trigger("ls -la"), has_trigger(push + " origin feat"), classify("ls -la", str(w), PRS, [], recording),
+          calls), (False, True, [], []))
+    case("row 5: replaces is read from the runs given (none in flight: replaces nothing)",
+         classify(push + " origin feat", str(w), PRS, [], real),
+         [Start("push", "feat", sha["feat"], True, none)])
+    case("row 21: a push on a later line", cl("git add x\n" + push + " origin feat"), [P5])
+    hd = "<<'EOF'\n" + push + " origin feat\nEOF"
+    case("row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read",
+         [cl("cat " + hd), cl("cat " + hd + "\n" + push + " origin feat"), cl("bash " + hd),
+          cl("python3 - <<'EOF'\nsubprocess.run(['git','" + "pu" "sh'])\nEOF")],
+         [[U], [U, P5], [U], []])
+    case("row 23: & separates", cl("sleep 1 & " + push + " origin feat"), [P5])
+
+    # rows 24-34
+    case("row 24: timeout 60 is skipped", cl("timeout 60 " + push + " origin feat"), [P5])
+    case("row 24: env X=1 is skipped", cl("env X=1 gh pr create --fill"), [PC])
+    case("row 24: command is skipped", cl("command gh pr create"), [PC])
+    case("row 24 (r1 fold, R1-CL-B3): git -c k=v changes what git resolves, so it is not allow-listed",
+         counts_doubt(cl("git -c k=v " + push[4:] + " origin feat")), True)
+    case("row 25: git push --all is unresolved", counts_doubt(cl(push + " --all origin feat")), True)
+    case("row 25: git push --mirror is unresolved", counts_doubt(cl(push + " --mirror origin feat")), True)
+    case("row 25: git --git-dir=$D push is unresolved", counts_doubt(cl("git --git-dir=$D " + push[4:])), True)
+    case("row 26 (r1 fold, R1-CX-B1): several refspecs are not allow-listed: one counting start, nothing replaced",
+         cl(push + " origin feat other"), [Start("push", None, None, True, none)])
+    case("row 27: gh pr update-branch counts with the pull request's head", cl("gh pr update-branch 7"),
+         [Start("pr-update", "seven", sha["seven"], True, none)])
+    case("row 28: an unknown gh pr subcommand counts", counts_doubt(cl("gh pr frobnicate 7")), True)
+    case("row 28: an unknown gh run subcommand counts", counts_doubt(cl("gh run frobnicate 9")), True)
+    case("row 29: gh api by method (POST counts as api; GET is a read; -X PUT on a merge is unread)",
+         [cl("gh api repos/o/r/actions/runs/9/rerun -X POST"), cl("gh api repos/o/r/pulls"),
+          cl("gh api -X PUT repos/o/r/pulls/7/merge")],
+         [[Start("api", None, None, True, none)], [], [U]])
+    case("row 30: git commit -m with push in its message is unread", cl('git commit -m "' + "pu" 'sh fix"'), [U])
+    case("row 30: batch-ci.py plan --push has no trigger", cl("python3 scripts/batch-ci.py plan --" + "pu" "sh"), [])
+    case("row 30: batch-ci.py land feat has no trigger", cl("python3 scripts/batch-ci.py land feat"), [])
+    case("row 30: foo.py --push has no trigger", cl("python3 foo.py --" + "pu" "sh"), [])
+    prs31 = [OpenPR(5, "feat", sha["feat"], "other")]
+    case("row 31: a base ci.yml does not list starts no CI run",
+         [s.counts for s in cl(push + " origin feat", prs=prs31)], [False])
+    case("row 31: a ci.yml with no branches filter makes the same push count",
+         [s.counts for s in cl(push + " origin feat", prs=prs31, ci_yml=ci_open)], [True])
+    case("row 31: the base filter of the fixture ci.yml reads as [master]", pull_request_branches(ci.read_text()),
+         ["master"])
+    case("row 31: no branches filter reads as every base", pull_request_branches(ci_open.read_text()), None)
+    case("row 32 (first command): gh -R o/r pr create", cl("gh -R o/r pr create --fill"), [PC])
+    case("row 32 (second command): gh --repo=o/r pr create", cl("gh --repo=o/r pr create"), [PC])
+    case("row 32 (third command): gh pr -R o/r create", cl("gh pr -R o/r create"), [PC])
+    case("row 32 (fourth command): gh --frob pr create is doubt", counts_doubt(cl("gh --frob pr create")), True)
+    case("row 32 (fifth command): gh -R o/r pr list starts nothing", cl("gh -R o/r pr list"), [])
+    sync = Start("pr-update", "feat", None, True, none)
+    case("row 33 (first command): gh repo sync -b feat", cl("gh repo sync o/r -b feat"), [sync])
+    case("row 33 (second command): gh repo sync --branch feat", cl("gh repo sync o/r --branch feat"), [sync])
+    case("row 33 (third command): gh repo sync with no branch is doubt", counts_doubt(cl("gh repo sync")), True)
+    case("row 33 (fourth command): gh repo view starts nothing", cl("gh repo view"), [])
+    case("row 34 (first command): gh pr create carries the current branch and its tip", cl("gh pr create --fill"),
+         [PC])
+    case("row 34 (second command): gh pr create --head other", [(s.branch, s.counts) for s in
+                                                                 cl("gh pr create --head other --fill")],
+         [("other", True)])
+    case("row 34 (third command): gh pr ready 7 is PR 7's head", [(s.branch, s.counts) for s in cl("gh pr ready 7")],
+         [("seven", True)])
+    case("row 34 (fourth command): gh pr ready 99 (not in the query) is doubt", counts_doubt(cl("gh pr ready 99")),
+         True)
+    case("row 34 (fifth command): gh pr create on a detached HEAD is doubt", counts_doubt(cl("gh pr create", cwd=wd)),
+         True)
+
+    # rows 35-43: literal command lists
+    row35 = ["env -u FOO gh pr create --fill", "env -i gh pr create --fill", f"env -C {w} {push} origin feat",
+             "env -S 'gh pr create --fill'", "env --frob gh pr create --fill", "nice -n 5 gh pr create"]
+    for i, c in enumerate(row35):
+        case(f"row 35 ({_ORD[i]} command): a wrapper option is not read, so it is unread", cl(c), [U])
+    case("row 35 (seventh command): env -u && ls has no trigger", cl("env -u && ls"), [])
+
+    row36 = ["sudo gh pr create --fill", "timeout -k 5 60 gh pr create", "bash -c 'gh pr create --fill'",
+             "sh -c '" + push + " origin feat'", "time -p gh pr create", "command -p gh pr create",
+             "xargs gh pr create", "/usr/local/bin/gh pr create --fill", 'eval "' + push + ' origin feat"',
+             "ssh host 'cd r && " + push + "'", "f() { gh pr create; }; f", "( cd x && " + push + " origin feat )"]
+    for i, c in enumerate(row36):
+        case(f"row 36 ({_ORD[i]} command): a wrapper nobody listed is unread", all_unread(cl(c)), True)
+    case("row 36 (thirteenth command): if ...; then is skipped", cl("if " + push + " origin feat; then echo ok; fi"),
+         [P5])
+    case("row 36 (fourteenth command): ! is skipped", cl("! gh pr create --fill"), [PC])
+
+    row37 = ["echo 'gh pr create --fill' | sh", "echo '" + push + " origin feat' | cat | sh",
+             "cat <<'EOF' | bash\ngh pr create --fill\nEOF", "git log --grep " + "pu" "sh | xargs echo",
+             "bash <(echo '" + push + " origin feat')", 'eval "$(echo ' + push + ' origin feat)"',
+             'git commit -m "fix `' + push + ' origin feat`"']
+    for i, c in enumerate(row37):
+        case(f"row 37 ({_ORD[i]} command): output something executes counts", all_counts(cl(c)), True)
+
+    row38 = ["gh x-alias 7", "gh pr view 7 --frob", "gh pr view 7 --web", "gh api -X GET repos/o/r/pulls",
+             "gh api repos/o/r/pulls --cache 1h", "GH_PAGER=sh gh pr view 7", "G=gh; $G pr create",
+             "python3 scripts/batch-ci.py plan --" + "pu" "sh && gh pr list",
+             "python3 scripts/batch-ci.py plan --pu && gh pr list"]
+    for i, c in enumerate(row38):
+        case(f"row 38 ({_ORD[i]} command): a proof is narrow, so it counts", all_counts(cl(c)), True)
+
+    row39 = ["PR=$(gh pr view 7 --json number -q .number)", 'echo "PR is $(gh pr view 7 --json url -q .url)"',
+             "gh pr checks 7 --json name | jq .",
+             'until [ "$(gh pr checks 7 --json bucket -q length)" = 0 ]; do sleep 30; done',
+             "gh api repos/o/r/pulls --jq '.[].number'", "gh run list -w CI -L 5", "gh -R o/r pr diff 7 --name-only",
+             "gh issue view 12 --json body -q .body", "cd /x && gh run view 9 --log-failed | tail -50",
+             "gh pr merge 7 --squash --match-head-commit abc123", "gh run cancel 9", "gh repo view",
+             "python3 scripts/batch-ci.py status batch/x && gh pr list"]
+    for i, c in enumerate(row39):
+        case(f"row 39 ({_ORD[i]} command): the proof holds, no start", cl(c), [])
+
+    row40 = ["rg -n '" + push + "' docs", "grep '" + push + "' file", 'git commit -m "gh pr create later"',
+             "git -c k=v commit -m '" + "pu" "sh fix'", "git stash " + "pu" "sh -m wip", "echo 'see gh pr view'",
+             "python3 x.py --pr $(gh pr view 7 --json number -q .number)", "git fetch origin && gh pr view 7",
+             "gh pr view 7 --json body > out.json", "gh issue create --body x", "gh pr comment 7 --body x",
+             "pgrep -f 'gh pr checks 7'", "cat > f <<'EOF'\n" + push + " origin feat\nEOF"]
+    for i, c in enumerate(row40):
+        got = cl(c)
+        case(f"row 40 ({_ORD[i]} command): the price of P18 is unread",
+             isinstance(got, list) and bool(got) and all(s == U for s in got), True)
+
+    row41 = ["hub pull-request", "ls -la", "npm test", "python3 scripts/check-docs.py", "echo $HOME", "ls *",
+             "git checkout gh-pages", "git remote set-url --" + "pu" "sh origin x", "echo high", "bash deploy.sh",
+             r"echo $'\q'", "G=gi; ${G}t " + "pu" "sh origin feat"]
+    for i, c in enumerate(row41):
+        case(f"row 41 ({_ORD[i]} command): no trigger, no start", (has_trigger(c), cl(c)), (False, []))
+
+    row42 = ["git commit -a -m '" + push + " origin HEAD:refs/heads/feat2' && git log -1 --format=%s | sh",
+             "git commit -a -m '" + push + " origin HEAD:refs/heads/feat' && GIT_EDITOR=sh git commit --amend",
+             "git grep --open-files-in-pager='sh -c \"" + push + " origin feat\"' needle",
+             "gh pr view 7 --json body -q .body | sh", "gh issue view 7 --json body -q .body | bash",
+             'X=$(gh pr view 7 --json body -q .body); echo "$X" | sh',
+             'X=$(gh pr view 7 --json body -q .body); eval "$X"',
+             "X=$(gh api x --jq '\"" + push + "\"'); $X", "gh pr list | xargs -n1 sh -c",
+             "gh pr view 7 --json body -q .body | python3 -", "bash <(gh pr view 7 --json body -q .body)",
+             "gh pr view 7 --json body -q .body > x.sh", "gh pr view 7 --json body -q .body | tee x.sh",
+             "gh pr view 7 && (sh x)", "echo '" + push + " origin feat' > x.sh; bash x.sh",
+             "gh config set pager 'sh -c \"" + push + "\"'; gh pr list",
+             "gh repo clone o/r -- --upload-pack='" + push + " origin feat'"]
+    for i, c in enumerate(row42):
+        case(f"row 42 ({_ORD[i]} command): an executor anywhere leaves no proof", all_counts(cl(c)), True)
+
+    P = "pu" "sh"
+    row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
+             '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
+             r"G\H pr create --fill", r"$'\x67h' pr create --fill", r"$'\147h' pr create",
+             r"$'\x67it' pu$'\x73'h origin feat", "# $'\n" + r"g$'\x68' pr create --fill",
+             "# x\\\n" + r"g$'\x69't " + P + " origin feat", r"g$'\x69'\t " + P + " origin feat",
+             "g$\\\n" + r"'\x68' pr create --fill", "git pu$\\\n" + r"'\x73'h origin feat",
+             r"g$'\c@junk'h pr create", r"g$'\0junk'h pr create", r"g$'\000junk'h pr create",
+             r"g$'\x00junk'h pr create", r"g$'\u0000junk'h pr create", r"# \0" + "\n" + r"g$'\c@x'h pr create",
+             r"g$'\c@\'q'h pr create", r"`g$'\\x68' pr create`", r"`g$'\\150' pr create`",
+             r"`$'\\x67\\x68' pr create`", r"`g$'\\c@junk'h pr create`", r"`gi$'\\x74' " + P + " origin feat`",
+             r"echo `echo \`g$'\\\\x68' pr create\``", r'''x="`g$'\\x68' pr create`"''',
+             r'''x="`\"g\"$'\\x68' pr create`"''']
+    for i, c in enumerate(row43):
+        case(f"row 43 ({_ORD[i]} command): a literal spelling of a start triggers and counts",
+             (has_trigger(c), all_counts(cl(c))), (True, True))
+    # CI fold (PR #701, Ubuntu bash 5): bash 5 decodes `$'\Uffffffff'` to NOTHING (row 45 on CI: `printf %s
+    # $'g\Uffffffffh'` printed `gh`), so reading B also reads an invalid \u/\U escape as EMPTY.
+    for name, c in (("a \\U escape past 0x7fffffff, empty under bash 5 (CI-measured)", r"g$'\Uffffffff'h pr create"),
+                    ("the first \\U value past U+10FFFF", r"g$'\U00110000'h pr create"),
+                    ("a \\u surrogate", r"g$'\ud800'h pr create"),
+                    ("an empty \\U escape, then a NUL run truncated", r"g$'\Uffffffff\0junk'h pr create")):
+        case(f"row 43 (bash 5, {name}): triggers and counts", (has_trigger(c), all_counts(cl(c))), (True, True))
+    case("row 41 (bash 5): echo $'\\Uffffffff' still has no trigger", has_trigger(r"echo $'\Uffffffff'"), False)
+    case("row 41 (bash 5): U+10FFFF itself is valid, decoded, and splits g from h",
+         has_trigger(r"g$'\U0010ffff'h pr create"), False)
+
+    # Round-1 fold (build-811-t3): only an ALLOW-LISTED update shape may replace its own run. Every reviewer probe
+    # that failed open, each a counting start with no replaces now (R1-CL-B1..B4, R1-CX-B1/B2, R1-CL-H2).
+    fold = [("R1-CL-B1", push + " origin @"), ("R1-CL-B2", push + " origin heads/feat"),
+            ("R1-CL-B2", push + " origin feat:heads/feat"),
+            ("R1-CL-B3", "git -c " + P + ".default=matching " + P + " origin"),
+            ("R1-CL-B3", "git -c remote.origin." + P + "=refs/heads/other:refs/heads/other " + P + " origin"),
+            ("R1-CL-B3", "GIT_CONFIG_PARAMETERS=\"'" + P + ".default=matching'\" " + push + " origin"),
+            ("R1-CL-B3", "git -c k=v " + P + " origin feat"), ("R1-CL-B3", "git --config-env=a=B " + P + " origin feat"),
+            ("R1-CL-B4", "pushd ../w2 && " + push + " origin HEAD"), ("R1-CL-B4", "builtin cd ../w2 && " + push),
+            ("R1-CL-B4", "export GIT_DIR=/other/.git; " + push + " origin HEAD"),
+            ("R1-CL-B4", "GIT_DIR=/other/.git " + push + " origin HEAD"),
+            ("R1-CL-B4", "GIT_WORK_TREE=/x " + push + " origin feat"),
+            ("R1-CL-L1", "git --git-dir=/other/.git " + P + " origin feat"),
+            ("R1-CL-L1", "git --work-tree=/x " + P + " origin feat"),
+            ("R1-CX-B1", push + " origin"), ("R1-CX-B1", push), ("R1-CL-H2", push + " gh feat"),
+            ("row 26", push + " origin feat other"), ("env", "env X=1 " + push + " origin feat"),
+            ("assignment", "X=1; " + push + " origin feat"), ("checkout", "git checkout other && " + push + " origin HEAD"),
+            ("commit", "git commit -qm x && " + push + " origin feat"),
+            ("config", "git config remote.origin." + P + " x && " + push + " origin feat"),
+            ("substitution", "true $(git config x y) && " + push + " origin feat"),
+            ("loop", "for i in 1 2; do " + push + " origin HEAD; cd ../w2; done"),
+            ("function", "f() { cd ../w2; }; f; " + push + " origin HEAD"), ("write", "echo x >> y && " + push + " origin feat"),
+            ("refs/tags", push + " origin refs/tags/v1"), ("glob name", push + " origin 'fe*t'"),
+            ("two names", push + " origin feat:other:x")]
+    for i, (fid, c) in enumerate(fold):
+        case(f"fold r1 ({fid}, {_ORD[i % len(_ORD)]}): not allow-listed, so a counting start that replaces nothing",
+             counts_doubt(cl(c)) and all(not s.replaces for s in cl(c)), True)
+    case("fold r1 (loop): a while loop whose head is inert still repeats the update after a cd, so it is not allow-listed",
+         counts_doubt(cl("while true; do " + push + " origin HEAD; cd ../w2; done")), True)
+    # probes from the independent build of Task 3 (70522919): each a counting start that replaces nothing
+    dup = [push + " origin feat:HEAD", push + " origin feat:", push + " origin nosuch", push + " origin HEAD:",
+           "cd ../w3; " + push + " origin HEAD", "python3 - <<X\n$(gh pr create --fill)\nX",
+           "echo $(" + push + " origin feat)", push + " origin feat:refs/heads/HEAD", push + " origin :",
+           "cd ../w3 && true; " + push + " origin HEAD", "cd ../w3 || " + push + " origin HEAD",
+           "python3 - <<X\n`gh pr create --fill`\nX"]
+    for i, c in enumerate(dup):
+        case(f"fold r1 (independent build, {_ORD[i]}): counts and replaces nothing",
+             [bool(cl(c)), all(s.counts and not s.replaces for s in cl(c))], [True, True])
+    # r3 fold: a cd is trusted only on an `&&` chain from the start of the line (R3-CL-B2), to a path bash resolves
+    # without CDPATH (R3-CL-M1), in this shell (the directory class: `!` and program wrappers run it elsewhere). Each
+    # form was measured with bash 3.2; every refused form counts and replaces nothing (over-counting, allowed).
+    P8 = Start("push", "other", sha["other"], True, frozenset({103}))
+    case("fold r3 (R3-CL-B2): control: a cd joined by && moves the push to that clone",
+         cl("cd ../w3 && " + push + " origin HEAD"), [P8])
+    for i, c in enumerate(["echo | cd ../w3 && ", "true || cd ../w3 && ", "false || cd ../w3 && ", "cd ../w3 | cat && "]):
+        case(f"fold r3 (R3-CL-B2, {_ORD[i]}): a cd reached through | or || is not trusted: counts, replaces nothing",
+             counts_doubt(cl(c + push + " origin HEAD")), True)
+    case("fold r3 (R3-CL-M1): a bare cd sub may follow CDPATH, so it counts and replaces nothing",
+         counts_doubt(cl("cd sub && " + push + " origin HEAD", cwd=w3)), True)
+    case("fold r3 (R3-CL-M1): cd ./sub skips CDPATH and moves the push", cl("cd ./sub && " + push + " origin HEAD", cwd=w3),
+         [P5])
+    for i, c in enumerate(["! cd ../w3 && ", "nohup cd ../w3 && ", "nice cd ../w3 && ", "timeout 5 cd ../w3 && "]):
+        case(f"fold r3 (directory class, {_ORD[i]}): a cd behind ! or a program wrapper leaves this shell where it was",
+             counts_doubt(cl(c + push + " origin HEAD")), True)
+    case("fold r3 (directory class): command, time and { keep a cd in this shell",
+         [cl(c) for c in ("command cd ../w3 && " + push + " origin HEAD", "time cd ../w3 && " + push + " origin HEAD",
+                          "{ cd ../w3 && " + push + " origin HEAD; }")], [[P8]] * 3)
+    refused = ["cd - && ", "cd && ", "cd ~ && ", "cd ~/w3 && ", "popd && ", "pushd ../w3 && ", "cd -P ../w3 && ",
+               "cd -L ../w3 && ", "(cd ../w3) && ", "x=$(cd ../w3) && ", "cd ../w3 & ", "{ cd ../w3; } && ",
+               "echo; cd ../w3 && "]
+    for i, c in enumerate(refused):
+        case(f"fold r3 (directory class, already refused, {_ORD[i]}): counts and replaces nothing",
+             counts_doubt(cl(c + push + " origin HEAD")), True)
+    g(w, "config", "remote.origin." + P, "refs/heads/feat:refs/heads/other")
+    case("fold r1 (src-only): remote.origin.push maps feat elsewhere, so `feat` is not allow-listed",
+         counts_doubt(cl(push + " origin feat")), True)
+    case("fold r1 (src-only): an explicit destination does not read remote.origin.push", cl(push + " origin HEAD:feat"),
+         [P5])
+    g(w, "config", "--unset", "remote.origin." + P)
+    g(w, "config", "branch.feat.merge", "refs/heads/other")
+    case("fold r1 (src-only): branch.feat.merge names another branch, so `feat` is not allow-listed",
+         counts_doubt(cl(push + " origin refs/heads/feat")), True)
+    g(w, "config", "--unset", "branch.feat.merge")
+    allowed = [push + " origin feat", push + " origin +feat", push + " origin refs/heads/feat", push + " origin feat:feat",
+               push + " origin HEAD:feat", push + " origin HEAD", push + " origin HEAD:refs/heads/feat",
+               "git add x && " + push + " origin feat", "ALLOW_CI_OVER_CAPACITY=1 command " + push + " -u origin feat"]
+    case("fold r1: each allow-listed shape replaces its own run", [cl(c) for c in allowed], [[P5]] * len(allowed))
+    case("fold r1: a delete by --delete does not count", [s.counts for s in cl(push + " --delete origin feat")], [False])
+    gone = {"pushd ../w2 && gh pr create --fill": "pushd", "builtin cd ../w2 && gh pr create --fill": "builtin cd"}
+    for c, what in gone.items():
+        case(f"fold r1 (R1-CL-B4): after {what} the directory is not known, so gh pr create is doubt",
+             counts_doubt(cl(c)), True)
+    case("fold r1 (R1-CL-B4): command cd moves the directory the reader models", cl("command cd . && gh pr create --fill"),
+         [PC])
+    xa = ["echo " + P + " origin feat | xargs git",
+          "printf '%s\\n' " + P + " origin feat | xargs git", "echo " + P + " | xargs -I{} git {} origin feat",
+          "cat args | xargs git", "ls | parallel git", "find . -exec git {} ';'"]
+    for i, c in enumerate(xa):
+        case(f"fold r1 (R1-CX-B2, {_ORD[i]}): git fed by xargs/parallel/find is a counting unread start",
+             (has_trigger(c), cl(c)), (True, [U]))
+    py = "python3 - <<'X' | sh\nprint(\"gh pr create --fill\")\nX"
+    case("fold r1 (R1-CL-M1): an interpreter's body that reaches a shell counts", cl(py), [U])
+    case("fold r1 (R1-CL-M1): ... even when another segment holds a start", cl(py + "\n" + push + " origin feat"),
+         [Start("push", None, None, True, none), U])
+    case("fold r1 (R1-CL-M1): an interpreter's body that reaches no shell is still not read (row 22)",
+         cl("python3 - <<'X'\nprint(\"gh pr create --fill\")\nX"), [])
+    case("fold r1 (R1-CL-H1): at the limit, a live reservation refuses the own-run exception",
+         decide(P5, [r101], ["a reservation"], 1), "REFUSE")
+
+    # r2 fold (R2-CX-B1): the allow-listed shape replaces only when origin's push destination is the repository the
+    # gate queries (gh's, in the starting directory). Each configuration below was measured with real git 2.49.
+    P5x = Start("push", "feat", sha["feat"], True, none)
+    elsewhere = str(T / "elsewhere.git")
+    g(T, "init", "-q", "--bare", elsewhere)
+    U_ = "url." + elsewhere + "."
+    for fid, keys in (("a push URL to another repository", [("remote.origin.pushurl", elsewhere)]),
+                      ("a pushInsteadOf rewrite to another repository", [(U_ + "pushInsteadOf", str(origin))]),
+                      ("two push URLs", [("remote.origin.pushurl", str(origin)), ("remote.origin.pushurl", str(origin))]),
+                      ("push.recurseSubmodules on-demand", [("push.recurseSubmodules", "on-demand")]),
+                      ("submodule.recurse true", [("submodule.recurse", "true")])):
+        for k, v in keys:
+            g(w, "config", "--add", k, v)
+        case(f"fold r2 (R2-CX-B1): {fid}: counts and replaces nothing", cl(push + " origin feat"), [P5x])
+        for k in dict(keys):
+            g(w, "config", "--unset-all", k)
+    case("fold r2 (R2-CX-B1): push.recurseSubmodules no still replaces",
+         (g(w, "config", "push.recurseSubmodules", "no"), cl(push + " origin feat"),
+          g(w, "config", "--unset", "push.recurseSubmodules"))[1], [P5])
+
+    def failing(word):
+        return lambda argv: (128, "", "fatal") if word in argv else real(argv)
+    case("fold r2 (R2-CX-B1): the push URL read failing replaces nothing",
+         cl(push + " origin feat", run=failing("--push")), [P5x])
+    case("fold r2 (R2-CX-B1): the queried repository's read failing replaces nothing",
+         cl(push + " origin feat", run=failing("--get-regexp")), [P5x])
+    old = os.environ.pop("GH_REPO", None)
+    os.environ["GH_REPO"] = "o/r"
+    case("fold r2 (R2-CX-B1): GH_REPO names the queried repository instead, so nothing is replaced",
+         cl(push + " origin feat"), [P5x])
+    os.environ.pop("GH_REPO")
+    if old is not None:
+        os.environ["GH_REPO"] = old
+    g(w, "remote", "add", "up", elsewhere)
+    case("fold r2 (R2-CX-B1): a second remote and no gh default: gh may query it, so nothing is replaced",
+         cl(push + " origin feat"), [P5x])
+    g(w, "config", "remote.origin.gh-resolved", "base")
+    case("fold r2 (R2-CX-B1): ... with origin as gh's default it replaces", cl(push + " origin feat"), [P5])
+    g(w, "config", "--unset", "remote.origin.gh-resolved")
+    g(w, "config", "remote.up.gh-resolved", "base")
+    case("fold r2 (R2-CX-B1): ... with the other remote as gh's default, nothing is replaced",
+         cl(push + " origin feat"), [P5x])
+    g(w, "remote", "remove", "up")
+    g(T, "clone", "-q", str(origin), str(T / "wx"))
+    g(T / "wx", "checkout", "-q", "feat")
+    g(T / "wx", "remote", "set-url", "origin", elsewhere)
+    case("fold r2 (R2-CX-B1): a clone the command moves to, whose origin is another repository, replaces nothing",
+         [(s.branch, s.counts, s.replaces) for s in cl("cd ../wx && " + push + " origin feat")], [("feat", True, none)])
+
+    def nofetch(argv):
+        return (0, "", "") if "fetch" in argv else real(argv)
+    forms = [("https://github.com/Owner/Repo.git", "git@github.com:owner/repo"),
+             ("ssh://git@github.com/owner/repo.git", "https://github.com/OWNER/REPO/"),
+             ("git@github.com:owner/repo.git", "ssh://git@github.com:22/owner/repo")]
+    for i, (fetch_url, push_url) in enumerate(forms):
+        g(w, "remote", "set-url", "origin", fetch_url)
+        g(w, "config", "remote.origin.pushurl", push_url)
+        case(f"fold r2 (R2-CX-B1, {_ORD[i]}): the same repository in another URL form still replaces",
+             cl(push + " origin feat", run=nofetch), [P5])
+        g(w, "config", "remote.origin.pushurl", "https://github.com/owner/other.git")
+        case(f"fold r2 (R2-CX-B1, {_ORD[i]}): another repository on the same host replaces nothing",
+             cl(push + " origin feat", run=nofetch), [P5x])
+        g(w, "config", "--unset", "remote.origin.pushurl")
+    # r3 fold (R3-CL-H1): git connects to the host BEFORE a `#` or `?` (measured by the reviewer through a loopback
+    # proxy), so a URL that parses only loosely must name no repository at all
+    g(w, "remote", "set-url", "origin", "https://github.com/owner/repo")
+    for i, url in enumerate(("https://evil.com#@github.com/owner/repo", "https://evil.com?@github.com/owner/repo")):
+        g(w, "config", "remote.origin.pushurl", url)
+        case(f"fold r3 (R3-CL-H1, {_ORD[i]}): a push URL whose host hides behind # or ? replaces nothing",
+             cl(push + " origin feat", run=nofetch), [P5x])
+        g(w, "config", "--unset", "remote.origin.pushurl")
+    for name, url in (("# before the @", "https://evil.com#@github.com/owner/repo"),
+                      ("? before the @", "https://evil.com?@github.com/owner/repo"),
+                      ("a backslash before the @", "ssh://evil.com\\@github.com/owner/repo"),
+                      ("a password (refused: no gain from reading one, and a `:` in userinfo is the port's spelling)",
+                       "https://user:pw@github.com/owner/repo"),
+                      ("a percent-encoded host", "https://github%2Ecom/owner/repo"),
+                      ("a port that is not the scheme's own", "https://github.com:8443/owner/repo"),
+                      ("a scheme git does not push over", "ftp://github.com/owner/repo"),
+                      ("a query", "https://github.com/owner/repo?x=1"), ("a fragment", "https://github.com/owner/repo#x"),
+                      ("a relative path (each clone resolves it against itself)", "../origin.git"),
+                      ("three path parts", "https://github.com/owner/repo/extra")):
+        case(f"fold r3 (R3-CL-H1): {name} names no repository", _repo_key(url), None)
+    case("fold r3 (R3-CL-H1): the ssh, scp-like, https and git forms name one repository",
+         [_repo_key(u) for u in ("ssh://git@github.com/Owner/Repo.git", "git@github.com:owner/repo.git",
+                                 "https://github.com/owner/repo/", "git://github.com/owner/repo", "github.com:owner/repo",
+                                 "https://user@github.com:443/owner/repo",
+                                 "git@github.com:owner/repo/")], ["github.com/owner/repo"] * 7)
+    case("fold r3 (R3-CL-H1): an absolute local path names itself", _repo_key(str(origin) + "\n"), str(origin))
+    # r4 fold (R4-CX-B1): a local path is a FILE NAME, so whitespace is part of it. Git keeps a trailing space, a
+    # trailing tab and a leading space in a push URL (measured, git 2.49), and pushes to that other directory.
+    home = T / "home.git"
+    g(T, "init", "-q", "--bare", str(home))
+    g(w, "remote", "set-url", "origin", str(home))
+    for name, url in (("a trailing space", str(home) + " "), ("a trailing tab", str(home) + "\t"),
+                      ("a leading space", " " + str(home))):
+        if not url.startswith(" "):
+            g(T, "init", "-q", "--bare", url)                         # a second, real repository at that path
+        g(w, "config", "remote.origin.pushurl", url)
+        got = cl(push + " origin feat", run=nofetch)
+        if not url.startswith(" "):
+            g(w, "pu" "sh", "-q", "origin", "feat")                  # git really sends it to the OTHER repository
+            got = (got, g(url, "rev-parse", "-q", "--verify", "refs/heads/feat") == sha["feat"],
+                   subprocess.run(["git", "-C", str(home), "rev-parse", "-q", "--verify", "refs/heads/feat"],
+                                  capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode != 0)
+            want = ([P5x], True, True)
+        else:
+            want = [P5x]
+        case(f"fold r4 (R4-CX-B1): a push URL differing from origin only by {name} replaces nothing", got, want)
+        g(w, "config", "--unset", "remote.origin.pushurl")
+    g(w, "config", "remote.origin.pushurl", str(home))
+    case("fold r4 (R4-CX-B1): control: the identical local push URL replaces", cl(push + " origin feat", run=nofetch),
+         [P5])
+    g(w, "config", "--unset", "remote.origin.pushurl")
+    case("fold r4 (R4-CX-B1): only the one record-ending newline is dropped, every other character kept",
+         [_repo_key(u) for u in ("/r/x.git \n", "/r/x.git\t\n", " /r/x.git\n", "/r/x.git\n\n", "/r/x.git")],
+         ["/r/x.git ", "/r/x.git\t", None, None, "/r/x.git"])
+    case("fold r4 (R4-CX-B1): two records name no repository, even when both are the same path",
+         _repo_key("/r/x.git\n/r/x.git\n"), None)
+    g(w, "remote", "set-url", "origin", str(origin))
+    case("fold r2 (R2-CX-B1): the fixture's origin is restored, and replaces again", cl(push + " origin feat"), [P5])
+
+    # rows 44-45: the trigger against bash itself
+    got = _rows_44_45()
+    case("row 44: base generator, seed 811 (at least 500 started, 0 missed)", got["base"], True)
+    case("row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)", got["ext"], True)
+    case("row 45: decoder differential (no escape form loses a start letter)", got["diff"], True)
+
+
+# Rows 44 and 45 run each generated command through bash. Bash's answers depend only on bash and the command, never
+# on this module, so they are CACHED (keyed by bash's version, the stub and the commands) in the temporary directory
+# the process had when this module was imported, before `fixture_git.isolated()` replaced it: a mutation run reuses
+# them and only `has_trigger` and `_readings_b` run again. A missing or unreadable entry is recomputed.
+import tempfile as _tempfile  # noqa: E402
+_BASH_CACHE = Path(_tempfile.gettempdir()) / "ci-capacity-bash-cache"
+
+
+def _bash_answers(kind: str, cmds: list, one) -> list:
+    """`one(cmd, workdir)` for every command, in parallel, through the cache."""
+    import hashlib
+    import shutil
+    import tempfile
+    ver = subprocess.run(["/bin/bash", "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                         timeout=10).stdout.split("\n")[0]
+    key = hashlib.sha256(json.dumps([ver, kind, _STUB, cmds]).encode()).hexdigest()
+    path = _BASH_CACHE / (key + ".json")
+    try:
+        got = json.loads(path.read_text())
+        if isinstance(got, list) and len(got) == len(cmds):
+            return got
+    except (OSError, ValueError):
+        pass
+    n = max(1, min(16, (os.cpu_count() or 2) * 2))
+    chunks = [list(range(i, len(cmds), n)) for i in range(n)]
+    out = [None] * len(cmds)
+
+    def work(idx):
+        d = tempfile.mkdtemp()
+        try:
+            for i in idx:
+                out[i] = one(cmds[i], d)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    with ThreadPoolExecutor(n) as ex:
+        list(ex.map(work, chunks))
+    try:
+        _BASH_CACHE.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(out))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return out
+
+
+_STUB = '#!/bin/sh\nprintf "%%s %%s\\n" %s "$1" >> "%s"\n'
+
+
+def _rows_44_45() -> dict:
+    """Plan Task 3 rows 44 and 45: the fenced generators, verbatim, on this module's `has_trigger` and `_readings_b`.
+    Each value is True (pass), False, or the exception's text."""
+    import random
+    from collections import Counter
+    from types import SimpleNamespace
+    t = SimpleNamespace(has_trigger=has_trigger, _CONT=_CONT, _MARK=_MARK, _readings_b=_readings_b,
+                        _truncated=_truncated, _nul_spans=_nul_spans)
+    BS, NL, P = "\\", "\n", "pu" + "sh"
+    NOISE = ["# $'", "# '", 'echo "\'" >/dev/null', "cat <<'E' >/dev/null\nit's\nE", "cat <<E >/dev/null\nsay \"hi\nE",
+             "# x\\", "# $'\\x", ": $'\\c'", "# \"", ": '\\'", "true # g\\"]
+    NULS = [BS + "0", BS + "00", BS + "000", BS + "x0", BS + "x00", BS + "c@", BS + "c ", BS + "c`", BS + "400",
+            BS + "u0000", BS + "U00000000"]                         # round 12: escapes that decode to NUL
+    JUNK = ["junk", "", "x y", BS + "'q", BS + BS, "h", BS + "x68", "\\n", ";git"]
+    NOISE_EXT = NOISE + ["# \\0x", ": '\\c@'", ': "\\0"', "echo \\x00 >/dev/null", ": '\\c'", "# \\c", ": '\\x6'",
+                         "echo '\\'", ": $'\\c\\\\'", "# \\u", ": `echo '\\'`", "case x in x) : ;; esac",
+                         ": $(echo ')')", "{ :; }"]
+    PREFIX = ["", "command ", "env ", "/usr/bin/env ", "{ ", "if true; then ", "( ", "true && ", "false || ", "nice "]
+    REVERSE = ["echo %s origin feat | xargs git" % P, "printf '%%s\\n' %s origin feat | xargs git" % P,
+               "echo %s | xargs -I{} git {} origin feat" % P]          # the excluded class (r11 F2)
+
+    def b_letter(rng, ch):
+        c = ch.upper() if rng.random() < 0.15 else ch
+        return [c, BS + c, "'" + c + "'", '"' + c + '"', "$'\\x%02x'" % ord(c), "$'\\x%x'" % ord(c),
+                "$'\\%03o'" % ord(c), "$'\\u%04x'" % ord(c), None, c + BS + NL, '$"' + c + '"'][rng.randrange(11)] \
+            or rng.choice(["''", '""', "$''", '$""']) + c
+
+    def e_letter(rng, ch):
+        if rng.random() < 0.15:
+            ch = ch.upper()
+        x = "x%02x" % ord(ch)
+        forms = [lambda: ch, lambda: BS + ch, lambda: "'" + ch + "'", lambda: '"' + ch + '"', lambda: '$"' + ch + '"',
+                 lambda: "$'" + BS + x + "'", lambda: "$'" + BS + "x%x" % ord(ch) + "'",
+                 lambda: "$'" + BS + "%03o" % ord(ch) + "'", lambda: "$'" + BS + "u%04x" % ord(ch) + "'",
+                 lambda: "$'" + BS + "x%02X" % ord(ch) + "'", lambda: "$'" + BS + "%03o" % (ord(ch) + 256) + "'",
+                 lambda: '"' + ch + BS + NL + '"', lambda: "$" + BS + NL + "'" + BS + x + "'",
+                 lambda: "$" + BS + NL + '"' + ch + '"', lambda: "$'" + BS + "U%08x" % ord(ch) + "'",
+                 lambda: "$'" + ch + rng.choice(NULS) + rng.choice(JUNK) + "'",          # round 12: NUL, then junk,
+                 lambda: "$'" + rng.choice(NULS) + rng.choice(JUNK) + "'" + ch,          # inside a quoted fragment
+                 lambda: "$'" + BS + x + rng.choice(NULS) + rng.choice(JUNK) + "'"]
+        s = rng.choice(forms)()
+        r = rng.random()
+        return rng.choice(["''", '""', "$''", '$""']) + s if r < 0.1 else s + BS + NL if r < 0.2 else s
+
+    def command(rng, ext):
+        noise = rng.sample(NOISE_EXT, rng.randint(0, 2)) if ext else [rng.choice(NOISE) for _ in range(rng.randrange(3))]
+        sp = lambda w: "".join((e_letter if ext else b_letter)(rng, ch) for ch in w)  # noqa: E731 - verbatim
+        cmd = sp("gh") + " pr create" if rng.random() < 0.5 else sp("git") + " " + sp(P) + " origin feat"
+        if ext:
+            p = rng.choice(PREFIX)
+            cmd = p + cmd + {"{ ": "; }", "if true; then ": "; fi", "( ": " )"}.get(p, "")
+            if rng.random() < 0.5:
+                for _ in range(rng.randint(1, 3)):
+                    i = rng.randint(1, len(cmd) - 1)
+                    cmd = cmd[:i] + BS + NL + cmd[i:]
+            if rng.random() < 0.3:                                    # round 13: inside 1-2 levels of backticks
+                cmd = backticks(rng, cmd)
+        return NL.join(noise + [cmd])
+
+    def backticks(rng, cmd):
+        for _ in range(rng.randint(1, 2)):
+            esc = cmd.replace(BS, BS + BS).replace("`", BS + "`")
+            cmd = "`" + (esc.replace("$", BS + "$") if rng.random() < 0.5 else esc) + "`"
+        return ": " + cmd if rng.random() < 0.5 else 'x="' + cmd.replace('"', BS + '"') + '"'
+
+    def started(cmd, d):
+        """The fenced `fuzz` loop body: whether a stub logged `gh …` or `git push`."""
+        log = os.path.join(d, "log")
+        for name in ("gh", "git"):
+            stub = os.path.join(d, name)
+            if not os.path.exists(stub):
+                with open(stub, "w") as f:
+                    f.write(_STUB % (name, log))
+                os.chmod(stub, 0o755)
+        if os.path.exists(log):
+            os.remove(log)
+        subprocess.run(["/bin/bash", "-c", cmd], env={"PATH": d + ":/bin:/usr/bin", "HOME": d}, cwd=d, timeout=10,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ran = open(log).read().split(NL) if os.path.exists(log) else []
+        return any(r.startswith("gh ") or r == "git " + P for r in ran)
+
+    def fuzz(ext, n, seed):                                           # row 44
+        rng = random.Random(seed)
+        cmds = (REVERSE if ext else []) + [command(rng, ext) for _ in range(n)]
+        ran = _bash_answers("fuzz", cmds, started)
+        k, miss = 0, Counter()
+        for cmd, s in zip(cmds, ran):
+            if s:
+                k += 1
+                if not t.has_trigger(cmd):
+                    miss["excluded (xargs)" if "xargs" in cmd else "MISS"] += 1
+        if k < 500 or miss["MISS"]:
+            print("row 44 %s seed %d: %d commands, %d started, %s" % ("ext" if ext else "base", seed, len(cmds), k,
+                                                                      dict(miss)))
+        return k >= 500 and not miss["MISS"]
+
+    def forms():                                                      # every escape form bash 3.2's $'...' reads
+        h = "0123456789abcdef"
+        out = [BS + "c" + chr(b) for b in range(0x20, 0x7F)] + [BS + "x"] + [BS + "x" + d for d in h + "ABCDEF"]
+        out += [BS + "x%02x" % v for v in range(256)] + [BS + "x%02X6" % v for v in range(256)]
+        out += [BS + "%o" % v for v in range(8)] + [BS + "%02o" % v for v in range(64)]
+        out += [BS + "%03o" % v for v in range(512)] + [BS + "%03o7" % v for v in range(512)]
+        for u in "uU":
+            for n in range(10):
+                for v in ("0", "67", "f", "d800", "dfff", "10ffff", "110000", "ffffffff", "ffffffffff"):
+                    if len(v) <= n or v in ("0", "f"):
+                        out.append(BS + u + (v * n if v in ("0", "f") else v.rjust(n, "0")))
+        return list(dict.fromkeys(out + [BS + chr(b) for b in range(0x20, 0x7F)]))
+
+    def printed(cmd, d):
+        r = subprocess.run(["/bin/bash", "-c", cmd], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        return None if r.returncode else r.stdout.decode("latin-1")          # None: bash refused the line
+
+    def differential():                                               # row 45
+        lost, extra, cases = [], 0, [(f, "h") for f in forms()] + [(BS, "")]   # last: a trailing lone backslash
+        bodies = ["g" + esc + tail for esc, tail in cases]
+        answers = _bash_answers("diff", ["printf %s $'" + b + "'" for b in bodies], printed)
+        for (esc, tail), body, bash in zip(cases, bodies, answers):
+            text = ("$'" + body + "'").replace(t._CONT, t._MARK)
+            model = t._readings_b(text) + [b for x in t._truncated(text, t._nul_spans(text)) for b in t._readings_b(x)]
+            if bash is not None and bash in model:
+                continue
+            if bash and set(bash) <= set("ghitpusGHITPUS"):          # bash's word could be a start: a LOSS
+                lost.append((esc, bash, model))
+            else:
+                extra += 1                                           # bash's word holds a non-start character
+        if lost:
+            print("row 45: %d forms, %d mismatches, %d could lose a start letter: %r"
+                  % (len(cases), len(lost) + extra, len(lost), lost[:5]))
+        return not lost
+
+    res = {}
+    for k, fn in (("base", lambda: fuzz(False, 2000, 811)), ("ext", lambda: fuzz(True, 3000, 1111)),
+                  ("diff", differential)):
+        try:
+            res[k] = fn()
+        except Exception as exc:                                        # noqa: BLE001 - the case reports it
+            res[k] = f"raised {type(exc).__name__}: {exc}"
+    return res
+
 
 
 def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None,
