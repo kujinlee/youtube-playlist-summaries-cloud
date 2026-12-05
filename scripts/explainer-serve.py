@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 454 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 456 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1339,7 +1339,8 @@ def index_html(root: pathlib.Path, pages: list[tuple[str, float]] | None = None,
         + page_chrome.chrome_css() + "</style>"
         "<h1>Explainers</h1>"
         + ('<p><a href="/transcripts">Transcripts</a> — this project\'s recent sessions, one searchable page</p>'
-           if TRANSCRIPT_MODULE is not None and TRANSCRIPT_MODULE.is_file() else "")
+           if TRANSCRIPT_MODULE is not None and _resolves_inside(TRANSCRIPT_MODULE, TRANSCRIPT_MODULE.parent)
+           else "")
         +
         # NO stamp and NO refresh, deliberately: this page is rendered per REQUEST, so it
         # cannot be stale and there is no generator to call. A stamp answers "is this out
@@ -1554,15 +1555,23 @@ def _transcript_module():
     """(module, None) for the REGISTERED transcript browser, loaded once from its path; (None, (404, `not
     installed: transcripts`)) when the registration names none or its file is not in scripts/ — the explain wave-1
     install ships the server without it and without its vendored marked.js; (None, (500, CANNOT
-    RUN naming the file)) when it is there and does not load."""
+    RUN naming the file)) when it is there and does not load.
+    ⟳ review r5 (Claude R5-CL-B1): registration checks containment only for a file present at `start`, so the
+    LOAD re-checks it, as Refresh re-checks the runner: something at the name that no longer resolves to a regular
+    file in scripts/ (a symlink planted or swapped out of it after `start`) is a 500 naming the reason, and the
+    RESOLVED path is what loads, never the registered name."""
     path = TRANSCRIPT_MODULE
-    if path is None or not path.is_file():
+    if path is None or not (path.exists() or path.is_symlink()):
         return None, (404, NOT_INSTALLED_TRANSCRIPTS)
-    key = _transcript_key(path)
+    real = _resolved_inside(path, path.parent)
+    if real is None:
+        return None, (500, f"refused: the registered transcript module scripts/{path.name} no longer resolves to "
+                           "a file in scripts/ — not loaded")
+    key = _transcript_key(real)
     if key in sys.modules:
         return sys.modules[key], None
     try:
-        spec = importlib.util.spec_from_file_location(key, path)
+        spec = importlib.util.spec_from_file_location(key, real)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[key] = mod
         spec.loader.exec_module(mod)
@@ -5127,6 +5136,30 @@ def _transcript_cases(case) -> None:
                     "CANNOT RUN" in json.loads(p[1]).get("error", ""))
     case("transcripts: a registered module that raises on load answers both routes 500 CANNOT RUN, naming it",
          lambda: load_fails() == (500, True, 500, True))
+
+    # ⟳ review r5 (Claude R5-CL-B1): registration checks containment only for a file that EXISTS at `start`, so
+    # the LOAD re-checks it — a name planted or swapped as a symlink out of scripts/ afterwards is refused with a
+    # 500 naming the reason, and the outside module never runs. One case per route in.
+    def linked_out_after_start(present):
+        with registered(source=None if present else False) as (sc, _):
+            outside = sc.parent / "outside"
+            outside.mkdir()
+            (outside / "t.py").write_text(_transcripts_source())
+            name = sc / _FIX_TRANSCRIPTS
+            if present:
+                name.unlink()
+            name.symlink_to(outside / "t.py")
+            (g, p) = both_routes()
+            return (g[0], b"no longer resolves to a file in scripts/" in g[1], p[0],
+                    "no longer resolves to a file in scripts/" in json.loads(p[1] or b"{}").get("error", ""),
+                    'href="/transcripts"' in index_html(sc, pages=[]),
+                    (outside / "loaded").exists() or (sc / "loaded").exists())
+    case("transcripts: a name ABSENT at start, later planted as a symlink to a module OUTSIDE scripts/, is refused "
+         "at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs",
+         lambda: linked_out_after_start(present=False) == (500, True, 500, True, False, False))
+    case("transcripts: a contained module SWAPPED for a symlink OUTSIDE scripts/ before its first load is refused "
+         "at load — both routes 500 naming the reason, the index does not link it, and the outside module never runs",
+         lambda: linked_out_after_start(present=True) == (500, True, 500, True, False, False))
 
     # The trust rule for the "transcripts" key: the runner's (a bare name resolving to a regular file IN scripts/),
     # each clause its own trigger. A refusal names the file, and the named module never loads.
