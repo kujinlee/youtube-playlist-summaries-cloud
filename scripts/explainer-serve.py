@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 456 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 465 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -5042,6 +5042,85 @@ def _transcripts_source(load_error: bool = False) -> str:
             "    return 202, json.dumps({'ok': True, 'fixture': True}).encode()\n")
 
 
+def _shard_cases(case) -> None:
+    """Backlog #822: the suite's shards — the partition, the merge, and a shard that stops when its suite is gone."""
+    def _summary(total, ran, passed, not_run=0):
+        return SHARD_SUMMARY + json.dumps({"total": total, "ran": ran, "passed": passed, "not_run": not_run})
+
+    def _partition(n, k):
+        cases = [(f"c{j}", None) for j in range(n)]
+        parts = [_shard_of(cases, f"{i}/{k}") for i in range(k)]
+        flat = sorted(j for p in parts for j in (int(c[0][1:]) for c in p))
+        ordered = all([int(c[0][1:]) for c in p] == sorted(int(c[0][1:]) for c in p) for p in parts)
+        return flat == list(range(n)), ordered, [len(p) for p in parts], _shard_of(cases, None) == cases
+    case("#822 _shard_of: K shards run every index exactly once, each in registration order, at two (n, K); None runs all",
+         lambda: (_partition(10, 4), _partition(7, 3))
+         == ((True, True, [3, 3, 2, 2], True), (True, True, [3, 2, 2], True)))
+    def _refused(spec):
+        try:
+            _shard_of([1, 2], spec)
+        except ValueError:
+            return True
+        return False
+    case("#822 _shard_of: a shard index outside 0..K-1 is refused, never an empty or partial shard, at two indices",
+         lambda: (_refused("4/4"), _refused("-1/4"), _refused("3/4")) == (True, True, False))
+
+    case("#822 merge_shards: two green shards — their [FAIL]-free output relayed in shard order without the summary "
+         "lines, counts summed, rc 0; at two count sets",
+         lambda: (merge_shards([(0, "a\n" + _summary(5, 3, 3), ""), (0, "b\n" + _summary(5, 2, 2), "e1\n")]),
+                  merge_shards([(0, _summary(4, 2, 2), ""), (0, "x\n" + _summary(4, 2, 2), "")]))
+         == (("a\nb", "e1", 5, 5, 0, None, 0), ("x", "", 4, 4, 0, None, 0)))
+    case("#822 merge_shards: a red case in ONE shard keeps its `[FAIL] ` line and makes the suite rc 1",
+         lambda: merge_shards([(0, _summary(3, 2, 2), ""), (1, "  [FAIL] boom\n" + _summary(3, 1, 0), "")])
+         == ("  [FAIL] boom", "", 2, 3, 0, None, 1))
+    case("#822 merge_shards: NOT RUN cases are summed and give rc 4 (fixture_git's rule), never 0",
+         lambda: merge_shards([(4, "NOT RUN: q — why\n" + _summary(2, 1, 1, 1), ""), (0, _summary(2, 1, 1), "")])[2:]
+         == (2, 2, 1, None, 4))
+    case("#822 merge_shards: a shard that CRASHED (no summary) is a problem with ITS rc, its traceback relayed — at "
+         "rc 1 and at rc 0 (which becomes 2, never a pass)",
+         lambda: [(r[1], r[5] is not None and "shard 1/2 gave no summary" in r[5], r[6])
+                  for r in (merge_shards([(0, _summary(2, 1, 1), ""), (1, "", "Traceback: x\n")]),
+                            merge_shards([(0, _summary(2, 1, 1), ""), (0, "partial\n", "")]))]
+         == [("Traceback: x", True, 1), ("", True, 2)])
+    case("#822 merge_shards: shards that ran too few, or registered different totals, are a problem, rc 2 — a case "
+         "must run exactly once",
+         lambda: [(r[5] is not None and "every case must run exactly once" in r[5], r[6])
+                  for r in (merge_shards([(0, _summary(3, 1, 1), ""), (0, _summary(3, 1, 1), "")]),
+                            merge_shards([(0, _summary(3, 2, 2), ""), (0, _summary(4, 1, 1), "")]))]
+         == [(True, 2), (True, 2)])
+    case("#822 merge_shards: a shard whose rc its own counts do not give is a problem, at two shapes (red counts with "
+         "rc 0, green counts with rc 1)",
+         lambda: [merge_shards(rs)[6] for rs in ([(0, _summary(1, 1, 0), "")], [(1, _summary(1, 1, 1), "")])]
+         == [2, 1])
+
+    def _orphan_stops():
+        """A shard whose starter exits stops before its first case: no summary. Control: the same shard with its
+        starter still waiting prints one. `1/100000` selects ONE fast case, so even a shard that runs is short."""
+        out = {}
+        with tempfile.TemporaryDirectory() as t:
+            for label, wait in (("orphan", False), ("control", True)):
+                log = pathlib.Path(t) / f"{label}.log"
+                starter = ("import subprocess, sys\n"
+                           "import os\n"
+                           "p = subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2], f'1/100000@{os.getpid()}'], "
+                           "stdin=subprocess.DEVNULL, stdout=open(sys.argv[3], 'w'), stderr=subprocess.STDOUT)\n"
+                           "print(p.pid, flush=True)\n"
+                           "if sys.argv[4] == '1': p.wait()\n"
+                           "\n")
+                r = subprocess.run([sys.executable, "-c", starter, str(pathlib.Path(__file__).resolve()), SHARD_FLAG,
+                                    str(log), "1" if wait else "0"], capture_output=True, text=True, timeout=60)
+                pid = int(r.stdout.split()[0])
+                deadline = time.monotonic() + 60
+                while pid_alive(pid) and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                text = log.read_text()
+                out[label] = (pid_alive(pid), SHARD_SUMMARY in text, "Traceback" in text)
+        return out
+    case("#822 a shard whose suite is gone stops before its next case (no summary, no traceback); control: the same "
+         "shard with its suite alive finishes with a summary",
+         lambda: _orphan_stops() == {"orphan": (False, False, False), "control": (False, True, False)})
+
+
 def _transcript_cases(case) -> None:
     """The transcript browser's two routes and the index link — the WIRING only. The registered module owns
     the page, its CSP, nonce, DNS-prefetch header and the refresh's Origin rule, and its own suite tests them. It is
@@ -5216,14 +5295,130 @@ def _transcript_cases(case) -> None:
          lambda: real_send_headers() == (True, b"x"))
 
 
-def _self_test() -> int:
-    """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
+def _self_test(shard: "str | None" = None) -> int:
+    """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382). ⟳ backlog #822:
+    `--self-test` runs it as SELF_TEST_SHARDS child processes (`_run_shards`), each `--suite-shard I/K@PID` its own
+    isolated suite running its share (`shard`); at SELF_TEST_SHARDS 1, in this process."""
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_body()
+        return _self_test_body(shard) if shard or SELF_TEST_SHARDS == 1 else _run_shards()
 
 
-def _self_test_body() -> int:
+# ── backlog #822: the suite runs as K processes, not one ───────────────────────────────────────────────────────
+# MEASURED 2026-12-05 on ce26c326: 456 cases in ~127 s locally, 82 s of it CPU (mostly the CLI and git children the
+# cases start) and ~42 s waiting (real servers, stand-in listeners, bounded deadlines), against check-plan-code's
+# flat 120 s CONTROL limit. Each shard is a whole child process that registers EVERY case over its OWN fixtures
+# (its own temporary root, registration and isolation) and runs only the cases whose index i has i % K == I — so
+# no two shards share a fixture file, and a case still runs exactly once, after the cases before it in ITS shard.
+# K is a constant, never the core count, so which cases share a process is the same on every machine. MEASURED
+# 2026-12-05 (465 cases, 12 cores): K=4 ran 43-55 s alone and 58-62 s three at once; K=6 ran 34 s alone and 55-56 s
+# three at once. The slowest single case (plan Task 3 behaviour 10, ~13 s) bounds what a larger K can win.
+SELF_TEST_SHARDS = 6
+SHARD_FLAG = "--suite-shard"
+SHARD_SUMMARY = "SHARD-SUMMARY "     # a shard's LAST stdout line: its counts, as JSON
+
+
+def _shard_of(cases: list, spec: "str | None") -> list:
+    """PURE. The cases shard `spec` ("I/K", or "I/K@PID" — see `_shard_parent`) runs: every index i with
+    i % K == I. None runs them all."""
+    if spec is None:
+        return list(cases)
+    i, k = (int(x) for x in spec.partition("@")[0].split("/"))
+    if not 0 <= i < k:
+        raise ValueError(f"shard {spec}: want 0 <= I < K")
+    return [c for j, c in enumerate(cases) if j % k == i]
+
+
+def _shard_parent(spec: "str | None") -> "int | None":
+    """PURE. The pid of the suite that started shard `spec` ("I/K@PID"), or None when it names none."""
+    pid = (spec or "").partition("@")[2]
+    return int(pid) if pid else None
+
+
+def merge_shards(results: list) -> "tuple[str, str, int, int, int, str | None, int]":
+    """PURE. `results` is one (rc, stdout, stderr) per shard, in shard order. Returns (stdout, stderr, passed, ran,
+    not_run, problem, rc): each shard's output relayed in order without its summary line, the summed counts,
+    `problem` — None, or why the counts cannot be trusted: a shard with no well-formed summary (it crashed — its
+    traceback is in the relayed stderr), shards that registered different case totals, or ran counts that do not
+    add up to the total (a case ran twice or never); a shard whose rc disagrees with its own counts is a problem —
+    and the suite's rc: `fixture_git.suite_rc` over the sums, or, with a problem, the first shard rc that is neither
+    0 nor NOT_RUN_RC (1 for a traceback), else 2. A problem is never rc 0."""
+    import fixture_git
+    out, err, passed, ran, not_run, totals, problem = [], [], 0, 0, 0, set(), None
+    for n, (rc, so, se) in enumerate(results):
+        lines = so.splitlines()
+        tail = lines[-1] if lines else ""
+        summary = None
+        if tail.startswith(SHARD_SUMMARY):
+            try:
+                summary = json.loads(tail[len(SHARD_SUMMARY):])
+                lines = lines[:-1]
+            except ValueError:
+                summary = None
+        out.extend(lines)
+        if se:
+            err.append(se.rstrip("\n"))
+        if not (isinstance(summary, dict) and all(isinstance(summary.get(f), int) and not isinstance(summary.get(f), bool)
+                                                  for f in ("total", "ran", "passed", "not_run"))):
+            problem = problem or f"shard {n}/{len(results)} gave no summary (rc {rc})"
+            continue
+        if rc != fixture_git.suite_rc(summary["passed"], summary["ran"], summary["not_run"]):
+            problem = problem or f"shard {n}/{len(results)} exited rc {rc}, which its own counts do not give"
+        totals.add(summary["total"])
+        passed += summary["passed"]
+        ran += summary["ran"]
+        not_run += summary["not_run"]
+    if problem is None and (len(totals) != 1 or ran != next(iter(totals))):
+        problem = (f"the shards registered {sorted(totals)} cases and ran {ran} — every case must run exactly once")
+    rc = (fixture_git.suite_rc(passed, ran, not_run) if problem is None
+          else next((r for r, _o, _e in results if r not in (0, fixture_git.NOT_RUN_RC)), 2))
+    return "\n".join(out), "\n".join(err), passed, ran, not_run, problem, rc
+
+
+def _run_shards() -> int:
+    """Start SELF_TEST_SHARDS shards of this file at once, wait for all, relay their output in shard order, and
+    return the suite's rc over the summed counts (`fixture_git.suite_rc`). A shard that crashed is not a pass: its
+    rc (1 for a traceback) is returned, or 2 when no shard's rc says why. Each shard writes to its OWN temporary
+    files, never an inherited pipe, so a caller that kills this process on a timeout is not left waiting on a pipe a
+    shard still holds; a shard whose parent is gone stops before its next case (`_self_test_body`)."""
+    k = SELF_TEST_SHARDS
+    files, procs = [], []
+    try:
+        for i in range(k):
+            fo, fe = tempfile.TemporaryFile("w+"), tempfile.TemporaryFile("w+")
+            files.append((fo, fe))
+            procs.append(subprocess.Popen([sys.executable, str(pathlib.Path(__file__).resolve()), SHARD_FLAG,
+                                           f"{i}/{k}@{os.getpid()}"], stdin=subprocess.DEVNULL, stdout=fo, stderr=fe))
+        results = []
+        for p, (fo, fe) in zip(procs, files):
+            rc = p.wait()
+            fo.seek(0)
+            fe.seek(0)
+            results.append((rc, fo.read(), fe.read()))
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        for fo, fe in files:
+            fo.close()
+            fe.close()
+    so, se, passed, ran, not_run, problem, rc = merge_shards(results)
+    if so:
+        print(so)
+    if se:
+        print(se, file=sys.stderr)
+    if problem is not None:
+        print(f"CANNOT RUN — the self-test's shards: {problem}. NOT CHECKED.", file=sys.stderr)
+        print(f"self-test: INCOMPLETE — {passed}/{ran} passed in the shards that reported; see CANNOT RUN")
+        return rc
+    if not_run:
+        print(f"{not_run} cases NOT RUN")
+    print(f"self-test: {passed}/{ran} passed")
+    return rc
+
+
+def _self_test_body(shard: "str | None" = None) -> int:
     # ⛔ backlog #627: no case may fetch into the REAL repository — the copy guard's suite refusal, armed
     # here, so a case that reaches `serve_state` with the real ROOT gets CANNOT RUN, never a fetch. Armed in
     # the BODY, not the `with` block: check-fixture-git-isolation reads every function that block calls as the
@@ -8412,8 +8607,14 @@ def _self_test_body() -> int:
         _copy_mechanism_cases(case)   # plan Task 2, backlog #762: the moved code's mutation cases
         _registration_cases(case)   # plan Task 3, backlog #762: the registered runner's tables
         _transcript_cases(case)   # the transcript browser's routes and index link
+        _shard_cases(case)        # backlog #822: the suite's shards
 
+        registered = len(cases)
+        cases[:] = _shard_of(cases, shard)      # backlog #822: this shard's cases, in registration order
+        shard_parent = _shard_parent(shard)
         for name, fn in cases:
+            if shard_parent is not None and os.getppid() != shard_parent:
+                sys.exit(2)            # backlog #822: the suite that started this shard is gone — stop (isolation cleans up)
             try:
                 result = fn()          # called EXACTLY once — a case may have side effects
                 if result:
@@ -8434,6 +8635,10 @@ def _self_test_body() -> int:
                 print(f"  [FAIL] {name}: got {type(exc).__name__}: {str(exc)[:200]!r} want no exception")
 
     import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
+    if shard is not None:   # backlog #822: a shard's counts go to `_run_shards`, which prints the suite's summary
+        not_run = len(fixture_git.not_run_names())
+        print(SHARD_SUMMARY + json.dumps({"total": registered, "ran": len(cases), "passed": ok, "not_run": not_run}))
+        return fixture_git.suite_rc(ok, len(cases), not_run)
     not_run = fixture_git.report_not_run()
     print(f"self-test: {ok}/{len(cases)} passed")
     return fixture_git.suite_rc(ok, len(cases), not_run)
@@ -8445,9 +8650,10 @@ def main() -> int:
     ap.add_argument("--stop", action="store_true")
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument(SHARD_FLAG, dest="suite_shard", metavar="I/K", help=argparse.SUPPRESS)
     a = ap.parse_args()
-    if a.self_test:
-        return _self_test()
+    if a.self_test or a.suite_shard:
+        return _self_test(a.suite_shard)
     if PORT_ERROR:
         print(f"FAIL: {PORT_ERROR}", file=sys.stderr)
         return 2
