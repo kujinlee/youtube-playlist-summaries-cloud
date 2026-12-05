@@ -17,6 +17,13 @@ NOT covered, each by name: a `git push` or `gh` call inside any other script, be
 function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; a
 scheduled run. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
 
+REPLACING ITS OWN RUN is ALLOW-LISTED, never modelled: only `git push origin <one refspec>` of the shapes `<name>`,
+`refs/heads/<name>`, `HEAD`, `HEAD:<name>`, `<name>:<name>` (optional `+`), a plain branch name, no global option
+but `-C`, no `env`/assignment/substitution/write on it, nothing before it but a closed list of inert words, `cd` and
+read-only `git`, and (for a refspec without `:`) no `remote.origin.push` or other upstream in configuration, may
+name the runs it replaces. Every other update counts and replaces nothing; `git` fed by xargs, parallel or
+`find -exec` is an unread start that counts.
+
 READING GITHUB. `gh` only, through an injected `Run`; the default kills its process group at the
 INVOCATION_DEADLINE_S deadline. The heavy count's completeness rests on five self-certifying `--status`
 queries (exactly `limit` rows is CANNOT RUN); `gh` unreachable, a non-zero exit, empty or malformed output, a
@@ -24,7 +31,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 403 cases
+    python3 scripts/ci-capacity.py --self-test  # 453 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -313,16 +320,23 @@ def _reading_b(text):
 
 
 def _spells(text):
-    """`gh`, or `git` with a later `push`, as WORDS of the text, lower-cased, `/`-paths by their last part."""
+    """`gh`, or `git` with `push` (either order) or with a feeder (`xargs`, `parallel`, `find -exec`), as WORDS of the
+    text, lower-cased, `/`-paths by their last part."""
     found = []                                                   # (word, first piece, last piece) in order
     for w in _WORD.findall(text.lower()):
         pieces = w.split(_MARK)
         for i in range(len(pieces)):
             for j in range(i, len(pieces)):
                 found.append(("".join(pieces[i:j + 1]).rsplit("/", 1)[-1], len(found), j))
-    if any(p == "gh" for p, _, _ in found):
+    words = {p for p, _, _ in found}
+    if "gh" in words:
         return True
-    return any(p == "git" and any(q == "push" for q, _, _ in found[k + 1:]) for p, k, _ in found)
+    # Round-1 fold (R1-CX-B2): `git` and `push` in EITHER order (`echo push origin feat | xargs git`), and `git` fed
+    # its words by a runner the reader cannot place (xargs, parallel, find -exec) even with no `push` in the text.
+    return "git" in words and ("push" in words or bool(words & _FEEDERS))
+
+
+_FEEDERS = {"xargs", "parallel", "-exec", "-execdir", "-ok", "-okdir"}
 
 
 # THE UNESCAPE LEVELS (P21, round 13). Inside backticks bash removes the backslash of `\\`, `\``, `\$` (and,
@@ -1123,6 +1137,7 @@ class _Ctx(NamedTuple):
     runs: list
     run: Run
     ci_yml: Optional[Path]
+    exact: bool = True   # round-1 fold: nothing before this segment can change what a push resolves to
 
 
 def _git(ctx: _Ctx, cwd: str, *args) -> tuple:
@@ -1185,10 +1200,52 @@ _PUSH_FLAGS = ("-f", "--force", "--force-with-lease", "--force-if-includes", "-u
                "--ipv6", "-n", "--dry-run")
 
 
+_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]*")
+
+
+def _plain(name: str) -> bool:
+    """A branch name git resolves one way only: no `@`, glob, `:` or `..`; not `HEAD`; not a `refs/`, `heads/`,
+    `tags/` or `remotes/` form (git's DWIM turns `heads/feat` into refs/heads/feat, R1-CL-B2)."""
+    return bool(_NAME.fullmatch(name)) and ".." not in name and "//" not in name and name != "HEAD" \
+        and not name.endswith(("/", ".", ".lock")) and not name.startswith(("refs/", "heads/", "tags/", "remotes/"))
+
+
+def _allowed(spec: str, delete: bool) -> Optional[tuple]:
+    """(src, dst) when the ONE refspec is an allow-listed shape, else None. `src` is "" for a delete; `dst` is None
+    for a bare `HEAD`. Shapes: `<name>`, `refs/heads/<name>`, `HEAD`, `<src>:<name>` and `HEAD:<name>` (each dst
+    optionally `refs/heads/`), `:<name>`; an optional leading `+`. With --delete, a bare name only."""
+    sp = spec[1:] if spec.startswith("+") and not delete else spec
+    if ":" not in sp:
+        name = sp.removeprefix("refs/heads/")
+        if sp == "HEAD" and not delete:
+            return ("HEAD", None)
+        if not _plain(name):
+            return None
+        return ("", name) if delete else (sp, name)
+    src, dst = sp.split(":", 1)
+    dst = dst.removeprefix("refs/heads/")
+    if delete or not _plain(dst) or not (src in ("", "HEAD") or _plain(src)):
+        return None
+    return (src, dst)
+
+
+def _unmapped(ctx: _Ctx, cwd: str, branch: str, dst: str) -> bool:
+    """A refspec with no `:dst` follows configuration (measured, git 2.49): `remote.origin.push`, and
+    `branch.<src>.merge` under push.default=upstream, each send `feat` to another branch. True only when neither is
+    set (or the merge names dst itself); any other answer is not allow-listed."""
+    if _git(ctx, cwd, "config", "--get-all", "remote.origin.push")[0] != 1:
+        return False
+    rc, out, _ = _git(ctx, cwd, "config", "--get-all", "branch." + branch + ".merge")
+    return rc == 1 or (rc == 0 and out.strip() == "refs/heads/" + dst)
+
+
 def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list:
-    """The `Start`s of `git push <args>`: one per refspec; doubt when anything is not resolved."""
+    """The `Start` of `git push <args>`. INVERTED (round-1 fold): only an ALLOW-LISTED shape is resolved: the remote
+    `origin` and exactly ONE refspec `_allowed` accepts, in a command where nothing before it changes what git
+    resolves (`ctx.exact`). Anything else (no refspec, so the configured default; several; another remote; a name
+    git would DWIM) is doubt: a counting start that replaces nothing."""
     doubt = [_doubt("push")]
-    if not resolve or cwd is None:
+    if not resolve or cwd is None or not ctx.exact:
         return doubt
     delete, pos, dd = False, [], False
     for a in args:
@@ -1204,66 +1261,40 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
                 return doubt                                     # --all, --mirror, --tags, or a flag not modelled
         else:
             pos.append(w)
-    if pos and pos[0] != "origin":
+    if len(pos) != 2 or pos[0] != "origin":
+        return doubt                                             # R1-CX-B1, R1-CL-H2: one refspec, to origin
+    got = _allowed(pos[1], delete)
+    if got is None:
         return doubt
-    specs = pos[1:]
-    if delete:
-        return [Start("push", s, None, False, frozenset()) for s in specs] or doubt
-    targets = []
-    if not specs:
-        cur = _current(ctx, cwd)
-        if cur is None:
+    src, dst = got
+    if src == "":
+        return [Start("push", dst, None, False, frozenset())]    # a delete
+    if dst is None:                                              # a bare HEAD: the checked-out branch
+        dst = _current(ctx, cwd)
+        if dst is None:
             return doubt
-        rc, up, _ = _git(ctx, cwd, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-        up = up.strip()
-        if rc == 0 and not up.startswith("origin/"):
-            return doubt
-        targets.append((up[len("origin/"):] if rc == 0 else cur, cur, False))
-    for spec in specs:
-        sp = spec[1:] if spec.startswith("+") else spec
-        src, dst = sp.split(":", 1) if ":" in sp else (sp, sp)
-        if not src:
-            targets.append((dst.removeprefix("refs/heads/"), None, False))       # `:dst`, a delete
-            continue
-        if dst == "HEAD":
-            dst = _current(ctx, cwd)
-            if dst is None:
-                return doubt
-        tag = dst.startswith("refs/tags/")
-        if not tag and dst.startswith("refs/") and not dst.startswith("refs/heads/"):
-            return doubt
-        dst = dst.removeprefix("refs/heads/")
-        if not tag and src == sp and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/tags/" + src)[0] == 0 \
-                and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/heads/" + src)[0] != 0:
-            tag = True
-        targets.append((dst, src, tag))
-    out = []
-    for dst, src, tag in targets:
-        if src is None:
-            out.append(Start("push", dst, None, False, frozenset()))
-            continue
-        sha = _tip(ctx, cwd, src)
-        out.append(doubt[0] if sha is None else _push_start(ctx, cwd, dst, sha, tag))
-    return out
+    if ":" not in pos[1] and not _unmapped(ctx, cwd, dst if src == "HEAD" else src.removeprefix("refs/heads/"), dst):
+        return doubt                                             # a src-only refspec that configuration maps
+    tag = src == pos[1].lstrip("+") and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/tags/" + src)[0] == 0 \
+        and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/heads/" + src)[0] != 0
+    sha = _tip(ctx, cwd, src)
+    return doubt if sha is None else [_push_start(ctx, cwd, dst, sha, tag)]
 
 
 def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
-    """`git [global options] push …`, or None (not a start). `-C` moves the directory; `-c` and `--work-tree` are
-    skipped; a `--git-dir`, or any global option not modelled, before a `push` is doubt."""
+    """`git [global options] push …`, or None (not a start). `-C <dir>` is the ONE global option read: any other
+    (`-c`, `--config-env`, `--git-dir`, `--work-tree`, …) changes what git resolves, so before a `push` it is doubt
+    (round-1 fold: R1-CL-B3, R1-CL-L1)."""
     pushes = any(w.lit == "push" for w in rest)
     i = 0
     while i < len(rest):
         w = rest[i].lit
-        if w is None or w.startswith("--git-dir"):
+        if w is None:
             return [_doubt("push")] if pushes else None
         if w == "-C":
             d = rest[i + 1].lit if i + 1 < len(rest) else None
             cwd = os.path.join(cwd, d) if cwd is not None and d and not d.startswith("~") else None
             i += 2
-        elif w == "-c" or w == "--work-tree":
-            i += 2
-        elif w.startswith("--work-tree=") or (w.startswith("-c") and len(w) > 2):
-            i += 1
         elif w.startswith("-"):
             return [_doubt("push")] if pushes else None
         else:
@@ -1578,14 +1609,46 @@ def _proven(s: _Seg) -> bool:
     return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]))
 
 
+# Round-1 fold: what may stand BEFORE a push that keeps its own-run exception (a closed list; everything else ends it).
+_MOVERS = ("pushd", "popd", "builtin", "source", ".", "eval", "exec")
+_LOOPS = ("for", "while", "until", "select")
+_SAFE_BEFORE = _INERT + ("printf", "test", "[", ":")
+_SAFE_GIT = ("add", "status", "log", "diff", "show", "rev-parse", "push")
+
+
+def _env_clean(s: _Seg) -> bool:
+    """No environment or file change rides on this segment: no `env`, no assignment but the override, no
+    substitution, no file write (a redirect runs before git reads its config), no parenthesis."""
+    if s.paren or s.writes or s.subs:
+        return False
+    i = _skip(s.words)
+    return not any(w.lit == "env" or (_assign(w) and not w.head.startswith(OVERRIDE + "=")) for w in s.words[:i])
+
+
+def _keeps_exact(s: _Seg) -> bool:
+    """A segment BEFORE a push that cannot change what the push resolves (R1-CL-B4, R1-CX-B1 inverted): environment
+    clean, and its command word a literal from a closed list: an inert word, `cd`, or `git add|status|log|diff|show|
+    rev-parse|push`. A checkout, a commit (a new tip), `git config`, pushd or anything unlisted ends the exception."""
+    if not _env_clean(s):
+        return False
+    i = _skip(s.words)
+    if i >= len(s.words):
+        return True
+    w, rest = s.words[i].lit, s.words[i + 1:]
+    if w == "git":
+        return bool(rest) and rest[0].lit in _SAFE_GIT
+    return w in _SAFE_BEFORE
+
+
 def _starts(segs: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, rule: bool) -> tuple:
     """(starts, triggered): the `Start`s of these segments and their substitution bodies, in order, and whether any
-    segment at any depth held a trigger."""
-    out, triggered = [], False
+    segment at any depth held a trigger. `exact` holds while every segment before is `_keeps_exact`."""
+    out, triggered, exact = [], False, ctx.exact
     for s in segs:
         trig = has_trigger(s.text)
         triggered |= trig
-        got = _read(s, cwd, ctx, resolve) if trig and not s.paren else None
+        here = ctx._replace(exact=exact and _env_clean(s))
+        got = _read(s, cwd, here, resolve) if trig and not s.paren else None
         if got is None and trig and not (rule and _proven(s)):
             got = [_unread()]                                     # step 6
         out += got or []
@@ -1594,19 +1657,27 @@ def _starts(segs: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, rule: bool
             triggered |= sub_trig
             out += [Start(x.kind, None, None, True, frozenset()) for x in sub_out]
         cwd = _next_cwd(s, cwd)
+        exact = exact and _keeps_exact(s)
     return out, triggered
 
 
 def _next_cwd(s: _Seg, cwd: Optional[str]) -> Optional[str]:
-    """The directory after a segment: a leading `cd <dir>` moves it; a subshell's is not known."""
+    """The directory after a segment: a `cd <dir>` (after the plain leading words) moves it; a subshell, an
+    expansion as the command word, pushd, popd, `builtin` and the other movers make it unknown (R1-CL-B4)."""
     if s.paren:
         return None
     ws = s.words
-    if not ws or ws[0].lit != "cd":
+    i = _skip(ws)
+    if i >= len(ws):
         return cwd
-    if len(ws) != 2 or ws[1].lit is None or ws[1].lit.startswith(("~", "-")) or cwd is None:
+    if ws[i].lit is None or ws[i].lit in _MOVERS:
         return None
-    return os.path.normpath(os.path.join(cwd, ws[1].lit))
+    if ws[i].lit != "cd":
+        return cwd
+    args = ws[i + 1:]
+    if len(args) != 1 or args[0].lit is None or args[0].lit.startswith(("~", "-")) or cwd is None:
+        return None
+    return os.path.normpath(os.path.join(cwd, args[0].lit))
 
 
 def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, *,
@@ -1618,8 +1689,9 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     segs, bad, skipped = _parse(command)
     if bad:
         return [_unread()]
-    ctx = _Ctx(prs, runs, run, ci_yml)
-    rule = all(_rule_holds(s) for s in _walk(segs))
+    every = list(_walk(segs))
+    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every))
+    rule = all(_rule_holds(s) for s in every)
     out, triggered = _starts(segs, cwd, ctx, True, rule)
     if not triggered:
         rest = command
@@ -1627,6 +1699,9 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
             rest = rest.replace(body, "", 1)
         if has_trigger(rest):
             return [_unread()]                                    # a trigger no segment holds (a comment)
+    if any(has_trigger(b) for b in skipped) and not all(
+            _rule_holds(s) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every):
+        out.append(_unread())                                     # R1-CL-M1: an unread body reaches a shell
     return out
 
 
@@ -2566,12 +2641,13 @@ def _task3_cases(case) -> None:
     case("row 24: timeout 60 is skipped", cl("timeout 60 " + push + " origin feat"), [P5])
     case("row 24: env X=1 is skipped", cl("env X=1 gh pr create --fill"), [PC])
     case("row 24: command is skipped", cl("command gh pr create"), [PC])
-    case("row 24: git -c k=v is skipped", cl("git -c k=v " + push[4:] + " origin feat"), [P5])
+    case("row 24 (r1 fold, R1-CL-B3): git -c k=v changes what git resolves, so it is not allow-listed",
+         counts_doubt(cl("git -c k=v " + push[4:] + " origin feat")), True)
     case("row 25: git push --all is unresolved", counts_doubt(cl(push + " --all")), True)
     case("row 25: git push --mirror is unresolved", counts_doubt(cl(push + " --mirror")), True)
     case("row 25: git --git-dir=$D push is unresolved", counts_doubt(cl("git --git-dir=$D " + push[4:])), True)
-    case("row 26: several refspecs, one start each", cl(push + " origin feat other"),
-         [P5, Start("push", "other", sha["other"], True, frozenset({103}))])
+    case("row 26 (r1 fold, R1-CX-B1): several refspecs are not allow-listed: one counting start, nothing replaced",
+         cl(push + " origin feat other"), [Start("push", None, None, True, none)])
     case("row 27: gh pr update-branch counts with the pull request's head", cl("gh pr update-branch 7"),
          [Start("pr-update", "seven", sha["seven"], True, none)])
     case("row 28: an unknown gh pr subcommand counts", counts_doubt(cl("gh pr frobnicate 7")), True)
@@ -2702,6 +2778,71 @@ def _task3_cases(case) -> None:
     for i, c in enumerate(row43):
         case(f"row 43 ({_ORD[i]} command): a literal spelling of a start triggers and counts",
              (has_trigger(c), all_counts(cl(c))), (True, True))
+
+    # Round-1 fold (build-811-t3): only an ALLOW-LISTED update shape may replace its own run. Every reviewer probe
+    # that failed open, each a counting start with no replaces now (R1-CL-B1..B4, R1-CX-B1/B2, R1-CL-H2).
+    fold = [("R1-CL-B1", push + " origin @"), ("R1-CL-B2", push + " origin heads/feat"),
+            ("R1-CL-B2", push + " origin feat:heads/feat"),
+            ("R1-CL-B3", "git -c " + P + ".default=matching " + P + " origin"),
+            ("R1-CL-B3", "git -c remote.origin." + P + "=refs/heads/other:refs/heads/other " + P + " origin"),
+            ("R1-CL-B3", "GIT_CONFIG_PARAMETERS=\"'" + P + ".default=matching'\" " + push + " origin"),
+            ("R1-CL-B3", "git -c k=v " + P + " origin feat"), ("R1-CL-B3", "git --config-env=a=B " + P + " origin feat"),
+            ("R1-CL-B4", "pushd ../w2 && " + push + " origin HEAD"), ("R1-CL-B4", "builtin cd ../w2 && " + push),
+            ("R1-CL-B4", "export GIT_DIR=/other/.git; " + push + " origin HEAD"),
+            ("R1-CL-B4", "GIT_DIR=/other/.git " + push + " origin HEAD"),
+            ("R1-CL-B4", "GIT_WORK_TREE=/x " + push + " origin feat"),
+            ("R1-CL-L1", "git --git-dir=/other/.git " + P + " origin feat"),
+            ("R1-CL-L1", "git --work-tree=/x " + P + " origin feat"),
+            ("R1-CX-B1", push + " origin"), ("R1-CX-B1", push), ("R1-CL-H2", push + " gh feat"),
+            ("row 26", push + " origin feat other"), ("env", "env X=1 " + push + " origin feat"),
+            ("assignment", "X=1; " + push + " origin feat"), ("checkout", "git checkout other && " + push + " origin HEAD"),
+            ("commit", "git commit -qm x && " + push + " origin feat"),
+            ("config", "git config remote.origin." + P + " x && " + push + " origin feat"),
+            ("substitution", "true $(git config x y) && " + push + " origin feat"),
+            ("loop", "for i in 1 2; do " + push + " origin HEAD; cd ../w2; done"),
+            ("function", "f() { cd ../w2; }; f; " + push + " origin HEAD"), ("write", "echo x >> y && " + push + " origin feat"),
+            ("refs/tags", push + " origin refs/tags/v1"), ("glob name", push + " origin 'fe*t'"),
+            ("two names", push + " origin feat:other:x")]
+    for i, (fid, c) in enumerate(fold):
+        case(f"fold r1 ({fid}, {_ORD[i % len(_ORD)]}): not allow-listed, so a counting start that replaces nothing",
+             counts_doubt(cl(c)) and all(not s.replaces for s in cl(c)), True)
+    case("fold r1 (loop): a while loop whose head is inert still repeats the update after a cd, so it is not allow-listed",
+         counts_doubt(cl("while true; do " + push + " origin HEAD; cd ../w2; done")), True)
+    g(w, "config", "remote.origin." + P, "refs/heads/feat:refs/heads/other")
+    case("fold r1 (src-only): remote.origin.push maps feat elsewhere, so `feat` is not allow-listed",
+         counts_doubt(cl(push + " origin feat")), True)
+    case("fold r1 (src-only): an explicit destination does not read remote.origin.push", cl(push + " origin HEAD:feat"),
+         [P5])
+    g(w, "config", "--unset", "remote.origin." + P)
+    g(w, "config", "branch.feat.merge", "refs/heads/other")
+    case("fold r1 (src-only): branch.feat.merge names another branch, so `feat` is not allow-listed",
+         counts_doubt(cl(push + " origin refs/heads/feat")), True)
+    g(w, "config", "--unset", "branch.feat.merge")
+    allowed = [push + " origin feat", push + " origin +feat", push + " origin refs/heads/feat", push + " origin feat:feat",
+               push + " origin HEAD:feat", push + " origin HEAD", push + " origin HEAD:refs/heads/feat",
+               "git add x && " + push + " origin feat", "ALLOW_CI_OVER_CAPACITY=1 command " + push + " -u origin feat"]
+    case("fold r1: each allow-listed shape replaces its own run", [cl(c) for c in allowed], [[P5]] * len(allowed))
+    case("fold r1: a delete by --delete does not count", [s.counts for s in cl(push + " --delete origin feat")], [False])
+    gone = {"pushd ../w2 && gh pr create --fill": "pushd", "builtin cd ../w2 && gh pr create --fill": "builtin cd"}
+    for c, what in gone.items():
+        case(f"fold r1 (R1-CL-B4): after {what} the directory is not known, so gh pr create is doubt",
+             counts_doubt(cl(c)), True)
+    case("fold r1 (R1-CL-B4): command cd moves the directory the reader models", cl("command cd . && gh pr create --fill"),
+         [PC])
+    xa = ["echo " + P + " origin feat | xargs git",
+          "printf '%s\\n' " + P + " origin feat | xargs git", "echo " + P + " | xargs -I{} git {} origin feat",
+          "cat args | xargs git", "ls | parallel git", "find . -exec git {} ';'"]
+    for i, c in enumerate(xa):
+        case(f"fold r1 (R1-CX-B2, {_ORD[i]}): git fed by xargs/parallel/find is a counting unread start",
+             (has_trigger(c), cl(c)), (True, [U]))
+    py = "python3 - <<'X' | sh\nprint(\"gh pr create --fill\")\nX"
+    case("fold r1 (R1-CL-M1): an interpreter's body that reaches a shell counts", cl(py), [U])
+    case("fold r1 (R1-CL-M1): ... even when another segment holds a start", cl(py + "\n" + push + " origin feat"),
+         [Start("push", None, None, True, none), U])
+    case("fold r1 (R1-CL-M1): an interpreter's body that reaches no shell is still not read (row 22)",
+         cl("python3 - <<'X'\nprint(\"gh pr create --fill\")\nX"), [])
+    case("fold r1 (R1-CL-H1): at the limit, a live reservation refuses the own-run exception",
+         decide(P5, [r101], ["a reservation"], 1), "REFUSE")
 
     # rows 44-45: the trigger against bash itself
     got = _rows_44_45()
