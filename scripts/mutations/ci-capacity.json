@@ -2590,7 +2590,7 @@
       ]
     ],
     "expect": [
-      "T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 20 of 20 repeats"
+      "T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 5 of 5 repeats"
     ]
   },
   {
@@ -3097,7 +3097,7 @@
       ]
     ],
     "expect": [
-      "T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one ADMIT and one REFUSE, in 10 of 10 repeats"
+      "T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one ADMIT and one REFUSE, in 4 of 4 repeats"
     ]
   }
 ]

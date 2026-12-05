@@ -10,7 +10,7 @@
   "hand-timed:scripts/check-regen-features-hook.py@branch explain-w1-s4-hook-cases (new target, no CI cost before it merges: its 4-case self-test runs 0.29 / 0.28 / 0.28 s locally, median 0.28 s, x1.44 for PR CI being up to 44% slower than the nightly = 0.40, rounded up to 1 s for control, re-control and each of its 5 mutations (2 at Task 5, 1 at its r1 fold, 1 at its r2 fold; \u27f3 r3 fold, Phase 6 redesign 2026-12-01: the r2 one retired and 2 added), every mutant running the whole suite)",
   "hand-timed:scripts/suite_stop.py@branch build-481 (new target, backlog #481 plan Task 1, no CI cost before it merges: its 30-case self-test runs 1.17 s locally, and the local --mutate --only run took 37.8 s for control, 21 mutations and re-control, about 1.6 s a run; x1.44 for PR CI being up to 44% slower than the nightly = 2.3, priced 2.0 s for control, re-control and each mutation, an estimate, not a CI timing)",
   "hand-timed:scripts/transcript_browser.py@branch transcript-page (new target, no CI cost before it merges: after the round-3 fold its 48-case self-test, which drives the page under node+jsdom, runs 1.54 / 1.65 / 1.62 s locally, median 1.62 s, x1.44 for PR CI being up to 44% slower than the nightly = 2.33, rounded up to 3 s for control, re-control and each of its 44 mutations, every mutant running the whole suite; an estimate, not a CI timing)",
-  "hand-timed:scripts/ci-capacity.py@branch build-811-s1-t4 (new target, backlog #811 S1 Task 4 round-1 fold, no CI cost before it merges: its 601-case self-test runs 53.8 s real locally (one run; real processes, git fixtures, a 15 s lock deadline and a 10-repeat process race), x1.44 for PR CI being up to 44% slower than the nightly = 77.5, priced 78 s for control, re-control and each of its 235 mutations, every mutant running the whole suite; an estimate, not a CI timing)"
+  "hand-timed:scripts/ci-capacity.py@branch build-811-s1-t4 (new target, backlog #811 S1 Task 4; re-timed after the speed fold: its 601-case self-test runs 12.8, 12.6 and 12.9 s real locally (mean 12.77 s on 12 cores; it runs as 11 parts at once, user+sys about 85 CPU-s, so a runner with fewer cores runs it slower than the x1.44 below assumes), x1.44 for PR CI being up to 44% slower than the nightly = 18.4, priced 19 s for control, re-control and each of its 235 mutations, every mutant running the whole suite; an estimate, not a CI timing. Before the fold: 53.8 s, priced 78 s)"
  ],
  "defaults": {
   "mutation": 11.454,
@@ -585,9 +585,9 @@
    "mutations": 15
   },
   "scripts/ci-capacity.py": {
-   "control": 78,
-   "recontrol": 78,
-   "mutation": 78,
+   "control": 19,
+   "recontrol": 19,
+   "mutation": 19,
    "samples": 1,
    "mutations": 235
   },

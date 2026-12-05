@@ -2242,14 +2242,70 @@ def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, li
 
 # --- self-test --------------------------------------------------------------------------------------------
 
+# The suite runs as PARTS that share nothing (S1 Task 4 speed fold): each part builds its own fixtures in its own
+# process, so the parts run at once and the suite takes as long as its slowest part, not their sum (the mutation sweep
+# re-runs it for every mutant). `--self-test` starts one child per part and adds up their tallies; a part that ends
+# without a tally line is a crash, and the whole suite then prints no tally and exits 1, as one crashed suite did.
+# The part a child runs is named by SELF_TEST_PART_ENV, read by the self-test alone; "all" runs every case in order
+# in one process.
+SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e")
+SELF_TEST_PART_ENV = "CI_CAPACITY_SELF_TEST_PART"
+SELF_TEST_PART_TIMEOUT_S = 900
+_TALLY = re.compile(r"(\d+)/(\d+) self-test cases passed")
+
+
 def _self_test() -> int:
-    """The suite, inside `fixture_git.isolated()` (backlog #382): the repo's rule for every suite."""
+    """The suite: every part at once (`_self_test_parts`), or the one part SELF_TEST_PART_ENV names, inside
+    `fixture_git.isolated()` (backlog #382): the repo's rule for every suite."""
+    part = os.environ.get(SELF_TEST_PART_ENV)
+    if part is None:
+        return _self_test_parts()
+    if part != "all" and part not in SELF_TEST_PARTS:
+        print(f"ci-capacity --self-test: {SELF_TEST_PART_ENV}={part!r} names no part (one of "
+              f"{', '.join(SELF_TEST_PARTS)}, or all)", file=sys.stderr)
+        return 2
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_body()
+        return _self_test_body(part)
 
 
-def _self_test_body() -> int:
+def _self_test_parts() -> int:
+    """Each part as its own child process, all at once; their `[FAIL]` lines in part order, then one tally."""
+    script = str(Path(__file__).resolve())
+
+    def one(part):
+        try:
+            r = subprocess.run([sys.executable, script, "--self-test"], env={**os.environ, SELF_TEST_PART_ENV: part},
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=SELF_TEST_PART_TIMEOUT_S)
+            return r.returncode, r.stdout, r.stderr
+        except subprocess.TimeoutExpired as exc:
+            return "a timeout", str(exc.stdout or ""), str(exc.stderr or "")
+
+    with ThreadPoolExecutor(len(SELF_TEST_PARTS)) as ex:
+        results = list(ex.map(one, SELF_TEST_PARTS))
+    ok = total = 0
+    whole = True
+    for part, (rc, out, err) in zip(SELF_TEST_PARTS, results):
+        sys.stderr.write(err)
+        lines = out.rstrip("\n").split("\n")
+        m = _TALLY.fullmatch(lines[-1])
+        if m is None or rc != (0 if m[1] == m[2] else 1):
+            whole = False
+            print(out, end="" if out.endswith("\n") or not out else "\n")
+            print(f"ci-capacity --self-test: part {part} ended with {rc} and no consistent tally line: it crashed, "
+                  "and its cases are NOT RUN")
+            continue
+        body = "\n".join(lines[:-1]).rstrip("\n")
+        if body:
+            print(body)
+        ok, total = ok + int(m[1]), total + int(m[2])
+    if not whole:
+        return 1
+    print(f"\n{ok}/{total} self-test cases passed")
+    return 0 if ok == total else 1
+
+
+def _self_test_body(part: str = "all") -> int:
     import tempfile
     ok = fail = 0
 
@@ -2266,6 +2322,11 @@ def _self_test_body() -> int:
 
     def st(kind="pr-create", counts=True):
         return Start(kind, "feat", None, counts, frozenset())
+
+    if part not in ("all", "t12"):                                  # a Task 3 or Task 4 part
+        (_task3_cases if part.startswith("t3") else _task4_cases)(case, part)
+        print(f"\n{ok}/{ok + fail} self-test cases passed")
+        return 0 if fail == 0 else 1
 
     # rows 1-3: what is heavy
     case("row 1: a pull-request run of CI is heavy", is_heavy(wr()), True)
@@ -2619,8 +2680,9 @@ def _self_test_body() -> int:
          and "cannot be read" in err, True)
 
     _task2_cases(case)
-    _task3_cases(case)
-    _task4_cases(case)
+    if part == "all":
+        _task3_cases(case, part)
+        _task4_cases(case, part)
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
@@ -2954,11 +3016,14 @@ _ORD = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eigh
         "twenty-seventh", "twenty-eighth", "twenty-ninth", "thirtieth", "thirty-first")
 
 
-def _task3_cases(case) -> None:
+def _task3_cases(case, part: str = "all") -> None:
     """Task 3: which commands start a run (`classify`), and `decide` for a push that replaces its own run. Fixtures are
     real repositories with a local bare `origin`; `gh` is never run (the `run` given to classify refuses anything but
     git)."""
     import tempfile
+
+    def own(name):                                                  # the cases of `part` (t3a..t3e) after the shared
+        return part in ("all", name)                                # fixture; "all" runs every block in order
 
     T = Path(tempfile.mkdtemp())
 
@@ -3044,6 +3109,7 @@ def _task3_cases(case) -> None:
             return ("raised", type(exc).__name__, str(exc))
 
     P5 = Start("push", "feat", sha["feat"], True, frozenset({101}))
+    P5x = Start("push", "feat", sha["feat"], True, none)
     P7 = Start("push", "cfl", sha["cflfix"], True, frozenset({102}))
     PC = Start("pr-create", "feat", sha["feat"], True, none)
     U = Start("unread", None, None, True, none)
@@ -3058,480 +3124,486 @@ def _task3_cases(case) -> None:
     def all_unread(got):
         return isinstance(got, list) and bool(got) and all(s.kind == "unread" and s.counts for s in got)
 
-    # rows 1-4: gh starts
-    case("row 1: gh pr create --draft --fill counts", cl("gh pr create --draft --fill"), [PC])
-    case("row 1: gh pr create --fill counts", cl("gh pr create --fill"), [PC])
-    case("row 2: reopen, ready and a rerun of a heavy run count",
-         [[(s.kind, s.counts) for s in cl(c)] for c in ("gh pr reopen feat", "gh pr ready 5", "gh run rerun 201")],
-         [[("pr-reopen", True)], [("pr-ready", True)], [("rerun", True)]])
-    case("row 2: a rerun names its run and that run's branch", cl("gh run rerun 201"),
-         [Start("rerun", "feat", sha["feat"], True, none, 201)])
-    case("row 3: a rerun of a light run does not count", [(s.kind, s.counts) for s in cl("gh run rerun 202")],
-         [("rerun", False)])
-    case("row 3: gh workflow run is a dispatch that does not count",
-         [(s.kind, s.counts) for s in cl("gh workflow run strace-measure.yml")], [("dispatch", False)])
-    case("row 4: a rerun whose id is not in the list counts", [(s.kind, s.counts) for s in cl("gh run rerun 999")],
-         [("rerun", True)])
-
-    # rows 5-9: a push
-    case("row 5: a push that merges cleanly counts and replaces its own run", cl(push + " origin feat"), [P5])
-    case("row 6: a push that still conflicts with the base does not count", cl(push + " origin cfl"),
-         [Start("push", "cfl", sha["cfl"], False, frozenset({102}))])
-    case("row 7: a merge commit that resolves the conflict counts", cl(push + " origin cflfix:cfl"), [P7])
-    case("row 8: one branch, two open pull requests: counts, replaces nothing",
-         cl(push + " origin feat", prs=PRS + [OpenPR(6, "feat", sha["feat"], "master")]),
-         [Start("push", "feat", sha["feat"], True, none)])
-    # r2 fold: started in wd, another clone of the queried repository (gh resolves the repository where it starts)
-    case("row 9: the directory comes from cd", cl(f"cd {w} && {push} origin HEAD:refs/heads/feat", cwd=wd), [P5])
-    case("row 9: the directory comes from git -C", cl(f"git -C {w} {push[4:]} origin feat", cwd=wd), [P5])
-    case("row 9 (r2 fold): started outside any clone, gh queries no repository there, so nothing is replaced",
-         cl(f"git -C {w} {push[4:]} origin feat", cwd=T), [Start("push", "feat", sha["feat"], True, none)])
-
-    # rows 10-16
-    case("row 10: two starts in one command", cl(push + " origin feat && gh pr create --fill"), [P5, PC])
-    case("row 11: a push to $BR is unresolved", counts_doubt(cl(push + ' origin "$BR"')), True)
-    case("row 11: a push in a subshell is unresolved", counts_doubt(cl(f"(cd x; {push})")), True)
-    case("row 11: a push in backticks is unresolved", counts_doubt(cl(f"`{push}`")), True)
-    case("row 12: the override prefix does not hide the push", cl("ALLOW_CI_OVER_CAPACITY=1 " + push + " origin feat"),
-         [P5])
-    case("row 13: a push to a branch with no pull request does not count",
-         [s.counts for s in cl(push + " origin nopr")], [False])
-    case("row 13: a push to the default branch does not count", [s.counts for s in cl(push + " origin master")],
-         [False])
-    case("row 13: a delete does not count", [s.counts for s in cl(push + " origin :feat")], [False])
-    case("row 13: a tag does not count", [s.counts for s in cl(push + " origin v1")], [False])
-    case("row 14: a push to batch/x is a batch start", cl(push + " origin batch/x"),
-         [Start("batch", "batch/x", sha["batch/x"], True, none)])
-    case("row 15: a failed fetch counts", [s.counts for s in cl(push + " origin feat", cwd=w2)], [True])
-
-    def rc2(argv):
-        return (2, "", "merge-tree failed") if "merge-tree" in argv else real(argv)
-
-    case("row 15: merge-tree exit 2 counts", [s.counts for s in cl(push + " origin cfl", run=rc2)], [True])
-
-    def prs_with(m):
-        rows = [{"number": 5, "headRefName": "feat", "headRefOid": sha["feat"], "baseRefName": "master",
-                 "mergeable": m},
-                {"number": 9, "headRefName": "cfl", "headRefOid": sha["cfl"], "baseRefName": "master", "mergeable": m}]
-        return gh_prs(lambda argv: (0, json.dumps(rows), ""))
-
-    case("row 16: the answer ignores mergeable (CONFLICTING, UNKNOWN, MERGEABLE; rows 5 and 7)",
-         [(cl(push + " origin feat", prs=prs_with(m)), cl(push + " origin cflfix:cfl", prs=prs_with(m)))
-          for m in ("CONFLICTING", "UNKNOWN", "MERGEABLE")], [([P5], [P7])] * 3)
-
-    # rows 17-18: decide for a push at the limit
-    case("row 17: the own-run exception admits at the limit", decide(P5, [r101], [], 1), "ADMIT")
-    s18 = cl(push + " origin feat", runs=[r101, r103])
-    case("row 18: another pull request's run in flight refuses",
-         decide(s18[0], [r101, r103], [], 1) if isinstance(s18, list) and s18 else s18, "REFUSE")
-    s18b = cl(push + " origin feat", runs=[r101, r104])
-    case("row 18: a batch run in flight refuses",
-         decide(s18b[0], [r101, r104], [], 1) if isinstance(s18b, list) and s18b else s18b, "REFUSE")
-    case("row 18: below the limit the push is admitted", decide(P5, [r101, r103], [], 3), "ADMIT")
-
-    # rows 19-23
-    case("row 19: gh pr merge is never a start", cl("gh pr merge 12 --squash"), [])
-    case("row 19: batch-ci.py land is never a start", cl("python3 scripts/batch-ci.py land feat"), [])
-    calls = []
-
-    def recording(argv):
-        calls.append(list(argv))
-        return real(argv)
-
-    case("row 20: a command with none of the words starts nothing and runs nothing",
-         (cl("ls -la", run=recording), cl("git status", run=recording), calls), ([], [], []))
-    case("row 20: the trigger is read from the text given (no words: False; a push: True); no query runs",
-         (has_trigger("ls -la"), has_trigger(push + " origin feat"), classify("ls -la", str(w), PRS, [], recording),
-          calls), (False, True, [], []))
-    case("row 5: replaces is read from the runs given (none in flight: replaces nothing)",
-         classify(push + " origin feat", str(w), PRS, [], real),
-         [Start("push", "feat", sha["feat"], True, none)])
-    case("row 21: a push on a later line", cl("git add x\n" + push + " origin feat"), [P5])
-    hd = "<<'EOF'\n" + push + " origin feat\nEOF"
-    case("row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read",
-         [cl("cat " + hd), cl("cat " + hd + "\n" + push + " origin feat"), cl("bash " + hd),
-          cl("python3 - <<'EOF'\nsubprocess.run(['git','" + "pu" "sh'])\nEOF")],
-         [[U], [U, P5], [U], []])
-    case("row 23: & separates", cl("sleep 1 & " + push + " origin feat"), [P5])
-
-    # rows 24-34
-    case("row 24: timeout 60 is skipped", cl("timeout 60 " + push + " origin feat"), [P5])
-    case("row 24: env X=1 is skipped", cl("env X=1 gh pr create --fill"), [PC])
-    case("row 24: command is skipped", cl("command gh pr create"), [PC])
-    case("row 24 (r1 fold, R1-CL-B3): git -c k=v changes what git resolves, so it is not allow-listed",
-         counts_doubt(cl("git -c k=v " + push[4:] + " origin feat")), True)
-    case("row 25: git push --all is unresolved", counts_doubt(cl(push + " --all origin feat")), True)
-    case("row 25: git push --mirror is unresolved", counts_doubt(cl(push + " --mirror origin feat")), True)
-    case("row 25: git --git-dir=$D push is unresolved", counts_doubt(cl("git --git-dir=$D " + push[4:])), True)
-    case("row 26 (r1 fold, R1-CX-B1): several refspecs are not allow-listed: one counting start, nothing replaced",
-         cl(push + " origin feat other"), [Start("push", None, None, True, none)])
-    case("row 27: gh pr update-branch counts with the pull request's head", cl("gh pr update-branch 7"),
-         [Start("pr-update", "seven", sha["seven"], True, none)])
-    case("row 28: an unknown gh pr subcommand counts", counts_doubt(cl("gh pr frobnicate 7")), True)
-    case("row 28: an unknown gh run subcommand counts", counts_doubt(cl("gh run frobnicate 9")), True)
-    case("row 29: gh api by method (POST counts as api; GET is a read; -X PUT on a merge is unread)",
-         [cl("gh api repos/o/r/actions/runs/9/rerun -X POST"), cl("gh api repos/o/r/pulls"),
-          cl("gh api -X PUT repos/o/r/pulls/7/merge")],
-         [[Start("api", None, None, True, none)], [], [U]])
-    case("row 30: git commit -m with push in its message is unread", cl('git commit -m "' + "pu" 'sh fix"'), [U])
-    case("row 30: batch-ci.py plan --push has no trigger", cl("python3 scripts/batch-ci.py plan --" + "pu" "sh"), [])
-    case("row 30: batch-ci.py land feat has no trigger", cl("python3 scripts/batch-ci.py land feat"), [])
-    case("row 30: foo.py --push has no trigger", cl("python3 foo.py --" + "pu" "sh"), [])
-    prs31 = [OpenPR(5, "feat", sha["feat"], "other")]
-    case("row 31: a base ci.yml does not list starts no CI run",
-         [s.counts for s in cl(push + " origin feat", prs=prs31)], [False])
-    case("row 31: a ci.yml with no branches filter makes the same push count",
-         [s.counts for s in cl(push + " origin feat", prs=prs31, ci_yml=ci_open)], [True])
-    case("row 31: the base filter of the fixture ci.yml reads as [master]", pull_request_branches(ci.read_text()),
-         ["master"])
-    case("row 31: no branches filter reads as every base", pull_request_branches(ci_open.read_text()), None)
-    case("row 32 (first command): gh -R o/r pr create", cl("gh -R o/r pr create --fill"), [PC])
-    case("row 32 (second command): gh --repo=o/r pr create", cl("gh --repo=o/r pr create"), [PC])
-    case("row 32 (third command): gh pr -R o/r create", cl("gh pr -R o/r create"), [PC])
-    case("row 32 (fourth command): gh --frob pr create is doubt", counts_doubt(cl("gh --frob pr create")), True)
-    case("row 32 (fifth command): gh -R o/r pr list starts nothing", cl("gh -R o/r pr list"), [])
-    sync = Start("pr-update", "feat", None, True, none)
-    case("row 33 (first command): gh repo sync -b feat", cl("gh repo sync o/r -b feat"), [sync])
-    case("row 33 (second command): gh repo sync --branch feat", cl("gh repo sync o/r --branch feat"), [sync])
-    case("row 33 (third command): gh repo sync with no branch is doubt", counts_doubt(cl("gh repo sync")), True)
-    case("row 33 (fourth command): gh repo view starts nothing", cl("gh repo view"), [])
-    case("row 34 (first command): gh pr create carries the current branch and its tip", cl("gh pr create --fill"),
-         [PC])
-    case("row 34 (second command): gh pr create --head other", [(s.branch, s.counts) for s in
-                                                                 cl("gh pr create --head other --fill")],
-         [("other", True)])
-    case("row 34 (third command): gh pr ready 7 is PR 7's head", [(s.branch, s.counts) for s in cl("gh pr ready 7")],
-         [("seven", True)])
-    case("row 34 (fourth command): gh pr ready 99 (not in the query) is doubt", counts_doubt(cl("gh pr ready 99")),
-         True)
-    case("row 34 (fifth command): gh pr create on a detached HEAD is doubt", counts_doubt(cl("gh pr create", cwd=wd)),
-         True)
-
-    # rows 35-43: literal command lists
-    row35 = ["env -u FOO gh pr create --fill", "env -i gh pr create --fill", f"env -C {w} {push} origin feat",
-             "env -S 'gh pr create --fill'", "env --frob gh pr create --fill", "nice -n 5 gh pr create"]
-    for i, c in enumerate(row35):
-        case(f"row 35 ({_ORD[i]} command): a wrapper option is not read, so it is unread", cl(c), [U])
-    case("row 35 (seventh command): env -u && ls has no trigger", cl("env -u && ls"), [])
-
-    row36 = ["sudo gh pr create --fill", "timeout -k 5 60 gh pr create", "bash -c 'gh pr create --fill'",
-             "sh -c '" + push + " origin feat'", "time -p gh pr create", "command -p gh pr create",
-             "xargs gh pr create", "/usr/local/bin/gh pr create --fill", 'eval "' + push + ' origin feat"',
-             "ssh host 'cd r && " + push + "'", "f() { gh pr create; }; f", "( cd x && " + push + " origin feat )"]
-    for i, c in enumerate(row36):
-        case(f"row 36 ({_ORD[i]} command): a wrapper nobody listed is unread", all_unread(cl(c)), True)
-    case("row 36 (thirteenth command): if ...; then is skipped", cl("if " + push + " origin feat; then echo ok; fi"),
-         [P5])
-    case("row 36 (fourteenth command): ! is skipped", cl("! gh pr create --fill"), [PC])
-
-    row37 = ["echo 'gh pr create --fill' | sh", "echo '" + push + " origin feat' | cat | sh",
-             "cat <<'EOF' | bash\ngh pr create --fill\nEOF", "git log --grep " + "pu" "sh | xargs echo",
-             "bash <(echo '" + push + " origin feat')", 'eval "$(echo ' + push + ' origin feat)"',
-             'git commit -m "fix `' + push + ' origin feat`"']
-    for i, c in enumerate(row37):
-        case(f"row 37 ({_ORD[i]} command): output something executes counts", all_counts(cl(c)), True)
-
-    row38 = ["gh x-alias 7", "gh pr view 7 --frob", "gh pr view 7 --web", "gh api -X GET repos/o/r/pulls",
-             "gh api repos/o/r/pulls --cache 1h", "GH_PAGER=sh gh pr view 7", "G=gh; $G pr create",
-             "python3 scripts/batch-ci.py plan --" + "pu" "sh && gh pr list",
-             "python3 scripts/batch-ci.py plan --pu && gh pr list"]
-    for i, c in enumerate(row38):
-        case(f"row 38 ({_ORD[i]} command): a proof is narrow, so it counts", all_counts(cl(c)), True)
-
-    row39 = ["PR=$(gh pr view 7 --json number -q .number)", 'echo "PR is $(gh pr view 7 --json url -q .url)"',
-             "gh pr checks 7 --json name | jq .",
-             'until [ "$(gh pr checks 7 --json bucket -q length)" = 0 ]; do sleep 30; done',
-             "gh api repos/o/r/pulls --jq '.[].number'", "gh run list -w CI -L 5", "gh -R o/r pr diff 7 --name-only",
-             "gh issue view 12 --json body -q .body", "cd /x && gh run view 9 --log-failed | tail -50",
-             "gh pr merge 7 --squash --match-head-commit abc123", "gh run cancel 9", "gh repo view",
-             "python3 scripts/batch-ci.py status batch/x && gh pr list"]
-    for i, c in enumerate(row39):
-        case(f"row 39 ({_ORD[i]} command): the proof holds, no start", cl(c), [])
-
-    row40 = ["rg -n '" + push + "' docs", "grep '" + push + "' file", 'git commit -m "gh pr create later"',
-             "git -c k=v commit -m '" + "pu" "sh fix'", "git stash " + "pu" "sh -m wip", "echo 'see gh pr view'",
-             "python3 x.py --pr $(gh pr view 7 --json number -q .number)", "git fetch origin && gh pr view 7",
-             "gh pr view 7 --json body > out.json", "gh issue create --body x", "gh pr comment 7 --body x",
-             "pgrep -f 'gh pr checks 7'", "cat > f <<'EOF'\n" + push + " origin feat\nEOF"]
-    for i, c in enumerate(row40):
-        got = cl(c)
-        case(f"row 40 ({_ORD[i]} command): the price of P18 is unread",
-             isinstance(got, list) and bool(got) and all(s == U for s in got), True)
-
-    row41 = ["hub pull-request", "ls -la", "npm test", "python3 scripts/check-docs.py", "echo $HOME", "ls *",
-             "git checkout gh-pages", "git remote set-url --" + "pu" "sh origin x", "echo high", "bash deploy.sh",
-             r"echo $'\q'", "G=gi; ${G}t " + "pu" "sh origin feat"]
-    for i, c in enumerate(row41):
-        case(f"row 41 ({_ORD[i]} command): no trigger, no start", (has_trigger(c), cl(c)), (False, []))
-
-    row42 = ["git commit -a -m '" + push + " origin HEAD:refs/heads/feat2' && git log -1 --format=%s | sh",
-             "git commit -a -m '" + push + " origin HEAD:refs/heads/feat' && GIT_EDITOR=sh git commit --amend",
-             "git grep --open-files-in-pager='sh -c \"" + push + " origin feat\"' needle",
-             "gh pr view 7 --json body -q .body | sh", "gh issue view 7 --json body -q .body | bash",
-             'X=$(gh pr view 7 --json body -q .body); echo "$X" | sh',
-             'X=$(gh pr view 7 --json body -q .body); eval "$X"',
-             "X=$(gh api x --jq '\"" + push + "\"'); $X", "gh pr list | xargs -n1 sh -c",
-             "gh pr view 7 --json body -q .body | python3 -", "bash <(gh pr view 7 --json body -q .body)",
-             "gh pr view 7 --json body -q .body > x.sh", "gh pr view 7 --json body -q .body | tee x.sh",
-             "gh pr view 7 && (sh x)", "echo '" + push + " origin feat' > x.sh; bash x.sh",
-             "gh config set pager 'sh -c \"" + push + "\"'; gh pr list",
-             "gh repo clone o/r -- --upload-pack='" + push + " origin feat'"]
-    for i, c in enumerate(row42):
-        case(f"row 42 ({_ORD[i]} command): an executor anywhere leaves no proof", all_counts(cl(c)), True)
-
     P = "pu" "sh"
-    row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
-             '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
-             r"G\H pr create --fill", r"$'\x67h' pr create --fill", r"$'\147h' pr create",
-             r"$'\x67it' pu$'\x73'h origin feat", "# $'\n" + r"g$'\x68' pr create --fill",
-             "# x\\\n" + r"g$'\x69't " + P + " origin feat", r"g$'\x69'\t " + P + " origin feat",
-             "g$\\\n" + r"'\x68' pr create --fill", "git pu$\\\n" + r"'\x73'h origin feat",
-             r"g$'\c@junk'h pr create", r"g$'\0junk'h pr create", r"g$'\000junk'h pr create",
-             r"g$'\x00junk'h pr create", r"g$'\u0000junk'h pr create", r"# \0" + "\n" + r"g$'\c@x'h pr create",
-             r"g$'\c@\'q'h pr create", r"`g$'\\x68' pr create`", r"`g$'\\150' pr create`",
-             r"`$'\\x67\\x68' pr create`", r"`g$'\\c@junk'h pr create`", r"`gi$'\\x74' " + P + " origin feat`",
-             r"echo `echo \`g$'\\\\x68' pr create\``", r'''x="`g$'\\x68' pr create`"''',
-             r'''x="`\"g\"$'\\x68' pr create`"''']
-    for i, c in enumerate(row43):
-        case(f"row 43 ({_ORD[i]} command): a literal spelling of a start triggers and counts",
-             (has_trigger(c), all_counts(cl(c))), (True, True))
-    # CI fold (PR #701, Ubuntu bash 5): bash 5 decodes `$'\Uffffffff'` to NOTHING (row 45 on CI: `printf %s
-    # $'g\Uffffffffh'` printed `gh`), so reading B also reads an invalid \u/\U escape as EMPTY.
-    for name, c in (("a \\U escape past 0x7fffffff, empty under bash 5 (CI-measured)", r"g$'\Uffffffff'h pr create"),
-                    ("the first \\U value past U+10FFFF", r"g$'\U00110000'h pr create"),
-                    ("a \\u surrogate", r"g$'\ud800'h pr create"),
-                    ("an empty \\U escape, then a NUL run truncated", r"g$'\Uffffffff\0junk'h pr create")):
-        case(f"row 43 (bash 5, {name}): triggers and counts", (has_trigger(c), all_counts(cl(c))), (True, True))
-    case("row 41 (bash 5): echo $'\\Uffffffff' still has no trigger", has_trigger(r"echo $'\Uffffffff'"), False)
-    case("row 41 (bash 5): U+10FFFF itself is valid, decoded, and splits g from h",
-         has_trigger(r"g$'\U0010ffff'h pr create"), False)
-
-    # Round-1 fold (build-811-t3): only an ALLOW-LISTED update shape may replace its own run. Every reviewer probe
-    # that failed open, each a counting start with no replaces now (R1-CL-B1..B4, R1-CX-B1/B2, R1-CL-H2).
-    fold = [("R1-CL-B1", push + " origin @"), ("R1-CL-B2", push + " origin heads/feat"),
-            ("R1-CL-B2", push + " origin feat:heads/feat"),
-            ("R1-CL-B3", "git -c " + P + ".default=matching " + P + " origin"),
-            ("R1-CL-B3", "git -c remote.origin." + P + "=refs/heads/other:refs/heads/other " + P + " origin"),
-            ("R1-CL-B3", "GIT_CONFIG_PARAMETERS=\"'" + P + ".default=matching'\" " + push + " origin"),
-            ("R1-CL-B3", "git -c k=v " + P + " origin feat"), ("R1-CL-B3", "git --config-env=a=B " + P + " origin feat"),
-            ("R1-CL-B4", "pushd ../w2 && " + push + " origin HEAD"), ("R1-CL-B4", "builtin cd ../w2 && " + push),
-            ("R1-CL-B4", "export GIT_DIR=/other/.git; " + push + " origin HEAD"),
-            ("R1-CL-B4", "GIT_DIR=/other/.git " + push + " origin HEAD"),
-            ("R1-CL-B4", "GIT_WORK_TREE=/x " + push + " origin feat"),
-            ("R1-CL-L1", "git --git-dir=/other/.git " + P + " origin feat"),
-            ("R1-CL-L1", "git --work-tree=/x " + P + " origin feat"),
-            ("R1-CX-B1", push + " origin"), ("R1-CX-B1", push), ("R1-CL-H2", push + " gh feat"),
-            ("row 26", push + " origin feat other"), ("env", "env X=1 " + push + " origin feat"),
-            ("assignment", "X=1; " + push + " origin feat"), ("checkout", "git checkout other && " + push + " origin HEAD"),
-            ("commit", "git commit -qm x && " + push + " origin feat"),
-            ("config", "git config remote.origin." + P + " x && " + push + " origin feat"),
-            ("substitution", "true $(git config x y) && " + push + " origin feat"),
-            ("loop", "for i in 1 2; do " + push + " origin HEAD; cd ../w2; done"),
-            ("function", "f() { cd ../w2; }; f; " + push + " origin HEAD"), ("write", "echo x >> y && " + push + " origin feat"),
-            ("refs/tags", push + " origin refs/tags/v1"), ("glob name", push + " origin 'fe*t'"),
-            ("two names", push + " origin feat:other:x")]
-    for i, (fid, c) in enumerate(fold):
-        case(f"fold r1 ({fid}, {_ORD[i % len(_ORD)]}): not allow-listed, so a counting start that replaces nothing",
-             counts_doubt(cl(c)) and all(not s.replaces for s in cl(c)), True)
-    case("fold r1 (loop): a while loop whose head is inert still repeats the update after a cd, so it is not allow-listed",
-         counts_doubt(cl("while true; do " + push + " origin HEAD; cd ../w2; done")), True)
-    # probes from the independent build of Task 3 (70522919): each a counting start that replaces nothing
-    dup = [push + " origin feat:HEAD", push + " origin feat:", push + " origin nosuch", push + " origin HEAD:",
-           "cd ../w3; " + push + " origin HEAD", "python3 - <<X\n$(gh pr create --fill)\nX",
-           "echo $(" + push + " origin feat)", push + " origin feat:refs/heads/HEAD", push + " origin :",
-           "cd ../w3 && true; " + push + " origin HEAD", "cd ../w3 || " + push + " origin HEAD",
-           "python3 - <<X\n`gh pr create --fill`\nX"]
-    for i, c in enumerate(dup):
-        case(f"fold r1 (independent build, {_ORD[i]}): counts and replaces nothing",
-             [bool(cl(c)), all(s.counts and not s.replaces for s in cl(c))], [True, True])
-    # r3 fold: a cd is trusted only on an `&&` chain from the start of the line (R3-CL-B2), to a path bash resolves
-    # without CDPATH (R3-CL-M1), in this shell (the directory class: `!` and program wrappers run it elsewhere). Each
-    # form was measured with bash 3.2; every refused form counts and replaces nothing (over-counting, allowed).
-    P8 = Start("push", "other", sha["other"], True, frozenset({103}))
-    case("fold r3 (R3-CL-B2): control: a cd joined by && moves the push to that clone",
-         cl("cd ../w3 && " + push + " origin HEAD"), [P8])
-    for i, c in enumerate(["echo | cd ../w3 && ", "true || cd ../w3 && ", "false || cd ../w3 && ", "cd ../w3 | cat && "]):
-        case(f"fold r3 (R3-CL-B2, {_ORD[i]}): a cd reached through | or || is not trusted: counts, replaces nothing",
-             counts_doubt(cl(c + push + " origin HEAD")), True)
-    case("fold r3 (R3-CL-M1): a bare cd sub may follow CDPATH, so it counts and replaces nothing",
-         counts_doubt(cl("cd sub && " + push + " origin HEAD", cwd=w3)), True)
-    case("fold r3 (R3-CL-M1): cd ./sub skips CDPATH and moves the push", cl("cd ./sub && " + push + " origin HEAD", cwd=w3),
-         [P5])
-    for i, c in enumerate(["! cd ../w3 && ", "nohup cd ../w3 && ", "nice cd ../w3 && ", "timeout 5 cd ../w3 && "]):
-        case(f"fold r3 (directory class, {_ORD[i]}): a cd behind ! or a program wrapper leaves this shell where it was",
-             counts_doubt(cl(c + push + " origin HEAD")), True)
-    case("fold r3 (directory class): command, time and { keep a cd in this shell",
-         [cl(c) for c in ("command cd ../w3 && " + push + " origin HEAD", "time cd ../w3 && " + push + " origin HEAD",
-                          "{ cd ../w3 && " + push + " origin HEAD; }")], [[P8]] * 3)
-    refused = ["cd - && ", "cd && ", "cd ~ && ", "cd ~/w3 && ", "popd && ", "pushd ../w3 && ", "cd -P ../w3 && ",
-               "cd -L ../w3 && ", "(cd ../w3) && ", "x=$(cd ../w3) && ", "cd ../w3 & ", "{ cd ../w3; } && ",
-               "echo; cd ../w3 && "]
-    for i, c in enumerate(refused):
-        case(f"fold r3 (directory class, already refused, {_ORD[i]}): counts and replaces nothing",
-             counts_doubt(cl(c + push + " origin HEAD")), True)
-    g(w, "config", "remote.origin." + P, "refs/heads/feat:refs/heads/other")
-    case("fold r1 (src-only): remote.origin.push maps feat elsewhere, so `feat` is not allow-listed",
-         counts_doubt(cl(push + " origin feat")), True)
-    case("fold r1 (src-only): an explicit destination does not read remote.origin.push", cl(push + " origin HEAD:feat"),
-         [P5])
-    g(w, "config", "--unset", "remote.origin." + P)
-    g(w, "config", "branch.feat.merge", "refs/heads/other")
-    case("fold r1 (src-only): branch.feat.merge names another branch, so `feat` is not allow-listed",
-         counts_doubt(cl(push + " origin refs/heads/feat")), True)
-    g(w, "config", "--unset", "branch.feat.merge")
-    allowed = [push + " origin feat", push + " origin +feat", push + " origin refs/heads/feat", push + " origin feat:feat",
-               push + " origin HEAD:feat", push + " origin HEAD", push + " origin HEAD:refs/heads/feat",
-               "git add x && " + push + " origin feat", "ALLOW_CI_OVER_CAPACITY=1 command " + push + " -u origin feat"]
-    case("fold r1: each allow-listed shape replaces its own run", [cl(c) for c in allowed], [[P5]] * len(allowed))
-    case("fold r1: a delete by --delete does not count", [s.counts for s in cl(push + " --delete origin feat")], [False])
-    gone = {"pushd ../w2 && gh pr create --fill": "pushd", "builtin cd ../w2 && gh pr create --fill": "builtin cd"}
-    for c, what in gone.items():
-        case(f"fold r1 (R1-CL-B4): after {what} the directory is not known, so gh pr create is doubt",
-             counts_doubt(cl(c)), True)
-    case("fold r1 (R1-CL-B4): command cd moves the directory the reader models", cl("command cd . && gh pr create --fill"),
-         [PC])
-    xa = ["echo " + P + " origin feat | xargs git",
-          "printf '%s\\n' " + P + " origin feat | xargs git", "echo " + P + " | xargs -I{} git {} origin feat",
-          "cat args | xargs git", "ls | parallel git", "find . -exec git {} ';'"]
-    for i, c in enumerate(xa):
-        case(f"fold r1 (R1-CX-B2, {_ORD[i]}): git fed by xargs/parallel/find is a counting unread start",
-             (has_trigger(c), cl(c)), (True, [U]))
-    py = "python3 - <<'X' | sh\nprint(\"gh pr create --fill\")\nX"
-    case("fold r1 (R1-CL-M1): an interpreter's body that reaches a shell counts", cl(py), [U])
-    case("fold r1 (R1-CL-M1): ... even when another segment holds a start", cl(py + "\n" + push + " origin feat"),
-         [Start("push", None, None, True, none), U])
-    case("fold r1 (R1-CL-M1): an interpreter's body that reaches no shell is still not read (row 22)",
-         cl("python3 - <<'X'\nprint(\"gh pr create --fill\")\nX"), [])
-    case("fold r1 (R1-CL-H1): at the limit, a live reservation refuses the own-run exception",
-         decide(P5, [r101], ["a reservation"], 1), "REFUSE")
-
-    # r2 fold (R2-CX-B1): the allow-listed shape replaces only when origin's push destination is the repository the
-    # gate queries (gh's, in the starting directory). Each configuration below was measured with real git 2.49.
-    P5x = Start("push", "feat", sha["feat"], True, none)
-    elsewhere = str(T / "elsewhere.git")
-    g(T, "init", "-q", "--bare", elsewhere)
-    U_ = "url." + elsewhere + "."
-    for fid, keys in (("a push URL to another repository", [("remote.origin.pushurl", elsewhere)]),
-                      ("a pushInsteadOf rewrite to another repository", [(U_ + "pushInsteadOf", str(origin))]),
-                      ("two push URLs", [("remote.origin.pushurl", str(origin)), ("remote.origin.pushurl", str(origin))]),
-                      ("push.recurseSubmodules on-demand", [("push.recurseSubmodules", "on-demand")]),
-                      ("submodule.recurse true", [("submodule.recurse", "true")])):
-        for k, v in keys:
-            g(w, "config", "--add", k, v)
-        case(f"fold r2 (R2-CX-B1): {fid}: counts and replaces nothing", cl(push + " origin feat"), [P5x])
-        for k in dict(keys):
-            g(w, "config", "--unset-all", k)
-    case("fold r2 (R2-CX-B1): push.recurseSubmodules no still replaces",
-         (g(w, "config", "push.recurseSubmodules", "no"), cl(push + " origin feat"),
-          g(w, "config", "--unset", "push.recurseSubmodules"))[1], [P5])
-
-    def failing(word):
-        return lambda argv: (128, "", "fatal") if word in argv else real(argv)
-    case("fold r2 (R2-CX-B1): the push URL read failing replaces nothing",
-         cl(push + " origin feat", run=failing("--push")), [P5x])
-    case("fold r2 (R2-CX-B1): the queried repository's read failing replaces nothing",
-         cl(push + " origin feat", run=failing("--get-regexp")), [P5x])
-    old = os.environ.pop("GH_REPO", None)
-    os.environ["GH_REPO"] = "o/r"
-    case("fold r2 (R2-CX-B1): GH_REPO names the queried repository instead, so nothing is replaced",
-         cl(push + " origin feat"), [P5x])
-    os.environ.pop("GH_REPO")
-    if old is not None:
-        os.environ["GH_REPO"] = old
-    g(w, "remote", "add", "up", elsewhere)
-    case("fold r2 (R2-CX-B1): a second remote and no gh default: gh may query it, so nothing is replaced",
-         cl(push + " origin feat"), [P5x])
-    g(w, "config", "remote.origin.gh-resolved", "base")
-    case("fold r2 (R2-CX-B1): ... with origin as gh's default it replaces", cl(push + " origin feat"), [P5])
-    g(w, "config", "--unset", "remote.origin.gh-resolved")
-    g(w, "config", "remote.up.gh-resolved", "base")
-    case("fold r2 (R2-CX-B1): ... with the other remote as gh's default, nothing is replaced",
-         cl(push + " origin feat"), [P5x])
-    g(w, "remote", "remove", "up")
-    g(T, "clone", "-q", str(origin), str(T / "wx"))
-    g(T / "wx", "checkout", "-q", "feat")
-    g(T / "wx", "remote", "set-url", "origin", elsewhere)
-    case("fold r2 (R2-CX-B1): a clone the command moves to, whose origin is another repository, replaces nothing",
-         [(s.branch, s.counts, s.replaces) for s in cl("cd ../wx && " + push + " origin feat")], [("feat", True, none)])
 
     def nofetch(argv):
         return (0, "", "") if "fetch" in argv else real(argv)
-    forms = [("https://github.com/Owner/Repo.git", "git@github.com:owner/repo"),
-             ("ssh://git@github.com/owner/repo.git", "https://github.com/OWNER/REPO/"),
-             ("git@github.com:owner/repo.git", "ssh://git@github.com:22/owner/repo")]
-    for i, (fetch_url, push_url) in enumerate(forms):
-        g(w, "remote", "set-url", "origin", fetch_url)
-        g(w, "config", "remote.origin.pushurl", push_url)
-        case(f"fold r2 (R2-CX-B1, {_ORD[i]}): the same repository in another URL form still replaces",
-             cl(push + " origin feat", run=nofetch), [P5])
-        g(w, "config", "remote.origin.pushurl", "https://github.com/owner/other.git")
-        case(f"fold r2 (R2-CX-B1, {_ORD[i]}): another repository on the same host replaces nothing",
-             cl(push + " origin feat", run=nofetch), [P5x])
-        g(w, "config", "--unset", "remote.origin.pushurl")
-    # r3 fold (R3-CL-H1): git connects to the host BEFORE a `#` or `?` (measured by the reviewer through a loopback
-    # proxy), so a URL that parses only loosely must name no repository at all
-    g(w, "remote", "set-url", "origin", "https://github.com/owner/repo")
-    for i, url in enumerate(("https://evil.com#@github.com/owner/repo", "https://evil.com?@github.com/owner/repo")):
-        g(w, "config", "remote.origin.pushurl", url)
-        case(f"fold r3 (R3-CL-H1, {_ORD[i]}): a push URL whose host hides behind # or ? replaces nothing",
-             cl(push + " origin feat", run=nofetch), [P5x])
-        g(w, "config", "--unset", "remote.origin.pushurl")
-    for name, url in (("# before the @", "https://evil.com#@github.com/owner/repo"),
-                      ("? before the @", "https://evil.com?@github.com/owner/repo"),
-                      ("a backslash before the @", "ssh://evil.com\\@github.com/owner/repo"),
-                      ("a password (refused: no gain from reading one, and a `:` in userinfo is the port's spelling)",
-                       "https://user:pw@github.com/owner/repo"),
-                      ("a percent-encoded host", "https://github%2Ecom/owner/repo"),
-                      ("a port that is not the scheme's own", "https://github.com:8443/owner/repo"),
-                      ("a scheme git does not push over", "ftp://github.com/owner/repo"),
-                      ("a query", "https://github.com/owner/repo?x=1"), ("a fragment", "https://github.com/owner/repo#x"),
-                      ("a relative path (each clone resolves it against itself)", "../origin.git"),
-                      ("three path parts", "https://github.com/owner/repo/extra")):
-        case(f"fold r3 (R3-CL-H1): {name} names no repository", _repo_key(url), None)
-    case("fold r3 (R3-CL-H1): the ssh, scp-like, https and git forms name one repository",
-         [_repo_key(u) for u in ("ssh://git@github.com/Owner/Repo.git", "git@github.com:owner/repo.git",
-                                 "https://github.com/owner/repo/", "git://github.com/owner/repo", "github.com:owner/repo",
-                                 "https://user@github.com:443/owner/repo",
-                                 "git@github.com:owner/repo/")], ["github.com/owner/repo"] * 7)
-    case("fold r3 (R3-CL-H1): an absolute local path names itself", _repo_key(str(origin) + "\n"), str(origin))
-    # r4 fold (R4-CX-B1): a local path is a FILE NAME, so whitespace is part of it. Git keeps a trailing space, a
-    # trailing tab and a leading space in a push URL (measured, git 2.49), and pushes to that other directory.
-    home = T / "home.git"
-    g(T, "init", "-q", "--bare", str(home))
-    g(w, "remote", "set-url", "origin", str(home))
-    for name, url in (("a trailing space", str(home) + " "), ("a trailing tab", str(home) + "\t"),
-                      ("a leading space", " " + str(home))):
-        if not url.startswith(" "):
-            g(T, "init", "-q", "--bare", url)                         # a second, real repository at that path
-        g(w, "config", "remote.origin.pushurl", url)
-        got = cl(push + " origin feat", run=nofetch)
-        if not url.startswith(" "):
-            g(w, "pu" "sh", "-q", "origin", "feat")                  # git really sends it to the OTHER repository
-            got = (got, g(url, "rev-parse", "-q", "--verify", "refs/heads/feat") == sha["feat"],
-                   subprocess.run(["git", "-C", str(home), "rev-parse", "-q", "--verify", "refs/heads/feat"],
-                                  capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode != 0)
-            want = ([P5x], True, True)
-        else:
-            want = [P5x]
-        case(f"fold r4 (R4-CX-B1): a push URL differing from origin only by {name} replaces nothing", got, want)
-        g(w, "config", "--unset", "remote.origin.pushurl")
-    g(w, "config", "remote.origin.pushurl", str(home))
-    case("fold r4 (R4-CX-B1): control: the identical local push URL replaces", cl(push + " origin feat", run=nofetch),
-         [P5])
-    g(w, "config", "--unset", "remote.origin.pushurl")
-    case("fold r4 (R4-CX-B1): only the one record-ending newline is dropped, every other character kept",
-         [_repo_key(u) for u in ("/r/x.git \n", "/r/x.git\t\n", " /r/x.git\n", "/r/x.git\n\n", "/r/x.git")],
-         ["/r/x.git ", "/r/x.git\t", None, None, "/r/x.git"])
-    case("fold r4 (R4-CX-B1): two records name no repository, even when both are the same path",
-         _repo_key("/r/x.git\n/r/x.git\n"), None)
-    g(w, "remote", "set-url", "origin", str(origin))
-    case("fold r2 (R2-CX-B1): the fixture's origin is restored, and replaces again", cl(push + " origin feat"), [P5])
 
-    # rows 44-45: the trigger against bash itself
-    got = _rows_44_45()
-    case("row 44: base generator, seed 811 (at least 500 started, 0 missed)", got["base"], True)
-    case("row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)", got["ext"], True)
-    case("row 45: decoder differential (no escape form loses a start letter)", got["diff"], True)
+    if own("t3a"):
+        # rows 1-4: gh starts
+        case("row 1: gh pr create --draft --fill counts", cl("gh pr create --draft --fill"), [PC])
+        case("row 1: gh pr create --fill counts", cl("gh pr create --fill"), [PC])
+        case("row 2: reopen, ready and a rerun of a heavy run count",
+             [[(s.kind, s.counts) for s in cl(c)] for c in ("gh pr reopen feat", "gh pr ready 5", "gh run rerun 201")],
+             [[("pr-reopen", True)], [("pr-ready", True)], [("rerun", True)]])
+        case("row 2: a rerun names its run and that run's branch", cl("gh run rerun 201"),
+             [Start("rerun", "feat", sha["feat"], True, none, 201)])
+        case("row 3: a rerun of a light run does not count", [(s.kind, s.counts) for s in cl("gh run rerun 202")],
+             [("rerun", False)])
+        case("row 3: gh workflow run is a dispatch that does not count",
+             [(s.kind, s.counts) for s in cl("gh workflow run strace-measure.yml")], [("dispatch", False)])
+        case("row 4: a rerun whose id is not in the list counts", [(s.kind, s.counts) for s in cl("gh run rerun 999")],
+             [("rerun", True)])
+
+        # rows 5-9: a push
+        case("row 5: a push that merges cleanly counts and replaces its own run", cl(push + " origin feat"), [P5])
+        case("row 6: a push that still conflicts with the base does not count", cl(push + " origin cfl"),
+             [Start("push", "cfl", sha["cfl"], False, frozenset({102}))])
+        case("row 7: a merge commit that resolves the conflict counts", cl(push + " origin cflfix:cfl"), [P7])
+        case("row 8: one branch, two open pull requests: counts, replaces nothing",
+             cl(push + " origin feat", prs=PRS + [OpenPR(6, "feat", sha["feat"], "master")]),
+             [Start("push", "feat", sha["feat"], True, none)])
+        # r2 fold: started in wd, another clone of the queried repository (gh resolves the repository where it starts)
+        case("row 9: the directory comes from cd", cl(f"cd {w} && {push} origin HEAD:refs/heads/feat", cwd=wd), [P5])
+        case("row 9: the directory comes from git -C", cl(f"git -C {w} {push[4:]} origin feat", cwd=wd), [P5])
+        case("row 9 (r2 fold): started outside any clone, gh queries no repository there, so nothing is replaced",
+             cl(f"git -C {w} {push[4:]} origin feat", cwd=T), [Start("push", "feat", sha["feat"], True, none)])
+
+        # rows 10-16
+        case("row 10: two starts in one command", cl(push + " origin feat && gh pr create --fill"), [P5, PC])
+        case("row 11: a push to $BR is unresolved", counts_doubt(cl(push + ' origin "$BR"')), True)
+        case("row 11: a push in a subshell is unresolved", counts_doubt(cl(f"(cd x; {push})")), True)
+        case("row 11: a push in backticks is unresolved", counts_doubt(cl(f"`{push}`")), True)
+        case("row 12: the override prefix does not hide the push", cl("ALLOW_CI_OVER_CAPACITY=1 " + push + " origin feat"),
+             [P5])
+        case("row 13: a push to a branch with no pull request does not count",
+             [s.counts for s in cl(push + " origin nopr")], [False])
+        case("row 13: a push to the default branch does not count", [s.counts for s in cl(push + " origin master")],
+             [False])
+        case("row 13: a delete does not count", [s.counts for s in cl(push + " origin :feat")], [False])
+        case("row 13: a tag does not count", [s.counts for s in cl(push + " origin v1")], [False])
+        case("row 14: a push to batch/x is a batch start", cl(push + " origin batch/x"),
+             [Start("batch", "batch/x", sha["batch/x"], True, none)])
+        case("row 15: a failed fetch counts", [s.counts for s in cl(push + " origin feat", cwd=w2)], [True])
+
+        def rc2(argv):
+            return (2, "", "merge-tree failed") if "merge-tree" in argv else real(argv)
+
+        case("row 15: merge-tree exit 2 counts", [s.counts for s in cl(push + " origin cfl", run=rc2)], [True])
+
+        def prs_with(m):
+            rows = [{"number": 5, "headRefName": "feat", "headRefOid": sha["feat"], "baseRefName": "master",
+                     "mergeable": m},
+                    {"number": 9, "headRefName": "cfl", "headRefOid": sha["cfl"], "baseRefName": "master", "mergeable": m}]
+            return gh_prs(lambda argv: (0, json.dumps(rows), ""))
+
+        case("row 16: the answer ignores mergeable (CONFLICTING, UNKNOWN, MERGEABLE; rows 5 and 7)",
+             [(cl(push + " origin feat", prs=prs_with(m)), cl(push + " origin cflfix:cfl", prs=prs_with(m)))
+              for m in ("CONFLICTING", "UNKNOWN", "MERGEABLE")], [([P5], [P7])] * 3)
+
+    if own("t3b"):
+        # rows 17-18: decide for a push at the limit
+        case("row 17: the own-run exception admits at the limit", decide(P5, [r101], [], 1), "ADMIT")
+        s18 = cl(push + " origin feat", runs=[r101, r103])
+        case("row 18: another pull request's run in flight refuses",
+             decide(s18[0], [r101, r103], [], 1) if isinstance(s18, list) and s18 else s18, "REFUSE")
+        s18b = cl(push + " origin feat", runs=[r101, r104])
+        case("row 18: a batch run in flight refuses",
+             decide(s18b[0], [r101, r104], [], 1) if isinstance(s18b, list) and s18b else s18b, "REFUSE")
+        case("row 18: below the limit the push is admitted", decide(P5, [r101, r103], [], 3), "ADMIT")
+
+        # rows 19-23
+        case("row 19: gh pr merge is never a start", cl("gh pr merge 12 --squash"), [])
+        case("row 19: batch-ci.py land is never a start", cl("python3 scripts/batch-ci.py land feat"), [])
+        calls = []
+
+        def recording(argv):
+            calls.append(list(argv))
+            return real(argv)
+
+        case("row 20: a command with none of the words starts nothing and runs nothing",
+             (cl("ls -la", run=recording), cl("git status", run=recording), calls), ([], [], []))
+        case("row 20: the trigger is read from the text given (no words: False; a push: True); no query runs",
+             (has_trigger("ls -la"), has_trigger(push + " origin feat"), classify("ls -la", str(w), PRS, [], recording),
+              calls), (False, True, [], []))
+        case("row 5: replaces is read from the runs given (none in flight: replaces nothing)",
+             classify(push + " origin feat", str(w), PRS, [], real),
+             [Start("push", "feat", sha["feat"], True, none)])
+        case("row 21: a push on a later line", cl("git add x\n" + push + " origin feat"), [P5])
+        hd = "<<'EOF'\n" + push + " origin feat\nEOF"
+        case("row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read",
+             [cl("cat " + hd), cl("cat " + hd + "\n" + push + " origin feat"), cl("bash " + hd),
+              cl("python3 - <<'EOF'\nsubprocess.run(['git','" + "pu" "sh'])\nEOF")],
+             [[U], [U, P5], [U], []])
+        case("row 23: & separates", cl("sleep 1 & " + push + " origin feat"), [P5])
+
+        # rows 24-34
+        case("row 24: timeout 60 is skipped", cl("timeout 60 " + push + " origin feat"), [P5])
+        case("row 24: env X=1 is skipped", cl("env X=1 gh pr create --fill"), [PC])
+        case("row 24: command is skipped", cl("command gh pr create"), [PC])
+        case("row 24 (r1 fold, R1-CL-B3): git -c k=v changes what git resolves, so it is not allow-listed",
+             counts_doubt(cl("git -c k=v " + push[4:] + " origin feat")), True)
+        case("row 25: git push --all is unresolved", counts_doubt(cl(push + " --all origin feat")), True)
+        case("row 25: git push --mirror is unresolved", counts_doubt(cl(push + " --mirror origin feat")), True)
+        case("row 25: git --git-dir=$D push is unresolved", counts_doubt(cl("git --git-dir=$D " + push[4:])), True)
+        case("row 26 (r1 fold, R1-CX-B1): several refspecs are not allow-listed: one counting start, nothing replaced",
+             cl(push + " origin feat other"), [Start("push", None, None, True, none)])
+        case("row 27: gh pr update-branch counts with the pull request's head", cl("gh pr update-branch 7"),
+             [Start("pr-update", "seven", sha["seven"], True, none)])
+        case("row 28: an unknown gh pr subcommand counts", counts_doubt(cl("gh pr frobnicate 7")), True)
+        case("row 28: an unknown gh run subcommand counts", counts_doubt(cl("gh run frobnicate 9")), True)
+        case("row 29: gh api by method (POST counts as api; GET is a read; -X PUT on a merge is unread)",
+             [cl("gh api repos/o/r/actions/runs/9/rerun -X POST"), cl("gh api repos/o/r/pulls"),
+              cl("gh api -X PUT repos/o/r/pulls/7/merge")],
+             [[Start("api", None, None, True, none)], [], [U]])
+        case("row 30: git commit -m with push in its message is unread", cl('git commit -m "' + "pu" 'sh fix"'), [U])
+        case("row 30: batch-ci.py plan --push has no trigger", cl("python3 scripts/batch-ci.py plan --" + "pu" "sh"), [])
+        case("row 30: batch-ci.py land feat has no trigger", cl("python3 scripts/batch-ci.py land feat"), [])
+        case("row 30: foo.py --push has no trigger", cl("python3 foo.py --" + "pu" "sh"), [])
+        prs31 = [OpenPR(5, "feat", sha["feat"], "other")]
+        case("row 31: a base ci.yml does not list starts no CI run",
+             [s.counts for s in cl(push + " origin feat", prs=prs31)], [False])
+        case("row 31: a ci.yml with no branches filter makes the same push count",
+             [s.counts for s in cl(push + " origin feat", prs=prs31, ci_yml=ci_open)], [True])
+        case("row 31: the base filter of the fixture ci.yml reads as [master]", pull_request_branches(ci.read_text()),
+             ["master"])
+        case("row 31: no branches filter reads as every base", pull_request_branches(ci_open.read_text()), None)
+        case("row 32 (first command): gh -R o/r pr create", cl("gh -R o/r pr create --fill"), [PC])
+        case("row 32 (second command): gh --repo=o/r pr create", cl("gh --repo=o/r pr create"), [PC])
+        case("row 32 (third command): gh pr -R o/r create", cl("gh pr -R o/r create"), [PC])
+        case("row 32 (fourth command): gh --frob pr create is doubt", counts_doubt(cl("gh --frob pr create")), True)
+        case("row 32 (fifth command): gh -R o/r pr list starts nothing", cl("gh -R o/r pr list"), [])
+        sync = Start("pr-update", "feat", None, True, none)
+        case("row 33 (first command): gh repo sync -b feat", cl("gh repo sync o/r -b feat"), [sync])
+        case("row 33 (second command): gh repo sync --branch feat", cl("gh repo sync o/r --branch feat"), [sync])
+        case("row 33 (third command): gh repo sync with no branch is doubt", counts_doubt(cl("gh repo sync")), True)
+        case("row 33 (fourth command): gh repo view starts nothing", cl("gh repo view"), [])
+        case("row 34 (first command): gh pr create carries the current branch and its tip", cl("gh pr create --fill"),
+             [PC])
+        case("row 34 (second command): gh pr create --head other", [(s.branch, s.counts) for s in
+                                                                     cl("gh pr create --head other --fill")],
+             [("other", True)])
+        case("row 34 (third command): gh pr ready 7 is PR 7's head", [(s.branch, s.counts) for s in cl("gh pr ready 7")],
+             [("seven", True)])
+        case("row 34 (fourth command): gh pr ready 99 (not in the query) is doubt", counts_doubt(cl("gh pr ready 99")),
+             True)
+        case("row 34 (fifth command): gh pr create on a detached HEAD is doubt", counts_doubt(cl("gh pr create", cwd=wd)),
+             True)
+
+        # rows 35-43: literal command lists
+        row35 = ["env -u FOO gh pr create --fill", "env -i gh pr create --fill", f"env -C {w} {push} origin feat",
+                 "env -S 'gh pr create --fill'", "env --frob gh pr create --fill", "nice -n 5 gh pr create"]
+        for i, c in enumerate(row35):
+            case(f"row 35 ({_ORD[i]} command): a wrapper option is not read, so it is unread", cl(c), [U])
+        case("row 35 (seventh command): env -u && ls has no trigger", cl("env -u && ls"), [])
+
+        row36 = ["sudo gh pr create --fill", "timeout -k 5 60 gh pr create", "bash -c 'gh pr create --fill'",
+                 "sh -c '" + push + " origin feat'", "time -p gh pr create", "command -p gh pr create",
+                 "xargs gh pr create", "/usr/local/bin/gh pr create --fill", 'eval "' + push + ' origin feat"',
+                 "ssh host 'cd r && " + push + "'", "f() { gh pr create; }; f", "( cd x && " + push + " origin feat )"]
+        for i, c in enumerate(row36):
+            case(f"row 36 ({_ORD[i]} command): a wrapper nobody listed is unread", all_unread(cl(c)), True)
+        case("row 36 (thirteenth command): if ...; then is skipped", cl("if " + push + " origin feat; then echo ok; fi"),
+             [P5])
+        case("row 36 (fourteenth command): ! is skipped", cl("! gh pr create --fill"), [PC])
+
+        row37 = ["echo 'gh pr create --fill' | sh", "echo '" + push + " origin feat' | cat | sh",
+                 "cat <<'EOF' | bash\ngh pr create --fill\nEOF", "git log --grep " + "pu" "sh | xargs echo",
+                 "bash <(echo '" + push + " origin feat')", 'eval "$(echo ' + push + ' origin feat)"',
+                 'git commit -m "fix `' + push + ' origin feat`"']
+        for i, c in enumerate(row37):
+            case(f"row 37 ({_ORD[i]} command): output something executes counts", all_counts(cl(c)), True)
+
+        row38 = ["gh x-alias 7", "gh pr view 7 --frob", "gh pr view 7 --web", "gh api -X GET repos/o/r/pulls",
+                 "gh api repos/o/r/pulls --cache 1h", "GH_PAGER=sh gh pr view 7", "G=gh; $G pr create",
+                 "python3 scripts/batch-ci.py plan --" + "pu" "sh && gh pr list",
+                 "python3 scripts/batch-ci.py plan --pu && gh pr list"]
+        for i, c in enumerate(row38):
+            case(f"row 38 ({_ORD[i]} command): a proof is narrow, so it counts", all_counts(cl(c)), True)
+
+        row39 = ["PR=$(gh pr view 7 --json number -q .number)", 'echo "PR is $(gh pr view 7 --json url -q .url)"',
+                 "gh pr checks 7 --json name | jq .",
+                 'until [ "$(gh pr checks 7 --json bucket -q length)" = 0 ]; do sleep 30; done',
+                 "gh api repos/o/r/pulls --jq '.[].number'", "gh run list -w CI -L 5", "gh -R o/r pr diff 7 --name-only",
+                 "gh issue view 12 --json body -q .body", "cd /x && gh run view 9 --log-failed | tail -50",
+                 "gh pr merge 7 --squash --match-head-commit abc123", "gh run cancel 9", "gh repo view",
+                 "python3 scripts/batch-ci.py status batch/x && gh pr list"]
+        for i, c in enumerate(row39):
+            case(f"row 39 ({_ORD[i]} command): the proof holds, no start", cl(c), [])
+
+        row40 = ["rg -n '" + push + "' docs", "grep '" + push + "' file", 'git commit -m "gh pr create later"',
+                 "git -c k=v commit -m '" + "pu" "sh fix'", "git stash " + "pu" "sh -m wip", "echo 'see gh pr view'",
+                 "python3 x.py --pr $(gh pr view 7 --json number -q .number)", "git fetch origin && gh pr view 7",
+                 "gh pr view 7 --json body > out.json", "gh issue create --body x", "gh pr comment 7 --body x",
+                 "pgrep -f 'gh pr checks 7'", "cat > f <<'EOF'\n" + push + " origin feat\nEOF"]
+        for i, c in enumerate(row40):
+            got = cl(c)
+            case(f"row 40 ({_ORD[i]} command): the price of P18 is unread",
+                 isinstance(got, list) and bool(got) and all(s == U for s in got), True)
+
+        row41 = ["hub pull-request", "ls -la", "npm test", "python3 scripts/check-docs.py", "echo $HOME", "ls *",
+                 "git checkout gh-pages", "git remote set-url --" + "pu" "sh origin x", "echo high", "bash deploy.sh",
+                 r"echo $'\q'", "G=gi; ${G}t " + "pu" "sh origin feat"]
+        for i, c in enumerate(row41):
+            case(f"row 41 ({_ORD[i]} command): no trigger, no start", (has_trigger(c), cl(c)), (False, []))
+
+        row42 = ["git commit -a -m '" + push + " origin HEAD:refs/heads/feat2' && git log -1 --format=%s | sh",
+                 "git commit -a -m '" + push + " origin HEAD:refs/heads/feat' && GIT_EDITOR=sh git commit --amend",
+                 "git grep --open-files-in-pager='sh -c \"" + push + " origin feat\"' needle",
+                 "gh pr view 7 --json body -q .body | sh", "gh issue view 7 --json body -q .body | bash",
+                 'X=$(gh pr view 7 --json body -q .body); echo "$X" | sh',
+                 'X=$(gh pr view 7 --json body -q .body); eval "$X"',
+                 "X=$(gh api x --jq '\"" + push + "\"'); $X", "gh pr list | xargs -n1 sh -c",
+                 "gh pr view 7 --json body -q .body | python3 -", "bash <(gh pr view 7 --json body -q .body)",
+                 "gh pr view 7 --json body -q .body > x.sh", "gh pr view 7 --json body -q .body | tee x.sh",
+                 "gh pr view 7 && (sh x)", "echo '" + push + " origin feat' > x.sh; bash x.sh",
+                 "gh config set pager 'sh -c \"" + push + "\"'; gh pr list",
+                 "gh repo clone o/r -- --upload-pack='" + push + " origin feat'"]
+        for i, c in enumerate(row42):
+            case(f"row 42 ({_ORD[i]} command): an executor anywhere leaves no proof", all_counts(cl(c)), True)
+
+        row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
+                 '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
+                 r"G\H pr create --fill", r"$'\x67h' pr create --fill", r"$'\147h' pr create",
+                 r"$'\x67it' pu$'\x73'h origin feat", "# $'\n" + r"g$'\x68' pr create --fill",
+                 "# x\\\n" + r"g$'\x69't " + P + " origin feat", r"g$'\x69'\t " + P + " origin feat",
+                 "g$\\\n" + r"'\x68' pr create --fill", "git pu$\\\n" + r"'\x73'h origin feat",
+                 r"g$'\c@junk'h pr create", r"g$'\0junk'h pr create", r"g$'\000junk'h pr create",
+                 r"g$'\x00junk'h pr create", r"g$'\u0000junk'h pr create", r"# \0" + "\n" + r"g$'\c@x'h pr create",
+                 r"g$'\c@\'q'h pr create", r"`g$'\\x68' pr create`", r"`g$'\\150' pr create`",
+                 r"`$'\\x67\\x68' pr create`", r"`g$'\\c@junk'h pr create`", r"`gi$'\\x74' " + P + " origin feat`",
+                 r"echo `echo \`g$'\\\\x68' pr create\``", r'''x="`g$'\\x68' pr create`"''',
+                 r'''x="`\"g\"$'\\x68' pr create`"''']
+        for i, c in enumerate(row43):
+            case(f"row 43 ({_ORD[i]} command): a literal spelling of a start triggers and counts",
+                 (has_trigger(c), all_counts(cl(c))), (True, True))
+        # CI fold (PR #701, Ubuntu bash 5): bash 5 decodes `$'\Uffffffff'` to NOTHING (row 45 on CI: `printf %s
+        # $'g\Uffffffffh'` printed `gh`), so reading B also reads an invalid \u/\U escape as EMPTY.
+        for name, c in (("a \\U escape past 0x7fffffff, empty under bash 5 (CI-measured)", r"g$'\Uffffffff'h pr create"),
+                        ("the first \\U value past U+10FFFF", r"g$'\U00110000'h pr create"),
+                        ("a \\u surrogate", r"g$'\ud800'h pr create"),
+                        ("an empty \\U escape, then a NUL run truncated", r"g$'\Uffffffff\0junk'h pr create")):
+            case(f"row 43 (bash 5, {name}): triggers and counts", (has_trigger(c), all_counts(cl(c))), (True, True))
+        case("row 41 (bash 5): echo $'\\Uffffffff' still has no trigger", has_trigger(r"echo $'\Uffffffff'"), False)
+        case("row 41 (bash 5): U+10FFFF itself is valid, decoded, and splits g from h",
+             has_trigger(r"g$'\U0010ffff'h pr create"), False)
+
+        # Round-1 fold (build-811-t3): only an ALLOW-LISTED update shape may replace its own run. Every reviewer probe
+        # that failed open, each a counting start with no replaces now (R1-CL-B1..B4, R1-CX-B1/B2, R1-CL-H2).
+        fold = [("R1-CL-B1", push + " origin @"), ("R1-CL-B2", push + " origin heads/feat"),
+                ("R1-CL-B2", push + " origin feat:heads/feat"),
+                ("R1-CL-B3", "git -c " + P + ".default=matching " + P + " origin"),
+                ("R1-CL-B3", "git -c remote.origin." + P + "=refs/heads/other:refs/heads/other " + P + " origin"),
+                ("R1-CL-B3", "GIT_CONFIG_PARAMETERS=\"'" + P + ".default=matching'\" " + push + " origin"),
+                ("R1-CL-B3", "git -c k=v " + P + " origin feat"), ("R1-CL-B3", "git --config-env=a=B " + P + " origin feat"),
+                ("R1-CL-B4", "pushd ../w2 && " + push + " origin HEAD"), ("R1-CL-B4", "builtin cd ../w2 && " + push),
+                ("R1-CL-B4", "export GIT_DIR=/other/.git; " + push + " origin HEAD"),
+                ("R1-CL-B4", "GIT_DIR=/other/.git " + push + " origin HEAD"),
+                ("R1-CL-B4", "GIT_WORK_TREE=/x " + push + " origin feat"),
+                ("R1-CL-L1", "git --git-dir=/other/.git " + P + " origin feat"),
+                ("R1-CL-L1", "git --work-tree=/x " + P + " origin feat"),
+                ("R1-CX-B1", push + " origin"), ("R1-CX-B1", push), ("R1-CL-H2", push + " gh feat"),
+                ("row 26", push + " origin feat other"), ("env", "env X=1 " + push + " origin feat"),
+                ("assignment", "X=1; " + push + " origin feat"), ("checkout", "git checkout other && " + push + " origin HEAD"),
+                ("commit", "git commit -qm x && " + push + " origin feat"),
+                ("config", "git config remote.origin." + P + " x && " + push + " origin feat"),
+                ("substitution", "true $(git config x y) && " + push + " origin feat"),
+                ("loop", "for i in 1 2; do " + push + " origin HEAD; cd ../w2; done"),
+                ("function", "f() { cd ../w2; }; f; " + push + " origin HEAD"), ("write", "echo x >> y && " + push + " origin feat"),
+                ("refs/tags", push + " origin refs/tags/v1"), ("glob name", push + " origin 'fe*t'"),
+                ("two names", push + " origin feat:other:x")]
+        for i, (fid, c) in enumerate(fold):
+            case(f"fold r1 ({fid}, {_ORD[i % len(_ORD)]}): not allow-listed, so a counting start that replaces nothing",
+                 counts_doubt(cl(c)) and all(not s.replaces for s in cl(c)), True)
+        case("fold r1 (loop): a while loop whose head is inert still repeats the update after a cd, so it is not allow-listed",
+             counts_doubt(cl("while true; do " + push + " origin HEAD; cd ../w2; done")), True)
+        # probes from the independent build of Task 3 (70522919): each a counting start that replaces nothing
+        dup = [push + " origin feat:HEAD", push + " origin feat:", push + " origin nosuch", push + " origin HEAD:",
+               "cd ../w3; " + push + " origin HEAD", "python3 - <<X\n$(gh pr create --fill)\nX",
+               "echo $(" + push + " origin feat)", push + " origin feat:refs/heads/HEAD", push + " origin :",
+               "cd ../w3 && true; " + push + " origin HEAD", "cd ../w3 || " + push + " origin HEAD",
+               "python3 - <<X\n`gh pr create --fill`\nX"]
+        for i, c in enumerate(dup):
+            case(f"fold r1 (independent build, {_ORD[i]}): counts and replaces nothing",
+                 [bool(cl(c)), all(s.counts and not s.replaces for s in cl(c))], [True, True])
+    if own("t3c"):
+        # r3 fold: a cd is trusted only on an `&&` chain from the start of the line (R3-CL-B2), to a path bash resolves
+        # without CDPATH (R3-CL-M1), in this shell (the directory class: `!` and program wrappers run it elsewhere). Each
+        # form was measured with bash 3.2; every refused form counts and replaces nothing (over-counting, allowed).
+        P8 = Start("push", "other", sha["other"], True, frozenset({103}))
+        case("fold r3 (R3-CL-B2): control: a cd joined by && moves the push to that clone",
+             cl("cd ../w3 && " + push + " origin HEAD"), [P8])
+        for i, c in enumerate(["echo | cd ../w3 && ", "true || cd ../w3 && ", "false || cd ../w3 && ", "cd ../w3 | cat && "]):
+            case(f"fold r3 (R3-CL-B2, {_ORD[i]}): a cd reached through | or || is not trusted: counts, replaces nothing",
+                 counts_doubt(cl(c + push + " origin HEAD")), True)
+        case("fold r3 (R3-CL-M1): a bare cd sub may follow CDPATH, so it counts and replaces nothing",
+             counts_doubt(cl("cd sub && " + push + " origin HEAD", cwd=w3)), True)
+        case("fold r3 (R3-CL-M1): cd ./sub skips CDPATH and moves the push", cl("cd ./sub && " + push + " origin HEAD", cwd=w3),
+             [P5])
+        for i, c in enumerate(["! cd ../w3 && ", "nohup cd ../w3 && ", "nice cd ../w3 && ", "timeout 5 cd ../w3 && "]):
+            case(f"fold r3 (directory class, {_ORD[i]}): a cd behind ! or a program wrapper leaves this shell where it was",
+                 counts_doubt(cl(c + push + " origin HEAD")), True)
+        case("fold r3 (directory class): command, time and { keep a cd in this shell",
+             [cl(c) for c in ("command cd ../w3 && " + push + " origin HEAD", "time cd ../w3 && " + push + " origin HEAD",
+                              "{ cd ../w3 && " + push + " origin HEAD; }")], [[P8]] * 3)
+        refused = ["cd - && ", "cd && ", "cd ~ && ", "cd ~/w3 && ", "popd && ", "pushd ../w3 && ", "cd -P ../w3 && ",
+                   "cd -L ../w3 && ", "(cd ../w3) && ", "x=$(cd ../w3) && ", "cd ../w3 & ", "{ cd ../w3; } && ",
+                   "echo; cd ../w3 && "]
+        for i, c in enumerate(refused):
+            case(f"fold r3 (directory class, already refused, {_ORD[i]}): counts and replaces nothing",
+                 counts_doubt(cl(c + push + " origin HEAD")), True)
+        g(w, "config", "remote.origin." + P, "refs/heads/feat:refs/heads/other")
+        case("fold r1 (src-only): remote.origin.push maps feat elsewhere, so `feat` is not allow-listed",
+             counts_doubt(cl(push + " origin feat")), True)
+        case("fold r1 (src-only): an explicit destination does not read remote.origin.push", cl(push + " origin HEAD:feat"),
+             [P5])
+        g(w, "config", "--unset", "remote.origin." + P)
+        g(w, "config", "branch.feat.merge", "refs/heads/other")
+        case("fold r1 (src-only): branch.feat.merge names another branch, so `feat` is not allow-listed",
+             counts_doubt(cl(push + " origin refs/heads/feat")), True)
+        g(w, "config", "--unset", "branch.feat.merge")
+        allowed = [push + " origin feat", push + " origin +feat", push + " origin refs/heads/feat", push + " origin feat:feat",
+                   push + " origin HEAD:feat", push + " origin HEAD", push + " origin HEAD:refs/heads/feat",
+                   "git add x && " + push + " origin feat", "ALLOW_CI_OVER_CAPACITY=1 command " + push + " -u origin feat"]
+        case("fold r1: each allow-listed shape replaces its own run", [cl(c) for c in allowed], [[P5]] * len(allowed))
+        case("fold r1: a delete by --delete does not count", [s.counts for s in cl(push + " --delete origin feat")], [False])
+        gone = {"pushd ../w2 && gh pr create --fill": "pushd", "builtin cd ../w2 && gh pr create --fill": "builtin cd"}
+        for c, what in gone.items():
+            case(f"fold r1 (R1-CL-B4): after {what} the directory is not known, so gh pr create is doubt",
+                 counts_doubt(cl(c)), True)
+        case("fold r1 (R1-CL-B4): command cd moves the directory the reader models", cl("command cd . && gh pr create --fill"),
+             [PC])
+        xa = ["echo " + P + " origin feat | xargs git",
+              "printf '%s\\n' " + P + " origin feat | xargs git", "echo " + P + " | xargs -I{} git {} origin feat",
+              "cat args | xargs git", "ls | parallel git", "find . -exec git {} ';'"]
+        for i, c in enumerate(xa):
+            case(f"fold r1 (R1-CX-B2, {_ORD[i]}): git fed by xargs/parallel/find is a counting unread start",
+                 (has_trigger(c), cl(c)), (True, [U]))
+        py = "python3 - <<'X' | sh\nprint(\"gh pr create --fill\")\nX"
+        case("fold r1 (R1-CL-M1): an interpreter's body that reaches a shell counts", cl(py), [U])
+        case("fold r1 (R1-CL-M1): ... even when another segment holds a start", cl(py + "\n" + push + " origin feat"),
+             [Start("push", None, None, True, none), U])
+        case("fold r1 (R1-CL-M1): an interpreter's body that reaches no shell is still not read (row 22)",
+             cl("python3 - <<'X'\nprint(\"gh pr create --fill\")\nX"), [])
+        case("fold r1 (R1-CL-H1): at the limit, a live reservation refuses the own-run exception",
+             decide(P5, [r101], ["a reservation"], 1), "REFUSE")
+
+    if own("t3d"):
+        # r2 fold (R2-CX-B1): the allow-listed shape replaces only when origin's push destination is the repository the
+        # gate queries (gh's, in the starting directory). Each configuration below was measured with real git 2.49.
+        elsewhere = str(T / "elsewhere.git")
+        g(T, "init", "-q", "--bare", elsewhere)
+        U_ = "url." + elsewhere + "."
+        for fid, keys in (("a push URL to another repository", [("remote.origin.pushurl", elsewhere)]),
+                          ("a pushInsteadOf rewrite to another repository", [(U_ + "pushInsteadOf", str(origin))]),
+                          ("two push URLs", [("remote.origin.pushurl", str(origin)), ("remote.origin.pushurl", str(origin))]),
+                          ("push.recurseSubmodules on-demand", [("push.recurseSubmodules", "on-demand")]),
+                          ("submodule.recurse true", [("submodule.recurse", "true")])):
+            for k, v in keys:
+                g(w, "config", "--add", k, v)
+            case(f"fold r2 (R2-CX-B1): {fid}: counts and replaces nothing", cl(push + " origin feat"), [P5x])
+            for k in dict(keys):
+                g(w, "config", "--unset-all", k)
+        case("fold r2 (R2-CX-B1): push.recurseSubmodules no still replaces",
+             (g(w, "config", "push.recurseSubmodules", "no"), cl(push + " origin feat"),
+              g(w, "config", "--unset", "push.recurseSubmodules"))[1], [P5])
+
+        def failing(word):
+            return lambda argv: (128, "", "fatal") if word in argv else real(argv)
+        case("fold r2 (R2-CX-B1): the push URL read failing replaces nothing",
+             cl(push + " origin feat", run=failing("--push")), [P5x])
+        case("fold r2 (R2-CX-B1): the queried repository's read failing replaces nothing",
+             cl(push + " origin feat", run=failing("--get-regexp")), [P5x])
+        old = os.environ.pop("GH_REPO", None)
+        os.environ["GH_REPO"] = "o/r"
+        case("fold r2 (R2-CX-B1): GH_REPO names the queried repository instead, so nothing is replaced",
+             cl(push + " origin feat"), [P5x])
+        os.environ.pop("GH_REPO")
+        if old is not None:
+            os.environ["GH_REPO"] = old
+        g(w, "remote", "add", "up", elsewhere)
+        case("fold r2 (R2-CX-B1): a second remote and no gh default: gh may query it, so nothing is replaced",
+             cl(push + " origin feat"), [P5x])
+        g(w, "config", "remote.origin.gh-resolved", "base")
+        case("fold r2 (R2-CX-B1): ... with origin as gh's default it replaces", cl(push + " origin feat"), [P5])
+        g(w, "config", "--unset", "remote.origin.gh-resolved")
+        g(w, "config", "remote.up.gh-resolved", "base")
+        case("fold r2 (R2-CX-B1): ... with the other remote as gh's default, nothing is replaced",
+             cl(push + " origin feat"), [P5x])
+        g(w, "remote", "remove", "up")
+        g(T, "clone", "-q", str(origin), str(T / "wx"))
+        g(T / "wx", "checkout", "-q", "feat")
+        g(T / "wx", "remote", "set-url", "origin", elsewhere)
+        case("fold r2 (R2-CX-B1): a clone the command moves to, whose origin is another repository, replaces nothing",
+             [(s.branch, s.counts, s.replaces) for s in cl("cd ../wx && " + push + " origin feat")], [("feat", True, none)])
+
+        forms = [("https://github.com/Owner/Repo.git", "git@github.com:owner/repo"),
+                 ("ssh://git@github.com/owner/repo.git", "https://github.com/OWNER/REPO/"),
+                 ("git@github.com:owner/repo.git", "ssh://git@github.com:22/owner/repo")]
+        for i, (fetch_url, push_url) in enumerate(forms):
+            g(w, "remote", "set-url", "origin", fetch_url)
+            g(w, "config", "remote.origin.pushurl", push_url)
+            case(f"fold r2 (R2-CX-B1, {_ORD[i]}): the same repository in another URL form still replaces",
+                 cl(push + " origin feat", run=nofetch), [P5])
+            g(w, "config", "remote.origin.pushurl", "https://github.com/owner/other.git")
+            case(f"fold r2 (R2-CX-B1, {_ORD[i]}): another repository on the same host replaces nothing",
+                 cl(push + " origin feat", run=nofetch), [P5x])
+            g(w, "config", "--unset", "remote.origin.pushurl")
+    if own("t3e"):
+        # r3 fold (R3-CL-H1): git connects to the host BEFORE a `#` or `?` (measured by the reviewer through a loopback
+        # proxy), so a URL that parses only loosely must name no repository at all
+        g(w, "remote", "set-url", "origin", "https://github.com/owner/repo")
+        for i, url in enumerate(("https://evil.com#@github.com/owner/repo", "https://evil.com?@github.com/owner/repo")):
+            g(w, "config", "remote.origin.pushurl", url)
+            case(f"fold r3 (R3-CL-H1, {_ORD[i]}): a push URL whose host hides behind # or ? replaces nothing",
+                 cl(push + " origin feat", run=nofetch), [P5x])
+            g(w, "config", "--unset", "remote.origin.pushurl")
+        for name, url in (("# before the @", "https://evil.com#@github.com/owner/repo"),
+                          ("? before the @", "https://evil.com?@github.com/owner/repo"),
+                          ("a backslash before the @", "ssh://evil.com\\@github.com/owner/repo"),
+                          ("a password (refused: no gain from reading one, and a `:` in userinfo is the port's spelling)",
+                           "https://user:pw@github.com/owner/repo"),
+                          ("a percent-encoded host", "https://github%2Ecom/owner/repo"),
+                          ("a port that is not the scheme's own", "https://github.com:8443/owner/repo"),
+                          ("a scheme git does not push over", "ftp://github.com/owner/repo"),
+                          ("a query", "https://github.com/owner/repo?x=1"), ("a fragment", "https://github.com/owner/repo#x"),
+                          ("a relative path (each clone resolves it against itself)", "../origin.git"),
+                          ("three path parts", "https://github.com/owner/repo/extra")):
+            case(f"fold r3 (R3-CL-H1): {name} names no repository", _repo_key(url), None)
+        case("fold r3 (R3-CL-H1): the ssh, scp-like, https and git forms name one repository",
+             [_repo_key(u) for u in ("ssh://git@github.com/Owner/Repo.git", "git@github.com:owner/repo.git",
+                                     "https://github.com/owner/repo/", "git://github.com/owner/repo", "github.com:owner/repo",
+                                     "https://user@github.com:443/owner/repo",
+                                     "git@github.com:owner/repo/")], ["github.com/owner/repo"] * 7)
+        case("fold r3 (R3-CL-H1): an absolute local path names itself", _repo_key(str(origin) + "\n"), str(origin))
+        # r4 fold (R4-CX-B1): a local path is a FILE NAME, so whitespace is part of it. Git keeps a trailing space, a
+        # trailing tab and a leading space in a push URL (measured, git 2.49), and pushes to that other directory.
+        home = T / "home.git"
+        g(T, "init", "-q", "--bare", str(home))
+        g(w, "remote", "set-url", "origin", str(home))
+        for name, url in (("a trailing space", str(home) + " "), ("a trailing tab", str(home) + "\t"),
+                          ("a leading space", " " + str(home))):
+            if not url.startswith(" "):
+                g(T, "init", "-q", "--bare", url)                         # a second, real repository at that path
+            g(w, "config", "remote.origin.pushurl", url)
+            got = cl(push + " origin feat", run=nofetch)
+            if not url.startswith(" "):
+                g(w, "pu" "sh", "-q", "origin", "feat")                  # git really sends it to the OTHER repository
+                got = (got, g(url, "rev-parse", "-q", "--verify", "refs/heads/feat") == sha["feat"],
+                       subprocess.run(["git", "-C", str(home), "rev-parse", "-q", "--verify", "refs/heads/feat"],
+                                      capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode != 0)
+                want = ([P5x], True, True)
+            else:
+                want = [P5x]
+            case(f"fold r4 (R4-CX-B1): a push URL differing from origin only by {name} replaces nothing", got, want)
+            g(w, "config", "--unset", "remote.origin.pushurl")
+        g(w, "config", "remote.origin.pushurl", str(home))
+        case("fold r4 (R4-CX-B1): control: the identical local push URL replaces", cl(push + " origin feat", run=nofetch),
+             [P5])
+        g(w, "config", "--unset", "remote.origin.pushurl")
+        case("fold r4 (R4-CX-B1): only the one record-ending newline is dropped, every other character kept",
+             [_repo_key(u) for u in ("/r/x.git \n", "/r/x.git\t\n", " /r/x.git\n", "/r/x.git\n\n", "/r/x.git")],
+             ["/r/x.git ", "/r/x.git\t", None, None, "/r/x.git"])
+        case("fold r4 (R4-CX-B1): two records name no repository, even when both are the same path",
+             _repo_key("/r/x.git\n/r/x.git\n"), None)
+        g(w, "remote", "set-url", "origin", str(origin))
+        case("fold r2 (R2-CX-B1): the fixture's origin is restored, and replaces again", cl(push + " origin feat"), [P5])
+
+        # rows 44-45: the trigger against bash itself
+        got = _rows_44_45()
+        case("row 44: base generator, seed 811 (at least 500 started, 0 missed)", got["base"], True)
+        case("row 44: extended generator, seed 1111 (at least 500 started, 0 missed outside xargs)", got["ext"], True)
+        case("row 45: decoder differential (no escape form loses a start letter)", got["diff"], True)
 
 
 # Rows 44 and 45 run each generated command through bash. Bash's answers depend only on bash and the command, never
@@ -3745,13 +3817,16 @@ print(json.dumps(rows))
 '''
 
 
-def _task4_cases(case) -> None:
+def _task4_cases(case, part: str = "all") -> None:
     """Task 4: the reservation, under one lock. Real lock files and real git fixtures in a temporary directory outside
     the repository. Rows 1-3, 6, 16-18 run the REAL CLI as processes with a fake `gh` executable on a PATH of its
     own directory and git's; the others call the same code in this process with an injected `gh`."""
     import shutil
     import tempfile
     import threading
+
+    def own(name):                                                  # the cases of `part` (t4a..t4e); "all" runs all
+        return part in ("all", name)
 
     T = Path(tempfile.mkdtemp())
     AT = 1796346000.0                                              # 2026-12-04T01:00:00Z
@@ -3803,8 +3878,9 @@ def _task4_cases(case) -> None:
     fake_gh.chmod(0o755)
     gitdir = os.path.dirname(shutil.which("git") or "/usr/bin/git")
     PATH = f"{bindir}{os.pathsep}{gitdir}"
-    case("T4 row 18: the case PATH reaches the fixture's fake gh, never another",
-         shutil.which("gh", path=PATH), str(fake_gh))
+    if own("t4a"):
+        case("T4 row 18: the case PATH reaches the fixture's fake gh, never another",
+             shutil.which("gh", path=PATH), str(fake_gh))
 
     def world(name, data):
         f = T / f"{name}.json"
@@ -3830,71 +3906,95 @@ def _task4_cases(case) -> None:
 
     empty = world("empty", {"runs": [], "prs": []})
 
-    # row 17 first, in the background: a live process holds the lock and never releases it (it exits by itself after
-    # 120 s, so a crash of this suite leaves no holder behind; the case kills it first)
-    r17 = repo("r17")
-    lock17 = resfile(r17).parent / "lock"
-    lock17.parent.mkdir(parents=True)
-    holder = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time\nf=open(sys.argv[1],'a')\n"
-                               "fcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(120)\n",
-                               str(lock17)], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
-    holder.stdout.readline()
-    got17 = {}
+    if own("t4a"):
+        # row 17 first, in the background: a live process holds the lock and never releases it (it exits by itself after
+        # 120 s, so a crash of this suite leaves no holder behind; the case kills it first)
+        r17 = repo("r17")
+        lock17 = resfile(r17).parent / "lock"
+        lock17.parent.mkdir(parents=True)
+        holder = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time\nf=open(sys.argv[1],'a')\n"
+                                   "fcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(120)\n",
+                                   str(lock17)], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
+        holder.stdout.readline()
+        got17 = {}
 
-    def ask17():
-        t0 = time.monotonic()
-        got17["r"] = cli(r17, empty, "--ask", "pr-create", "--branch", "a", timeout=LOCK_DEADLINE_S + 20)
-        got17["s"] = time.monotonic() - t0
-    th17 = threading.Thread(target=ask17)
-    th17.start()
+        # The asker is the real CLI, `main` in its own process, with the lock deadline set to D17 instead of
+        # LOCK_DEADLINE_S, so the case waits seconds, not the production quarter minute (S1 Task 4 speed fold).
+        # `_locked` reads the module's LOCK_DEADLINE_S when it is called, so the wait below is measured against the
+        # deadline this process was given; nothing in the production entry reads D17.
+        D17 = 2.0
+        asker17 = ("import importlib.util, sys\n"
+                   "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
+                   "s.loader.exec_module(m)\n"
+                   "m.LOCK_DEADLINE_S = float(sys.argv[2])\n"
+                   "sys.exit(m.main(sys.argv[3:]))\n")
 
-    # rows 1-2
-    r1 = repo("r1")
-    rc, out = cli(r1, empty, "--ask", "pr-create", "--branch", "a")
-    recs = records(r1) or []
-    case("T4 row 1: an admit is rc 0 and records one reservation for a, seen empty",
-         (rc, [(x["branch"], x["kind"], x["seen"]) for x in recs], len(recs) == 1 and recs[0]["id"] in out),
-         (0, [("a", "pr-create", [])], True))
-    rc, out = cli(r1, empty, "--ask", "pr-create", "--branch", "b")
-    case("T4 row 2: a live reservation counts: a second ask with GitHub showing nothing is rc 1", rc, 1)
+        def ask17():
+            t0 = time.monotonic()
+            try:
+                r = subprocess.run([sys.executable, "-c", asker17, script, str(D17), "--ask", "pr-create", "--branch",
+                                    "a"], cwd=r17, env=env(empty), capture_output=True, text=True,
+                                   stdin=subprocess.DEVNULL, timeout=D17 + 20)
+                got17["r"] = r.returncode, r.stdout + r.stderr
+            except subprocess.TimeoutExpired:
+                got17["r"] = "timeout", ""
+            got17["s"] = time.monotonic() - t0
+        th17 = threading.Thread(target=ask17)
+        th17.start()
 
-    # row 3: 20 repeats, each two real processes started together from two linked worktrees of one clone
-    pairs = []
-    for i in range(20):
-        p = repo(f"r3-{i}")
-        g(p, "worktree", "add", "-q", str(T / f"r3-{i}-wt"))
-        pairs.append((p, T / f"r3-{i}-wt"))
+    if own("t4a"):
+        # rows 1-2
+        r1 = repo("r1")
+        rc, out = cli(r1, empty, "--ask", "pr-create", "--branch", "a")
+        recs = records(r1) or []
+        case("T4 row 1: an admit is rc 0 and records one reservation for a, seen empty",
+             (rc, [(x["branch"], x["kind"], x["seen"]) for x in recs], len(recs) == 1 and recs[0]["id"] in out),
+             (0, [("a", "pr-create", [])], True))
+        rc, out = cli(r1, empty, "--ask", "pr-create", "--branch", "b")
+        case("T4 row 2: a live reservation counts: a second ask with GitHub showing nothing is rc 1", rc, 1)
 
-    def start(cwd):
-        return subprocess.Popen([sys.executable, script, "--ask", "pr-create", "--branch", cwd.name], cwd=cwd,
-                                env=env(empty), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                stdin=subprocess.DEVNULL)
-    procs = [(start(a), start(b)) for a, b in pairs]
-    rcs = []
-    for a, b in procs:
-        try:
-            rcs.append(sorted((a.wait(timeout=60), b.wait(timeout=60))))
-        except subprocess.TimeoutExpired:
-            a.kill(), b.kill()
-            rcs.append("timeout")
-    case("T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 20 of 20 repeats",
-         sum(1 for x in rcs if x == [0, 1]), 20)
+    if own("t4b"):
+        # row 3: 5 repeats, each two real processes started together from two linked worktrees of one clone. 5, not
+        # the plan's 20 (S1 Task 4 speed fold): with the flock removed or made shared, EVERY repeat went red (0 of 20
+        # passed, in each of 4 runs), so one repeat already kills those mutants and five keep a margin for a lock that
+        # fails only sometimes; each repeat costs two interpreters and twelve fake-gh processes.
+        pairs = []
+        for i in range(5):
+            p = repo(f"r3-{i}")
+            g(p, "worktree", "add", "-q", str(T / f"r3-{i}-wt"))
+            pairs.append((p, T / f"r3-{i}-wt"))
 
-    # rows 6 and 16: a corrupt file, then --repair
-    r6 = repo("r6")
-    f6 = resfile(r6)
-    f6.parent.mkdir(parents=True)
-    f6.write_bytes(b"not json")
-    rc, out = cli(r6, empty, "--ask", "pr-create", "--branch", "a")
-    case("T4 row 6: a corrupt file is rc 2 naming the file, --repair and NOT RUN; its bytes unchanged",
-         (rc, str(f6) in out, "--repair" in out, "NOT RUN" in out, f6.read_bytes()), (2, True, True, True, b"not json"))
-    rc, out = cli(r6, empty, "--repair")
-    kept = sorted(f6.parent.glob("ci-reservations.json.corrupt-*"))
-    case("T4 row 16: --repair keeps the old bytes in ci-reservations.json.corrupt-<epoch> and starts []",
-         (rc, [k.read_bytes() for k in kept], records(r6), bool(kept) and all(str(k) in out for k in kept)),
-         (0, [b"not json"], [], True))
-    rc, _ = cli(r6, empty, "--ask", "pr-create", "--branch", "a")
-    case("T4 row 16: after --repair an ask works", rc, 0)
+        def start(cwd):
+            return subprocess.Popen([sys.executable, script, "--ask", "pr-create", "--branch", cwd.name], cwd=cwd,
+                                    env=env(empty), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    stdin=subprocess.DEVNULL)
+        procs = [(start(a), start(b)) for a, b in pairs]
+        rcs = []
+        for a, b in procs:
+            try:
+                rcs.append(sorted((a.wait(timeout=60), b.wait(timeout=60))))
+            except subprocess.TimeoutExpired:
+                a.kill(), b.kill()
+                rcs.append("timeout")
+        case("T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 5 of 5 repeats",
+             sum(1 for x in rcs if x == [0, 1]), 5)
+
+    if own("t4a"):
+        # rows 6 and 16: a corrupt file, then --repair
+        r6 = repo("r6")
+        f6 = resfile(r6)
+        f6.parent.mkdir(parents=True)
+        f6.write_bytes(b"not json")
+        rc, out = cli(r6, empty, "--ask", "pr-create", "--branch", "a")
+        case("T4 row 6: a corrupt file is rc 2 naming the file, --repair and NOT RUN; its bytes unchanged",
+             (rc, str(f6) in out, "--repair" in out, "NOT RUN" in out, f6.read_bytes()), (2, True, True, True, b"not json"))
+        rc, out = cli(r6, empty, "--repair")
+        kept = sorted(f6.parent.glob("ci-reservations.json.corrupt-*"))
+        case("T4 row 16: --repair keeps the old bytes in ci-reservations.json.corrupt-<epoch> and starts []",
+             (rc, [k.read_bytes() for k in kept], records(r6), bool(kept) and all(str(k) in out for k in kept)),
+             (0, [b"not json"], [], True))
+        rc, _ = cli(r6, empty, "--ask", "pr-create", "--branch", "a")
+        case("T4 row 16: after --repair an ask works", rc, 0)
 
     # ---- the in-process half: the same code, an injected gh, real git and real locks ----
     state = {"runs": [], "prs": [], "fail": False}
@@ -3923,475 +4023,481 @@ def _task4_cases(case) -> None:
         if prs is not None:
             state["prs"] = prs
 
-    # row 4
-    r4 = repo("r4")
-    setw()
-    ask(r4, "--ask", "pr-create", "--branch", "a")
-    setw([row(1, "a", created=AT + 10)])
-    rc, _ = ask(r4, "--ask", "pr-create", "--branch", "b", now=AT + 20, limit=2)
-    case("T4 row 4: a reservation ends when ITS run appears: the count is 1 run, not 2 (limit 2 admits)",
-         (rc, [x["branch"] for x in records(r4) or []]), (0, ["b"]))
+    if own("t4c"):
+        # row 4
+        r4 = repo("r4")
+        setw()
+        ask(r4, "--ask", "pr-create", "--branch", "a")
+        setw([row(1, "a", created=AT + 10)])
+        rc, _ = ask(r4, "--ask", "pr-create", "--branch", "b", now=AT + 20, limit=2)
+        case("T4 row 4: a reservation ends when ITS run appears: the count is 1 run, not 2 (limit 2 admits)",
+             (rc, [x["branch"] for x in records(r4) or []]), (0, ["b"]))
 
-    # row 5
-    r5 = repo("r5")
-    setw()
-    ask(r5, "--ask", "pr-create", "--branch", "a")
-    case("T4 row 5: at at + 599 the reservation is still counted",
-         ask(r5, "--ask", "pr-create", "--branch", "b", now=AT + 599)[0], 1)
-    case("T4 row 5: at at + 600 the reservation has ended",
-         ask(r5, "--ask", "pr-create", "--branch", "b", now=AT + 600)[0], 0)
+        # row 5
+        r5 = repo("r5")
+        setw()
+        ask(r5, "--ask", "pr-create", "--branch", "a")
+        case("T4 row 5: at at + 599 the reservation is still counted",
+             ask(r5, "--ask", "pr-create", "--branch", "b", now=AT + 599)[0], 1)
+        case("T4 row 5: at at + 600 the reservation has ended",
+             ask(r5, "--ask", "pr-create", "--branch", "b", now=AT + 600)[0], 0)
 
-    # row 7
-    r7 = repo("r7")
-    setw()
-    ask(r7, "--ask", "pr-create", "--branch", "a", limit=2)
-    ask(r7, "--ask", "pr-create", "--branch", "b", limit=2)
-    both = ids(r7)
-    rc, _ = ask(r7, "--release", both[0] if both else "missing")
-    case("T4 row 7: --release removes exactly its record", (rc, len(both), ids(r7)), (0, 2, both[1:2]))
-    case("T4 row 7: --release of an unknown id is rc 1", ask(r7, "--release", "nope")[0], 1)
+        # row 7
+        r7 = repo("r7")
+        setw()
+        ask(r7, "--ask", "pr-create", "--branch", "a", limit=2)
+        ask(r7, "--ask", "pr-create", "--branch", "b", limit=2)
+        both = ids(r7)
+        rc, _ = ask(r7, "--release", both[0] if both else "missing")
+        case("T4 row 7: --release removes exactly its record", (rc, len(both), ids(r7)), (0, 2, both[1:2]))
+        case("T4 row 7: --release of an unknown id is rc 1", ask(r7, "--release", "nope")[0], 1)
 
-    # row 8
-    r8 = repo("r8")
-    setw([row(2, "x")])
-    rc, out = ask(r8, "--ask", "pr-create", "--branch", "a", override=True)
-    case("T4 row 8: the override admits at the limit, still records, and names itself",
-         (rc, [x["branch"] for x in records(r8) or []], OVERRIDE in out), (0, ["a"], True))
+        # row 8
+        r8 = repo("r8")
+        setw([row(2, "x")])
+        rc, out = ask(r8, "--ask", "pr-create", "--branch", "a", override=True)
+        case("T4 row 8: the override admits at the limit, still records, and names itself",
+             (rc, [x["branch"] for x in records(r8) or []], OVERRIDE in out), (0, ["a"], True))
 
-    # rows 10 and 15
-    r10 = repo("r10")
-    setw()
-    ask(r10, "--ask", "pr-create", "--branch", "a", limit=2)
-    before = resfile(r10).read_bytes() if resfile(r10).exists() else None
-    setw(fail=True)
-    rc, out = ask(r10, "--ask", "pr-create", "--branch", "b", limit=2)
-    case("T4 row 10: gh failing under the lock is rc 2 and writes nothing",
-         (rc, before is not None and resfile(r10).read_bytes() == before), (2, True))
-    r15 = repo("r15")
-    rc, out = ask(r15, "--ask", "pr-create", "--branch", "a", override=True)
-    case("T4 row 15: the override passes CANNOT RUN (gh fails): rc 0, NOT RUN printed, no record",
-         (rc, "NOT RUN" in out, records(r15)), (0, True, None))
-    setw()
-    f15 = resfile(r15)
-    f15.parent.mkdir(parents=True, exist_ok=True)
-    f15.write_bytes(b"[{]")
-    rc, out = ask(r15, "--ask", "pr-create", "--branch", "a", override=True)
-    case("T4 row 15: the override passes CANNOT RUN (a corrupt file): rc 0, NOT RUN printed, bytes unchanged",
-         (rc, "NOT RUN" in out, f15.read_bytes()), (0, True, b"[{]"))
+        # rows 10 and 15
+        r10 = repo("r10")
+        setw()
+        ask(r10, "--ask", "pr-create", "--branch", "a", limit=2)
+        before = resfile(r10).read_bytes() if resfile(r10).exists() else None
+        setw(fail=True)
+        rc, out = ask(r10, "--ask", "pr-create", "--branch", "b", limit=2)
+        case("T4 row 10: gh failing under the lock is rc 2 and writes nothing",
+             (rc, before is not None and resfile(r10).read_bytes() == before), (2, True))
+        r15 = repo("r15")
+        rc, out = ask(r15, "--ask", "pr-create", "--branch", "a", override=True)
+        case("T4 row 15: the override passes CANNOT RUN (gh fails): rc 0, NOT RUN printed, no record",
+             (rc, "NOT RUN" in out, records(r15)), (0, True, None))
+        setw()
+        f15 = resfile(r15)
+        f15.parent.mkdir(parents=True, exist_ok=True)
+        f15.write_bytes(b"[{]")
+        rc, out = ask(r15, "--ask", "pr-create", "--branch", "a", override=True)
+        case("T4 row 15: the override passes CANNOT RUN (a corrupt file): rc 0, NOT RUN printed, bytes unchanged",
+             (rc, "NOT RUN" in out, f15.read_bytes()), (0, True, b"[{]"))
 
-    # row 11
-    r11 = repo("r11")
-    setw()
-    ask(r11, "--ask", "pr-create", "--branch", "a")
-    setw([row(7, "a", created=AT - 61)])
-    case("T4 row 11: a run created before at - 60 does not end the reservation (limit 2 still refuses)",
-         ask(r11, "--ask", "pr-create", "--branch", "b", limit=2)[0], 1)
-    later = WorkflowRun(8, "CI", "pull_request", "a", "c" * 40, "in_progress", "", AT + 5)
-    res = safe(lambda: Reservation("r", "h", "pr-create", "a", None, None, frozenset({8}), None, AT))
-    case("T4 row 11: a run already in seen is never the reservation's own (is_own_run)",
-         safe(lambda: is_own_run(res, later)), False)
-    case("T4 row 11: a later run of the branch not in seen IS its own (is_own_run)",
-         safe(lambda: is_own_run(res, later._replace(id=9))), True)
-    case("T4 row 11: a run created before at - 60 is never its own (is_own_run)",
-         safe(lambda: is_own_run(res._replace(seen=frozenset()), later._replace(id=9, created=AT - 61))), False)
+        # row 11
+        r11 = repo("r11")
+        setw()
+        ask(r11, "--ask", "pr-create", "--branch", "a")
+        setw([row(7, "a", created=AT - 61)])
+        case("T4 row 11: a run created before at - 60 does not end the reservation (limit 2 still refuses)",
+             ask(r11, "--ask", "pr-create", "--branch", "b", limit=2)[0], 1)
+        later = WorkflowRun(8, "CI", "pull_request", "a", "c" * 40, "in_progress", "", AT + 5)
+        res = safe(lambda: Reservation("r", "h", "pr-create", "a", None, None, frozenset({8}), None, AT))
+        case("T4 row 11: a run already in seen is never the reservation's own (is_own_run)",
+             safe(lambda: is_own_run(res, later)), False)
+        case("T4 row 11: a later run of the branch not in seen IS its own (is_own_run)",
+             safe(lambda: is_own_run(res, later._replace(id=9))), True)
+        case("T4 row 11: a run created before at - 60 is never its own (is_own_run)",
+             safe(lambda: is_own_run(res._replace(seen=frozenset()), later._replace(id=9, created=AT - 61))), False)
 
-    # rows 12-13: a land reservation
-    r12 = repo("r12")
-    setw()
-    rc, out = ask(r12, "--ask", "land", "--holder", "batch-ci-land")
-    land = out.strip() or "missing"
-    setw([row(30, "zzz", created=AT + 5)])
-    ask(r12, "--ask", "pr-create", "--branch", "c", limit=3)
-    survived = land in ids(r12)
-    if ids(r12):
-        ask(r12, "--release", ids(r12)[-1])
-    setw([row(30, "zzz", status="completed", created=AT + 5)])
-    rc, out = ask(r12, "--ask", "pr-create", "--branch", "b")
-    case("T4 row 12: a land reservation survives an unrelated run; the next ask is rc 1 naming batch-ci-land",
-         (survived, land in ids(r12), rc, "batch-ci-land" in out), (True, True, 1, True))
-    rc, _ = ask(r12, "--bind", land, "--branch", "m", "--sha", "s" * 40)
-    setw([row(31, "m", sha="s" * 40, created=AT + 30)])
-    rc2, _ = ask(r12, "--ask", "pr-create", "--branch", "x", now=AT + 40, limit=2)
-    case("T4 row 13: --bind makes a land reservation end on its own run", (rc, rc2, land in ids(r12)), (0, 0, False))
-    case("T4 row 13: --bind of an unknown id is rc 1",
-         ask(r12, "--bind", "nope", "--branch", "m", "--sha", "s")[0], 1)
+        # rows 12-13: a land reservation
+        r12 = repo("r12")
+        setw()
+        rc, out = ask(r12, "--ask", "land", "--holder", "batch-ci-land")
+        land = out.strip() or "missing"
+        setw([row(30, "zzz", created=AT + 5)])
+        ask(r12, "--ask", "pr-create", "--branch", "c", limit=3)
+        survived = land in ids(r12)
+        if ids(r12):
+            ask(r12, "--release", ids(r12)[-1])
+        setw([row(30, "zzz", status="completed", created=AT + 5)])
+        rc, out = ask(r12, "--ask", "pr-create", "--branch", "b")
+        case("T4 row 12: a land reservation survives an unrelated run; the next ask is rc 1 naming batch-ci-land",
+             (survived, land in ids(r12), rc, "batch-ci-land" in out), (True, True, 1, True))
+        rc, _ = ask(r12, "--bind", land, "--branch", "m", "--sha", "s" * 40)
+        setw([row(31, "m", sha="s" * 40, created=AT + 30)])
+        rc2, _ = ask(r12, "--ask", "pr-create", "--branch", "x", now=AT + 40, limit=2)
+        case("T4 row 13: --bind makes a land reservation end on its own run", (rc, rc2, land in ids(r12)), (0, 0, False))
+        case("T4 row 13: --bind of an unknown id is rc 1",
+             ask(r12, "--bind", "nope", "--branch", "m", "--sha", "s")[0], 1)
 
-    # row 19: a rerun
-    r19 = repo("r19")
-    setw([row(9, "feat", status="completed")])
-    rc, _ = ask(r19, "--ask", "rerun", "--run-id", "9")
-    setw([row(9, "feat", status="in_progress")])
-    rc2, _ = ask(r19, "--ask", "pr-create", "--branch", "b", now=AT + 5, limit=2)
-    case("T4 row 19: a rerun's reservation ends when its run is in flight again", (rc, rc2, len(ids(r19))), (0, 0, 1))
+        # row 19: a rerun
+        r19 = repo("r19")
+        setw([row(9, "feat", status="completed")])
+        rc, _ = ask(r19, "--ask", "rerun", "--run-id", "9")
+        setw([row(9, "feat", status="in_progress")])
+        rc2, _ = ask(r19, "--ask", "pr-create", "--branch", "b", now=AT + 5, limit=2)
+        case("T4 row 19: a rerun's reservation ends when its run is in flight again", (rc, rc2, len(ids(r19))), (0, 0, 1))
 
-    # row 20: an older run of the same branch and sha
-    r20 = repo("r20")
-    S = "5" * 40
-    setw([row(5, "feat", sha=S, created=AT - 30)])
-    rc, out = ask(r20, "--ask", "push", "--branch", "feat", "--sha", S, override=True)
-    push_id = ids(r20)[0] if ids(r20) else "missing"
-    ask(r20, "--ask", "pr-create", "--branch", "c", limit=3)
-    while_running = push_id in ids(r20)
-    if ids(r20):
-        ask(r20, "--release", ids(r20)[-1])
-    setw([row(5, "feat", sha=S, status="completed", created=AT - 30)])
-    rc, out = ask(r20, "--ask", "pr-create", "--branch", "b")
-    case("T4 row 20: an older run of the same branch and sha (inside the skew) never ends the reservation: "
-         "the b ask is rc 1 naming it", (while_running, rc, push_id in out), (True, 1, True))
-    setw([row(5, "feat", sha=S, status="completed", created=AT - 30), row(6, "feat", sha=S, created=AT + 5)])
-    ask(r20, "--ask", "pr-create", "--branch", "d", now=AT + 10, limit=2)
-    case("T4 row 20: a new run of the branch and sha drops the record",
-         (push_id != "missing", push_id in ids(r20)), (True, False))
+        # row 20: an older run of the same branch and sha
+        r20 = repo("r20")
+        S = "5" * 40
+        setw([row(5, "feat", sha=S, created=AT - 30)])
+        rc, out = ask(r20, "--ask", "push", "--branch", "feat", "--sha", S, override=True)
+        push_id = ids(r20)[0] if ids(r20) else "missing"
+        ask(r20, "--ask", "pr-create", "--branch", "c", limit=3)
+        while_running = push_id in ids(r20)
+        if ids(r20):
+            ask(r20, "--release", ids(r20)[-1])
+        setw([row(5, "feat", sha=S, status="completed", created=AT - 30)])
+        rc, out = ask(r20, "--ask", "pr-create", "--branch", "b")
+        case("T4 row 20: an older run of the same branch and sha (inside the skew) never ends the reservation: "
+             "the b ask is rc 1 naming it", (while_running, rc, push_id in out), (True, 1, True))
+        setw([row(5, "feat", sha=S, status="completed", created=AT - 30), row(6, "feat", sha=S, created=AT + 5)])
+        ask(r20, "--ask", "pr-create", "--branch", "d", now=AT + 10, limit=2)
+        case("T4 row 20: a new run of the branch and sha drops the record",
+             (push_id != "missing", push_id in ids(r20)), (True, False))
 
-    # row 21: a re-run of a completed older run
-    r21 = repo("r21")
-    setw([row(4, "feat", sha=S, status="completed", created=AT - 30)])
-    ask(r21, "--ask", "push", "--branch", "feat", "--sha", S)
-    setw([row(4, "feat", sha=S, status="in_progress", created=AT - 30)])
-    case("T4 row 21: a re-run of a COMPLETED run already in seen does not end the reservation (limit 2 refuses)",
-         ask(r21, "--ask", "pr-create", "--branch", "b", now=AT + 5, limit=2)[0], 1)
+        # row 21: a re-run of a completed older run
+        r21 = repo("r21")
+        setw([row(4, "feat", sha=S, status="completed", created=AT - 30)])
+        ask(r21, "--ask", "push", "--branch", "feat", "--sha", S)
+        setw([row(4, "feat", sha=S, status="in_progress", created=AT - 30)])
+        case("T4 row 21: a re-run of a COMPLETED run already in seen does not end the reservation (limit 2 refuses)",
+             ask(r21, "--ask", "pr-create", "--branch", "b", now=AT + 5, limit=2)[0], 1)
 
-    # ---- the hook path: classify, then decide under the lock ----
-    origin, w = T / "origin.git", T / "w"
-    g(T, "init", "-q", "--bare", "-b", "master", str(origin))
-    g(T, "init", "-q", "-b", "master", str(w))
-    (w / "a.txt").write_text("one\n")
-    g(w, "add", "a.txt")
-    g(w, "commit", "-q", "-m", "A")
-    for b in ("feat", "other"):
-        g(w, "checkout", "-q", "-b", b, "master")
-        (w / f"{b}.txt").write_text(b)
-        g(w, "add", f"{b}.txt")
-        g(w, "commit", "-q", "-m", b)
-    g(w, "checkout", "-q", "master")
-    g(w, "remote", "add", "origin", str(origin))
-    g(w, "pu" "sh", "-q", "origin", "master", "feat", "other")
-    g(w, "fetch", "-q", "origin")
-    g(w, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
-    g(w, "checkout", "-q", "feat")
-    w3 = T / "w3"
-    g(T, "clone", "-q", str(origin), str(w3))
-    g(w3, "branch", "-q", "feat", "origin/feat")
-    g(w3, "branch", "-q", "other", "origin/other")
-    g(w3, "checkout", "-q", "-b", "third")
-    sha = {b: g(w, "rev-parse", b) for b in ("feat", "other")}
-    ci = T / "ci.yml"
-    ci.write_text("name: CI\non:\n  pull_request:\n    branches: [master]\njobs:\n  t:\n    runs-on: ubuntu-latest\n")
-    PRS = [prow(5, "feat", sha["feat"]), prow(8, "other", sha["other"])]
-    push = "git " + "pu" "sh"
+    if own("t4c") or own("t4d") or own("t4e"):
+        # ---- the hook path: classify, then decide under the lock ----
+        origin, w = T / "origin.git", T / "w"
+        g(T, "init", "-q", "--bare", "-b", "master", str(origin))
+        g(T, "init", "-q", "-b", "master", str(w))
+        (w / "a.txt").write_text("one\n")
+        g(w, "add", "a.txt")
+        g(w, "commit", "-q", "-m", "A")
+        for b in ("feat", "other"):
+            g(w, "checkout", "-q", "-b", b, "master")
+            (w / f"{b}.txt").write_text(b)
+            g(w, "add", f"{b}.txt")
+            g(w, "commit", "-q", "-m", b)
+        g(w, "checkout", "-q", "master")
+        g(w, "remote", "add", "origin", str(origin))
+        g(w, "pu" "sh", "-q", "origin", "master", "feat", "other")
+        g(w, "fetch", "-q", "origin")
+        g(w, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+        g(w, "checkout", "-q", "feat")
+        w3 = T / "w3"
+        g(T, "clone", "-q", str(origin), str(w3))
+        g(w3, "branch", "-q", "feat", "origin/feat")
+        g(w3, "branch", "-q", "other", "origin/other")
+        g(w3, "checkout", "-q", "-b", "third")
+        sha = {b: g(w, "rev-parse", b) for b in ("feat", "other")}
+        ci = T / "ci.yml"
+        ci.write_text("name: CI\non:\n  pull_request:\n    branches: [master]\njobs:\n  t:\n    runs-on: ubuntu-latest\n")
+        PRS = [prow(5, "feat", sha["feat"]), prow(8, "other", sha["other"])]
+        push = "git " + "pu" "sh"
+        two_push = f"{push} origin feat && {push} origin other"
+        push_create = f"{push} origin feat && gh pr create --fill"
 
-    def hook(cwd, cmd, now=AT, limit=1, run=frun, override=False):
-        return safe(lambda: reserve_command(cmd, str(cwd), run, now, override, "t", "tu1", limit, ci_yml=ci))
+        def hook(cwd, cmd, now=AT, limit=1, run=frun, override=False):
+            return safe(lambda: reserve_command(cmd, str(cwd), run, now, override, "t", "tu1", limit, ci_yml=ci))
 
-    def verdict(got):
-        return got[0] if isinstance(got, tuple) and len(got) == 3 else got
+        def verdict(got):
+            return got[0] if isinstance(got, tuple) and len(got) == 3 else got
 
-    def clear(p):
-        shutil.rmtree(resfile(p).parent, ignore_errors=True)
+        def clear(p):
+            shutil.rmtree(resfile(p).parent, ignore_errors=True)
 
-    # row 9: a second push to the same branch waits for the first
-    clear(w)
-    setw([row(50, "feat", created=AT - 1000)], prs=PRS)
-    ask(w, "--ask", "push", "--branch", "feat", "--sha", "1" * 40, override=True)
-    s1 = ids(w)[0] if ids(w) else "missing"
-    got = hook(w, push + " origin feat", now=AT + 5)
-    case("T4 row 9: a push to feat while feat's earlier push is reserved is REFUSED, naming the reservation",
-         (verdict(got), s1 in "\n".join(got[2]) if verdict(got) == "REFUSE" else None), ("REFUSE", True))
-    setw([row(50, "feat", created=AT - 1000), row(51, "feat", sha="1" * 40, created=AT + 3)])
-    got = hook(w, push + " origin feat", now=AT + 6)
-    case("T4 row 9: once s1's run is visible the push is ADMITTED (it replaces that run; the reservation ended)",
-         (verdict(got), s1 in ids(w)), ("ADMIT", False))
+    if own("t4c"):
+        # row 9: a second push to the same branch waits for the first
+        clear(w)
+        setw([row(50, "feat", created=AT - 1000)], prs=PRS)
+        ask(w, "--ask", "push", "--branch", "feat", "--sha", "1" * 40, override=True)
+        s1 = ids(w)[0] if ids(w) else "missing"
+        got = hook(w, push + " origin feat", now=AT + 5)
+        case("T4 row 9: a push to feat while feat's earlier push is reserved is REFUSED, naming the reservation",
+             (verdict(got), s1 in "\n".join(got[2]) if verdict(got) == "REFUSE" else None), ("REFUSE", True))
+        setw([row(50, "feat", created=AT - 1000), row(51, "feat", sha="1" * 40, created=AT + 3)])
+        got = hook(w, push + " origin feat", now=AT + 6)
+        case("T4 row 9: once s1's run is visible the push is ADMITTED (it replaces that run; the reservation ended)",
+             (verdict(got), s1 in ids(w)), ("ADMIT", False))
 
-    # row 14: the decision reads GitHub under the lock
-    clear(w)
-    setw([], prs=PRS)
-    calls = {}
-
-    def counting(argv):
-        if argv[:3] == ["gh", "run", "list"]:
-            k = argv[argv.index("--status") + 1] if "--status" in argv else "recent"
-            calls[k] = calls.get(k, 0) + 1
-            rows = [] if calls[k] == 1 else [row(60, "zzz", status="in_progress")]
-            return 0, json.dumps([r for r in rows if k == "recent" or r["status"] == k]), ""
-        return frun(argv)
-    case("T4 row 14: the decision reads GitHub under the lock (first read empty, the later one full): REFUSE",
-         verdict(hook(w, "gh pr create --fill", run=counting)), "REFUSE")
-
-    # row 22: sibling starts of one command count each other
-    two_push = f"{push} origin feat && {push} origin other"
-    push_create = f"{push} origin feat && gh pr create --fill"
-    for p in (w, w3):
-        clear(p)
-        resfile(p).parent.mkdir(parents=True)
-        resfile(p).write_text("[]")
-    setw([], prs=PRS)
-    got1 = hook(w, two_push)
-    got2 = hook(w3, push_create)
-    case("T4 row 22: two sibling pushes at limit 1 are REFUSED together; the file is byte-identical",
-         (verdict(got1), resfile(w).read_text()), ("REFUSE", "[]"))
-    case("T4 row 22: a push and a pr-create on a third branch at limit 1 are REFUSED together; the file is "
-         "byte-identical", (verdict(got2), resfile(w3).read_text()), ("REFUSE", "[]"))
-    got1 = hook(w, two_push, limit=2)
-    got2 = hook(w3, push_create, limit=2)
-    case("T4 row 22: the same two commands at limit 2 are admitted with two records each",
-         (verdict(got1), sorted((x["kind"], x["branch"]) for x in records(w) or []), verdict(got2),
-          sorted((x["kind"], x["branch"]) for x in records(w3) or [])),
-         ("ADMIT", [("push", "feat"), ("push", "other")], "ADMIT", [("pr-create", "third"), ("push", "feat")]))
-
-    # row 8 on the hook path: the override admits a refused push, records it with the caller's tool-use id, names itself
-    clear(w)
-    setw([row(80, "zzz")], prs=PRS)
-    got = safe(lambda: reserve_command(push + " origin feat", str(w), lambda argv: frun(argv), AT, True, "t2", "tu2", 1,
-                                       ci_yml=ci))
-    case("T4 row 8 (hook path): the override admits a refused push, records holder and tool-use id, names itself",
-         (verdict(got), [(x["kind"], x["holder"], x["tool_use_id"]) for x in records(w) or []],
-          isinstance(got, tuple) and len(got) == 3 and any(OVERRIDE in line for line in got[2])),
-         ("ADMIT", [("push", "t2", "tu2")], True))
-
-    # the workflow file is the one the caller names: with a pull_request trigger on `release` only, a branch update to
-    # feat (pull request 5, base master) starts no run, so the same over-the-limit update is admitted and writes nothing
-    ci_rel = T / "ci-release.yml"
-    upd = push
-    ci_rel.write_text(ci.read_text().replace("[master]", "[release]"))
-    clear(w)
-    setw([row(80, "zzz")], prs=PRS)
-    got = safe(lambda: reserve_command(upd + " origin feat", str(w), frun, AT, False, "t", "tu3", 1, ci_yml=ci_rel))
-    case("T4 ci_yml: a branch update the named workflow does not trigger is admitted and records nothing",
-         (verdict(got), records(w)), ("ADMIT", None))
-    case("T4 ci_yml: the same command against the master-triggered workflow is refused (control)",
-         verdict(hook(w, upd + " origin feat")), "REFUSE")
-
-    # row 23: a pr-create reservation ends on its own run
-    clear(w)
-    setw([], prs=PRS)
-    got = hook(w, "gh pr create --fill")
-    branches = [x["branch"] for x in records(w) or []]
-    setw([row(70, "feat", sha=sha["feat"], created=AT + 5)])
-    rc, _ = ask(w, "--ask", "pr-create", "--branch", "b", now=AT + 10, limit=2)
-    case("T4 row 23: the hook path's pr-create records branch feat and ends on feat's run",
-         (verdict(got), branches, rc, [x["branch"] for x in records(w) or []]), ("ADMIT", ["feat"], 0, ["b"]))
-
-    # ---- r1 fold: every failure ends as CANNOT RUN (R1-CX-B1 = R1-CL-B1), each site naming its cause ----
-    G = globals()
-    setw([], prs=PRS)
-
-    def cannot(got, *words):
-        rc, out = got
-        return rc, "NOT RUN" in out, all(w in out for w in words), "crashed" in out
-
-    b1 = repo("b1")
-    cd = resfile(b1).parent
-    cd.write_text("a file where the directory goes")
-    case("T4 fold B1: a regular file at .git/concurrency is CANNOT RUN rc 2 naming the lock, not a crash",
-         cannot(ask(b1, "--ask", "pr-create", "--branch", "a"), "cannot be opened", str(cd)), (2, True, True, False))
-    rc, out = ask(b1, "--ask", "pr-create", "--branch", "a", override=True)
-    case("T4 fold B1: the same, under the override: rc 0, NOT RUN printed, nothing written",
-         (rc, "NOT RUN" in out, cd.read_text()), (0, True, "a file where the directory goes"))
-    b2 = repo("b2")
-    (resfile(b2).parent / "lock").mkdir(parents=True)
-    case("T4 fold B1: a directory at concurrency/lock is CANNOT RUN rc 2 naming the lock, not a crash",
-         cannot(ask(b2, "--ask", "pr-create", "--branch", "a"), "cannot be opened"), (2, True, True, False))
-    for label, raw in (("NaN", "NaN"), ("Infinity", "Infinity"), ("10**400", "1" + "0" * 400)):
-        b3 = repo(f"b3-{label[:3]}")
-        resfile(b3).parent.mkdir(parents=True)
-        resfile(b3).write_text('[{"id": "r1", "holder": "h", "kind": "pr-create", "branch": "a", "sha": null, '
-                               '"run_id": null, "seen": [], "tool_use_id": null, "at": ' + raw + '}]')
-        case(f"T4 fold B1: an `at` of {label} is a corrupt file: rc 2 naming --repair, not a crash",
-             cannot(ask(b3, "--ask", "pr-create", "--branch", "b", limit=2), "--repair"), (2, True, True, False))
-    b4 = repo("b4")
-    resfile(b4).parent.mkdir(parents=True)
-    resfile(b4).write_text("[" * 200000 + "]" * 200000)
-    case("T4 fold B1: JSON nested 200000 deep is a corrupt file: rc 2 naming --repair, not a crash",
-         cannot(ask(b4, "--ask", "pr-create", "--branch", "a"), "nested too deeply", "--repair"), (2, True, True, False))
-    b5 = repo("b5")
-    rc, out = ask(b5, "--ask", "rerun", "--run-id", "\u00b2")
-    case("T4 fold B1: a --run-id of a non-ASCII digit is a usage error, rc 1, writing nothing",
-         (rc, "usage" in out, records(b5)), (1, True, None))
-    b6 = repo("b6")
-    ask(b6, "--ask", "pr-create", "--branch", "a", limit=2)
-    d6 = resfile(b6).parent
-    before6 = resfile(b6).read_bytes() if resfile(b6).exists() else None
-    d6.chmod(0o555)
-    try:
-        got6 = ask(b6, "--ask", "pr-create", "--branch", "b", limit=2)
-    finally:
-        d6.chmod(0o755)
-    case("T4 fold B1: a save that fails is CANNOT RUN rc 2 naming the file; its bytes unchanged",
-         (cannot(got6, "cannot be written"), before6 is not None and resfile(b6).read_bytes() == before6),
-         ((2, True, True, False), True))
-
-    # layer (b): an exception of a type no site expects, injected where GitHub is read
-    def boom(*a, **k):
-        raise RuntimeError("injected")
-    saved = G["gh_runs"]
-    G["gh_runs"] = boom
-    try:
-        b7 = repo("b7")
-        got7 = ask(b7, "--ask", "pr-create", "--branch", "a")
-        got7o = ask(b7, "--ask", "pr-create", "--branch", "a", override=True)
+        # row 14: the decision reads GitHub under the lock
+        clear(w)
         setw([], prs=PRS)
-        got7h = hook(w, "gh pr create --fill")
-    finally:
-        G["gh_runs"] = saved
-    case("T4 fold B1 (b): any other exception in a command mode is CANNOT RUN rc 2 naming its type",
-         cannot(got7, "crashed with RuntimeError: injected")[:3], (2, True, True))
-    case("T4 fold B1 (b): the same under the override is rc 0 with NOT RUN, writing nothing (P12)",
-         (got7o[0], "NOT RUN" in got7o[1], records(b7)), (0, True, None))
-    case("T4 fold B1 (b): on the hook path any other exception is CannotRun naming its type",
-         (got7h[:2], "RuntimeError: injected" in str(got7h)), (("raised", "CannotRun"), True))
+        calls = {}
 
-    # ---- R1-CX-M1 = R1-CL-L2, R1-CL-L1: --repair never replaces an archive, and keeps a readable file ----
-    rp = repo("rp")
-    fp = resfile(rp)
-    fp.parent.mkdir(parents=True)
-    fp.write_bytes(b"first")
-    ask(rp, "--repair", now=AT)
-    fp.write_bytes(b"second")
-    rc, out = ask(rp, "--repair", now=AT)
-    case("T4 fold L2: two repairs in one second keep BOTH old files, each under its own name",
-         (rc, sorted(k.read_bytes() for k in fp.parent.glob("ci-reservations.json.corrupt-*")), records(rp)),
-         (0, [b"first", b"second"], []))
-    rh = repo("rh")
-    ask(rh, "--ask", "pr-create", "--branch", "a", limit=2)
-    live = ids(rh)
-    rc, out = ask(rh, "--repair")
-    case("T4 fold L1: --repair of a readable file is rc 1, keeps its live reservation and archives nothing",
-         (rc, len(live), ids(rh) == live, sorted(resfile(rh).parent.glob("*.corrupt-*"))), (1, 1, True, []))
-
-    # ---- R1-CL-L3: a reservation dated in the future counts (fail-safe) and says so ----
-    rf = repo("rf")
-    ask(rf, "--ask", "pr-create", "--branch", "a", now=AT + 1000)
-    rc, out = ask(rf, "--ask", "pr-create", "--branch", "b", now=AT)
-    case("T4 fold L3: a reservation dated 1000 s ahead still counts, printed as dated in the future, never 0s",
-         (rc, "dated 1000s in the future" in out, "0s old" in out), (1, True, False))
-
-    # ---- R1-CL-M1: every reservation write is made while the lock is held ----
-    def locked_now(d):
-        fd = os.open(Path(d) / "lock", os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
-        except BlockingIOError:
-            return True
-        finally:
-            os.close(fd)
-        return False
-    saw = []
-    real_save = G["_save"]
-
-    def probe(path, rows):
-        saw.append(locked_now(path.parent))
-        return real_save(path, rows)
-    G["_save"] = probe
-    try:
-        rm = repo("rm")
-        ask(rm, "--ask", "pr-create", "--branch", "a", limit=2)
-        ask(rm, "--release", ids(rm)[0] if ids(rm) else "missing")
-    finally:
-        G["_save"] = real_save
-    case("T4 fold M1: both writes (an admit, a release) are made while the lock is held", saw, [True, True])
-
-    # ---- R1-CL-M2: an `unread` or `pr-ready` start writes no reservation and is no provisional one ----
-    for p_ in (w,):
-        clear(p_)
-        resfile(p_).parent.mkdir(parents=True)
-        resfile(p_).write_text("[]")
-    setw([], prs=PRS)
-    got = hook(w, "sudo gh pr create")
-    case("T4 fold M2: an unread start at limit 1 is admitted and writes nothing (the file is byte-identical)",
-         (verdict(got), resfile(w).read_text()), ("ADMIT", "[]"))
-    got = hook(w, "gh pr ready 5")
-    case("T4 fold M2: a pr-ready start at limit 1 is admitted and writes nothing (the file is byte-identical)",
-         (verdict(got), resfile(w).read_text()), ("ADMIT", "[]"))
-    got = hook(w, "sudo gh pr create && gh pr create --fill")
-    case("T4 fold M2: an unread start is no provisional reservation: a sibling pr-create at limit 1 is admitted",
-         (verdict(got), [x["kind"] for x in records(w) or []]), ("ADMIT", ["pr-create"]))
-
-    # ---- R1-CL-L4 and L5: the decision reads its inputs under the lock, and no fetch is made there ----
-    fetches = {"before": 0, "under": 0, "git_under": 0}
-
-    def watching(p_, prs_seq):
-        n = {"prs": 0}
-
-        def run_(argv):
-            if argv[:1] == ["git"]:
-                under = locked_now(resfile(p_).parent)
-                if under:
-                    fetches["git_under"] += 1
-                if "fetch" in argv:
-                    fetches["under" if under else "before"] += 1
-            if argv[:3] == ["gh", "pr", "list"]:
-                n["prs"] += 1
-                return 0, json.dumps(prs_seq[min(n["prs"], len(prs_seq)) - 1]), ""
+        def counting(argv):
+            if argv[:3] == ["gh", "run", "list"]:
+                k = argv[argv.index("--status") + 1] if "--status" in argv else "recent"
+                calls[k] = calls.get(k, 0) + 1
+                rows = [] if calls[k] == 1 else [row(60, "zzz", status="in_progress")]
+                return 0, json.dumps([r for r in rows if k == "recent" or r["status"] == k]), ""
             return frun(argv)
-        return run_
-    clear(w)
-    resfile(w).parent.mkdir(parents=True)
-    setw([], prs=PRS)
-    got = hook(w, push + " origin feat", limit=2, run=watching(w, [PRS]))
-    case("T4 fold L4: a counted push fetches before the lock, and under it no git command runs (answers are kept)",
-         (verdict(got), fetches["before"] > 0, fetches["under"], fetches["git_under"]), ("ADMIT", True, 0, 0))
-    fetches.update(before=0, under=0, git_under=0)
-    clear(w3)
-    resfile(w3).parent.mkdir(parents=True)
-    got = hook(w3, push_create, run=watching(w3, [[], PRS]))
-    case("T4 fold L5: the pull requests are read under the lock: feat's, absent before it, makes the push count "
-         "(limit 1 refuses)", verdict(got), "REFUSE")
-    case("T4 fold L4: a fetch the first pass did not make is not made under the lock (it counts as failed)",
-         fetches["under"], 0)
-    clear(w3)
-    setw([], prs=[])
-    rc, _ = ask(w3, "--ask", "pr-create", "--branch", "third", limit=2)
-    got = hook(w3, push + " origin third")
-    case("T4 fold L5: a push to a branch with no pull request yet, which a live pr-create reservation holds, "
-         "counts (limit 1 refuses)", (rc, verdict(got)), (0, "REFUSE"))
-    clear(w3)
-    resfile(w3).parent.mkdir(parents=True)
-    resfile(w3).write_text("[]")
-    got = hook(w3, push + " origin third")
-    case("T4 fold L5: the same push with no such reservation is admitted and writes nothing (control)",
-         (verdict(got), resfile(w3).read_text()), ("ADMIT", "[]"))
+        case("T4 row 14: the decision reads GitHub under the lock (first read empty, the later one full): REFUSE",
+             verdict(hook(w, "gh pr create --fill", run=counting)), "REFUSE")
 
-    # ---- R1-CX-M2: two real processes race on the HOOK path, against one lock ----
-    racer = ("import importlib.util, sys\n"
-             "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
-             "s.loader.exec_module(m)\n"
-             "try:\n"
-             "    v = m.reserve_command('gh pr create --fill', sys.argv[2], m.deadline_run(), float(sys.argv[3]), "
-             "False, 'race', None, 1, ci_yml=sys.argv[4])[0]\n"
-             "except Exception as e:\n"
-             "    print(e); sys.exit(2)\n"
-             "sys.exit(0 if v == 'ADMIT' else 1)\n")
-    hpairs = []
-    for i in range(10):
-        a_ = T / f"h-{i}"
-        g(T, "clone", "-q", str(origin), str(a_))
-        g(a_, "checkout", "-q", "-b", "ha")
-        g(a_, "worktree", "add", "-q", "-b", "hb", str(T / f"h-{i}-wt"))
-        hpairs.append((a_, T / f"h-{i}-wt"))
+        # row 22: sibling starts of one command count each other
+        for p in (w, w3):
+            clear(p)
+            resfile(p).parent.mkdir(parents=True)
+            resfile(p).write_text("[]")
+        setw([], prs=PRS)
+        got1 = hook(w, two_push)
+        got2 = hook(w3, push_create)
+        case("T4 row 22: two sibling pushes at limit 1 are REFUSED together; the file is byte-identical",
+             (verdict(got1), resfile(w).read_text()), ("REFUSE", "[]"))
+        case("T4 row 22: a push and a pr-create on a third branch at limit 1 are REFUSED together; the file is "
+             "byte-identical", (verdict(got2), resfile(w3).read_text()), ("REFUSE", "[]"))
+        got1 = hook(w, two_push, limit=2)
+        got2 = hook(w3, push_create, limit=2)
+        case("T4 row 22: the same two commands at limit 2 are admitted with two records each",
+             (verdict(got1), sorted((x["kind"], x["branch"]) for x in records(w) or []), verdict(got2),
+              sorted((x["kind"], x["branch"]) for x in records(w3) or [])),
+             ("ADMIT", [("push", "feat"), ("push", "other")], "ADMIT", [("pr-create", "third"), ("push", "feat")]))
 
-    def hstart(cwd):
-        return subprocess.Popen([sys.executable, "-c", racer, script, str(cwd), str(AT), str(ci)], cwd=cwd,
-                                env=env(empty), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                stdin=subprocess.DEVNULL)
-    hprocs = [(hstart(a_), hstart(b_)) for a_, b_ in hpairs]
-    hrcs = []
-    for a_, b_ in hprocs:
+        # row 8 on the hook path: the override admits a refused push, records it with the caller's tool-use id, names itself
+        clear(w)
+        setw([row(80, "zzz")], prs=PRS)
+        got = safe(lambda: reserve_command(push + " origin feat", str(w), lambda argv: frun(argv), AT, True, "t2", "tu2", 1,
+                                           ci_yml=ci))
+        case("T4 row 8 (hook path): the override admits a refused push, records holder and tool-use id, names itself",
+             (verdict(got), [(x["kind"], x["holder"], x["tool_use_id"]) for x in records(w) or []],
+              isinstance(got, tuple) and len(got) == 3 and any(OVERRIDE in line for line in got[2])),
+             ("ADMIT", [("push", "t2", "tu2")], True))
+
+        # the workflow file is the one the caller names: with a pull_request trigger on `release` only, a branch update to
+        # feat (pull request 5, base master) starts no run, so the same over-the-limit update is admitted and writes nothing
+        ci_rel = T / "ci-release.yml"
+        upd = push
+        ci_rel.write_text(ci.read_text().replace("[master]", "[release]"))
+        clear(w)
+        setw([row(80, "zzz")], prs=PRS)
+        got = safe(lambda: reserve_command(upd + " origin feat", str(w), frun, AT, False, "t", "tu3", 1, ci_yml=ci_rel))
+        case("T4 ci_yml: a branch update the named workflow does not trigger is admitted and records nothing",
+             (verdict(got), records(w)), ("ADMIT", None))
+        case("T4 ci_yml: the same command against the master-triggered workflow is refused (control)",
+             verdict(hook(w, upd + " origin feat")), "REFUSE")
+
+        # row 23: a pr-create reservation ends on its own run
+        clear(w)
+        setw([], prs=PRS)
+        got = hook(w, "gh pr create --fill")
+        branches = [x["branch"] for x in records(w) or []]
+        setw([row(70, "feat", sha=sha["feat"], created=AT + 5)])
+        rc, _ = ask(w, "--ask", "pr-create", "--branch", "b", now=AT + 10, limit=2)
+        case("T4 row 23: the hook path's pr-create records branch feat and ends on feat's run",
+             (verdict(got), branches, rc, [x["branch"] for x in records(w) or []]), ("ADMIT", ["feat"], 0, ["b"]))
+
+    if own("t4d"):
+        # ---- r1 fold: every failure ends as CANNOT RUN (R1-CX-B1 = R1-CL-B1), each site naming its cause ----
+        G = globals()
+        setw([], prs=PRS)
+
+        def cannot(got, *words):
+            rc, out = got
+            return rc, "NOT RUN" in out, all(w in out for w in words), "crashed" in out
+
+        b1 = repo("b1")
+        cd = resfile(b1).parent
+        cd.write_text("a file where the directory goes")
+        case("T4 fold B1: a regular file at .git/concurrency is CANNOT RUN rc 2 naming the lock, not a crash",
+             cannot(ask(b1, "--ask", "pr-create", "--branch", "a"), "cannot be opened", str(cd)), (2, True, True, False))
+        rc, out = ask(b1, "--ask", "pr-create", "--branch", "a", override=True)
+        case("T4 fold B1: the same, under the override: rc 0, NOT RUN printed, nothing written",
+             (rc, "NOT RUN" in out, cd.read_text()), (0, True, "a file where the directory goes"))
+        b2 = repo("b2")
+        (resfile(b2).parent / "lock").mkdir(parents=True)
+        case("T4 fold B1: a directory at concurrency/lock is CANNOT RUN rc 2 naming the lock, not a crash",
+             cannot(ask(b2, "--ask", "pr-create", "--branch", "a"), "cannot be opened"), (2, True, True, False))
+        for label, raw in (("NaN", "NaN"), ("Infinity", "Infinity"), ("10**400", "1" + "0" * 400)):
+            b3 = repo(f"b3-{label[:3]}")
+            resfile(b3).parent.mkdir(parents=True)
+            resfile(b3).write_text('[{"id": "r1", "holder": "h", "kind": "pr-create", "branch": "a", "sha": null, '
+                                   '"run_id": null, "seen": [], "tool_use_id": null, "at": ' + raw + '}]')
+            case(f"T4 fold B1: an `at` of {label} is a corrupt file: rc 2 naming --repair, not a crash",
+                 cannot(ask(b3, "--ask", "pr-create", "--branch", "b", limit=2), "--repair"), (2, True, True, False))
+        b4 = repo("b4")
+        resfile(b4).parent.mkdir(parents=True)
+        resfile(b4).write_text("[" * 200000 + "]" * 200000)
+        case("T4 fold B1: JSON nested 200000 deep is a corrupt file: rc 2 naming --repair, not a crash",
+             cannot(ask(b4, "--ask", "pr-create", "--branch", "a"), "nested too deeply", "--repair"), (2, True, True, False))
+        b5 = repo("b5")
+        rc, out = ask(b5, "--ask", "rerun", "--run-id", "\u00b2")
+        case("T4 fold B1: a --run-id of a non-ASCII digit is a usage error, rc 1, writing nothing",
+             (rc, "usage" in out, records(b5)), (1, True, None))
+        b6 = repo("b6")
+        ask(b6, "--ask", "pr-create", "--branch", "a", limit=2)
+        d6 = resfile(b6).parent
+        before6 = resfile(b6).read_bytes() if resfile(b6).exists() else None
+        d6.chmod(0o555)
         try:
-            hrcs.append(sorted((a_.wait(timeout=60), b_.wait(timeout=60))))
-        except subprocess.TimeoutExpired:
-            a_.kill(), b_.kill()
-            hrcs.append("timeout")
-    case("T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one "
-         "ADMIT and one REFUSE, in 10 of 10 repeats", (sum(1 for x in hrcs if x == [0, 1]), hrcs[:1]), (10, [[0, 1]]))
+            got6 = ask(b6, "--ask", "pr-create", "--branch", "b", limit=2)
+        finally:
+            d6.chmod(0o755)
+        case("T4 fold B1: a save that fails is CANNOT RUN rc 2 naming the file; its bytes unchanged",
+             (cannot(got6, "cannot be written"), before6 is not None and resfile(b6).read_bytes() == before6),
+             ((2, True, True, False), True))
 
-    th17.join()
-    holder.kill()
-    holder.wait()
-    rc, out = got17.get("r", ("missing", ""))
-    waited = got17.get("s", -1)
-    case("T4 row 17: a lock held past the deadline is rc 2 naming the lock, after waiting at least LOCK_DEADLINE_S "
-         "and at most LOCK_DEADLINE_S + 8 seconds",
-         (rc, str(lock17) in out, LOCK_DEADLINE_S <= waited <= LOCK_DEADLINE_S + 8), (2, True, True))
+        # layer (b): an exception of a type no site expects, injected where GitHub is read
+        def boom(*a, **k):
+            raise RuntimeError("injected")
+        saved = G["gh_runs"]
+        G["gh_runs"] = boom
+        try:
+            b7 = repo("b7")
+            got7 = ask(b7, "--ask", "pr-create", "--branch", "a")
+            got7o = ask(b7, "--ask", "pr-create", "--branch", "a", override=True)
+            setw([], prs=PRS)
+            got7h = hook(w, "gh pr create --fill")
+        finally:
+            G["gh_runs"] = saved
+        case("T4 fold B1 (b): any other exception in a command mode is CANNOT RUN rc 2 naming its type",
+             cannot(got7, "crashed with RuntimeError: injected")[:3], (2, True, True))
+        case("T4 fold B1 (b): the same under the override is rc 0 with NOT RUN, writing nothing (P12)",
+             (got7o[0], "NOT RUN" in got7o[1], records(b7)), (0, True, None))
+        case("T4 fold B1 (b): on the hook path any other exception is CannotRun naming its type",
+             (got7h[:2], "RuntimeError: injected" in str(got7h)), (("raised", "CannotRun"), True))
+
+        # ---- R1-CX-M1 = R1-CL-L2, R1-CL-L1: --repair never replaces an archive, and keeps a readable file ----
+        rp = repo("rp")
+        fp = resfile(rp)
+        fp.parent.mkdir(parents=True)
+        fp.write_bytes(b"first")
+        ask(rp, "--repair", now=AT)
+        fp.write_bytes(b"second")
+        rc, out = ask(rp, "--repair", now=AT)
+        case("T4 fold L2: two repairs in one second keep BOTH old files, each under its own name",
+             (rc, sorted(k.read_bytes() for k in fp.parent.glob("ci-reservations.json.corrupt-*")), records(rp)),
+             (0, [b"first", b"second"], []))
+        rh = repo("rh")
+        ask(rh, "--ask", "pr-create", "--branch", "a", limit=2)
+        live = ids(rh)
+        rc, out = ask(rh, "--repair")
+        case("T4 fold L1: --repair of a readable file is rc 1, keeps its live reservation and archives nothing",
+             (rc, len(live), ids(rh) == live, sorted(resfile(rh).parent.glob("*.corrupt-*"))), (1, 1, True, []))
+
+        # ---- R1-CL-L3: a reservation dated in the future counts (fail-safe) and says so ----
+        rf = repo("rf")
+        ask(rf, "--ask", "pr-create", "--branch", "a", now=AT + 1000)
+        rc, out = ask(rf, "--ask", "pr-create", "--branch", "b", now=AT)
+        case("T4 fold L3: a reservation dated 1000 s ahead still counts, printed as dated in the future, never 0s",
+             (rc, "dated 1000s in the future" in out, "0s old" in out), (1, True, False))
+
+        # ---- R1-CL-M1: every reservation write is made while the lock is held ----
+        def locked_now(d):
+            fd = os.open(Path(d) / "lock", os.O_RDWR | os.O_CREAT, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
+            except BlockingIOError:
+                return True
+            finally:
+                os.close(fd)
+            return False
+        saw = []
+        real_save = G["_save"]
+
+        def probe(path, rows):
+            saw.append(locked_now(path.parent))
+            return real_save(path, rows)
+        G["_save"] = probe
+        try:
+            rm = repo("rm")
+            ask(rm, "--ask", "pr-create", "--branch", "a", limit=2)
+            ask(rm, "--release", ids(rm)[0] if ids(rm) else "missing")
+        finally:
+            G["_save"] = real_save
+        case("T4 fold M1: both writes (an admit, a release) are made while the lock is held", saw, [True, True])
+
+        # ---- R1-CL-M2: an `unread` or `pr-ready` start writes no reservation and is no provisional one ----
+        for p_ in (w,):
+            clear(p_)
+            resfile(p_).parent.mkdir(parents=True)
+            resfile(p_).write_text("[]")
+        setw([], prs=PRS)
+        got = hook(w, "sudo gh pr create")
+        case("T4 fold M2: an unread start at limit 1 is admitted and writes nothing (the file is byte-identical)",
+             (verdict(got), resfile(w).read_text()), ("ADMIT", "[]"))
+        got = hook(w, "gh pr ready 5")
+        case("T4 fold M2: a pr-ready start at limit 1 is admitted and writes nothing (the file is byte-identical)",
+             (verdict(got), resfile(w).read_text()), ("ADMIT", "[]"))
+        got = hook(w, "sudo gh pr create && gh pr create --fill")
+        case("T4 fold M2: an unread start is no provisional reservation: a sibling pr-create at limit 1 is admitted",
+             (verdict(got), [x["kind"] for x in records(w) or []]), ("ADMIT", ["pr-create"]))
+
+        # ---- R1-CL-L4 and L5: the decision reads its inputs under the lock, and no fetch is made there ----
+        fetches = {"before": 0, "under": 0, "git_under": 0}
+
+        def watching(p_, prs_seq):
+            n = {"prs": 0}
+
+            def run_(argv):
+                if argv[:1] == ["git"]:
+                    under = locked_now(resfile(p_).parent)
+                    if under:
+                        fetches["git_under"] += 1
+                    if "fetch" in argv:
+                        fetches["under" if under else "before"] += 1
+                if argv[:3] == ["gh", "pr", "list"]:
+                    n["prs"] += 1
+                    return 0, json.dumps(prs_seq[min(n["prs"], len(prs_seq)) - 1]), ""
+                return frun(argv)
+            return run_
+        clear(w)
+        resfile(w).parent.mkdir(parents=True)
+        setw([], prs=PRS)
+        got = hook(w, push + " origin feat", limit=2, run=watching(w, [PRS]))
+        case("T4 fold L4: a counted push fetches before the lock, and under it no git command runs (answers are kept)",
+             (verdict(got), fetches["before"] > 0, fetches["under"], fetches["git_under"]), ("ADMIT", True, 0, 0))
+        fetches.update(before=0, under=0, git_under=0)
+        clear(w3)
+        resfile(w3).parent.mkdir(parents=True)
+        got = hook(w3, push_create, run=watching(w3, [[], PRS]))
+        case("T4 fold L5: the pull requests are read under the lock: feat's, absent before it, makes the push count "
+             "(limit 1 refuses)", verdict(got), "REFUSE")
+        case("T4 fold L4: a fetch the first pass did not make is not made under the lock (it counts as failed)",
+             fetches["under"], 0)
+        clear(w3)
+        setw([], prs=[])
+        rc, _ = ask(w3, "--ask", "pr-create", "--branch", "third", limit=2)
+        got = hook(w3, push + " origin third")
+        case("T4 fold L5: a push to a branch with no pull request yet, which a live pr-create reservation holds, "
+             "counts (limit 1 refuses)", (rc, verdict(got)), (0, "REFUSE"))
+        clear(w3)
+        resfile(w3).parent.mkdir(parents=True)
+        resfile(w3).write_text("[]")
+        got = hook(w3, push + " origin third")
+        case("T4 fold L5: the same push with no such reservation is admitted and writes nothing (control)",
+             (verdict(got), resfile(w3).read_text()), ("ADMIT", "[]"))
+
+    if own("t4e"):
+        # ---- R1-CX-M2: two real processes race on the HOOK path, against one lock ----
+        racer = ("import importlib.util, sys\n"
+                 "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
+                 "s.loader.exec_module(m)\n"
+                 "try:\n"
+                 "    v = m.reserve_command('gh pr create --fill', sys.argv[2], m.deadline_run(), float(sys.argv[3]), "
+                 "False, 'race', None, 1, ci_yml=sys.argv[4])[0]\n"
+                 "except Exception as e:\n"
+                 "    print(e); sys.exit(2)\n"
+                 "sys.exit(0 if v == 'ADMIT' else 1)\n")
+        hpairs = []                                                 # 4 repeats, not 10: with the lock shared or the
+        for i in range(4):                                          # flock removed, 0 of 10 passed in each of 4 runs
+            a_ = T / f"h-{i}"
+            g(T, "clone", "-q", str(origin), str(a_))
+            g(a_, "checkout", "-q", "-b", "ha")
+            g(a_, "worktree", "add", "-q", "-b", "hb", str(T / f"h-{i}-wt"))
+            hpairs.append((a_, T / f"h-{i}-wt"))
+
+        def hstart(cwd):
+            return subprocess.Popen([sys.executable, "-c", racer, script, str(cwd), str(AT), str(ci)], cwd=cwd,
+                                    env=env(empty), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    stdin=subprocess.DEVNULL)
+        hprocs = [(hstart(a_), hstart(b_)) for a_, b_ in hpairs]
+        hrcs = []
+        for a_, b_ in hprocs:
+            try:
+                hrcs.append(sorted((a_.wait(timeout=60), b_.wait(timeout=60))))
+            except subprocess.TimeoutExpired:
+                a_.kill(), b_.kill()
+                hrcs.append("timeout")
+        case("T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one "
+             "ADMIT and one REFUSE, in 4 of 4 repeats", (sum(1 for x in hrcs if x == [0, 1]), hrcs[:1]), (4, [[0, 1]]))
+
+    if own("t4a"):
+        th17.join()
+        holder.kill()
+        holder.wait()
+        rc, out = got17.get("r", ("missing", ""))
+        waited = got17.get("s", -1)
+        case("T4 row 17: a lock held past the deadline is rc 2 naming the lock, after waiting at least LOCK_DEADLINE_S "
+             "and at most LOCK_DEADLINE_S + 8 seconds",
+             (rc, str(lock17) in out, D17 <= waited <= D17 + 8), (2, True, True))
     shutil.rmtree(T, ignore_errors=True)
 
 
