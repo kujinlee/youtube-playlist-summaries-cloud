@@ -1189,11 +1189,11 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if _spells(_reading_a(text)) or _spells(_reading_b(text)):",
+        "    if _spells(_reading_a(text)) or any(_spells(b) for b in _readings_b(text)):",
         "    if _spells(_reading_a(text)):"
       ],
       [
-        "    return len(spans) > NUL_RUNS_LIMIT or any(_spells(_reading_b(t)) for t in _truncated(text, spans))",
+        "    return len(spans) > NUL_RUNS_LIMIT or any(_spells(b) for t in _truncated(text, spans) for b in _readings_b(t))",
         "    return False"
       ]
     ],
