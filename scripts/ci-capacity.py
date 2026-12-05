@@ -36,16 +36,31 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 538 cases
+    python3 scripts/ci-capacity.py --ask <kind> [--branch B] [--sha S] [--holder H] [--run-id N]
+                                                # reserve a start under the lock: rc 0 admitted (prints the id), 1 refused
+    python3 scripts/ci-capacity.py --release <id>                    # end a reservation now
+    python3 scripts/ci-capacity.py --bind <id> --branch B --sha S    # give a land reservation the branch it pushed
+    python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
+    python3 scripts/ci-capacity.py --self-test  # 576 cases
+
+THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
+`flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
+A reservation ends at RESERVATION_TTL_S, on `--release`, or when its own run is seen (`is_own_run`). The starts of
+one command are decided in order, each admitted one a provisional reservation for the next; one refusal refuses the
+whole command and writes nothing. ALLOW_CI_OVER_CAPACITY=1 turns a refusal into an admit that still records and a
+CANNOT RUN into rc 0 with the NOT RUN line, never a write. A corrupt file is CANNOT RUN naming `--repair`.
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
 from __future__ import annotations
 
 import datetime as dt
+import errno
+import fcntl
 import json
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -99,6 +114,18 @@ class Start(NamedTuple):
     counts: bool         # True: this command starts a heavy run, or it is in doubt
     replaces: frozenset  # run ids this start replaces; empty unless kind == "push"
     run_id: Optional[int] = None   # the run a "rerun" names
+
+
+class Reservation(NamedTuple):
+    id: str
+    holder: str
+    kind: str
+    branch: Optional[str]  # None: identified by release or expiry only (round-1 X1)
+    sha: Optional[str]     # the pushed commit, when known
+    run_id: Optional[int]  # a rerun's run
+    seen: frozenset        # EVERY heavy run id the query returned when it was written, completed or not; never "its own run" (round-2 F3)
+    tool_use_id: Optional[str]
+    at: float
 
 
 # --- the resource table -----------------------------------------------------------------------------------
@@ -1843,6 +1870,270 @@ def pull_request_branches(text: str) -> Optional[list]:
     return found
 
 
+# --- the reservation (Task 4) -----------------------------------------------------------------------------
+#
+# `<git common dir>/concurrency/` (P3) holds `lock` and `ci-reservations.json`. Every read and write of the file is
+# made while `flock(LOCK_EX | LOCK_NB)` is held on `lock`, retried until LOCK_DEADLINE_S (P14). The decision reads
+# GitHub UNDER the lock (round-1 X6). The starts of one command are decided in order, each admitted start that writes
+# a reservation counting as a provisional one for the later starts (round-3 C3); one refusal refuses the command and
+# nothing is written (P16). `pr-ready` (P6) and `unread` (P19) starts write none.
+
+RESERVATIONS = "ci-reservations.json"
+REPAIR = "python3 scripts/ci-capacity.py --repair"
+_NO_RESERVATION = ("pr-ready", "unread")
+_RES_KEYS = Reservation._fields
+
+
+def common_dir(cwd: str, run: Run) -> str:
+    """The absolute git common directory of cwd (shared by every linked worktree of one clone)."""
+    rc, out, err = run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])
+    if rc != 0 or not out.strip():
+        raise CannotRun(f"`git rev-parse --git-common-dir` failed in the working directory: "
+                        f"{' '.join(str(err).split())[:200]}")
+    return out.strip()
+
+
+def _locked(common: str, body: Callable) -> object:
+    """body(directory) while the flock on `<common>/concurrency/lock` is held; CannotRun naming the lock file when it
+    is not taken within LOCK_DEADLINE_S."""
+    d = Path(common) / "concurrency"
+    d.mkdir(parents=True, exist_ok=True)
+    lock = d / "lock"
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        end = time.monotonic() + LOCK_DEADLINE_S
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EWOULDBLOCK, errno.EAGAIN):
+                    raise CannotRun(f"the lock {lock} cannot be taken: {exc}") from None
+                if time.monotonic() >= end:
+                    raise CannotRun(f"the lock {lock} was not taken within {LOCK_DEADLINE_S}s "
+                                    "(another ci-capacity call holds it)") from None
+                time.sleep(0.05)
+        return body(d)
+    finally:
+        os.close(fd)                                              # closing the descriptor releases the flock
+
+
+def _corrupt(path: Path, why: str) -> str:
+    return f"the reservation file {path} is corrupt ({why}); it is never overwritten: run {REPAIR}"
+
+
+def _load(path: Path) -> list:
+    """The reservations in the file; an absent file is none. Anything unreadable is CannotRun (P13)."""
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        raise CannotRun(f"the reservation file {path} cannot be read: {exc}") from None
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        raise CannotRun(_corrupt(path, "not JSON")) from None
+    if not isinstance(doc, list):
+        raise CannotRun(_corrupt(path, "not a list"))
+    out = []
+    for d in doc:
+        if not isinstance(d, dict) or set(d) != set(_RES_KEYS) or not _res_ok(d):
+            raise CannotRun(_corrupt(path, "a record of the wrong shape"))
+        out.append(Reservation(d["id"], d["holder"], d["kind"], d["branch"], d["sha"], d["run_id"],
+                               frozenset(d["seen"]), d["tool_use_id"], float(d["at"])))
+    return out
+
+
+def _int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _res_ok(d: dict) -> bool:
+    opt = (lambda v: v is None or isinstance(v, str))
+    return (isinstance(d["id"], str) and isinstance(d["holder"], str) and isinstance(d["kind"], str)
+            and opt(d["branch"]) and opt(d["sha"]) and opt(d["tool_use_id"])
+            and (d["run_id"] is None or _int(d["run_id"]))
+            and isinstance(d["seen"], list) and all(_int(x) for x in d["seen"])
+            and (_int(d["at"]) or isinstance(d["at"], float)))
+
+
+def _save(path: Path, held: list) -> None:
+    """Atomic: a temporary file beside it, then a rename."""
+    rows = [dict(r._asdict(), seen=sorted(r.seen)) for r in held]
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
+    tmp.write_text(json.dumps(rows, indent=1) + "\n")
+    os.replace(tmp, path)
+
+
+def with_reservation(common_dir: str, now: float, fn: Callable) -> object:
+    """Under the lock: fn(held), held being the reservations not yet expired at `now`, returns (result, new); `new`
+    (a list) replaces the file, None writes nothing."""
+    def body(d):
+        path = d / RESERVATIONS
+        held = [r for r in _load(path) if not _ended(r, (), now)]
+        result, new = fn(held)
+        if new is not None:
+            _save(path, new)
+        return result
+    return _locked(common_dir, body)
+
+
+def is_own_run(r: Reservation, run: WorkflowRun) -> bool:
+    """Task 4's identification rule: whether `run` is the run the reservation `r` was made for."""
+    if r.run_id is not None:
+        return run.id == r.run_id and run.status != "completed"
+    if r.branch is None:
+        return False                                              # land and doubt: release, --bind or expiry only
+    fresh = run.created >= r.at - CLOCK_SKEW_S
+    if r.sha is not None:
+        return run.sha == r.sha and run.branch == r.branch and run.id not in r.seen and fresh
+    return run.branch == r.branch and run.id not in r.seen and fresh
+
+
+def _ended(r: Reservation, heavy, now: float) -> bool:
+    if now - r.at >= RESERVATION_TTL_S:
+        return True
+    return any(is_own_run(r, x) for x in heavy)
+
+
+def _age(r: Reservation, now: float) -> str:
+    return f"{max(0, int(now - r.at))}s"
+
+
+def _refusal(start: Start, runs: list, held: list, limit: int, now: float) -> list:
+    shape = _shape()
+    flying = heavy_in_flight(runs)
+    lines = [f"CI capacity: REFUSED — {len(flying)} heavy run{'' if len(flying) == 1 else 's'} in flight and "
+             f"{len(held)} reservation{'' if len(held) == 1 else 's'} held, limit {limit} "
+             f"(a {shape(start.kind, 'kind')} start)"]
+    lines += [f"  HEAVY  run {r.id}  {shape(r.branch, 'branch')}  {shape(r.status, 'status')}" for r in flying]
+    lines += [f"  reservation {shape(r.id, 'id')} held by {shape(r.holder, 'holder', free=True)} "
+              f"({shape(r.kind, 'kind')}, {_age(r, now)} old): release it with "
+              f"python3 scripts/ci-capacity.py --release {shape(r.id, 'id')}" for r in held]
+    lines.append(f"To start it anyway: {OVERRIDE}=1")
+    return lines
+
+
+def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holder: str,
+             tool_use_id: Optional[str], override: bool, limit: int) -> tuple:
+    """(verdict, reservation ids, lines) for the starts of one command, decided under the lock (P16)."""
+    def under_lock(held):
+        runs = read()
+        starts = [s for s in starts_of(runs) if s.counts]
+        heavy = [r for r in runs if is_heavy(r)]
+        live = [r for r in held if not _ended(r, heavy, now)]
+        seen = frozenset(r.id for r in runs if is_heavy(r))
+        provisional, over = [], False
+        for s in starts:
+            if decide(s, runs, live + provisional, limit) != "ADMIT":
+                if not override:
+                    return ("REFUSE", [], _refusal(s, runs, live + provisional, limit, now)), None
+                over = True
+            if s.kind not in _NO_RESERVATION:
+                provisional.append(Reservation(secrets.token_hex(8), holder, s.kind, s.branch, s.sha, s.run_id,
+                                               seen, tool_use_id, now))
+        lines = [f"CI capacity: admitted over the limit because {OVERRIDE}=1 was used"] if over else []
+        return ("ADMIT", [r.id for r in provisional], lines), (live + provisional if provisional else None)
+    return with_reservation(common, now, under_lock)
+
+
+def _not_run(exc) -> str:
+    return f"ci-capacity: CANNOT RUN — {' '.join(str(exc).split())[:400]}. Treat the capacity gate as NOT RUN."
+
+
+def reserve_command(command: str, cwd: str, run: Run, now: float, override: bool, holder: str,
+                    tool_use_id: Optional[str], limit: Optional[int] = None, *, ci_yml: Optional[Path] = None) -> tuple:
+    """The hook path's core (Task 5 wraps it): classify before the lock only to learn whether anything counts, then
+    classify again and decide under the lock against a FRESH read of GitHub (round-1 X6). CannotRun propagates."""
+    if not has_trigger(command):
+        return "ADMIT", [], []
+    prs = gh_prs(run)
+    before = gh_runs(run)
+    if not any(s.counts for s in classify(command, cwd, prs, before, run, ci_yml=ci_yml)):
+        return "ADMIT", [], []
+    if limit is None:
+        limit = load_table(TABLE)["heavy_runs_in_flight"]["limit"]
+    return _outcome(common_dir(cwd, run), now, read=lambda: gh_runs(run),
+                    starts_of=lambda runs: classify(command, cwd, prs, runs, run, ci_yml=ci_yml),
+                    holder=holder, tool_use_id=tool_use_id, override=override, limit=limit)
+
+
+def _opts(argv: list, names: tuple) -> Optional[dict]:
+    """`--name value` pairs; None for an unknown word or a missing value."""
+    got, i = {}, 0
+    while i < len(argv):
+        if argv[i] not in names or i + 1 >= len(argv):
+            return None
+        got[argv[i]] = argv[i + 1]
+        i += 2
+    return got
+
+
+def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, limit: Optional[int] = None) -> int:
+    """--ask, --release, --bind, --repair. 0 ok, 1 refused or failed, 2 CANNOT RUN."""
+    mode = argv[0]
+    try:
+        if mode == "--ask":
+            o = _opts(argv[2:], ("--branch", "--sha", "--holder", "--run-id"))
+            if len(argv) < 2 or o is None or ("--run-id" in o and not o["--run-id"].isdigit()):
+                out("usage: ci-capacity.py --ask <kind> [--branch B] [--sha S] [--holder H] [--run-id N]")
+                return 1
+            start = Start(argv[1], o.get("--branch"), o.get("--sha"), True, frozenset(),
+                          int(o["--run-id"]) if "--run-id" in o else None)
+            if limit is None:
+                limit = load_table(TABLE)["heavy_runs_in_flight"]["limit"]
+            verdict, ids, lines = _outcome(common_dir(cwd, run), now, read=lambda: gh_runs(run),
+                                           starts_of=lambda runs: [start],
+                                           holder=o.get("--holder") or os.path.basename(cwd), tool_use_id=None,
+                                           override=override, limit=limit)
+            for line in lines:
+                out(line)
+            for i in ids:
+                out(i)
+            return 0 if verdict == "ADMIT" else 1
+        if mode in ("--release", "--bind"):
+            o = _opts(argv[2:], ("--branch", "--sha")) if mode == "--bind" else ({} if len(argv) == 2 else None)
+            if len(argv) < 2 or o is None or (mode == "--bind" and set(o) != {"--branch", "--sha"}):
+                out("usage: ci-capacity.py --release <id> | --bind <id> --branch B --sha S")
+                return 1
+            rid = argv[1]
+
+            def edit(held):
+                hit = [r for r in held if r.id == rid]
+                if not hit:
+                    return False, None
+                if mode == "--release":
+                    return True, [r for r in held if r.id != rid]
+                return True, [r._replace(branch=o["--branch"], sha=o["--sha"]) if r.id == rid else r for r in held]
+            if not with_reservation(common_dir(cwd, run), now, edit):
+                out(f"ci-capacity {mode}: no live reservation has the id {_shape()(rid, 'id')}")
+                return 1
+            return 0
+        if mode == "--repair":
+            def body(d):
+                path = d / RESERVATIONS
+                kept = None
+                if path.exists():
+                    kept = path.with_name(f"{RESERVATIONS}.corrupt-{int(now)}")
+                    os.rename(path, kept)
+                _save(path, [])
+                return kept, path
+            kept, path = _locked(common_dir(cwd, run), body)
+            out(f"ci-capacity --repair: {path} now holds no reservation"
+                + (f"; the old bytes are in {kept}" if kept else ""))
+            return 0
+    except CannotRun as exc:
+        if override and mode == "--ask":
+            out(_not_run(exc))
+            out(f"ci-capacity: admitted because {OVERRIDE}=1 was used; no reservation was written")
+            return 0
+        out(_not_run(exc))
+        return 2
+    out("usage: ci-capacity.py --status | --self-test | --ask | --release | --bind | --repair")
+    return 1
+
+
 # --- self-test --------------------------------------------------------------------------------------------
 
 def _self_test() -> int:
@@ -2223,6 +2514,7 @@ def _self_test_body() -> int:
 
     _task2_cases(case)
     _task3_cases(case)
+    _task4_cases(case)
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
@@ -3328,6 +3620,460 @@ def _rows_44_45() -> dict:
 
 
 
+_FAKE_GH = '''#!{py}
+import json, os, sys, time
+time.sleep(0.2)                                                  # widens the race window (plan Task 4)
+a = sys.argv[1:]
+if a[:2] == ["pr", "list"]:
+    k = "prs"
+elif "--status" in a:
+    k = a[a.index("--status") + 1]
+else:
+    k = "recent"
+d = json.load(open(os.environ["CI_CAP_FAKE"]))
+if d.get("fail"):
+    sys.stderr.write("HTTP 502\\n")
+    sys.exit(1)
+rows = d.get("prs", []) if k == "prs" else [r for r in d.get("runs", []) if k == "recent" or r["status"] == k]
+print(json.dumps(rows))
+'''
+
+
+def _task4_cases(case) -> None:
+    """Task 4: the reservation, under one lock. Real lock files and real git fixtures in a temporary directory outside
+    the repository. Rows 1-3, 6, 16-18 run the REAL CLI as processes with a fake `gh` executable on a PATH of its
+    own directory and git's; the others call the same code in this process with an injected `gh`."""
+    import shutil
+    import tempfile
+    import threading
+
+    T = Path(tempfile.mkdtemp())
+    AT = 1796346000.0                                              # 2026-12-04T01:00:00Z
+
+    def g(cwd, *a):
+        r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
+                           cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        if r.returncode:
+            raise RuntimeError(f"fixture: git {' '.join(a)}: {r.stderr.strip()}")
+        return r.stdout.strip()
+
+    def repo(name):
+        p = T / name
+        g(T, "init", "-q", "-b", "master", str(p))
+        g(p, "commit", "-q", "--allow-empty", "-m", "A")
+        return p
+
+    def resfile(p):
+        return Path(g(p, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "concurrency" / \
+            "ci-reservations.json"
+
+    def records(p):
+        try:
+            return json.loads(resfile(p).read_text())
+        except (OSError, ValueError):
+            return None
+
+    def stamp(t):
+        return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def row(rid, branch, status="in_progress", sha="c" * 40, created=AT - 1000, event="pull_request"):
+        return {"databaseId": rid, "workflowName": "CI", "event": event, "headBranch": branch, "headSha": sha,
+                "status": status, "conclusion": "success" if status == "completed" else "", "createdAt": stamp(created)}
+
+    def prow(n, branch, sha):
+        return {"number": n, "headRefName": branch, "headRefOid": sha, "baseRefName": "master"}
+
+    def safe(f, *a):
+        try:
+            return f(*a)
+        except Exception as exc:                                    # noqa: BLE001 - a case reports any raise
+            return ("raised", type(exc).__name__, str(exc))
+
+    # ---- the process half: the real CLI, a fake gh executable, the case's own PATH ----
+    bindir = T / "bin"
+    bindir.mkdir()
+    fake_gh = bindir / "gh"
+    fake_gh.write_text(_FAKE_GH.replace("{py}", sys.executable))
+    fake_gh.chmod(0o755)
+    gitdir = os.path.dirname(shutil.which("git") or "/usr/bin/git")
+    PATH = f"{bindir}{os.pathsep}{gitdir}"
+    case("T4 row 18: the case PATH reaches the fixture's fake gh, never another",
+         shutil.which("gh", path=PATH), str(fake_gh))
+
+    def world(name, data):
+        f = T / f"{name}.json"
+        f.write_text(json.dumps(data))
+        return f
+
+    def env(fake, override=False):
+        e = {k: v for k, v in os.environ.items() if k not in (OVERRIDE, "GH_REPO")}
+        e.update(PATH=PATH, CI_CAP_FAKE=str(fake))
+        if override:
+            e[OVERRIDE] = "1"
+        return e
+
+    script = str(Path(__file__).resolve())
+
+    def cli(cwd, fake, *args, override=False, timeout=60):
+        try:
+            r = subprocess.run([sys.executable, script, *args], cwd=cwd, env=env(fake, override), capture_output=True,
+                               text=True, stdin=subprocess.DEVNULL, timeout=timeout)
+            return r.returncode, r.stdout + r.stderr
+        except subprocess.TimeoutExpired:
+            return "timeout", ""
+
+    empty = world("empty", {"runs": [], "prs": []})
+
+    # row 17 first, in the background: a live process holds the lock and never releases it (it exits by itself after
+    # 120 s, so a crash of this suite leaves no holder behind; the case kills it first)
+    r17 = repo("r17")
+    lock17 = resfile(r17).parent / "lock"
+    lock17.parent.mkdir(parents=True)
+    holder = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time\nf=open(sys.argv[1],'a')\n"
+                               "fcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(120)\n",
+                               str(lock17)], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
+    holder.stdout.readline()
+    got17 = {}
+
+    def ask17():
+        t0 = time.monotonic()
+        got17["r"] = cli(r17, empty, "--ask", "pr-create", "--branch", "a", timeout=LOCK_DEADLINE_S + 20)
+        got17["s"] = time.monotonic() - t0
+    th17 = threading.Thread(target=ask17)
+    th17.start()
+
+    # rows 1-2
+    r1 = repo("r1")
+    rc, out = cli(r1, empty, "--ask", "pr-create", "--branch", "a")
+    recs = records(r1) or []
+    case("T4 row 1: an admit is rc 0 and records one reservation for a, seen empty",
+         (rc, [(x["branch"], x["kind"], x["seen"]) for x in recs], len(recs) == 1 and recs[0]["id"] in out),
+         (0, [("a", "pr-create", [])], True))
+    rc, out = cli(r1, empty, "--ask", "pr-create", "--branch", "b")
+    case("T4 row 2: a live reservation counts: a second ask with GitHub showing nothing is rc 1", rc, 1)
+
+    # row 3: 20 repeats, each two real processes started together from two linked worktrees of one clone
+    pairs = []
+    for i in range(20):
+        p = repo(f"r3-{i}")
+        g(p, "worktree", "add", "-q", str(T / f"r3-{i}-wt"))
+        pairs.append((p, T / f"r3-{i}-wt"))
+
+    def start(cwd):
+        return subprocess.Popen([sys.executable, script, "--ask", "pr-create", "--branch", cwd.name], cwd=cwd,
+                                env=env(empty), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                stdin=subprocess.DEVNULL)
+    procs = [(start(a), start(b)) for a, b in pairs]
+    rcs = []
+    for a, b in procs:
+        try:
+            rcs.append(sorted((a.wait(timeout=60), b.wait(timeout=60))))
+        except subprocess.TimeoutExpired:
+            a.kill(), b.kill()
+            rcs.append("timeout")
+    case("T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 20 of 20 repeats",
+         sum(1 for x in rcs if x == [0, 1]), 20)
+
+    # rows 6 and 16: a corrupt file, then --repair
+    r6 = repo("r6")
+    f6 = resfile(r6)
+    f6.parent.mkdir(parents=True)
+    f6.write_bytes(b"not json")
+    rc, out = cli(r6, empty, "--ask", "pr-create", "--branch", "a")
+    case("T4 row 6: a corrupt file is rc 2 naming the file, --repair and NOT RUN; its bytes unchanged",
+         (rc, str(f6) in out, "--repair" in out, "NOT RUN" in out, f6.read_bytes()), (2, True, True, True, b"not json"))
+    rc, out = cli(r6, empty, "--repair")
+    kept = sorted(f6.parent.glob("ci-reservations.json.corrupt-*"))
+    case("T4 row 16: --repair keeps the old bytes in ci-reservations.json.corrupt-<epoch> and starts []",
+         (rc, [k.read_bytes() for k in kept], records(r6), bool(kept) and all(str(k) in out for k in kept)),
+         (0, [b"not json"], [], True))
+    rc, _ = cli(r6, empty, "--ask", "pr-create", "--branch", "a")
+    case("T4 row 16: after --repair an ask works", rc, 0)
+
+    # ---- the in-process half: the same code, an injected gh, real git and real locks ----
+    state = {"runs": [], "prs": [], "fail": False}
+
+    def frun(argv):
+        if argv[:1] == ["git"]:
+            r = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            return r.returncode, r.stdout, r.stderr
+        if state["fail"]:
+            return 1, "", "HTTP 502"
+        if argv[:3] == ["gh", "pr", "list"]:
+            return 0, json.dumps(state["prs"]), ""
+        k = argv[argv.index("--status") + 1] if "--status" in argv else None
+        return 0, json.dumps([r for r in state["runs"] if k is None or r["status"] == k]), ""
+
+    def ask(p, *args, now=AT, limit=1, override=False, run=frun):
+        lines = []
+        got = safe(_command, list(args), str(p), run, now, override, lines.append, limit)
+        return got, "\n".join(map(str, lines))
+
+    def ids(p):
+        return [x["id"] for x in records(p) or []]
+
+    def setw(runs=(), prs=None, fail=False):
+        state.update(runs=list(runs), fail=fail)
+        if prs is not None:
+            state["prs"] = prs
+
+    # row 4
+    r4 = repo("r4")
+    setw()
+    ask(r4, "--ask", "pr-create", "--branch", "a")
+    setw([row(1, "a", created=AT + 10)])
+    rc, _ = ask(r4, "--ask", "pr-create", "--branch", "b", now=AT + 20, limit=2)
+    case("T4 row 4: a reservation ends when ITS run appears: the count is 1 run, not 2 (limit 2 admits)",
+         (rc, [x["branch"] for x in records(r4) or []]), (0, ["b"]))
+
+    # row 5
+    r5 = repo("r5")
+    setw()
+    ask(r5, "--ask", "pr-create", "--branch", "a")
+    case("T4 row 5: at at + 599 the reservation is still counted",
+         ask(r5, "--ask", "pr-create", "--branch", "b", now=AT + 599)[0], 1)
+    case("T4 row 5: at at + 600 the reservation has ended",
+         ask(r5, "--ask", "pr-create", "--branch", "b", now=AT + 600)[0], 0)
+
+    # row 7
+    r7 = repo("r7")
+    setw()
+    ask(r7, "--ask", "pr-create", "--branch", "a", limit=2)
+    ask(r7, "--ask", "pr-create", "--branch", "b", limit=2)
+    both = ids(r7)
+    rc, _ = ask(r7, "--release", both[0] if both else "missing")
+    case("T4 row 7: --release removes exactly its record", (rc, len(both), ids(r7)), (0, 2, both[1:2]))
+    case("T4 row 7: --release of an unknown id is rc 1", ask(r7, "--release", "nope")[0], 1)
+
+    # row 8
+    r8 = repo("r8")
+    setw([row(2, "x")])
+    rc, out = ask(r8, "--ask", "pr-create", "--branch", "a", override=True)
+    case("T4 row 8: the override admits at the limit, still records, and names itself",
+         (rc, [x["branch"] for x in records(r8) or []], OVERRIDE in out), (0, ["a"], True))
+
+    # rows 10 and 15
+    r10 = repo("r10")
+    setw()
+    ask(r10, "--ask", "pr-create", "--branch", "a", limit=2)
+    before = resfile(r10).read_bytes() if resfile(r10).exists() else None
+    setw(fail=True)
+    rc, out = ask(r10, "--ask", "pr-create", "--branch", "b", limit=2)
+    case("T4 row 10: gh failing under the lock is rc 2 and writes nothing",
+         (rc, before is not None and resfile(r10).read_bytes() == before), (2, True))
+    r15 = repo("r15")
+    rc, out = ask(r15, "--ask", "pr-create", "--branch", "a", override=True)
+    case("T4 row 15: the override passes CANNOT RUN (gh fails): rc 0, NOT RUN printed, no record",
+         (rc, "NOT RUN" in out, records(r15)), (0, True, None))
+    setw()
+    f15 = resfile(r15)
+    f15.parent.mkdir(parents=True, exist_ok=True)
+    f15.write_bytes(b"[{]")
+    rc, out = ask(r15, "--ask", "pr-create", "--branch", "a", override=True)
+    case("T4 row 15: the override passes CANNOT RUN (a corrupt file): rc 0, NOT RUN printed, bytes unchanged",
+         (rc, "NOT RUN" in out, f15.read_bytes()), (0, True, b"[{]"))
+
+    # row 11
+    r11 = repo("r11")
+    setw()
+    ask(r11, "--ask", "pr-create", "--branch", "a")
+    setw([row(7, "a", created=AT - 61)])
+    case("T4 row 11: a run created before at - 60 does not end the reservation (limit 2 still refuses)",
+         ask(r11, "--ask", "pr-create", "--branch", "b", limit=2)[0], 1)
+    later = WorkflowRun(8, "CI", "pull_request", "a", "c" * 40, "in_progress", "", AT + 5)
+    res = safe(lambda: Reservation("r", "h", "pr-create", "a", None, None, frozenset({8}), None, AT))
+    case("T4 row 11: a run already in seen is never the reservation's own (is_own_run)",
+         safe(lambda: is_own_run(res, later)), False)
+    case("T4 row 11: a later run of the branch not in seen IS its own (is_own_run)",
+         safe(lambda: is_own_run(res, later._replace(id=9))), True)
+    case("T4 row 11: a run created before at - 60 is never its own (is_own_run)",
+         safe(lambda: is_own_run(res._replace(seen=frozenset()), later._replace(id=9, created=AT - 61))), False)
+
+    # rows 12-13: a land reservation
+    r12 = repo("r12")
+    setw()
+    rc, out = ask(r12, "--ask", "land", "--holder", "batch-ci-land")
+    land = out.strip() or "missing"
+    setw([row(30, "zzz", created=AT + 5)])
+    ask(r12, "--ask", "pr-create", "--branch", "c", limit=3)
+    survived = land in ids(r12)
+    if ids(r12):
+        ask(r12, "--release", ids(r12)[-1])
+    setw([row(30, "zzz", status="completed", created=AT + 5)])
+    rc, out = ask(r12, "--ask", "pr-create", "--branch", "b")
+    case("T4 row 12: a land reservation survives an unrelated run; the next ask is rc 1 naming batch-ci-land",
+         (survived, land in ids(r12), rc, "batch-ci-land" in out), (True, True, 1, True))
+    rc, _ = ask(r12, "--bind", land, "--branch", "m", "--sha", "s" * 40)
+    setw([row(31, "m", sha="s" * 40, created=AT + 30)])
+    rc2, _ = ask(r12, "--ask", "pr-create", "--branch", "x", now=AT + 40, limit=2)
+    case("T4 row 13: --bind makes a land reservation end on its own run", (rc, rc2, land in ids(r12)), (0, 0, False))
+    case("T4 row 13: --bind of an unknown id is rc 1",
+         ask(r12, "--bind", "nope", "--branch", "m", "--sha", "s")[0], 1)
+
+    # row 19: a rerun
+    r19 = repo("r19")
+    setw([row(9, "feat", status="completed")])
+    rc, _ = ask(r19, "--ask", "rerun", "--run-id", "9")
+    setw([row(9, "feat", status="in_progress")])
+    rc2, _ = ask(r19, "--ask", "pr-create", "--branch", "b", now=AT + 5, limit=2)
+    case("T4 row 19: a rerun's reservation ends when its run is in flight again", (rc, rc2, len(ids(r19))), (0, 0, 1))
+
+    # row 20: an older run of the same branch and sha
+    r20 = repo("r20")
+    S = "5" * 40
+    setw([row(5, "feat", sha=S, created=AT - 30)])
+    rc, out = ask(r20, "--ask", "push", "--branch", "feat", "--sha", S, override=True)
+    push_id = ids(r20)[0] if ids(r20) else "missing"
+    ask(r20, "--ask", "pr-create", "--branch", "c", limit=3)
+    while_running = push_id in ids(r20)
+    if ids(r20):
+        ask(r20, "--release", ids(r20)[-1])
+    setw([row(5, "feat", sha=S, status="completed", created=AT - 30)])
+    rc, out = ask(r20, "--ask", "pr-create", "--branch", "b")
+    case("T4 row 20: an older run of the same branch and sha (inside the skew) never ends the reservation: "
+         "the b ask is rc 1 naming it", (while_running, rc, push_id in out), (True, 1, True))
+    setw([row(5, "feat", sha=S, status="completed", created=AT - 30), row(6, "feat", sha=S, created=AT + 5)])
+    ask(r20, "--ask", "pr-create", "--branch", "d", now=AT + 10, limit=2)
+    case("T4 row 20: a new run of the branch and sha drops the record",
+         (push_id != "missing", push_id in ids(r20)), (True, False))
+
+    # row 21: a re-run of a completed older run
+    r21 = repo("r21")
+    setw([row(4, "feat", sha=S, status="completed", created=AT - 30)])
+    ask(r21, "--ask", "push", "--branch", "feat", "--sha", S)
+    setw([row(4, "feat", sha=S, status="in_progress", created=AT - 30)])
+    case("T4 row 21: a re-run of a COMPLETED run already in seen does not end the reservation (limit 2 refuses)",
+         ask(r21, "--ask", "pr-create", "--branch", "b", now=AT + 5, limit=2)[0], 1)
+
+    # ---- the hook path: classify, then decide under the lock ----
+    origin, w = T / "origin.git", T / "w"
+    g(T, "init", "-q", "--bare", "-b", "master", str(origin))
+    g(T, "init", "-q", "-b", "master", str(w))
+    (w / "a.txt").write_text("one\n")
+    g(w, "add", "a.txt")
+    g(w, "commit", "-q", "-m", "A")
+    for b in ("feat", "other"):
+        g(w, "checkout", "-q", "-b", b, "master")
+        (w / f"{b}.txt").write_text(b)
+        g(w, "add", f"{b}.txt")
+        g(w, "commit", "-q", "-m", b)
+    g(w, "checkout", "-q", "master")
+    g(w, "remote", "add", "origin", str(origin))
+    g(w, "pu" "sh", "-q", "origin", "master", "feat", "other")
+    g(w, "fetch", "-q", "origin")
+    g(w, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    g(w, "checkout", "-q", "feat")
+    w3 = T / "w3"
+    g(T, "clone", "-q", str(origin), str(w3))
+    g(w3, "branch", "-q", "feat", "origin/feat")
+    g(w3, "branch", "-q", "other", "origin/other")
+    g(w3, "checkout", "-q", "-b", "third")
+    sha = {b: g(w, "rev-parse", b) for b in ("feat", "other")}
+    ci = T / "ci.yml"
+    ci.write_text("name: CI\non:\n  pull_request:\n    branches: [master]\njobs:\n  t:\n    runs-on: ubuntu-latest\n")
+    PRS = [prow(5, "feat", sha["feat"]), prow(8, "other", sha["other"])]
+    push = "git " + "pu" "sh"
+
+    def hook(cwd, cmd, now=AT, limit=1, run=frun, override=False):
+        return safe(lambda: reserve_command(cmd, str(cwd), run, now, override, "t", "tu1", limit, ci_yml=ci))
+
+    def verdict(got):
+        return got[0] if isinstance(got, tuple) and len(got) == 3 else got
+
+    def clear(p):
+        shutil.rmtree(resfile(p).parent, ignore_errors=True)
+
+    # row 9: a second push to the same branch waits for the first
+    clear(w)
+    setw([row(50, "feat", created=AT - 1000)], prs=PRS)
+    ask(w, "--ask", "push", "--branch", "feat", "--sha", "1" * 40, override=True)
+    s1 = ids(w)[0] if ids(w) else "missing"
+    got = hook(w, push + " origin feat", now=AT + 5)
+    case("T4 row 9: a push to feat while feat's earlier push is reserved is REFUSED, naming the reservation",
+         (verdict(got), s1 in "\n".join(got[2]) if verdict(got) == "REFUSE" else None), ("REFUSE", True))
+    setw([row(50, "feat", created=AT - 1000), row(51, "feat", sha="1" * 40, created=AT + 3)])
+    got = hook(w, push + " origin feat", now=AT + 6)
+    case("T4 row 9: once s1's run is visible the push is ADMITTED (it replaces that run; the reservation ended)",
+         (verdict(got), s1 in ids(w)), ("ADMIT", False))
+
+    # row 14: the decision reads GitHub under the lock
+    clear(w)
+    setw([], prs=PRS)
+    calls = {}
+
+    def counting(argv):
+        if argv[:3] == ["gh", "run", "list"]:
+            k = argv[argv.index("--status") + 1] if "--status" in argv else "recent"
+            calls[k] = calls.get(k, 0) + 1
+            rows = [] if calls[k] == 1 else [row(60, "zzz", status="in_progress")]
+            return 0, json.dumps([r for r in rows if k == "recent" or r["status"] == k]), ""
+        return frun(argv)
+    case("T4 row 14: the decision reads GitHub under the lock (first read empty, the later one full): REFUSE",
+         verdict(hook(w, "gh pr create --fill", run=counting)), "REFUSE")
+
+    # row 22: sibling starts of one command count each other
+    two_push = f"{push} origin feat && {push} origin other"
+    push_create = f"{push} origin feat && gh pr create --fill"
+    for p in (w, w3):
+        clear(p)
+        resfile(p).parent.mkdir(parents=True)
+        resfile(p).write_text("[]")
+    setw([], prs=PRS)
+    got1 = hook(w, two_push)
+    got2 = hook(w3, push_create)
+    case("T4 row 22: two sibling pushes at limit 1 are REFUSED together; the file is byte-identical",
+         (verdict(got1), resfile(w).read_text()), ("REFUSE", "[]"))
+    case("T4 row 22: a push and a pr-create on a third branch at limit 1 are REFUSED together; the file is "
+         "byte-identical", (verdict(got2), resfile(w3).read_text()), ("REFUSE", "[]"))
+    got1 = hook(w, two_push, limit=2)
+    got2 = hook(w3, push_create, limit=2)
+    case("T4 row 22: the same two commands at limit 2 are admitted with two records each",
+         (verdict(got1), sorted((x["kind"], x["branch"]) for x in records(w) or []), verdict(got2),
+          sorted((x["kind"], x["branch"]) for x in records(w3) or [])),
+         ("ADMIT", [("push", "feat"), ("push", "other")], "ADMIT", [("pr-create", "third"), ("push", "feat")]))
+
+    # row 8 on the hook path: the override admits a refused push, records it with the caller's tool-use id, names itself
+    clear(w)
+    setw([row(80, "zzz")], prs=PRS)
+    got = safe(lambda: reserve_command(push + " origin feat", str(w), lambda argv: frun(argv), AT, True, "t2", "tu2", 1,
+                                       ci_yml=ci))
+    case("T4 row 8 (hook path): the override admits a refused push, records holder and tool-use id, names itself",
+         (verdict(got), [(x["kind"], x["holder"], x["tool_use_id"]) for x in records(w) or []],
+          isinstance(got, tuple) and len(got) == 3 and any(OVERRIDE in line for line in got[2])),
+         ("ADMIT", [("push", "t2", "tu2")], True))
+
+    # the workflow file is the one the caller names: with a pull_request trigger on `release` only, a branch update to
+    # feat (pull request 5, base master) starts no run, so the same over-the-limit update is admitted and writes nothing
+    ci_rel = T / "ci-release.yml"
+    upd = push
+    ci_rel.write_text(ci.read_text().replace("[master]", "[release]"))
+    clear(w)
+    setw([row(80, "zzz")], prs=PRS)
+    got = safe(lambda: reserve_command(upd + " origin feat", str(w), frun, AT, False, "t", "tu3", 1, ci_yml=ci_rel))
+    case("T4 ci_yml: a branch update the named workflow does not trigger is admitted and records nothing",
+         (verdict(got), records(w)), ("ADMIT", None))
+    case("T4 ci_yml: the same command against the master-triggered workflow is refused (control)",
+         verdict(hook(w, upd + " origin feat")), "REFUSE")
+
+    # row 23: a pr-create reservation ends on its own run
+    clear(w)
+    setw([], prs=PRS)
+    got = hook(w, "gh pr create --fill")
+    branches = [x["branch"] for x in records(w) or []]
+    setw([row(70, "feat", sha=sha["feat"], created=AT + 5)])
+    rc, _ = ask(w, "--ask", "pr-create", "--branch", "b", now=AT + 10, limit=2)
+    case("T4 row 23: the hook path's pr-create records branch feat and ends on feat's run",
+         (verdict(got), branches, rc, [x["branch"] for x in records(w) or []]), ("ADMIT", ["feat"], 0, ["b"]))
+
+    th17.join()
+    holder.kill()
+    holder.wait()
+    rc, out = got17.get("r", ("missing", ""))
+    case("T4 row 17: a lock held past the deadline is rc 2 naming the lock, within LOCK_DEADLINE_S + 20 seconds (a margin for a loaded machine)",
+         (rc, str(lock17) in out), (2, True))
+    shutil.rmtree(T, ignore_errors=True)
+
+
 def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None,
          out=print) -> int:
     argv = sys.argv[1:] if argv is None else argv
@@ -3346,7 +4092,11 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
         for line in lines:
             out(line)
         return 0
-    print("usage: ci-capacity.py --status | --self-test", file=sys.stderr)
+    if argv and argv[0] in ("--ask", "--release", "--bind", "--repair"):
+        return _command(argv, os.getcwd(), run if run is not None else deadline_run(),
+                        time.time() if now is None else now, os.environ.get(OVERRIDE) == "1", out)
+    print("usage: ci-capacity.py --status | --self-test | --ask <kind> [--branch B] [--sha S] [--holder H] "
+          "[--run-id N] | --release <id> | --bind <id> --branch B --sha S | --repair", file=sys.stderr)
     return 1                                                     # a usage error is "failed" (1), never CANNOT RUN (2)
 
 

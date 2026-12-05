@@ -2579,5 +2579,226 @@
     "expect": [
       "row 43 (bash 5, an empty \\U escape, then a NUL run truncated): triggers and counts"
     ]
+  },
+  {
+    "name": "T4: the flock call is removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 20 of 20 repeats"
+    ]
+  },
+  {
+    "name": "T4: the decision uses the runs list read before the lock",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return _outcome(common_dir(cwd, run), now, read=lambda: gh_runs(run),",
+        "return _outcome(common_dir(cwd, run), now, read=lambda: before,"
+      ]
+    ],
+    "expect": [
+      "T4 row 14: the decision reads GitHub under the lock (first read empty, the later one full): REFUSE"
+    ]
+  },
+  {
+    "name": "T4: live reservations are not added to the count",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "decide(s, runs, live + provisional, limit) != \"ADMIT\"",
+        "decide(s, runs, provisional, limit) != \"ADMIT\""
+      ]
+    ],
+    "expect": [
+      "T4 row 2: a live reservation counts: a second ask with GitHub showing nothing is rc 1"
+    ]
+  },
+  {
+    "name": "T4: the TTL test >= 600 becomes > 600",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if now - r.at >= RESERVATION_TTL_S:",
+        "if now - r.at > RESERVATION_TTL_S:"
+      ]
+    ],
+    "expect": [
+      "T4 row 5: at at + 600 the reservation has ended"
+    ]
+  },
+  {
+    "name": "T4: is_own_run drops the created >= at - CLOCK_SKEW_S clause",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "fresh = run.created >= r.at - CLOCK_SKEW_S",
+        "fresh = True"
+      ]
+    ],
+    "expect": [
+      "T4 row 11: a run created before at - 60 does not end the reservation (limit 2 still refuses)"
+    ]
+  },
+  {
+    "name": "T4: is_own_run drops the seen test (branch clause)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return run.branch == r.branch and run.id not in r.seen and fresh",
+        "return run.branch == r.branch and fresh"
+      ]
+    ],
+    "expect": [
+      "T4 row 11: a run already in seen is never the reservation's own (is_own_run)"
+    ]
+  },
+  {
+    "name": "T4: is_own_run treats a null branch as matching any run (the round-0 rule)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if r.branch is None:\n        return False",
+        "    if r.branch is None:\n        return True"
+      ]
+    ],
+    "expect": [
+      "T4 row 12: a land reservation survives an unrelated run; the next ask is rc 1 naming batch-ci-land"
+    ]
+  },
+  {
+    "name": "T4: --bind does not set the branch",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r._replace(branch=o[\"--branch\"], sha=o[\"--sha\"])",
+        "r._replace(sha=o[\"--sha\"])"
+      ]
+    ],
+    "expect": [
+      "T4 row 13: --bind makes a land reservation end on its own run"
+    ]
+  },
+  {
+    "name": "T4: a corrupt file is read as an empty list",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "raise CannotRun(_corrupt(path, \"not JSON\")) from None",
+        "return []"
+      ]
+    ],
+    "expect": [
+      "T4 row 6: a corrupt file is rc 2 naming the file, --repair and NOT RUN; its bytes unchanged"
+    ]
+  },
+  {
+    "name": "T4: the override skips writing the reservation on a REFUSE",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                over = True\n",
+        "                over = True\n                continue\n"
+      ]
+    ],
+    "expect": [
+      "T4 row 8: the override admits at the limit, still records, and names itself"
+    ]
+  },
+  {
+    "name": "T4: the override applies only to REFUSE",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if override and mode == \"--ask\":",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "T4 row 15: the override passes CANNOT RUN (gh fails): rc 0, NOT RUN printed, no record"
+    ]
+  },
+  {
+    "name": "T4: --repair overwrites without keeping the old bytes",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "os.rename(path, kept)",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "T4 row 16: --repair keeps the old bytes in ci-reservations.json.corrupt-<epoch> and starts []"
+    ]
+  },
+  {
+    "name": "T4: LOCK_NB is dropped (an unbounded wait)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "fcntl.LOCK_EX | fcntl.LOCK_NB",
+        "fcntl.LOCK_EX"
+      ]
+    ],
+    "expect": [
+      "T4 row 17: a lock held past the deadline is rc 2 naming the lock, within LOCK_DEADLINE_S + 20 seconds (a margin for a loaded machine)"
+    ]
+  },
+  {
+    "name": "T4: a rerun's reservation is matched by branch, not run id",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return run.id == r.run_id and run.status != \"completed\"",
+        "return run.branch == r.branch and run.status != \"completed\""
+      ]
+    ],
+    "expect": [
+      "T4 row 19: a rerun's reservation ends when its run is in flight again"
+    ]
+  },
+  {
+    "name": "T4: the sha clause of is_own_run drops the seen test (the round-1 rule)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return run.sha == r.sha and run.branch == r.branch and run.id not in r.seen and fresh",
+        "return run.sha == r.sha and run.branch == r.branch and fresh"
+      ]
+    ],
+    "expect": [
+      "T4 row 20: an older run of the same branch and sha (inside the skew) never ends the reservation: the b ask is rc 1 naming it"
+    ]
+  },
+  {
+    "name": "T4: seen records only the runs in flight, not the completed ones",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "seen = frozenset(r.id for r in runs if is_heavy(r))",
+        "seen = frozenset(r.id for r in heavy_in_flight(runs))"
+      ]
+    ],
+    "expect": [
+      "T4 row 21: a re-run of a COMPLETED run already in seen does not end the reservation (limit 2 refuses)"
+    ]
+  },
+  {
+    "name": "T4: a later start of the same command does not count the earlier one's provisional reservation",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "runs, live + provisional, limit)",
+        "runs, live, limit)"
+      ]
+    ],
+    "expect": [
+      "T4 row 22: two sibling pushes at limit 1 are REFUSED together; the file is byte-identical"
+    ]
   }
 ]
