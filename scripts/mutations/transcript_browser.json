@@ -545,5 +545,31 @@
     "expect": [
       "render (opened as a file://, an opaque origin like data:'s): no image keeps a data:/javascript: URL"
     ]
+  },
+  {
+    "name": "the DNS-prefetch meta is dropped from <head> — a browser may resolve a transcript link's host before any click",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "<head><meta http-equiv=\"x-dns-prefetch-control\" content=\"off\"><meta charset=\"utf-8\">",
+        "<head><meta charset=\"utf-8\">"
+      ]
+    ],
+    "expect": [
+      "render: DNS prefetch is OFF, set FIRST in <head> before any <a>/<link> (r3 R3-CL-H1)"
+    ]
+  },
+  {
+    "name": "the X-DNS-Prefetch-Control header is no longer sent with the /transcripts page",
+    "file": "scripts/transcript_browser.py",
+    "edits": [
+      [
+        "    headers = {\"Content-Security-Policy\": csp(nonce), \"X-DNS-Prefetch-Control\": \"off\"}",
+        "    headers = {\"Content-Security-Policy\": csp(nonce)}"
+      ]
+    ],
+    "expect": [
+      "GET: the response sends X-DNS-Prefetch-Control: off (r3 R3-CL-H1)"
+    ]
   }
 ]

@@ -66,7 +66,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 444 cases, binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 449 cases, binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -5026,6 +5026,11 @@ def _transcript_cases(case) -> None:
     case("transcripts: GET /transcripts SENDS the page's Content-Security-Policy, whose nonce its scripts carry and "
          "whose img-src is exactly 'self' (r2 R2-CX-H1)",
          with_world(lambda: csp_sent() == (200, True, True, True, "'self'")))
+    def dns_prefetch_sent():
+        code, _ = drive("GET", "/transcripts")
+        return code, last.get("headers", {}).get("X-DNS-Prefetch-Control")
+    case("transcripts: GET /transcripts SENDS X-DNS-Prefetch-Control: off (r3 R3-CL-H1)",
+         with_world(lambda: dns_prefetch_sent() == (200, "off")))
     case("transcripts: a refresh with NO Origin, or another port's, is 403 and builds nothing (r1 R1-CX-M1)",
          with_world(lambda: (drive("POST", "/transcripts/refresh", payload={"days": 2})[0],
                              drive("POST", "/transcripts/refresh", origin="http://127.0.0.1:7392",

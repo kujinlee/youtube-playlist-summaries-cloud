@@ -36,7 +36,7 @@ the page still served says, in red, that the refresh FAILED and that the page be
 
 usage:
     python3 scripts/transcript_browser.py [--days 3] [--out PATH] [--projects DIR]
-    python3 scripts/transcript_browser.py --self-test  # 46 cases
+    python3 scripts/transcript_browser.py --self-test  # 48 cases
 """
 from __future__ import annotations
 
@@ -468,7 +468,8 @@ def page_response() -> tuple[int, bytes, dict]:
     CSP). 500 with the reason when no page can be served; a page from before a FAILED refresh is served with that
     failure in red."""
     nonce = secrets.token_urlsafe(18)
-    headers = {"Content-Security-Policy": csp(nonce)}
+    # r3 R3-CL-H1: CSP does not govern DNS, and a browser may resolve an http page's link hosts before any click.
+    headers = {"Content-Security-Policy": csp(nonce), "X-DNS-Prefetch-Control": "off"}
     out = _out()
     if not out.is_file():
         if not LOCK.acquire(timeout=BUILD_WAIT):
@@ -561,7 +562,7 @@ document.getElementById('mine').addEventListener('change',run);run();
 """
 
 
-PAGE = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+PAGE = """<!doctype html><html><head><meta http-equiv="x-dns-prefetch-control" content="off"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 @@HEADMETA@@<title>Transcript Browser</title><script nonce="@@NONCE@@">__MARKED__</script><style>
 :root{--bg:#fbfaf7;--fg:#1d1d1b;--mut:#77756e;--card:#fff;--line:#e4e1d8;--acc:#b4532a;--mark:#ffe27a;--code:#f1eee6}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171716;--fg:#e8e6df;--mut:#9a978e;--card:#21211f;--line:#34332f;--acc:#e0875c;--mark:#6b5a12;--code:#2b2a27}}
@@ -774,6 +775,12 @@ def _self_test_body() -> int:
                  ("<script>alert('fixture')</script>" in page, "&lt;script&gt;alert(" in page), (False, True))
             case("render: marked.js is inlined, so the page works offline",
                  bool(MARKED.is_file()) and MARKED.read_text(encoding="utf-8")[:200] in page, True)
+            dns_meta = '<meta http-equiv="x-dns-prefetch-control" content="off">'
+            first_link = re.search(r"<(?:a|link)[\s>]", page, re.I)
+            case("render: DNS prefetch is OFF, set FIRST in <head> before any <a>/<link> (r3 R3-CL-H1)",
+                 (page.split("<head>", 1)[-1].startswith(dns_meta),
+                  dns_meta in page and page.index(dns_meta) < (first_link.start() if first_link else len(page))),
+                 (True, True))
             case("render: the page records the days and the time it was built",
                  (f'<meta name="transcripts-days" content="3">' in page,
                   bool(re.search(r'<meta name="transcripts-built" content="\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d', page)),
@@ -836,6 +843,8 @@ def _self_test_body() -> int:
             img_src = re.search(r"(?:^|;)\s*img-src([^;]*)", csp_got)
             case("GET: the CSP's img-src is exactly 'self' — no image loads from another host (r2 R2-CX-H1)",
                  img_src.group(1).strip() if img_src else None, "'self'")
+            case("GET: the response sends X-DNS-Prefetch-Control: off (r3 R3-CL-H1)",
+                 gp_headers.get("X-DNS-Prefetch-Control"), "off")
             case("GET: a second response carries a DIFFERENT nonce",
                  bool(nonce) and nonce.group(1) not in page_response()[2].get("Content-Security-Policy", ""), True)
 

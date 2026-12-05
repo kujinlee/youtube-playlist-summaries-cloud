@@ -2903,5 +2903,7 @@ EXPECTED_MUTATIONS = {
     # teammate messages, skipped files), each killed by a case seen red by hand first.
     # ⟳ 39 -> 42 in the round-2 fold (R2-CX-H1): the CSP's img-src 'self', and an image keeping its URL only on this
     # origin and only as http(s) — each killed by a case seen red by hand first.
-    "scripts/transcript_browser.py": 42,
+    # ⟳ 42 -> 44 in the round-3 fold (R3-CL-H1): the DNS-prefetch-off meta first in <head>, and the same header on the
+    # page response — each killed by a case seen red first.
+    "scripts/transcript_browser.py": 44,
 }
