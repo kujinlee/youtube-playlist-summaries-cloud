@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 469 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 472 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -5068,8 +5068,11 @@ def _shard_partition_cases(case) -> None:
 
 def _shard_cases(case) -> None:
     """Backlog #822: the suite's shards — the merge, the dispatch, and a shard that stops when its suite is gone."""
-    def _summary(n, k, total, ran, passed, not_run=0, cases="d1", **over):
-        s = {"shard": f"{n}/{k}", "cases": cases, "total": total, "ran": ran, "passed": passed, "not_run": not_run}
+    def _summary(n, k, total, ran, passed, not_run=0, prefix="c", **over):
+        """A shard's summary line; by default it names cases `{prefix}{j}` and executed exactly its assignment."""
+        names = [f"{prefix}{j}" for j in range(total)]
+        s = {"shard": f"{n}/{k}", "total": total, "ran": ran, "passed": passed, "not_run": not_run, "names": names,
+             "executed": [[j, names[j]] for j in range(n, total, k)]}
         return SHARD_SUMMARY + json.dumps({**s, **over})
 
     case("#822 merge_shards: two green shards — their [FAIL]-free output relayed in shard order without the summary "
@@ -5110,9 +5113,31 @@ def _shard_cases(case) -> None:
              [(0, _summary(1, 2, 2, 1, 1), ""), (0, _summary(1, 2, 2, 1, 1), "")],
              [(0, _summary(0, 2, 1, 1, 1), ""), (2, _summary(1, 2, 1, 0, 0), "")],
              [(0, _summary(0, 2, 3, 2, 2), ""), (0, _summary(1, 2, 4, 2, 2), "")],
-             [(0, _summary(0, 2, 2, 1, 1), ""), (0, _summary(1, 2, 2, 1, 1, cases="d2"), "")],
+             [(0, _summary(0, 2, 2, 1, 1), ""), (0, _summary(1, 2, 2, 1, 1, prefix="x"), "")],
              [(0, _summary(0, 2, 2, 1, 1), ""), (0, _summary(1, 2, 2, 1, 1), "")])]
          == [2, 2, 2, 2, 0])
+    case("#822 r2 (R2-CX-B1): EQUAL counts hiding a swap are CANNOT RUN, rc 2, naming the shard and the case — "
+         "shard 0 running case 1 in place of case 0 (case 1 twice, case 0 never), and a shard running one case twice",
+         lambda: [merge_shards(rs)[5:] for rs in (
+             [(0, _summary(0, 2, 4, 2, 2, executed=[[1, "c1"], [2, "c2"]]), ""), (0, _summary(1, 2, 4, 2, 2), "")],
+             [(0, _summary(0, 2, 4, 2, 2), ""), (0, _summary(1, 2, 4, 2, 2, executed=[[1, "c1"], [1, "c1"]]), "")])]
+         == [("shard 0/2 ran case 1 'c1', not assigned to it or run twice and never ran case 0 'c0' — it was "
+              "assigned every case i < 4 with i % 2 == 0", 2),
+             ("shard 1/2 ran case 1 'c1', not assigned to it or run twice and never ran case 3 'c3' — it was "
+              "assigned every case i < 4 with i % 2 == 1", 2)])
+    case("#822 r2 (R2-CX-B1): a shard reporting a case under a name that is not the registered name at its index is "
+         "CANNOT RUN, rc 2 — another case's name, and a name the suite never registered",
+         lambda: [merge_shards(rs)[5:] for rs in (
+             [(0, _summary(0, 2, 4, 2, 2, executed=[[0, "c2"], [2, "c2"]]), ""), (0, _summary(1, 2, 4, 2, 2), "")],
+             [(0, _summary(0, 2, 4, 2, 2), ""), (0, _summary(1, 2, 4, 2, 2, executed=[[1, "c1"], [3, "zz"]]), "")])]
+         == [("shard 0/2 ran case 0 as 'c2', but registered case 0 is 'c0'", 2),
+             ("shard 1/2 ran case 3 as 'zz', but registered case 3 is 'c3'", 2)])
+    case("#822 r2 (R2-CX-B1): a shard summary with no case identities, or malformed ones, or no case names, is CANNOT "
+         "RUN, rc 2 — never read as a pass",
+         lambda: [(r[5].split(" (")[0], r[6]) for r in (merge_shards([(0, _summary(0, 1, 1, 1, 1, **over), "")]) for over in (
+             {"executed": None}, {"executed": [[0]]}, {"executed": [["0", "c0"]]}, {"executed": [[0, 7]]},
+             {"names": None}, {"names": []}, {"names": [0]}))]
+         == [("shard 0/1 gave no case identities", 2)] * 4 + [("shard 0/1 gave no case names", 2)] * 3)
     case("#822 merge_shards: a shard whose rc its own counts do not give is CANNOT RUN, rc 2, at two shapes (red "
          "counts with rc 0, green counts with rc 1)",
          lambda: [merge_shards(rs)[5:] for rs in ([(0, _summary(0, 1, 1, 1, 0), "")], [(1, _summary(0, 1, 1, 1, 1), "")])]
@@ -5438,8 +5463,7 @@ def _shard_problem(n: int, k: int, rc: int, raw: str) -> "tuple[dict | None, str
         s = json.loads(raw)
     except ValueError:
         return None, "gave impossible counts (its summary is not JSON)"
-    if not (isinstance(s, dict) and all(_is_count(s.get(f)) for f in ("total", "ran", "passed", "not_run"))
-            and isinstance(s.get("cases"), str)):
+    if not (isinstance(s, dict) and all(_is_count(s.get(f)) for f in ("total", "ran", "passed", "not_run"))):
         return None, f"gave impossible counts {s!r}"
     if s["passed"] > s["ran"] or s["not_run"] > s["ran"]:
         return None, f"gave impossible counts (passed {s['passed']}, not run {s['not_run']}, ran {s['ran']})"
@@ -5450,7 +5474,28 @@ def _shard_problem(n: int, k: int, rc: int, raw: str) -> "tuple[dict | None, str
         return None, f"was assigned no case ({s['total']} cases over {k} shards)"
     if s["ran"] != assigned:
         return None, f"ran {s['ran']} of the {assigned} cases assigned to it — every case must run exactly once"
-    if rc != fixture_git.suite_rc(s["passed"], s["ran"], s["not_run"]):
+    # R2-CX-B1: equal COUNTS can hide a swap (a shard running another's case in place of its own, so one case runs
+    # twice and one never). So a shard also reports WHICH cases it ran — `executed`, one [index, name] per case, in
+    # the order it ran them — over `names`, every registered case name, and each must be exactly its assignment.
+    names, done = s.get("names"), s.get("executed")
+    if not (isinstance(names, list) and len(names) == s["total"] and all(isinstance(x, str) for x in names)):
+        return None, "gave no case names (its summary must name every registered case, in order)"
+    if not (isinstance(done, list) and all(isinstance(e, list) and len(e) == 2 and _is_count(e[0])
+                                           and isinstance(e[1], str) for e in done)):
+        return None, "gave no case identities (its summary must list each case it ran, as [index, name])"
+    want, got = list(range(n, s["total"], k)), [e[0] for e in done]
+    if got != want:
+        named = lambda i: f"case {i} {names[i]!r}" if i < len(names) else f"case {i} (no such case)"
+        stray = next((g for g in got if g not in want or got.count(g) > 1), None)
+        lost = next((w for w in want if w not in got), None)
+        what = ([f"ran {named(stray)}, not assigned to it or run twice"] if stray is not None else []) + (
+            [f"never ran {named(lost)}"] if lost is not None else [])
+        return None, (f"{' and '.join(what) or 'ran its cases out of registration order'} — it was assigned "
+                      f"every case i < {s['total']} with i % {k} == {n}")
+    for i, name in done:
+        if names[i] != name:
+            return None, f"ran case {i} as {name!r}, but registered case {i} is {names[i]!r}"
+    if rc !=fixture_git.suite_rc(s["passed"], s["ran"], s["not_run"]):
         return None, f"exited rc {rc}, which its own counts do not give"
     return s, None
 
@@ -5466,7 +5511,7 @@ def merge_shards(results: list) -> "tuple[str, str, int, int, int, str | None, i
     negative rc is 2. A problem is never rc 0."""
     import fixture_git
     k = len(results)
-    out, err, passed, ran, not_run, suites, problems, crashed = [], [], 0, 0, 0, set(), [], []
+    out, err, passed, ran, not_run, suites, problems, crashed, ran_in, names = [], [], 0, 0, 0, set(), [], [], {}, []
     for n, (rc, so, se) in enumerate(results):
         lines = so.splitlines()
         tail = lines[-1] if lines else ""
@@ -5483,12 +5528,23 @@ def merge_shards(results: list) -> "tuple[str, str, int, int, int, str | None, i
         if why is not None:
             problems.append(f"shard {n}/{k} {why}")
             continue
-        suites.add((summary["total"], summary["cases"]))
+        suites.add((summary["total"], _shard_digest(summary["names"])))
+        names = summary["names"]     # one list: the suites check below requires every shard's to be the same
+        for i, name in summary["executed"]:
+            ran_in.setdefault((i, name), []).append(n)
         passed += summary["passed"]
         ran += summary["ran"]
         not_run += summary["not_run"]
     if not problems and len(suites) != 1:
         problems.append(f"the shards registered different suites ({sorted(t for t, _d in suites)} cases)")
+    if not problems:   # R2-CX-B1, the union: every registered case ran in exactly one shard. Implied by each shard
+        # running exactly its assignment over one suite (above), and kept as the suite-level statement of it.
+        twice = next(((i, nm, ns) for (i, nm), ns in sorted(ran_in.items()) if len(ns) > 1), None)
+        never = next((i for i in range(len(names)) if (i, names[i]) not in ran_in), None)
+        if twice is not None:
+            problems.append(f"case {twice[0]} {twice[1]!r} ran in shards {twice[2]} — every case must run once")
+        elif never is not None:
+            problems.append(f"case {never} {names[never]!r} ran in no shard — every case must run once")
     if not problems:
         rc = fixture_git.suite_rc(passed, ran, not_run)
     elif len(crashed) == len(problems):
@@ -5608,6 +5664,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
     import tempfile
     ok = 0
     cases: list[tuple[str, Callable[[], object]]] = []
+    executed: list = []     # backlog #822 r2 (R2-CX-B1): [index, name] of each case this run executed, in order
 
     def _run_reload_js(claimed: bool, stale: bool, down: bool = False) -> str:
         """Run RELOAD_JS on a stub page whose span reads "rebuilding…"; return the span's text
@@ -8791,9 +8848,12 @@ def _self_test_body(shard: "str | None" = None) -> int:
         if shard is None:         # backlog #822 r1 (CL-H2): with shards, the PARENT runs these (`_run_partition_cases`)
             _shard_partition_cases(case)
 
-        registered, digest = len(cases), _shard_digest([n for n, _f in cases])
-        cases[:] = _shard_of(cases, shard)      # backlog #822: this shard's cases, in registration order
+        registered = [n for n, _f in cases]
+        # backlog #822: this shard's cases, in registration order, each carrying its registered INDEX (R2-CX-B1)
+        selected = _shard_of(list(enumerate(cases)), shard)
+        cases[:], at = [c for _j, c in selected], [j for j, _c in selected]
         for name, fn in cases:
+            executed.append([at[len(executed)], name])     # R2-CX-B1: WHICH case ran, reported to `_run_shards`
             try:
                 result = fn()          # called EXACTLY once — a case may have side effects
                 if result:
@@ -8816,8 +8876,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
     import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
     if shard is not None:   # backlog #822: a shard's counts go to `_run_shards`, which prints the suite's summary
         not_run = len(fixture_git.not_run_names())
-        print(SHARD_SUMMARY + json.dumps({"shard": shard.partition("@")[0], "cases": digest, "total": registered,
-                                          "ran": len(cases), "passed": ok, "not_run": not_run}))
+        print(SHARD_SUMMARY + json.dumps({"shard": shard.partition("@")[0], "total": len(registered),
+                                          "ran": len(cases), "passed": ok, "not_run": not_run,
+                                          "names": registered, "executed": executed}))
         return fixture_git.suite_rc(ok, len(cases), not_run)
     not_run = fixture_git.report_not_run()
     print(f"self-test: {ok}/{len(cases)} passed")
