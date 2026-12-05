@@ -3390,8 +3390,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "+ sum(bool(x.get(\"running\")) for x in d.get(\"stray\") or [])",
-        "+ 0"
+        "    items = items + list(d.get(\"stray\") or [])\n    run = _running_count(items)\n",
+        "    run = _running_count(items)\n    items = items + list(d.get(\"stray\") or [])\n"
       ]
     ],
     "expect": [
@@ -5902,8 +5902,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "measure = measure or _WD.newest_change_ns",
-        "measure = measure or (lambda p: 0)"
+        "measure, resolve = measure or _WD.newest_change_ns, resolve",
+        "measure, resolve = measure or (lambda p: 0), resolve"
       ]
     ],
     "expect": [
@@ -7774,7 +7774,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if not r[\"bare\"] and os.path.realpath(r[\"path\"]) != me], None",
+        "            if not r[\"bare\"] and real != me], None",
         "            if not r[\"bare\"]], None"
       ]
     ],
@@ -8005,7 +8005,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if not any(os.path.realpath(r[\"path\"]) == me for r in recs):\n        return None",
+        "    if me not in reals:\n        return None",
         "    if False:\n        return None"
       ]
     ],
@@ -8016,8 +8016,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    return [{\"path\": r[\"path\"], \"branch\": r[\"branch\"]} for r in recs\n",
-        "    return [{\"path\": r[\"path\"], \"branch\": r[\"branch\"]} for r in recs[1:]\n"
+        "for r, real in zip(recs, reals)\n",
+        "for r, real in zip(recs[1:], reals[1:])\n"
       ]
     ],
     "expect": "⭐ R1-CX-M2/R1-CL-N1: the MAIN checkout is found by PATH, not position — listed second it is still excluded; a BARE main record leaves the linked checkout after it; a listing that never names the main checkout is CANNOT RUN"
@@ -8027,8 +8027,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        paths[p] = os.path.realpath(os.path.join(base, p) if base else p)",
-        "        paths[p] = os.path.join(base, p) if base else p"
+        "                r = resolve(os.path.join(base, p) if base else p)",
+        "                r = os.path.join(base, p) if base else p"
       ]
     ],
     "expect": "⭐ R1-CX-M1/R1-CL-L1: a ledger path that is a SYMLINK to a listed checkout, and one RELATIVE to the main checkout, each join their checkout (no UNDECLARED line); one directory is measured once"
@@ -8038,8 +8038,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "os.path.realpath(os.path.join(base, p) if base else p)",
-        "os.path.realpath(p)"
+        "resolve(os.path.join(base, p) if base else p)",
+        "resolve(p)"
       ]
     ],
     "expect": "⭐ R1-CX-M1/R1-CL-L1: a ledger path that is a SYMLINK to a listed checkout, and one RELATIVE to the main checkout, each join their checkout (no UNDECLARED line); one directory is measured once"
@@ -8049,8 +8049,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "base=None if main_why else str(main))",
-        "base=None)"
+        "base=None if main_why else str(main),",
+        "base=None,"
       ]
     ],
     "expect": "⭐ R1-CX-M1/R1-CL-L1: a ledger path that is a SYMLINK to a listed checkout, and one RELATIVE to the main checkout, each join their checkout (no UNDECLARED line); one directory is measured once"
@@ -8071,8 +8071,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    worker.join(budget_s)",
-        "    worker.join()"
+        "    worker.start()\n    worker.join(budget_s)\n    stop.set()",
+        "    worker.start()\n    worker.join()\n    stop.set()"
       ]
     ],
     "expect": "⭐ R1-CX-B2/R1-CL-M1: the measuring pass has a TOTAL time budget — with a measurement stalled past it, the checkouts not measured in time read NOT READ (kept, never dropped) and the pass returns on time; with room, every one is measured"
@@ -8082,8 +8082,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "dict(done.get(r) or late)",
-        "dict(done.get(r) or {\"gone\": True})"
+        "dict(done.get(real.get(p, (\"unresolved\", p))) or late)",
+        "dict(done.get(real.get(p, (\"unresolved\", p))) or {\"gone\": True})"
       ]
     ],
     "expect": "⭐ R1-CX-B2/R1-CL-M1: the measuring pass has a TOTAL time budget — with a measurement stalled past it, the checkouts not measured in time read NOT READ (kept, never dropped) and the pass returns on time; with room, every one is measured"
@@ -8192,10 +8192,120 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "sum(bool(x.get(\"running\")) for x in d.get(\"stray\") or [])",
-        "len(d.get(\"stray\") or [])"
+        "        if not x.get(\"running\"):\n            continue\n        keys",
+        "        if False:\n            continue\n        keys"
       ]
     ],
     "expect": "R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ and NOT counted as running (as a declared one in that state is Owed)"
+  },
+  {
+    "name": "R2-CX-B1: the measuring pass resolves every path BEFORE its deadline starts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    paths = list(dict.fromkeys(e[\"worktree\"] for e in ledger or []",
+        "    [resolve(e[\"worktree\"]) for e in ledger or [] if isinstance(e, dict) and isinstance(e.get(\"worktree\"), str)]\n    paths = list(dict.fromkeys(e[\"worktree\"] for e in ledger or []"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by the shared deadline is CANNOT RUN, on time"
+  },
+  {
+    "name": "R2-CX-B1: the listing's realpaths are waited on with no deadline",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    worker.start()\n    worker.join(budget_s)\n    ids, err",
+        "    worker.start()\n    worker.join()\n    ids, err"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by the shared deadline is CANNOT RUN, on time"
+  },
+  {
+    "name": "R2-CX-B1: a listing not resolved in time read as no checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if ids is None:\n        return None, (",
+        "    if ids is None:\n        return [], None\n        return None, ("
+      ]
+    ],
+    "expect": "⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by the shared deadline is CANNOT RUN, on time"
+  },
+  {
+    "name": "R2-CX-B1: the listing ignores the shared deadline (its own default budget instead)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "not even the main one\"\n    budget_s = (max(0.0, deadline - time.monotonic()) if deadline is not None else",
+        "not even the main one\"\n    budget_s = (max(0.0, deadline - time.monotonic()) if False else"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B1: a path lookup that never returns is inside the measuring pass's deadline — the pass returns on time with that checkout NOT READ and the others measured; a listing whose paths cannot be resolved by the shared deadline is CANNOT RUN, on time"
+  },
+  {
+    "name": "R2-CX-B2: git asked for the line-based listing (no -z)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"--porcelain\", \"-z\"]",
+        "\"--porcelain\"]"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B2: a REAL git worktree whose path holds a NEWLINE is listed whole (the NUL-delimited listing) and measured — never split into a path that reads gone"
+  },
+  {
+    "name": "R2-CX-B2: a record's lines split at newlines, not at NUL",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for ln in block.split(\"\\0\") if ln)",
+        "for ln in block.splitlines() if ln)"
+      ]
+    ],
+    "expect": "⭐ R2-CX-B2: a REAL git worktree whose path holds a NEWLINE is listed whole (the NUL-delimited listing) and measured — never split into a path that reads gone"
+  },
+  {
+    "name": "R2-CX-M1: one checkout counted once per item carrying it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if keys and keys <= seen:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
+  },
+  {
+    "name": "R2-CX-M1: a worktree reading carries no checkout key",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "| ({\"key\": _wt_key(e[\"worktree\"])} if e[\"worktree\"].get(\"path\") else {})",
+        "| {}"
+      ]
+    ],
+    "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
+  },
+  {
+    "name": "R2-CX-M1: the recap counts running items, not checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    run = _running_count(items)\n",
+        "    run = sum(bool(x.get(\"running\")) for x in items)\n"
+      ]
+    ],
+    "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
+  },
+  {
+    "name": "R2-CX-M1: owed read as the items less the running checkouts",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{sum(not x.get('running') for x in items)} owed",
+        "{len(items) - run} owed"
+      ]
+    ],
+    "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
   }
 ]
