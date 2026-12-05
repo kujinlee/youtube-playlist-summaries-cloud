@@ -5863,8 +5863,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "src[\"worktrees\"] = measure_worktrees(src[\"ledger\"])",
-        "src[\"worktrees\"] = {}"
+        "src[\"worktrees\"] = measure_worktrees(list(src[\"ledger\"]) + [",
+        "src[\"worktrees\"] = {} if True else measure_worktrees(list(src[\"ledger\"]) + ["
       ]
     ],
     "expect": [
@@ -7798,6 +7798,10 @@
       [
         "    if not recs:\n        return None, \"git worktree list named no checkout",
         "    if False:\n        return None, \"git worktree list named no checkout"
+      ],
+      [
+        "    if me not in reals:\n        return None",
+        "    if False:\n        return None"
       ]
     ],
     "expect": "backlog #815: an EMPTY `git worktree list` (not even the main checkout) is CANNOT RUN too, never none"
@@ -7811,7 +7815,7 @@
         "b if b else None"
       ]
     ],
-    "expect": "backlog #815 (fixture variation): parse_worktree_list reads each record's path and branch — a detached head has none, a bare record and a pruned one are dropped — over two listings"
+    "expect": "backlog #815 (fixture variation): parse_worktree_list reads each record's path and branch — a detached head has none, a bare record is dropped, a prunable one is KEPT (R1-CX-B1) — over two listings"
   },
   {
     "name": "backlog #815: the listed checkouts never measured (each reads NOT READ, so a quiet one is listed)",
