@@ -41,7 +41,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --release <id>                    # end a reservation now
     python3 scripts/ci-capacity.py --bind <id> --branch B --sha S    # give a land reservation the branch it pushed
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
-    python3 scripts/ci-capacity.py --self-test  # 576 cases
+    python3 scripts/ci-capacity.py --self-test  # 601 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -58,6 +58,7 @@ import datetime as dt
 import errno
 import fcntl
 import json
+import math
 import os
 import re
 import secrets
@@ -1897,9 +1898,12 @@ def _locked(common: str, body: Callable) -> object:
     """body(directory) while the flock on `<common>/concurrency/lock` is held; CannotRun naming the lock file when it
     is not taken within LOCK_DEADLINE_S."""
     d = Path(common) / "concurrency"
-    d.mkdir(parents=True, exist_ok=True)
     lock = d / "lock"
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+    try:                                                          # r1 fold (R1-CX-B1): a file or directory in the way
+        d.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+    except OSError as exc:
+        raise CannotRun(f"the lock {lock} cannot be opened: {exc}") from None
     try:
         end = time.monotonic() + LOCK_DEADLINE_S
         while True:
@@ -1934,6 +1938,8 @@ def _load(path: Path) -> list:
         doc = json.loads(raw)
     except ValueError:
         raise CannotRun(_corrupt(path, "not JSON")) from None
+    except RecursionError:                                        # r1 fold (R1-CL-B1): nesting too deep to read
+        raise CannotRun(_corrupt(path, "nested too deeply")) from None
     if not isinstance(doc, list):
         raise CannotRun(_corrupt(path, "not a list"))
     out = []
@@ -1955,15 +1961,32 @@ def _res_ok(d: dict) -> bool:
             and opt(d["branch"]) and opt(d["sha"]) and opt(d["tool_use_id"])
             and (d["run_id"] is None or _int(d["run_id"]))
             and isinstance(d["seen"], list) and all(_int(x) for x in d["seen"])
-            and (_int(d["at"]) or isinstance(d["at"], float)))
+            and _finite(d["at"]))
+
+
+def _finite(v) -> bool:
+    """r1 fold (R1-CL-B1): a time is a finite number; NaN, Infinity and an int too large for a float are corrupt."""
+    if not (_int(v) or isinstance(v, float)):
+        return False
+    try:
+        return math.isfinite(float(v))
+    except OverflowError:
+        return False
 
 
 def _save(path: Path, held: list) -> None:
     """Atomic: a temporary file beside it, then a rename."""
     rows = [dict(r._asdict(), seen=sorted(r.seen)) for r in held]
     tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
-    tmp.write_text(json.dumps(rows, indent=1) + "\n")
-    os.replace(tmp, path)
+    try:                                                          # r1 fold (R1-CX-B1): a failed save is CANNOT RUN
+        tmp.write_text(json.dumps(rows, indent=1) + "\n")
+        os.replace(tmp, path)
+    except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise CannotRun(f"the reservation file {path} cannot be written: {exc}") from None
 
 
 def with_reservation(common_dir: str, now: float, fn: Callable) -> object:
@@ -1998,7 +2021,10 @@ def _ended(r: Reservation, heavy, now: float) -> bool:
 
 
 def _age(r: Reservation, now: float) -> str:
-    return f"{max(0, int(now - r.at))}s"
+    """r1 fold (R1-CL-L3): a reservation dated in the future (a clock stepped back) still counts, fail-safe, until
+    its own run, a release or `now` passes `at + 600`; its age is printed signed, never as 0s."""
+    age = int(now - r.at)
+    return f"{age}s old" if age >= 0 else f"dated {-age}s in the future"
 
 
 def _refusal(start: Start, runs: list, held: list, limit: int, now: float) -> list:
@@ -2009,20 +2035,36 @@ def _refusal(start: Start, runs: list, held: list, limit: int, now: float) -> li
              f"(a {shape(start.kind, 'kind')} start)"]
     lines += [f"  HEAVY  run {r.id}  {shape(r.branch, 'branch')}  {shape(r.status, 'status')}" for r in flying]
     lines += [f"  reservation {shape(r.id, 'id')} held by {shape(r.holder, 'holder', free=True)} "
-              f"({shape(r.kind, 'kind')}, {_age(r, now)} old): release it with "
+              f"({shape(r.kind, 'kind')}, {_age(r, now)}): release it with "
               f"python3 scripts/ci-capacity.py --release {shape(r.id, 'id')}" for r in held]
     lines.append(f"To start it anyway: {OVERRIDE}=1")
     return lines
 
 
+def _claimed(s: Start, branches: set) -> bool:
+    """r1 fold (R1-CL-L5): a push that counts for nothing because its branch has no pull request YET, to a branch a
+    live `pr-create` reservation holds: that pull request's run is not visible, so the push counts."""
+    return s.kind == "push" and not s.counts and s.branch is not None and s.branch in branches
+
+
+def _pr_creates(held: list) -> set:
+    return {r.branch for r in held if r.kind == "pr-create" and r.branch is not None}
+
+
 def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holder: str,
-             tool_use_id: Optional[str], override: bool, limit: int) -> tuple:
-    """(verdict, reservation ids, lines) for the starts of one command, decided under the lock (P16)."""
+             tool_use_id: Optional[str], override: bool, limit: int, needed: Optional[Callable] = None) -> tuple:
+    """(verdict, reservation ids, lines) for the starts of one command, decided under the lock (P16). `needed`, when
+    given, is asked under the lock with the branches the held `pr-create` reservations name; False admits at once,
+    reading nothing and writing nothing (no start counts and none is claimed)."""
     def under_lock(held):
+        if needed is not None and not needed(_pr_creates(held)):
+            return ("ADMIT", [], []), None
         runs = read()
-        starts = [s for s in starts_of(runs) if s.counts]
         heavy = [r for r in runs if is_heavy(r)]
         live = [r for r in held if not _ended(r, heavy, now)]
+        claimed = _pr_creates(live)
+        starts = [s._replace(counts=True, replaces=frozenset()) if _claimed(s, claimed) else s for s in starts_of(runs)]
+        starts = [s for s in starts if s.counts]
         seen = frozenset(r.id for r in runs if is_heavy(r))
         provisional, over = [], False
         for s in starts:
@@ -2045,18 +2087,50 @@ def _not_run(exc) -> str:
 def reserve_command(command: str, cwd: str, run: Run, now: float, override: bool, holder: str,
                     tool_use_id: Optional[str], limit: Optional[int] = None, *, ci_yml: Optional[Path] = None) -> tuple:
     """The hook path's core (Task 5 wraps it): classify before the lock only to learn whether anything counts, then
-    classify again and decide under the lock against a FRESH read of GitHub (round-1 X6). CannotRun propagates."""
+    classify again and decide under the lock against a FRESH read of GitHub, runs AND pull requests (round-1 X6;
+    r1 fold R1-CL-L5). The local facts (git's answers, the fetch among them) are taken before the lock and served
+    from memory under it: no fetch is made while the lock is held (r1 fold R1-CL-L4); a fetch the first pass did not
+    make is a FAILED fetch under the lock, which counts. Every failure, of any type, is CannotRun (r1 fold R1-CX-B1)."""
     if not has_trigger(command):
         return "ADMIT", [], []
+    try:
+        return _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_yml)
+    except CannotRun:
+        raise
+    except Exception as exc:                                     # noqa: BLE001 - a crash is CANNOT RUN (plan)
+        raise CannotRun(_crash(exc)) from exc
+
+
+def _crash(exc: BaseException) -> str:
+    return f"crashed with {type(exc).__name__}: {' '.join(str(exc).split())[:200]}"
+
+
+def _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_yml) -> tuple:
+    facts = {}
+
+    def before_lock(argv):
+        facts[tuple(argv)] = got = run(argv)
+        return got
+
+    def under_lock(argv):
+        if tuple(argv) in facts:
+            return facts[tuple(argv)]
+        if argv[:1] == ["git"] and "fetch" in argv:
+            return 1, "", "ci-capacity: no fetch is made under the lock"
+        return run(argv)
     prs = gh_prs(run)
     before = gh_runs(run)
-    if not any(s.counts for s in classify(command, cwd, prs, before, run, ci_yml=ci_yml)):
+    first = classify(command, cwd, prs, before, before_lock, ci_yml=ci_yml)
+    pushes = {s.branch for s in first if s.kind == "push" and not s.counts and s.branch is not None}
+    if not any(s.counts for s in first) and not pushes:
         return "ADMIT", [], []
     if limit is None:
         limit = load_table(TABLE)["heavy_runs_in_flight"]["limit"]
+    counted = any(s.counts for s in first)
     return _outcome(common_dir(cwd, run), now, read=lambda: gh_runs(run),
-                    starts_of=lambda runs: classify(command, cwd, prs, runs, run, ci_yml=ci_yml),
-                    holder=holder, tool_use_id=tool_use_id, override=override, limit=limit)
+                    starts_of=lambda runs: classify(command, cwd, gh_prs(run), runs, under_lock, ci_yml=ci_yml),
+                    holder=holder, tool_use_id=tool_use_id, override=override, limit=limit,
+                    needed=None if counted else (lambda branches: bool(pushes & branches)))
 
 
 def _opts(argv: list, names: tuple) -> Optional[dict]:
@@ -2070,13 +2144,43 @@ def _opts(argv: list, names: tuple) -> Optional[dict]:
     return got
 
 
+def _keep(path: Path, stamp: int) -> Path:
+    """r1 fold (R1-CX-M1, R1-CL-L2): the corrupt file moves to the first FREE `corrupt-<epoch>[-n]` name. A hard
+    link fails on a name that exists, where a rename would replace it, so no archive is ever overwritten."""
+    for n in range(100):
+        kept = path.with_name(f"{RESERVATIONS}.corrupt-{stamp}" + (f"-{n}" if n else ""))
+        try:
+            os.link(path, kept)
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            raise CannotRun(f"the reservation file {path} cannot be kept aside for --repair: {exc}") from None
+        try:
+            os.unlink(path)
+        except OSError as exc:
+            raise CannotRun(f"the reservation file {path} cannot be removed after keeping it in {kept}: {exc}") \
+                from None
+        return kept
+    raise CannotRun(f"no free name to keep {path} in: {RESERVATIONS}.corrupt-{stamp} and 99 more exist")
+
+
+def _cannot(exc, mode: str, override: bool, out) -> int:
+    """CANNOT RUN: rc 2; under the override an `--ask` is admitted instead, rc 0, writing nothing (P12)."""
+    if override and mode == "--ask":
+        out(_not_run(exc))
+        out(f"ci-capacity: admitted because {OVERRIDE}=1 was used; no reservation was written")
+        return 0
+    out(_not_run(exc))
+    return 2
+
+
 def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, limit: Optional[int] = None) -> int:
     """--ask, --release, --bind, --repair. 0 ok, 1 refused or failed, 2 CANNOT RUN."""
     mode = argv[0]
     try:
         if mode == "--ask":
             o = _opts(argv[2:], ("--branch", "--sha", "--holder", "--run-id"))
-            if len(argv) < 2 or o is None or ("--run-id" in o and not o["--run-id"].isdigit()):
+            if len(argv) < 2 or o is None or ("--run-id" in o and not re.fullmatch(r"[0-9]+", o["--run-id"])):
                 out("usage: ci-capacity.py --ask <kind> [--branch B] [--sha S] [--holder H] [--run-id N]")
                 return 1
             start = Start(argv[1], o.get("--branch"), o.get("--sha"), True, frozenset(),
@@ -2113,23 +2217,25 @@ def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, li
         if mode == "--repair":
             def body(d):
                 path = d / RESERVATIONS
-                kept = None
-                if path.exists():
-                    kept = path.with_name(f"{RESERVATIONS}.corrupt-{int(now)}")
-                    os.rename(path, kept)
+                try:
+                    _load(path)
+                except CannotRun:
+                    pass
+                else:
+                    return None, path                             # r1 fold (R1-CL-L1): a readable file is kept
+                kept = _keep(path, int(now))
                 _save(path, [])
                 return kept, path
             kept, path = _locked(common_dir(cwd, run), body)
-            out(f"ci-capacity --repair: {path} now holds no reservation"
-                + (f"; the old bytes are in {kept}" if kept else ""))
+            if kept is None:
+                out(f"ci-capacity --repair: {path} is not corrupt; nothing was changed (release a reservation by id)")
+                return 1
+            out(f"ci-capacity --repair: {path} now holds no reservation; the old bytes are in {kept}")
             return 0
     except CannotRun as exc:
-        if override and mode == "--ask":
-            out(_not_run(exc))
-            out(f"ci-capacity: admitted because {OVERRIDE}=1 was used; no reservation was written")
-            return 0
-        out(_not_run(exc))
-        return 2
+        return _cannot(exc, mode, override, out)
+    except Exception as exc:                                     # noqa: BLE001 - r1 fold (R1-CX-B1): CANNOT RUN too
+        return _cannot(_crash(exc), mode, override, out)
     out("usage: ci-capacity.py --status | --self-test | --ask | --release | --bind | --repair")
     return 1
 
@@ -4065,12 +4171,227 @@ def _task4_cases(case) -> None:
     case("T4 row 23: the hook path's pr-create records branch feat and ends on feat's run",
          (verdict(got), branches, rc, [x["branch"] for x in records(w) or []]), ("ADMIT", ["feat"], 0, ["b"]))
 
+    # ---- r1 fold: every failure ends as CANNOT RUN (R1-CX-B1 = R1-CL-B1), each site naming its cause ----
+    G = globals()
+    setw([], prs=PRS)
+
+    def cannot(got, *words):
+        rc, out = got
+        return rc, "NOT RUN" in out, all(w in out for w in words), "crashed" in out
+
+    b1 = repo("b1")
+    cd = resfile(b1).parent
+    cd.write_text("a file where the directory goes")
+    case("T4 fold B1: a regular file at .git/concurrency is CANNOT RUN rc 2 naming the lock, not a crash",
+         cannot(ask(b1, "--ask", "pr-create", "--branch", "a"), "cannot be opened", str(cd)), (2, True, True, False))
+    rc, out = ask(b1, "--ask", "pr-create", "--branch", "a", override=True)
+    case("T4 fold B1: the same, under the override: rc 0, NOT RUN printed, nothing written",
+         (rc, "NOT RUN" in out, cd.read_text()), (0, True, "a file where the directory goes"))
+    b2 = repo("b2")
+    (resfile(b2).parent / "lock").mkdir(parents=True)
+    case("T4 fold B1: a directory at concurrency/lock is CANNOT RUN rc 2 naming the lock, not a crash",
+         cannot(ask(b2, "--ask", "pr-create", "--branch", "a"), "cannot be opened"), (2, True, True, False))
+    for label, raw in (("NaN", "NaN"), ("Infinity", "Infinity"), ("10**400", "1" + "0" * 400)):
+        b3 = repo(f"b3-{label[:3]}")
+        resfile(b3).parent.mkdir(parents=True)
+        resfile(b3).write_text('[{"id": "r1", "holder": "h", "kind": "pr-create", "branch": "a", "sha": null, '
+                               '"run_id": null, "seen": [], "tool_use_id": null, "at": ' + raw + '}]')
+        case(f"T4 fold B1: an `at` of {label} is a corrupt file: rc 2 naming --repair, not a crash",
+             cannot(ask(b3, "--ask", "pr-create", "--branch", "b", limit=2), "--repair"), (2, True, True, False))
+    b4 = repo("b4")
+    resfile(b4).parent.mkdir(parents=True)
+    resfile(b4).write_text("[" * 200000 + "]" * 200000)
+    case("T4 fold B1: JSON nested 200000 deep is a corrupt file: rc 2 naming --repair, not a crash",
+         cannot(ask(b4, "--ask", "pr-create", "--branch", "a"), "nested too deeply", "--repair"), (2, True, True, False))
+    b5 = repo("b5")
+    rc, out = ask(b5, "--ask", "rerun", "--run-id", "\u00b2")
+    case("T4 fold B1: a --run-id of a non-ASCII digit is a usage error, rc 1, writing nothing",
+         (rc, "usage" in out, records(b5)), (1, True, None))
+    b6 = repo("b6")
+    ask(b6, "--ask", "pr-create", "--branch", "a", limit=2)
+    d6 = resfile(b6).parent
+    before6 = resfile(b6).read_bytes() if resfile(b6).exists() else None
+    d6.chmod(0o555)
+    try:
+        got6 = ask(b6, "--ask", "pr-create", "--branch", "b", limit=2)
+    finally:
+        d6.chmod(0o755)
+    case("T4 fold B1: a save that fails is CANNOT RUN rc 2 naming the file; its bytes unchanged",
+         (cannot(got6, "cannot be written"), before6 is not None and resfile(b6).read_bytes() == before6),
+         ((2, True, True, False), True))
+
+    # layer (b): an exception of a type no site expects, injected where GitHub is read
+    def boom(*a, **k):
+        raise RuntimeError("injected")
+    saved = G["gh_runs"]
+    G["gh_runs"] = boom
+    try:
+        b7 = repo("b7")
+        got7 = ask(b7, "--ask", "pr-create", "--branch", "a")
+        got7o = ask(b7, "--ask", "pr-create", "--branch", "a", override=True)
+        setw([], prs=PRS)
+        got7h = hook(w, "gh pr create --fill")
+    finally:
+        G["gh_runs"] = saved
+    case("T4 fold B1 (b): any other exception in a command mode is CANNOT RUN rc 2 naming its type",
+         cannot(got7, "crashed with RuntimeError: injected")[:3], (2, True, True))
+    case("T4 fold B1 (b): the same under the override is rc 0 with NOT RUN, writing nothing (P12)",
+         (got7o[0], "NOT RUN" in got7o[1], records(b7)), (0, True, None))
+    case("T4 fold B1 (b): on the hook path any other exception is CannotRun naming its type",
+         (got7h[:2], "RuntimeError: injected" in str(got7h)), (("raised", "CannotRun"), True))
+
+    # ---- R1-CX-M1 = R1-CL-L2, R1-CL-L1: --repair never replaces an archive, and keeps a readable file ----
+    rp = repo("rp")
+    fp = resfile(rp)
+    fp.parent.mkdir(parents=True)
+    fp.write_bytes(b"first")
+    ask(rp, "--repair", now=AT)
+    fp.write_bytes(b"second")
+    rc, out = ask(rp, "--repair", now=AT)
+    case("T4 fold L2: two repairs in one second keep BOTH old files, each under its own name",
+         (rc, sorted(k.read_bytes() for k in fp.parent.glob("ci-reservations.json.corrupt-*")), records(rp)),
+         (0, [b"first", b"second"], []))
+    rh = repo("rh")
+    ask(rh, "--ask", "pr-create", "--branch", "a", limit=2)
+    live = ids(rh)
+    rc, out = ask(rh, "--repair")
+    case("T4 fold L1: --repair of a readable file is rc 1, keeps its live reservation and archives nothing",
+         (rc, len(live), ids(rh) == live, sorted(resfile(rh).parent.glob("*.corrupt-*"))), (1, 1, True, []))
+
+    # ---- R1-CL-L3: a reservation dated in the future counts (fail-safe) and says so ----
+    rf = repo("rf")
+    ask(rf, "--ask", "pr-create", "--branch", "a", now=AT + 1000)
+    rc, out = ask(rf, "--ask", "pr-create", "--branch", "b", now=AT)
+    case("T4 fold L3: a reservation dated 1000 s ahead still counts, printed as dated in the future, never 0s",
+         (rc, "dated 1000s in the future" in out, "0s old" in out), (1, True, False))
+
+    # ---- R1-CL-M1: every reservation write is made while the lock is held ----
+    def locked_now(d):
+        fd = os.open(Path(d) / "lock", os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
+        except BlockingIOError:
+            return True
+        finally:
+            os.close(fd)
+        return False
+    saw = []
+    real_save = G["_save"]
+
+    def probe(path, rows):
+        saw.append(locked_now(path.parent))
+        return real_save(path, rows)
+    G["_save"] = probe
+    try:
+        rm = repo("rm")
+        ask(rm, "--ask", "pr-create", "--branch", "a", limit=2)
+        ask(rm, "--release", ids(rm)[0] if ids(rm) else "missing")
+    finally:
+        G["_save"] = real_save
+    case("T4 fold M1: both writes (an admit, a release) are made while the lock is held", saw, [True, True])
+
+    # ---- R1-CL-M2: an `unread` or `pr-ready` start writes no reservation and is no provisional one ----
+    for p_ in (w,):
+        clear(p_)
+        resfile(p_).parent.mkdir(parents=True)
+        resfile(p_).write_text("[]")
+    setw([], prs=PRS)
+    got = hook(w, "sudo gh pr create")
+    case("T4 fold M2: an unread start at limit 1 is admitted and writes nothing (the file is byte-identical)",
+         (verdict(got), resfile(w).read_text()), ("ADMIT", "[]"))
+    got = hook(w, "gh pr ready 5")
+    case("T4 fold M2: a pr-ready start at limit 1 is admitted and writes nothing (the file is byte-identical)",
+         (verdict(got), resfile(w).read_text()), ("ADMIT", "[]"))
+    got = hook(w, "sudo gh pr create && gh pr create --fill")
+    case("T4 fold M2: an unread start is no provisional reservation: a sibling pr-create at limit 1 is admitted",
+         (verdict(got), [x["kind"] for x in records(w) or []]), ("ADMIT", ["pr-create"]))
+
+    # ---- R1-CL-L4 and L5: the decision reads its inputs under the lock, and no fetch is made there ----
+    fetches = {"before": 0, "under": 0, "git_under": 0}
+
+    def watching(p_, prs_seq):
+        n = {"prs": 0}
+
+        def run_(argv):
+            if argv[:1] == ["git"]:
+                under = locked_now(resfile(p_).parent)
+                if under:
+                    fetches["git_under"] += 1
+                if "fetch" in argv:
+                    fetches["under" if under else "before"] += 1
+            if argv[:3] == ["gh", "pr", "list"]:
+                n["prs"] += 1
+                return 0, json.dumps(prs_seq[min(n["prs"], len(prs_seq)) - 1]), ""
+            return frun(argv)
+        return run_
+    clear(w)
+    resfile(w).parent.mkdir(parents=True)
+    setw([], prs=PRS)
+    got = hook(w, push + " origin feat", limit=2, run=watching(w, [PRS]))
+    case("T4 fold L4: a counted push fetches before the lock, and under it no git command runs (answers are kept)",
+         (verdict(got), fetches["before"] > 0, fetches["under"], fetches["git_under"]), ("ADMIT", True, 0, 0))
+    fetches.update(before=0, under=0, git_under=0)
+    clear(w3)
+    resfile(w3).parent.mkdir(parents=True)
+    got = hook(w3, push_create, run=watching(w3, [[], PRS]))
+    case("T4 fold L5: the pull requests are read under the lock: feat's, absent before it, makes the push count "
+         "(limit 1 refuses)", verdict(got), "REFUSE")
+    case("T4 fold L4: a fetch the first pass did not make is not made under the lock (it counts as failed)",
+         fetches["under"], 0)
+    clear(w3)
+    setw([], prs=[])
+    rc, _ = ask(w3, "--ask", "pr-create", "--branch", "third", limit=2)
+    got = hook(w3, push + " origin third")
+    case("T4 fold L5: a push to a branch with no pull request yet, which a live pr-create reservation holds, "
+         "counts (limit 1 refuses)", (rc, verdict(got)), (0, "REFUSE"))
+    clear(w3)
+    resfile(w3).parent.mkdir(parents=True)
+    resfile(w3).write_text("[]")
+    got = hook(w3, push + " origin third")
+    case("T4 fold L5: the same push with no such reservation is admitted and writes nothing (control)",
+         (verdict(got), resfile(w3).read_text()), ("ADMIT", "[]"))
+
+    # ---- R1-CX-M2: two real processes race on the HOOK path, against one lock ----
+    racer = ("import importlib.util, sys\n"
+             "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
+             "s.loader.exec_module(m)\n"
+             "try:\n"
+             "    v = m.reserve_command('gh pr create --fill', sys.argv[2], m.deadline_run(), float(sys.argv[3]), "
+             "False, 'race', None, 1, ci_yml=sys.argv[4])[0]\n"
+             "except Exception as e:\n"
+             "    print(e); sys.exit(2)\n"
+             "sys.exit(0 if v == 'ADMIT' else 1)\n")
+    hpairs = []
+    for i in range(10):
+        a_ = T / f"h-{i}"
+        g(T, "clone", "-q", str(origin), str(a_))
+        g(a_, "checkout", "-q", "-b", "ha")
+        g(a_, "worktree", "add", "-q", "-b", "hb", str(T / f"h-{i}-wt"))
+        hpairs.append((a_, T / f"h-{i}-wt"))
+
+    def hstart(cwd):
+        return subprocess.Popen([sys.executable, "-c", racer, script, str(cwd), str(AT), str(ci)], cwd=cwd,
+                                env=env(empty), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                stdin=subprocess.DEVNULL)
+    hprocs = [(hstart(a_), hstart(b_)) for a_, b_ in hpairs]
+    hrcs = []
+    for a_, b_ in hprocs:
+        try:
+            hrcs.append(sorted((a_.wait(timeout=60), b_.wait(timeout=60))))
+        except subprocess.TimeoutExpired:
+            a_.kill(), b_.kill()
+            hrcs.append("timeout")
+    case("T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one "
+         "ADMIT and one REFUSE, in 10 of 10 repeats", (sum(1 for x in hrcs if x == [0, 1]), hrcs[:1]), (10, [[0, 1]]))
+
     th17.join()
     holder.kill()
     holder.wait()
     rc, out = got17.get("r", ("missing", ""))
-    case("T4 row 17: a lock held past the deadline is rc 2 naming the lock, within LOCK_DEADLINE_S + 20 seconds (a margin for a loaded machine)",
-         (rc, str(lock17) in out), (2, True))
+    waited = got17.get("s", -1)
+    case("T4 row 17: a lock held past the deadline is rc 2 naming the lock, after waiting at least LOCK_DEADLINE_S "
+         "and at most LOCK_DEADLINE_S + 8 seconds",
+         (rc, str(lock17) in out, LOCK_DEADLINE_S <= waited <= LOCK_DEADLINE_S + 8), (2, True, True))
     shutil.rmtree(T, ignore_errors=True)
 
 
