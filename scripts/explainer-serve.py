@@ -61,6 +61,15 @@ An explainer quotes private source and internal reasoning, so:
   * serves only .html/.md/.css/.js/.svg/.png;
   * caps a POSTed question body, and appends it as data — never executes or renders it.
 
+THREAT MODEL — who the server defends against (Phase 6, 2026-12-04;
+docs/reviews/architecture-review-2026-12-04-transcript-page-module-loader.md §1). IN SCOPE: a REQUEST that
+causes code to load or a file to be read outside its allow-list — nothing a client sends may choose what code
+runs or what is read — and accidents (a registered file absent, a module that fails to load, a name that is a
+directory). OUT OF SCOPE, stated and not defended: a process running as the same user that creates, swaps or
+links paths under scripts/ or scripts/__pycache__ at any time; it can already edit this server. Every ACCEPTED
+RESIDUAL comment in this file points here rather than restating it. Wrong if any principal can write under
+scripts/ (or its __pycache__) but NOT this file — then containment is a boundary and every load needs it.
+
 USAGE
 -----
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
@@ -1558,11 +1567,19 @@ def _transcript_module():
     RUN naming the file)) when it is there and does not load.
     ⟳ review r5 (Claude R5-CL-B1): registration checks containment only for a file present at `start`, so the
     LOAD re-checks it, as Refresh re-checks the runner: something at the name that no longer resolves to a regular
-    file in scripts/ (a symlink planted or swapped out of it after `start`) is a 500 naming the reason, and the
-    RESOLVED path is what loads, never the registered name."""
+    file in scripts/ when this check runs is a 500 naming the reason, and the resolved path is what is handed to
+    the loader. That is PARITY with the runner's rule, not freedom from races — see the ACCEPTED RESIDUAL below and
+    THREAT MODEL in the module docstring."""
     path = TRANSCRIPT_MODULE
     if path is None or not (path.exists() or path.is_symlink()):
         return None, (404, NOT_INSTALLED_TRANSCRIPTS)
+    # ⚠ ACCEPTED RESIDUAL (Phase 6, docs/reviews/architecture-review-2026-12-04-transcript-page-module-loader.md),
+    # the runner's (Refresh handler) widened to three things none of which is caught: (1) a swap in the instant
+    # between this check and the load; (2) Python's bytecode cache — the loader may run a matching .pyc from
+    # scripts/__pycache__, which this check never looks at; (3) the server's own sibling imports (ask_answerer,
+    # page_chrome, page_markup, plain `import` after `sys.path.insert`) carry the same two exposures with no check
+    # at all. Accepted for the runner's reason: whoever can write scripts/ can already rewrite this server's own
+    # code, so the window grants nothing that access lacks (see THREAT MODEL in the module docstring).
     real = _resolved_inside(path, path.parent)
     if real is None:
         return None, (500, f"refused: the registered transcript module scripts/{path.name} no longer resolves to "
@@ -3143,7 +3160,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # registered name, so a runner swapped for a link out of scripts/ after `start` is refused.
                 # ⚠ ACCEPTED RESIDUAL: a swap in the instant between this check and the exec (or, at `start`,
                 # between the check and the read) is not caught. It is accepted: whoever can write scripts/ can
-                # already rewrite this server's own code, so the window grants nothing that access lacks.
+                # already rewrite this server's own code, so the window grants nothing that access lacks (see
+                # THREAT MODEL in the module docstring).
                 here = PAGE_RUNNER.parent
                 runner = _resolved_inside(PAGE_RUNNER, here)
                 if runner is None:
