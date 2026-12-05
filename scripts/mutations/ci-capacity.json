@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 39 check reads the table's own value on both sides",
+    "name": "the 44 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 39"
+      "row 9: a shard added to ci.yml's list is drift on the 44"
     ]
   },
   {
@@ -2578,6 +2578,559 @@
     ],
     "expect": [
       "row 43 (bash 5, an empty \\U escape, then a NUL run truncated): triggers and counts"
+    ]
+  },
+  {
+    "name": "T4: the flock call is removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "T4 row 3: two raced asks from two linked worktrees: one rc 0 and one rc 1, in 5 of 5 repeats"
+    ]
+  },
+  {
+    "name": "T4: the decision uses the runs list read before the lock",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return _outcome(common_dir(cwd, run), now, read=lambda: gh_runs(run),",
+        "return _outcome(common_dir(cwd, run), now, read=lambda: before,"
+      ]
+    ],
+    "expect": [
+      "T4 row 14: the decision reads GitHub under the lock (first read empty, the later one full): REFUSE"
+    ]
+  },
+  {
+    "name": "T4: live reservations are not added to the count",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "decide(s, runs, live + provisional, limit) != \"ADMIT\"",
+        "decide(s, runs, provisional, limit) != \"ADMIT\""
+      ]
+    ],
+    "expect": [
+      "T4 row 2: a live reservation counts: a second ask with GitHub showing nothing is rc 1"
+    ]
+  },
+  {
+    "name": "T4: the TTL test >= 600 becomes > 600",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if now - r.at >= RESERVATION_TTL_S:",
+        "if now - r.at > RESERVATION_TTL_S:"
+      ]
+    ],
+    "expect": [
+      "T4 row 5: at at + 600 the reservation has ended"
+    ]
+  },
+  {
+    "name": "T4: is_own_run drops the created >= at - CLOCK_SKEW_S clause",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "fresh = run.created >= r.at - CLOCK_SKEW_S",
+        "fresh = True"
+      ]
+    ],
+    "expect": [
+      "T4 row 11: a run created before at - 60 does not end the reservation (limit 2 still refuses)"
+    ]
+  },
+  {
+    "name": "T4: is_own_run drops the seen test (branch clause)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return run.branch == r.branch and run.id not in r.seen and fresh",
+        "return run.branch == r.branch and fresh"
+      ]
+    ],
+    "expect": [
+      "T4 row 11: a run already in seen is never the reservation's own (is_own_run)"
+    ]
+  },
+  {
+    "name": "T4: is_own_run treats a null branch as matching any run (the round-0 rule)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if r.branch is None:\n        return False",
+        "    if r.branch is None:\n        return True"
+      ]
+    ],
+    "expect": [
+      "T4 row 12: a land reservation survives an unrelated run; the next ask is rc 1 naming batch-ci-land"
+    ]
+  },
+  {
+    "name": "T4: --bind does not set the branch",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r._replace(branch=o[\"--branch\"], sha=o[\"--sha\"])",
+        "r._replace(sha=o[\"--sha\"])"
+      ]
+    ],
+    "expect": [
+      "T4 row 13: --bind makes a land reservation end on its own run"
+    ]
+  },
+  {
+    "name": "T4: a corrupt file is read as an empty list",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "raise CannotRun(_corrupt(path, \"not JSON\")) from None",
+        "return []"
+      ]
+    ],
+    "expect": [
+      "T4 row 6: a corrupt file is rc 2 naming the file, --repair and NOT RUN; its bytes unchanged"
+    ]
+  },
+  {
+    "name": "T4: the override skips writing the reservation on a REFUSE",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                over = True\n",
+        "                over = True\n                continue\n"
+      ]
+    ],
+    "expect": [
+      "T4 row 8: the override admits at the limit, still records, and names itself"
+    ]
+  },
+  {
+    "name": "T4: the override applies only to REFUSE",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if override and mode == \"--ask\":",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "T4 row 15: the override passes CANNOT RUN (gh fails): rc 0, NOT RUN printed, no record"
+    ]
+  },
+  {
+    "name": "T4: --repair overwrites without keeping the old bytes",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "os.link(path, kept)",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "T4 row 16: --repair keeps the old bytes in ci-reservations.json.corrupt-<epoch> and starts []"
+    ]
+  },
+  {
+    "name": "T4: LOCK_NB is dropped (an unbounded wait)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "fcntl.LOCK_EX | fcntl.LOCK_NB",
+        "fcntl.LOCK_EX"
+      ]
+    ],
+    "expect": [
+      "T4 row 17: a lock held past the deadline is rc 2 naming the lock, after waiting at least LOCK_DEADLINE_S and at most LOCK_DEADLINE_S + 8 seconds"
+    ]
+  },
+  {
+    "name": "T4: a rerun's reservation is matched by branch, not run id",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return run.id == r.run_id and run.status != \"completed\"",
+        "return run.branch == r.branch and run.status != \"completed\""
+      ]
+    ],
+    "expect": [
+      "T4 row 19: a rerun's reservation ends when its run is in flight again"
+    ]
+  },
+  {
+    "name": "T4: the sha clause of is_own_run drops the seen test (the round-1 rule)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return run.sha == r.sha and run.branch == r.branch and run.id not in r.seen and fresh",
+        "return run.sha == r.sha and run.branch == r.branch and fresh"
+      ]
+    ],
+    "expect": [
+      "T4 row 20: an older run of the same branch and sha (inside the skew) never ends the reservation: the b ask is rc 1 naming it"
+    ]
+  },
+  {
+    "name": "T4: seen records only the runs in flight, not the completed ones",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "seen = frozenset(r.id for r in runs if is_heavy(r))",
+        "seen = frozenset(r.id for r in heavy_in_flight(runs))"
+      ]
+    ],
+    "expect": [
+      "T4 row 21: a re-run of a COMPLETED run already in seen does not end the reservation (limit 2 refuses)"
+    ]
+  },
+  {
+    "name": "T4: a later start of the same command does not count the earlier one's provisional reservation",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "runs, live + provisional, limit)",
+        "runs, live, limit)"
+      ]
+    ],
+    "expect": [
+      "T4 row 22: two sibling pushes at limit 1 are REFUSED together; the file is byte-identical"
+    ]
+  },
+  {
+    "name": "T4 fold: the lock's open failure is not converted (a crash)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"the lock {lock} cannot be opened: {exc}\") from None",
+        "raise"
+      ]
+    ],
+    "expect": [
+      "T4 fold B1: a regular file at .git/concurrency is CANNOT RUN rc 2 naming the lock, not a crash"
+    ]
+  },
+  {
+    "name": "T4 fold: deep JSON is not converted (a crash)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "raise CannotRun(_corrupt(path, \"nested too deeply\")) from None",
+        "raise"
+      ]
+    ],
+    "expect": [
+      "T4 fold B1: JSON nested 200000 deep is a corrupt file: rc 2 naming --repair, not a crash"
+    ]
+  },
+  {
+    "name": "T4 fold: a non-finite at is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return math.isfinite(float(v))",
+        "return True"
+      ]
+    ],
+    "expect": [
+      "T4 fold B1: an `at` of NaN is a corrupt file: rc 2 naming --repair, not a crash"
+    ]
+  },
+  {
+    "name": "T4 fold: an at too large for a float is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    except OverflowError:\n        return False",
+        "    except OverflowError:\n        return True"
+      ]
+    ],
+    "expect": [
+      "T4 fold B1: an `at` of 10**400 is a corrupt file: rc 2 naming --repair, not a crash"
+    ]
+  },
+  {
+    "name": "T4 fold: a failed save is not converted (a crash)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"the reservation file {path} cannot be written: {exc}\") from None",
+        "raise"
+      ]
+    ],
+    "expect": [
+      "T4 fold B1: a save that fails is CANNOT RUN rc 2 naming the file; its bytes unchanged"
+    ]
+  },
+  {
+    "name": "T4 fold: --run-id accepts any Unicode digit (str.isdigit)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "not re.fullmatch(r\"[0-9]+\", o[\"--run-id\"])",
+        "not o[\"--run-id\"].isdigit()"
+      ]
+    ],
+    "expect": [
+      "T4 fold B1: a --run-id of a non-ASCII digit is a usage error, rc 1, writing nothing"
+    ]
+  },
+  {
+    "name": "T4 fold: the command modes have no final exception boundary",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    except Exception as exc:                                     # noqa: BLE001 - r1 fold (R1-CX-B1): CANNOT RUN too",
+        "    except ZeroDivisionError as exc:"
+      ]
+    ],
+    "expect": [
+      "T4 fold B1 (b): any other exception in a command mode is CANNOT RUN rc 2 naming its type"
+    ]
+  },
+  {
+    "name": "T4 fold: the hook path re-raises an unexpected exception",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "raise CannotRun(_crash(exc)) from exc",
+        "raise"
+      ]
+    ],
+    "expect": [
+      "T4 fold B1 (b): on the hook path any other exception is CannotRun naming its type"
+    ]
+  },
+  {
+    "name": "T4 fold: --repair empties a readable file",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                    return None, path",
+        "                    pass"
+      ]
+    ],
+    "expect": [
+      "T4 fold L1: --repair of a readable file is rc 1, keeps its live reservation and archives nothing"
+    ]
+  },
+  {
+    "name": "T4 fold: --repair reuses one archive name per second",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "kept = path.with_name(f\"{RESERVATIONS}.corrupt-{stamp}\" + (f\"-{n}\" if n else \"\"))",
+        "kept = path.with_name(f\"{RESERVATIONS}.corrupt-{stamp}\")"
+      ]
+    ],
+    "expect": [
+      "T4 fold L2: two repairs in one second keep BOTH old files, each under its own name"
+    ]
+  },
+  {
+    "name": "T4 fold: a future reservation's age is clamped to 0s",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return f\"{age}s old\" if age >= 0 else f\"dated {-age}s in the future\"",
+        "return f\"{max(0, age)}s old\""
+      ]
+    ],
+    "expect": [
+      "T4 fold L3: a reservation dated 1000 s ahead still counts, printed as dated in the future, never 0s"
+    ]
+  },
+  {
+    "name": "T4 fold: the reservation is written after the lock is released",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if new is not None:\n            _save(path, new)\n        return result\n    return _locked(common_dir, body)",
+        "        return result, new, path\n    result, new, path = _locked(common_dir, body)\n    if new is not None:\n        _save(path, new)\n    return result"
+      ]
+    ],
+    "expect": [
+      "T4 fold M1: both writes (an admit, a release) are made while the lock is held"
+    ]
+  },
+  {
+    "name": "T4 fold: an unread start writes a reservation",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_NO_RESERVATION = (\"pr-ready\", \"unread\")",
+        "_NO_RESERVATION = (\"pr-ready\",)"
+      ]
+    ],
+    "expect": [
+      "T4 fold M2: an unread start at limit 1 is admitted and writes nothing (the file is byte-identical)"
+    ]
+  },
+  {
+    "name": "T4 fold: a pr-ready start writes a reservation",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(\"pr-ready\", \"unread\")",
+        "(\"unread\",)"
+      ]
+    ],
+    "expect": [
+      "T4 fold M2: a pr-ready start at limit 1 is admitted and writes nothing (the file is byte-identical)"
+    ]
+  },
+  {
+    "name": "T4 fold: a push to a branch a pr-create holds is never claimed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "return s.kind == \"push\" and not s.counts and s.branch is not None and s.branch in branches",
+        "return False"
+      ]
+    ],
+    "expect": [
+      "T4 fold L5: a push to a branch with no pull request yet, which a live pr-create reservation holds, counts (limit 1 refuses)"
+    ]
+  },
+  {
+    "name": "T4 r2 fold (R2-CX-B1): the decision under the lock trusts the pre-lock classification",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "starts_of=lambda runs: classify(command, cwd, gh_prs(run), runs, under_lock, ci_yml=ci_yml),",
+        "starts_of=lambda runs: first,"
+      ]
+    ],
+    "expect": [
+      "T4 fold R2-B1: a push with no pull request before the lock, whose pull request appears under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a push whose pull request's base ci.yml does not list before the lock, retargeted to master under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a pull-request read that fails under the lock is CANNOT RUN, never ADMIT"
+    ]
+  },
+  {
+    "name": "T4 r2 fold (R2-CX-M1): the cleanup ends only a part whose leader is still running",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):",
+        "            if proc.poll() is None:\n                os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):"
+      ]
+    ],
+    "expect": [
+      "T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the grandchild, and a group already gone is no error"
+    ]
+  },
+  {
+    "name": "T4 r2 fold (R2-CX-M1): a group already gone is an error to the cleanup",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):\n            pass\n    for proc in procs:",
+        "            os.killpg(proc.pid, signal.SIGKILL)\n        except PermissionError:\n            pass\n    for proc in procs:"
+      ]
+    ],
+    "expect": [
+      "T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the grandchild, and a group already gone is no error"
+    ]
+  },
+  {
+    "name": "T4 fold: the hook path admits before the lock when nothing counts",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "pushes = {s.branch for s in first if s.kind == \"push\" and not s.counts and s.branch is not None}",
+        "pushes = set()"
+      ]
+    ],
+    "expect": [
+      "T4 fold L5: a push to a branch with no pull request yet, which a live pr-create reservation holds, counts (limit 1 refuses)",
+      "T4 fold R2-B1: a push with no pull request before the lock, whose pull request appears under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a push whose pull request's base ci.yml does not list before the lock, retargeted to master under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot"
+    ]
+  },
+  {
+    "name": "T4 fold: the pull requests are read only before the lock",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "classify(command, cwd, gh_prs(run), runs, under_lock, ci_yml=ci_yml)",
+        "classify(command, cwd, prs, runs, under_lock, ci_yml=ci_yml)"
+      ]
+    ],
+    "expect": [
+      "T4 fold L5: the pull requests are read under the lock: feat's, absent before it, makes the push count (limit 1 refuses)",
+      "T4 fold R2-B1: a push with no pull request before the lock, whose pull request appears under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a push whose pull request's base ci.yml does not list before the lock, retargeted to master under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a pull-request read that fails under the lock is CANNOT RUN, never ADMIT"
+    ]
+  },
+  {
+    "name": "T4 fold: a fetch is made under the lock",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            return 1, \"\", \"ci-capacity: no fetch is made under the lock\"",
+        "            return run(argv)"
+      ]
+    ],
+    "expect": [
+      "T4 fold L4: a fetch the first pass did not make is not made under the lock (it counts as failed)"
+    ]
+  },
+  {
+    "name": "T4 fold: git's answers are not served from the first pass",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if tuple(argv) in facts:\n            return facts[tuple(argv)]",
+        "        if False:\n            return facts[tuple(argv)]"
+      ]
+    ],
+    "expect": [
+      "T4 fold L4: a counted push fetches before the lock, and under it no git command runs (answers are kept)"
+    ]
+  },
+  {
+    "name": "T4 fold: the first pass does not keep git's answers",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "facts[tuple(argv)] = got = run(argv)",
+        "got = run(argv)"
+      ]
+    ],
+    "expect": [
+      "T4 fold L4: a counted push fetches before the lock, and under it no git command runs (answers are kept)"
+    ]
+  },
+  {
+    "name": "T4 fold: the lock deadline is 12 s longer",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "end = time.monotonic() + LOCK_DEADLINE_S",
+        "end = time.monotonic() + LOCK_DEADLINE_S + 12"
+      ]
+    ],
+    "expect": [
+      "T4 row 17: a lock held past the deadline is rc 2 naming the lock, after waiting at least LOCK_DEADLINE_S and at most LOCK_DEADLINE_S + 8 seconds"
+    ]
+  },
+  {
+    "name": "T4 fold: the lock is shared, not exclusive (the hook-path race)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "fcntl.LOCK_EX | fcntl.LOCK_NB)",
+        "fcntl.LOCK_SH | fcntl.LOCK_NB)"
+      ]
+    ],
+    "expect": [
+      "T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one ADMIT and one REFUSE, in 4 of 4 repeats"
     ]
   }
 ]
