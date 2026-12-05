@@ -195,6 +195,47 @@
       "notes": "Added at the build-481 review r1 fold (H3, backlog #481): the early-stop reporter a guard's --self-test calls (suite_stop.run). At runtime it imports only the standard library (atexit, json, os, re, sys, threading) and fixture_git (inside _collect, for suite_rc and report_not_run), which ships in this package's closure; it reads no engine output. With no --suite-stop argument it is a plain full-run reporter, so a guard that uses it works without the engine; the stop itself is only ever given by check-plan-code, whose C4 fail is attributed to the manifests anchored to this repository's guards, not to code in this library, so the failure is not inherited (the coverage-verdict row's argument). C3 pass, argued: no repository path at runtime. C2 pass, argued: no service. The scan's three findings (suite-stop:2:1 to :2:3) are all inside _self_test (its own source read by ast, and two child-suite fixture strings), not the runtime path, and so are not grounds. Hours argued: nothing was run to price them."
     },
     {
+      "id": "transcript-browser",
+      "effort": 2,
+      "roles": [
+        "library"
+      ],
+      "phase": "later",
+      "verdict": "NEEDS-WORK",
+      "grade": "argued",
+      "scenario": null,
+      "rests_on": [
+        {
+          "kind": "spec",
+          "section": "4"
+        },
+        {
+          "kind": "spec",
+          "section": "4b"
+        }
+      ],
+      "harvest": "none",
+      "practice_entry": null,
+      "criteria": {
+        "C1": "pass",
+        "C2": "pass",
+        "C3": "pass",
+        "C4": "unanswered",
+        "C5": "pass"
+      },
+      "cost": {
+        "public_bar_hours": 0.5,
+        "next_project_hours": 0.25,
+        "grade": "argued"
+      },
+      "route": {
+        "kind": "portable-core",
+        "cost_hours": 2.0,
+        "grade": "argued"
+      },
+      "notes": "Added with the /transcripts page (side job transcript-page, owner 12-04): the module explainer-serve imports lazily for its /transcripts routes; it builds a git-ignored page of the user's Claude Code transcripts and renders it with the vendored marked (scripts/vendor/marked.min.js, shipped beside it). No experiment scenario has reached it, so C4 is unanswered and the grade is argued, as for fixture-git: SHIP would be spec 9's first falsifier and DON'T-SHIP has no reason. C3 pass, argued: the transcript folder is TRANSCRIPTS_PROJECTS_DIR when set, else derived from the main checkout's --git-common-dir (finding transcript-browser:2:1 is that derivation, not a fixed path); the output goes only to a git-ignored cache, and the build refuses a tracked or unignorable path. C2 pass: no service; it runs git and node (findings :6:1, :6:2), host tools a stranger has, node only for the self-test's jsdom render. Its mention (SendMessage) is a tool name it classifies, not a dependency. Hours argued: nothing was run to price them."
+    },
+    {
       "id": "mutation-manifests",
       "effort": 2,
       "roles": [
