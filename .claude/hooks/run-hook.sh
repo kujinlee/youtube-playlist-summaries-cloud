@@ -8,6 +8,9 @@
 # submodule). Only when NO ancestor has `.git` does it use $CLAUDE_PROJECT_DIR.
 # ONE EXCEPTION (backlog #513): a `usage-pace-*` hook runs from the MAIN checkout of the session's repository,
 # as git names it — a budget guard must not change with the branch being edited.
+# The same routing serves a `ci-capacity*` hook (backlog #811 Task 5, P17): the CI capacity gate must not be bypassed by
+# an older worktree that lacks it. Where its main checkout cannot be named or lacks it, it is NOT RUN with exit 1 and
+# one stderr line, never backlog #513's fixed JSON and never a deny (the gate refuses nothing it did not decide).
 #
 # WHY THIS SHAPE, AND NOT ONE OF THE THREE THAT LOST (PR #409 r1–r3;
 # docs/reviews/architecture-review-2026-10-26-hook-launch.md). Every lost design FELL BACK to another
@@ -56,6 +59,7 @@ esac
 # before the walk so its two exits (an unreadable cwd; no checkout found) speak on that channel too (backlog #688 X2).
 usage_not_run() {
   echo "run-hook: NOT RUN $name — $1" >&2
+  case $name in ci-capacity*) echo "ci-capacity: NOT RUN — the hook could not be started ($1). CI capacity is NOT being checked; fast-forward the main checkout." >&2; exit 1;; esac
   if [ "$name" = usage-pace-prompt.sh ]; then
     printf '%s\n' '{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "⚠ usage pace NOT RUN — run-hook.sh could not locate this hook in the main checkout (backlog #513: the copy in a worktree is not trusted; the reason is on stderr). Treat the usage verdict as NOT RUN; unknown is not a stop."}}'
   else
@@ -107,7 +111,7 @@ git_clean() (
   exec perl -e 'alarm shift; exec @ARGV or exit 127' 5 git "$@"
 )
 case $name in
-  usage-pace-*)
+  usage-pace-*|ci-capacity*)
     out=$(git_clean -C "$root" rev-parse --path-format=absolute --git-dir --git-common-dir --show-toplevel 2>/dev/null) \
       || usage_not_run "git cannot read the repository at $root (backlog #513)"
     gd=${out%%$'\n'*}; rest=${out#*$'\n'}; common=${rest%%$'\n'*}; top=${rest#*$'\n'}
@@ -132,7 +136,7 @@ case $name in
 esac
 hook="$root/.claude/hooks/$name"
 if [ ! -f "$hook" ]; then
-  case $name in usage-pace-*) usage_not_run "$root has no .claude/hooks/$name (backlog #513)";; esac
+  case $name in usage-pace-*|ci-capacity*) usage_not_run "$root has no .claude/hooks/$name (backlog #513)";; esac
   echo "run-hook: NOT RUN $name — $root has no .claude/hooks/$name (no other checkout's copy is used)" >&2
   exit 1
 fi

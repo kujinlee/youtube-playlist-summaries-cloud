@@ -3001,8 +3001,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "starts_of=lambda runs: classify(command, cwd, gh_prs(run), runs, under_lock, ci_yml=ci_yml),",
-        "starts_of=lambda runs: first,"
+        "        latest[0] = gh_prs(run)\n        return classify(command, cwd, latest[0], runs, under_lock, ci_yml=ci_yml)\n",
+        "        return first\n"
       ]
     ],
     "expect": [
@@ -3016,8 +3016,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):",
-        "            if proc.poll() is None:\n                os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):"
+        "            kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):",
+        "            if proc.poll() is None:\n                kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):"
       ]
     ],
     "expect": [
@@ -3029,8 +3029,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):\n            pass\n    for proc in procs:",
-        "            os.killpg(proc.pid, signal.SIGKILL)\n        except PermissionError:\n            pass\n    for proc in procs:"
+        "            kill(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):\n            pass\n    for proc in procs:",
+        "            kill(proc.pid, signal.SIGKILL)\n        except PermissionError:\n            pass\n    for proc in procs:"
       ]
     ],
     "expect": [
@@ -3057,8 +3057,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "classify(command, cwd, gh_prs(run), runs, under_lock, ci_yml=ci_yml)",
-        "classify(command, cwd, prs, runs, under_lock, ci_yml=ci_yml)"
+        "        latest[0] = gh_prs(run)\n",
+        "        latest[0] = prs\n"
       ]
     ],
     "expect": [

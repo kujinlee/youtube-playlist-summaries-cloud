@@ -82,7 +82,7 @@
     "file": "scripts/check-run-hook.py",
     "edits": [
       [
-        "input=PAYLOAD,",
+        "input=stdin,",
         "input=\"\","
       ]
     ],
