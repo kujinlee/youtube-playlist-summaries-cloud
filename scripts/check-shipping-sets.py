@@ -3010,6 +3010,9 @@ def _self_test_body() -> int:
         # 525700b5e750a598. Lost: `explainer-serve.py` -> `transcript_browser.py` ONLY — the server now loads the module
         # by the path its registration names (`"transcripts"` in explainer-pages.json), so it is a data-named load, not
         # an edge; re-adding exactly that one pair to the live set reproduces 387 / 8255b64aba2347ff. Gained: 0.
+        # ⟳ 2026-12-05 backlog #811 S1 Task 4 (branch build-811-s1-t4, ci-capacity.py adopts the early stop, backlog
+        # #481): 386 + 1 = 387 / 41d0a631eeccfabb. Gained: `ci-capacity.py` -> `suite_stop.py` (its import) ONLY —
+        # removing exactly that one pair from the live set reproduces 386 / 525700b5e750a598. Lost: 0.
         tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -3021,7 +3024,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (386, "525700b5e750a598", []))
+             (387, "41d0a631eeccfabb", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
