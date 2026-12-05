@@ -34,7 +34,7 @@ on:
   # `scripts/session-state.py` prints its age at every session start, flagging it past 36 h.
   # 08:30 UTC = 00:30 PST (01:30 PDT). ⚠ Not 09:00: `schema-gates.yml`'s `prod-drift` cron is 09:00 UTC. That
   # workflow keys its concurrency group on the event, and so does this one now (below), so neither cancels the
-  # other; the half hour keeps the 38 shards' first wave from also competing with `prod-drift` for runners.
+  # other; the half hour keeps the 43 shards' first wave from also competing with `prod-drift` for runners.
   # MEASURED (11-09 to 11-14): recent scheduled full sweeps took 85-225 min of wall time, so a 00:30 PST start
   # ends about 02:00-04:00 PST. ⚠ THE CLOCK TIME IS NOT A GUARANTEE: those runs were CREATED 7-10 h after their
   # cron time (cron 07:23 UTC, runs created 14:17-17:40 UTC) — GitHub delays scheduled runs under load, so
@@ -1330,11 +1330,12 @@ jobs:
       # The reason above still holds for a pull request, master and the schedule, which keep `false`.
       fail-fast: ${{ startsWith(github.ref, 'refs/heads/batch/') }}
       # ⟳ 2026-11-15, backlog #651: THE SCHEDULE IS CAPPED AT 12 CONCURRENT SHARDS. The account runs 20 jobs at once
-      # (MEASURED, see the CONCURRENCY note in the matrix comment below); 38 uncapped shards take all 20 slots for
-      # hours and every pull request's CI queues behind them. 12 leaves 8 slots for PR CI. ARITHMETIC: 38 shards /
-      # 12 slots = 4 waves (ceil 3.17) x ~25 min ≈ 100 min. ⚠ ~25 min is a ONE-seed shard (run 43721952922's
-      # slowest: 1,043 s); the schedule runs TWO seeds (`--seeds`, backlog #506), so a shard is up to ~2x that and
-      # the run nearer 4 x ~35-50 ≈ 140-200 min — an estimate, not a measurement. The cap changes the RUN's wall
+      # (MEASURED, see the CONCURRENCY note in the matrix comment below); 43 uncapped shards take all 20 slots for
+      # hours and every pull request's CI queues behind them. 12 leaves 8 slots for PR CI. ARITHMETIC (⟳ 2026-12-05,
+      # 38 -> 43 shards, backlog #811): 43 shards / 12 slots = 4 waves (ceil 3.58; it was ceil 3.17 at 38, also 4)
+      # x ~25 min ≈ 100 min. ⚠ ~25 min is a ONE-seed shard MEASURED at 38 shards (HISTORICAL: run 43721952922's
+      # slowest, 1,043 s; not re-measured at 43); the schedule runs TWO seeds (`--seeds`, backlog #506), so a shard is
+      # up to ~2x that and the run nearer 4 x ~35-50 ≈ 140-200 min — an estimate, not a measurement. The cap changes the RUN's wall
       # time, not a job's: queued time is not charged to `timeout-minutes`, and each shard keeps its 60 min
       # (`&sweep-limit`; ~2 x 1,043 s ≈ 35 min fits — ⟳ backlog #754: 125 min since 2026-11-30, 130 since 2026-12-04 (backlog #811), the fit checked by
       # `sweep-costs.py --fit`; the wave arithmetic above is from a lighter manifest). Every other event keeps today's behaviour: 256 is GitHub's

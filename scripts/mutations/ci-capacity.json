@@ -2997,16 +2997,44 @@
     ]
   },
   {
-    "name": "T4 fold: the hook path admits an uncounted push without asking the reservations",
+    "name": "T4 r2 fold (R2-CX-B1): the decision under the lock trusts the pre-lock classification",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "if needed is not None and not needed(_pr_creates(held)):",
-        "if needed is not None:"
+        "starts_of=lambda runs: classify(command, cwd, gh_prs(run), runs, under_lock, ci_yml=ci_yml),",
+        "starts_of=lambda runs: first,"
       ]
     ],
     "expect": [
-      "T4 fold L5: a push to a branch with no pull request yet, which a live pr-create reservation holds, counts (limit 1 refuses)"
+      "T4 fold R2-B1: a push with no pull request before the lock, whose pull request appears under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a push whose pull request's base ci.yml does not list before the lock, retargeted to master under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a pull-request read that fails under the lock is CANNOT RUN, never ADMIT"
+    ]
+  },
+  {
+    "name": "T4 r2 fold (R2-CX-M1): the cleanup ends only a part whose leader is still running",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):",
+        "            if proc.poll() is None:\n                os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):"
+      ]
+    ],
+    "expect": [
+      "T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the grandchild, and a group already gone is no error"
+    ]
+  },
+  {
+    "name": "T4 r2 fold (R2-CX-M1): a group already gone is an error to the cleanup",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            os.killpg(proc.pid, signal.SIGKILL)\n        except (ProcessLookupError, PermissionError):\n            pass\n    for proc in procs:",
+        "            os.killpg(proc.pid, signal.SIGKILL)\n        except PermissionError:\n            pass\n    for proc in procs:"
+      ]
+    ],
+    "expect": [
+      "T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the grandchild, and a group already gone is no error"
     ]
   },
   {
@@ -3019,7 +3047,9 @@
       ]
     ],
     "expect": [
-      "T4 fold L5: a push to a branch with no pull request yet, which a live pr-create reservation holds, counts (limit 1 refuses)"
+      "T4 fold L5: a push to a branch with no pull request yet, which a live pr-create reservation holds, counts (limit 1 refuses)",
+      "T4 fold R2-B1: a push with no pull request before the lock, whose pull request appears under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a push whose pull request's base ci.yml does not list before the lock, retargeted to master under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot"
     ]
   },
   {
@@ -3032,7 +3062,10 @@
       ]
     ],
     "expect": [
-      "T4 fold L5: the pull requests are read under the lock: feat's, absent before it, makes the push count (limit 1 refuses)"
+      "T4 fold L5: the pull requests are read under the lock: feat's, absent before it, makes the push count (limit 1 refuses)",
+      "T4 fold R2-B1: a push with no pull request before the lock, whose pull request appears under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a push whose pull request's base ci.yml does not list before the lock, retargeted to master under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+      "T4 fold R2-B1: a pull-request read that fails under the lock is CANNOT RUN, never ADMIT"
     ]
   },
   {

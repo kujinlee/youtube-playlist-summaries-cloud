@@ -41,7 +41,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --release <id>                    # end a reservation now
     python3 scripts/ci-capacity.py --bind <id> --branch B --sha S    # give a land reservation the branch it pushed
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
-    python3 scripts/ci-capacity.py --self-test  # 601 cases
+    python3 scripts/ci-capacity.py --self-test  # 606 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2058,13 +2058,11 @@ def _pr_creates(held: list) -> set:
 
 
 def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holder: str,
-             tool_use_id: Optional[str], override: bool, limit: int, needed: Optional[Callable] = None) -> tuple:
-    """(verdict, reservation ids, lines) for the starts of one command, decided under the lock (P16). `needed`, when
-    given, is asked under the lock with the branches the held `pr-create` reservations name; False admits at once,
-    reading nothing and writing nothing (no start counts and none is claimed)."""
+             tool_use_id: Optional[str], override: bool, limit: int) -> tuple:
+    """(verdict, reservation ids, lines) for the starts of one command, decided under the lock (P16), every time from
+    FRESH reads: r2 fold (R2-CX-B1) removed the shortcut that admitted, unread, a push the pre-lock pass had not
+    counted when no held `pr-create` named its branch; under the lock a pull request may have appeared for it."""
     def under_lock(held):
-        if needed is not None and not needed(_pr_creates(held)):
-            return ("ADMIT", [], []), None
         runs = read()
         heavy = [r for r in runs if is_heavy(r)]
         live = [r for r in held if not _ended(r, heavy, now)]
@@ -2096,7 +2094,10 @@ def reserve_command(command: str, cwd: str, run: Run, now: float, override: bool
     classify again and decide under the lock against a FRESH read of GitHub, runs AND pull requests (round-1 X6;
     r1 fold R1-CL-L5). The local facts (git's answers, the fetch among them) are taken before the lock and served
     from memory under it: no fetch is made while the lock is held (r1 fold R1-CL-L4); a fetch the first pass did not
-    make is a FAILED fetch under the lock, which counts. Every failure, of any type, is CannotRun (r1 fold R1-CX-B1)."""
+    make is a FAILED fetch under the lock, which counts. Every failure, of any type, is CannotRun (r1 fold R1-CX-B1).
+    r2 fold (R2-CX-B1): the pre-lock pass decides only whether to take the lock. A start it did not count is admitted
+    there only when no GitHub read could make it count (no push to a named branch); every other start is re-classified
+    under the lock from fresh reads of runs AND pull requests, whatever the reservations name."""
     if not has_trigger(command):
         return "ADMIT", [], []
     try:
@@ -2127,16 +2128,17 @@ def _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_ym
     prs = gh_prs(run)
     before = gh_runs(run)
     first = classify(command, cwd, prs, before, before_lock, ci_yml=ci_yml)
+    # r2 fold (R2-CX-B1): the ONLY pre-lock answer trusted is an uncounted start no GitHub read can turn into a
+    # counting one: a dispatch (never counts), a rerun of a light run (a run's workflow, event and branch never
+    # change). Every uncounted push (no pull request yet, an unlisted base, a conflict) is re-decided under the lock.
     pushes = {s.branch for s in first if s.kind == "push" and not s.counts and s.branch is not None}
     if not any(s.counts for s in first) and not pushes:
         return "ADMIT", [], []
     if limit is None:
         limit = load_table(TABLE)["heavy_runs_in_flight"]["limit"]
-    counted = any(s.counts for s in first)
     return _outcome(common_dir(cwd, run), now, read=lambda: gh_runs(run),
                     starts_of=lambda runs: classify(command, cwd, gh_prs(run), runs, under_lock, ci_yml=ci_yml),
-                    holder=holder, tool_use_id=tool_use_id, override=override, limit=limit,
-                    needed=None if counted else (lambda branches: bool(pushes & branches)))
+                    holder=holder, tool_use_id=tool_use_id, override=override, limit=limit)
 
 
 def _opts(argv: list, names: tuple) -> Optional[dict]:
@@ -2273,7 +2275,7 @@ def _self_test(stop=None, part=None) -> int:
 
 
 def _count_tail(st):
-    """The declared-count check (`# 601 cases` in the docstring) of a WHOLE run; one part (`--part t3a`) has none."""
+    """The declared-count check (`# 606 cases` in the docstring) of a WHOLE run; one part (`--part t3a`) has none."""
     if st.part not in (None, "all"):
         return None
     return suite_stop.declared_tail(__doc__)(st)
@@ -2338,14 +2340,20 @@ def _self_test_parts(st) -> None:
             elif line and not line.lstrip().startswith("[FAIL] "):   # its own echo of a relayed failure is dropped
                 print(line)
     finally:
-        for proc in procs.values():
-            if proc.poll() is None:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except OSError:
-                    pass
-        for proc in procs.values():
-            proc.wait()
+        _end_groups(procs.values())
+
+
+def _end_groups(procs) -> None:
+    """r2 fold (R2-CX-M1): SIGKILL every STARTED part's process group, its leader exited or not (a part that crashed
+    leaves what it started, row 17's lock holder among them, in its group), then reap each leader. A group already
+    gone is the normal case, never an error."""
+    for proc in procs:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    for proc in procs:
+        proc.wait()
 
 
 def _self_test_body(state, part=None) -> None:
@@ -4499,6 +4507,43 @@ def _task4_cases(case, part: str = "all") -> None:
         case("T4 fold L5: the same push with no such reservation is admitted and writes nothing (control)",
              (verdict(got), resfile(w3).read_text()), ("ADMIT", "[]"))
 
+        # ---- R2-CX-B1: a push the pre-lock pass did not count is re-decided under the lock from fresh reads, ----
+        # ---- whatever branch the held reservations name (Codex's scenario: feat has no PR before the lock) ----
+        clear(w)
+        setw([], prs=[])
+        rc, _ = ask(w, "--ask", "pr-create", "--branch", "other", limit=2)
+        got = hook(w, push + " origin feat", run=watching(w, [[], PRS]))
+        case("T4 fold R2-B1: a push with no pull request before the lock, whose pull request appears under it, is "
+             "refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+             (rc, verdict(got), [x["kind"] for x in records(w) or []]), (0, "REFUSE", ["pr-create"]))
+        clear(w)
+        resfile(w).parent.mkdir(parents=True)
+        got = hook(w, push + " origin feat", run=watching(w, [[], PRS]))
+        case("T4 fold R2-B1: the same push with the slot free is admitted and reserves its run (control)",
+             (verdict(got), [x["kind"] for x in records(w) or []]), ("ADMIT", ["push"]))
+        clear(w)
+        rc, _ = ask(w, "--ask", "pr-create", "--branch", "other", limit=2)
+        elsewhere = [dict(PRS[0], baseRefName="release"), PRS[1]]
+        got = hook(w, push + " origin feat", run=watching(w, [elsewhere, PRS]))
+        case("T4 fold R2-B1: a push whose pull request's base ci.yml does not list before the lock, retargeted to "
+             "master under it, is refused at limit 1 while a pr-create for ANOTHER branch holds the slot",
+             (rc, verdict(got)), (0, "REFUSE"))
+        clear(w)
+        rc, _ = ask(w, "--ask", "pr-create", "--branch", "other", limit=2)
+
+        def failing_under(p_):
+            n = {"prs": 0}
+
+            def run_(argv):
+                if argv[:3] == ["gh", "pr", "list"]:
+                    n["prs"] += 1
+                    return (0, "[]", "") if n["prs"] == 1 else (1, "", "HTTP 502")
+                return frun(argv)
+            return run_
+        got = hook(w, push + " origin feat", run=failing_under(w))
+        case("T4 fold R2-B1: a pull-request read that fails under the lock is CANNOT RUN, never ADMIT",
+             (rc, got[:2]), (0, ("raised", "CannotRun")))
+
     if own("t4e"):
         # ---- R1-CX-M2: two real processes race on the HOOK path, against one lock ----
         racer = ("import importlib.util, sys\n"
@@ -4532,6 +4577,43 @@ def _task4_cases(case, part: str = "all") -> None:
                 hrcs.append("timeout")
         case("T4 fold CX-M2: two raced hook-path pr-creates (reserve_command) from two linked worktrees at limit 1: one "
              "ADMIT and one REFUSE, in 4 of 4 repeats", (sum(1 for x in hrcs if x == [0, 1]), hrcs[:1]), (4, [[0, 1]]))
+
+        # ---- R2-CX-M1: a part whose leader exits leaves its group to the cleanup, which ends it anyway ----
+        gpid = T / "grandchild.pid"
+        crasher = ("import subprocess, sys\n"
+                   "p = subprocess.Popen(['sleep', '120'], stdin=subprocess.DEVNULL)\n"
+                   "open(sys.argv[1], 'w').write(str(p.pid))\n"
+                   "sys.exit(7)\n")
+        leader = subprocess.Popen([sys.executable, "-c", crasher, str(gpid)], start_new_session=True,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        lrc = leader.wait(timeout=60)
+        gc = int(gpid.read_text())
+
+        def alive(pid):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            try:                                                    # a zombie (its new parent has not reaped it
+                st_ = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
+                                     stdin=subprocess.DEVNULL, timeout=10).stdout.strip()
+            except subprocess.SubprocessError:
+                return True
+            return bool(st_) and not st_.startswith("Z")
+        before = alive(gc)
+        _end_groups([leader])
+        end = time.monotonic() + 5
+        while alive(gc) and time.monotonic() < end:
+            time.sleep(0.05)
+        after = alive(gc)
+        if after:
+            os.kill(gc, signal.SIGKILL)
+        again = safe(_end_groups, [leader])
+        case("T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the "
+             "grandchild, and a group already gone is no error",
+             (lrc, before, after, again), (7, True, False, None))
 
     if own("t4a"):
         th17.join()
