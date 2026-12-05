@@ -70,6 +70,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
 
+# The suite's reporter (backlog #481) sits beside this file. A loader that execs this file from elsewhere (a case's
+# `-c` racer, another guard's import) has no `scripts/` on its path, so it is APPENDED: nothing it already finds moves.
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.append(str(Path(__file__).resolve().parent))
+import suite_stop  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "scripts" / "ci-capacity.json"
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -2244,78 +2250,116 @@ def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, li
 
 # The suite runs as PARTS that share nothing (S1 Task 4 speed fold): each part builds its own fixtures in its own
 # process, so the parts run at once and the suite takes as long as its slowest part, not their sum (the mutation sweep
-# re-runs it for every mutant). `--self-test` starts one child per part and adds up their tallies; a part that ends
-# without a tally line is a crash, and the whole suite then prints no tally and exits 1, as one crashed suite did.
-# The part a child runs is named by SELF_TEST_PART_ENV, read by the self-test alone; "all" runs every case in order
-# in one process.
+# re-runs it for every mutant). `--self-test` starts one child per part (`--part <name>`) and RELAYS each case the
+# child reports, as it arrives, into this process's ONE reporter (`scripts/suite_stop.py`, backlog #481). So a mutant
+# run that the harness hands `--suite-stop` ends the moment its named cases have failed, in whichever part they are,
+# and the other parts' process groups are ended then. A part that ends without a tally agreeing with the cases it
+# relayed is a FAILED case of its own (its later cases are NOT RUN). `--part all` runs every case in order in one
+# process, for a human; it relays nothing.
+MUTATION_EARLY_STOP = True
 SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e")
-SELF_TEST_PART_ENV = "CI_CAPACITY_SELF_TEST_PART"
 SELF_TEST_PART_TIMEOUT_S = 900
+SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
+CASE_RELAY = "ci-capacity case "                                # a child's one line per case: this, then JSON
 _TALLY = re.compile(r"(\d+)/(\d+) self-test cases passed")
 
 
-def _self_test() -> int:
-    """The suite: every part at once (`_self_test_parts`), or the one part SELF_TEST_PART_ENV names, inside
-    `fixture_git.isolated()` (backlog #382): the repo's rule for every suite."""
-    part = os.environ.get(SELF_TEST_PART_ENV)
-    if part is None:
-        return _self_test_parts()
-    if part != "all" and part not in SELF_TEST_PARTS:
-        print(f"ci-capacity --self-test: {SELF_TEST_PART_ENV}={part!r} names no part (one of "
-              f"{', '.join(SELF_TEST_PARTS)}, or all)", file=sys.stderr)
-        return 2
+def _self_test(stop=None, part=None) -> int:
+    """The suite, through `suite_stop.run` (backlog #481), inside `fixture_git.isolated()` (backlog #382): every
+    part at once (`part` None), or the one part a parent's child was started for."""
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_body(part)
+        return suite_stop.run(lambda st: _self_test_body(st, part), SELF_TEST_SUMMARY, tail=_count_tail, stop=stop)
 
 
-def _self_test_parts() -> int:
-    """Each part as its own child process, all at once; their `[FAIL]` lines in part order, then one tally."""
+def _count_tail(st):
+    """The declared-count check (`# 601 cases` in the docstring) of a WHOLE run; one part (`--part t3a`) has none."""
+    if st.part not in (None, "all"):
+        return None
+    return suite_stop.declared_tail(__doc__)(st)
+
+
+def _record_case(st, name, got, want, relay=False) -> None:
+    """The ONE reporter of every case. A child part also relays it to its parent as one `CASE_RELAY` line."""
+    passed = bool(got == want)
+    detail = None if passed else f"got {got!r}, want {want!r}"
+    if relay:
+        print(CASE_RELAY + json.dumps([name, passed, detail]), flush=True)
+    st.record(name, passed, detail)
+
+
+def _pump(part, proc, q) -> None:
+    """A reader thread: each stdout line of one part's child onto `q`, then `(part, None)` at its end. It never
+    records (only the main thread may)."""
+    for line in proc.stdout:
+        q.put((part, line.rstrip("\n")))
+    q.put((part, None))
+
+
+def _self_test_parts(st) -> None:
+    """Each part as its own child process (its own session), all at once; every case each one relays is recorded
+    here as it arrives. Whatever ends this (the last part, a stop, a crash), every child's group is ended and
+    reaped before it returns."""
+    import queue
+    import threading
     script = str(Path(__file__).resolve())
+    q, procs, seen, tally = queue.Queue(), {}, {}, {}
+    try:
+        for part in SELF_TEST_PARTS:
+            proc = subprocess.Popen([sys.executable, script, "--self-test", "--part", part], stdout=subprocess.PIPE,
+                                    stdin=subprocess.DEVNULL, text=True, start_new_session=True,
+                                    env={**os.environ, BASH_CACHE_ENV: str(_BASH_CACHE)})
+            procs[part], seen[part] = proc, [0, 0]
+            threading.Thread(target=_pump, args=(part, proc, q), daemon=True).start()
+        live, deadline = set(SELF_TEST_PARTS), time.monotonic() + SELF_TEST_PART_TIMEOUT_S
+        while live:
+            try:
+                part, line = q.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                for part in sorted(live):
+                    st.record(f"part {part} finished", False, f"still running after {SELF_TEST_PART_TIMEOUT_S} s: "
+                              "its cases past the last one relayed are NOT RUN")
+                return
+            if line is None:
+                live.discard(part)
+                rc, m = procs[part].wait(), tally.get(part)
+                ok, ran = seen[part]
+                if m is None or (int(m[1]), int(m[2])) != (ok, ran) or rc != (0 if ok == ran else 1):
+                    st.record(f"part {part} finished", False, f"exit {rc}, {ran} case(s) relayed, tally "
+                              f"{m[0] if m else None!r}: it crashed, and its cases past the last one relayed are "
+                              "NOT RUN")
+            elif line.startswith(CASE_RELAY):
+                name, passed, detail = json.loads(line[len(CASE_RELAY):])
+                seen[part][0] += bool(passed)
+                seen[part][1] += 1
+                st.record(name, passed, detail)
+            elif _TALLY.fullmatch(line):
+                tally[part] = _TALLY.fullmatch(line)
+            elif line and not line.lstrip().startswith("[FAIL] "):   # its own echo of a relayed failure is dropped
+                print(line)
+    finally:
+        for proc in procs.values():
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        for proc in procs.values():
+            proc.wait()
 
-    def one(part):
-        try:
-            r = subprocess.run([sys.executable, script, "--self-test"], env={**os.environ, SELF_TEST_PART_ENV: part},
-                               capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=SELF_TEST_PART_TIMEOUT_S)
-            return r.returncode, r.stdout, r.stderr
-        except subprocess.TimeoutExpired as exc:
-            return "a timeout", str(exc.stdout or ""), str(exc.stderr or "")
 
-    with ThreadPoolExecutor(len(SELF_TEST_PARTS)) as ex:
-        results = list(ex.map(one, SELF_TEST_PARTS))
-    ok = total = 0
-    whole = True
-    for part, (rc, out, err) in zip(SELF_TEST_PARTS, results):
-        sys.stderr.write(err)
-        lines = out.rstrip("\n").split("\n")
-        m = _TALLY.fullmatch(lines[-1])
-        if m is None or rc != (0 if m[1] == m[2] else 1):
-            whole = False
-            print(out, end="" if out.endswith("\n") or not out else "\n")
-            print(f"ci-capacity --self-test: part {part} ended with {rc} and no consistent tally line: it crashed, "
-                  "and its cases are NOT RUN")
-            continue
-        body = "\n".join(lines[:-1]).rstrip("\n")
-        if body:
-            print(body)
-        ok, total = ok + int(m[1]), total + int(m[2])
-    if not whole:
-        return 1
-    print(f"\n{ok}/{total} self-test cases passed")
-    return 0 if ok == total else 1
-
-
-def _self_test_body(part: str = "all") -> int:
+def _self_test_body(state, part=None) -> None:
     import tempfile
-    ok = fail = 0
+    state.part = part
+    if part is None:
+        return _self_test_parts(state)
+    if part != "all" and part not in SELF_TEST_PARTS:
+        state.record("--part names a part", False, f"got {part!r}, want one of {', '.join(SELF_TEST_PARTS)}, or all")
+        return None
+    relay = part != "all"
 
     def case(name, got, want):
-        nonlocal ok, fail
-        if got == want:
-            ok += 1
-        else:
-            fail += 1
-            print(f"[FAIL] {name}: got {got!r}, want {want!r}")
+        _record_case(state, name, got, want, relay)
 
     def wr(rid=1, workflow="CI", event="pull_request", branch="feat", status="in_progress"):
         return WorkflowRun(rid, workflow, event, branch, "a" * 40, status, "", 0.0)
@@ -2325,8 +2369,7 @@ def _self_test_body(part: str = "all") -> int:
 
     if part not in ("all", "t12"):                                  # a Task 3 or Task 4 part
         (_task3_cases if part.startswith("t3") else _task4_cases)(case, part)
-        print(f"\n{ok}/{ok + fail} self-test cases passed")
-        return 0 if fail == 0 else 1
+        return None
 
     # rows 1-3: what is heavy
     case("row 1: a pull-request run of CI is heavy", is_heavy(wr()), True)
@@ -2372,7 +2415,7 @@ def _self_test_body(part: str = "all") -> int:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 39, read from the workflow", ci_heavy_jobs(ci_text), 39)
+    case("row 9: verify + ci.yml's shard list is 44, read from the workflow", ci_heavy_jobs(ci_text), 44)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -2403,18 +2446,18 @@ def _self_test_body(part: str = "all") -> int:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 39)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 44)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 40
-    case("row 9: a table whose 39 became 40 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 40, workflow 39"])
-    case("row 9: a shard added to ci.yml's list is drift on the 39",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 45
+    case("row 9: a table whose 44 became 45 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 45, workflow 44"])
+    case("row 9: a shard added to ci.yml's list is drift on the 44",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 39, workflow 40"])
+         ["heavy_jobs_per_heavy_run: table 44, workflow 45"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -2683,9 +2726,7 @@ def _self_test_body(part: str = "all") -> int:
     if part == "all":
         _task3_cases(case, part)
         _task4_cases(case, part)
-
-    print(f"\n{ok}/{ok + fail} self-test cases passed")
-    return 0 if fail == 0 else 1
+    return None
 
 
 def _task2_cases(case) -> None:
@@ -3611,7 +3652,10 @@ def _task3_cases(case, part: str = "all") -> None:
 # the process had when this module was imported, before `fixture_git.isolated()` replaced it: a mutation run reuses
 # them and only `has_trigger` and `_readings_b` run again. A missing or unreadable entry is recomputed.
 import tempfile as _tempfile  # noqa: E402
-_BASH_CACHE = Path(_tempfile.gettempdir()) / "ci-capacity-bash-cache"
+# A part's child (`_self_test_parts`) runs with the parent's ISOLATED temporary directory, so the parent names the
+# cache it found to it in BASH_CACHE_ENV; read here, at import, before the child's own isolation.
+BASH_CACHE_ENV = "CI_CAPACITY_BASH_CACHE"
+_BASH_CACHE = Path(os.environ.get(BASH_CACHE_ENV) or Path(_tempfile.gettempdir()) / "ci-capacity-bash-cache")
 
 
 def _bash_answers(kind: str, cmds: list, one) -> list:
@@ -4505,7 +4549,8 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
          out=print) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if "--self-test" in argv:
-        return _self_test()
+        part = argv[argv.index("--part") + 1] if "--part" in argv[:-1] else None
+        return _self_test(suite_stop.stop_arg(argv), part)
     if "--status" in argv:
         try:
             lines = status_lines(run if run is not None else deadline_run())

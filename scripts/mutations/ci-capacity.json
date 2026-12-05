@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 39 check reads the table's own value on both sides",
+    "name": "the 44 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 39"
+      "row 9: a shard added to ci.yml's list is drift on the 44"
     ]
   },
   {
