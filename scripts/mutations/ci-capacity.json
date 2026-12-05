@@ -1940,8 +1940,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every))",
-        "    ctx = _Ctx(prs, runs, run, ci_yml, True)"
+        "    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every), cwd)",
+        "    ctx = _Ctx(prs, runs, run, ci_yml, True, cwd)"
       ]
     ],
     "expect": [
@@ -2076,6 +2076,201 @@
     ],
     "expect": [
       "row 9: the directory comes from cd"
+    ]
+  },
+  {
+    "name": "a push replaces whatever its origin's destination",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if _sends_home(ctx, cwd) else none",
+        "        if True else none"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): a push URL to another repository: counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "the starting directory is not passed, so gh's repository is never read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "for s in every), cwd)",
+        "for s in every), None)"
+      ]
+    ],
+    "expect": [
+      "row 5: a push that merges cleanly counts and replaces its own run"
+    ]
+  },
+  {
+    "name": "GH_REPO naming the queried repository is ignored",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if ctx.start is None or os.environ.get(\"GH_REPO\"):",
+        "    if ctx.start is None:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): GH_REPO names the queried repository instead, so nothing is replaced"
+    ]
+  },
+  {
+    "name": "another remote marked as gh's default is ignored",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if out.split() != [\"remote.origin.gh-resolved\", \"base\"]:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): ... with the other remote as gh's default, nothing is replaced"
+    ]
+  },
+  {
+    "name": "two remotes with no gh default are read as origin",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    elif rc != 1 or _git(ctx, ctx.start, \"remote\")[1].split() != [\"origin\"]:",
+        "    elif rc != 1:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): a second remote and no gh default: gh may query it, so nothing is replaced"
+    ]
+  },
+  {
+    "name": "a failed read of gh's default is read as none set",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    elif rc != 1 or _git(",
+        "    elif _git("
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): the queried repository's read failing replaces nothing"
+    ]
+  },
+  {
+    "name": "the push destination is not compared with the queried repository",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "rc != 0 or _repo_key(out) != home:",
+        "rc != 0:"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): two push URLs: counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "an unset push.recurseSubmodules does not fall back to submodule.recurse",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if rc == 1:\n        rc, out, _ = _git(ctx, cwd, \"config\", \"--get\", \"submodule.recurse\")",
+        "    if False:\n        rc, out, _ = _git(ctx, cwd, \"config\", \"--get\", \"submodule.recurse\")"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): submodule.recurse true: counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "submodule recursion is not read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return rc == 1 or (rc == 0 and out.strip().lower() in _NO)",
+        "    return True"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): push.recurseSubmodules on-demand: counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "an explicit push.recurseSubmodules=no is read as recursion",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        ".lower() in _NO)",
+        ".lower() in ())"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1): push.recurseSubmodules no still replaces"
+    ]
+  },
+  {
+    "name": "a URL's owner and name keep their case",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "+ \"/\" + m.group(\"path\")).lower()",
+        "+ \"/\" + m.group(\"path\"))"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, first): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "a URL keeps its trailing .git",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?P<path>[^:@]+?)(?:\\.git)?/?\")",
+        "(?P<path>[^:@]+?)/?\")"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, first): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "a URL keeps its trailing slash",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?:\\.git)?/?\")",
+        "(?:\\.git)?\")"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, second): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "an ssh URL's port is not skipped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?P<h1>[^/:@]+)(?::\\d+)?/",
+        "(?P<h1>[^/:@]+)/"
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, third): the same repository in another URL form still replaces"
+    ]
+  },
+  {
+    "name": "the scp-like form is not read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "|(?:[^@/:]+@)?(?P<h2>[^/:@]+):)\"",
+        "|(?P<h2>\\Z)\\Z)\""
+      ]
+    ],
+    "expect": [
+      "fold r2 (R2-CX-B1, first): the same repository in another URL form still replaces"
     ]
   }
 ]

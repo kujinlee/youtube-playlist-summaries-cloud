@@ -21,7 +21,11 @@ REPLACING ITS OWN RUN is ALLOW-LISTED, never modelled: only `git push origin <on
 `refs/heads/<name>`, `HEAD`, `HEAD:<name>`, `<name>:<name>` (optional `+`), a plain branch name, no global option
 but `-C`, no `env`/assignment/substitution/write on it, nothing before it but a closed list of inert words, `cd`
 (only in a chain joined by `&&`) and read-only `git`, and (for a refspec without `:`) no `remote.origin.push` or other upstream in configuration, may
-name the runs it replaces. Every other update counts and replaces nothing; `git` fed by xargs, parallel or
+name the runs it replaces, and only when origin's push URL (after `pushurl` and URL rewriting) is ONE URL naming the
+repository `gh` queries from the starting directory (origin, as GH_REPO unset and `gh-resolved` or the only remote
+says), with no submodule recursion configured (r2 fold). A pre-push or reference-transaction hook, a credential helper or
+`core.sshCommand` is code git runs that this reader does not see (plan P20's not-seen class; measured with git 2.49: a
+pre-push hook landed a second branch), so it is the BOUND's "made by a git hook", not refused. Every other update counts and replaces nothing; `git` fed by xargs, parallel or
 `find -exec` is an unread start that counts.
 
 READING GITHUB. `gh` only, through an injected `Run`; the default kills its process group at the
@@ -31,7 +35,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 465 cases
+    python3 scripts/ci-capacity.py --self-test  # 486 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -1140,6 +1144,7 @@ class _Ctx(NamedTuple):
     run: Run
     ci_yml: Optional[Path]
     exact: bool = True   # round-1 fold: nothing before this segment can change what a push resolves to
+    start: Optional[str] = None   # r2 fold: the directory the command starts in, where `gh` resolves its repository
 
 
 def _git(ctx: _Ctx, cwd: str, *args) -> tuple:
@@ -1189,11 +1194,62 @@ def _push_start(ctx: _Ctx, cwd: str, dst: str, sha: str, tag: bool) -> Start:
     if allowed is not None and pr.base not in allowed:
         return Start("push", dst, sha, False, none)               # a base ci.yml does not list starts no CI run
     replaces = frozenset(r.id for r in in_flight(ctx.runs)
-                         if r.workflow == HEAVY_WORKFLOW and r.event == "pull_request" and r.branch == dst)
+                         if r.workflow == HEAVY_WORKFLOW and r.event == "pull_request" and r.branch == dst) \
+        if _sends_home(ctx, cwd) else none                       # r2 fold (R2-CX-B1)
     if _git(ctx, cwd, "fetch", "-q", "origin", pr.base)[0] != 0:
         return Start("push", dst, sha, True, replaces)            # a failed fetch counts
     rc = _git(ctx, cwd, "merge-tree", "--write-tree", "origin/" + pr.base, sha)[0]
     return Start("push", dst, sha, rc != 1, replaces)             # exit 1: still conflicts; any other exit but 0 counts
+
+
+_URL = re.compile(r"(?:(?:https?|ssh|git)://(?:[^@/]+@)?(?P<h1>[^/:@]+)(?::\d+)?/|(?:[^@/:]+@)?(?P<h2>[^/:@]+):)"
+                  r"(?P<path>[^:@]+?)(?:\.git)?/?")
+
+
+def _repo_key(url: str) -> Optional[str]:
+    """One repository's name from a URL git prints: `host/owner/name` lowercased for the https, ssh and scp-like
+    forms (a trailing `.git` or `/` dropped); any other answer as printed, so several lines never equal one name.
+    None for an empty answer."""
+    u = url.strip()
+    m = _URL.fullmatch(u)
+    if m:
+        return ((m.group("h1") or m.group("h2")) + "/" + m.group("path")).lower()
+    return u or None
+
+
+def _home(ctx: _Ctx) -> Optional[str]:
+    """The repository whose runs the gate queries: `gh` resolves it in the starting directory from GH_REPO, else the
+    remote marked `gh-resolved`, else the only remote, reading its fetch URL after `insteadOf` (as `git remote -v`
+    prints it). Only origin is accepted: GH_REPO set, another remote marked, two remotes with none marked, or a
+    failed read is None (r2 fold, R2-CX-B1)."""
+    if ctx.start is None or os.environ.get("GH_REPO"):
+        return None
+    rc, out, _ = _git(ctx, ctx.start, "config", "--get-regexp", r"^remote\..*\.gh-resolved$")
+    if rc == 0:
+        if out.split() != ["remote.origin.gh-resolved", "base"]:
+            return None
+    elif rc != 1 or _git(ctx, ctx.start, "remote")[1].split() != ["origin"]:
+        return None
+    rc, out, _ = _git(ctx, ctx.start, "remote", "get-url", "origin")
+    return _repo_key(out) if rc == 0 else None
+
+
+_NO = ("no", "false", "off", "0")
+
+
+def _sends_home(ctx: _Ctx, cwd: str) -> bool:
+    """The allow-listed push updates the queried repository and nothing else (r2 fold, R2-CX-B1; measured, git 2.49):
+    origin's push URL, after `pushurl`, `pushInsteadOf` and `insteadOf`, is ONE URL naming `_home`; and no submodule
+    recursion (`push.recurseSubmodules`, or `submodule.recurse` when it is unset), which pushes the same refspec from
+    the submodule, another commit. Any other answer, or a failed read, replaces nothing."""
+    home = _home(ctx)
+    rc, out, _ = _git(ctx, cwd, "remote", "get-url", "--push", "--all", "origin")
+    if home is None or rc != 0 or _repo_key(out) != home:
+        return False
+    rc, out, _ = _git(ctx, cwd, "config", "--get", "push.recurseSubmodules")
+    if rc == 1:
+        rc, out, _ = _git(ctx, cwd, "config", "--get", "submodule.recurse")
+    return rc == 1 or (rc == 0 and out.strip().lower() in _NO)
 
 
 _PUSH_FLAGS = ("-f", "--force", "--force-with-lease", "--force-if-includes", "-u", "--set-upstream", "-q", "--quiet",
@@ -1701,7 +1757,7 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     if bad:
         return [_unread()]
     every = list(_walk(segs))
-    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every))
+    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every), cwd)
     rule = all(_rule_holds(s) for s in every)
     out, triggered = _starts(segs, cwd, ctx, True, rule)
     if not triggered:
@@ -2578,8 +2634,11 @@ def _task3_cases(case) -> None:
     case("row 8: one branch, two open pull requests: counts, replaces nothing",
          cl(push + " origin feat", prs=PRS + [OpenPR(6, "feat", sha["feat"], "master")]),
          [Start("push", "feat", sha["feat"], True, none)])
-    case("row 9: the directory comes from cd", cl(f"cd {w} && {push} origin HEAD:refs/heads/feat", cwd=T), [P5])
-    case("row 9: the directory comes from git -C", cl(f"git -C {w} {push[4:]} origin feat", cwd=T), [P5])
+    # r2 fold: started in wd, another clone of the queried repository (gh resolves the repository where it starts)
+    case("row 9: the directory comes from cd", cl(f"cd {w} && {push} origin HEAD:refs/heads/feat", cwd=wd), [P5])
+    case("row 9: the directory comes from git -C", cl(f"git -C {w} {push[4:]} origin feat", cwd=wd), [P5])
+    case("row 9 (r2 fold): started outside any clone, gh queries no repository there, so nothing is replaced",
+         cl(f"git -C {w} {push[4:]} origin feat", cwd=T), [Start("push", "feat", sha["feat"], True, none)])
 
     # rows 10-16
     case("row 10: two starts in one command", cl(push + " origin feat && gh pr create --fill"), [P5, PC])
@@ -2863,6 +2922,72 @@ def _task3_cases(case) -> None:
          cl("python3 - <<'X'\nprint(\"gh pr create --fill\")\nX"), [])
     case("fold r1 (R1-CL-H1): at the limit, a live reservation refuses the own-run exception",
          decide(P5, [r101], ["a reservation"], 1), "REFUSE")
+
+    # r2 fold (R2-CX-B1): the allow-listed shape replaces only when origin's push destination is the repository the
+    # gate queries (gh's, in the starting directory). Each configuration below was measured with real git 2.49.
+    P5x = Start("push", "feat", sha["feat"], True, none)
+    elsewhere = str(T / "elsewhere.git")
+    g(T, "init", "-q", "--bare", elsewhere)
+    U_ = "url." + elsewhere + "."
+    for fid, keys in (("a push URL to another repository", [("remote.origin.pushurl", elsewhere)]),
+                      ("a pushInsteadOf rewrite to another repository", [(U_ + "pushInsteadOf", str(origin))]),
+                      ("two push URLs", [("remote.origin.pushurl", str(origin)), ("remote.origin.pushurl", str(origin))]),
+                      ("push.recurseSubmodules on-demand", [("push.recurseSubmodules", "on-demand")]),
+                      ("submodule.recurse true", [("submodule.recurse", "true")])):
+        for k, v in keys:
+            g(w, "config", "--add", k, v)
+        case(f"fold r2 (R2-CX-B1): {fid}: counts and replaces nothing", cl(push + " origin feat"), [P5x])
+        for k in dict(keys):
+            g(w, "config", "--unset-all", k)
+    case("fold r2 (R2-CX-B1): push.recurseSubmodules no still replaces",
+         (g(w, "config", "push.recurseSubmodules", "no"), cl(push + " origin feat"),
+          g(w, "config", "--unset", "push.recurseSubmodules"))[1], [P5])
+
+    def failing(word):
+        return lambda argv: (128, "", "fatal") if word in argv else real(argv)
+    case("fold r2 (R2-CX-B1): the push URL read failing replaces nothing",
+         cl(push + " origin feat", run=failing("--push")), [P5x])
+    case("fold r2 (R2-CX-B1): the queried repository's read failing replaces nothing",
+         cl(push + " origin feat", run=failing("--get-regexp")), [P5x])
+    old = os.environ.pop("GH_REPO", None)
+    os.environ["GH_REPO"] = "o/r"
+    case("fold r2 (R2-CX-B1): GH_REPO names the queried repository instead, so nothing is replaced",
+         cl(push + " origin feat"), [P5x])
+    os.environ.pop("GH_REPO")
+    if old is not None:
+        os.environ["GH_REPO"] = old
+    g(w, "remote", "add", "up", elsewhere)
+    case("fold r2 (R2-CX-B1): a second remote and no gh default: gh may query it, so nothing is replaced",
+         cl(push + " origin feat"), [P5x])
+    g(w, "config", "remote.origin.gh-resolved", "base")
+    case("fold r2 (R2-CX-B1): ... with origin as gh's default it replaces", cl(push + " origin feat"), [P5])
+    g(w, "config", "--unset", "remote.origin.gh-resolved")
+    g(w, "config", "remote.up.gh-resolved", "base")
+    case("fold r2 (R2-CX-B1): ... with the other remote as gh's default, nothing is replaced",
+         cl(push + " origin feat"), [P5x])
+    g(w, "remote", "remove", "up")
+    g(T, "clone", "-q", str(origin), str(T / "wx"))
+    g(T / "wx", "checkout", "-q", "feat")
+    g(T / "wx", "remote", "set-url", "origin", elsewhere)
+    case("fold r2 (R2-CX-B1): a clone the command moves to, whose origin is another repository, replaces nothing",
+         [(s.branch, s.counts, s.replaces) for s in cl("cd ../wx && " + push + " origin feat")], [("feat", True, none)])
+
+    def nofetch(argv):
+        return (0, "", "") if "fetch" in argv else real(argv)
+    forms = [("https://github.com/Owner/Repo.git", "git@github.com:owner/repo"),
+             ("ssh://git@github.com/owner/repo.git", "https://github.com/OWNER/REPO/"),
+             ("git@github.com:owner/repo.git", "ssh://git@github.com:22/owner/repo")]
+    for i, (fetch_url, push_url) in enumerate(forms):
+        g(w, "remote", "set-url", "origin", fetch_url)
+        g(w, "config", "remote.origin.pushurl", push_url)
+        case(f"fold r2 (R2-CX-B1, {_ORD[i]}): the same repository in another URL form still replaces",
+             cl(push + " origin feat", run=nofetch), [P5])
+        g(w, "config", "remote.origin.pushurl", "https://github.com/owner/other.git")
+        case(f"fold r2 (R2-CX-B1, {_ORD[i]}): another repository on the same host replaces nothing",
+             cl(push + " origin feat", run=nofetch), [P5x])
+        g(w, "config", "--unset", "remote.origin.pushurl")
+    g(w, "remote", "set-url", "origin", str(origin))
+    case("fold r2 (R2-CX-B1): the fixture's origin is restored, and replaces again", cl(push + " origin feat"), [P5])
 
     # rows 44-45: the trigger against bash itself
     got = _rows_44_45()
