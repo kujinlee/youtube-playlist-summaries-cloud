@@ -36,7 +36,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 526 cases
+    python3 scripts/ci-capacity.py --self-test  # 532 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -1220,8 +1220,11 @@ def _repo_key(url: str) -> Optional[str]:
     """One repository's name from a URL git prints: `host/owner/name` lowercased for the https, ssh, git and scp-like
     forms (a trailing `.git` or `/` dropped); an absolute local path as printed. Anything else (a query, a fragment,
     a password, a `%` host, another port or scheme, a relative path, several lines, nothing) is None: it names no
-    repository, so it never equals the queried one."""
-    u = url.strip()
+    repository, so it never equals the queried one. Only the ONE newline ending git's record is dropped: a local path
+    is a file name, so `/r/x.git ` is another repository than `/r/x.git` (r4 fold, R4-CX-B1)."""
+    u = url[:-1] if url.endswith("\n") else url
+    if "\n" in u:
+        return None                                                   # more than one record
     m = _URL.fullmatch(u)
     if m:
         if m.group("port") not in (None, _PORTS[m.group("scheme")]):
@@ -3070,6 +3073,36 @@ def _task3_cases(case) -> None:
                                  "https://user@github.com:443/owner/repo",
                                  "git@github.com:owner/repo/")], ["github.com/owner/repo"] * 7)
     case("fold r3 (R3-CL-H1): an absolute local path names itself", _repo_key(str(origin) + "\n"), str(origin))
+    # r4 fold (R4-CX-B1): a local path is a FILE NAME, so whitespace is part of it. Git keeps a trailing space, a
+    # trailing tab and a leading space in a push URL (measured, git 2.49), and pushes to that other directory.
+    home = T / "home.git"
+    g(T, "init", "-q", "--bare", str(home))
+    g(w, "remote", "set-url", "origin", str(home))
+    for name, url in (("a trailing space", str(home) + " "), ("a trailing tab", str(home) + "\t"),
+                      ("a leading space", " " + str(home))):
+        if not url.startswith(" "):
+            g(T, "init", "-q", "--bare", url)                         # a second, real repository at that path
+        g(w, "config", "remote.origin.pushurl", url)
+        got = cl(push + " origin feat", run=nofetch)
+        if not url.startswith(" "):
+            g(w, "pu" "sh", "-q", "origin", "feat")                  # git really sends it to the OTHER repository
+            got = (got, g(url, "rev-parse", "-q", "--verify", "refs/heads/feat") == sha["feat"],
+                   subprocess.run(["git", "-C", str(home), "rev-parse", "-q", "--verify", "refs/heads/feat"],
+                                  capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode != 0)
+            want = ([P5x], True, True)
+        else:
+            want = [P5x]
+        case(f"fold r4 (R4-CX-B1): a push URL differing from origin only by {name} replaces nothing", got, want)
+        g(w, "config", "--unset", "remote.origin.pushurl")
+    g(w, "config", "remote.origin.pushurl", str(home))
+    case("fold r4 (R4-CX-B1): control: the identical local push URL replaces", cl(push + " origin feat", run=nofetch),
+         [P5])
+    g(w, "config", "--unset", "remote.origin.pushurl")
+    case("fold r4 (R4-CX-B1): only the one record-ending newline is dropped, every other character kept",
+         [_repo_key(u) for u in ("/r/x.git \n", "/r/x.git\t\n", " /r/x.git\n", "/r/x.git\n\n", "/r/x.git")],
+         ["/r/x.git ", "/r/x.git\t", None, None, "/r/x.git"])
+    case("fold r4 (R4-CX-B1): two records name no repository, even when both are the same path",
+         _repo_key("/r/x.git\n/r/x.git\n"), None)
     g(w, "remote", "set-url", "origin", str(origin))
     case("fold r2 (R2-CX-B1): the fixture's origin is restored, and replaces again", cl(push + " origin feat"), [P5])
 

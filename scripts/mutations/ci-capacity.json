@@ -2475,5 +2475,31 @@
     "expect": [
       "fold r3 (R3-CL-H1): the ssh, scp-like, https and git forms name one repository"
     ]
+  },
+  {
+    "name": "a push URL is stripped of all surrounding whitespace",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    u = url[:-1] if url.endswith(\"\\n\") else url\n",
+        "    u = url.strip()\n"
+      ]
+    ],
+    "expect": [
+      "fold r4 (R4-CX-B1): a push URL differing from origin only by a trailing space replaces nothing"
+    ]
+  },
+  {
+    "name": "several records are read as one path",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if \"\\n\" in u:\n        return None                                                   # more than one record\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "fold r4 (R4-CX-B1): two records name no repository, even when both are the same path"
+    ]
   }
 ]
