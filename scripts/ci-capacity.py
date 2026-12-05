@@ -19,8 +19,8 @@ scheduled run. The gate reads GitHub at one moment, and a reservation covers one
 
 REPLACING ITS OWN RUN is ALLOW-LISTED, never modelled: only `git push origin <one refspec>` of the shapes `<name>`,
 `refs/heads/<name>`, `HEAD`, `HEAD:<name>`, `<name>:<name>` (optional `+`), a plain branch name, no global option
-but `-C`, no `env`/assignment/substitution/write on it, nothing before it but a closed list of inert words, `cd` and
-read-only `git`, and (for a refspec without `:`) no `remote.origin.push` or other upstream in configuration, may
+but `-C`, no `env`/assignment/substitution/write on it, nothing before it but a closed list of inert words, `cd`
+(only in a chain joined by `&&`) and read-only `git`, and (for a refspec without `:`) no `remote.origin.push` or other upstream in configuration, may
 name the runs it replaces. Every other update counts and replaces nothing; `git` fed by xargs, parallel or
 `find -exec` is an unread start that counts.
 
@@ -31,7 +31,7 @@ row missing a field, or an open-pull-request list that fills its limit is CANNOT
 names GitHub's `mergeable` field.
 
     python3 scripts/ci-capacity.py --status     # the heavy runs in flight against the limit, and the light ones
-    python3 scripts/ci-capacity.py --self-test  # 453 cases
+    python3 scripts/ci-capacity.py --self-test  # 465 cases
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -761,7 +761,7 @@ class _Seg:
     def __init__(self, depth: int):
         self.depth, self.words, self.subs, self.bodies = depth, [], [], []
         self.paren = self.writes = False
-        self.text = ""
+        self.text, self.sep = "", ";"   # sep: the operator after it; a newline or the end reads as `;`
 
 
 def _close_bt(t: str, i: int) -> int:
@@ -985,7 +985,8 @@ class _Lexer:
                 lines.append(line)
             body = "\n".join(lines)
             cmd = seg.words[0].lit if seg.words else None
-            if cmd in _INTERPRETERS:                       # a script in another language: §5.4's bound
+            if cmd in _INTERPRETERS and "$(" not in body and "`" not in body:   # another language: §5.4's bound
+                # (r1 fold: a body holding `$(` or a backtick is read, since bash runs it under an unquoted delimiter)
                 self.skipped.append(body)
             else:
                 seg.bodies.append(body)
@@ -1062,6 +1063,7 @@ class _Lexer:
                 self.redir = op
                 self.i = i + len(op)
             elif c in ";&|":
+                self.seg.sep = _SEP.match(t, i).group(0)
                 self._end_seg_at(i)
                 self.i = i + len(_SEP.match(t, i).group(0))
                 self.start = self.i
@@ -1643,7 +1645,7 @@ def _keeps_exact(s: _Seg) -> bool:
 def _starts(segs: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, rule: bool) -> tuple:
     """(starts, triggered): the `Start`s of these segments and their substitution bodies, in order, and whether any
     segment at any depth held a trigger. `exact` holds while every segment before is `_keeps_exact`."""
-    out, triggered, exact = [], False, ctx.exact
+    out, triggered, exact, moved = [], False, ctx.exact, False
     for s in segs:
         trig = has_trigger(s.text)
         triggered |= trig
@@ -1657,8 +1659,17 @@ def _starts(segs: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, rule: bool
             triggered |= sub_trig
             out += [Start(x.kind, None, None, True, frozenset()) for x in sub_out]
         cwd = _next_cwd(s, cwd)
+        moved = moved or _cd(s)
+        if moved and s.sep != "&&":
+            cwd = None             # r1 fold: a failed cd does not stop what follows `;`, `||`, `&` or `|`
         exact = exact and _keeps_exact(s)
     return out, triggered
+
+
+def _cd(s: _Seg) -> bool:
+    """The segment's command word is `cd`."""
+    i = _skip(s.words)
+    return i < len(s.words) and s.words[i].lit == "cd"
 
 
 def _next_cwd(s: _Seg, cwd: Optional[str]) -> Optional[str]:
@@ -2808,6 +2819,15 @@ def _task3_cases(case) -> None:
              counts_doubt(cl(c)) and all(not s.replaces for s in cl(c)), True)
     case("fold r1 (loop): a while loop whose head is inert still repeats the update after a cd, so it is not allow-listed",
          counts_doubt(cl("while true; do " + push + " origin HEAD; cd ../w2; done")), True)
+    # probes from the independent build of Task 3 (70522919): each a counting start that replaces nothing
+    dup = [push + " origin feat:HEAD", push + " origin feat:", push + " origin nosuch", push + " origin HEAD:",
+           "cd ../w2; " + push + " origin HEAD", "python3 - <<X\n$(gh pr create --fill)\nX",
+           "echo $(" + push + " origin feat)", push + " origin feat:refs/heads/HEAD", push + " origin :",
+           "cd ../w2 && true; " + push + " origin HEAD", "cd ../w2 || " + push + " origin HEAD",
+           "python3 - <<X\n`gh pr create --fill`\nX"]
+    for i, c in enumerate(dup):
+        case(f"fold r1 (independent build, {_ORD[i]}): counts and replaces nothing",
+             [bool(cl(c)), all(s.counts and not s.replaces for s in cl(c))], [True, True])
     g(w, "config", "remote.origin." + P, "refs/heads/feat:refs/heads/other")
     case("fold r1 (src-only): remote.origin.push maps feat elsewhere, so `feat` is not allow-listed",
          counts_doubt(cl(push + " origin feat")), True)

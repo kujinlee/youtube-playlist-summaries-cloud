@@ -1391,8 +1391,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if cmd in _INTERPRETERS:",
-        "            if True:"
+        "            if cmd in _INTERPRETERS and \"$(\" not in body and \"`\" not in body:   #",
+        "            if True:   #"
       ]
     ],
     "expect": [
@@ -2011,6 +2011,71 @@
     ],
     "expect": [
       "fold r1 (R1-CL-M1): an interpreter's body that reaches no shell is still not read (row 22)"
+    ]
+  },
+  {
+    "name": "a cd followed by ; or || still moves the directory",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if moved and s.sep != \"&&\":\n            cwd = None",
+        "        if False:\n            cwd = None"
+      ]
+    ],
+    "expect": [
+      "fold r1 (independent build, fifth): counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "only the cd's own separator is read, not the rest of the chain",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        moved = moved or _cd(s)",
+        "        moved = _cd(s)"
+      ]
+    ],
+    "expect": [
+      "fold r1 (independent build, tenth): counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "an interpreter body holding $( is skipped though bash expands it",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if cmd in _INTERPRETERS and \"$(\" not in body and",
+        "            if cmd in _INTERPRETERS and"
+      ]
+    ],
+    "expect": [
+      "fold r1 (independent build, sixth): counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "an interpreter body holding a backtick is skipped though bash expands it",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"$(\" not in body and \"`\" not in body:",
+        "\"$(\" not in body:"
+      ]
+    ],
+    "expect": [
+      "fold r1 (independent build, twelfth): counts and replaces nothing"
+    ]
+  },
+  {
+    "name": "the lexer never records a segment's separator",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.seg.sep = _SEP.match(t, i).group(0)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "row 9: the directory comes from cd"
     ]
   }
 ]
