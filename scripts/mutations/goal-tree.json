@@ -7935,7 +7935,7 @@
     "expect": "⭐ backlog #815: with NOTHING declared running and the checkouts unread, neither the section nor the recap says nothing is running — the recap says CANNOT RUN; with the checkouts read, it says `Nothing`"
   },
   {
-    "name": "backlog #816: an open PR's CI state not said",
+    "name": "backlog #816 regression guard: an open PR's CI state not said",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
@@ -7943,10 +7943,10 @@
         "for n in [] if str(n) in ci_map)"
       ]
     ],
-    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
   },
   {
-    "name": "backlog #816: an item's open PRs not carried to its line",
+    "name": "backlog #816 regression guard: an item's open PRs not carried to its line",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
@@ -7954,10 +7954,10 @@
         "        if False:      # backlog #816"
       ]
     ],
-    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
   },
   {
-    "name": "backlog #816: an undeclared PR's number not carried to its line",
+    "name": "backlog #816 regression guard: an undeclared PR's number not carried to its line",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
@@ -7965,10 +7965,10 @@
         "\"waits\": None}"
       ]
     ],
-    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
   },
   {
-    "name": "backlog #816: the open PRs' CI not recorded in the snapshot",
+    "name": "backlog #816 regression guard: the open PRs' CI not recorded in the snapshot",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
@@ -7976,10 +7976,10 @@
         "\"undeclared\": undeclared, **_checkout_facts(src, now),"
       ]
     ],
-    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
   },
   {
-    "name": "backlog #816: a quiet worktree un-runs an open PR",
+    "name": "backlog #816 regression guard: a quiet worktree un-runs an open PR",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
@@ -7987,6 +7987,6 @@
         "    if not x.get(\"waits\") and x.get(\"builds\"):\n        x[\"running\"] = x[\"running\"] and _building(x)"
       ]
     ],
-    "expect": "⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too"
+    "expect": "⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR no goal declares, carry the CI state"
   }
 ]

@@ -4552,8 +4552,9 @@ def _cases_815(case) -> None:
             src["worktrees"] = measure_worktrees(src["ledger"])
             snap = dict(derive(gpr, src, minute(at)), agenda=plan)
             return strip(agenda_html(snap, minute(at)).split("<h3>Running now</h3>", 1)[1].split("<h3>Owed", 1)[0])
-        case("⭐ backlog #816 FALSIFIER: an open PR is under Running now with its CI state as the line's detail at TWO "
-             "worktree ages — changed 5 min ago and quiet 3 h — in ONE case; an open PR no goal declares says its CI too",
+        case("⭐ backlog #816 REGRESSION GUARD (not the #816 fix — owner card A 11-05 already held): an open PR stays under "
+             "Running now at TWO worktree ages — changed 5 min ago and quiet 3 h — in ONE case; its line, and an open PR "
+             "no goal declares, carry the CI state",
              [("review the open work" in r, "PR #451 CI: 1 pending · 1 pass" in r, "PR #452 CI: 1 fail" in r)
               for r in (pr_run(declared, t0 + 5 * 60), pr_run(declared, t0 + 180 * 60))],
              [(True, True, True), (True, True, True)])
