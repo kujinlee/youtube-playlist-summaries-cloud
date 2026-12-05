@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explainer-serve-speed-r1-claude.md": "100644 624b8ca80a88183a298fa8aa1f4927d14fca6ca6"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "01307119d009f0b4741eab60474534438177afa6",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-822-r1.txt",
+  "reason": "claude half filed: 9383 chars, names 01307119d009",
+  "refused": false,
+  "review": "explainer-serve-speed-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-822-cl",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

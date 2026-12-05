@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4686 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "01307119d009f0b4741eab60474534438177afa6",
+  "intrusions": [],
+  "loosening_answers": {
+    "2c8b24d25759": "finding",
+    "7c90ffb7b886": "finding",
+    "8989d3b46cb5": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-822-r1.txt",
+  "reason": "4686 chars",
+  "refused": false,
+  "review": "explainer-serve-speed-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-822-cx"
+}
