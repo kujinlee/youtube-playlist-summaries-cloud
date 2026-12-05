@@ -578,8 +578,8 @@
     "file": "scripts/check-run-hook.py",
     "edits": [
       [
-        "\"#!/bin/sh\\nexec sleep 20\\n\"",
-        "\"#!/bin/sh\\nexit 1\\n\""
+        "\\nexec sleep 20\\n\")",
+        "\\nexit 1\\n\")"
       ]
     ],
     "expect": [
@@ -610,6 +610,45 @@
     ],
     "expect": [
       "C1 r3's world: git names main's .git as wB's common dir AND its git dir"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CX-B1): the linked worktree runs its own committed launcher, so a mutant never reaches it",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    (p[\"wtci\"] / LAUNCHER_REL).unlink()\n    (p[\"wtci\"] / LAUNCHER_REL).symlink_to(main / LAUNCHER_REL)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "mutant M24 the ci-capacity* arm is removed (the cwd's checkout is used) is killed"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CX-B1): row 24's session starts in the main checkout, not the linked worktree",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "extra={\"PROBE_EXIT\": \"0\"}, project=str(w.paths[\"wtci\"])),",
+        "extra={\"PROBE_EXIT\": \"0\"}, project=str(w.main)),"
+      ]
+    ],
+    "expect": [
+      "mutant M24 the ci-capacity* arm is removed (the cwd's checkout is used) is killed"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CX-B1): a case's stderr line count is never compared",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "        if c.want_err_lines is not None:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "mutant M27 a ci-capacity* NOT RUN also prints run-hook's own line (two stderr lines) is killed"
     ]
   }
 ]

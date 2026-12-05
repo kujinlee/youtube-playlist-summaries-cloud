@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 46 check reads the table's own value on both sides",
+    "name": "the 48 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 46"
+      "row 9: a shard added to ci.yml's list is drift on the 48"
     ]
   },
   {
@@ -1942,8 +1942,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every), cwd)",
-        "    ctx = _Ctx(prs, runs, run, ci_yml, True, cwd)"
+        "    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),\n               cwd if start is None else start, home)",
+        "    ctx = _Ctx(prs, runs, run, ci_yml, True,\n               cwd if start is None else start, home)"
       ]
     ],
     "expect": [
@@ -2098,8 +2098,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "for s in every), cwd)",
-        "for s in every), None)"
+        "               cwd if start is None else start, home)",
+        "               None, home)"
       ]
     ],
     "expect": [
@@ -2228,8 +2228,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return key[:-4] if key.endswith(\".git\") else key",
-        "    return key"
+        "    key = key.lower()\n    return key[:-4] if key.endswith(\".git\") else key",
+        "    key = key.lower()\n    return key"
       ]
     ],
     "expect": [
@@ -2600,8 +2600,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "return _outcome(common_dir(cwd, run), now, read=lambda: gh_runs(run),",
-        "return _outcome(common_dir(cwd, run), now, read=lambda: before,"
+        "read=lambda: gh_runs(run), starts_of=starts_of,",
+        "read=lambda: before, starts_of=starts_of,"
       ]
     ],
     "expect": [
@@ -3003,7 +3003,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        latest[0] = gh_prs(run)\n        return classify(command, cwd, latest[0], runs, under_lock, ci_yml=ci_yml)\n",
+        "        latest[0] = gh_prs(run)\n        return classify(command, cwd, latest[0], runs, under_lock, ci_yml=ci_yml, home=home, start=start)\n",
         "        return first\n"
       ]
     ],
@@ -3179,7 +3179,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    override = f\"{OVERRIDE}=1\" in command\n",
+        "    override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only\n",
         "    override = True\n"
       ]
     ],
@@ -3192,8 +3192,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                if not any(s.counts for s in _parsed_starts(command, ci_yml)):\n",
-        "                if not any(s.counts and s.kind != \"pr-ready\" for s in _parsed_starts(command, ci_yml)):\n"
+        "                if not any(s.counts for s in _parsed_starts(command, ci_yml, cwd, place)):\n",
+        "                if not any(s.counts and s.kind != \"pr-ready\" for s in _parsed_starts(command, ci_yml, cwd, place)):\n"
       ]
     ],
     "expect": [
@@ -3205,8 +3205,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            try:\n                if not any(s.counts for s in _parsed_starts(command, ci_yml)):\n",
-        "            try:\n                if not any(s.counts and s.kind != \"rerun\" for s in _parsed_starts(command, ci_yml)):\n"
+        "            try:\n                if not any(s.counts for s in _parsed_starts(command, ci_yml, cwd, place)):\n",
+        "            try:\n                if not any(s.counts and s.kind != \"rerun\" for s in _parsed_starts(command, ci_yml, cwd, place)):\n"
       ]
     ],
     "expect": [
@@ -3309,7 +3309,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                    starts = \"none\"\n",
+        "                    starts = \"none\"                               # nothing counts, or only another repository's\n",
         "                    pass\n"
       ]
     ],
@@ -3322,16 +3322,16 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    override = f\"{OVERRIDE}=1\" in command\n    try:\n",
-        "    seen_override, override = f\"{OVERRIDE}=1\" in command, False\n    try:\n"
+        "    override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only\n    try:\n",
+        "    seen_override, override = (_override(command) if ok else bool(_OVERRIDE_AT.search(command))), False\n    try:\n"
       ],
       [
-        "command, cwd, run_of(cwd), time.time() if now is None else now, override,",
-        "command, cwd, run_of(cwd), time.time() if now is None else now, seen_override,"
+        "command, cwd, run_of(at), time.time() if now is None else now, override,",
+        "command, cwd, run_of(at), time.time() if now is None else now, seen_override,"
       ],
       [
-        "                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml)\n",
-        "                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml)\n                    override = seen_override\n"
+        "                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml, home=place, start=at)\n",
+        "                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml, home=place, start=at)\n                    override = seen_override\n"
       ]
     ],
     "expect": [
@@ -3395,8 +3395,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                if not any(s.counts for s in _parsed_starts(command, ci_yml)):\n                    starts = \"none\"\n",
-        "                if not any(s.counts and s.kind != \"unread\" for s in _parsed_starts(command, ci_yml)):\n                    starts = \"none\"\n"
+        "                if not any(s.counts for s in _parsed_starts(command, ci_yml, cwd, place)):\n                    starts = \"none\"",
+        "                if not any(s.counts and s.kind != \"unread\" for s in _parsed_starts(command, ci_yml, cwd, place)):\n                    starts = \"none\""
       ]
     ],
     "expect": [
@@ -3417,42 +3417,264 @@
     ]
   },
   {
-    "name": "T5: the hook's trust check is skipped (a foreign cwd reaches the classifier)",
+    "name": "T5 r1 fold: a push resolved outside home is read (git runs there)",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            elif not trusted(cwd):\n",
-        "            elif False and not trusted(cwd):\n"
+        "    if cwd is not None and ctx.home is not None and not ctx.home.holds(cwd):\n        return []",
+        "    if False:\n        return []"
       ]
     ],
     "expect": [
-      "T5 row 33: in a foreign repository (config that leaves a marker) the hook answers nothing and runs no git there; the same command in this repository's worktree is a deny naming PR #9"
+      "T5 row 33: a start in a foreign repository (config that leaves a marker) gets no answer and no git call naming it, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); the same command in home is a deny naming PR #9"
     ]
   },
   {
-    "name": "T5: _in_home trusts every resolvable cwd",
+    "name": "T5 r1 fold: gh -R naming another repository is still this gate's",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return mine is not None and ours is not None and mine == ours\n",
-        "    return mine is not None and ours is not None\n"
+        "        return named is False, (cwd if inside else None)",
+        "        return False, (cwd if inside else None)"
       ]
     ],
     "expect": [
-      "T5 row 33: in a foreign repository (config that leaves a marker) the hook answers nothing and runs no git there; the same command in this repository's worktree is a deny naming PR #9"
+      "T5 row 22: gh -R owner/repo pr create --fill at the limit is a deny naming PR #9 in the clone whose origin is owner/repo (w4); from w (another origin) it is not this gate's: nothing"
     ]
   },
   {
-    "name": "T5: --fail-hook skips the trust check",
+    "name": "T5 r1 fold: gh from a directory outside home is still this gate's",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if not trusted(cwd):\n            return None  ",
-        "        if False and not trusted(cwd):\n            return None  "
+        "    return cwd is not None and not inside, cwd",
+        "    return False, cwd"
       ]
     ],
     "expect": [
-      "T5 row 33: in a foreign repository (config that leaves a marker) the hook answers nothing and runs no git there; the same command in this repository's worktree is a deny naming PR #9"
+      "T5 row 33: a start in a foreign repository (config that leaves a marker) gets no answer and no git call naming it, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); the same command in home is a deny naming PR #9"
+    ]
+  },
+  {
+    "name": "T5 r1 fold: gh -R naming home from outside reads its branch in the outside directory",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "named is False, (cwd if inside else None)\n    return",
+        "named is False, cwd\n    return"
+      ]
+    ],
+    "expect": [
+      "T5 row 33b: from a foreign repository and from a directory in no repository, cd <home> && gh pr create, git -C <home> push and gh -R <home's owner/repo> pr create are each a deny naming PR #9 at the limit, with no git call naming the outside directory and no marker; row 4's own-run push from outside is not refused; --fail-hook releases a failed one's reservation in home"
+    ]
+  },
+  {
+    "name": "T5 r1 fold: Home.holds trusts every directory that has a .git",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                return _ident(p) in self.roots",
+        "                return True"
+      ]
+    ],
+    "expect": [
+      "T5 row 33: a start in a foreign repository (config that leaves a marker) gets no answer and no git call naming it, from its own cwd and from home (cd F &&, git -C F, HEAD:feat); the same command in home is a deny naming PR #9",
+      "T5 row 33b: from a foreign repository and from a directory in no repository, cd <home> && gh pr create, git -C <home> push and gh -R <home's owner/repo> pr create are each a deny naming PR #9 at the limit, with no git call naming the outside directory and no marker; row 4's own-run push from outside is not refused; --fail-hook releases a failed one's reservation in home"
+    ]
+  },
+  {
+    "name": "T5 r1 fold: Home.names says yes to any -R value",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return None if key is None or self.repo is None else key == self.repo",
+        "        return None if key is None or self.repo is None else True"
+      ]
+    ],
+    "expect": [
+      "T5 row 22: gh -R owner/repo pr create --fill at the limit is a deny naming PR #9 in the clone whose origin is owner/repo (w4); from w (another origin) it is not this gate's: nothing"
+    ]
+  },
+  {
+    "name": "T5 r1 fold: the hook runs in the input cwd, even for a start in home from outside",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                at = cwd if place.holds(cwd) else place.top       # a start in home from outside runs in home",
+        "                at = cwd"
+      ]
+    ],
+    "expect": [
+      "T5 row 33b: from a foreign repository and from a directory in no repository, cd <home> && gh pr create, git -C <home> push and gh -R <home's owner/repo> pr create are each a deny naming PR #9 at the limit, with no git call naming the outside directory and no marker; row 4's own-run push from outside is not refused; --fail-hook releases a failed one's reservation in home"
+    ]
+  },
+  {
+    "name": "T5 r1 fold: --fail-hook releases in the input cwd, even for a start in home from outside",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        at = cwd if place.holds(cwd) else place.top\n\n        def edit",
+        "        at = cwd\n\n        def edit"
+      ]
+    ],
+    "expect": [
+      "T5 row 33b: from a foreign repository and from a directory in no repository, cd <home> && gh pr create, git -C <home> push and gh -R <home's owner/repo> pr create are each a deny naming PR #9 at the limit, with no git call naming the outside directory and no marker; row 4's own-run push from outside is not refused; --fail-hook releases a failed one's reservation in home"
+    ]
+  },
+  {
+    "name": "T5 r1 fold: classify reads gh in the input cwd, not the start's directory",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\n               cwd if start is None else start, home",
+        "\n               cwd, home"
+      ]
+    ],
+    "expect": [
+      "T5 row 33b: from a foreign repository and from a directory in no repository, cd <home> && gh pr create, git -C <home> push and gh -R <home's owner/repo> pr create are each a deny naming PR #9 at the limit, with no git call naming the outside directory and no marker; row 4's own-run push from outside is not refused; --fail-hook releases a failed one's reservation in home"
+    ]
+  },
+  {
+    "name": "T5 r1 fold: the reservation is written in the input cwd's clone, not the start's",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return _outcome(common_dir(cwd if start is None else start, run),",
+        "    return _outcome(common_dir(cwd, run),"
+      ]
+    ],
+    "expect": [
+      "T5 row 33b: from a foreign repository and from a directory in no repository, cd <home> && gh pr create, git -C <home> push and gh -R <home's owner/repo> pr create are each a deny naming PR #9 at the limit, with no git call naming the outside directory and no marker; row 4's own-run push from outside is not refused; --fail-hook releases a failed one's reservation in home"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CL-L1): the override is any leading word of a start, not only an assignment before the command",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(w.lit == OVERRIDE + \"=1\" for w in s.words[:_skip(s.words)])",
+        "any(w.lit == OVERRIDE + \"=1\" for w in s.words)"
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CL-L1): the override as a substring (a commit message, a quoted argument, an assignment to a command that starts nothing, a title) does not admit: each is a deny naming PR #9; as an assignment prefixing the start it admits (control)"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CL-L1): the override counts in a segment that starts nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            return any(has_trigger(s.text) and any(w.lit",
+        "            return any(True and any(w.lit"
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CL-L1): the override as a substring (a commit message, a quoted argument, an assignment to a command that starts nothing, a title) does not admit: each is a deny naming PR #9; as an assignment prefixing the start it admits (control)"
+    ]
+  },
+  {
+    "name": "T5 r1 fold: unread hook JSON loses an override that opens its command value",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(?:^|[\\n;&|(]|\\\"command\\\"\\s*:\\s*\\\")",
+        "(?:^|[\\n;&|(])"
+      ]
+    ],
+    "expect": [
+      "T5 row 12: not JSON: nothing; truncated JSON: the NOT RUN deny; truncated with the override: the NOT RUN line admitted; tool Edit: nothing; exit 0 each time"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CL-B1): git runs unhardened",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return [argv[0], *GIT_HARDENING, *argv[1:]] if argv[:1] == [\"git\"] else list(argv)",
+        "    return list(argv)"
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CL-B1): fsmonitor, the ext:: transport and a reference-transaction hook each run under plain git (control) and none runs under the gate's runner"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CL-B1): fsmonitor stays as configured",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "GIT_HARDENING = (\"-c\", \"core.fsmonitor=\", \"-c\",",
+        "GIT_HARDENING = (\"-c\","
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CL-B1): fsmonitor, the ext:: transport and a reference-transaction hook each run under plain git (control) and none runs under the gate's runner"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CL-B1): the ext:: transport stays allowed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "\"-c\", \"protocol.ext.allow=never\", ",
+        ""
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CL-B1): fsmonitor, the ext:: transport and a reference-transaction hook each run under plain git (control) and none runs under the gate's runner"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CL-B1): the hooks directory stays as configured",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        ", \"-c\", \"core.hooksPath=/dev/null\")",
+        ")"
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CL-B1): fsmonitor, the ext:: transport and a reference-transaction hook each run under plain git (control) and none runs under the gate's runner"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CX-H1): a child inherits GIT_* from the hook's environment",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    env = {k: v for k, v in os.environ.items() if not k.startswith(\"GIT_\")}",
+        "    env = dict(os.environ)"
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CX-H1): GIT_DIR and GIT_WORK_TREE in the hook's environment name a scratch repository; the real hook still writes its reservation in home and nothing in the scratch repository"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CX-H1): the gate's runner starts git in the inherited environment",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "text=True, errors=\"surrogateescape\", start_new_session=True, cwd=cwd, env=child_env())",
+        "text=True, errors=\"surrogateescape\", start_new_session=True, cwd=cwd, env=None)"
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CX-H1): GIT_DIR and GIT_WORK_TREE in the hook's environment name a scratch repository; the real hook still writes its reservation in home and nothing in the scratch repository"
+    ]
+  },
+  {
+    "name": "T5 r1 fold (CX-H1): home's worktrees are listed in the inherited environment",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "hardened([\"git\", \"-C\", top, *args]), env=child_env(),",
+        "hardened([\"git\", \"-C\", top, *args]), env=None,"
+      ]
+    ],
+    "expect": [
+      "T5 r1 fold (CX-H1): GIT_DIR and GIT_WORK_TREE in the hook's environment name a scratch repository; the real hook still writes its reservation in home and nothing in the scratch repository"
     ]
   }
 ]
