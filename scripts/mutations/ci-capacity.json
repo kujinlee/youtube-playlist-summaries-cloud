@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 59 check reads the table's own value on both sides",
+    "name": "the 63 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 59"
+      "row 9: a shard added to ci.yml's list is drift on the 63"
     ]
   },
   {
@@ -3992,6 +3992,162 @@
     ],
     "expect": [
       "T5 row 43 (r6 fold R6-CX-B1): a live linked worktree of home whose record's commondir names a foreign repository's .git (git there resolves the common dir to it), or whose record has no commondir, is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written in home below it, nothing written in the foreign .git, no git or gh argv naming it and no runner handed it as cwd; controls: home's main checkout and a live linked worktree (commondir ../..) are roots, the two redirected ones are not"
+    ]
+  },
+  {
+    "name": "t6-light-lines-not-appended",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return light + queue\n",
+        "    return queue\n"
+      ]
+    ],
+    "expect": [
+      "T6 row 1: three light runs in flight beside an admit are three lines, each naming its workflow, its event and the table's job count for it (the nightly sweep 12, a push to master 2, a strace-measure run 6)"
+    ]
+  },
+  {
+    "name": "t6-queue-rule-any-conclusion",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if latest.conclusion != \"success\":\n        return None\n",
+        "    if False:\n        return None\n"
+      ]
+    ],
+    "expect": [
+      "T6 row 5: a conflicting PR whose latest CI run failed, or is still in flight, gets no queue-rule line"
+    ]
+  },
+  {
+    "name": "t6-merge-tree-exit-0-is-conflict",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if rc == 1 and tree:\n",
+        "    if rc in (0, 1) and tree:\n"
+      ]
+    ],
+    "expect": [
+      "T6 rows 3-4: a green open PR #21 whose head conflicts with the admitted branch gets ONE line naming it (merge it first, or this run is voided when it merges); a green PR #22 that merges cleanly gets none"
+    ]
+  },
+  {
+    "name": "t6-missing-object-prints-nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not (rc == 0 and tree):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "T6 row 6: a green PR whose head sha the local store lacks gets a line saying NOT RUN for that pair, never silence"
+    ]
+  },
+  {
+    "name": "t6-latest-takes-first-row",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    latest = max(mine, key=lambda r: (r.created, r.id))\n",
+        "    latest = mine[0]\n"
+      ]
+    ],
+    "expect": [
+      "T6 row 8: a PR whose older CI run succeeded and newer one failed (the older listed first) gets no line"
+    ]
+  },
+  {
+    "name": "t6-queue-line-refuses",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return verdict, ids, lines + extra\n",
+        "    return (\"REFUSE\" if extra else verdict), ids, lines + extra\n"
+      ]
+    ],
+    "expect": [
+      "T6 row 7: the queue-rule line is advice: row 3's world is an ADMIT, and the hook admits with the line as additionalContext and no permissionDecision"
+    ]
+  },
+  {
+    "name": "t6-exit-1-without-tree-is-conflict",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    tree = bool(re.fullmatch(r\"[0-9a-f]{40}|[0-9a-f]{64}\", (str(said).split() or [\"\"])[0]))\n",
+        "    tree = True\n"
+      ]
+    ],
+    "expect": [
+      "T6 row 6: a green PR whose head sha the local store lacks gets a line saying NOT RUN for that pair, never silence"
+    ]
+  },
+  {
+    "name": "t6-r1-tie-by-created-only",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "key=lambda r: (r.created, r.id))",
+        "key=lambda r: r.created)"
+      ]
+    ],
+    "expect": [
+      "T6 r1 tie: two CI runs of b created in the same second: the larger run id is the latest, in both listing orders (a newer failure gives no line, a newer success gives one)"
+    ]
+  },
+  {
+    "name": "t6-r1-any-head-counts",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r.branch == p.branch\n            and r.sha == p.sha]",
+        "r.branch == p.branch]"
+      ]
+    ],
+    "expect": [
+      "T6 r1 head: a conflicting PR whose only green CI run is of an older head (none of its current head) gets no queue-rule line; the same run on its current head gets one"
+    ]
+  },
+  {
+    "name": "t6-r1-cannotrun-text-dropped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "why = f\"git merge-tree could not run: {shape(str(exc), 'error', limit=200, free=True)}\"",
+        "why = \"git merge-tree answered None without a merged tree\""
+      ]
+    ],
+    "expect": [
+      "T6 r1 cut: a merge-tree cut by the deadline prints a NOT RUN line carrying the CannotRun text, not 'answered None'"
+    ]
+  },
+  {
+    "name": "t6-r1-pair-catch-only-cannotrun",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            except Exception as exc:                             # noqa: BLE001 - r1 fold (R1-CL-L3): this pair only\n",
+        "            except CannotRun as exc:\n"
+      ]
+    ],
+    "expect": [
+      "T6 r1 pair: a merge-tree crash in the pair of PR #22 (listed first) is a NOT RUN line naming PR #22, and PR #21's conflict line is still printed; the verdict is ADMIT"
+    ]
+  },
+  {
+    "name": "t6-r1-push-runs-not-grouped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "key = (what, r.sha) if what == \"a push to master\" else (\"run\", r.id)",
+        "key = (\"run\", r.id)"
+      ]
+    ],
+    "expect": [
+      "T6 r1 push: the CI and Schema gates runs of one push to master print the push's 2 jobs once (the lines add up to 2); two pushes to master print 2 each (4)"
     ]
   }
 ]
