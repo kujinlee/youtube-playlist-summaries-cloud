@@ -50,7 +50,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
-    python3 scripts/ci-capacity.py --self-test  # 666 cases
+    python3 scripts/ci-capacity.py --self-test  # 667 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2499,9 +2499,9 @@ def _is_git_dir(p: str) -> bool:
 
 
 def _pointer(f: str, base: str, prefix: str = "") -> Optional[str]:
-    """The path a git pointer FILE names (a `.git` file's `gitdir: <path>`, or a worktree record's `gitdir`), resolved
-    against `base` when relative and through symlinks; None when it cannot be read. Read as git reads one: the record
-    ends at its last line break. Only this file is opened; no git runs."""
+    """The path a git pointer FILE names (a `.git` file's `gitdir: <path>`, or a worktree record's `gitdir` or
+    `commondir`), resolved against `base` when relative and through symlinks; None when it cannot be read. Read as git
+    reads one: the record ends at its last line break. Only this file is opened; no git runs."""
     try:
         fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK)       # never blocks on a FIFO someone left in its place
         try:
@@ -2528,7 +2528,9 @@ def _home_roots(listing: str, common: str) -> frozenset:
     only when what is NOW there belongs to home (r5 fold R5-CL-B1: a worktree deleted by hand leaves its record, and
     an unrelated repository can later sit at that path). Decided from files only, never by running git there: the
     path's `.git` is home's common directory (the main checkout), or it is a `gitdir:` file naming a record in home's
-    `worktrees/` whose own `gitdir` names this path's `.git` back. A record git marks prunable is dropped."""
+    `worktrees/` whose own `gitdir` names this path's `.git` back and whose `commondir` resolves (against the record)
+    to home's common directory (r6 fold R6-CX-B1: git takes the repository from that file, so a foreign or missing one
+    is not home). A record git marks prunable is dropped."""
     common = os.path.realpath(common)
     roots = set()
     for rec in listing.split("\0\0"):
@@ -2553,8 +2555,9 @@ def _home_roots(listing: str, common: str) -> frozenset:
         if gd == common:                                   # the main checkout: its .git IS home's common directory
             ident = _ident(paths[0])
         elif (os.path.dirname(gd) == os.path.join(common, "worktrees")
-              and _pointer(os.path.join(gd, "gitdir"), gd) == os.path.realpath(dotgit)):
-            ident = _ident(paths[0])                       # a linked worktree whose record names it back
+              and _pointer(os.path.join(gd, "gitdir"), gd) == os.path.realpath(dotgit)
+              and _pointer(os.path.join(gd, "commondir"), gd) == common):
+            ident = _ident(paths[0])                       # a linked worktree whose record names it back and home
         else:
             ident = None
         if ident is not None:
@@ -2867,7 +2870,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 58, read from the workflow", ci_heavy_jobs(ci_text), 58)
+    case("row 9: verify + ci.yml's shard list is 59, read from the workflow", ci_heavy_jobs(ci_text), 59)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -2898,18 +2901,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 58)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 59)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 59
-    case("row 9: a table whose 58 became 59 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 59, workflow 58"])
-    case("row 9: a shard added to ci.yml's list is drift on the 58",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 60
+    case("row 9: a table whose 59 became 60 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 60, workflow 59"])
+    case("row 9: a shard added to ci.yml's list is drift on the 59",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 58, workflow 59"])
+         ["heavy_jobs_per_heavy_run: table 59, workflow 60"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -6065,6 +6068,7 @@ def _task5_cases(case, part: str = "all") -> None:
             # `.git` is back at the path, so each stale path below is still LISTED by home's git, not prunable.
             live, owner43 = T / "w-live", None
             stale = {k: T / f"stale-{k}" for k in ("clone", "linked", "copy")}
+            cdirs = {k: T / f"cdir-{k}" for k in ("foreign", "missing")}
             g(w, "worktree", "add", "-q", str(live), "seven")
             (live / "sub").mkdir()
             try:
@@ -6099,8 +6103,37 @@ def _task5_cases(case, part: str = "all") -> None:
                 marked = [full.replace(head, head + extra, 1) for extra in ("prunable\0", "prunable gitdir file "
                                                                              "points to non-existent location\0")]
                 pr43 = (head in full, [_ident(str(live)) in _home_roots(x, str(w / ".git")) for x in [full] + marked])
+                # r6 fold R6-CX-B1: a live linked worktree whose RECORD's commondir names a foreign repository's .git
+                # (git resolves the common dir there and reads that config), or whose record lost its commondir file
+                cforeign = repo("cdir-owner", "ssh://git@example.invalid/o/r")
+                for d in cdirs.values():
+                    g(w, "worktree", "add", "-q", "--detach", str(d))
+                rec = {k: Path(_pointer(str(d / ".git"), str(d), "gitdir: ")) for k, d in cdirs.items()}
+                world_cd = [(rec[k] / "commondir").read_text().strip() for k in cdirs]   # git wrote ../.. for both
+                (rec["foreign"] / "commondir").write_text(str(cforeign / ".git") + "\n")
+                (rec["missing"] / "commondir").unlink()
+                world_cd.append(g(cdirs["foreign"], "rev-parse", "--path-format=absolute", "--git-common-dir")
+                                == os.path.realpath(cforeign / ".git"))   # the world is real: git goes foreign there
+                calls.clear()
+                got_cd = unread_both([("w", c, d) for d in cdirs.values()
+                                      for c in (f"{push} origin feat", "gh pr create --fill")])
+                seen_cd = []                                 # every cwd the hook hands its runner, at and below
+                for d in cdirs.values():
+                    for c in (f"{push} origin feat", "gh pr create --fill"):
+                        for runs in (AT_LIMIT, []):
+                            setw(runs)
+                            fresh(w)
+                            safe(hook, H(c, cwd=d), run_of=lambda at: (seen_cd.append(os.path.realpath(at)), frun)[1],
+                                 now=AT, limit=1, ci_yml=ci, home=str(w))
+                setw(AT_LIMIT)
+                in_cd = naming(*cdirs.values()) + [s for s in seen_cd for d in cdirs.values()
+                                                   if s == os.path.realpath(d) or s.startswith(os.path.realpath(d) + os.sep)]
+                cd_written = [str(p) for p in (cforeign / ".git" / "concurrency",) if p.exists()]
+                roots_cd = [_ident(str(p)) in Home.of(str(w)).roots for p in (w, live, *cdirs.values())]
             finally:
                 setw(AT_LIMIT)
+                for d in cdirs.values():
+                    shutil.rmtree(d, ignore_errors=True)
                 for d in stale.values():
                     shutil.rmtree(d, ignore_errors=True)
                 g(w, "worktree", "prune")
@@ -6120,6 +6153,14 @@ def _task5_cases(case, part: str = "all") -> None:
             case("T5 row 43 (r5 fold R5-CL-B1, prunable): a worktree record git marks prunable is not a root, with or "
                  "without a reason, even when its path is a live worktree of home; control: unmarked it is a root",
                  pr43, (True, [True, False, False]))
+            case("T5 row 43 (r6 fold R6-CX-B1): a live linked worktree of home whose record's commondir names a "
+                 "foreign repository's .git (git there resolves the common dir to it), or whose record has no "
+                 "commondir, is not home: a push and gh pr create there are unread, a deny naming PR #9 and the "
+                 "override at the limit, nothing printed and nothing written in home below it, nothing written in the "
+                 "foreign .git, no git or gh argv naming it and no runner handed it as cwd; controls: home's main "
+                 "checkout and a live linked worktree (commondir ../..) are roots, the two redirected ones are not",
+                 (world_cd, got_cd, in_cd, cd_written, roots_cd),
+                 (["../..", "../..", True], unread_want(4), [], [], [True, True, False, False]))
 
             # row 38 (B4): the override belongs to the start it prefixes
             fresh(w)

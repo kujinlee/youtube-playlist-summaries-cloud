@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 58 check reads the table's own value on both sides",
+    "name": "the 59 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 58"
+      "row 9: a shard added to ci.yml's list is drift on the 59"
     ]
   },
   {
@@ -3960,8 +3960,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "              and _pointer(os.path.join(gd, \"gitdir\"), gd) == os.path.realpath(dotgit)):",
-        "              and True):"
+        "              and _pointer(os.path.join(gd, \"gitdir\"), gd) == os.path.realpath(dotgit)\n",
+        "              and True\n"
       ]
     ],
     "expect": [
@@ -3979,6 +3979,19 @@
     ],
     "expect": [
       "T5 row 43 (r5 fold R5-CL-B1, prunable): a worktree record git marks prunable is not a root, with or without a reason, even when its path is a live worktree of home; control: unmarked it is a root"
+    ]
+  },
+  {
+    "name": "r6 fold (R6-CX-B1): a linked worktree's record need not name home's common directory in commondir",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "              and _pointer(os.path.join(gd, \"commondir\"), gd) == common):",
+        "              and True):"
+      ]
+    ],
+    "expect": [
+      "T5 row 43 (r6 fold R6-CX-B1): a live linked worktree of home whose record's commondir names a foreign repository's .git (git there resolves the common dir to it), or whose record has no commondir, is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written in home below it, nothing written in the foreign .git, no git or gh argv naming it and no runner handed it as cwd; controls: home's main checkout and a live linked worktree (commondir ../..) are roots, the two redirected ones are not"
     ]
   }
 ]
