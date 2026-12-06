@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 209 cases
+    python3 scripts/batch-ci.py --self-test              # 210 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -1381,8 +1381,9 @@ def _ask(run, root, out, kind: str, *opts: str) -> "tuple[bool, str | None]":
         return True, ids[0]
     if not ids and GATE_NO_RESERVATION in said:
         return True, None
-    for i in ids:                                   # R1-CL-L4: one ask is one start; more ids is no answer, and
+    for i in dict.fromkeys(ids):                    # R1-CL-L4: one ask is one start; more ids is no answer, and
         _settle(run, root, out, "--release", i)     # what it reserved goes now
+    # R2-CX-B1: dict.fromkeys keeps first-seen order and releases each DISTINCT id once, never once per line
     raise CannotRun(f"the CI capacity gate admitted (rc 0) but printed {len(ids)} reservation ids, not one, and no "
                     f"override line: its output format is not the one this script reads")
 
@@ -2305,6 +2306,13 @@ def _e2e_body(case, td: Path) -> None:
          "id is released once",
          (rc, "printed 2 reservation ids" in text(), pushes(order[mark:]),
           sorted(c[3] for c in gated(order[mark:], "--release"))), (2, True, [], ["a" * 16, "b" * 16]))
+    gate["say"] = f"CI capacity: admitted\n{'c' * 16}\n{'c' * 16}\n"
+    mark = len(order)
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=17))
+    case("T7 fold R2-CX-B1: an admit that prints the SAME reservation id twice is CANNOT RUN (rc 2): nothing pushed, "
+         "and that id is released exactly once",
+         (rc, "printed 2 reservation ids" in text(), pushes(order[mark:]),
+          [c[2:] for c in gated(order[mark:], "--release")]), (2, True, [], [["--release", "c" * 16]]))
     gate["rc"], gate["say"] = 1, "usage: ci-capacity.py --ask <kind> [--branch B] [--sha S] [--holder H] [--run-id N]\n"
     mark = len(order)
     rc = go("plan", "--push", at=now - dt.timedelta(minutes=14))

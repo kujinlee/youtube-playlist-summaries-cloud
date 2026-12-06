@@ -1676,6 +1676,19 @@
     ]
   },
   {
+    "name": "T7 fold r2: a duplicated id is released once per line",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    for i in dict.fromkeys(ids):  ",
+        "    for i in ids:  "
+      ]
+    ],
+    "expect": [
+      "T7 fold R2-CX-B1: an admit that prints the SAME reservation id twice is CANNOT RUN (rc 2): nothing pushed, and that id is released exactly once"
+    ]
+  },
+  {
     "name": "T7 fold: a failed batch push keeps its reservation to the expiry",
     "file": "scripts/batch-ci.py",
     "edits": [
