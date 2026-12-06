@@ -2288,7 +2288,9 @@ def _e2e_body(case, td: Path) -> None:
          (1, True, True, []))
     case("T7: a refused batch push leaves no local branch, so a re-run in the same minute is not refused",
          _fx(root, "branch", "--list", "batch/20261106-1812"), "")
-    gate["rc"] = 2
+    # R4 CI (PR #706 shard 1): the failing gate also prints an id-shaped line, so an rc 2 that fell through to the
+    # id check would ADMIT and push; without it the no-id rule raised CANNOT RUN anyway and the case could not fail
+    gate["rc"], gate["say"] = 2, f"CI capacity: NOT RUN — gh exited 1\n{'d' * 16}\n"
     mark = len(order)
     rc = go("plan", "--push", at=now - dt.timedelta(minutes=9))
     case("T7 row 8: a gate that cannot run is CANNOT RUN (rc 2): nothing pushed, and no local branch left",
