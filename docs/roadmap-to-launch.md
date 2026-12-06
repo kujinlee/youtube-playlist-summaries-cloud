@@ -2719,6 +2719,13 @@ right".
 Everything claimed is about construction. ⛔ **Merging is the owner's gate and nothing here is
 merge-ready**: r1/r2/r3 all NOT CONVERGED and backlog #322 must land before any coverage claim is evidence.
 
+## CI capacity gate — backlog #811 — anchor `dev-speed` — 🟡 S1 BUILT 2026-12-06; S1b NOT STARTED
+
+Plan `docs/superpowers/plans/2026-12-04-concurrency-capacity-gate.md`.
+
+- [x] **S1 — the capacity gate** (Tasks 1–9): `scripts/ci-capacity.py` + `.claude/hooks/ci-capacity.sh` refuse a heavy CI run past the limit; `check-stalled-work.py` reports OVER-CAPACITY; backlog #811's interim FRONT-PR rule replaced. Live check (Task 9 Step 7) is recorded in the S1 PR's merge note.
+- [ ] **S1b — GitHub's concurrency group behind the gate** (Tasks 10–12): Task 10 probe first.
+
 ## Sequence & status
 **M1 → M2 → M3**, Parking Lot after. Within M1: 1.2 + 1.3 can proceed in parallel with 1.1; 1.4 needs all
 three. **M2 Sync is COMPLETE (PR #23 + #24, 2026-07-19).** **M1.1 is now DONE (2026-07-19).**
