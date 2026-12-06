@@ -50,7 +50,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
-    python3 scripts/ci-capacity.py --self-test  # 664 cases
+    python3 scripts/ci-capacity.py --self-test  # 666 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -86,6 +86,7 @@ import os
 import re
 import secrets
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -2497,6 +2498,70 @@ def _is_git_dir(p: str) -> bool:
             and os.path.isdir(os.path.join(p, "refs")))
 
 
+def _pointer(f: str, base: str, prefix: str = "") -> Optional[str]:
+    """The path a git pointer FILE names (a `.git` file's `gitdir: <path>`, or a worktree record's `gitdir`), resolved
+    against `base` when relative and through symlinks; None when it cannot be read. Read as git reads one: the record
+    ends at its last line break. Only this file is opened; no git runs."""
+    try:
+        fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK)       # never blocks on a FIFO someone left in its place
+        try:
+            raw = os.read(fd, 4097) if stat.S_ISREG(os.fstat(fd).st_mode) else b""
+        finally:
+            os.close(fd)
+        text = raw.decode()
+    except (OSError, ValueError):
+        return None
+    text = text.rstrip("\r\n")
+    if len(raw) > 4096 or not text.startswith(prefix) or "\n" in text or "\0" in text:
+        return None
+    text = text[len(prefix):]
+    if not text:
+        return None
+    try:
+        return os.path.realpath(os.path.join(base, text))
+    except (OSError, ValueError):
+        return None
+
+
+def _home_roots(listing: str, common: str) -> frozenset:
+    """The identities of home's worktrees from `git worktree list --porcelain -z` run in home, keeping a listed path
+    only when what is NOW there belongs to home (r5 fold R5-CL-B1: a worktree deleted by hand leaves its record, and
+    an unrelated repository can later sit at that path). Decided from files only, never by running git there: the
+    path's `.git` is home's common directory (the main checkout), or it is a `gitdir:` file naming a record in home's
+    `worktrees/` whose own `gitdir` names this path's `.git` back. A record git marks prunable is dropped."""
+    common = os.path.realpath(common)
+    roots = set()
+    for rec in listing.split("\0\0"):
+        fields = [f for f in rec.split("\0") if f]
+        paths = [f[len("worktree "):] for f in fields if f.startswith("worktree ")]
+        if len(paths) != 1:
+            continue
+        if any(f == "prunable" or f.startswith("prunable ") for f in fields):
+            continue                                       # git itself says this record's worktree is gone
+        dotgit = os.path.join(paths[0], ".git")
+        try:
+            if os.path.isdir(dotgit):
+                gd = os.path.realpath(dotgit)
+            elif os.path.isfile(dotgit):
+                gd = _pointer(dotgit, paths[0], "gitdir: ")
+            else:
+                gd = None
+        except (OSError, ValueError):
+            gd = None
+        if gd is None:
+            continue
+        if gd == common:                                   # the main checkout: its .git IS home's common directory
+            ident = _ident(paths[0])
+        elif (os.path.dirname(gd) == os.path.join(common, "worktrees")
+              and _pointer(os.path.join(gd, "gitdir"), gd) == os.path.realpath(dotgit)):
+            ident = _ident(paths[0])                       # a linked worktree whose record names it back
+        else:
+            ident = None
+        if ident is not None:
+            roots.add(ident)
+    return frozenset(roots)
+
+
 class Home:
     """This gate's own clone: `top` (where the hook runs git when the session is elsewhere), the identities of its
     worktrees, and the repository its origin names (None when it cannot be read)."""
@@ -2508,8 +2573,9 @@ class Home:
         """Home from CLAUDE_PROJECT_DIR (else this script's checkout); CannotRun when its worktrees cannot be read."""
         top = top or os.environ.get("CLAUDE_PROJECT_DIR") or str(ROOT)
         rc, out, err = _home_git(top, "worktree", "list", "--porcelain", "-z")
-        roots = frozenset(i for i in (_ident(r[len("worktree "):]) for r in out.split("\0")
-                                      if r.startswith("worktree ")) if i is not None) if rc == 0 else frozenset()
+        crc, common, cerr = _home_git(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        roots = _home_roots(out, common.rstrip("\n")) if rc == 0 and crc == 0 and common.strip() else frozenset()
+        err = err if rc != 0 else cerr
         if not roots:
             raise CannotRun(f"this repository's checkouts could not be read in {top}: "
                             f"{' '.join(str(err).split())[:200] or 'git listed none'}")
@@ -2801,7 +2867,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 55, read from the workflow", ci_heavy_jobs(ci_text), 55)
+    case("row 9: verify + ci.yml's shard list is 57, read from the workflow", ci_heavy_jobs(ci_text), 57)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -2832,18 +2898,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 55)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 57)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 56
-    case("row 9: a table whose 55 became 56 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 56, workflow 55"])
-    case("row 9: a shard added to ci.yml's list is drift on the 55",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 58
+    case("row 9: a table whose 57 became 58 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 58, workflow 57"])
+    case("row 9: a shard added to ci.yml's list is drift on the 57",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 55, workflow 56"])
+         ["heavy_jobs_per_heavy_run: table 57, workflow 58"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -5993,6 +6059,67 @@ def _task5_cases(case, part: str = "all") -> None:
                  "a deny naming PR #9 and the override at the limit and nothing printed below it; home's reservation "
                  "file stays empty throughout",
                  got42, [("deny", True, False, True, "deny", "[]")] * 4 + [("deny", False, True, True, "none", "[]")] * 4)
+
+            # row 43 (r5 fold R5-CL-B1): a path `git worktree list` names is home only when what is NOW there belongs to
+            # home. A linked worktree deleted by hand keeps its record, and git stops calling it prunable as soon as a
+            # `.git` is back at the path, so each stale path below is still LISTED by home's git, not prunable.
+            live, owner43 = T / "w-live", None
+            stale = {k: T / f"stale-{k}" for k in ("clone", "linked", "copy")}
+            g(w, "worktree", "add", "-q", str(live), "seven")
+            (live / "sub").mkdir()
+            try:
+                for d in stale.values():
+                    g(w, "worktree", "add", "-q", "--detach", str(d))
+                    shutil.rmtree(d)
+                g(T, "clone", "-q", str(origin), str(stale["clone"]))    # an unrelated repository at the stale path
+                g(stale["clone"], "checkout", "-q", "feat")
+                owner43 = repo("stale-owner", "ssh://git@example.invalid/o/r")
+                g(owner43, "worktree", "add", "-q", "-b", "wt43", str(stale["linked"]))  # ANOTHER repository's worktree
+                shutil.copytree(live, stale["copy"], symlinks=True)     # a copy: its .git names live's record, not it
+                listing = g(w, "worktree", "list", "--porcelain").split("\n\n")
+                world43 = sorted((os.path.basename(r.split("\n")[0]), "prunable" in r) for r in listing
+                                 if os.path.basename(r.split("\n")[0]).startswith("stale-"))
+                calls.clear()
+                got43 = unread_both([("w", c, d) for d in stale.values()
+                                     for c in (f"{push} origin feat", "gh pr create --fill")])
+                in_stale = naming(*stale.values())
+                foreign_written = [str(p) for p in (stale["clone"] / ".git" / "concurrency",
+                                                    owner43 / ".git" / "concurrency") if p.exists()]
+                homes43 = []
+                for d, b in ((w, "feat"), (live, "seven"), (live / "sub", "seven")):
+                    setw([])
+                    fresh(w)
+                    below = (kind(hk(f"{push} origin {b}", cwd=d))[0], [r.get("branch") for r in recs(w) or []])
+                    setw(AT_LIMIT)
+                    fresh(w)
+                    homes43.append((below, denies_naming(hk(f"{push} origin {b}", cwd=d), "PR #9")))
+                full = subprocess.run(["git", "-C", str(w), "worktree", "list", "--porcelain", "-z"],
+                                      capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
+                head = f"worktree {os.path.realpath(live)}\0"
+                marked = [full.replace(head, head + extra, 1) for extra in ("prunable\0", "prunable gitdir file "
+                                                                             "points to non-existent location\0")]
+                pr43 = (head in full, [_ident(str(live)) in _home_roots(x, str(w / ".git")) for x in [full] + marked])
+            finally:
+                setw(AT_LIMIT)
+                for d in stale.values():
+                    shutil.rmtree(d, ignore_errors=True)
+                g(w, "worktree", "prune")
+                if owner43 is not None:
+                    g(owner43, "worktree", "prune")
+                g(w, "worktree", "remove", "--force", str(live))
+            case("T5 row 43 (r5 fold R5-CL-B1): a worktree path home's git still lists, deleted by hand and now holding "
+                 "an unrelated clone, another repository's linked worktree, or a copy of a live worktree (its .git "
+                 "names that worktree's record, which does not name it back), is not home: a push and gh pr create "
+                 "there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing "
+                 "written in home below it, nothing written in either foreign .git, no git or gh argv naming it; "
+                 "controls: home's main checkout, a live linked worktree and a directory in it stay home (below the "
+                 "limit each reserves its branch; at it a deny naming PR #9)",
+                 (world43, got43, in_stale, foreign_written, homes43),
+                 ([("stale-clone", False), ("stale-copy", False), ("stale-linked", False)], unread_want(6), [], [],
+                  [(("none", ["feat"]), True)] + [(("none", ["seven"]), True)] * 2))
+            case("T5 row 43 (r5 fold R5-CL-B1, prunable): a worktree record git marks prunable is not a root, with or "
+                 "without a reason, even when its path is a live worktree of home; control: unmarked it is a root",
+                 pr43, (True, [True, False, False]))
 
             # row 38 (B4): the override belongs to the start it prefixes
             fresh(w)

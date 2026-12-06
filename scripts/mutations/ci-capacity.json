@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 55 check reads the table's own value on both sides",
+    "name": "the 57 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 55"
+      "row 9: a shard added to ci.yml's list is drift on the 57"
     ]
   },
   {
@@ -3927,6 +3927,58 @@
     ],
     "expect": [
       "T5 row 42 (r4 fold R4-CX-L1): an unreadable cwd (deleted, or no permission) is COUNTED, never admitted silently at the limit: inside home a push and gh pr create are home, git cannot run there, so each is a NOT RUN deny naming the override at and below the limit; outside home each is unread, a deny naming PR #9 and the override at the limit and nothing printed below it; home's reservation file stays empty throughout"
+    ]
+  },
+  {
+    "name": "r5 fold (R5-CL-B1): any .git directory at a listed path is home's main checkout",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if gd == common:                                   # the main checkout",
+        "        if gd == common or os.path.isdir(dotgit):  # the main checkout"
+      ]
+    ],
+    "expect": [
+      "T5 row 43 (r5 fold R5-CL-B1): a worktree path home's git still lists, deleted by hand and now holding an unrelated clone, another repository's linked worktree, or a copy of a live worktree (its .git names that worktree's record, which does not name it back), is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written in home below it, nothing written in either foreign .git, no git or gh argv naming it; controls: home's main checkout, a live linked worktree and a directory in it stay home (below the limit each reserves its branch; at it a deny naming PR #9)"
+    ]
+  },
+  {
+    "name": "r5 fold (R5-CL-B1): a linked worktree's gitdir need not point into home's worktrees/",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        elif (os.path.dirname(gd) == os.path.join(common, \"worktrees\")",
+        "        elif (True"
+      ]
+    ],
+    "expect": [
+      "T5 row 43 (r5 fold R5-CL-B1): a worktree path home's git still lists, deleted by hand and now holding an unrelated clone, another repository's linked worktree, or a copy of a live worktree (its .git names that worktree's record, which does not name it back), is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written in home below it, nothing written in either foreign .git, no git or gh argv naming it; controls: home's main checkout, a live linked worktree and a directory in it stay home (below the limit each reserves its branch; at it a deny naming PR #9)"
+    ]
+  },
+  {
+    "name": "r5 fold (R5-CL-B1): a worktree record need not name the path back",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "              and _pointer(os.path.join(gd, \"gitdir\"), gd) == os.path.realpath(dotgit)):",
+        "              and True):"
+      ]
+    ],
+    "expect": [
+      "T5 row 43 (r5 fold R5-CL-B1): a worktree path home's git still lists, deleted by hand and now holding an unrelated clone, another repository's linked worktree, or a copy of a live worktree (its .git names that worktree's record, which does not name it back), is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written in home below it, nothing written in either foreign .git, no git or gh argv naming it; controls: home's main checkout, a live linked worktree and a directory in it stay home (below the limit each reserves its branch; at it a deny naming PR #9)"
+    ]
+  },
+  {
+    "name": "r5 fold (R5-CL-B1): a record git marks prunable is kept",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            continue                                       # git itself says this record's worktree is gone",
+        "            pass                                           # git itself says this record's worktree is gone"
+      ]
+    ],
+    "expect": [
+      "T5 row 43 (r5 fold R5-CL-B1, prunable): a worktree record git marks prunable is not a root, with or without a reason, even when its path is a live worktree of home; control: unmarked it is a root"
     ]
   }
 ]
