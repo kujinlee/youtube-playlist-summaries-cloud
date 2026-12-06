@@ -1658,13 +1658,20 @@ with the fixtures. It does not show the implementation will match the table: Ste
       A or B until Step 5.
 - [ ] **Step 4:** Start a background poll (every 15 seconds, until both P and Q are `completed` or 120 minutes
       pass) that appends one JSON line `{"at": <epoch>, "runs": {<P>: …, <Q>: …}}` of
-      `gh run view <id> --json attempt,status,conclusion,createdAt,jobs` to a raw log. Keep the raw log. The
+      `gh run view <id> --json attempt,status,conclusion,createdAt,jobs` to a raw log — a line is appended only
+      when BOTH calls succeeded and printed JSON (a failed call skips that poll; written in, it would make the
+      reader stop with CANNOT RUN and cost the probe: S1b-1 round 3, L-2). Keep the raw log. The
       LAST line of the log holds both runs' final views (one line naming both, the same shape as every other
       line — the reader takes the last line as final), then run
       `python3 scripts/ci-capacity.py --overlap-verdict <log>` from the S1b-1 branch.
 - [ ] **Step 5:** Close both pull requests and delete both branches.
 - [ ] **Step 6:** Write the result into this plan under *Probe result*: the date, P's and Q's ids, each branch's
-      commit, the six timestamps the verdict printed, and the word.
+      commit, the six timestamps the verdict printed, and the word. Before recording `HELD`, read the raw log
+      for two shapes the reader does not weigh (S1b-1 round 3, both LOW): (L-1) a `NOJOB` sample whose LATE run
+      status is already `in_progress` — GitHub started LATE but listed no job yet, so that `NOJOB` is not group
+      evidence; record how many `NOJOB` samples had LATE `queued` vs `in_progress`, and a `HELD` resting only on
+      `in_progress` ones is INCONCLUSIVE; (L-3) a LATE job cancelled while queued keeps its placeholder
+      `startedAt` and reads `OVERLAPPED` — a false FAIL; check any `OVERLAPPED` against job conclusions first.
 
 **PASS** only on `HELD`. **The probe FAILS** on `OVERLAPPED` — the observation a per-ref (broken) group
 produces: P and Q each start at once. **INCONCLUSIVE** on `STARVED`, `CANCELLED` or `INCONCLUSIVE`, or if the
