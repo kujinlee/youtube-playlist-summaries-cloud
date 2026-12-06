@@ -3952,7 +3952,7 @@
       ]
     ],
     "expect": [
-      "T5 row 43 (r5 fold R5-CL-B1): a worktree path home's git still lists, deleted by hand and now holding an unrelated clone, another repository's linked worktree, or a copy of a live worktree (its .git names that worktree's record, which does not name it back), is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing written in home below it, nothing written in either foreign .git, no git or gh argv naming it; controls: home's main checkout, a live linked worktree and a directory in it stay home (below the limit each reserves its branch; at it a deny naming PR #9)"
+      "T5 row 43 (r6 CI, R5-CL-B1): a live linked worktree whose .git names a record OUTSIDE home's worktrees/ is not a root, though that record names it back and names home's common dir; control: a live linked worktree is a root"
     ]
   },
   {
