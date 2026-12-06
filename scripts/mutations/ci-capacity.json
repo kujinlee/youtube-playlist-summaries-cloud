@@ -4227,5 +4227,70 @@
     "expect": [
       "T10 row 8: rows 1 and 2 with a and b swapped (and each sample's pair) read the same words"
     ]
+  },
+  {
+    "name": "t10-r1-sample-running-branch-deleted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(j.get(\"status\") in STARTED for j in jobs):\n        return RUNNING\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "T10 r1 L1: one in-window sample with LATE's job in_progress, final L_start after E_end, is OVERLAPPED"
+    ]
+  },
+  {
+    "name": "t10-r1-final-status-not-read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if a.get(\"status\") != \"completed\" or b.get(\"status\") != \"completed\":\n        return out",
+        "    if False:\n        return out"
+      ]
+    ],
+    "expect": [
+      "T10 r1 H1: LATE's final status in_progress (its listed jobs done), after NOJOB samples, is INCONCLUSIVE; EARLY's final status in_progress likewise; both completed is HELD"
+    ]
+  },
+  {
+    "name": "t10-r1-sample-shape-from-startedat",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(j.get(\"status\") in STARTED for j in jobs):\n",
+        "    if any(_when(j.get(\"startedAt\")) is not None for j in jobs):\n"
+      ]
+    ],
+    "expect": [
+      "T10 r1 H2a: a runner-starved LATE whose waiting jobs carry a startedAt (the measured shape: queued, waiting, pending, requested) is STARVED, not OVERLAPPED"
+    ]
+  },
+  {
+    "name": "t10-r1-skipped-job-counted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return [j for j in _jobs(r) if j.get(\"conclusion\") != \"skipped\"]\n",
+        "        return _jobs(r)\n"
+      ]
+    ],
+    "expect": [
+      "T10 r1 H2b: a skipped job is left out of E_end and L_start: EARLY's skipped job ending after L_start and LATE's skipped job starting before E_end leave row 1 HELD (the same jobs NOT skipped read OVERLAPPED), and a skipped job with zero times does not make it INCONCLUSIVE"
+    ]
+  },
+  {
+    "name": "t10-r1-view-shape-unchecked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if not isinstance(view.get(\"status\"), str) or not isinstance(jobs, list) \\\n                    or not all(isinstance(j, dict) for j in jobs):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "T10 r1 M1: LATE's sample {} is rc 2, CANNOT RUN naming line 2 and run 102"
+    ]
   }
 ]
