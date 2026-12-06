@@ -1590,17 +1590,21 @@ rewritten when it starts (job 146112486877: 14:09:39 while `queued`, 14:19:30 at
 job's `completedAt` is gh's zero time `0001-01-01T00:00:00Z`. So a SAMPLE's shape is read from job `status`,
 never from `startedAt`; E_end and L_start come from the final views only.
 
-Then the evidence is reduced to a SET, and the word is read from the set. Each sample taken while EARLY had a
-job `in_progress` and LATE was not completed has exactly one SHAPE:
+Then the evidence is reduced to a SET, and the word is read from the set. Each sample taken while EARLY's RUN was
+not `completed` and LATE's run was not `completed` has exactly one SHAPE (S1b-1 round 2: the window is the RUN's
+status, not "EARLY had a job `in_progress`" — EARLY between jobs while LATE runs is overlap, and discarding that
+sample let a requeued LATE read HELD). A job whose `conclusion` is `skipped` never ran and is left out of a
+sample's jobs too:
 
-- `NOJOB`: LATE has no job yet — the shape of a run waiting on its group (RECORDED from GitHub's
+- `NOJOB`: LATE has no (non-skipped) job yet — the shape of a run waiting on its group (RECORDED from GitHub's
   documentation, not measured: it is the premise the probe tests);
 - `QUEUED`: LATE has at least one job and every one of them is `queued`, `waiting`, `pending` or `requested` —
   waiting for a RUNNER (20 slots, 39 jobs a run: plausible);
 - `RUNNING`: a job of LATE is `in_progress` or `completed`.
 
-A sample whose view of either run lacks a string `status` or a `jobs` list is not evidence: the reader stops
-with CANNOT RUN naming the line (never reads it as `NOJOB`).
+A view of either run, on any line, that lacks a string `status` or a `jobs` list, or holds a job that is not an
+object or whose `status` is not one of the six above, is not evidence: the reader stops with CANNOT RUN naming
+the line (never reads it as `NOJOB` or `QUEUED`).
 
 `shapes` is the set of shapes seen, plus `RUNNING` when `L_start < E_end` (the final timestamps are evidence
 of the same kind as a sample). The verdict is one lookup on that set, total over its 8 possible values:
