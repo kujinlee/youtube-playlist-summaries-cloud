@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/build-811-t6-r2-claude.md": "100644 92188e658034ee045639b718550103cda0690955"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a0b866015a11ddeef307a822b77724799530ceba",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-811-t6-r2-claude.txt",
+  "reason": "claude half filed: 8717 chars, names a0b866015a11",
+  "refused": false,
+  "review": "build-811-t6-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-811-t6-r2",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
