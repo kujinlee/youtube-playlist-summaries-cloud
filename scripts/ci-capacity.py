@@ -50,7 +50,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
-    python3 scripts/ci-capacity.py --self-test  # 675 cases
+    python3 scripts/ci-capacity.py --self-test  # 676 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -6224,8 +6224,23 @@ def _task5_cases(case, part: str = "all") -> None:
                                                    if s == os.path.realpath(d) or s.startswith(os.path.realpath(d) + os.sep)]
                 cd_written = [str(p) for p in (cforeign / ".git" / "concurrency",) if p.exists()]
                 roots_cd = [_ident(str(p)) in Home.of(str(w)).roots for p in (w, live, *cdirs.values())]
+                # r6 CI (sweep shard 40): a record OUTSIDE home's worktrees/ that names the worktree back AND names
+                # home's common dir passes the other two checks; only "the record sits in <common>/worktrees" drops it
+                outside = T / "cdir-outside"
+                g(w, "worktree", "add", "-q", "--detach", str(outside))
+                orec = Path(_pointer(str(outside / ".git"), str(outside), "gitdir: "))
+                moved = T / "rec-outside" / orec.name
+                shutil.copytree(orec, moved)
+                (moved / "commondir").write_text(os.path.realpath(w / ".git") + "\n")
+                (outside / ".git").write_text(f"gitdir: {moved}\n")
+                common_w = os.path.realpath(w / ".git")
+                world_out = (_pointer(str(moved / "gitdir"), str(moved)) == os.path.realpath(outside / ".git"),
+                             _pointer(str(moved / "commondir"), str(moved)) == common_w)
+                roots_out = [_ident(str(p)) in Home.of(str(w)).roots for p in (live, outside)]
             finally:
                 setw(AT_LIMIT)
+                shutil.rmtree(T / "cdir-outside", ignore_errors=True)
+                shutil.rmtree(T / "rec-outside", ignore_errors=True)
                 for d in cdirs.values():
                     shutil.rmtree(d, ignore_errors=True)
                 for d in stale.values():
@@ -6255,6 +6270,10 @@ def _task5_cases(case, part: str = "all") -> None:
                  "checkout and a live linked worktree (commondir ../..) are roots, the two redirected ones are not",
                  (world_cd, got_cd, in_cd, cd_written, roots_cd),
                  (["../..", "../..", True], unread_want(4), [], [], [True, True, False, False]))
+            case("T5 row 43 (r6 CI, R5-CL-B1): a live linked worktree whose .git names a record OUTSIDE home's "
+                 "worktrees/ is not a root, though that record names it back and names home's common dir; control: "
+                 "a live linked worktree is a root",
+                 (world_out, roots_out), ((True, True), [True, False]))
 
             # row 38 (B4): the override belongs to the start it prefixes
             fresh(w)
