@@ -1355,8 +1355,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\",),",
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"UNMEASURED\"),"
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\"),",
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\", \"UNMEASURED\"),"
       ]
     ],
     "expect": [
@@ -1462,8 +1462,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\",), (\"STALE-AGENDA\",), (\"STALLED\"",
-        "HOOK_TIERS = ((\"STALE-AGENDA\",), (\"STALLED\""
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\"),\n              (\"STALE-AGENDA\",), (\"STALLED\"",
+        "HOOK_TIERS = ((\"OVER-CAPACITY\",),\n              (\"STALE-AGENDA\",), (\"STALLED\""
       ]
     ],
     "expect": [
@@ -1566,8 +1566,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\",), (\"STALE-AGENDA\",), (\"STALLED\", \"STALLED-DRAFT\", \"UNKNOWN-DRAFT\"),",
-        "HOOK_TIERS = ((\"STALE-AGENDA\",), (\"STALLED\", \"STALLED-DRAFT\", \"UNKNOWN-DRAFT\", \"DIRTY-NO-CI\"),"
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\"),\n              (\"STALE-AGENDA\",), (\"STALLED\", \"STALLED-DRAFT\", \"UNKNOWN-DRAFT\"),",
+        "HOOK_TIERS = ((\"OVER-CAPACITY\",),\n              (\"STALE-AGENDA\",), (\"STALLED\", \"STALLED-DRAFT\", \"UNKNOWN-DRAFT\", \"DIRTY-NO-CI\"),"
       ]
     ],
     "expect": [
@@ -1774,8 +1774,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "STALLED_STATES = (\"STALE-AGENDA\", \"STALLED\"",
-        "STALLED_STATES = (\"STALLED\""
+        "STALLED_STATES = (\"OVER-CAPACITY\", \"STALE-AGENDA\", \"STALLED\"",
+        "STALLED_STATES = (\"OVER-CAPACITY\", \"STALLED\""
       ]
     ],
     "expect": [
@@ -2000,5 +2000,87 @@
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+  },
+  {
+    "name": "811 T8: the OVER-CAPACITY comparison becomes >=, so ONE heavy run at a limit of 1 prints the line",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if len(heavy) > limit:",
+        "    if len(heavy) >= limit:"
+      ]
+    ],
+    "expect": [
+      "811 T8 row 2: one heavy run in flight is no line"
+    ]
+  },
+  {
+    "name": "811 T8: the line counts EVERY run in flight, not the heavy ones, so the nightly sweep and a master-branch run count",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "heavy = cc.heavy_in_flight(runs(repo, b))",
+        "heavy = cc.in_flight(runs(repo, b))"
+      ]
+    ],
+    "expect": [
+      "811 T8 row 3: light runs do not count — one heavy run, the nightly sweep and a master push, no line"
+    ]
+  },
+  {
+    "name": "811 T8: the limit is the literal 1, not the table's",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "limit = cc.load_table(table)[\"heavy_runs_in_flight\"][\"limit\"]",
+        "limit = 1"
+      ]
+    ],
+    "expect": [
+      "811 T8 row 4: the limit is the TABLE's — limit 2: two heavy runs no line, three a line saying limit 2"
+    ]
+  },
+  {
+    "name": "811 T8: a CannotRun from the runs query prints nothing, so a failed count reads as under the limit",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "return [], [f\"capacity-unread:{exc}\"]",
+        "return [], []"
+      ]
+    ],
+    "expect": [
+      "811 T8 row 5: the REAL gh_in_flight raising ci_capacity.CannotRun is ONE NOT RUN line naming why; every other line and the rc unchanged"
+    ]
+  },
+  {
+    "name": "811 T8: OVER-CAPACITY moves to the hook's LAST tier, so the 8-line cap cuts it",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\"),",
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\",),"
+      ],
+      [
+        "(\"UNPROCESSED\",),\n              (\"MERGED\",))",
+        "(\"UNPROCESSED\",),\n              (\"MERGED\", \"OVER-CAPACITY\"))"
+      ]
+    ],
+    "expect": [
+      "811 T8 row 6: --hook with nine other items — the OVER-CAPACITY line survives the 8-line cap"
+    ]
+  },
+  {
+    "name": "811 T8: the line calls gh_runs (six queries) instead of gh_in_flight (five)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "return ci_capacity().gh_in_flight(lambda argv: b.call(",
+        "return ci_capacity().gh_runs(lambda argv: b.call("
+      ]
+    ],
+    "expect": [
+      "811 T8 row 9: the line asks FIVE --status queries, together (a sixth or a serial one breaks the barrier)"
+    ]
   }
 ]

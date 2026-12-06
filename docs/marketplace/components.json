@@ -896,6 +896,10 @@
       "reason": "governance: reached from a governance hook, an excluded skill, or the prose of a data document (docs/memory/, the velocity documents), never by an executable edge from a package entry-point"
     },
     {
+      "path": "scripts/ci-capacity.py",
+      "reason": "governance: reached from a governance hook, an excluded skill, or the prose of a data document (docs/memory/, the velocity documents), never by an executable edge from a package entry-point"
+    },
+    {
       "path": "scripts/compaction-state.py",
       "reason": "governance: reached from a governance hook, an excluded skill, or the prose of a data document (docs/memory/, the velocity documents), never by an executable edge from a package entry-point"
     },

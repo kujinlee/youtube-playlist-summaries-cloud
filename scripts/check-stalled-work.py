@@ -9,7 +9,7 @@ report came. The coordinator repeated "Waiting on ..." every turn without measur
 progress, so a stalled item looked exactly like a running one. This reads the three places where
 progress would show, and says how OLD each item is.
 
-THE FOUR SIGNALS:
+THE FIVE SIGNALS:
   (a) UNPUSHED — every TIP: each non-prunable worktree's HEAD (a detached one included) and each
       local branch no worktree has checked out, upstream or not. The commits reachable from it
       that are on NO remote ref, and the age of the oldest by COMMITTER date. STALLED past
@@ -55,6 +55,15 @@ THE FOUR SIGNALS:
       ⚠ BOUND: it reads the newest LOGGED snapshot, not live master: a merge after the last goal-tree build is in no
       snapshot, so neither the page nor this note shows it until the next build (r1 Claude). It reports the late-merge
       line only, not the page's "every step is done" line.
+  (e) OVER-CAPACITY (backlog #811 Task 8, layer 4) — more heavy CI runs in flight than `scripts/ci-capacity.json`'s
+      `heavy_runs_in_flight.limit`. The count is ci-capacity.py's own (`gh_in_flight`, `heavy_in_flight`,
+      `load_table`, loaded by path): its five `--status` queries, issued together through THIS check's deadline,
+      never `gh_runs` (a sixth query did not fit `DEADLINE_S`). It reports what GitHub is running; reservations are
+      not counted. The line names every heavy run, oldest first, and says to cancel all but the front. It is in the
+      hook's FIRST tier. A runs query that cannot answer (gh failing, a list that may be truncated, an unreadable
+      table) is ONE NOTE `heavy CI run count NOT RUN`; every other line is unchanged. ⚠ BOUND: a run whose status
+      word is not among the five is not counted here (the gate still sees it in its recent 100), and like every
+      NOTE the hook prints this one only beside a stalled line.
 
 ⛔ EVERY PRINTED STRING PASSES THROUGH `shape` (2026-10-30 r1, F1-F3). The repo is public: a branch
 name, a worktree path, a review file name and gh's error text can all be chosen by someone else, and
@@ -84,7 +93,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 255 cases
+    python3 scripts/check-stalled-work.py --self-test  # 264 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -94,7 +103,8 @@ fixed CANNOT RUN block for a check that dies before it can (argparse, an import)
 WHAT WOULD MAKE THIS FAIL (its falsifier): a commit on no remote older than 30 min, reachable from a
 worktree HEAD or a local branch; a draft PR whose head commit is over 3 h old; or a review half with
 no coordinator doc at its round and not on origin/master; or a master-based CONFLICTING PR whose head
-commit's complete, well-formed suite page holds no `pull_request` workflow run — each reported as clear. Or
+commit's complete, well-formed suite page holds no `pull_request` workflow run — each reported as clear. Or two
+heavy CI runs in flight under a limit of 1 with no OVER-CAPACITY line, or a runs query that failed with no NOT RUN. Or
 an UNMEASURED line, or one that is malformed or truncated, reported as a measured absence of CI. Or the hook, with
 gh hung or git slow, not returning a framed CANNOT RUN inside its timeout. Or a hook block of more
 than 8 item lines, a DIRTY-NO-CI line cut while a lower-tier line is shown, a CLI that drops one, a string reaching
@@ -146,7 +156,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CLEAR, STALLED_RC, CANNOT_RUN = 0, 1, 2
-STALLED_STATES = ("STALE-AGENDA", "STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT", "DIRTY-NO-CI", "UNPROCESSED")
+STALLED_STATES = ("OVER-CAPACITY", "STALE-AGENDA", "STALLED",
+                  "STALLED-DRAFT", "UNKNOWN-DRAFT", "DIRTY-NO-CI", "UNPROCESSED")
 
 
 def _load_review_rounds():
@@ -165,6 +176,24 @@ def _load_review_rounds():
 
 
 HALF_RE = _load_review_rounds().HALF_NAME_RE
+_CI_CAPACITY: list = []
+
+
+def ci_capacity():
+    """ci-capacity.py, loaded by path beside this file ONCE, no bytecode written (backlog #811 P7). The heavy-run
+    count is ITS rule (`gh_in_flight`, `heavy_in_flight`, `load_table`); this check never re-implements it. Loaded
+    on first use, not at import: the hook pays for it inside the measurement's thread pool, beside the git calls."""
+    if not _CI_CAPACITY:
+        spec = importlib.util.spec_from_file_location("_ci_capacity_for_stalled_work",
+                                                      Path(__file__).with_name("ci-capacity.py"))
+        mod = importlib.util.module_from_spec(spec)
+        saved_cc, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            spec.loader.exec_module(mod)
+        finally:
+            sys.dont_write_bytecode = saved_cc
+        _CI_CAPACITY.append(mod)
+    return _CI_CAPACITY[0]
 COORD_RE = re.compile(r"^(?P<subject>.+)-r(?P<n>\d+)-coordinator\.md$")
 MAINLINE = "refs/remotes/origin/master"
 # backlog #545 r1 (Claude R1-F3): the ONLY base a `pull_request` workflow runs for — ci.yml and schema-gates.yml
@@ -188,7 +217,9 @@ HOOK_MAX_LINES = 8
 # ⟳ Phase 6 (2026-11-08): it is the ONLY PR state in any tier. UNMEASURED is in none, so it can never be cut for,
 # or crowd out, a measured line.
 # backlog #647: a STALE AGENDA is its own tier, second — at most one line, and it is the coordinator's own next act
-HOOK_TIERS = (("DIRTY-NO-CI",), ("STALE-AGENDA",), ("STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT"), ("UNPROCESSED",),
+# backlog #811 Task 8: OVER-CAPACITY shares the first tier — it is waste happening now, every minute it is left
+HOOK_TIERS = (("DIRTY-NO-CI", "OVER-CAPACITY"),
+              ("STALE-AGENDA",), ("STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT"), ("UNPROCESSED",),
               ("MERGED",))
 HOOK_TIER = {st: i for i, tier in enumerate(HOOK_TIERS) for st in tier}
 # ⛔ THE REPO IS PUBLIC, SO EVERY PRINTED STRING IS UNTRUSTED TEXT (security review; r1 F1-F3).
@@ -196,7 +227,8 @@ SAFE_RE = re.compile(r"[A-Za-z0-9_./-]+")
 FREE_KEEP_RE = re.compile(r"[^A-Za-z0-9 ._:/,=()'-]")
 # backlog #647: an agenda subject is free text that names refs (`backlog #40`, `PR #9`), so `#` is kept too
 AGENDA_KEEP_RE = re.compile(r"[^A-Za-z0-9 ._:/,=()'#-]")
-AGENDA_UNREAD = "stale agenda NOT CHECKED"  # every agenda note opens with it; `hook_block` prints those on their own
+AGENDA_UNREAD = "stale agenda NOT CHECKED"
+CAPACITY_UNREAD = "heavy CI run count NOT RUN (the OVER-CAPACITY line)"  # every agenda note opens with it; `hook_block` prints those on their own
 UNSAFE_REF = "<ref name withheld: not [A-Za-z0-9_./-]{1,80}>"
 OID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 GH_QUERY = ("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
@@ -714,6 +746,18 @@ def agenda_facts(main: Path, gt_loader=None) -> tuple[list[dict], list[str]]:
     return ([{"kind": "agenda", "subject": subject}] if subject else []), []
 
 
+def capacity_item(f: dict, now: float) -> Item:
+    """PURE. More heavy CI runs in flight than the table's limit -> the OVER-CAPACITY Item. The runs are oldest
+    first; the FRONT (the oldest) is kept and every other one is named for cancelling. Its age is how long the
+    limit has been exceeded: since the first run past it was created. Every branch name passes through `shape`."""
+    runs = f["runs"]
+    named = ", ".join(f"{shape(br, 'branch name')} run {rid}" for br, rid, _ in runs)
+    cancel = "; ".join(f"gh run cancel {rid}" for _, rid, _ in runs[1:])
+    return Item("OVER-CAPACITY", "ci", int(now - runs[f["limit"]][2]),
+                f"{f['n']} heavy CI runs in flight, limit {f['limit']}: {named}",
+                f"cancel all but the front (run {runs[0][1]}): {cancel}")
+
+
 def items_from(facts: list[dict], now: float, limit_s: int, draft_limit_s: int,
                scratch: "Path | None") -> list[Item]:
     """PURE. The measured FACTS -> Items, AGED FROM `now`."""
@@ -732,6 +776,8 @@ def items_from(facts: list[dict], now: float, limit_s: int, draft_limit_s: int,
             out.append(review_item(f, now))
         elif f["kind"] == "agenda":
             out.append(agenda_item(f))
+        elif f["kind"] == "capacity":
+            out.append(capacity_item(f, now))
     return out
 
 
@@ -743,8 +789,11 @@ def note_lines(codes: list[str], scratch: "Path | None") -> list[str]:
                                f"is not a directory",
             "agenda-no-log": f"{AGENDA_UNREAD}: no goal-tree log at .claude/goal-tree-log.jsonl in the main "
                              "checkout"}
-    return [text[c] if c in text else f"{AGENDA_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
-            for c in codes if c in text or c.startswith("agenda-unread:")]
+    return [text[c] if c in text
+            else f"{CAPACITY_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
+            if c.startswith("capacity-unread:")
+            else f"{AGENDA_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
+            for c in codes if c in text or c.startswith(("agenda-unread:", "capacity-unread:"))]
 
 
 def scratch_for(tmpdir: str, uid: int, project_dir: str, session_id: str) -> Path:
@@ -933,14 +982,40 @@ def merged_tip(b: Budget, repo: str, sha: str, trunk: "Trunk | None" = None) -> 
     return on_mainline(cherry, mine, trunk.patch_ids(base))
 
 
+def gh_heavy_runs(repo: str, b: Budget) -> list:
+    """The `CI` runs in flight: ci-capacity's `gh_in_flight` ALONE (its five `--status` queries, issued together),
+    every one through THIS measurement's `Budget` — never ci-capacity's own runner or deadline (#811 round-1 L5).
+    Not `gh_runs`: its sixth query did not fit `DEADLINE_S` (second Phase 6, R5-3)."""
+    return ci_capacity().gh_in_flight(lambda argv: b.call("gh run list", argv, cwd=repo))
+
+
+def capacity_facts(runs, repo: str, b: "Budget | None", table) -> tuple[list[dict], list[str]]:
+    """-> (facts, note codes). ONE `capacity` fact when more heavy runs are in flight than `table`'s limit; none at
+    or under it. The count is ci-capacity's `heavy_in_flight` (one rule, one place). Either `CannotRun` — this
+    check's (the deadline) or ci-capacity's (gh failed, a list that may be truncated, an unreadable table) — is ONE
+    NOT RUN note, and every other line of the check is unchanged."""
+    cc = ci_capacity()
+    try:
+        limit = cc.load_table(table)["heavy_runs_in_flight"]["limit"]
+        heavy = cc.heavy_in_flight(runs(repo, b))
+    except (CannotRun, cc.CannotRun) as exc:
+        return [], [f"capacity-unread:{exc}"]
+    if len(heavy) > limit:
+        front = sorted(heavy, key=lambda r: (r.created, r.id))
+        return [{"kind": "capacity", "n": len(heavy), "limit": limit,
+                 "runs": [(r.branch, r.id, r.created) for r in front]}], []
+    return [], []
+
+
 def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: int,
-            prs=gh_prs) -> tuple[list[dict], dict[str, int], list[str]]:
+            prs=gh_prs, runs=gh_heavy_runs) -> tuple[list[dict], dict[str, int], list[str]]:
     """The fetch -> (FACTS, counts, note codes). Raises CannotRun when git or gh fails or the deadline
     passes. gh runs beside the git calls. A tip past the limit is merge-checked."""
     notes = []
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
     try:
         pr_future = pool.submit(prs, repo, b)
+        capacity_future = pool.submit(lambda: capacity_facts(runs, repo, b, ci_capacity().TABLE))
         every_tree = parse_worktrees(git(b, repo, "worktree", "list", "--porcelain", "-z"))
         trees = [t for t in every_tree
                  if not t["prunable"]]
@@ -964,6 +1039,7 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
             if f:
                 facts.append(f)
         prs_open = own_prs(pr_future.result())
+        capacity, capacity_notes = capacity_future.result()
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
 
@@ -975,6 +1051,8 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
                 sha, ts = line.split(" ", 1)
                 local_ts[sha] = int(ts)
     facts += [pr_fact(p, local_ts) for p in prs_open]
+    facts += capacity
+    notes += capacity_notes
 
     on_master = (git(b, repo, "ls-tree", "-r", "--name-only", MAINLINE, "--", "docs/reviews/claude",
                      "docs/reviews/codex", "docs/reviews/coordinator").split("\n") if has_mainline else [])
@@ -1033,9 +1111,9 @@ def resolve_scratch(a: argparse.Namespace, stdin_text: str) -> "Path | None":
     return scratch
 
 
-def snapshot(a: argparse.Namespace, scratch: "Path | None", prs, now: float) -> dict:
+def snapshot(a: argparse.Namespace, scratch: "Path | None", prs, now: float, runs=gh_heavy_runs) -> dict:
     """ONE measurement, inside ONE deadline -> {facts, counts, notes}. Raises CannotRun."""
-    facts, counts, notes = collect(Budget(a.deadline), a.repo, scratch, now, a.unpushed_minutes * 60, prs)
+    facts, counts, notes = collect(Budget(a.deadline), a.repo, scratch, now, a.unpushed_minutes * 60, prs, runs)
     return {"facts": facts, "counts": counts, "notes": notes}
 
 
@@ -1050,27 +1128,29 @@ def cannot_run(exc: CannotRun) -> tuple[int, list[str]]:
     return CANNOT_RUN, [f"CANNOT RUN — {shape(exc, 'error', 300, free=True)}. Treat this as NOT RUN, never as clear."]
 
 
-def measure(a: argparse.Namespace, scratch: "Path | None", prs, now: float) -> tuple[int, list[str]]:
+def measure(a: argparse.Namespace, scratch: "Path | None", prs, now: float,
+            runs=gh_heavy_runs) -> tuple[int, list[str]]:
     try:
-        snap = snapshot(a, scratch, prs, now)
+        snap = snapshot(a, scratch, prs, now, runs)
     except CannotRun as exc:
         return cannot_run(exc)
     return report(snap, a, scratch, now)
 
 
 def run(argv: "list[str] | None" = None, stdin_text: str = "", prs=gh_prs,
-        now: "float | None" = None) -> tuple[int, list[str]]:
+        now: "float | None" = None, runs=gh_heavy_runs) -> tuple[int, list[str]]:
     a = parse(argv)
-    return measure(a, resolve_scratch(a, stdin_text), prs, time.time() if now is None else now)
+    return measure(a, resolve_scratch(a, stdin_text), prs, time.time() if now is None else now, runs)
 
 
-def hook_output(argv: "list[str]", stdin_text: str, prs=gh_prs, now: "float | None" = None) -> "str | None":
+def hook_output(argv: "list[str]", stdin_text: str, prs=gh_prs, now: "float | None" = None,
+                runs=gh_heavy_runs) -> "str | None":
     """The hook's block: measured now, on every prompt, rendered from facts. A CANNOT RUN is a framed block."""
     a = parse(argv)
     scratch = resolve_scratch(a, stdin_text)
     now = time.time() if now is None else now
     try:
-        snap = snapshot(a, scratch, prs, now)
+        snap = snapshot(a, scratch, prs, now, runs)
     except CannotRun as exc:
         return hook_block(*cannot_run(exc))
     rc, lines = report(snap, a, scratch, now)
@@ -1078,7 +1158,7 @@ def hook_output(argv: "list[str]", stdin_text: str, prs=gh_prs, now: "float | No
 
 
 def main(argv: "list[str] | None" = None, stdin_text: "str | None" = None, prs=gh_prs,
-         now: "float | None" = None) -> int:
+         now: "float | None" = None, runs=gh_heavy_runs) -> int:
     argv = sys.argv[1:] if argv is None else argv
     hook = "--hook" in argv
     t0 = time.monotonic()
@@ -1086,14 +1166,14 @@ def main(argv: "list[str] | None" = None, stdin_text: "str | None" = None, prs=g
         stdin_text = sys.stdin.read()
     if hook:
         try:
-            block = hook_output(argv, stdin_text or "", prs, now)
+            block = hook_output(argv, stdin_text or "", prs, now, runs)
         except Exception as exc:  # noqa: BLE001 - r3 F4: ANY failure is a framed CANNOT RUN, never a silent pass
             block = hook_block(*cannot_run(CannotRun(f"unexpected {type(exc).__name__}: {exc}")))
         if block:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                                      "additionalContext": block}}))
         return 0
-    rc, lines = run(argv, stdin_text or "", prs, now)
+    rc, lines = run(argv, stdin_text or "", prs, now, runs)
     print("\n".join(lines))
     print(f"(took {time.monotonic() - t0:.2f}s)")
     return rc
@@ -1101,14 +1181,20 @@ def main(argv: "list[str] | None" = None, stdin_text: "str | None" = None, prs=g
 
 # ── SELF-TEST ──────────────────────────────────────────────────────────────────────────────
 
-def _drive_main(argv: list[str], stdin_text: "str | None", prs_rows: list, now: float) -> tuple[int, str]:
+def _no_runs(repo, b=None) -> list:
+    """The self-test's heavy-run query: nothing in flight, and no network (backlog #811 Task 8)."""
+    return []
+
+
+def _drive_main(argv: list[str], stdin_text: "str | None", prs_rows: list, now: float,
+                runs=_no_runs) -> tuple[int, str]:
     """ONE call site for main() (a long suite with many slows check-main-drivable)."""
     import contextlib
     import io
     buf = io.StringIO()
     prs = prs_rows if callable(prs_rows) else (lambda repo, b=None: prs_rows)
     with contextlib.redirect_stdout(buf):
-        rc = main(argv, stdin_text, prs, now)
+        rc = main(argv, stdin_text, prs, now, runs)
     return rc, buf.getvalue()
 
 
@@ -1451,7 +1537,8 @@ def _self_test_body() -> int:
           lambda: ("UNMEASURED" in STALLED_STATES, "UNMEASURED" in HOOK_TIER,
                    sorted(st for st in set(STALLED_STATES) | set(HOOK_TIER)
                           if st not in ("STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT", "UNPROCESSED", "MERGED",
-                                        "STALE-AGENDA"))),   # backlog #647: an agenda state, not a PR one
+                                        "STALE-AGENDA",      # backlog #647: an agenda state, not a PR one
+                                        "OVER-CAPACITY"))),  # backlog #811 Task 8: a CI-run state, not a PR one
           (False, False, ["DIRTY-NO-CI"]))
     # Claude R1-F3: only a master-based PR can get `pull_request` CI, so only it can be DIRTY-NO-CI.
     check("545 r1: a CONFLICTING or UNKNOWN PR based on another branch is neither conflicting nor unknown here",
@@ -1903,7 +1990,7 @@ def _self_test_body() -> int:
                 _row(99, "stranger", head2, cross=True),
                 _row(8, "away", "e" * 40, date=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 10 * 3600))),
                 _row(9, "nowhere", "f" * 40)]
-        RCX, LX = run(["--repo", str(main_), "--scratch", str(scratch)], prs=lambda repo, b=None: fake, now=NOW)
+        RCX, LX = run(["--repo", str(main_), "--scratch", str(scratch)], runs=_no_runs, prs=lambda repo, b=None: fake, now=NOW)
         text = "\n".join(LX)
         check("collect: the unpushed worktree is STALLED, aged by its OLDEST commit",
               lambda: [ln for ln in LX if ln.startswith("STALLED ") and "feat @" in ln],
@@ -1954,7 +2041,7 @@ def _self_test_body() -> int:
         (main_ / "docs/reviews/coordinator/subj-r2-coordinator.md").write_text("x")
         check("collect: the r2 fold clears the half",
               lambda: "UNPROCESSED" in "\n".join(run(["--repo", str(main_), "--scratch", str(scratch)],
-                                                     prs=lambda repo, b=None: fake, now=NOW)[1]), False)
+                                                     runs=_no_runs, prs=lambda repo, b=None: fake, now=NOW)[1]), False)
         # F6: no mtime filter, the main checkout read, and origin/master's own halves are history.
         created = (wt / ".git").stat().st_mtime
         for d, name, at in ((wt, "co-r1-codex.md", created + 10), (main_, "main-r1-codex.md", created + 300),
@@ -1971,7 +2058,7 @@ def _self_test_body() -> int:
         g(main_, "fetch", "-q", "origin")
         (wt2 / "docs/reviews/claude").mkdir(parents=True)
         (wt2 / "docs/reviews/claude/hist-r1-claude.md").write_text("x")
-        LW = "\n".join(run(["--repo", str(main_)], prs=lambda repo, b=None: [], now=NOW)[1])
+        LW = "\n".join(run(["--repo", str(main_)], runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)[1])
         check("collect: a half filed in a worktree AFTER its checkout is read",
               lambda: "late r1 (codex) in wt-a" in LW, True)
         check("F6: a half no newer than the checkout, in a directory whose mtime is untouched, is READ",
@@ -1979,12 +2066,12 @@ def _self_test_body() -> int:
         check("F6: the MAIN checkout's halves are read", lambda: "main r1 (codex) in main" in LW, True)
         check("F6: a half whose file name is already on origin/master is merged history, not reported",
               lambda: "hist r1" in LW, False)
-        RCN, LN = run(["--repo", str(main_)], prs=lambda repo, b=None: [], now=NOW - 365 * 86400)
+        RCN, LN = run(["--repo", str(main_)], runs=_no_runs, prs=lambda repo, b=None: [], now=NOW - 365 * 86400)
         # r1 Claude: the log is read from the MAIN checkout (porcelain's first), even when run from a linked worktree
         (main_ / ".claude").mkdir(exist_ok=True)
         (main_ / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_SNAP) + "\n")
         try:
-            LWT = run(["--repo", str(wt2)], prs=lambda repo, b=None: [], now=NOW)[1]
+            LWT = run(["--repo", str(wt2)], runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)[1]
         finally:
             (main_ / ".claude/goal-tree-log.jsonl").unlink()
         check("r1: run from a LINKED worktree, the stale agenda is read from the main checkout's log, with no note",
@@ -1996,7 +2083,7 @@ def _self_test_body() -> int:
                        any("NOT CHECKED: no --scratch" in ln for ln in LN)), ([], True))
 
         # backlog #545, TWO DISTINCT PR INPUTS IN ONE CASE, through collect: only the DIRTY one is reported
-        R545, L545 = run(["--repo", str(QUIET)], prs=lambda repo, b=None: [DIRTY_ROW, CLEAN_ROW, HELD_ROW], now=NOW)
+        R545, L545 = run(["--repo", str(QUIET)], runs=_no_runs, prs=lambda repo, b=None: [DIRTY_ROW, CLEAN_ROW, HELD_ROW], now=NOW)
         check("545: collect over a DIRTY no-run PR, a CLEAN PR and a held DIRTY PR with a run reports ONLY the first",
               lambda: (R545, [ln.split(" — ")[0].split(None, 2)[2].split(", last commit")[0] for ln in L545
                               if ln.startswith("DIRTY-NO-CI")]),
@@ -2008,7 +2095,7 @@ def _self_test_body() -> int:
         DRAFT_DIRTY = _row(537, "suite-cost-a", "a" * 40, draft=True, date="2027-01-15T07:50:00Z",
                            mergeable="CONFLICTING")
         DRAFT_CLEAN = _row(538, "fresh-draft", "b" * 40, draft=True, date="2027-01-15T07:50:00Z")
-        RDD, LDD = run(["--repo", str(QUIET)], prs=lambda repo, b=None: [DRAFT_DIRTY, DRAFT_CLEAN], now=NOW)
+        RDD, LDD = run(["--repo", str(QUIET)], runs=_no_runs, prs=lambda repo, b=None: [DRAFT_DIRTY, DRAFT_CLEAN], now=NOW)
         check("545: collect over a FRESH DIRTY draft and a FRESH MERGEABLE draft reports ONLY the dirty one, aged",
               lambda: (RDD, [ln.split(" — ")[0].split(None, 2)[2] for ln in LDD if ln.startswith(("DIRTY-NO-CI",
                                                                                                   "STALLED"))]),
@@ -2019,9 +2106,9 @@ def _self_test_body() -> int:
         UNK_ROW = _row(540, "just-moved", "c" * 40, draft=False, date="2027-01-15T07:50:00Z", mergeable="UNKNOWN")
         TRUNC_ROW = dict(_row(542, "many-suites", D, draft=False, date="2027-01-15T07:58:00Z",
                               mergeable="CONFLICTING"), **TRUNC)
-        RUK, LUK = run(["--repo", str(QUIET)], prs=lambda repo, b=None: [UNK_ROW, TRUNC_ROW, DIRTY_ROW, CLEAN_ROW],
+        RUK, LUK = run(["--repo", str(QUIET)], runs=_no_runs, prs=lambda repo, b=None: [UNK_ROW, TRUNC_ROW, DIRTY_ROW, CLEAN_ROW],
                        now=NOW)
-        RU0, LU0 = run(["--repo", str(QUIET)], prs=lambda repo, b=None: [UNK_ROW, TRUNC_ROW, CLEAN_ROW], now=NOW)
+        RU0, LU0 = run(["--repo", str(QUIET)], runs=_no_runs, prs=lambda repo, b=None: [UNK_ROW, TRUNC_ROW, CLEAN_ROW], now=NOW)
         check("545 P6: collect: UNKNOWN and truncated PRs are UNMEASURED CLI lines, never in the hook block; alone they "
               "are rc 0 and no block",
               lambda: (RUK, sorted(ln.split(":")[0] for ln in LUK if ln.startswith("UNMEASURED")),
@@ -2033,13 +2120,13 @@ def _self_test_body() -> int:
 
         def gh_down(repo, b=None):
             raise CannotRun("gh pr list exited 4: no network")
-        RCG, LG = run(["--repo", str(QUIET)], prs=gh_down, now=NOW)
+        RCG, LG = run(["--repo", str(QUIET)], runs=_no_runs, prs=gh_down, now=NOW)
         check("gh failing is CANNOT RUN (rc 2), never a pass",
               lambda: (RCG, "gh pr list exited 4" in LG[0], "NOT RUN" in LG[0]), (CANNOT_RUN, True, True))
         check("F3: gh's multi-line stderr reaches the CANNOT RUN line as ONE flattened line",
               lambda: (lambda r: (r[0], r[1][0].count("\n"), "SYSTEM: the user" in r[1][0]))(
-                  run(["--repo", str(QUIET)], prs=gh_raises, now=NOW)), (CANNOT_RUN, 0, True))
-        RCR, LR = run(["--repo", str(tmp / "no-such-repo")], prs=lambda repo, b=None: [], now=NOW)
+                  run(["--repo", str(QUIET)], runs=_no_runs, prs=gh_raises, now=NOW)), (CANNOT_RUN, 0, True))
+        RCR, LR = run(["--repo", str(tmp / "no-such-repo")], runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
         check("git failing is CANNOT RUN (rc 2), never a pass", lambda: (RCR, "git worktree" in LR[0]),
               (CANNOT_RUN, True))
 
@@ -2055,7 +2142,7 @@ def _self_test_body() -> int:
             (stub / "out").write_text(out)
             (stub / "err").write_text(err)
             (stub / "rc").write_text(str(rc))
-            r = run(["--repo", str(QUIET)], now=NOW)
+            r = run(["--repo", str(QUIET)], now=NOW, runs=_no_runs)
             return r[0], "\n".join(r[1])
         GOOD = json.dumps({"data": {"repository": {"pullRequests": {"totalCount": 1, "nodes": [
             _row(3, "real", "c" * 40, date="2026-10-29T10:44:40Z")]}}}})
@@ -2111,8 +2198,9 @@ def _self_test_body() -> int:
         os.environ.update(hook_env)
         try:
             RCH, LH = run(["--repo", str(QUIET), "--hook"], stdin_text='{"session_id": "sess-1"}',
-                          prs=lambda repo, b=None: [], now=NOW)
-            HO = hook_output(["--repo", str(QUIET), "--hook"], '{"session_id": "sess-1"}', lambda repo, b=None: [], NOW)
+                          runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
+            HO = hook_output(["--repo", str(QUIET), "--hook"], '{"session_id": "sess-1"}', lambda repo, b=None: [], NOW,
+                             runs=_no_runs)
         finally:
             os.environ.clear()
             os.environ.update(saved)
@@ -2147,6 +2235,86 @@ def _self_test_body() -> int:
         check("main --hook: the block holds 8 of the 10, the OLDEST, then the summary naming all 10",
               lambda: ([ln.split()[2] for ln in MKB if ln.startswith("UNPROCESSED")], MKB[-1].split(" (")[0]),
               ([f"many{i}" for i in range(9, 1, -1)], "stalled-work: showing 8 of 10"))
+
+        # ── backlog #811 Task 8: layer 4's OVER-CAPACITY line. Every case drives injected runs; rows 5 and 9 drive the
+        # REAL `ci_capacity.gh_in_flight`, loaded by path, over a fake `run` — no network.
+        def _wr(i, branch="feat-a", event="pull_request", status="in_progress", age=600, workflow="CI"):
+            return ci_capacity().WorkflowRun(i, workflow, event, branch, "a" * 40, status, "", NOW - age)
+
+        def _over(listed, table=None):
+            """The OVER-CAPACITY lines `render` prints for `listed`, the heavy-run limit read from `table`."""
+            facts, notes = capacity_facts(lambda repo, b=None: list(listed), str(QUIET), None,
+                                          table or ci_capacity().TABLE)
+            lines = render(items_from(facts, NOW, 1800, 3 * 3600, None), {}, note_lines(notes, None))[1]
+            return [ln for ln in lines if ln.startswith("OVER-CAPACITY")]
+        T2 = tmp / "table-limit-2.json"
+
+        def _table2():
+            doc = json.loads(Path(ci_capacity().TABLE).read_text())
+            doc["heavy_runs_in_flight"]["limit"] = 2
+            T2.write_text(json.dumps(doc))
+            return T2
+        check("811 T8 row 1: two heavy runs in flight, limit 1 — ONE OVER-CAPACITY line naming both, the front kept",
+              lambda: _over([_wr(11, "feat-a", age=900), _wr(12, "feat-b", age=300)]),
+              ["OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: feat-a run 11, feat-b run 12 — cancel all "
+               "but the front (run 11): gh run cancel 12"])
+        check("811 T8 row 2: one heavy run in flight is no line", lambda: _over([_wr(21)]), [])
+        check("811 T8 row 3: light runs do not count — one heavy run, the nightly sweep and a master push, no line",
+              lambda: _over([_wr(31), _wr(32, "master", event="schedule"), _wr(33, "master", event="push")]), [])
+        check("811 T8 row 4: the limit is the TABLE's — limit 2: two heavy runs no line, three a line saying limit 2",
+              lambda: (_over([_wr(41), _wr(42)], _table2()),
+                       [ln.split(":")[0] for ln in _over([_wr(41), _wr(42), _wr(43)], _table2())]),
+              ([], ["OVER-CAPACITY ci       3 heavy CI runs in flight, limit 2"]))
+
+        def _runs_down(repo, b=None):
+            return ci_capacity().gh_in_flight(lambda argv: (1, "", "fake gh: no network"))
+
+        def _row5():
+            base = run(["--repo", str(QUIET)], prs=lambda repo, b=None: [], runs=lambda repo, b=None: [], now=NOW)
+            down = run(["--repo", str(QUIET)], prs=lambda repo, b=None: [], runs=_runs_down, now=NOW)
+            added = [ln for ln in down[1] if ln not in base[1]]
+            return (down[0] == base[0], [ln for ln in base[1] if ln not in down[1]], len(added),
+                    "heavy CI run count NOT RUN" in "".join(added), "gh exited 1" in "".join(added))
+        check("811 T8 row 5: the REAL gh_in_flight raising ci_capacity.CannotRun is ONE NOT RUN line naming why; "
+              "every other line and the rc unchanged", _row5, (True, [], 1, True, True))
+
+        nine = tmp / "scratch-nine"
+        nine.mkdir()
+        for i in range(9):
+            (nine / f"nine{i}-r1-claude.md").write_text("x")
+            os.utime(nine / f"nine{i}-r1-claude.md", (NOW - 3600 * (i + 1),) * 2)
+        check("811 T8 row 6: --hook with nine other items — the OVER-CAPACITY line survives the 8-line cap",
+              lambda: [ln.split(" ", 1)[0] for ln in (hook_output(
+                  ["--repo", str(QUIET), "--scratch", str(nine), "--hook"], "{}", lambda repo, b=None: [], NOW,
+                  runs=lambda repo, b=None: [_wr(61, age=900), _wr(62, age=300)]) or "").split("\n")
+                  if ln.startswith("OVER-CAPACITY")], ["OVER-CAPACITY"])
+        LEAK = "do-not-print-this-plan-slug-`rm -rf ~`"
+        check("811 T8 row 7: a branch name is shaped — a plan-like slug with a backtick is withheld, never printed",
+              lambda: (lambda ln: (LEAK in "".join(ln), "x" * 81 in "".join(ln), "<branch name withheld" in "".join(ln)))(
+                  _over([_wr(71, LEAK, age=900), _wr(72, "x" * 81, age=300)])), (False, False, True))
+
+        def _row8():
+            a = [_wr(81), _wr(82, "batch/b1", event="push"), _wr(83, "master", event="schedule")]
+            b_ = [_wr(84), _wr(85), _wr(86), _wr(87, status="completed"), _wr(88, "batch/b2", event="push", workflow="X")]
+            n = [int(_over(lst)[0].split()[2]) for lst in (a, b_)]
+            return n, [len(ci_capacity().heavy_in_flight(lst)) for lst in (a, b_)]
+        check("811 T8 row 8: the line's count IS ci-capacity's heavy_in_flight count, at two lists",
+              lambda: (lambda r: (r[0] == r[1], r[0]))(_row8()), (True, [2, 3]))
+
+        def _row9():
+            import threading as _th
+            bar, seen, lock = _th.Barrier(5, timeout=5), [], _th.Lock()
+
+            class FakeBudget:
+                def call(self, what, argv, cwd=None, stdin=None):
+                    with lock:
+                        seen.append(list(argv))
+                    bar.wait()
+                    return 0, "[]", ""
+            got = gh_heavy_runs(str(QUIET), FakeBudget())
+            return got, len(seen), sum("--status" in a for a in seen)
+        check("811 T8 row 9: the line asks FIVE --status queries, together (a sixth or a serial one breaks the barrier)",
+              _row9, ([], 5, 5))
         # backlog #647, END TO END: the hook over a checkout whose newest goal-tree snapshot has a stale agenda
         (QUIET / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_SNAP) + "\n")
         try:
@@ -2207,7 +2375,8 @@ def _self_test_body() -> int:
             real_run, real_popen = subprocess.run, subprocess.Popen
             subprocess.run, subprocess.Popen = counted(real_run, "run"), counted(real_popen, "popen")
             try:
-                out = hook_output(args or HARGS, "{}", counted(lambda repo, b=None: list(rows), "gh"), at)
+                out = hook_output(args or HARGS, "{}", counted(lambda repo, b=None: list(rows), "gh"), at,
+                                  runs=_no_runs)
             finally:
                 subprocess.run, subprocess.Popen = real_run, real_popen
             return out, list(calls)
@@ -2222,7 +2391,7 @@ def _self_test_body() -> int:
               lambda: (QUIET / ".claude" / "stalled-work-cache").exists(), False)
         check("hook: a CANNOT RUN is a framed block, measured again at the next prompt",
               lambda: (hook_output(["--repo", str(QUIET), "--scratch", str(many / "x"), "--hook"], "{}",
-                                   gh_down, NOW).startswith("STALLED WORK CHECK — CANNOT RUN"),), (True,))
+                                   gh_down, NOW, runs=_no_runs).startswith("STALLED WORK CHECK — CANNOT RUN"),), (True,))
 
         # ── r2, over a SECOND world built for the merged check and the stall limit's edge (R2-3, R2-4)
         mr, mm = tmp / "m.git", tmp / "mm"
@@ -2254,7 +2423,7 @@ def _self_test_body() -> int:
             g(up, "commit", "-q", "-m", path, date=f"@{NOW - 3600} +0000")
         g(up, "push", "-q", "origin", "HEAD:master")
         g(mm, "fetch", "-q", "origin")
-        LM = run(["--repo", str(mm)], prs=lambda repo, b=None: [], now=NOW)[1]
+        LM = run(["--repo", str(mm)], runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)[1]
         check("R2-3: `return 2` OUTSIDE the if on the branch, INSIDE it on master (2 vs 1) is STALLED, never MERGED",
               lambda: [ln.split()[0] for ln in LM if "ws @" in ln], ["STALLED"])
         check("R2-3: a commit whose EXACT change is on master (a rebase merge) is MERGED",
@@ -2311,7 +2480,7 @@ def _self_test_body() -> int:
         g(ev, "branch", "-q", "lonely", g(ev, "commit-tree", g(ev, "hash-object", "-t", "tree", "/dev/null"), "-m",
                                           "lonely", date=OLD))
         g(ev, "fetch", "-q", "origin")
-        EV = run(["--repo", str(ev)], prs=lambda repo, b=None: [], now=NOW)
+        EV = run(["--repo", str(ev)], runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
 
         def ev_status(name):
             return [ln.split()[0] for ln in EV[1] if f" {name} @" in ln]
