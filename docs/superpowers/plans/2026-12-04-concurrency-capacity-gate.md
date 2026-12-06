@@ -1577,18 +1577,34 @@ latest `completedAt` of EARLY's jobs; L_start the earliest `startedAt` of LATE's
 
 Two guards come first, as before:
 
-1. `INCONCLUSIVE` if either `attempt` is not 1, any of those timestamps is missing, either run has no job
-   with a `startedAt`, or `LATE.createdAt >= E_end` (LATE was not requested while EARLY was in flight).
+1. `INCONCLUSIVE` if either run's FINAL `status` is not `completed` (the poll ended first — S1b-1 round 1: a
+   final view whose listed jobs are done can still grow jobs), either `attempt` is not 1, any of those timestamps
+   is missing, either run has no job with a `startedAt`, or `LATE.createdAt >= E_end` (LATE was not requested
+   while EARLY was in flight). A job whose `conclusion` is `skipped` never ran and is left out of E_end and
+   L_start.
 2. `CANCELLED` if either conclusion is `cancelled`.
 
-Then the evidence is reduced to a SET, and the word is read from the set. Each sample taken while EARLY had a
-job `in_progress` and LATE was not completed has exactly one SHAPE:
+**`startedAt` is a start time only in a FINAL view** (MEASURED 2026-12-06 on run 47659165981, S1b-1 round 1): a
+job still `queued` for a runner carries `startedAt` ≈ its run's `createdAt` (14:09:39 for a run created 14:09:38),
+rewritten when it starts (job 146112486877: 14:09:39 while `queued`, 14:19:30 at `in_progress`); an unfinished
+job's `completedAt` is gh's zero time `0001-01-01T00:00:00Z`. So a SAMPLE's shape is read from job `status`,
+never from `startedAt`; E_end and L_start come from the final views only.
 
-- `NOJOB`: LATE has no job yet — the shape of a run waiting on its group (RECORDED from GitHub's
+Then the evidence is reduced to a SET, and the word is read from the set. Each sample taken while EARLY's RUN was
+not `completed` and LATE's run was not `completed` has exactly one SHAPE (S1b-1 round 2: the window is the RUN's
+status, not "EARLY had a job `in_progress`" — EARLY between jobs while LATE runs is overlap, and discarding that
+sample let a requeued LATE read HELD). A job whose `conclusion` is `skipped` never ran and is left out of a
+sample's jobs too:
+
+- `NOJOB`: LATE has no (non-skipped) job yet — the shape of a run waiting on its group (RECORDED from GitHub's
   documentation, not measured: it is the premise the probe tests);
-- `QUEUED`: LATE has at least one job and none has a `startedAt` — waiting for a RUNNER (20 slots, 39 jobs a
-  run: plausible);
-- `RUNNING`: a job of LATE has a `startedAt`.
+- `QUEUED`: LATE has at least one job and every one of them is `queued`, `waiting`, `pending` or `requested` —
+  waiting for a RUNNER (20 slots, 39 jobs a run: plausible);
+- `RUNNING`: a job of LATE is `in_progress` or `completed`.
+
+A view of either run, on any line, that lacks a string `status` or a `jobs` list, or holds a job that is not an
+object or whose `status` is not one of the six above, is not evidence: the reader stops with CANNOT RUN naming
+the line (never reads it as `NOJOB` or `QUEUED`).
 
 `shapes` is the set of shapes seen, plus `RUNNING` when `L_start < E_end` (the final timestamps are evidence
 of the same kind as a sample). The verdict is one lookup on that set, total over its 8 possible values:
@@ -1642,12 +1658,20 @@ with the fixtures. It does not show the implementation will match the table: Ste
       A or B until Step 5.
 - [ ] **Step 4:** Start a background poll (every 15 seconds, until both P and Q are `completed` or 120 minutes
       pass) that appends one JSON line `{"at": <epoch>, "runs": {<P>: …, <Q>: …}}` of
-      `gh run view <id> --json attempt,status,conclusion,createdAt,jobs` to a raw log. Keep the raw log. After
-      both complete, append the final `gh run view` of each, then run
+      `gh run view <id> --json attempt,status,conclusion,createdAt,jobs` to a raw log — a line is appended only
+      when BOTH calls succeeded and printed JSON (a failed call skips that poll; written in, it would make the
+      reader stop with CANNOT RUN and cost the probe: S1b-1 round 3, L-2). Keep the raw log. The
+      LAST line of the log holds both runs' final views (one line naming both, the same shape as every other
+      line — the reader takes the last line as final), then run
       `python3 scripts/ci-capacity.py --overlap-verdict <log>` from the S1b-1 branch.
 - [ ] **Step 5:** Close both pull requests and delete both branches.
 - [ ] **Step 6:** Write the result into this plan under *Probe result*: the date, P's and Q's ids, each branch's
-      commit, the six timestamps the verdict printed, and the word.
+      commit, the six timestamps the verdict printed, and the word. Before recording `HELD`, read the raw log
+      for two shapes the reader does not weigh (S1b-1 round 3, both LOW): (L-1) a `NOJOB` sample whose LATE run
+      status is already `in_progress` — GitHub started LATE but listed no job yet, so that `NOJOB` is not group
+      evidence; record how many `NOJOB` samples had LATE `queued` vs `in_progress`, and a `HELD` resting only on
+      `in_progress` ones is INCONCLUSIVE; (L-3) a LATE job cancelled while queued keeps its placeholder
+      `startedAt` and reads `OVERLAPPED` — a false FAIL; check any `OVERLAPPED` against job conclusions first.
 
 **PASS** only on `HELD`. **The probe FAILS** on `OVERLAPPED` — the observation a per-ref (broken) group
 produces: P and Q each start at once. **INCONCLUSIVE** on `STARVED`, `CANCELLED` or `INCONCLUSIVE`, or if the

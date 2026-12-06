@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 64"
+      "row 9: a shard added to ci.yml's list is drift on the 65"
     ]
   },
   {
@@ -4148,6 +4148,188 @@
     ],
     "expect": [
       "T6 r1 push: the CI and Schema gates runs of one push to master print the push's 2 jobs once (the lines add up to 2); two pushes to master print 2 each (4)"
+    ]
+  },
+  {
+    "name": "t10-running-timestamp-boundary-le",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if l_start < e_end:\n",
+        "    if l_start <= e_end:\n"
+      ]
+    ],
+    "expect": [
+      "T10 row 9: L_start exactly equal to E_end, with row 1's samples, is HELD (the boundary is <)"
+    ]
+  },
+  {
+    "name": "t10-held-is-membership",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    frozenset({NOJOB, QUEUED}): \"INCONCLUSIVE\",\n",
+        "    frozenset({NOJOB, QUEUED}): \"HELD\",\n"
+      ]
+    ],
+    "expect": [
+      "T10 row 10: one NOJOB sample then 63 QUEUED, L_start after E_end, is INCONCLUSIVE"
+    ]
+  },
+  {
+    "name": "t10-nojob-and-queued-one-shape",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return QUEUED\n",
+        "    return NOJOB\n"
+      ]
+    ],
+    "expect": [
+      "T10 row 3: every in-window sample QUEUED, L_start after E_end, is STARVED"
+    ]
+  },
+  {
+    "name": "t10-empty-set-reads-held",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    frozenset(): \"INCONCLUSIVE\",\n",
+        "    frozenset(): \"HELD\",\n"
+      ]
+    ],
+    "expect": [
+      "T10 row 13: no sample at all, L_start after E_end, is INCONCLUSIVE"
+    ]
+  },
+  {
+    "name": "t10-attempt-test-dropped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if a.get(\"attempt\") != 1 or b.get(\"attempt\") != 1:\n        return out\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "T10 row 5: LATE's attempt is 2 is INCONCLUSIVE"
+    ]
+  },
+  {
+    "name": "t10-early-is-first-argument",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    swap = ta is not None and tb is not None and tb < ta\n",
+        "    swap = False\n"
+      ]
+    ],
+    "expect": [
+      "T10 row 8: rows 1 and 2 with a and b swapped (and each sample's pair) read the same words"
+    ]
+  },
+  {
+    "name": "t10-r1-sample-running-branch-deleted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(j.get(\"status\") in STARTED for j in jobs):\n        return RUNNING\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "T10 r1 L1: one in-window sample with LATE's job in_progress, final L_start after E_end, is OVERLAPPED"
+    ]
+  },
+  {
+    "name": "t10-r1-final-status-not-read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if a.get(\"status\") != \"completed\" or b.get(\"status\") != \"completed\":\n        return out",
+        "    if False:\n        return out"
+      ]
+    ],
+    "expect": [
+      "T10 r1 H1: LATE's final status in_progress (its listed jobs done), after NOJOB samples, is INCONCLUSIVE; EARLY's final status in_progress likewise; both completed is HELD"
+    ]
+  },
+  {
+    "name": "t10-r1-sample-shape-from-startedat",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if any(j.get(\"status\") in STARTED for j in jobs):\n",
+        "    if any(_when(j.get(\"startedAt\")) is not None for j in jobs):\n"
+      ]
+    ],
+    "expect": [
+      "T10 r1 H2a: a runner-starved LATE whose waiting jobs carry a startedAt (the measured shape: queued, waiting, pending, requested) is STARVED, not OVERLAPPED"
+    ]
+  },
+  {
+    "name": "t10-r1-skipped-job-counted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        return [j for j in _jobs(r) if j.get(\"conclusion\") != \"skipped\"]\n",
+        "        return _jobs(r)\n"
+      ]
+    ],
+    "expect": [
+      "T10 r1 H2b: a skipped job is left out of E_end and L_start: EARLY's skipped job ending after L_start and LATE's skipped job starting before E_end leave row 1 HELD (the same jobs NOT skipped read OVERLAPPED), and a skipped job with zero times does not make it INCONCLUSIVE"
+    ]
+  },
+  {
+    "name": "t10-r1-view-shape-unchecked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if not isinstance(view.get(\"status\"), str) or not isinstance(jobs, list) \\\n                    or not all(isinstance(j, dict) for j in jobs):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "T10 r1 M1: LATE's sample {} is rc 2, CANNOT RUN naming line 2 and run 102"
+    ]
+  },
+  {
+    "name": "t10-r2-window-by-early-job-in-progress",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return all(isinstance(v, dict) and v.get(\"status\") != \"completed\" for v in (early_view, late_view))\n",
+        "    return any(j.get(\"status\") == \"in_progress\" for j in _jobs(early_view)) \\\n        and isinstance(late_view, dict) and late_view.get(\"status\") != \"completed\"\n"
+      ]
+    ],
+    "expect": [
+      "T10 r2 H1: a NOJOB sample, then EARLY between jobs (run in_progress, every listed job completed or queued) while LATE has a job in_progress, then finals placing LATE after EARLY (a requeued LATE) is OVERLAPPED, not HELD"
+    ]
+  },
+  {
+    "name": "t10-r2-skipped-job-kept-in-sample",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    jobs = [j for j in _jobs(late_view) if j.get(\"conclusion\") != \"skipped\"]\n",
+        "    jobs = _jobs(late_view)\n"
+      ]
+    ],
+    "expect": [
+      "T10 r2 M1: a LATE sample whose only job is skipped reads NOJOB, so with non-overlapping finals the word is HELD, not OVERLAPPED (a skipped job never ran); a skipped job beside a queued one reads QUEUED, so STARVED"
+    ]
+  },
+  {
+    "name": "t10-r2-unknown-job-status-accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if status not in JOB_STATUSES:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "T10 r2 M2: a LATE job whose status is \"bogus\" is rc 2, CANNOT RUN naming line 2 and run 102"
     ]
   }
 ]

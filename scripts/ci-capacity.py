@@ -50,7 +50,9 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
-    python3 scripts/ci-capacity.py --self-test  # 681 cases
+    python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
+                                                # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
+    python3 scripts/ci-capacity.py --self-test  # 736 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2819,6 +2821,212 @@ def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), n
     return None
 
 
+# --- the probe's verdict (Task 10): do two heavy runs in ONE concurrency group run one at a time? ----------------
+
+NOJOB, QUEUED, RUNNING = "NOJOB", "QUEUED", "RUNNING"
+# The verdict is ONE lookup on the set of shapes seen, total over its 8 possible values (plan Task 10; Phase 6 C2).
+# There is no order among its rows: HELD is the set EQUALS {NOJOB}, never "NOJOB is in it".
+SHAPE_WORDS = {
+    frozenset(): "INCONCLUSIVE",
+    frozenset({NOJOB}): "HELD",
+    frozenset({QUEUED}): "STARVED",
+    frozenset({NOJOB, QUEUED}): "INCONCLUSIVE",
+    frozenset({RUNNING}): "OVERLAPPED",
+    frozenset({NOJOB, RUNNING}): "OVERLAPPED",
+    frozenset({QUEUED, RUNNING}): "OVERLAPPED",
+    frozenset({NOJOB, QUEUED, RUNNING}): "OVERLAPPED",
+}
+GH_ZERO_TIME = "0001-01-01T00:00:00Z"                            # gh's rendering of a time GitHub has not set
+
+
+def shape_word(shapes: frozenset) -> str:
+    """The word for a set of shapes: the lookup, and nothing else."""
+    return SHAPE_WORDS[frozenset(shapes)]
+
+
+def _when(stamp) -> Optional[float]:
+    """An ISO `...Z` stamp as epoch seconds; None for a missing, empty, unparseable or zero (`0001-01-01`) one."""
+    if not isinstance(stamp, str) or not stamp or stamp == GH_ZERO_TIME:
+        return None
+    try:
+        return dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def _jobs(view) -> list:
+    jobs = view.get("jobs") if isinstance(view, dict) else None
+    return [j for j in jobs if isinstance(j, dict)] if isinstance(jobs, list) else []
+
+
+STARTED = ("in_progress", "completed")                         # a job status that means a runner took it
+WAITING = ("queued", "waiting", "pending", "requested")          # a job status that means it waits for a runner
+JOB_STATUSES = STARTED + WAITING                                 # the six GitHub uses; any other is no evidence
+
+
+def _job_fault(job) -> Optional[str]:
+    """Why one job of a view is no evidence (not an object, no string `status`, a status outside the six), or None."""
+    if not isinstance(job, dict):
+        return "a job that is not an object"
+    status = job.get("status")
+    if not isinstance(status, str):
+        return "a job with no string \"status\""
+    if status not in JOB_STATUSES:
+        return f"a job whose status {status!r} is not one of {', '.join(JOB_STATUSES)}"
+    return None
+
+
+def _sample_shape(late_view) -> str:
+    """LATE's shape in one in-window poll, read from job `status` ONLY, a skipped job (it never ran) left out: no job
+    yet, a job that a runner took (`in_progress` or `completed`), or every job waiting (`queued`, `waiting`, `pending`,
+    `requested`). Never from `startedAt`: MEASURED 2026-12-06 (run 47659165981), a job still `queued` for a runner
+    already carries one about its run's createdAt. A job outside the six statuses is CannotRun, never a shape."""
+    listed = late_view.get("jobs") if isinstance(late_view, dict) else None
+    for j in listed if isinstance(listed, list) else []:
+        fault = _job_fault(j)
+        if fault:
+            raise CannotRun(f"a sample of LATE holds {fault}, so it is no evidence")
+    jobs = [j for j in _jobs(late_view) if j.get("conclusion") != "skipped"]
+    if not jobs:
+        return NOJOB
+    if any(j.get("status") in STARTED for j in jobs):
+        return RUNNING
+    return QUEUED
+
+
+def _in_window(early_view, late_view) -> bool:
+    """A sample counts only while neither RUN was `completed` (S1b-1 round 2): EARLY between jobs while LATE runs is
+    overlap, so the window is the runs' status, never "EARLY had a job `in_progress`"."""
+    return all(isinstance(v, dict) and v.get("status") != "completed" for v in (early_view, late_view))
+
+
+def _overlap(a: dict, b: dict, samples: list) -> dict:
+    """The whole reading behind `overlap_verdict`: the word, which argument is EARLY, the six timestamps (None where
+    missing), the count of in-window samples per shape, and whether the timestamps add RUNNING."""
+    out = {"word": "INCONCLUSIVE", "swap": False, "times": {}, "counts": {NOJOB: 0, QUEUED: 0, RUNNING: 0},
+           "in_window": 0, "by_times": False}
+    ta, tb = _when(a.get("createdAt")), _when(b.get("createdAt"))
+    swap = ta is not None and tb is not None and tb < ta
+    early, late = (b, a) if swap else (a, b)
+    pairs = [(y, x) if swap else (x, y) for x, y in samples]
+    out["swap"] = swap
+
+    def ran(r):                                                  # a skipped job never ran: not in E_end, L_start
+        return [j for j in _jobs(r) if j.get("conclusion") != "skipped"]
+
+    def starts(r):
+        return [_when(j.get("startedAt")) for j in ran(r)]
+
+    def ends(r):
+        return [_when(j.get("completedAt")) for j in ran(r)]
+    e_starts, e_ends, l_starts, l_ends = starts(early), ends(early), starts(late), ends(late)
+    whole = all(t is not None for t in e_starts + e_ends + l_starts + l_ends)
+    times = out["times"]
+    times["EARLY.createdAt"], times["LATE.createdAt"] = _when(early.get("createdAt")), _when(late.get("createdAt"))
+    times["E_start"] = min(e_starts) if e_starts and whole else None
+    times["E_end"] = max(e_ends) if e_ends and whole else None
+    times["L_start"] = min(l_starts) if l_starts and whole else None
+    times["L_end"] = max(l_ends) if l_ends and whole else None
+    # Guard 1: INCONCLUSIVE.
+    if a.get("status") != "completed" or b.get("status") != "completed":
+        return out                                               # the poll ended first: a listed-done run can grow jobs
+    if a.get("attempt") != 1 or b.get("attempt") != 1:
+        return out
+    if ta is None or tb is None or ta == tb or not whole or not e_starts or not l_starts:
+        return out
+    e_end, l_start = times["E_end"], times["L_start"]
+    if times["LATE.createdAt"] >= e_end:
+        return out
+    # Guard 2: CANCELLED.
+    if "cancelled" in (a.get("conclusion"), b.get("conclusion")):
+        out["word"] = "CANCELLED"
+        return out
+    shapes = set()
+    for e_view, l_view in pairs:
+        if _in_window(e_view, l_view):
+            shape = _sample_shape(l_view)
+            shapes.add(shape)
+            out["counts"][shape] += 1
+            out["in_window"] += 1
+    if l_start < e_end:
+        shapes.add(RUNNING)
+        out["by_times"] = True
+    out["word"] = shape_word(frozenset(shapes))
+    return out
+
+
+def overlap_verdict(a: dict, b: dict, samples: list) -> str:
+    """One word for the probe (plan Task 10): HELD, OVERLAPPED, STARVED, CANCELLED or INCONCLUSIVE. `a` and `b` are
+    two runs' FINAL `gh run view` objects (`status`, `createdAt`, `attempt`, `conclusion`, `jobs` with `status`,
+    `conclusion`, `startedAt`, `completedAt`); a final view whose `status` is not `completed` is INCONCLUSIVE.
+    `samples` is the poll, each a pair of views in the order (a, b), read by job `status` only, and only while
+    neither run is `completed`; an in-window LATE job whose status is not one of the six is CannotRun. EARLY is the
+    run with the earlier `createdAt`, whichever argument it is."""
+    return _overlap(a, b, samples)["word"]
+
+
+def overlap_report(path: str) -> list:
+    """`--overlap-verdict <log.jsonl>`: one JSON line per poll, `{"at": <epoch>, "runs": {"<P>": view, "<Q>":
+    view}}`; the LAST line holds both runs' final views. The lines to print; CannotRun for an unreadable log, a
+    line that is not a JSON object with a `runs` object, a log that does not name exactly two runs, or a view (any
+    line, either run) without a string `status` and a `jobs` list of objects, or holding a job whose `status` is not
+    one of the six GitHub uses: such a view is no evidence, and read as it stood it would be `NOJOB` (the PASS shape)
+    or `QUEUED`."""
+    try:
+        raw = Path(path).read_text().splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CannotRun(f"the log {path} cannot be read: {exc}") from None
+    polls, names = [], None
+    for n, line in enumerate(raw, 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            raise CannotRun(f"line {n} of {path} is not JSON") from None
+        runs = row.get("runs") if isinstance(row, dict) else None
+        if not isinstance(runs, dict) or not all(isinstance(x, dict) for x in runs.values()):
+            raise CannotRun(f"line {n} of {path} has no \"runs\" object of run views")
+        if names is None:
+            names = sorted(runs)
+        if len(runs) != 2 or sorted(runs) != names:
+            raise CannotRun(f"line {n} of {path} names the runs {', '.join(sorted(runs)) or 'none'}; the log must "
+                            f"name exactly two runs, the same two on every line")
+        for rid in names:
+            view = runs[rid]
+            jobs = view.get("jobs")
+            if not isinstance(view.get("status"), str) or not isinstance(jobs, list) \
+                    or not all(isinstance(j, dict) for j in jobs):
+                raise CannotRun(f"line {n} of {path}: the view of run {rid} has no string \"status\" and \"jobs\" "
+                                f"list of objects, so it is no evidence")
+            for j in jobs if isinstance(jobs, list) else []:
+                fault = _job_fault(j)
+                if fault:
+                    raise CannotRun(f"line {n} of {path}: the view of run {rid} holds {fault}, so it is no evidence")
+        polls.append(runs)
+    if not polls:
+        raise CannotRun(f"the log {path} holds no poll line")
+    p, q = names
+    final = polls[-1]
+    got = _overlap(final[p], final[q], [(s[p], s[q]) for s in polls])
+    early, late = (q, p) if got["swap"] else (p, q)
+
+    def shown(when):
+        return "missing" if when is None else \
+            dt.datetime.fromtimestamp(when, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    t, c = got["times"], got["counts"]
+    return [got["word"],
+            f"EARLY run {early} createdAt {shown(t['EARLY.createdAt'])}",
+            f"LATE run {late} createdAt {shown(t['LATE.createdAt'])}",
+            f"E_start {shown(t['E_start'])}",
+            f"E_end {shown(t['E_end'])}",
+            f"L_start {shown(t['L_start'])}",
+            f"L_end {shown(t['L_end'])}",
+            f"shapes: NOJOB {c[NOJOB]}, QUEUED {c[QUEUED]}, RUNNING {c[RUNNING]} ({got['in_window']} in-window "
+            f"sample(s) of {len(polls)}); RUNNING from the timestamps (L_start < E_end): "
+            f"{'yes' if got['by_times'] else 'no'}"]
+
+
 # --- self-test --------------------------------------------------------------------------------------------
 
 # The suite runs as PARTS that share nothing (S1 Task 4 speed fold): each part builds its own fixtures in its own
@@ -3007,7 +3215,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 64, read from the workflow", ci_heavy_jobs(ci_text), 64)
+    case("row 9: verify + ci.yml's shard list is 65, read from the workflow", ci_heavy_jobs(ci_text), 65)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -3038,18 +3246,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 64)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 65)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 65
-    case("row 9: a table whose 64 became 65 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 65, workflow 64"])
-    case("row 9: a shard added to ci.yml's list is drift on the 64",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 66
+    case("row 9: a table whose 65 became 66 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 66, workflow 65"])
+    case("row 9: a shard added to ci.yml's list is drift on the 65",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 64, workflow 65"])
+         ["heavy_jobs_per_heavy_run: table 65, workflow 66"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -3315,6 +3523,7 @@ def _self_test_body(state, part=None) -> None:
          and "cannot be read" in err, True)
 
     _task2_cases(case)
+    _task10_cases(case)
     if part == "all":
         _task3_cases(case, part)
         _task4_cases(case, part)
@@ -6803,6 +7012,278 @@ def _task6_cases(case, part: str = "all") -> None:
     shutil.rmtree(T, ignore_errors=True)
 
 
+def _task10_cases(case) -> None:
+    """Task 10 Step 0: the probe's verdict, fixture rows 1-14 of the plan. Every world is built here: two runs
+    (`createdAt`, `attempt`, `conclusion`, each job's `status`, `startedAt`, `completedAt`) and the poll samples,
+    each sample a pair of views in the SAME order as the two runs. Nothing is read from GitHub."""
+    import shutil
+    import tempfile
+
+    T0 = 1796346000.0
+
+    def iso(t):
+        return None if t is None else dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def job(start, end, status="completed", conclusion=None):
+        # MEASURED 2026-12-06 (run 47659165981): an unfinished job's completedAt is gh's zero time, and a job still
+        # `queued` for a runner already carries a startedAt about its run's createdAt (rewritten when it starts).
+        # So `end=None` is the zero time for an unfinished job, and None (a missing stamp) only for a completed one.
+        return {"name": "unit", "status": status,
+                "conclusion": conclusion if conclusion is not None else ("success" if status == "completed" else ""),
+                "startedAt": iso(start),
+                "completedAt": GH_ZERO_TIME if end is None and status != "completed" else iso(end)}
+
+    def run(rid, created, jobs, attempt=1, conclusion="success", status="completed"):
+        return {"databaseId": rid, "createdAt": iso(created), "attempt": attempt, "status": status,
+                "conclusion": conclusion, "jobs": jobs}
+
+    # The views a poll sees, built on the measured shapes: EARLY (created T0) is live (one job in_progress, one still
+    # queued with its placeholder startedAt) or done or waiting; LATE (created T0 + 100) has no job, jobs all queued
+    # (each with a placeholder startedAt of T0 + 101, as GitHub writes it), or a started job.
+    e_live = {"status": "in_progress", "jobs": [job(T0 + 10, None, "in_progress"), job(T0 + 1, None, "queued")]}
+    e_done = {"status": "completed", "jobs": [job(T0 + 10, T0 + 600)]}
+    e_wait = {"status": "queued", "jobs": [job(T0 + 1, None, "queued")]}
+    l_nojob = {"status": "pending", "jobs": []}
+    l_queued = {"status": "queued", "jobs": [job(T0 + 101, None, "queued"), job(T0 + 101, None, "queued")]}
+    l_running = {"status": "in_progress", "jobs": [job(T0 + 300, None, "in_progress"), job(T0 + 101, None, "queued")]}
+    l_done = {"status": "completed", "jobs": [job(T0 + 300, T0 + 900)]}
+
+    def early(conclusion="success", end=T0 + 600):
+        return run(101, T0, [job(T0 + 10, end), job(T0 + 20, T0 + 400)], conclusion=conclusion)
+
+    def late(created=T0 + 100, start=T0 + 700, attempt=1, conclusion="success", end=None):
+        return run(102, created, [job(start, start + 600 if end is None else end), job(start + 5, start + 50)],
+                   attempt=attempt, conclusion=conclusion)
+
+    held = [(e_live, l_nojob)] * 3 + [(e_done, l_running)]
+    v = overlap_verdict
+    # rows 1-3: the three words a clean world gives
+    case("T10 row 1: held, LATE created during EARLY, every in-window sample NOJOB, L_start after E_end, is HELD",
+         v(early(), late(), held), "HELD")
+    case("T10 row 2: L_start before E_end is OVERLAPPED",
+         v(early(), late(start=T0 + 300), [(e_live, l_nojob), (e_live, l_running)]), "OVERLAPPED")
+    case("T10 row 3: every in-window sample QUEUED, L_start after E_end, is STARVED",
+         v(early(), late(), [(e_live, l_queued)] * 3 + [(e_done, l_running)]), "STARVED")
+    # rows 4-7: the two guards
+    case("T10 row 4: LATE created after E_end is INCONCLUSIVE", v(early(), late(created=T0 + 650), held),
+         "INCONCLUSIVE")
+    case("T10 row 4: LATE created exactly AT E_end is INCONCLUSIVE (the guard is >=)",
+         v(early(), late(created=T0 + 600), held), "INCONCLUSIVE")
+    case("T10 row 5: LATE's attempt is 2 is INCONCLUSIVE", v(early(), late(attempt=2), held), "INCONCLUSIVE")
+    case("T10 row 5: EARLY's attempt is 2 is INCONCLUSIVE",
+         v({**early(), "attempt": 2}, late(), held), "INCONCLUSIVE")
+    case("T10 row 6: a job of LATE with no completedAt is INCONCLUSIVE",
+         v(early(), {**late(), "jobs": [job(T0 + 700, None)]}, held), "INCONCLUSIVE")
+    case("T10 row 6: a job of EARLY with no completedAt is INCONCLUSIVE",
+         v({**early(), "jobs": [job(T0 + 10, T0 + 600), job(T0 + 20, None)]}, late(), held), "INCONCLUSIVE")
+    case("T10 row 6: gh's zero time 0001-01-01T00:00:00Z for a completedAt is missing, so INCONCLUSIVE",
+         v(early(), {**late(), "jobs": [{**job(T0 + 700, None), "completedAt": "0001-01-01T00:00:00Z"}]}, held),
+         "INCONCLUSIVE")
+    case("T10 row 6: a run with no createdAt is INCONCLUSIVE",
+         v(early(), {**late(), "createdAt": None}, held), "INCONCLUSIVE")
+    case("T10 row 6: a run with no job at all (so none with a startedAt) is INCONCLUSIVE",
+         v(early(), {**late(), "jobs": []}, held), "INCONCLUSIVE")
+    case("T10 row 7: EARLY cancelled, timestamps otherwise as row 2, is CANCELLED",
+         v(early(conclusion="cancelled"), late(start=T0 + 300), [(e_live, l_nojob), (e_live, l_running)]),
+         "CANCELLED")
+    case("T10 row 7: LATE cancelled, as row 1, is CANCELLED", v(early(), late(conclusion="cancelled"), held),
+         "CANCELLED")
+    case("T10 row 7: the attempt guard comes before CANCELLED (a cancelled re-run is INCONCLUSIVE)",
+         v(early(conclusion="cancelled"), late(attempt=2), held), "INCONCLUSIVE")
+    # row 8: EARLY is by createdAt
+    swap = [(y, x) for x, y in held]
+    case("T10 row 8: rows 1 and 2 with a and b swapped (and each sample's pair) read the same words",
+         (v(late(), early(), swap),
+          v(late(start=T0 + 300), early(), [(l_nojob, e_live), (l_running, e_live)])),
+         ("HELD", "OVERLAPPED"))
+    case("T10 row 8: two runs with one createdAt name no EARLY, so INCONCLUSIVE",
+         v(early(), late(created=T0), held), "INCONCLUSIVE")
+    # row 9: the boundary
+    case("T10 row 9: L_start exactly equal to E_end, with row 1's samples, is HELD (the boundary is <)",
+         v(early(), late(start=T0 + 600), held), "HELD")
+    case("T10 row 9: L_start one second before E_end, with row 1's samples, is OVERLAPPED",
+         v(early(), late(start=T0 + 599), held), "OVERLAPPED")
+    # rows 10-11: a set has no order, and HELD is equality
+    starve = [(e_live, l_nojob)] + [(e_live, l_queued)] * 63
+    case("T10 row 10: one NOJOB sample then 63 QUEUED, L_start after E_end, is INCONCLUSIVE",
+         v(early(), late(), starve + [(e_done, l_done)]), "INCONCLUSIVE")
+    case("T10 row 11: row 10 with the NOJOB sample LAST is INCONCLUSIVE",
+         v(early(), late(), starve[1:] + starve[:1] + [(e_done, l_done)]), "INCONCLUSIVE")
+    # row 12: the lookup over all 8 subsets, against a LITERAL table written here (never the code's own)
+    literal = {
+        (): "INCONCLUSIVE",
+        ("NOJOB",): "HELD",
+        ("QUEUED",): "STARVED",
+        ("RUNNING",): "OVERLAPPED",
+        ("NOJOB", "QUEUED"): "INCONCLUSIVE",
+        ("NOJOB", "RUNNING"): "OVERLAPPED",
+        ("QUEUED", "RUNNING"): "OVERLAPPED",
+        ("NOJOB", "QUEUED", "RUNNING"): "OVERLAPPED",
+    }
+    case("T10 row 12: every one of the 8 subsets of the three shapes reads the literal table's word",
+         {k: shape_word(frozenset(k)) for k in literal}, literal)
+    case("T10 row 12: the lookup reads its argument as a SET: a list with a repeated QUEUED is STARVED, and NOJOB "
+         "listed beside it is INCONCLUSIVE",
+         (shape_word(["QUEUED", "QUEUED"]), shape_word(("NOJOB", "QUEUED", "NOJOB"))), ("STARVED", "INCONCLUSIVE"))
+    case("T10 row 12: the literal table holds 4 OVERLAPPED, 1 HELD, 1 STARVED, 2 INCONCLUSIVE",
+         sorted(literal.values()), sorted(["OVERLAPPED"] * 4 + ["HELD", "STARVED"] + ["INCONCLUSIVE"] * 2))
+    # row 13: no evidence is never HELD
+    case("T10 row 13: no sample at all, L_start after E_end, is INCONCLUSIVE", v(early(), late(), []),
+         "INCONCLUSIVE")
+    case("T10 row 13: only samples outside the window (EARLY's run completed, LATE's run completed, both completed) "
+         "is INCONCLUSIVE",
+         v(early(), late(), [(e_done, l_nojob), (e_live, {**l_nojob, "status": "completed"}), (e_done, l_done)]),
+         "INCONCLUSIVE")
+    # row 14: the timestamps are evidence too
+    case("T10 row 14: every sample NOJOB, but L_start before E_end, is OVERLAPPED",
+         v(early(), late(start=T0 + 300), [(e_live, l_nojob)] * 3), "OVERLAPPED")
+
+    # round-1 fold R1-H1: a FINAL view whose run is not completed is a poll that ended first, never evidence
+    case("T10 r1 H1: LATE's final status in_progress (its listed jobs done), after NOJOB samples, is INCONCLUSIVE; "
+         "EARLY's final status in_progress likewise; both completed is HELD",
+         (v(early(), {**late(), "status": "in_progress"}, held), v({**early(), "status": "in_progress"}, late(), held),
+          v({**early(), "status": "queued"}, late(), held), v(early(), late(), held)),
+         ("INCONCLUSIVE", "INCONCLUSIVE", "INCONCLUSIVE", "HELD"))
+    # round-1 fold R1-H2: a sample's shape is read from job status, never from startedAt
+    case("T10 r1 H2a: a runner-starved LATE whose waiting jobs carry a startedAt (the measured shape: queued, waiting, "
+         "pending, requested) is STARVED, not OVERLAPPED",
+         v(early(), late(), [(e_live, {"status": "queued", "jobs": [job(T0 + 101, None, st) for st in
+                                                                     ("queued", "waiting", "pending", "requested")]})]
+           * 3), "STARVED")
+    case("T10 r2 window (rewrites the r1 H2a guard, obsolete under R2-H1): a sample is in the window by the two RUNS' "
+         "status alone: EARLY's run queued with only a queued job is IN it (LATE in_progress there reads OVERLAPPED), "
+         "and EARLY's run completed while a listed job still reads in_progress is OUT of it (row 1 stays HELD)",
+         (v(early(), late(), [(e_wait, l_running)] + held),
+          v(early(), late(), [({**e_live, "status": "completed"}, l_queued)] + held)),
+         ("OVERLAPPED", "HELD"))
+    sk_e = {**early(), "jobs": early()["jobs"] + [job(T0 + 650, T0 + 800, conclusion="skipped")]}
+    nsk_e = {**early(), "jobs": early()["jobs"] + [job(T0 + 650, T0 + 800)]}
+    sk_l = {**late(), "jobs": late()["jobs"] + [job(T0 + 300, T0 + 301, conclusion="skipped")]}
+    nsk_l = {**late(), "jobs": late()["jobs"] + [job(T0 + 300, T0 + 301)]}
+    zero = {"startedAt": GH_ZERO_TIME, "completedAt": GH_ZERO_TIME}
+    sk_z = {**late(), "jobs": late()["jobs"] + [{**job(None, None, conclusion="skipped"), **zero}]}
+    case("T10 r1 H2b: a skipped job is left out of E_end and L_start: EARLY's skipped job ending after L_start and "
+         "LATE's skipped job starting before E_end leave row 1 HELD (the same jobs NOT skipped read OVERLAPPED), and a "
+         "skipped job with zero times does not make it INCONCLUSIVE",
+         (v(sk_e, late(), held), v(nsk_e, late(), held), v(early(), sk_l, held), v(early(), nsk_l, held),
+          v(early(), sk_z, held)),
+         ("HELD", "OVERLAPPED", "HELD", "OVERLAPPED", "HELD"))
+    case("T10 r1 H2b: a run whose only jobs are skipped has no started job, so INCONCLUSIVE",
+         v(early(), {**late(), "jobs": [job(T0 + 700, T0 + 701, conclusion="skipped")]}, held), "INCONCLUSIVE")
+    case("T10 r1 H2c GUARD on existing behaviour (not a regression case: the pre-fold code passed it too): a zero "
+         "completedAt (and a placeholder startedAt) in a NON-final sample is never used: every "
+         "sample's job carries the zero time and row 1 still reads HELD with E_end and L_end from the final views",
+         (v(early(), late(), held), _overlap(early(), late(), held)["times"]["E_end"],
+          _overlap(early(), late(), held)["times"]["L_end"]),
+         ("HELD", T0 + 600, T0 + 1300))
+    # round-1 fold R1-L1: RUNNING read from a SAMPLE alone (the final timestamps do not overlap)
+    case("T10 r1 L1: one in-window sample with LATE's job in_progress, final L_start after E_end, is OVERLAPPED",
+         v(early(), late(), [(e_live, l_nojob), (e_live, l_running)]), "OVERLAPPED")
+    # round-2 fold R2-H1: the window is both RUNS' status, never "EARLY had a job in_progress"
+    e_between = {"status": "in_progress", "jobs": [job(T0 + 10, T0 + 300), job(T0 + 1, None, "queued")]}
+    case("T10 r2 H1: a NOJOB sample, then EARLY between jobs (run in_progress, every listed job completed or queued) "
+         "while LATE has a job in_progress, then finals placing LATE after EARLY (a requeued LATE) is OVERLAPPED, "
+         "not HELD",
+         v(early(), late(), [(e_live, l_nojob), (e_between, l_running), (e_done, l_done)]), "OVERLAPPED")
+    # round-2 fold R2-M1: a skipped job is left out of a SAMPLE's jobs too
+    l_skip = {"status": "in_progress", "jobs": [job(T0 + 101, T0 + 102, conclusion="skipped")]}
+    l_skip_q = {"status": "queued", "jobs": [job(T0 + 101, T0 + 102, conclusion="skipped"),
+                                             job(T0 + 101, None, "queued")]}
+    case("T10 r2 M1: a LATE sample whose only job is skipped reads NOJOB, so with non-overlapping finals the word is "
+         "HELD, not OVERLAPPED (a skipped job never ran); a skipped job beside a queued one reads QUEUED, so STARVED",
+         (v(early(), late(), [(e_live, l_skip)] * 3), v(early(), late(), [(e_live, l_skip_q)] * 3)),
+         ("HELD", "STARVED"))
+
+    # round-2 fold R2-M2: a job status outside the six is no evidence, never read as QUEUED
+    def verdict_or_fault(*args):
+        try:
+            return v(*args)
+        except CannotRun:
+            return "CannotRun"
+    case("T10 r2 M2: an in-window LATE sample whose job status is \"bogus\" is CannotRun from overlap_verdict, never "
+         "STARVED",
+         verdict_or_fault(early(), late(), [(e_live, {"status": "queued", "jobs": [job(T0 + 101, None, "bogus")]})]
+                          * 3), "CannotRun")
+
+    # --overlap-verdict: the log of the probe's poll, end to end
+    d = Path(tempfile.mkdtemp())
+
+    def log(name, lines):
+        p = d / name
+        p.write_text("".join((x if isinstance(x, str) else json.dumps(x)) + "\n" for x in lines))
+        return str(p)
+
+    def drive(path):
+        got = []
+        rc = main(["--overlap-verdict", path], out=got.append)
+        return rc, got
+
+    world1 = [{"at": T0 + 50 + i, "runs": {"101": a, "102": b}} for i, (a, b) in enumerate(held)]
+    world1.append({"at": T0 + 2000, "runs": {"101": early(), "102": late()}})
+    rc, got = drive(log("row1.jsonl", world1))
+    case("T10 --overlap-verdict: row 1's world as a log prints HELD first, rc 0",
+         (rc, got[:1]), (0, ["HELD"]))
+    text = "\n".join(got)
+    case("T10 --overlap-verdict: it prints the six timestamps and the count of samples per shape",
+         [s in text for s in ("EARLY run 101 createdAt " + iso(T0), "LATE run 102 createdAt " + iso(T0 + 100),
+                              "E_start " + iso(T0 + 10), "E_end " + iso(T0 + 600), "L_start " + iso(T0 + 700),
+                              "L_end " + iso(T0 + 1300), "NOJOB 3", "QUEUED 0", "RUNNING 0")],
+         [True] * 9)
+    world2 = [{"at": T0 + 50, "runs": {"7": l_nojob, "5": e_live}},
+              {"at": T0 + 2000, "runs": {"7": late(start=T0 + 300), "5": early()}}]
+    rc, got = drive(log("row2.jsonl", world2))
+    case("T10 --overlap-verdict: an overlapping log (runs keyed in the other order) prints OVERLAPPED, rc 0, and "
+         "names run 5 as EARLY",
+         (rc, got[:1], any(x.startswith("EARLY run 5 ") for x in got)), (0, ["OVERLAPPED"], True))
+    rc, got = drive(str(d / "absent.jsonl"))
+    case("T10 --overlap-verdict: an unreadable log is rc 2, CANNOT RUN naming the file",
+         (rc, any("CANNOT RUN" in x and "absent.jsonl" in x for x in got)), (2, True))
+    rc, got = drive(log("bad.jsonl", [world1[0], "{not json", world1[-1]]))
+    case("T10 --overlap-verdict: a line that is not JSON is rc 2, CANNOT RUN naming line 2",
+         (rc, any("CANNOT RUN" in x and "line 2" in x for x in got)), (2, True))
+    three = [dict(x, runs={**x["runs"], "103": l_nojob}) if i == 1 else x for i, x in enumerate(world1)]
+    rc, got = drive(log("three.jsonl", three))
+    case("T10 --overlap-verdict: a log naming three runs is rc 2, CANNOT RUN naming line 2",
+         (rc, any("CANNOT RUN" in x and "line 2" in x and "103" in x for x in got)), (2, True))
+    rc, got = drive(log("one.jsonl", [{"at": T0, "runs": {"101": early()}}]))
+    case("T10 --overlap-verdict: a log naming one run is rc 2, CANNOT RUN", (rc, any("CANNOT RUN" in x for x in got)),
+         (2, True))
+    # round-1 fold R1-M1: a view without a string status or a jobs list is not evidence (never NOJOB)
+    def broken(i, run_id, view):
+        return [dict(x, runs={**x["runs"], run_id: view}) if n == i else x for n, x in enumerate(world1)]
+    for label, i, rid, view in (("LATE's sample {}", 1, "102", {}),
+                                ("LATE's sample with no jobs", 1, "102", {"status": "queued", "attempt": 1}),
+                                ("EARLY's sample {}", 2, "101", {}),
+                                ("a sample whose status is not a string", 1, "102", {"status": None, "jobs": []}),
+                                ("a sample whose jobs list holds a non-object", 1, "102", {"status": "queued",
+                                                                                            "jobs": [1]}),
+                                ("the final line's LATE with no jobs", len(world1) - 1, "102",
+                                 {k: x for k, x in late().items() if k != "jobs"})):
+        rc, got = drive(log("m1.jsonl", broken(i, rid, view)))
+        case(f"T10 r1 M1: {label} is rc 2, CANNOT RUN naming line {i + 1} and run {rid}",
+             (rc, got[:1] != ["HELD"], any("CANNOT RUN" in x and f"line {i + 1} " in x and rid in x for x in got)),
+             (2, True, True))
+    for label, i, rid, view in (("a LATE job {} (no string status)", 1, "102", {"status": "queued", "jobs": [{}]}),
+                                ("a LATE job whose status is \"bogus\"", 1, "102",
+                                 {"status": "queued", "jobs": [job(T0 + 101, None, "bogus")]}),
+                                ("an EARLY job whose status is \"bogus\"", 2, "101",
+                                 {"status": "in_progress", "jobs": [job(T0 + 10, None, "in_progress"),
+                                                                    job(T0 + 1, None, "bogus")]})):
+        rc, got = drive(log("m2.jsonl", broken(i, rid, view)))
+        case(f"T10 r2 M2: {label} is rc 2, CANNOT RUN naming line {i + 1} and run {rid}",
+             (rc, any("CANNOT RUN" in x and f"line {i + 1} " in x and rid in x for x in got)), (2, True))
+    timeout = [{"at": T0 + 50, "runs": {"101": e_live, "102": l_nojob}},
+               {"at": T0 + 7250, "runs": {"101": early(), "102": {**late(), "status": "in_progress"}}}]
+    rc, got = drive(log("timeout.jsonl", timeout))
+    case("T10 r1 H1: a log whose last line has LATE still in_progress (listed jobs done) after a NOJOB sample prints "
+         "INCONCLUSIVE, rc 0", (rc, got[:1]), (0, ["INCONCLUSIVE"]))
+    r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--overlap-verdict", log("row1b.jsonl", world1)],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    case("T10 --overlap-verdict: as a real process, row 1's log prints HELD on its first line and exits 0",
+         (r.returncode, r.stdout.splitlines()[:1]), (0, ["HELD"]))
+    shutil.rmtree(d, ignore_errors=True)
+
+
 def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None,
          out=print) -> int:
     argv = sys.argv[1:] if argv is None else argv
@@ -6838,11 +7319,24 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
         for line in lines:
             out(line)
         return 0
+    if argv[:1] == ["--overlap-verdict"]:
+        if len(argv) != 2:
+            out("usage: ci-capacity.py --overlap-verdict <log.jsonl>")
+            return 1
+        try:
+            lines = overlap_report(argv[1])
+        except CannotRun as exc:
+            out(f"ci-capacity --overlap-verdict: CANNOT RUN — {exc}. Treat the probe's verdict as NOT RUN.")
+            return 2
+        for line in lines:
+            out(line)
+        return 0
     if argv and argv[0] in ("--ask", "--release", "--bind", "--repair"):
         return _command(argv, os.getcwd(), run if run is not None else deadline_run(),
                         time.time() if now is None else now, os.environ.get(OVERRIDE) == "1", out)
     print("usage: ci-capacity.py --status | --self-test | --hook | --fail-hook | --ask <kind> [--branch B] [--sha S] "
-          "[--holder H] [--run-id N] | --release <id> | --bind <id> --branch B --sha S | --repair", file=sys.stderr)
+          "[--holder H] [--run-id N] | --release <id> | --bind <id> --branch B --sha S | --repair | "
+          "--overlap-verdict <log.jsonl>", file=sys.stderr)
     return 1                                                     # a usage error is "failed" (1), never CANNOT RUN (2)
 
 
