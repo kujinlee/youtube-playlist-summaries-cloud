@@ -50,7 +50,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
-    python3 scripts/ci-capacity.py --self-test  # 676 cases
+    python3 scripts/ci-capacity.py --self-test  # 681 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -2183,24 +2183,33 @@ def _light_lines(light: list, advice: tuple) -> list:
     for it; then gh_light's advice (a list that may be truncated). Every name is shaped."""
     jobs = {d["what"]: d.get("jobs", d.get("jobs_at_once")) for d in load_table(TABLE)["not_limited"]}
     shape = _shape()
-    out = []
+    # r1 fold (R1-CL-L4): the table counts a push to master once, across its workflows, so the runs of ONE push (one
+    # commit) are one line carrying that count; every other light run is a line of its own.
+    groups = {}
     for r in in_flight(light):
         if is_heavy(r):
             continue
         what = _light_kind(r)
+        key = (what, r.sha) if what == "a push to master" else ("run", r.id)
+        groups.setdefault(key, (what, []))[1].append(r)
+    out = []
+    for what, rs in groups.values():
         n = jobs.get(what) if what is not None else None
         size = f"{what}, {n} jobs in the table" if n is not None else "not in the table, its jobs not counted"
-        out.append(f"CI capacity: light run in flight (not limited) — {shape(r.workflow, 'workflow name', free=True)}, "
-                   f"{shape(r.event, 'event')}, {shape(r.branch, 'branch')}, run {r.id}: {size}.")
+        flows = " + ".join(shape(x.workflow, 'workflow name', free=True) for x in rs)
+        ids = ", ".join(str(int(x.id)) for x in rs)
+        out.append(f"CI capacity: light run in flight (not limited) — {flows}, {shape(rs[0].event, 'event')}, "
+                   f"{shape(rs[0].branch, 'branch')}, run{'s' if len(rs) > 1 else ''} {ids}: {size}.")
     return out + list(advice)
 
 
 def _queue_lines(starts: list, runs: list, prs: list, run: Run) -> list:
     """Task 6 rows 3-8, the queue rule: for each admitted start with a branch and a commit, each OTHER open pull
-    request whose LATEST `CI` pull-request run (by creation time) concluded `success` and whose head conflicts with
-    the start's commit (`git merge-tree --write-tree` exits 1) gets one line: merge it first, or this run is voided
-    when it merges. A merge-tree that answers neither 0 nor 1 (an object the local store lacks) is a NOT RUN line for
-    that pair, never silence. Nothing is fetched."""
+    request whose LATEST `CI` pull-request run OF ITS CURRENT HEAD (by creation time, then run id) concluded `success`
+    and whose head conflicts with the start's commit (`git merge-tree --write-tree` exits 1) gets one line: merge it
+    first, or this run is voided when it merges. A merge-tree that answers neither 0 nor 1 (an object the local store
+    lacks), could not run, or crashed is a NOT RUN line for that pair, never silence, and never costs the other
+    pairs their lines. Nothing is fetched."""
     shape = _shape()
     out = []
     for s in starts:
@@ -2209,27 +2218,44 @@ def _queue_lines(starts: list, runs: list, prs: list, run: Run) -> list:
         for p in prs:
             if p.branch == s.branch:
                 continue
-            mine = [r for r in runs if r.workflow == HEAVY_WORKFLOW and r.event == "pull_request" and r.branch == p.branch]
-            if not mine:
-                continue
-            latest = max(mine, key=lambda r: r.created)
-            if latest.conclusion != "success":
-                continue
             try:
-                rc, said = run(["git", "merge-tree", "--write-tree", s.sha, p.sha])[:2]
-            except CannotRun:
-                rc, said = None, ""
-            # A merge that ran prints the tree it wrote first; git ALSO exits 1 when an object is missing (it then
-            # prints no tree), so the exit code alone cannot tell a conflict from a lookup that never happened.
-            tree = bool(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", (str(said).split() or [""])[0]))
-            name = f"PR #{int(p.number)} ({shape(p.branch, 'branch')})"
-            if rc == 1 and tree:
-                out.append(f"CI capacity: queue rule — {name} is green and conflicts with {shape(s.branch, 'branch')}: "
-                           "merge it first, or this run is voided when it merges.")
-            elif not (rc == 0 and tree):
-                out.append(f"CI capacity: queue rule NOT RUN for {name} against {shape(s.branch, 'branch')} — git "
-                           f"merge-tree answered {rc} without a merged tree (is its head in the local object store?).")
+                line = _queue_pair(s, p, runs, run, shape)
+            except Exception as exc:                             # noqa: BLE001 - r1 fold (R1-CL-L3): this pair only
+                line = (f"CI capacity: queue rule NOT RUN for PR #{shape(str(p.number), 'number')} "
+                        f"({shape(p.branch, 'branch')}) against {shape(s.branch, 'branch')} — "
+                        f"{shape(_crash(exc), 'error', limit=240, free=True)}.")
+            if line is not None:
+                out.append(line)
     return out
+
+
+def _queue_pair(s: Start, p: OpenPR, runs: list, run: Run, shape: Callable) -> Optional[str]:
+    """The queue rule for one start and one other open pull request: its line, or None."""
+    # r1 fold (R1-CL-M1): only a run of the PR's CURRENT head says that head is green; merge-tree tests that head.
+    mine = [r for r in runs if r.workflow == HEAVY_WORKFLOW and r.event == "pull_request" and r.branch == p.branch
+            and r.sha == p.sha]
+    if not mine:
+        return None
+    # r1 fold (R1-CX-B1): createdAt has one-second resolution; a tie goes to the larger run id, never to gh's order.
+    latest = max(mine, key=lambda r: (r.created, r.id))
+    if latest.conclusion != "success":
+        return None
+    try:
+        rc, said = run(["git", "merge-tree", "--write-tree", s.sha, p.sha])[:2]
+        why = f"git merge-tree answered {rc} without a merged tree (is its head in the local object store?)"
+    except CannotRun as exc:
+        rc, said = None, ""
+        why = f"git merge-tree could not run: {shape(str(exc), 'error', limit=200, free=True)}"   # r1 fold (R1-CL-L2)
+    # A merge that ran prints the tree it wrote first; git ALSO exits 1 when an object is missing (it then
+    # prints no tree), so the exit code alone cannot tell a conflict from a lookup that never happened.
+    tree = bool(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", (str(said).split() or [""])[0]))
+    name = f"PR #{int(p.number)} ({shape(p.branch, 'branch')})"
+    if rc == 1 and tree:
+        return (f"CI capacity: queue rule — {name} is green and conflicts with {shape(s.branch, 'branch')}: "
+                "merge it first, or this run is voided when it merges.")
+    if not (rc == 0 and tree):
+        return f"CI capacity: queue rule NOT RUN for {name} against {shape(s.branch, 'branch')} — {why}."
+    return None
 
 
 def _advice(verdict: str, starts: list, runs: list, prs: list, run: Run) -> list:
@@ -2963,7 +2989,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 61, read from the workflow", ci_heavy_jobs(ci_text), 61)
+    case("row 9: verify + ci.yml's shard list is 63, read from the workflow", ci_heavy_jobs(ci_text), 63)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -2994,18 +3020,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 61)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 63)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 62
-    case("row 9: a table whose 61 became 62 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 62, workflow 61"])
-    case("row 9: a shard added to ci.yml's list is drift on the 61",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 64
+    case("row 9: a table whose 63 became 64 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 64, workflow 63"])
+    case("row 9: a shard added to ci.yml's list is drift on the 63",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 61, workflow 62"])
+         ["heavy_jobs_per_heavy_run: table 63, workflow 64"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -6559,8 +6585,11 @@ def _task6_cases(case, part: str = "all") -> None:
         return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def row(rid, branch, status="completed", conclusion="success", created=AT - 1000, event="pull_request",
-            workflow="CI"):
-        return {"databaseId": rid, "workflowName": workflow, "event": event, "headBranch": branch, "headSha": "c" * 40,
+            workflow="CI", head=None):
+        # A run's head is, by default, its branch's real head (r1 fold R1-CL-M1: the queue rule counts only runs of
+        # the PR's CURRENT head); a branch the fixture has no commit for gets a placeholder.
+        head = head or sha.get(branch, "c" * 40)
+        return {"databaseId": rid, "workflowName": workflow, "event": event, "headBranch": branch, "headSha": head,
                 "status": status, "conclusion": conclusion if status == "completed" else "",
                 "createdAt": stamp(created)}
 
@@ -6587,9 +6616,11 @@ def _task6_cases(case, part: str = "all") -> None:
     def prow(n, branch, head=None):
         return {"number": n, "headRefName": branch, "headRefOid": head or sha[branch], "baseRefName": "master"}
 
-    state = {"heavy": [], "light": [], "prs": []}
+    state = {"heavy": [], "light": [], "prs": [], "fail": {}}
 
     def frun(argv):
+        if argv[:2] == ["git", "merge-tree"] and argv[-1] in state["fail"]:
+            raise state["fail"][argv[-1]]                           # r1 fold: a merge-tree of THIS head fails
         if argv[:1] == ["git"]:
             r = subprocess.run(argv, cwd=str(w), capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
             return r.returncode, r.stdout, r.stderr
@@ -6599,8 +6630,8 @@ def _task6_cases(case, part: str = "all") -> None:
         k = argv[argv.index("--status") + 1] if "--status" in argv else None
         return 0, json.dumps([r for r in rows if k is None or r["status"] == k]), ""
 
-    def world(heavy=(), light=(), prs=()):
-        state.update(heavy=list(heavy), light=list(light), prs=list(prs))
+    def world(heavy=(), light=(), prs=(), fail=None):
+        state.update(heavy=list(heavy), light=list(light), prs=list(prs), fail=dict(fail or {}))
         shutil.rmtree(Path(g(w, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "concurrency",
                       ignore_errors=True)
 
@@ -6667,7 +6698,7 @@ def _task6_cases(case, part: str = "all") -> None:
          (failed[0], queue(failed), flying[0], queue(flying)), ("ADMIT", [], "ADMIT", []))
 
     # row 6: b's head is not in the local object store
-    world(heavy=[row(45, "b")], prs=[prow(21, "b", head="e" * 40)])
+    world(heavy=[row(45, "b", head="e" * 40)], prs=[prow(21, "b", head="e" * 40)])
     got = queue(lines_of())
     case("T6 row 6: a green PR whose head sha the local store lacks gets a line saying NOT RUN for that pair, "
          "never silence", [("NOT RUN" in x, "PR #21" in x) for x in got], [(True, True)])
@@ -6699,6 +6730,57 @@ def _task6_cases(case, part: str = "all") -> None:
          (got[0], len(light(got)), h.get("permissionDecision"), "light run" in str(h.get("permissionDecisionReason"))
           and "12 jobs" in str(h.get("permissionDecisionReason"))),
          ("REFUSE", 1, "deny", True))
+
+    # r1 fold R1-CX-B1 / R1-CL-L1: two runs created in the same second are ordered by run id (the later run has the
+    # larger id), whichever order gh lists them in; both pairings of conclusions, both listing orders
+    def tie(rows):
+        world(heavy=rows, prs=[prow(21, "b")])
+        return len(queue(lines_of()))
+    old_ok, new_bad = row(46, "b", created=AT - 100), row(47, "b", conclusion="failure", created=AT - 100)
+    old_bad, new_ok = row(46, "b", conclusion="failure", created=AT - 100), row(47, "b", created=AT - 100)
+    case("T6 r1 tie: two CI runs of b created in the same second: the larger run id is the latest, in both listing "
+         "orders (a newer failure gives no line, a newer success gives one)",
+         (tie([old_ok, new_bad]), tie([new_bad, old_ok]), tie([old_bad, new_ok]), tie([new_ok, old_bad])),
+         (0, 0, 1, 1))
+
+    # r1 fold R1-CL-M1: only a run of the PR's CURRENT head counts: a green run of an older head is not green
+    world(heavy=[row(49, "b", head="d" * 40)], prs=[prow(21, "b")])
+    older = lines_of()
+    world(heavy=[row(49, "b")], prs=[prow(21, "b")])
+    current = lines_of()
+    case("T6 r1 head: a conflicting PR whose only green CI run is of an older head (none of its current head) gets no "
+         "queue-rule line; the same run on its current head gets one",
+         (older[0], queue(older), current[0], len(queue(current))), ("ADMIT", [], "ADMIT", 1))
+
+    # r1 fold R1-CL-L2: a merge-tree that could not run prints the CannotRun text in its NOT RUN line
+    world(heavy=[row(41, "b")], prs=[prow(21, "b")], fail={sha["b"]: CannotRun("the invocation deadline passed")})
+    got = lines_of()
+    case("T6 r1 cut: a merge-tree cut by the deadline prints a NOT RUN line carrying the CannotRun text, not "
+         "'answered None'",
+         (got[0], [("NOT RUN" in x, "PR #21" in x, "deadline passed" in x, "answered None" in x) for x in queue(got)]),
+         ("ADMIT", [(True, True, True, False)]))
+
+    # r1 fold R1-CL-L3: an unexpected crash in one pair (c, listed FIRST) keeps the other pair's line (b conflicts)
+    world(heavy=[row(42, "c"), row(41, "b")], prs=[prow(22, "c"), prow(21, "b")],
+          fail={sha["c"]: RuntimeError("boom")})
+    got = lines_of()
+    case("T6 r1 pair: a merge-tree crash in the pair of PR #22 (listed first) is a NOT RUN line naming PR #22, and "
+         "PR #21's conflict line is still printed; the verdict is ADMIT",
+         (got[0], [("PR #22" in x and "NOT RUN" in x and "boom" in x, "PR #21" in x and "merge it first" in x)
+                   for x in queue(got)]),
+         ("ADMIT", [(True, False), (False, True)]))
+
+    # r1 fold R1-CL-L4: the CI and Schema gates runs of ONE push to master are one line with the push's 2 jobs; two
+    # pushes (two commits) are two lines
+    def pushes(h1, h2):
+        world(light=[row(34, "master", status="in_progress", event=P, head=h1),
+                     row(35, "master", status="queued", event=P, workflow="Schema gates", head=h2)])
+        got = light(lines_of())
+        return len(got), sum(int(n) for x in got for n in re.findall(r"(\d+) jobs", x)), \
+            all(f in " ".join(got) for f in ("34", "35", "Schema gates"))
+    case("T6 r1 push: the CI and Schema gates runs of one push to master print the push's 2 jobs once (the lines add "
+         "up to 2); two pushes to master print 2 each (4)",
+         (pushes("1" * 40, "1" * 40), pushes("1" * 40, "2" * 40)), ((1, 2, True), (2, 4, True)))
 
     shutil.rmtree(T, ignore_errors=True)
 

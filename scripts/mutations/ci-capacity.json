@@ -65,7 +65,7 @@
     ]
   },
   {
-    "name": "the 61 check reads the table's own value on both sides",
+    "name": "the 63 check reads the table's own value on both sides",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 61"
+      "row 9: a shard added to ci.yml's list is drift on the 63"
     ]
   },
   {
@@ -4012,8 +4012,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if latest.conclusion != \"success\":\n",
-        "            if False:\n"
+        "    if latest.conclusion != \"success\":\n        return None\n",
+        "    if False:\n        return None\n"
       ]
     ],
     "expect": [
@@ -4025,8 +4025,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if rc == 1 and tree:\n",
-        "            if rc in (0, 1) and tree:\n"
+        "    if rc == 1 and tree:\n",
+        "    if rc in (0, 1) and tree:\n"
       ]
     ],
     "expect": [
@@ -4038,8 +4038,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            elif not (rc == 0 and tree):\n",
-        "            elif False:\n"
+        "    if not (rc == 0 and tree):\n",
+        "    if False:\n"
       ]
     ],
     "expect": [
@@ -4051,8 +4051,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            latest = max(mine, key=lambda r: r.created)\n",
-        "            latest = mine[0]\n"
+        "    latest = max(mine, key=lambda r: (r.created, r.id))\n",
+        "    latest = mine[0]\n"
       ]
     ],
     "expect": [
@@ -4077,12 +4077,77 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            tree = bool(re.fullmatch(r\"[0-9a-f]{40}|[0-9a-f]{64}\", (str(said).split() or [\"\"])[0]))\n",
-        "            tree = True\n"
+        "    tree = bool(re.fullmatch(r\"[0-9a-f]{40}|[0-9a-f]{64}\", (str(said).split() or [\"\"])[0]))\n",
+        "    tree = True\n"
       ]
     ],
     "expect": [
       "T6 row 6: a green PR whose head sha the local store lacks gets a line saying NOT RUN for that pair, never silence"
+    ]
+  },
+  {
+    "name": "t6-r1-tie-by-created-only",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "key=lambda r: (r.created, r.id))",
+        "key=lambda r: r.created)"
+      ]
+    ],
+    "expect": [
+      "T6 r1 tie: two CI runs of b created in the same second: the larger run id is the latest, in both listing orders (a newer failure gives no line, a newer success gives one)"
+    ]
+  },
+  {
+    "name": "t6-r1-any-head-counts",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "r.branch == p.branch\n            and r.sha == p.sha]",
+        "r.branch == p.branch]"
+      ]
+    ],
+    "expect": [
+      "T6 r1 head: a conflicting PR whose only green CI run is of an older head (none of its current head) gets no queue-rule line; the same run on its current head gets one"
+    ]
+  },
+  {
+    "name": "t6-r1-cannotrun-text-dropped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "why = f\"git merge-tree could not run: {shape(str(exc), 'error', limit=200, free=True)}\"",
+        "why = \"git merge-tree answered None without a merged tree\""
+      ]
+    ],
+    "expect": [
+      "T6 r1 cut: a merge-tree cut by the deadline prints a NOT RUN line carrying the CannotRun text, not 'answered None'"
+    ]
+  },
+  {
+    "name": "t6-r1-pair-catch-only-cannotrun",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            except Exception as exc:                             # noqa: BLE001 - r1 fold (R1-CL-L3): this pair only\n",
+        "            except CannotRun as exc:\n"
+      ]
+    ],
+    "expect": [
+      "T6 r1 pair: a merge-tree crash in the pair of PR #22 (listed first) is a NOT RUN line naming PR #22, and PR #21's conflict line is still printed; the verdict is ADMIT"
+    ]
+  },
+  {
+    "name": "t6-r1-push-runs-not-grouped",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "key = (what, r.sha) if what == \"a push to master\" else (\"run\", r.id)",
+        "key = (\"run\", r.id)"
+      ]
+    ],
+    "expect": [
+      "T6 r1 push: the CI and Schema gates runs of one push to master print the push's 2 jobs once (the lines add up to 2); two pushes to master print 2 each (4)"
     ]
   }
 ]
