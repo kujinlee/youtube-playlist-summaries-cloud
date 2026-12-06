@@ -4292,5 +4292,44 @@
     "expect": [
       "T10 r1 M1: LATE's sample {} is rc 2, CANNOT RUN naming line 2 and run 102"
     ]
+  },
+  {
+    "name": "t10-r2-window-by-early-job-in-progress",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return all(isinstance(v, dict) and v.get(\"status\") != \"completed\" for v in (early_view, late_view))\n",
+        "    return any(j.get(\"status\") == \"in_progress\" for j in _jobs(early_view)) \\\n        and isinstance(late_view, dict) and late_view.get(\"status\") != \"completed\"\n"
+      ]
+    ],
+    "expect": [
+      "T10 r2 H1: a NOJOB sample, then EARLY between jobs (run in_progress, every listed job completed or queued) while LATE has a job in_progress, then finals placing LATE after EARLY (a requeued LATE) is OVERLAPPED, not HELD"
+    ]
+  },
+  {
+    "name": "t10-r2-skipped-job-kept-in-sample",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    jobs = [j for j in _jobs(late_view) if j.get(\"conclusion\") != \"skipped\"]\n",
+        "    jobs = _jobs(late_view)\n"
+      ]
+    ],
+    "expect": [
+      "T10 r2 M1: a LATE sample whose only job is skipped reads NOJOB, so with non-overlapping finals the word is HELD, not OVERLAPPED (a skipped job never ran); a skipped job beside a queued one reads QUEUED, so STARVED"
+    ]
+  },
+  {
+    "name": "t10-r2-unknown-job-status-accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if status not in JOB_STATUSES:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "T10 r2 M2: a LATE job whose status is \"bogus\" is rc 2, CANNOT RUN naming line 2 and run 102"
+    ]
   }
 ]
