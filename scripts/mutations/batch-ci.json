@@ -1397,5 +1397,351 @@
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+  },
+  {
+    "name": "T7: the batch push no longer asks the gate",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        admitted, rid = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n",
+        "        admitted, rid = True, None\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 1: the batch push asks the gate first: one ask, for this branch at its tip, before the push"
+    ]
+  },
+  {
+    "name": "T7: a refused batch push is ignored and pushed anyway",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if not admitted:                                # a refused or undecided push",
+        "    if undecided is not None:                       # a refused or undecided push"
+      ]
+    ],
+    "expect": [
+      "T7 row 2: a refused batch push pushes nothing: rc 1, the output ends in a STOP carrying the gate's words"
+    ]
+  },
+  {
+    "name": "T7: a refused batch push leaves its local branch behind",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        run([\"git\", \"branch\", \"-D\", branch], root)  # re-run",
+        "        pass  # re-run"
+      ]
+    ],
+    "expect": [
+      "T7: a refused batch push leaves no local branch, so a re-run in the same minute is not refused"
+    ]
+  },
+  {
+    "name": "T7: land asks after its first merge, not before",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    admitted, rid = _ask(run, root, out, \"land\", \"--holder\", f\"batch-ci-land:{branch}\")\n",
+        "    admitted, rid = True, None\n"
+      ],
+      [
+        "        r = run([\"gh\", \"pr\", \"merge\", str(n), \"--squash\", \"--match-head-commit\", use], root)\n",
+        "        r = run([\"gh\", \"pr\", \"merge\", str(n), \"--squash\", \"--match-head-commit\", use], root)\n        _ask(run, root, out, \"land\", \"--holder\", f\"batch-ci-land:{branch}\")\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 4: land asks once, before its first merge"
+    ]
+  },
+  {
+    "name": "T7: a refused land is ignored and merges anyway",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if not admitted:\n        return 1\n    pushed: list = []\n",
+        "    if False:\n        return 1\n    pushed: list = []\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 5: a land refused at its start merges nothing and pushes nothing: rc 1, the output ends in a STOP"
+    ]
+  },
+  {
+    "name": "T7: the refresh asks the gate again and stops when refused",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    _git(run, root, \"push\", \"-q\", \"origin\", f\"{c}:refs/heads/{v['headRefName']}\")\n",
+        "    if not _ask(run, root, out, \"batch\", \"--holder\", \"batch-ci-refresh\")[0]:\n        return 1\n    _git(run, root, \"push\", \"-q\", \"origin\", f\"{c}:refs/heads/{v['headRefName']}\")\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 6: an admitted land is not asked again at its refresh: one ask, the refresh push, then one --bind of the ask's id to that member's branch and the pushed sha, and no release"
+    ]
+  },
+  {
+    "name": "T7: the refresh push binds nothing",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _settle(run, root, out, \"--bind\", rid, \"--branch\", head_branch, \"--sha\", sha)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 6: an admitted land is not asked again at its refresh: one ask, the refresh push, then one --bind of the ask's id to that member's branch and the pushed sha, and no release"
+    ]
+  },
+  {
+    "name": "T7: a land with no refresh push releases nothing",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "not pushed:                      # every exit with no refresh push, a STOP or a crash included\n            _settle(run, root, out, \"--release\", rid)\n",
+        "not pushed:                      # every exit with no refresh push, a STOP or a crash included\n            pass\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 7: a land that STOPS after its ask (no refresh) releases the reservation the ask printed, once"
+    ]
+  },
+  {
+    "name": "T7: a land releases even after its refresh push was bound",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if rid and not pushed:",
+        "        if rid:"
+      ]
+    ],
+    "expect": [
+      "T7 row 6: an admitted land is not asked again at its refresh: one ask, the refresh push, then one --bind of the ask's id to that member's branch and the pushed sha, and no release"
+    ]
+  },
+  {
+    "name": "T7: the id the gate printed is dropped",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        return True, ids[0]\n",
+        "        return True, None\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 7: a land that lands whole (no refresh) releases the reservation the ask printed, once"
+    ]
+  },
+  {
+    "name": "T7: a gate that cannot run (rc 2) is taken as an admit",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if r.returncode != 0:\n        raise CannotRun(f\"the CI capacity gate",
+        "    if r.returncode not in (0, 2):\n        raise CannotRun(f\"the CI capacity gate"
+      ]
+    ],
+    "expect": [
+      "T7 row 8: a gate that cannot run is CANNOT RUN (rc 2): nothing pushed, and no local branch left"
+    ]
+  },
+  {
+    "name": "T7: the bind spells its branch flag wrong",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "\"--bind\", rid, \"--branch\", head_branch",
+        "\"--bind\", rid, \"--brnch\", head_branch"
+      ]
+    ],
+    "expect": [
+      "T7 row 10: every argv this script built for the gate parses with the gate's own parse_args (ask, bind and release each seen); the same argvs with a misspelled flag do not"
+    ]
+  },
+  {
+    "name": "T7: --status replaces --ask batch before the batch push",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        admitted, rid = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n    except CannotRun as exc:\n",
+        "        admitted, rid = run([\"python3\", _gate(root), \"--status\"], root).returncode == 0, None\n    except CannotRun as exc:\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); with none it is admitted and the push follows the ask (rc 0)"
+    ]
+  },
+  {
+    "name": "T7: the gate's path is relative to the cwd, not the root",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    return str(Path(root) / \"scripts\" / GATE)\n",
+        "    return str(Path(\"scripts\") / GATE)\n"
+      ]
+    ],
+    "expect": [
+      "T7 row 13: the gate's path is the root's own, whatever the process cwd"
+    ]
+  },
+  {
+    "name": "T7 fold: a usage error from the gate reads as a capacity STOP",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if r.returncode == 1 and any(x.startswith(\"usage:\") for x in said):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L1: a usage error from the gate (rc 1, `usage:`) is CANNOT RUN (rc 2) naming a caller bug, never a capacity STOP; nothing pushed"
+    ]
+  },
+  {
+    "name": "T7 fold: the STOP keeps the gate's own `CI capacity:` prefix",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "re.sub(r\"^CI capacity:\\s*\", \"\", \" \".join(said))",
+        "\" \".join(said)"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L2: the STOP line carries ONE `CI capacity:` prefix and ONE full stop"
+    ]
+  },
+  {
+    "name": "T7 fold: the STOP keeps the gate's own full stop",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        ".rstrip(\".\") or \"the gate refused\"",
+        " or \"the gate refused\""
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L2: the STOP line carries ONE `CI capacity:` prefix and ONE full stop"
+    ]
+  },
+  {
+    "name": "T7 fold: an admit with no id and no override line is taken as an admit",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if not ids and GATE_NO_RESERVATION in said:",
+        "    if not ids:"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CX-M1: an admit (rc 0) that prints no reservation id and no override line is CANNOT RUN (rc 2): nothing pushed, nothing released, no local branch left"
+    ]
+  },
+  {
+    "name": "T7 fold: the override's no-reservation line is read in another wording",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "was used; no reservation was written\"\n",
+        "was used; nothing was reserved\"\n"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CX-M1: the REAL gate's override admit of a CANNOT RUN (no reservation written) is the one admit taken without an id; without the override the same gate is CannotRun"
+    ]
+  },
+  {
+    "name": "T7 fold: two ids admit, taking the last",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if len(ids) == 1:\n        return True, ids[0]\n",
+        "    if ids:\n        return True, ids[-1]\n"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L4: an admit that prints TWO reservation ids is CANNOT RUN (rc 2): nothing pushed, and each id is released once"
+    ]
+  },
+  {
+    "name": "T7 fold: two ids are refused but neither is released",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        _settle(run, root, out, \"--release\", i)     # what it reserved goes now",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L4: an admit that prints TWO reservation ids is CANNOT RUN (rc 2): nothing pushed, and each id is released once"
+    ]
+  },
+  {
+    "name": "T7 fold r2: a duplicated id is released once per line",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    for i in dict.fromkeys(ids):  ",
+        "    for i in ids:  "
+      ]
+    ],
+    "expect": [
+      "T7 fold R2-CX-B1: an admit that prints the SAME reservation id twice is CANNOT RUN (rc 2): nothing pushed, and that id is released exactly once"
+    ]
+  },
+  {
+    "name": "T7 fold: a failed batch push keeps its reservation to the expiry",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n",
+        "            pass   # crash or a Ctrl-C alike); the failure stands\n"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-M1: a batch push that FAILS after an admit releases the id the ask printed, exactly once, and still reports the push failure (CANNOT RUN, rc 2)"
+    ]
+  },
+  {
+    "name": "T7 fold r3: a successful batch push releases its reservation",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    out(f\"pushed {branch}: CI runs the FULL sweep.",
+        "    _settle(run, root, out, \"--release\", rid)\n    out(f\"pushed {branch}: CI runs the FULL sweep."
+      ]
+    ],
+    "expect": [
+      "T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); with none it is admitted and the push follows the ask (rc 0)"
+    ]
+  },
+  {
+    "name": "T7 fold r3: the batch push's release drops its did-the-push-leave guard",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if rid and not left:  ",
+        "        if rid:  "
+      ]
+    ],
+    "expect": [
+      "T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); with none it is admitted and the push follows the ask (rc 0)"
+    ]
+  },
+  {
+    "name": "T7 fold r3: the batch push releases only on CannotRun (a crash keeps the reservation)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    finally:                                        # R1-CL-M1, R3-CL-L1",
+        "    except CannotRun:                               # R1-CL-M1, R3-CL-L1"
+      ],
+      [
+        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n",
+        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n        raise\n"
+      ]
+    ],
+    "expect": [
+      "T7 fold R3-CL-L1: a batch push that RAISES a non-CannotRun error (OSError) after an admit releases the id the ask printed exactly once, binds nothing, and the error propagates"
+    ]
   }
 ]

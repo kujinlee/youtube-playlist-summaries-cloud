@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 186 cases
+    python3 scripts/batch-ci.py --self-test              # 211 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -148,6 +148,17 @@ SELECTOR = "check-plan-code.py"
 # no heading pattern or parent rule of its own. A quoted literal, so the sweep selector picks this script's
 # manifest when that parser changes.
 FEATURES_PARSER = "check-features.py"
+# ⟳ backlog #811 Task 7: the CI capacity gate. The hook reads a `batch-ci.py` invocation as no start (its Task 3
+# row 30), so this script asks for itself, exactly once per run: before the batch push, and at the start of a
+# landing for its one possible refresh push (`gh pr merge` itself is never gated). The gate's rc is the cause
+# (0 admitted, 1 refused, anything else CANNOT RUN); its text is only printed. Its path is built from the root,
+# never the cwd; ALLOW_CI_OVER_CAPACITY=1 reaches it through the environment. A quoted literal, so the sweep
+# selector picks this script's manifest when the gate changes.
+GATE = "ci-capacity.py"
+GATE_ID = re.compile(r"[0-9a-f]{16}")             # the reservation id an admitted `--ask` prints on a line of its own
+# T7 round-1 fold (R1-CX-M1): the ONE admit that prints no id — the override admitting a CANNOT RUN, which reserves
+# nothing. The gate's `_cannot` prints it; a case runs the real gate through `_ask`, so a change there is red here.
+GATE_NO_RESERVATION = "ci-capacity: admitted because ALLOW_CI_OVER_CAPACITY=1 was used; no reservation was written"
 
 # A ready PR's own CI: every check it reported is green, and these reported at all. They are the three
 # `required_status_checks` contexts on master (read with `gh api …/branches/master/protection`, 2026-11-06);
@@ -1021,7 +1032,23 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
     if not push:
         out(f"DRY RUN — nothing pushed. Re-run with --push (or `git push origin {branch}`) for the full sweep.")
         return 0
-    _git(run, root, "push", "-q", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
+    undecided = None
+    try:
+        admitted, rid = _ask(run, root, out, "batch", "--branch", branch, "--sha", tip, "--holder", "batch-ci")
+    except CannotRun as exc:
+        admitted, undecided = False, exc
+    if not admitted:                                # a refused or undecided push leaves no branch behind, so a
+        run(["git", "branch", "-D", branch], root)  # re-run in the same minute is not refused
+        if undecided is not None:
+            raise undecided
+        return 1
+    left = False
+    try:
+        _git(run, root, "push", "-q", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
+        left = True
+    finally:                                        # R1-CL-M1, R3-CL-L1: a push that never left holds no start, so
+        if rid and not left:                        # the reservation goes now, not at its expiry (a CANNOT RUN, a
+            _settle(run, root, out, "--release", rid)   # crash or a Ctrl-C alike); the failure stands
     out(f"pushed {branch}: CI runs the FULL sweep. Then: python3 scripts/batch-ci.py status {branch}")
     return 0
 
@@ -1186,6 +1213,25 @@ def land(run, root, branch: str, do_land: bool, out) -> int:
     if not do_land:
         out("DRY RUN — nothing merged. Land with --land.")
         return 0
+    admitted, rid = _ask(run, root, out, "land", "--holder", f"batch-ci-land:{branch}")
+    if not admitted:
+        return 1
+    pushed: list = []
+
+    def bind(head_branch: str, sha: str) -> None:
+        """After the refresh push: the reservation ends when THAT run appears (round-1 X1), not by a release."""
+        pushed.append(sha)
+        if rid:
+            _settle(run, root, out, "--bind", rid, "--branch", head_branch, "--sha", sha)
+    try:
+        return _land_steps(run, root, branch, members, trees, k, master, out, bind)
+    finally:
+        if rid and not pushed:                      # every exit with no refresh push, a STOP or a crash included
+            _settle(run, root, out, "--release", rid)
+
+
+def _land_steps(run, root, branch: str, members: list, trees: list, k: int, master: str, out, bind) -> int:
+    """`land`'s merges, member by member from the first not yet landed, after the gate admitted the landing."""
     for i in range(k, len(members)):
         m = members[i]
         n, want = m["pr"], trees[i + 1]
@@ -1227,7 +1273,7 @@ def land(run, root, branch: str, do_land: bool, out) -> int:
                 if not ok:
                     out(f"STOP — PR #{n} is no longer admitted ({why}). Nothing pushed, nothing merged.")
                     return 1
-                return _refresh(run, root, branch, m, v, want, out)
+                return _refresh(run, root, branch, m, v, want, out, bind)
             use = cur
         else:
             _git(run, root, "fetch", "-q", "origin",
@@ -1283,7 +1329,7 @@ def land(run, root, branch: str, do_land: bool, out) -> int:
     return 0
 
 
-def _refresh(run, root, branch: str, m: dict, v: dict, want: str, out) -> int:
+def _refresh(run, root, branch: str, m: dict, v: dict, want: str, out, bind) -> int:
     """Re-create the batch's resolution on top of a DIRTY member's head, push it to its branch, and STOP."""
     n = m["pr"]
     master = _git(run, root, "rev-parse", REMOTE_BASE).strip()
@@ -1302,10 +1348,55 @@ def _refresh(run, root, branch: str, m: dict, v: dict, want: str, out) -> int:
     c = _git(run, root, "commit-tree", tree, "-p", m["head"], "-p", master,
              "-m", f"batch-ci: merge master into PR #{n} for landing {branch}").strip()
     _git(run, root, "push", "-q", "origin", f"{c}:refs/heads/{v['headRefName']}")
+    bind(v["headRefName"], c)                       # not asked again: the admission at land's start covers it
     out(f"REFRESHED PR #{n}: pushed {c[:12]} (parents: the batch's head, origin/master; tree == the batch's). "
         f"STOPPED — its required checks must pass on the new head. Then re-run: "
         f"python3 scripts/batch-ci.py land {branch} --land")
     return 1
+
+
+def _gate(root) -> str:
+    """The gate's path, from the root this script runs on, never the cwd (plan Task 7, round-1 M6)."""
+    return str(Path(root) / "scripts" / GATE)
+
+
+def _ask(run, root, out, kind: str, *opts: str) -> "tuple[bool, str | None]":
+    """Ask the gate for one start. (True, id) when admitted (id None when the override admitted a CANNOT RUN, which
+    reserves nothing); (False, None) when refused, after printing the STOP; CannotRun when the gate cannot decide."""
+    r = run(["python3", _gate(root), "--ask", kind, *opts], root)
+    said = [x.strip() for x in f"{r.stdout or ''}\n{r.stderr or ''}".splitlines() if x.strip()]
+    if r.returncode == 1 and any(x.startswith("usage:") for x in said):    # R1-CL-L1: a caller bug, not "CI is busy"
+        raise CannotRun(f"the CI capacity gate answered this script's argv with a usage error (a batch-ci.py bug): "
+                        f"{' '.join(said)[:600]}")
+    if r.returncode == 1:
+        why = re.sub(r"^CI capacity:\s*", "", " ".join(said)).rstrip(".") or "the gate refused"   # R1-CL-L2
+        out(f"STOP — CI capacity: {why}. Nothing pushed, nothing merged.")
+        return False, None
+    if r.returncode != 0:
+        raise CannotRun(f"the CI capacity gate could not decide (rc {r.returncode}): {' '.join(said)[:600]}")
+    ids = [x for x in said if GATE_ID.fullmatch(x)]
+    for x in said:
+        if x not in ids:
+            out(x)
+    if len(ids) == 1:
+        return True, ids[0]
+    if not ids and GATE_NO_RESERVATION in said:
+        return True, None
+    for i in dict.fromkeys(ids):                    # R1-CL-L4: one ask is one start; more ids is no answer, and
+        _settle(run, root, out, "--release", i)     # what it reserved goes now
+    # R2-CX-B1: dict.fromkeys keeps first-seen order and releases each DISTINCT id once, never once per line
+    raise CannotRun(f"the CI capacity gate admitted (rc 0) but printed {len(ids)} reservation ids, not one, and no "
+                    f"override line: its output format is not the one this script reads")
+
+
+def _settle(run, root, out, *args: str) -> None:
+    """`--release` or `--bind` a reservation. A failure is said, never fatal: the reservation then ends when its
+    run appears or at its expiry."""
+    r = run(["python3", _gate(root), *args], root)
+    if r.returncode:
+        said = " ".join(f"{r.stdout or ''} {r.stderr or ''}".split())[:300]
+        out(f"⚠ CI capacity: {args[0]} {args[1]} failed (rc {r.returncode}): {said}. The reservation ends when its "
+            f"run appears or at its expiry.")
 
 
 def _pause(seconds: float) -> None:
@@ -2101,12 +2192,38 @@ def _e2e_body(case, td: Path) -> None:
                                 "HOLD — ready by every gate, but the house rule's exceptions apply.\n")
     _fx(td, "clone", "-q", str(origin), str(root))
     hooks: dict = {}
+    # backlog #811 Task 7: the CI capacity gate. A fake answers with `gate["rc"]` (an admit prints a fresh id) unless
+    # `gate["real"]` routes the argv to the REAL gate; `order` is every argv this script ran, in order.
+    gate: dict = {"rc": 0, "real": None, "ids": [], "say": None}
+    gate_calls: list = []
+    order: list = []
+
+    def fake_gate(cmd):
+        gate_calls.append(cmd)
+        if gate["real"] is not None:
+            return gate["real"](cmd)
+        if cmd[2] != "--ask":
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if gate["say"] is not None:                 # the T7 round-1 fold: the gate's exact words, at `gate["rc"]`
+            return subprocess.CompletedProcess(cmd, gate["rc"], gate["say"], "")
+        if gate["rc"] == 0:
+            gate["ids"].append(f"{len(gate['ids']) + 1:016x}")
+            return subprocess.CompletedProcess(cmd, 0, f"CI capacity: admitted\n{gate['ids'][-1]}\n", "")
+        said = {1: "CI capacity: 1 heavy run in flight, PR #9's", 2: "CI capacity: NOT RUN — gh exited 1"}
+        return subprocess.CompletedProcess(cmd, gate["rc"], said.get(gate["rc"], "crashed") + "\n", "")
 
     def run(cmd, cwd=None):
+        order.append(list(cmd))
+        if cmd[0] == "python3" and cmd[1].endswith(GATE):
+            return fake_gate(cmd)
         if cmd[0] == "gh":
             return gh(cmd)
         if cmd[0] == "python3" and cmd[1].endswith(MERGE_READY):
             return gh.merge_ready(cmd, cwd)
+        if hooks.get("push_crash") and cmd[:2] == ["git", "push"]:
+            raise OSError("git vanished (a fake push crash)")   # R3-CL-L1: an error that is NOT CannotRun
+        if hooks.get("push_fails") and cmd[:2] == ["git", "push"]:
+            return subprocess.CompletedProcess(cmd, 1, "", "fatal: the remote hung up (a fake push failure)")
         if hooks.get("wt_half") and cmd[:3] == ["git", "worktree", "add"] and "-b" in cmd:
             # R3-F3: git CREATES the branch and then fails the checkout (Codex: a failing required smudge filter)
             b_ = cmd[cmd.index("-b") + 1]
@@ -2120,6 +2237,16 @@ def _e2e_body(case, td: Path) -> None:
     lines: list[str] = []
     text = lambda: "\n".join(lines)
     merges = lambda: [c for c in gh.calls if c[1:3] == ["pr", "merge"]]
+    gate_path = str(root / "scripts" / GATE)
+
+    def gated(cs, flag):                            # the gate argvs of one flag among `cs`
+        return [c for c in cs if c[:1] == ["python3"] and c[1].endswith(GATE) and c[2:3] == [flag]]
+
+    def pushes(cs):
+        return [c for c in cs if c[:2] == ["git", "push"]]
+
+    def at(cs, c):                                  # the position of argv `c` in `cs`, or None
+        return next((i for i, x in enumerate(cs) if x is c), None)
     now = dt.datetime(2026, 11, 6, 18, 20, tzinfo=dt.timezone.utc)
 
     def go(*argv, at=None):
@@ -2148,7 +2275,181 @@ def _e2e_body(case, td: Path) -> None:
     rc = go("plan", "--push", at=now - dt.timedelta(minutes=1))
     case("R1-F7: plan refuses a batch name that already exists here (rc 2), naming why",
          (rc, "already exists here" in text()), (2, True))
-    rc = go("plan", "--push")
+    # ── backlog #811 Task 7: the CI capacity gate, asked by this script for itself ──
+    mark = len(order)
+    rc = go("plan", at=now - dt.timedelta(minutes=7))
+    case("T7 row 3: a dry run does not ask the gate", (rc, "DRY RUN" in text(), gated(order[mark:], "--ask")),
+         (0, True, []))
+    gate["rc"] = 1
+    mark = len(order)
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=8))
+    case("T7 row 2: a refused batch push pushes nothing: rc 1, the output ends in a STOP carrying the gate's words",
+         (rc, lines[-1].startswith("STOP — CI capacity:"), "PR #9's" in lines[-1], pushes(order[mark:])),
+         (1, True, True, []))
+    case("T7: a refused batch push leaves no local branch, so a re-run in the same minute is not refused",
+         _fx(root, "branch", "--list", "batch/20261106-1812"), "")
+    # R4 CI (PR #706 shard 1): the failing gate also prints an id-shaped line, so an rc 2 that fell through to the
+    # id check would ADMIT and push; without it the no-id rule raised CANNOT RUN anyway and the case could not fail
+    gate["rc"], gate["say"] = 2, f"CI capacity: NOT RUN — gh exited 1\n{'d' * 16}\n"
+    mark = len(order)
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=9))
+    case("T7 row 8: a gate that cannot run is CANNOT RUN (rc 2): nothing pushed, and no local branch left",
+         (rc, "CANNOT RUN" in text(), "Treat this as NOT RUN" in text(), pushes(order[mark:]),
+          _fx(root, "branch", "--list", "batch/20261106-1811")), (2, True, True, [], ""))
+    # ── T7 round-1 fold: what an answer from the gate MEANS (R1-CX-M1 = R1-CL-M2, R1-CL-L1, L2, L4, R1-CL-M1) ──
+    gate["rc"], gate["say"] = 0, "CI capacity: light runs: none\n"
+    mark = len(order)
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=12))
+    case("T7 fold R1-CX-M1: an admit (rc 0) that prints no reservation id and no override line is CANNOT RUN (rc 2): "
+         "nothing pushed, nothing released, no local branch left",
+         (rc, "printed 0 reservation ids" in text(), pushes(order[mark:]), gated(order[mark:], "--release"),
+          _fx(root, "branch", "--list", "batch/20261106-1808")), (2, True, [], [], ""))
+    gate["say"] = f"CI capacity: admitted\n{'a' * 16}\n{'b' * 16}\n"
+    mark = len(order)
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=13))
+    case("T7 fold R1-CL-L4: an admit that prints TWO reservation ids is CANNOT RUN (rc 2): nothing pushed, and each "
+         "id is released once",
+         (rc, "printed 2 reservation ids" in text(), pushes(order[mark:]),
+          sorted(c[3] for c in gated(order[mark:], "--release"))), (2, True, [], ["a" * 16, "b" * 16]))
+    gate["say"] = f"CI capacity: admitted\n{'c' * 16}\n{'c' * 16}\n"
+    mark = len(order)
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=17))
+    case("T7 fold R2-CX-B1: an admit that prints the SAME reservation id twice is CANNOT RUN (rc 2): nothing pushed, "
+         "and that id is released exactly once",
+         (rc, "printed 2 reservation ids" in text(), pushes(order[mark:]),
+          [c[2:] for c in gated(order[mark:], "--release")]), (2, True, [], [["--release", "c" * 16]]))
+    gate["rc"], gate["say"] = 1, "usage: ci-capacity.py --ask <kind> [--branch B] [--sha S] [--holder H] [--run-id N]\n"
+    mark = len(order)
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=14))
+    case("T7 fold R1-CL-L1: a usage error from the gate (rc 1, `usage:`) is CANNOT RUN (rc 2) naming a caller bug, "
+         "never a capacity STOP; nothing pushed",
+         (rc, "usage error" in text(), any(x.startswith("STOP") for x in lines), pushes(order[mark:])),
+         (2, True, False, []))
+    gate["say"] = "CI capacity: REFUSED — 1 of 1 heavy runs in flight.\n"
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=15))
+    case("T7 fold R1-CL-L2: the STOP line carries ONE `CI capacity:` prefix and ONE full stop",
+         (rc, lines[-1]), (1, "STOP — CI capacity: REFUSED — 1 of 1 heavy runs in flight. Nothing pushed, nothing "
+                              "merged."))
+    gate["rc"], gate["say"] = 0, None
+    hooks["push_fails"], next_id = True, f"{len(gate['ids']) + 1:016x}"   # the id this ask will print
+    mark = len(order)
+    rc = go("plan", "--push", at=now - dt.timedelta(minutes=16))
+    hooks.clear()
+    case("T7 fold R1-CL-M1: a batch push that FAILS after an admit releases the id the ask printed, exactly once, and "
+         "still reports the push failure (CANNOT RUN, rc 2)",
+         (rc, "git push" in text() and "a fake push failure" in text(),
+          [c[2:] for c in gated(order[mark:], "--release")], gated(order[mark:], "--bind")),
+         (2, True, [["--release", next_id]], []))
+    hooks["push_crash"], next_id = True, f"{len(gate['ids']) + 1:016x}"
+    mark = len(order)
+    try:
+        go("plan", "--push", at=now - dt.timedelta(minutes=18))
+        crashed = None
+    except OSError as exc:                          # it must propagate: a crash is never turned into an rc
+        crashed = str(exc)
+    hooks.clear()
+    case("T7 fold R3-CL-L1: a batch push that RAISES a non-CannotRun error (OSError) after an admit releases the id "
+         "the ask printed exactly once, binds nothing, and the error propagates",
+         (crashed, [c[2:] for c in gated(order[mark:], "--release")], gated(order[mark:], "--bind")),
+         ("git vanished (a fake push crash)", [["--release", next_id]], []))
+    gate["rc"] = 0
+
+    import importlib.util
+    import os
+    spec = importlib.util.spec_from_file_location("_batch_ci_gate", Path(__file__).resolve().parent / GATE)
+    cc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cc)
+    common = td / "gate-common"
+    common.mkdir()
+    in_flight: list = []
+    gh_down: list = []                              # non-empty: the gate's `gh run list` fails (its CANNOT RUN)
+
+    def fake_gh(argv):                              # the gate's own `run`: its common dir is a temp dir
+        if argv[:1] == ["git"] and "--git-common-dir" in argv:
+            return 0, f"{common}\n", ""
+        if argv[:3] == ["gh", "run", "list"] and not gh_down:
+            k = argv[argv.index("--status") + 1] if "--status" in argv else None
+            return 0, json.dumps([r for r in in_flight if k is None or r["status"] == k]), ""
+        return 1, "", f"fake gh: unhandled {argv}"
+
+    def real(cmd):
+        said: list = []
+        rc_ = cc.main(cmd[2:], run=fake_gh, out=said.append)
+        return subprocess.CompletedProcess(cmd, rc_, "".join(f"{x}\n" for x in said), "")
+    gate["real"] = real
+    kept = os.environ.pop(cc.OVERRIDE, None)
+    try:
+        in_flight[:] = [{"databaseId": 9001, "workflowName": "CI", "event": "pull_request", "headBranch": "feat-9",
+                         "headSha": "9" * 40, "status": "in_progress", "conclusion": "",
+                         "createdAt": "2026-11-06T18:00:00Z"}]
+        mark = len(order)
+        rc = go("plan", "--push", at=now - dt.timedelta(minutes=10))
+        refused = (rc, lines[-1].startswith("STOP — CI capacity:"), pushes(order[mark:]),
+                   len(gated(order[mark:], "--ask")))
+        real_stop = lines[-1]
+        in_flight.clear()
+        mark = len(order)
+        rc = go("plan", "--push", at=now - dt.timedelta(minutes=11))
+        cs = order[mark:]
+        a, p_ = gated(cs, "--ask"), pushes(cs)
+        admitted = (rc, len(a), len(p_), bool(a and p_) and at(cs, a[0]) < at(cs, p_[0]),
+                    gated(cs, "--release"), gated(cs, "--bind"))   # R3-CL-M1: a pushed batch keeps its reservation
+        # T7 round-1 fold (R1-CX-M1): the REAL gate's words through `_ask`, so a change to how the gate prints its
+        # id, or its override's "no reservation was written" line, turns a case here red.
+        held = common / "concurrency" / cc.RESERVATIONS
+        held.unlink(missing_ok=True)                # the admitted batch above holds one; start from none
+        said_: list = []
+        try:
+            got = _ask(run, root, said_.append, "land", "--holder", "batch-ci-land:x")
+        except CannotRun as exc:                    # recorded, so the case below names it rather than the harness
+            got = (f"CannotRun: {exc}", None)
+        ids_held = [r.id for r in cc._load(held)]
+        if got[1]:
+            _settle(run, root, said_.append, "--release", got[1])
+        real_admit = (got[0], [got[1]] == ids_held, [r.id for r in cc._load(held)], said_)
+        held.unlink(missing_ok=True)                # what a broken parse left behind must not refuse the next ask
+        gh_down.append(True)
+        os.environ[cc.OVERRIDE] = "1"
+        said_ = []
+        try:
+            got = _ask(run, root, said_.append, "land", "--holder", "batch-ci-land:x")
+        except CannotRun as exc:                    # recorded, so the case below names it rather than the harness
+            got = f"CannotRun: {exc}"
+        finally:
+            os.environ.pop(cc.OVERRIDE, None)
+        real_override = (got, any("no reservation was written" in x for x in said_), cc._load(held))
+        try:
+            _ask(run, root, said_.append, "land", "--holder", "batch-ci-land:x")
+            real_down = "admitted"
+        except CannotRun:
+            real_down = "CannotRun"
+        gh_down.clear()
+    finally:
+        gate["real"] = None
+        if kept is not None:
+            os.environ[cc.OVERRIDE] = kept
+    case("T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); "
+         "with none it is admitted and the push follows the ask (rc 0)",
+         (refused, admitted), ((1, True, [], 1), (0, 1, 1, True, [], [])))
+    case("T7 fold R1-CX-M1: the REAL gate's admit is read as exactly the one id the reservation file holds, and its "
+         "release leaves the file empty, nothing else said", real_admit, (True, True, [], []))
+    case("T7 fold R1-CX-M1: the REAL gate's override admit of a CANNOT RUN (no reservation written) is the one admit "
+         "taken without an id; without the override the same gate is CannotRun",
+         (real_override, real_down), (((True, None), True, []), "CannotRun"))
+    case("T7 fold R1-CL-L2: the REAL gate's refusal reads with ONE `CI capacity:` prefix and no doubled full stop",
+         (real_stop.count("CI capacity:"), ".." in real_stop, real_stop.endswith(". Nothing pushed, nothing merged.")),
+         (1, False, True))
+
+    elsewhere = Path(tempfile.mkdtemp(prefix="batch-ci-cwd-"))
+    here = os.getcwd()
+    mark, ready_mark = len(order), len(gh.ready_calls)    # the T7 plans above asked check-merge-ready too
+    os.chdir(elsewhere)
+    try:
+        rc = go("plan", "--push")
+    finally:
+        os.chdir(here)
+        shutil.rmtree(elsewhere, ignore_errors=True)
+    t7_main = order[mark:]
     branch = "batch/20261106-1820"
     case("plan --push assembles and pushes batch/<time> (rc 0)", (rc, _fx(origin, "branch", "--list", branch).strip()),
          (0, branch))
@@ -2158,7 +2459,7 @@ def _e2e_body(case, td: Path) -> None:
          ("skip   PR #10: not admitted by check-merge-ready — HOLD" in text(),
           "member PR #10" in text()), (True, False))
     case("R1-F1: check-merge-ready is asked AT each PR's head (a worktree there), never at the caller's checkout",
-         sorted(x for x in gh.ready_calls if x[0] in (1, 2, 10)), [(1, h1), (2, h2), (10, h10)])
+         sorted(x for x in gh.ready_calls[ready_mark:] if x[0] in (1, 2, 10)), [(1, h1), (2, h2), (10, h10)])
     tip = _fx(origin, "rev-parse", f"refs/heads/{branch}")
     case("...the batch holds both members' backlog rows and dashboard entries, union-resolved",
          (sum(f"| {n} | item {n} |" in _fx(origin, "show", f"{tip}:docs/backlog.md") for n in (2, 3, 4)),
@@ -2167,6 +2468,12 @@ def _e2e_body(case, td: Path) -> None:
                for s in _fx(origin, "log", "--first-parent", "--reverse", "--format=%P%x00%s",
                              f"refs/heads/master..{tip}").split("\n")]
     case("...its members, in PR order, at the exact heads CI tested", members, [(1, h1), (2, h2)])
+    a, p_ = gated(t7_main, "--ask"), pushes(t7_main)
+    case("T7 row 1: the batch push asks the gate first: one ask, for this branch at its tip, before the push",
+         ([c[2:] for c in a], len(p_), bool(a and p_) and at(t7_main, a[0]) < at(t7_main, p_[0])),
+         ([["--ask", "batch", "--branch", branch, "--sha", tip, "--holder", "batch-ci"]], 1, True))
+    case("T7 row 13: the gate's path is the root's own, whatever the process cwd",
+         [c[1] for c in a], [gate_path])
 
     # ── status: what is a verdict, and what is not ──
     rc = go("status", branch)
@@ -2253,14 +2560,21 @@ def _e2e_body(case, td: Path) -> None:
     rc = go("status", branch)
     case("⛔ C3: ...and status reports it RED, not GREEN", (rc, "RED" in text()), (1, True))
     gh.add_run(branch, tip)
+    mark = len(order)
     rc = go("land", branch)
+    case("T7 row 9: a land that only reports (no --land) does not ask the gate", gated(order[mark:], "--ask"), [])
     case("land WITHOUT --land is a dry run: it prints the plan and merges nothing",
          (rc, "PR #1" in text(), merges()), (0, True, []))
     case("⛔ R1-F6: land says what the batch did NOT test", "NOT tested by the batch: test:integration" in text(), True)
 
     gh.ready_override[2] = (3, "  HOLD NO-REVIEW: declared after the batch\n\nHOLD — ready by every gate\n")
     before = gh.head(2)
+    mark = len(order)
     rc = go("land", branch, "--land")
+    cs = order[mark:]
+    case("T7 row 7: a land that STOPS after its ask (no refresh) releases the reservation the ask printed, once",
+         (len(gated(cs, "--ask")), [c[2:] for c in gated(cs, "--release")], gated(cs, "--bind")),
+         (1, [["--release", gate["ids"][-1]]], []))
     case("land --land squash-merges the first member with --match-head-commit at the batch's head",
          merges()[:1], [["gh", "pr", "merge", "1", "--squash", "--match-head-commit", h1]])
     case("⛔ R1-F1: a DIRTY member that went HOLD after the batch gets NO refresh pushed, and land STOPS",
@@ -2283,10 +2597,19 @@ def _e2e_body(case, td: Path) -> None:
          (1, True, MERGEABILITY_POLLS, True))
     gh.unknown_views[2] = 3                         # land's first read of every member, then the member's own read
     pauses.clear()
+    mark = len(order)
     rc = go("land", branch, "--land")
+    t7_refresh = order[mark:]
     case("⛔ R2-F5: ...an UNKNOWN that turns DIRTY within the bound takes the REFRESH path, never the READY one",
          (len(pauses), gh.unknown_views[2], "REFRESHED PR #2" in text()), (2, 0, True))
     refreshed = gh.head(2)
+    cs = t7_refresh
+    p_, b_ = pushes(cs), gated(cs, "--bind")
+    case("T7 row 6: an admitted land is not asked again at its refresh: one ask, the refresh push, then one --bind of "
+         "the ask's id to that member's branch and the pushed sha, and no release",
+         (len(gated(cs, "--ask")), len(p_), [c[2:] for c in b_], bool(p_ and b_) and at(cs, p_[0]) < at(cs, b_[0]),
+          gated(cs, "--release")),
+         (1, 1, [["--bind", gate["ids"][-1], "--branch", "pr2", "--sha", refreshed]], True, []))
     case("...the second is DIRTY after the first lands: a refresh is pushed whose first parent is the batch's head, "
          "and land STOPS for its CI (rc 1)",
          (rc, _fx(origin, "rev-parse", f"{refreshed}^1"), len(merges())), (1, h2, 1))
@@ -2358,8 +2681,13 @@ def _e2e_body(case, td: Path) -> None:
                                                        "refs/heads/master", "-m", "repair"))
     make_pr(6, {"docs/six.md": lambda s: "six\n"})
     make_pr(7, {"docs/seven.md": lambda s: "seven\n"})
+    mark = len(order)
     rc = go("plan", "--push", "--exclude", "3", at=now + dt.timedelta(minutes=4))
     b5 = "batch/20261106-1824"
+    cs = order[mark:]
+    a, p_ = gated(cs, "--ask"), pushes(cs)
+    case("T7 row 11: with every optional flag (--push --exclude), the ask still comes first, once, before the push",
+         ([c[5] for c in a], len(p_), bool(a and p_) and at(cs, a[0]) < at(cs, p_[0])), ([b5], 1, True))
     t5 = _fx(origin, "rev-parse", f"refs/heads/{b5}")
     gh.green(b5, t5)
     case("a two-member batch of PRs 6 and 7 is assembled (PR 10 still HELD out)",
@@ -2401,7 +2729,23 @@ def _e2e_body(case, td: Path) -> None:
     case("R1-F7: land STOPS on a merge gh refused, saying so",
          (rc, "gh refused to merge PR #6" in text(), gh.prs[6]["state"]), (1, True, "OPEN"))
     gh.refuse_merge = False
+    gate["rc"] = 1
+    mark, n1 = len(order), len(merges())
     rc = go("land", b5, "--land")
+    gate["rc"] = 0
+    case("T7 row 5: a land refused at its start merges nothing and pushes nothing: rc 1, the output ends in a STOP",
+         (rc, lines[-1].startswith("STOP — CI capacity:"), len(merges()) - n1, pushes(order[mark:])),
+         (1, True, 0, []))
+    mark = len(order)
+    rc = go("land", b5, "--land")
+    cs = order[mark:]
+    a = gated(cs, "--ask")
+    first_merge = next((c for c in cs if c[:3] == ["gh", "pr", "merge"]), None)
+    case("T7 row 4: land asks once, before its first merge",
+         ([c[2:] for c in a], bool(a and first_merge) and at(cs, a[0]) < at(cs, first_merge)),
+         ([["--ask", "land", "--holder", f"batch-ci-land:{b5}"]], True))
+    case("T7 row 7: a land that lands whole (no refresh) releases the reservation the ask printed, once",
+         ([c[2:] for c in gated(cs, "--release")], gated(cs, "--bind")), ([["--release", gate["ids"][-1]]], []))
     case("a clean two-member batch lands whole (rc 0), master's tree == the batch's",
          (rc, _fx(origin, "rev-parse", "refs/heads/master^{tree}"), gh.prs[6]["state"], gh.prs[7]["state"]),
          (0, _fx(origin, "rev-parse", f"{t5}^{{tree}}"), "MERGED", "MERGED"))
@@ -2466,6 +2810,15 @@ def _e2e_body(case, td: Path) -> None:
     case("status/land refuse a branch that is not batch/*, before running anything (rc 2)",
          ([main([c, "master"], run=_no_run, root=root, out=lambda _l: None) for c in ("status", "land")], _ran),
          ([2, 2], []))
+
+    built = [c[2:] for c in gate_calls]
+    misspelled = [[{"--branch": "--brnch", "--holder": "--holdr"}.get(w, w) for w in c] for c in built
+                  if "--branch" in c or "--holder" in c]
+    case("T7 row 10: every argv this script built for the gate parses with the gate's own parse_args (ask, bind and "
+         "release each seen); the same argvs with a misspelled flag do not",
+         (sorted({c[0] for c in built}), [c for c in built if cc.parse_args(c) is None],
+          bool(misspelled) and all(cc.parse_args(c) is None for c in misspelled)),
+         (["--ask", "--bind", "--release"], [], True))
 
 
 def _e2e_union(case, td: Path) -> None:
