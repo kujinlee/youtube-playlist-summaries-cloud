@@ -2415,13 +2415,31 @@ def _cannot(exc, mode: str, override: bool, out) -> int:
     return 2
 
 
+def parse_args(argv: list) -> Optional[dict]:
+    """The grammar of the command modes (`--ask`, `--release`, `--bind`): their options as a dict, or None for a
+    usage error. The ONE parser: `_command` reads its argv through it, and `batch-ci.py` checks each argv it builds
+    against it (plan Task 7 row 10), so the caller cannot drift from the grammar the gate accepts."""
+    mode = argv[0] if argv else None
+    if mode == "--ask":
+        o = _opts(argv[2:], ("--branch", "--sha", "--holder", "--run-id"))
+        if len(argv) < 2 or o is None or ("--run-id" in o and not re.fullmatch(r"[0-9]+", o["--run-id"])):
+            return None
+        return o
+    if mode in ("--release", "--bind"):
+        o = _opts(argv[2:], ("--branch", "--sha")) if mode == "--bind" else ({} if len(argv) == 2 else None)
+        if len(argv) < 2 or o is None or (mode == "--bind" and set(o) != {"--branch", "--sha"}):
+            return None
+        return o
+    return None
+
+
 def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, limit: Optional[int] = None) -> int:
     """--ask, --release, --bind, --repair. 0 ok, 1 refused or failed, 2 CANNOT RUN."""
     mode = argv[0]
     try:
         if mode == "--ask":
-            o = _opts(argv[2:], ("--branch", "--sha", "--holder", "--run-id"))
-            if len(argv) < 2 or o is None or ("--run-id" in o and not re.fullmatch(r"[0-9]+", o["--run-id"])):
+            o = parse_args(argv)
+            if o is None:
                 out("usage: ci-capacity.py --ask <kind> [--branch B] [--sha S] [--holder H] [--run-id N]")
                 return 1
             start = Start(argv[1], o.get("--branch"), o.get("--sha"), True, frozenset(),
@@ -2438,8 +2456,8 @@ def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, li
                 out(i)
             return 0 if verdict == "ADMIT" else 1
         if mode in ("--release", "--bind"):
-            o = _opts(argv[2:], ("--branch", "--sha")) if mode == "--bind" else ({} if len(argv) == 2 else None)
-            if len(argv) < 2 or o is None or (mode == "--bind" and set(o) != {"--branch", "--sha"}):
+            o = parse_args(argv)
+            if o is None:
                 out("usage: ci-capacity.py --release <id> | --bind <id> --branch B --sha S")
                 return 1
             rid = argv[1]
