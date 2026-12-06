@@ -16,6 +16,13 @@ BOUND (spec §5.4), stated: the gate is a best-effort choke point on the command
 NOT covered, each by name: a `git push` or `gh` call inside any other script, behind a shell alias or
 function, or made by a git hook; a run started from GitHub's web page, another clone or another machine; a
 scheduled run. The gate reads GitHub at one moment, and a reservation covers one clone. A merge is not gated.
+OUTSIDE HOME every spelled start is `unread` (plan P18/P19; Phase 6 of repo-trust, 2026-12-05): a start is read
+precisely only when its place is POSITIVELY home (a directory one of home's worktrees holds, or a `gh -R` /
+`GH_REPO` value naming home's repository); anything else, including "cannot tell", counts, is refused at the limit
+naming the override, and writes no reservation below it. No destination is read: another clone of home and another
+repository's CI are not distinguished, and ALLOW_CI_OVER_CAPACITY=1 is the exit for unrelated work at the limit.
+The hook's environment is not the Bash shell's: a GIT_* or GH_REPO the shell exports is invisible to it, and under
+this rule that only ever turns a precise read into `unread`.
 
 REPLACING ITS OWN RUN is ALLOW-LISTED, never modelled: only `git push origin <one refspec>` of the shapes `<name>`,
 `refs/heads/<name>`, `HEAD`, `HEAD:<name>`, `<name>:<name>` (optional `+`), a plain branch name, no global option
@@ -41,7 +48,9 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --release <id>                    # end a reservation now
     python3 scripts/ci-capacity.py --bind <id> --branch B --sha S    # give a land reservation the branch it pushed
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
-    python3 scripts/ci-capacity.py --self-test  # 606 cases
+    python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
+    python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
+    python3 scripts/ci-capacity.py --self-test  # 668 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -49,6 +58,20 @@ A reservation ends at RESERVATION_TTL_S, on `--release`, or when its own run is 
 one command are decided in order, each admitted one a provisional reservation for the next; one refusal refuses the
 whole command and writes nothing. ALLOW_CI_OVER_CAPACITY=1 turns a refusal into an admit that still records and a
 CANNOT RUN into rc 0 with the NOT RUN line, never a write. A corrupt file is CANNOT RUN naming `--repair`.
+
+
+THE HOOK (Task 5). `.claude/hooks/ci-capacity.sh` (PreToolUse, Bash, timeout 60) passes the call's JSON to `--hook`
+and holds no decision; `hook()` reads the override first, the starts by parser alone, then `reserve_command` with the
+command's OWN `cwd` (so `gh` and the checkout's home answer about one checkout), and `_answer_of` is the ONE mapping
+to deny / admit / nothing. `--hook` always exits 0 and never prints a traceback; a crash is a NOT RUN deny.
+STEP 1, MEASURED 2026-12-05 on Claude Code 2.1.336 (scratch settings: one PreToolUse, PostToolUse and
+PostToolUseFailure `Bash` hook each, logging stdin; the PreToolUse one answered `additionalContext`):
+  P11 PASSED — the admit's `additionalContext` (sentinel PERIWINKLE-7731) reached the model, on both calls.
+  P15 PASSED — the failing call's PreToolUse and PostToolUseFailure carried the SAME `tool_use_id`
+  (toolu_01ANohSFq2HWn1Ahr1qJwyvz; error "Exit code 1"). So the P15 branch is BUILT: `--fail-hook`,
+  `.claude/hooks/ci-capacity-fail.sh`, and a PostToolUseFailure `Bash` entry with no `if:`.
+  BOUND (P15): a call denied by ANOTHER hook or by the permission prompt fires no Post event, so its reservation
+  lives to RESERVATION_TTL_S; a failed COMPOUND command (more than one counting start) keeps its reservations too.
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -63,6 +86,7 @@ import os
 import re
 import secrets
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -121,6 +145,7 @@ class Start(NamedTuple):
     counts: bool         # True: this command starts a heavy run, or it is in doubt
     replaces: frozenset  # run ids this start replaces; empty unless kind == "push"
     run_id: Optional[int] = None   # the run a "rerun" names
+    override: bool = False         # Task 5 r2 fold (R2-CX-B4): ALLOW_CI_OVER_CAPACITY=1 prefixes THIS start's segment
 
 
 class Reservation(NamedTuple):
@@ -249,11 +274,37 @@ RUNS_LIMIT = 100
 LIGHT_INCOMPLETE = "light runs: the list may be incomplete"
 
 
-def deadline_run(seconds: float = INVOCATION_DEADLINE_S) -> Run:
+# Task 5 r1 fold (CX-H1, CL-B1): every child the gate starts gets ONE sanitized environment, and every `git` it runs
+# the same `-c` set, so the repository checked is the repository used and no configured program runs. No inherited
+# GIT_* variable survives (GIT_DIR, GIT_WORK_TREE, GIT_CONFIG_PARAMETERS … would point git, or gh's own git, at another
+# repository); the system config is not read. The `-c` set turns off each program the calls the hook makes could
+# run from configuration: fsmonitor (any index read), the `ext::` transport (fetch), the hooks directory (fetch runs
+# `reference-transaction` when it updates a ref, measured git 2.49). Left as configured: the transport of THIS
+# repository's own origin (`core.sshCommand`, a credential helper) — only home's config reaches a call now (Task 5 r1
+# fold; Phase 6 of repo-trust: a start outside home is `unread` and makes no call), and the fetch needs it.
+GIT_HARDENING = ("-c", "core.fsmonitor=", "-c", "protocol.ext.allow=never", "-c", "core.hooksPath=/dev/null")
+
+
+def child_env() -> dict:
+    """The environment of every child the gate starts: this process's, without any GIT_* variable, reading no system
+    git config and never prompting."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+    return env
+
+
+def hardened(argv: list) -> list:
+    """argv with GIT_HARDENING after a leading `git`; any other argv as given."""
+    return [argv[0], *GIT_HARDENING, *argv[1:]] if argv[:1] == ["git"] else list(argv)
+
+
+def deadline_run(seconds: float = INVOCATION_DEADLINE_S, cwd: Optional[str] = None) -> Run:
     """The default `Run`: ONE monotonic deadline from now for every call it makes (P14). Each call is its own
     PROCESS GROUP, killed whole when the deadline passes (the pattern of `Budget` in check-stalled-work.py: a
     plain timeout kills the child and then waits on a pipe a grandchild still holds). A child that cannot start
-    or outlives the deadline is CannotRun. Safe to call from several threads at once (`run_all`)."""
+    or outlives the deadline is CannotRun. Safe to call from several threads at once (`run_all`).
+    `cwd` (Task 5, carry-over R3-CL-L1 of Task 3): every child starts there, so `gh` answers about the repository of
+    the same checkout `_home` reads; the hook passes the command's own working directory."""
     end = time.monotonic() + seconds
 
     def run(argv: list) -> tuple:
@@ -261,8 +312,8 @@ def deadline_run(seconds: float = INVOCATION_DEADLINE_S) -> Run:
         if left <= 0:
             raise CannotRun(f"the {seconds:g}s deadline passed before {argv[:3]}")
         try:
-            p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                 text=True, errors="surrogateescape", start_new_session=True)
+            p = subprocess.Popen(hardened(argv), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                 text=True, errors="surrogateescape", start_new_session=True, cwd=cwd, env=child_env())
         except OSError as exc:
             raise CannotRun(f"{argv[0]} failed to start: {exc}") from None
         try:
@@ -1193,6 +1244,7 @@ class _Ctx(NamedTuple):
     ci_yml: Optional[Path]
     exact: bool = True   # round-1 fold: nothing before this segment can change what a push resolves to
     start: Optional[str] = None   # r2 fold: the directory the command starts in, where `gh` resolves its repository
+    home: Optional["Home"] = None   # Task 5 r1 fold: where this gate's CI lives; None places every directory there
 
 
 def _git(ctx: _Ctx, cwd: str, *args) -> tuple:
@@ -1415,21 +1467,27 @@ def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optio
     (`-c`, `--config-env`, `--git-dir`, `--work-tree`, …) changes what git resolves, so before a `push` it is doubt
     (round-1 fold: R1-CL-B3, R1-CL-L1)."""
     pushes = any(w.lit == "push" for w in rest)
+
+    def doubt():                                                 # Phase 6 (repo-trust): not positively home, no call
+        outside = cwd is not None and ctx.home is not None and not ctx.home.holds(cwd)
+        return [_unread()] if outside else [_doubt("push")]
     i = 0
     while i < len(rest):
         w = rest[i].lit
         if w is None:
-            return [_doubt("push")] if pushes else None
+            return doubt() if pushes else None
         if w == "-C":
             d = rest[i + 1].lit if i + 1 < len(rest) else None
             cwd = os.path.join(cwd, d) if cwd is not None and d and not d.startswith("~") else None
             i += 2
         elif w.startswith("-"):
-            return [_doubt("push")] if pushes else None
+            return doubt() if pushes else None
         else:
             break
     if i >= len(rest) or rest[i].lit != "push":
         return None
+    if cwd is not None and ctx.home is not None and not ctx.home.holds(cwd):
+        return [_unread()]                                       # Phase 6 (repo-trust): not positively home, no call
     return _read_push(rest[i + 1:], cwd, ctx, resolve)
 
 
@@ -1558,8 +1616,46 @@ def _read_api(ws: list) -> Optional[list]:
     return [Start("api", None, None, True, frozenset())]
 
 
-def _read_gh(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
-    """`gh …` after its command word: the starts it makes, or None (not a start)."""
+def _gh_repo(prefix: list) -> tuple:
+    """(found, value) of the GH_REPO this `gh` runs with (r2 fold, R2-CX-B2): the last `GH_REPO=` assignment prefixing
+    its segment (value None when it is an expansion), else the inherited environment's non-empty GH_REPO."""
+    found, value = False, None
+    for w in prefix:
+        if _assign(w) and w.head.startswith("GH_REPO="):
+            found, value = True, (w.lit[len("GH_REPO="):] if w.lit is not None else None)
+    if found:
+        return found, value
+    inherited = os.environ.get("GH_REPO")
+    return (True, inherited) if inherited else (False, None)
+
+
+def _gh_place(rest: list, cwd: Optional[str], ctx: _Ctx, prefix: tuple = ()) -> tuple:
+    """(home, cwd) for a `gh pr|run|workflow` start. Phase 6 (repo-trust): `home` only when the place is POSITIVELY
+    home: a `-R`/`--repo` value `Home.names` confirms; with no `-R`, a directory home holds, or a GH_REPO (`_gh_repo`)
+    naming home. GH_REPO may only ADD home: naming another, or unreadable, it changes nothing. Not home is `unread`
+    (counted, never a silent exit). `cwd` is the directory the branch is read in: cwd when home holds it, else None
+    (a counting start with no branch). An unplaced directory (cwd None) stays as before: home's, with no branch."""
+    if ctx.home is None:
+        return True, cwd
+    inside = cwd is not None and ctx.home.holds(cwd)
+    found, value = _option(rest, ("-R", "--repo"))
+    if found:
+        return ctx.home.names(value) is True, (cwd if inside else None)
+    if inside or cwd is None:
+        return True, cwd
+    found, value = _gh_repo(list(prefix))
+    return found and ctx.home.names(value) is True, None
+
+
+def _read_gh(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, prefix: tuple = ()) -> Optional[list]:
+    """`gh …` after its command word: the starts it makes, or None (not a start). Phase 6 (repo-trust): a start whose
+    place is not positively home (`_gh_place`) is `[_unread()]`, never `[]`."""
+    home, place = _gh_place(rest, cwd, ctx, prefix)
+    got = _read_gh_argv(rest, place, ctx, resolve)
+    return [_unread()] if got and not home else got
+
+
+def _read_gh_argv(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
     doubt = [_doubt(GH_DOUBT)]
     i = _gh_skip(rest, 0)
     if i >= len(rest) or rest[i].lit is None or rest[i].lit.startswith("-"):
@@ -1593,7 +1689,7 @@ def _read(s: _Seg, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[lis
     if ws[i].lit == "git":
         return _read_git(ws[i + 1:], cwd, ctx, resolve)
     if ws[i].lit == "gh":
-        return _read_gh(ws[i + 1:], cwd, ctx, resolve)
+        return _read_gh(ws[i + 1:], cwd, ctx, resolve, tuple(ws[:i]))
     return None
 
 
@@ -1781,6 +1877,8 @@ def _starts(segs: list, cwd: Optional[str], ctx: _Ctx, resolve: bool, rule: bool
         got = _read(s, cwd, here, resolve) if trig and not s.paren else None
         if got is None and trig and not (rule and _proven(s)):
             got = [_unread()]                                     # step 6
+        if got and _seg_override(s):
+            got = [x._replace(override=True) for x in got]        # r2 fold (R2-CX-B4): this segment's own starts only
         out += got or []
         for sub in s.subs:
             sub_out, sub_trig = _starts(sub, None, ctx, False, rule)
@@ -1826,18 +1924,22 @@ def _next_cwd(s: _Seg, cwd: Optional[str]) -> Optional[str]:
 
 
 def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, *,
-             ci_yml: Optional[Path] = None) -> list:
+             ci_yml: Optional[Path] = None, resolve: bool = True, home: Optional["Home"] = None,
+             start: Optional[str] = None) -> list:
     """The `Start`s one command makes (§5.1, plan Task 3). A command whose text spells no start returns [] before
-    anything is parsed or run; text that spells one counts unless it is proven to start nothing."""
+    anything is parsed or run; text that spells one counts unless it is proven to start nothing.
+    `resolve=False` (Task 5, the hook's `starts` step) reads the starts by KIND only: no `git` and no `gh` call.
+    `home` (Task 5 r1 fold) drops each start outside it; `start` is where `gh` runs (default cwd)."""
     if not has_trigger(command):
         return []
     segs, bad, skipped = _parse(command)
     if bad:
         return [_unread()]
     every = list(_walk(segs))
-    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every), cwd)
+    ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),
+               cwd if start is None else start, home)
     rule = all(_rule_holds(s) for s in every)
-    out, triggered = _starts(segs, cwd, ctx, True, rule)
+    out, triggered = _starts(segs, cwd, ctx, resolve, rule)
     if not triggered:
         rest = command
         for body in skipped:
@@ -2033,18 +2135,23 @@ def _age(r: Reservation, now: float) -> str:
     return f"{age}s old" if age >= 0 else f"dated {-age}s in the future"
 
 
-def _refusal(start: Start, runs: list, held: list, limit: int, now: float) -> list:
+def _refusal(start: Start, runs: list, held: list, limit: int, now: float, prs=()) -> list:
+    """D2: ONE line naming each heavy run in flight (its pull request, or its branch when it has none) and each
+    reservation held (its holder, age and the `--release` command), then the override. Every name is shaped."""
     shape = _shape()
     flying = heavy_in_flight(runs)
-    lines = [f"CI capacity: REFUSED — {len(flying)} heavy run{'' if len(flying) == 1 else 's'} in flight and "
-             f"{len(held)} reservation{'' if len(held) == 1 else 's'} held, limit {limit} "
-             f"(a {shape(start.kind, 'kind')} start)"]
-    lines += [f"  HEAVY  run {r.id}  {shape(r.branch, 'branch')}  {shape(r.status, 'status')}" for r in flying]
-    lines += [f"  reservation {shape(r.id, 'id')} held by {shape(r.holder, 'holder', free=True)} "
-              f"({shape(r.kind, 'kind')}, {_age(r, now)}): release it with "
+    named = []
+    for r in flying:
+        pr = next((x for x in prs if x.branch == r.branch), None)
+        who = (f"PR #{int(pr.number)} ({shape(r.branch, 'branch')})" if pr is not None
+               else f"branch {shape(r.branch, 'branch')}")
+        named.append(f"{who}, run {r.id}, {int(now - r.created)}s old")
+    named += [f"reservation {shape(r.id, 'id')} held by {shape(r.holder, 'holder', free=True)} "
+              f"({shape(r.kind, 'kind')}), {_age(r, now)}: release it with "
               f"python3 scripts/ci-capacity.py --release {shape(r.id, 'id')}" for r in held]
-    lines.append(f"To start it anyway: {OVERRIDE}=1")
-    return lines
+    return [f"CI capacity: REFUSED — {len(flying) + len(held)} of {limit} heavy runs in flight: {'; '.join(named)}. "
+            f"This command would start another (a {shape(start.kind, 'kind')} start). Merge or wait for that run, "
+            f"or prefix {OVERRIDE}=1 to start it anyway."]
 
 
 def _claimed(s: Start, branches: set) -> bool:
@@ -2058,7 +2165,7 @@ def _pr_creates(held: list) -> set:
 
 
 def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holder: str,
-             tool_use_id: Optional[str], override: bool, limit: int) -> tuple:
+             tool_use_id: Optional[str], override: bool, limit: int, prs: Callable = lambda: []) -> tuple:
     """(verdict, reservation ids, lines) for the starts of one command, decided under the lock (P16), every time from
     FRESH reads: r2 fold (R2-CX-B1) removed the shortcut that admitted, unread, a push the pre-lock pass had not
     counted when no held `pr-create` named its branch; under the lock a pull request may have appeared for it."""
@@ -2073,8 +2180,10 @@ def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holde
         provisional, over = [], False
         for s in starts:
             if decide(s, runs, live + provisional, limit) != "ADMIT":
-                if not override:
-                    return ("REFUSE", [], _refusal(s, runs, live + provisional, limit, now)), None
+                if not (override or s.override):
+                    own = [f"This start carries no {OVERRIDE}=1 of its own: an override applies only to the start it "
+                           "prefixes."] if any(x.override for x in starts) else []
+                    return ("REFUSE", [], _refusal(s, runs, live + provisional, limit, now, prs()) + own), None
                 over = True
             if s.kind not in _NO_RESERVATION:
                 provisional.append(Reservation(secrets.token_hex(8), holder, s.kind, s.branch, s.sha, s.run_id,
@@ -2089,7 +2198,8 @@ def _not_run(exc) -> str:
 
 
 def reserve_command(command: str, cwd: str, run: Run, now: float, override: bool, holder: str,
-                    tool_use_id: Optional[str], limit: Optional[int] = None, *, ci_yml: Optional[Path] = None) -> tuple:
+                    tool_use_id: Optional[str], limit: Optional[int] = None, *, ci_yml: Optional[Path] = None,
+                    home: Optional["Home"] = None, start: Optional[str] = None) -> tuple:
     """The hook path's core (Task 5 wraps it): classify before the lock only to learn whether anything counts, then
     classify again and decide under the lock against a FRESH read of GitHub, runs AND pull requests (round-1 X6;
     r1 fold R1-CL-L5). The local facts (git's answers, the fetch among them) are taken before the lock and served
@@ -2101,7 +2211,7 @@ def reserve_command(command: str, cwd: str, run: Run, now: float, override: bool
     if not has_trigger(command):
         return "ADMIT", [], []
     try:
-        return _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_yml)
+        return _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_yml, home, start)
     except CannotRun:
         raise
     except Exception as exc:                                     # noqa: BLE001 - a crash is CANNOT RUN (plan)
@@ -2112,7 +2222,7 @@ def _crash(exc: BaseException) -> str:
     return f"crashed with {type(exc).__name__}: {' '.join(str(exc).split())[:200]}"
 
 
-def _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_yml) -> tuple:
+def _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_yml, home=None, start=None) -> tuple:
     facts = {}
 
     def before_lock(argv):
@@ -2127,7 +2237,7 @@ def _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_ym
         return run(argv)
     prs = gh_prs(run)
     before = gh_runs(run)
-    first = classify(command, cwd, prs, before, before_lock, ci_yml=ci_yml)
+    first = classify(command, cwd, prs, before, before_lock, ci_yml=ci_yml, home=home, start=start)
     # r2 fold (R2-CX-B1): the ONLY pre-lock answer trusted is an uncounted start no GitHub read can turn into a
     # counting one: a dispatch (never counts), a rerun of a light run (a run's workflow, event and branch never
     # change). Every uncounted push (no pull request yet, an unlisted base, a conflict) is re-decided under the lock.
@@ -2136,9 +2246,13 @@ def _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_ym
         return "ADMIT", [], []
     if limit is None:
         limit = load_table(TABLE)["heavy_runs_in_flight"]["limit"]
-    return _outcome(common_dir(cwd, run), now, read=lambda: gh_runs(run),
-                    starts_of=lambda runs: classify(command, cwd, gh_prs(run), runs, under_lock, ci_yml=ci_yml),
-                    holder=holder, tool_use_id=tool_use_id, override=override, limit=limit)
+    latest = [prs]                                                # the refusal names the FRESH read's pull requests
+
+    def starts_of(runs):
+        latest[0] = gh_prs(run)
+        return classify(command, cwd, latest[0], runs, under_lock, ci_yml=ci_yml, home=home, start=start)
+    return _outcome(common_dir(cwd if start is None else start, run), now, read=lambda: gh_runs(run), starts_of=starts_of,
+                    holder=holder, tool_use_id=tool_use_id, override=override, limit=limit, prs=lambda: latest[0])
 
 
 def _opts(argv: list, names: tuple) -> Optional[dict]:
@@ -2248,6 +2362,326 @@ def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, li
     return 1
 
 
+# --- the hook (Task 5): ONE decision, in one place --------------------------------------------------------------
+
+NOT_READ = "the command could not be read"
+
+
+def _hook_input(text: str) -> tuple:
+    """(ok, command, cwd, tool_use_id, tool_name) from the PreToolUse (or PostToolUseFailure) JSON. Text that is not
+    the hook's JSON is read as a command equal to its raw text, with ok False (plan Task 5, `answer` step 1)."""
+    try:
+        d = json.loads(text)
+        command = d["tool_input"]["command"]
+        if not isinstance(command, str):
+            raise TypeError("tool_input.command is not a string")
+    except Exception:                                            # noqa: BLE001 - any shape that is not the hook's
+        return False, text, None, None, None
+
+    def text_of(key):
+        v = d.get(key)
+        return v if isinstance(v, str) and v else None
+    return True, command, text_of("cwd"), text_of("tool_use_id"), d.get("tool_name")
+
+
+def _deny(reason: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
+def _admit(lines: list) -> Optional[dict]:
+    """An admit prints its lines on the channel Step 1 measured (P11: additionalContext reaches the model), with NO
+    permissionDecision; an admit with no lines prints nothing."""
+    if not lines:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "\n".join(lines)}}
+
+
+def _answer_of(starts: str, outcome: str, override: bool, lines: list, reason: str) -> Optional[dict]:
+    """The ONE mapping (plan Task 5, step 5): `starts` none | some | unknown, `outcome` ADMIT | REFUSE | CANNOT, and
+    the override, to the answer. No other code writes a deny: 5 of its 18 cells deny, none under the override."""
+    if starts == "none":
+        return None
+    if starts == "unknown":
+        outcome, reason = "CANNOT", NOT_READ + (f" ({reason})" if reason else "")
+    if outcome == "ADMIT":
+        return _admit(lines)
+    if outcome == "REFUSE":
+        return _admit(lines) if override else _deny(" ".join(lines))
+    if override:
+        return _admit([f"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Admitted because {OVERRIDE}=1 "
+                       "was used; no reservation was written."])
+    return _deny(f"CI capacity: NOT RUN — {reason}. Treat the count as unknown. Refused; prefix {OVERRIDE}=1 to "
+                 "proceed.")
+
+
+def _parsed_starts(command: str, ci_yml: Optional[Path], cwd: Optional[str] = None,
+                   home: Optional["Home"] = None) -> list:
+    """Step 3: the command's starts by KIND, from the parser alone (no `git`, no `gh`: a call is a CannotRun). With a
+    `home` (Task 5 r1 fold), a start whose resolved directory or `-R` repository is not home's is no start here."""
+    def no_call(argv):
+        raise CannotRun(f"the starts step makes no call ({argv[:2]})")
+    return classify(command, cwd, [], [], no_call, ci_yml=ci_yml, resolve=False, home=home)
+
+
+# Task 5 r1 fold (CL-L1): the override is an ASSIGNMENT prefixing the start it applies to (`ALLOW_CI_OVER_CAPACITY=1
+# gh pr create`, also after `env`), never the text anywhere in the command (a commit message naming it). It is read
+# FIRST, before anything that can fail: from the parsed segments, and, when the text cannot be parsed, from the
+# fallback pattern below (the same prefix at a command position, or first in a `"command": "` value of hook JSON that
+# could not be read; a quoted `; ALLOW…=1 x` inside a message that also defeats the parser is the bound this accepts).
+_OVERRIDE_AT = re.compile(r"(?:^|[\n;&|(]|\"command\"\s*:\s*\")[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*=[^\s;&|()]*[ \t]+)*" + OVERRIDE
+                          + r"=1[ \t]")
+
+
+def _seg_override(s: _Seg) -> bool:
+    """`ALLOW_CI_OVER_CAPACITY=1` is a leading assignment of this segment."""
+    return any(w.lit == OVERRIDE + "=1" for w in s.words[:_skip(s.words)])
+
+
+def _override(command: str) -> bool:
+    """True when `ALLOW_CI_OVER_CAPACITY=1` is a leading assignment of a segment that spells a start (the hook's answer
+    when the starts could not be listed; otherwise each start carries its own, r2 fold R2-CX-B4)."""
+    try:
+        segs, bad, _ = _parse(command)
+        if not bad:
+            spelled = [s for s in _walk(segs) if has_trigger(s.text)]
+            return any(_seg_override(s) for s in spelled)
+    except Exception:                                            # noqa: BLE001 - a parser crash keeps the fallback
+        pass
+    return bool(_OVERRIDE_AT.search(command))
+
+
+# Task 5 Step 6 (security review), r1 fold (CL-B1, CL-B2, CX-B2, CL-L2): the hook runs BEFORE any permission prompt
+# and its classifier runs git (`rev-parse`, `fetch`, `merge-tree`). A repository's own .git/config can make git run a
+# program, so the gate runs git only in HOME, this hook's own clone, and decides that PER START, on the directory the
+# start resolves to (after `cd` and `git -C`) or the repository it names (`gh -R`): a start not positively home is
+# `unread` (counted, refused at the limit, no reservation, no call; Phase 6 of repo-trust); a start in home is gated whatever directory the session was in. Placing a directory
+# runs no git there: it is home when the nearest ancestor holding a `.git` is one of home's worktrees, compared by
+# device and inode after resolving symlinks (so letter case and links name the same directory). Home itself is read
+# with the hardened git of `child_env` and GIT_HARDENING.
+def _home_git(top: str, *args) -> tuple:
+    try:
+        r = subprocess.run(hardened(["git", "-C", top, *args]), env=child_env(), capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        return None, "", str(exc)
+    return r.returncode, r.stdout, r.stderr
+
+
+def _ident(path: str) -> Optional[tuple]:
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return st.st_dev, st.st_ino
+
+
+def _gh_repo_key(value: Optional[str]) -> Optional[str]:
+    """The `_repo_key` form of a `gh -R` value: `[HOST/]OWNER/REPO` (host GH_HOST, else github.com) or a URL; None
+    for anything else."""
+    if not value:
+        return None
+    if "://" in value:
+        return _repo_key(value)
+    parts = value.split("/")
+    if len(parts) not in (2, 3) or not all(re.fullmatch(r"[A-Za-z0-9._-]+", p) for p in parts):
+        return None
+    key = "/".join(([os.environ.get("GH_HOST") or "github.com"] if len(parts) == 2 else []) + parts).lower()
+    return key[:-4] if key.endswith(".git") else key
+
+
+def _is_git_dir(p: str) -> bool:
+    """`p` is itself a git directory by git's own test (`is_git_directory`): a `HEAD` file plus `objects/` and `refs/`
+    directories. Read from the file system only; an unreadable entry reads as absent."""
+    head = os.path.join(p, "HEAD")
+    return ((os.path.isfile(head) or os.path.islink(head)) and os.path.isdir(os.path.join(p, "objects"))
+            and os.path.isdir(os.path.join(p, "refs")))
+
+
+def _pointer(f: str, base: str, prefix: str = "") -> Optional[str]:
+    """The path a git pointer FILE names (a `.git` file's `gitdir: <path>`, or a worktree record's `gitdir` or
+    `commondir`), resolved against `base` when relative and through symlinks; None when it cannot be read. Read as git
+    reads one: the record ends at its last line break. Only this file is opened; no git runs."""
+    try:
+        fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK)       # never blocks on a FIFO someone left in its place
+        try:
+            raw = os.read(fd, 4097) if stat.S_ISREG(os.fstat(fd).st_mode) else b""
+        finally:
+            os.close(fd)
+        text = raw.decode()
+    except (OSError, ValueError):
+        return None
+    text = text.rstrip("\r\n")
+    if len(raw) > 4096 or not text.startswith(prefix) or "\n" in text or "\0" in text:
+        return None
+    text = text[len(prefix):]
+    if not text:
+        return None
+    try:
+        return os.path.realpath(os.path.join(base, text))
+    except (OSError, ValueError):
+        return None
+
+
+def _home_roots(listing: str, common: str) -> frozenset:
+    """The identities of home's worktrees from `git worktree list --porcelain -z` run in home, keeping a listed path
+    only when what is NOW there belongs to home (r5 fold R5-CL-B1: a worktree deleted by hand leaves its record, and
+    an unrelated repository can later sit at that path). Decided from files only, never by running git there: the
+    path's `.git` is home's common directory (the main checkout), or it is a `gitdir:` file naming a record in home's
+    `worktrees/` whose own `gitdir` names this path's `.git` back and whose `commondir` resolves (against the record)
+    to home's common directory (r6 fold R6-CX-B1: git takes the repository from that file, so a foreign or missing one
+    is not home). A record git marks prunable is dropped."""
+    common = os.path.realpath(common)
+    roots = set()
+    for rec in listing.split("\0\0"):
+        fields = [f for f in rec.split("\0") if f]
+        paths = [f[len("worktree "):] for f in fields if f.startswith("worktree ")]
+        if len(paths) != 1:
+            continue
+        if any(f == "prunable" or f.startswith("prunable ") for f in fields):
+            continue                                       # git itself says this record's worktree is gone
+        dotgit = os.path.join(paths[0], ".git")
+        try:
+            if os.path.isdir(dotgit):
+                gd = os.path.realpath(dotgit)
+            elif os.path.isfile(dotgit):
+                gd = _pointer(dotgit, paths[0], "gitdir: ")
+            else:
+                gd = None
+        except (OSError, ValueError):
+            gd = None
+        if gd is None:
+            continue
+        if gd == common:                                   # the main checkout: its .git IS home's common directory
+            ident = _ident(paths[0])
+        elif (os.path.dirname(gd) == os.path.join(common, "worktrees")
+              and _pointer(os.path.join(gd, "gitdir"), gd) == os.path.realpath(dotgit)
+              and _pointer(os.path.join(gd, "commondir"), gd) == common):
+            ident = _ident(paths[0])                       # a linked worktree whose record names it back and home
+        else:
+            ident = None
+        if ident is not None:
+            roots.add(ident)
+    return frozenset(roots)
+
+
+class Home:
+    """This gate's own clone: `top` (where the hook runs git when the session is elsewhere), the identities of its
+    worktrees, and the repository its origin names (None when it cannot be read)."""
+    def __init__(self, top: str, roots: frozenset, repo: Optional[str]):
+        self.top, self.roots, self.repo = top, roots, repo
+
+    @classmethod
+    def of(cls, top: Optional[str] = None) -> "Home":
+        """Home from CLAUDE_PROJECT_DIR (else this script's checkout); CannotRun when its worktrees cannot be read."""
+        top = top or os.environ.get("CLAUDE_PROJECT_DIR") or str(ROOT)
+        rc, out, err = _home_git(top, "worktree", "list", "--porcelain", "-z")
+        crc, common, cerr = _home_git(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        roots = _home_roots(out, common.rstrip("\n")) if rc == 0 and crc == 0 and common.strip() else frozenset()
+        err = err if rc != 0 else cerr
+        if not roots:
+            raise CannotRun(f"this repository's checkouts could not be read in {top}: "
+                            f"{' '.join(str(err).split())[:200] or 'git listed none'}")
+        rc, out, _ = _home_git(top, "remote", "get-url", "origin")
+        return cls(top, roots, _repo_key(out) if rc == 0 else None)
+
+    def holds(self, path: str) -> bool:
+        """`path` is in one of home's worktrees: the NEAREST repository boundary above it (itself first) is one of
+        them. A boundary is found as git's own discovery finds one, without running git (r4 fold R4-CX-B1: git would
+        run with a foreign repository as its repository): a directory holding `.git` (a directory or a file), or one
+        that is itself a git directory (a bare repository). So a bare repository nested in a home worktree is not
+        home; a miss is `unread`, the safe direction."""
+        try:
+            p = os.path.realpath(path)
+        except (OSError, ValueError):
+            return False
+        while True:
+            if os.path.lexists(os.path.join(p, ".git")) or _is_git_dir(p):
+                return _ident(p) in self.roots
+            parent = os.path.dirname(p)
+            if parent == p:
+                return False
+            p = parent
+
+    def names(self, value: Optional[str]) -> Optional[bool]:
+        """Whether a `gh -R` value names home's repository; None when either side cannot be read."""
+        key = _gh_repo_key(value)
+        return None if key is None or self.repo is None else key == self.repo
+
+
+def hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
+         limit: Optional[int] = None, ci_yml: Optional[Path] = None, home: Optional[str] = None) -> str:
+    """`--hook`: the PreToolUse JSON in, the answer's JSON text out ("" prints nothing). Every path ends in
+    `_answer_of`: the override is read FIRST, so no failure after it can lose it. `home`: this gate's clone (default
+    CLAUDE_PROJECT_DIR); every call runs there or in a directory it holds."""
+    ok, command, cwd, tool_use_id, tool_name = _hook_input(text)
+    override = _override(command) if ok else bool(_OVERRIDE_AT.search(command))   # unread JSON: the pattern only
+    try:
+        if isinstance(tool_name, str) and tool_name != "Bash":
+            return ""
+        if not has_trigger(command):
+            return ""                                             # P4: nothing parsed, nothing run, nothing printed
+        starts, reason, place = "some", "", None
+        if not ok:
+            starts = "unknown"
+        else:
+            try:
+                place = Home.of(home)
+            except CannotRun as exc:
+                reason = " ".join(str(exc).split())[:400]
+            try:
+                counting = [s for s in _parsed_starts(command, ci_yml, cwd, place) if s.counts]
+                if not counting:
+                    starts = "none"                               # nothing counts
+                else:
+                    override = all(s.override for s in counting)  # r2 fold (R2-CX-B4): each start's own prefix
+            except Exception as exc:                             # noqa: BLE001 - a parser crash is UNKNOWN (row 27)
+                starts, reason = "unknown", _crash(exc)
+        outcome, lines = "CANNOT", []
+        if starts == "some" and place is not None:
+            if cwd is None:
+                reason = "the hook input names no working directory"
+            else:
+                at = cwd if place.holds(cwd) else place.top       # a start in home from outside runs in home
+                try:
+                    outcome, _, lines = reserve_command(       # each start carries its own override (R2-CX-B4)
+                        command, cwd, run_of(at), time.time() if now is None else now, False,
+                        os.path.basename(cwd), tool_use_id, limit, ci_yml=ci_yml, home=place, start=at)
+                except CannotRun as exc:
+                    reason = " ".join(str(exc).split())[:400]
+                except Exception as exc:                         # noqa: BLE001 - a crash is CANNOT RUN (row 15)
+                    reason = _crash(exc)
+        answer = _answer_of(starts, outcome, override, lines, reason)
+    except Exception as exc:                                     # noqa: BLE001 - the last net: still one mapping
+        answer = _answer_of("unknown", "CANNOT", override, [], _crash(exc))
+    return "" if answer is None else json.dumps(answer, ensure_ascii=False)
+
+
+def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
+              err=lambda line: print(line, file=sys.stderr), home: Optional[str] = None) -> None:
+    """`--fail-hook` (P15, measured in Step 1): the PostToolUseFailure JSON in. A failed command that held exactly ONE
+    counting start (in home, placed per start as `hook` places it: CL-L2) releases every reservation carrying its
+    `tool_use_id`; a compound command's reservations stay to RESERVATION_TTL_S (its first part may have started).
+    Prints nothing on stdout; a failure is one stderr line."""
+    try:
+        ok, command, cwd, tool_use_id, _ = _hook_input(text)
+        if not ok or tool_use_id is None or cwd is None or not has_trigger(command):
+            return None
+        place = Home.of(home)
+        if sum(1 for s in _parsed_starts(command, None, cwd, place) if s.counts) != 1:
+            return None                                          # none, or several
+        at = cwd if place.holds(cwd) else place.top
+
+        def edit(held):
+            kept = [r for r in held if r.tool_use_id != tool_use_id]
+            return (len(kept) != len(held)), (kept if len(kept) != len(held) else None)
+        with_reservation(common_dir(at, run_of(at)), time.time() if now is None else now, edit)
+    except Exception as exc:                                     # noqa: BLE001 - never a traceback from a hook
+        err(f"ci-capacity --fail-hook: NOT RUN — {_crash(exc) if not isinstance(exc, CannotRun) else exc}. The "
+            "reservation lives to its expiry; release it with python3 scripts/ci-capacity.py --release <id>.")
+    return None
+
+
 # --- self-test --------------------------------------------------------------------------------------------
 
 # The suite runs as PARTS that share nothing (S1 Task 4 speed fold): each part builds its own fixtures in its own
@@ -2259,7 +2693,7 @@ def _command(argv: list, cwd: str, run: Run, now: float, override: bool, out, li
 # relayed is a FAILED case of its own (its later cases are NOT RUN). `--part all` runs every case in order in one
 # process, for a human; it relays nothing.
 MUTATION_EARLY_STOP = True
-SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e")
+SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e", "t5a", "t5b")
 SELF_TEST_PART_TIMEOUT_S = 900
 SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
 CASE_RELAY = "ci-capacity case "                                # a child's one line per case: this, then JSON
@@ -2298,22 +2732,30 @@ def _pump(part, proc, q) -> None:
     q.put((part, None))
 
 
-def _self_test_parts(st) -> None:
+def _exit_status(proc) -> int:
+    """A part's exit status WITHOUT reaping it (WNOWAIT): its pid stays a zombie, so the process group `_end_groups`
+    signals next is still this part's, never a reused pid (Task 5, carry-over R3-CL-L1 of Task 4)."""
+    info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+    return info.si_status if info.si_code == os.CLD_EXITED else -info.si_status
+
+
+def _self_test_parts(st, parts: tuple = SELF_TEST_PARTS, argv_of: Optional[Callable] = None) -> None:
     """Each part as its own child process (its own session), all at once; every case each one relays is recorded
     here as it arrives. Whatever ends this (the last part, a stop, a crash), every child's group is ended and
     reaped before it returns."""
     import queue
     import threading
     script = str(Path(__file__).resolve())
+    argv_of = argv_of or (lambda part: [sys.executable, script, "--self-test", "--part", part])
     q, procs, seen, tally = queue.Queue(), {}, {}, {}
     try:
-        for part in SELF_TEST_PARTS:
-            proc = subprocess.Popen([sys.executable, script, "--self-test", "--part", part], stdout=subprocess.PIPE,
+        for part in parts:
+            proc = subprocess.Popen(argv_of(part), stdout=subprocess.PIPE,
                                     stdin=subprocess.DEVNULL, text=True, start_new_session=True,
                                     env={**os.environ, BASH_CACHE_ENV: str(_BASH_CACHE)})
             procs[part], seen[part] = proc, [0, 0]
             threading.Thread(target=_pump, args=(part, proc, q), daemon=True).start()
-        live, deadline = set(SELF_TEST_PARTS), time.monotonic() + SELF_TEST_PART_TIMEOUT_S
+        live, deadline = set(parts), time.monotonic() + SELF_TEST_PART_TIMEOUT_S
         while live:
             try:
                 part, line = q.get(timeout=max(0.0, deadline - time.monotonic()))
@@ -2324,7 +2766,7 @@ def _self_test_parts(st) -> None:
                 return
             if line is None:
                 live.discard(part)
-                rc, m = procs[part].wait(), tally.get(part)
+                rc, m = _exit_status(procs[part]), tally.get(part)
                 ok, ran = seen[part]
                 if m is None or (int(m[1]), int(m[2])) != (ok, ran) or rc != (0 if ok == ran else 1):
                     st.record(f"part {part} finished", False, f"exit {rc}, {ran} case(s) relayed, tally "
@@ -2343,13 +2785,18 @@ def _self_test_parts(st) -> None:
         _end_groups(procs.values())
 
 
-def _end_groups(procs) -> None:
+def _end_groups(procs, kill: Callable = os.killpg) -> None:
     """r2 fold (R2-CX-M1): SIGKILL every STARTED part's process group, its leader exited or not (a part that crashed
     leaves what it started, row 17's lock holder among them, in its group), then reap each leader. A group already
-    gone is the normal case, never an error."""
+    gone, or one this process may not signal, is never an error. Task 5 (carry-over R3-CL-L1 of Task 4): a leader
+    already REAPED (`returncode` set) is skipped, since its pid may belong to another process by now; an exited but
+    unreaped leader (`_exit_status` reads it with WNOWAIT) still holds its pid, so its group is signalled."""
+    procs = list(procs)
     for proc in procs:
+        if proc.returncode is not None:
+            continue
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            kill(proc.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
     for proc in procs:
@@ -2376,7 +2823,7 @@ def _self_test_body(state, part=None) -> None:
         return Start(kind, "feat", None, counts, frozenset())
 
     if part not in ("all", "t12"):                                  # a Task 3 or Task 4 part
-        (_task3_cases if part.startswith("t3") else _task4_cases)(case, part)
+        {"t3": _task3_cases, "t4": _task4_cases, "t5": _task5_cases}[part[:2]](case, part)
         return None
 
     # rows 1-3: what is heavy
@@ -2423,7 +2870,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 44, read from the workflow", ci_heavy_jobs(ci_text), 44)
+    case("row 9: verify + ci.yml's shard list is 59, read from the workflow", ci_heavy_jobs(ci_text), 59)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -2454,18 +2901,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 44)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 59)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 45
-    case("row 9: a table whose 44 became 45 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 45, workflow 44"])
-    case("row 9: a shard added to ci.yml's list is drift on the 44",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 60
+    case("row 9: a table whose 59 became 60 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 60, workflow 59"])
+    case("row 9: a shard added to ci.yml's list is drift on the 59",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 44, workflow 45"])
+         ["heavy_jobs_per_heavy_run: table 59, workflow 60"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -2734,6 +3181,7 @@ def _self_test_body(state, part=None) -> None:
     if part == "all":
         _task3_cases(case, part)
         _task4_cases(case, part)
+        _task5_cases(case, part)
     return None
 
 
@@ -3213,8 +3661,8 @@ def _task3_cases(case, part: str = "all") -> None:
         case("row 11: a push to $BR is unresolved", counts_doubt(cl(push + ' origin "$BR"')), True)
         case("row 11: a push in a subshell is unresolved", counts_doubt(cl(f"(cd x; {push})")), True)
         case("row 11: a push in backticks is unresolved", counts_doubt(cl(f"`{push}`")), True)
-        case("row 12: the override prefix does not hide the push", cl("ALLOW_CI_OVER_CAPACITY=1 " + push + " origin feat"),
-             [P5])
+        case("row 12: the override prefix does not hide the push, and marks it as its own (r2 fold R2-CX-B4)",
+             cl("ALLOW_CI_OVER_CAPACITY=1 " + push + " origin feat"), [P5._replace(override=True)])
         case("row 13: a push to a branch with no pull request does not count",
              [s.counts for s in cl(push + " origin nopr")], [False])
         case("row 13: a push to the default branch does not count", [s.counts for s in cl(push + " origin master")],
@@ -3504,7 +3952,8 @@ def _task3_cases(case, part: str = "all") -> None:
         allowed = [push + " origin feat", push + " origin +feat", push + " origin refs/heads/feat", push + " origin feat:feat",
                    push + " origin HEAD:feat", push + " origin HEAD", push + " origin HEAD:refs/heads/feat",
                    "git add x && " + push + " origin feat", "ALLOW_CI_OVER_CAPACITY=1 command " + push + " -u origin feat"]
-        case("fold r1: each allow-listed shape replaces its own run", [cl(c) for c in allowed], [[P5]] * len(allowed))
+        case("fold r1: each allow-listed shape replaces its own run", [cl(c) for c in allowed],
+             [[P5]] * (len(allowed) - 1) + [[P5._replace(override=True)]])
         case("fold r1: a delete by --delete does not count", [s.counts for s in cl(push + " --delete origin feat")], [False])
         gone = {"pushd ../w2 && gh pr create --fill": "pushd", "builtin cd ../w2 && gh pr create --fill": "builtin cd"}
         for c, what in gone.items():
@@ -3705,7 +4154,13 @@ def _bash_answers(kind: str, cmds: list, one) -> list:
     return out
 
 
-_STUB = '#!/bin/sh\nprintf "%%s %%s\\n" %s "$1" >> "%s"\n'
+# r1 fold (Codex's row-44 timeout): ONE stub per name per `_rows_44_45` call, logging to the worker's own $STUB_LOG.
+# Measured 12-05: macOS scans an executable on its FIRST exec, one at a time system-wide, so 64 freshly written stubs
+# exec'd at once took 21-23 s (median 11 s) while one stub exec'd 64 times took 0.04 s. The old stub was rewritten in
+# every worker's directory, so under 4 concurrent suites every worker's first command waited past its 10 s guard
+# (32 timeouts per copy, 8 of 8 runs red). The guard is not lengthened: the stubs are written and exec'd once, serially,
+# before the pool starts.
+_STUB = '#!/bin/sh\nprintf "%%s %%s\\n" %s "$1" >> "$STUB_LOG"\n'
 
 
 def _rows_44_45() -> dict:
@@ -3774,18 +4229,14 @@ def _rows_44_45() -> dict:
         return ": " + cmd if rng.random() < 0.5 else 'x="' + cmd.replace('"', BS + '"') + '"'
 
     def started(cmd, d):
-        """The fenced `fuzz` loop body: whether a stub logged `gh …` or `git push`."""
+        """The fenced `fuzz` loop body: whether a stub logged `gh …` or `git push`. The stubs live in `stubs`, written
+        and exec'd once before any worker runs (see _STUB); the log is the worker's own."""
         log = os.path.join(d, "log")
-        for name in ("gh", "git"):
-            stub = os.path.join(d, name)
-            if not os.path.exists(stub):
-                with open(stub, "w") as f:
-                    f.write(_STUB % (name, log))
-                os.chmod(stub, 0o755)
         if os.path.exists(log):
             os.remove(log)
-        subprocess.run(["/bin/bash", "-c", cmd], env={"PATH": d + ":/bin:/usr/bin", "HOME": d}, cwd=d, timeout=10,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["/bin/bash", "-c", cmd], env={"PATH": stubs + ":/bin:/usr/bin", "HOME": d, "STUB_LOG": log},
+                       cwd=d, timeout=10, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
         ran = open(log).read().split(NL) if os.path.exists(log) else []
         return any(r.startswith("gh ") or r == "git " + P for r in ran)
 
@@ -3839,13 +4290,25 @@ def _rows_44_45() -> dict:
                   % (len(cases), len(lost) + extra, len(lost), lost[:5]))
         return not lost
 
+    import shutil
+    import tempfile
+    stubs = tempfile.mkdtemp()
     res = {}
-    for k, fn in (("base", lambda: fuzz(False, 2000, 811)), ("ext", lambda: fuzz(True, 3000, 1111)),
-                  ("diff", differential)):
-        try:
-            res[k] = fn()
-        except Exception as exc:                                        # noqa: BLE001 - the case reports it
-            res[k] = f"raised {type(exc).__name__}: {exc}"
+    try:
+        for name in ("gh", "git"):
+            with open(os.path.join(stubs, name), "w") as f:
+                f.write(_STUB % (name,))
+            os.chmod(os.path.join(stubs, name), 0o755)
+            subprocess.run([os.path.join(stubs, name), "warm"], env={"STUB_LOG": os.devnull}, timeout=120,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for k, fn in (("base", lambda: fuzz(False, 2000, 811)), ("ext", lambda: fuzz(True, 3000, 1111)),
+                      ("diff", differential)):
+            try:
+                res[k] = fn()
+            except Exception as exc:                                    # noqa: BLE001 - the case reports it
+                res[k] = f"raised {type(exc).__name__}: {exc}"
+    finally:
+        shutil.rmtree(stubs, ignore_errors=True)
     return res
 
 
@@ -3974,23 +4437,28 @@ def _task4_cases(case, part: str = "all") -> None:
         # LOCK_DEADLINE_S, so the case waits seconds, not the production quarter minute (S1 Task 4 speed fold).
         # `_locked` reads the module's LOCK_DEADLINE_S when it is called, so the wait below is measured against the
         # deadline this process was given; nothing in the production entry reads D17.
+        # Task 5 Step 6 (deflake): the wait is timed INSIDE the child, around `main` alone, and reported on stderr.
+        # Timed from the parent it also held the interpreter's start and the module's load, which under four
+        # concurrent copies of this suite passed the 8 s margin (3 of 4 runs measured) while the lock wait was right.
         D17 = 2.0
-        asker17 = ("import importlib.util, sys\n"
+        asker17 = ("import importlib.util, sys, time\n"
                    "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
                    "s.loader.exec_module(m)\n"
                    "m.LOCK_DEADLINE_S = float(sys.argv[2])\n"
-                   "sys.exit(m.main(sys.argv[3:]))\n")
+                   "t0 = time.monotonic(); rc = m.main(sys.argv[3:])\n"
+                   "print('\\nmain-waited %r' % (time.monotonic() - t0), file=sys.stderr)\n"
+                   "sys.exit(rc)\n")
 
         def ask17():
-            t0 = time.monotonic()
             try:
                 r = subprocess.run([sys.executable, "-c", asker17, script, str(D17), "--ask", "pr-create", "--branch",
                                     "a"], cwd=r17, env=env(empty), capture_output=True, text=True,
                                    stdin=subprocess.DEVNULL, timeout=D17 + 20)
                 got17["r"] = r.returncode, r.stdout + r.stderr
+                m17 = re.search(r"^main-waited (\S+)$", r.stderr, re.M)
+                got17["s"] = float(m17.group(1)) if m17 else -1
             except subprocess.TimeoutExpired:
-                got17["r"] = "timeout", ""
-            got17["s"] = time.monotonic() - t0
+                got17["r"], got17["s"] = ("timeout", ""), -1
         th17 = threading.Thread(target=ask17)
         th17.start()
 
@@ -4016,15 +4484,28 @@ def _task4_cases(case, part: str = "all") -> None:
             g(p, "worktree", "add", "-q", str(T / f"r3-{i}-wt"))
             pairs.append((p, T / f"r3-{i}-wt"))
 
+        # Task 5 Step 6 (deflake): each ask is the real CLI's `main`, through row 17's shim, with the lock deadline
+        # and the invocation deadline set to D3 instead of the production 15 s and 40 s. Measured: under four
+        # concurrent copies of this suite (12 cores) the winner held the lock past 15 s, so the loser exited 2
+        # (CANNOT RUN naming the lock) and the repeat read [0, 2]: the lock DID serialise them, a wall-clock deadline
+        # expired under load. The deadline is row 17's subject, not this row's; this row asserts the loser waits
+        # and then READS the winner's reservation (rc 1). With the flock removed or made shared both still admit.
+        D3 = 120.0
+        asker3 = ("import importlib.util, sys\n"
+                  "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
+                  "s.loader.exec_module(m)\n"
+                  "m.LOCK_DEADLINE_S = float(sys.argv[2])\n"
+                  "sys.exit(m.main(sys.argv[3:], run=m.deadline_run(float(sys.argv[2]))))\n")
+
         def start(cwd):
-            return subprocess.Popen([sys.executable, script, "--ask", "pr-create", "--branch", cwd.name], cwd=cwd,
-                                    env=env(empty), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                    stdin=subprocess.DEVNULL)
+            return subprocess.Popen([sys.executable, "-c", asker3, script, str(D3), "--ask", "pr-create", "--branch",
+                                     cwd.name], cwd=cwd, env=env(empty), stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         procs = [(start(a), start(b)) for a, b in pairs]
         rcs = []
         for a, b in procs:
             try:
-                rcs.append(sorted((a.wait(timeout=60), b.wait(timeout=60))))
+                rcs.append(sorted((a.wait(timeout=2 * D3 + 20), b.wait(timeout=2 * D3 + 20))))
             except subprocess.TimeoutExpired:
                 a.kill(), b.kill()
                 rcs.append("timeout")
@@ -4546,11 +5027,15 @@ def _task4_cases(case, part: str = "all") -> None:
 
     if own("t4e"):
         # ---- R1-CX-M2: two real processes race on the HOOK path, against one lock ----
+        # The loser waits on the winner's lock: under load the winner can hold it past LOCK_DEADLINE_S and the
+        # loser ends CANNOT RUN (rc 2), not REFUSE (Step 6: 1 in 6 suites at load ~160, the cause row 3 had), so the
+        # racers get the long deadline row 3's asker3 uses; the race itself is unchanged.
         racer = ("import importlib.util, sys\n"
                  "s = importlib.util.spec_from_file_location('cc', sys.argv[1]); m = importlib.util.module_from_spec(s)\n"
                  "s.loader.exec_module(m)\n"
+                 "m.LOCK_DEADLINE_S = 120.0\n"
                  "try:\n"
-                 "    v = m.reserve_command('gh pr create --fill', sys.argv[2], m.deadline_run(), float(sys.argv[3]), "
+                 "    v = m.reserve_command('gh pr create --fill', sys.argv[2], m.deadline_run(120.0), float(sys.argv[3]), "
                  "False, 'race', None, 1, ci_yml=sys.argv[4])[0]\n"
                  "except Exception as e:\n"
                  "    print(e); sys.exit(2)\n"
@@ -4571,7 +5056,7 @@ def _task4_cases(case, part: str = "all") -> None:
         hrcs = []
         for a_, b_ in hprocs:
             try:
-                hrcs.append(sorted((a_.wait(timeout=60), b_.wait(timeout=60))))
+                hrcs.append(sorted((a_.wait(timeout=260), b_.wait(timeout=260))))
             except subprocess.TimeoutExpired:
                 a_.kill(), b_.kill()
                 hrcs.append("timeout")
@@ -4586,7 +5071,7 @@ def _task4_cases(case, part: str = "all") -> None:
                    "sys.exit(7)\n")
         leader = subprocess.Popen([sys.executable, "-c", crasher, str(gpid)], start_new_session=True,
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        lrc = leader.wait(timeout=60)
+        lrc = _exit_status(leader)                                   # Task 5: unreaped, so its group is still its own
         gc = int(gpid.read_text())
 
         def alive(pid):
@@ -4610,7 +5095,12 @@ def _task4_cases(case, part: str = "all") -> None:
         after = alive(gc)
         if after:
             os.kill(gc, signal.SIGKILL)
-        again = safe(_end_groups, [leader])
+
+        def gone(pid, sig):                                         # Task 5: the reaped leader above is skipped (L1),
+            raise ProcessLookupError("injected: the group is gone")  # so a group already gone is injected
+        spent = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        again = safe(_end_groups, [spent], gone)
         case("T4 fold R2-M1: a part whose leader crashed (exit 7) while its grandchild sleeps: the cleanup ends the "
              "grandchild, and a group already gone is no error",
              (lrc, before, after, again), (7, True, False, None))
@@ -4627,9 +5117,1349 @@ def _task4_cases(case, part: str = "all") -> None:
     shutil.rmtree(T, ignore_errors=True)
 
 
+_FAKE_GH5 = '''#!{py}
+import json, os, sys
+log = os.environ.get("CI_CAP_CWDLOG")
+if log:
+    with open(log, "a") as f:
+        f.write(os.getcwd() + "\\n")
+a = sys.argv[1:]
+if a[:2] == ["pr", "list"]:
+    k = "prs"
+elif "--status" in a:
+    k = a[a.index("--status") + 1]
+else:
+    k = "recent"
+d = json.load(open(os.environ["CI_CAP_FAKE"]))
+if d.get("fail"):
+    sys.stderr.write("HTTP 502\\n")
+    sys.exit(1)
+rows = d.get("prs", []) if k == "prs" else [r for r in d.get("runs", []) if k == "recent" or r["status"] == k]
+print(json.dumps(rows))
+'''
+
+_WRAPPER_MUTANT = ("if [ $rc -eq 0 ]; then", "if true; then")   # plan Task 5 Step 6: the wrapper passes stdout on
+
+
+def _task5_cases(case, part: str = "all") -> None:
+    """Task 5: the hook, the refusal and the override. Part t5a calls `answer` (through `hook`) in this process with an
+    injected `gh`, over real git fixtures; part t5b runs the REAL wrapper and script as processes with a fake `gh`
+    executable, and holds the carry-overs (the hook's cwd reaches `gh`; the self-test's process-group cleanup)."""
+    import shutil
+    import tempfile
+
+    def own(name):
+        return part in ("all", name)
+
+    T = Path(tempfile.mkdtemp())
+    AT = 1796346000.0
+    P = "pu" + "sh"
+    push = "git " + P
+
+    def g(cwd, *a):
+        r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
+                           cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        if r.returncode:
+            raise RuntimeError(f"fixture: git {' '.join(a)}: {r.stderr.strip()}")
+        return r.stdout.strip()
+
+    def stamp(t):
+        return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def row(rid, branch, status="in_progress", sha="c" * 40, created=AT - 1000, event="pull_request"):
+        return {"databaseId": rid, "workflowName": "CI", "event": event, "headBranch": branch, "headSha": sha,
+                "status": status, "conclusion": "success" if status == "completed" else "", "createdAt": stamp(created)}
+
+    def safe(f, *a, **k):
+        try:
+            return f(*a, **k)
+        except Exception as exc:                                    # noqa: BLE001 - a case reports any raise
+            return ("raised", type(exc).__name__, str(exc))
+
+    # ---- the world: one origin, the working clone w (on feat), w3 (on third), w4 (origin named as GitHub) ----
+    origin, w, w3, w4 = T / "origin.git", T / "w", T / "w3", T / "w4"
+    g(T, "init", "-q", "--bare", "-b", "master", str(origin))
+    g(T, "init", "-q", "-b", "master", str(w))
+    (w / "a.txt").write_text("one\n")
+    g(w, "add", "a.txt")
+    g(w, "commit", "-q", "-m", "A")
+    for b in ("feat", "other", "zzz", "nopr", "seven", "cfl"):
+        g(w, "checkout", "-q", "-b", b, "master")
+        name = "a.txt" if b == "cfl" else f"{b}.txt"
+        (w / name).write_text(b + "\n")
+        g(w, "add", name)
+        g(w, "commit", "-q", "-m", b)
+    g(w, "checkout", "-q", "master")
+    (w / "a.txt").write_text("two\n")
+    g(w, "commit", "-q", "-am", "two")                               # cfl now conflicts with master
+    g(w, "checkout", "-q", "-b", "mrg", "cfl")
+    g(w, "merge", "-q", "-X", "theirs", "-m", "merge master", "master")   # a merge commit that resolves it: clean
+    g(w, "checkout", "-q", "master")
+    g(w, "remote", "add", "origin", str(origin))
+    g(w, P, "-q", "origin", "master", "feat", "other", "zzz", "nopr", "seven", "cfl", "mrg")
+    g(w, "fetch", "-q", "origin")
+    g(w, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    g(w, "checkout", "-q", "feat")
+    g(T, "clone", "-q", str(origin), str(w3))
+    g(w3, "checkout", "-q", "-b", "third")
+    g(T, "clone", "-q", str(origin), str(w4))
+    g(w4, "checkout", "-q", "feat")
+    g(w4, "remote", "set-url", "origin", "https://github.com/owner/repo")
+    sha = {b: g(w, "rev-parse", b) for b in ("feat", "other", "zzz", "seven", "mrg")}
+    ci = T / "ci.yml"
+    ci.write_text("name: CI\non:\n  pull_request:\n    branches: [master]\njobs:\n  t:\n    runs-on: ubuntu-latest\n")
+
+    def prow(n, branch, mergeable=None):
+        d = {"number": n, "headRefName": branch, "headRefOid": sha.get(branch, "d" * 40), "baseRefName": "master"}
+        if mergeable is not None:
+            d["mergeable"] = mergeable
+        return d
+
+    PRS = [prow(5, "feat"), prow(7, "seven"), prow(8, "other"), prow(9, "zzz"), prow(10, "mrg"), prow(11, "cfl")]
+    AT_LIMIT = [row(80, "zzz"), row(81, "other", status="completed", created=AT - 5000)]
+    state = {"runs": [], "prs": PRS, "fail": False, "nofetch": False}
+    calls = []
+
+    def frun(argv):
+        calls.append(list(argv))
+        if argv[:1] == ["git"]:
+            if state["nofetch"] and "fetch" in argv:
+                return 1, "", "no network in a case"
+            r = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            return r.returncode, r.stdout, r.stderr
+        if state["fail"]:
+            return 1, "", "HTTP 502"
+        if argv[:3] == ["gh", "pr", "list"]:
+            return 0, json.dumps(state["prs"]), ""
+        k = argv[argv.index("--status") + 1] if "--status" in argv else None
+        return 0, json.dumps([r for r in state["runs"] if k is None or r["status"] == k]), ""
+
+    def setw(runs=(), prs=PRS, fail=False):
+        state.update(runs=list(runs), prs=prs, fail=fail)
+
+    def resfile(p):
+        return Path(g(p, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "concurrency" / RESERVATIONS
+
+    def fresh(p, text="[]"):
+        f = resfile(p)
+        shutil.rmtree(f.parent, ignore_errors=True)
+        f.parent.mkdir(parents=True)
+        f.write_text(text)
+
+    def w_body():                                                   # every case reads w's file
+        try:
+            return resfile(w).read_text()
+        except OSError:
+            return None
+
+    def recs(p):
+        try:
+            return json.loads(resfile(p).read_text())
+        except (OSError, ValueError):
+            return None
+
+    def home_of(c):
+        """The fixtures' home: the clone (w3 or w4) holding cwd, else w. Each fixture clone stands for this hook's
+        home in its own cases; a cwd anywhere else (row 33's foreign repository) is judged against w."""
+        return str(next((h for h in (w3, w4) if str(c) == str(h) or str(c).startswith(str(h) + os.sep)), w))
+
+    def H(cmd, cwd=w, tuid="tu1", tool="Bash"):
+        return json.dumps({"session_id": "s", "hook_event_name": "PreToolUse", "tool_name": tool, "cwd": str(cwd),
+                           "tool_use_id": tuid, "tool_input": {"command": cmd}})
+
+    def hk(cmd, cwd=w, limit=1, run=None, tuid="tu1", now=AT, text=None):
+        return safe(hook, H(cmd, cwd, tuid) if text is None else text, run_of=lambda c: run or frun, now=now,
+                    limit=limit, ci_yml=ci, home=home_of(cwd))
+
+    def kind(out):
+        """("none",) for no output, ("deny", reason), ("admit", context), or what was wrong with it."""
+        if out == "":
+            return ("none",)
+        if not isinstance(out, str):
+            return out
+        try:
+            d = json.loads(out)["hookSpecificOutput"]
+        except (ValueError, KeyError, TypeError):
+            return ("unparsed", out)
+        if d.get("permissionDecision") == "deny":
+            return ("deny", d.get("permissionDecisionReason"))
+        return ("admit", d.get("additionalContext"))
+
+    def denies_naming(out, *words):
+        k = kind(out)
+        return k[0] == "deny" and all(x in k[1] for x in words)
+
+    if own("t5a"):
+        # rows 1-2: one refusal per refused row of §5.1, naming the pull request in flight and the override
+        setw(AT_LIMIT)
+        refused = ["gh pr create", "gh pr create --draft", "gh pr reopen 7", "gh pr ready 7", "gh run rerun 81",
+                   f"{push} origin other", "gh pr update-branch 7"]
+        got = {}
+        for cmd in refused:
+            fresh(w)
+            got[cmd] = (kind(hk(cmd))[0], w_body())
+        case("T5 row 1: at the limit each refused start of §5.1 is a deny, and nothing is written",
+             got, {cmd: ("deny", "[]") for cmd in refused})
+        setw([])
+        fresh(w)
+        case("T5 row 1 (control): below the limit the same seven are admitted",
+             {cmd: kind(hk(cmd, limit=9))[0] in ("none", "admit") for cmd in refused}, {cmd: True for cmd in refused})
+        setw(AT_LIMIT)
+        fresh(w)
+        out = hk("gh pr create")
+        case("T5 row 2: the refusal is one paragraph naming PR #9 (zzz), run 80, its age and the override",
+             (denies_naming(out, "PR #9", "zzz", "run 80", "1000s old", "ALLOW_CI_OVER_CAPACITY=1",
+                            "This command would start another"), "\n" in (kind(out) + ("", ""))[1]), (True, False))
+
+        # row 3: the override admits, and the reservation is written
+        fresh(w)
+        out = hk("ALLOW_CI_OVER_CAPACITY=1 gh pr create")
+        case("T5 row 3: the override admits at the limit, says so, and writes the reservation",
+             (kind(out)[0], OVERRIDE in str(kind(out)), [(r["kind"], r["tool_use_id"]) for r in recs(w) or []]),
+             ("admit", True, [("pr-create", "tu1")]))
+
+        # r1 fold (CL-L1): the override counts only as an assignment prefixing the start it applies to. The same text
+        # inside a commit message, a quoted argument, or prefixing a command that starts nothing does not admit.
+        not_override = [f'git commit -q --allow-empty -m "{OVERRIDE}=1 x" && gh pr create',
+                        f"echo '; {OVERRIDE}=1 gh' && gh pr create", f"{OVERRIDE}=1 true && gh pr create",
+                        f"gh pr create --title {OVERRIDE}=1"]
+        got = []
+        for cmd in not_override:
+            fresh(w)
+            got.append(denies_naming(hk(cmd), "PR #9"))
+        fresh(w)
+        prefixed = kind(hk(f"git status && FOO=1 {OVERRIDE}=1 gh pr create"))[0]
+        case("T5 r1 fold (CL-L1): the override as a substring (a commit message, a quoted argument, an assignment to "
+             "a command that starts nothing, a title) does not admit: each is a deny naming PR #9; as an assignment "
+             "prefixing the start it admits (control)", (got, prefixed), ([True] * 4, "admit"))
+
+        # row 4: the own-run push (origin names the queried repository; the fetch fails, which counts but keeps the runs
+        # it replaces)
+        saved_repo = os.environ.pop("GH_REPO", None)
+        try:
+            state["nofetch"] = True
+            setw([row(90, "feat", sha=sha["feat"])])
+            fresh(w4)
+            own_run = kind(hk(f"{push} origin feat", cwd=w4))[0]
+            setw([row(80, "zzz")])
+            other_run = kind(hk(f"{push} origin feat", cwd=w4))[0]
+        finally:
+            state["nofetch"] = False
+            if saved_repo is not None:
+                os.environ["GH_REPO"] = saved_repo
+        case("T5 row 4: a push whose only heavy run in flight is its own pull request's is not refused; with another "
+             "pull request's run in flight it is (control)", (own_run, other_run), ("none", "deny"))
+
+        # row 5: a clean merge-commit push to a pull request GitHub calls CONFLICTING, then UNKNOWN
+        got = []
+        for m in ("CONFLICTING", "UNKNOWN"):
+            setw(AT_LIMIT, prs=[prow(9, "zzz"), prow(10, "mrg", m)])
+            fresh(w)
+            got.append(kind(hk(f"{push} origin mrg"))[0])
+        setw([], prs=[prow(9, "zzz"), prow(10, "mrg", "CONFLICTING")])
+        got.append(kind(hk(f"{push} origin mrg"))[0])
+        case("T5 row 5: a clean merge-commit push is denied whether GitHub says CONFLICTING or UNKNOWN; below the "
+             "limit it is admitted (control)", got, ["deny", "deny", "none"])
+
+        # row 6: a push that still conflicts with its base is not refused, and reserves nothing
+        setw(AT_LIMIT)
+        fresh(w)
+        case("T5 row 6: a conflicting push at the limit is not refused and writes nothing; a clean one is (control)",
+             (kind(hk(f"{push} origin cfl"))[0], w_body(), kind(hk(f"{push} origin other"))[0]), ("none", "[]", "deny"))
+
+        # row 7: never refused
+        never = ["gh pr merge 7 --squash", "gh workflow run strace-measure.yml", f"{push} origin nopr",
+                 f"python3 scripts/batch-ci.py plan --{P}"]
+        fresh(w)
+        case("T5 row 7: at the limit a merge, a dispatch, a push with no pull request and batch-ci plan are never "
+             "refused; the file is unchanged", ([kind(hk(c))[0] for c in never], w_body()), (["none"] * 4, "[]"))
+
+        # rows 8-9: gh unreachable
+        setw(AT_LIMIT, fail=True)
+        fresh(w)
+        case("T5 row 8: gh unreachable: gh pr create is the NOT RUN deny", denies_naming(hk("gh pr create"), "NOT RUN",
+             "Treat the count as unknown", "ALLOW_CI_OVER_CAPACITY=1"), True)
+        del calls[:]
+        quiet = [hk("git status"), len(calls), hk("gh pr merge 7 --squash"), hk("gh pr view 7")]
+        case("T5 row 9: gh unreachable and the command starts nothing: stdout empty each time, no run for git status",
+             quiet, ["", 0, "", ""])
+
+        # row 10: gh pr ready reserves nothing
+        setw([])
+        fresh(w)
+        case("T5 row 10: gh pr ready below the limit is admitted and writes no record (P6); gh pr create does "
+             "(control)", (kind(hk("gh pr ready 7"))[0], w_body(), kind(hk("gh pr create"))[0],
+                           [r["kind"] for r in recs(w) or []]), ("none", "[]", "none", ["pr-create"]))
+
+        # row 11: two starts, one refused
+        fresh(w)
+        two = f"{push} origin feat && gh pr create"
+        case("T5 row 11: a push and a pr-create where only the second is over the limit: one deny, the file "
+             "byte-identical; at limit 2 both are admitted (control)",
+             (kind(hk(two))[0], w_body(), kind(hk(two, limit=2))[0], len(recs(w) or [])), ("deny", "[]", "none", 2))
+
+        # row 12: malformed hook JSON, or a tool that is not Bash; exit 0 every time
+        trunc = '{"tool_input": {"command": "gh pr create"'
+        outs = []
+        for text in ("not json", trunc, trunc.replace("gh pr", "ALLOW_CI_OVER_CAPACITY=1 gh pr"),
+                     H("gh pr create", tool="Edit")):
+            lines = []
+            rc = safe(main, ["--hook"], stdin_text=text, now=AT, out=lines.append)
+            outs.append((rc, kind("\n".join(lines))[0], "NOT RUN" in "\n".join(lines)))
+        case("T5 row 12: not JSON: nothing; truncated JSON: the NOT RUN deny; truncated with the override: the NOT RUN "
+             "line admitted; tool Edit: nothing; exit 0 each time",
+             outs, [(0, "none", False), (0, "deny", True), (0, "admit", True), (0, "none", False)])
+
+        # row 14: the hook is registered
+        settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
+
+        def entries(event, name):
+            return [h for grp in settings["hooks"].get(event, []) if grp.get("matcher") == "Bash"
+                    for h in grp["hooks"] if h.get("command", "").endswith(f"run-hook.sh {name}")]
+        pre = entries("PreToolUse", "ci-capacity.sh")
+        post = entries("PostToolUseFailure", "ci-capacity-fail.sh")
+        case("T5 row 14: one PreToolUse Bash entry runs run-hook.sh ci-capacity.sh, no if:, timeout 60; one "
+             "PostToolUseFailure Bash entry runs ci-capacity-fail.sh, no if:, timeout 60 (P15)",
+             ([("if" in h, h.get("timeout")) for h in pre], [("if" in h, h.get("timeout")) for h in post]),
+             ([(False, 60)], [(False, 60)]))
+
+        # row 15: a crash inside step 4 denies a start; row 26: the override passes the same crash
+        g_ = globals()
+
+        def boom(*a, **k):
+            raise RuntimeError("injected")
+
+        def boom_resolved(kind_, args, cwd, ctx, resolve):
+            if resolve:
+                raise RuntimeError("injected in the push classification")
+            return real_gh_start(kind_, args, cwd, ctx, resolve)
+        real_gh_start, real_decide = g_["_gh_start"], g_["decide"]
+        setw([])
+        got15, got26 = [], []
+        for name, fake in (("_gh_start", boom_resolved), ("decide", boom)):
+            g_[name] = fake
+            try:
+                fresh(w)
+                out15 = hk("gh pr create")                           # a crash is not "the command could not be read"
+                got15.append(denies_naming(out15, "NOT RUN", "RuntimeError") and NOT_READ not in str(kind(out15)))
+                out = kind(hk("ALLOW_CI_OVER_CAPACITY=1 gh pr create"))
+                got26.append((out[0], "NOT RUN" in str(out), w_body()))
+            finally:
+                g_["_gh_start"], g_["decide"] = real_gh_start, real_decide
+        case("T5 row 15: an injected RuntimeError in the push classification, then in decide: the NOT RUN deny",
+             got15, [True, True])
+        # a start with no cwd in the hook input cannot be decided: the NOT RUN deny; control: the same input WITH a
+        # cwd admits (nothing in flight), and with the override the no-cwd input admits saying NOT RUN, no write
+        setw([])
+        fresh(w)
+        no_cwd = json.dumps({"tool_name": "Bash", "tool_use_id": "tu1", "tool_input": {"command": "gh pr create"}})
+        ov_cwd = json.dumps({"tool_name": "Bash", "tool_use_id": "tu1",
+                             "tool_input": {"command": "ALLOW_CI_OVER_CAPACITY=1 gh pr create"}})
+        got = (denies_naming(hk("", text=no_cwd), "NOT RUN", "no working directory"),
+               kind(hk("", text=ov_cwd))[0], w_body(), kind(hk("gh pr create"))[0] != "deny")
+        case("T5 row 15b: no cwd in the hook input is the NOT RUN deny; the override admits it with no write; "
+             "with a cwd the same command is not denied", got, (True, "admit", "[]", True))
+
+        def no_runner(c):
+            raise RuntimeError("the runner could not be built")
+        out = safe(hook, H("gh pr create"), run_of=no_runner, now=AT, limit=1, ci_yml=ci, home=str(w))
+        case("T5 row 15c: a runner that crashes is the NOT RUN deny naming RuntimeError, not an unreadable command",
+             (denies_naming(out, "NOT RUN", "RuntimeError"), NOT_READ in str(kind(out))), (True, False))
+
+        def counted_calls(cmd, resolve):
+            calls = []
+
+            def no_call(argv):
+                calls.append(argv[:2])
+                raise CannotRun("this case makes no call")
+            try:
+                got_ = [(x.kind, x.counts) for x in classify(cmd, str(w), [], [], no_call, ci_yml=ci, resolve=resolve)]
+            except CannotRun:
+                got_ = "CannotRun"
+            return got_, len(calls)
+        case("T5 row 15d: the hook's starts step (resolve=False) reads a push and a pr-create by parser alone, making "
+             "no call; with resolve=True the same runner is asked and its failure is CannotRun (control)",
+             [counted_calls(c, r) for c in (push + " origin feat", "gh pr create") for r in (False, True)],
+             [([("push", True)], 0), ("CannotRun", 1), ([("pr-create", True)], 0), ("CannotRun", 1)])
+        lock = resfile(w).parent / "lock"
+        fresh(w)
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+        old_deadline = g_["LOCK_DEADLINE_S"]
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            g_["LOCK_DEADLINE_S"] = 0.3
+            held = (kind(hk("gh pr create")), kind(hk("ALLOW_CI_OVER_CAPACITY=1 gh pr create")))
+        finally:
+            g_["LOCK_DEADLINE_S"] = old_deadline
+            os.close(fd)
+        got26.append((held[1][0], "NOT RUN" in str(held[1]), w_body()))
+        case("T5 row 26: the override passes a crash in the push classification, in decide, and a lock held past its "
+             "deadline: no deny, the NOT RUN line, nothing written",
+             got26, [("admit", True, "[]")] * 3)
+        case("T5 row 26 (control): the held lock without the override is the NOT RUN deny naming the lock",
+             (held[0][0], str(lock) in str(held[0])), ("deny", True))
+
+        # row 17: the deadlines fit the timeout
+        tmo = [h.get("timeout") for h in pre]
+        case("T5 row 17: LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < the settings timeout, and each is the number the "
+             "plan set (15, 40, 60)", (LOCK_DEADLINE_S, INVOCATION_DEADLINE_S, tmo,
+                                       bool(tmo) and LOCK_DEADLINE_S < INVOCATION_DEADLINE_S < tmo[0]),
+             (15, 40, [60], True))
+
+        # row 18: the override passes CANNOT RUN at the hook
+        setw(AT_LIMIT, fail=True)
+        fresh(w)
+        out = kind(hk("ALLOW_CI_OVER_CAPACITY=1 gh pr create"))
+        case("T5 row 18: gh unreachable with the override: no deny, the NOT RUN line on the admit channel, nothing "
+             "written (P12)", (out[0], "NOT RUN" in str(out), "no reservation was written" in str(out), w_body()),
+             ("admit", True, True, "[]"))
+
+        # rows 19-20: --fail-hook (P15 measured, Step 1)
+        setw([])
+        fresh(w)
+        hk("gh pr create", limit=3, tuid="t1")
+        hk(f"{push} origin other", limit=3, tuid="t2")
+        before = sorted(r["tool_use_id"] for r in recs(w) or [])
+        safe(fail_hook, H("gh pr create", tuid="t1"), run_of=lambda c: frun, now=AT, home=str(w))
+        case("T5 row 19: --fail-hook for t1 (one start) releases t1's record and keeps t2's",
+             (before, sorted(r["tool_use_id"] for r in recs(w) or [])), (["t1", "t2"], ["t2"]))
+        fresh(w)
+        hk(two, limit=3, tuid="t3")
+        safe(fail_hook, H(two, tuid="t3"), run_of=lambda c: frun, now=AT, home=str(w))
+        case("T5 row 20: --fail-hook for a compound command keeps both its records",
+             sorted(r["kind"] for r in recs(w) or []), ["pr-create", "push"])
+
+        # row 22: a gh global option reaches the gate. Phase 6 (repo-trust): -R that Home.names does not confirm is unread
+        setw(AT_LIMIT)
+        fresh(w4)
+        fresh(w)
+        at22 = (denies_naming(hk("gh -R owner/repo pr create --fill", cwd=w4), "PR #9"),
+                denies_naming(hk("gh -R owner/repo pr create --fill"), "PR #9", "ALLOW_CI_OVER_CAPACITY=1"))
+        setw([])
+        below22 = []
+        for cmd, at, home_dir in (("gh -R owner/repo pr create --fill", w4, w4), ("gh -R other/x pr create --fill", w4, w4),
+                                  ("gh -R owner/repo pr create --fill", w, w)):
+            fresh(home_dir)
+            below22.append((kind(hk(cmd, cwd=at))[0], len(recs(home_dir) or [])))
+        setw(AT_LIMIT)
+        case("T5 row 22: gh -R owner/repo pr create --fill at the limit is a deny naming PR #9 in the clone whose origin "
+             "is owner/repo (w4), and from w (another origin, so unread) a deny naming PR #9 and the override; below the "
+             "limit the confirmed one reserves in w4, while -R other/x in w4 and -R owner/repo in w write nothing",
+             (at22, below22), ((True, True), [("none", 1), ("none", 0), ("none", 0)]))
+
+        # row 27: a parser crash is UNKNOWN, and the override still passes
+        real_parse = g_["_parse"]
+        g_["_parse"] = boom
+        try:
+            got = [kind(hk("gh pr merge 7 --squash")), kind(hk("ALLOW_CI_OVER_CAPACITY=1 gh pr merge 7 --squash")),
+                   hk("ls")]
+        finally:
+            g_["_parse"] = real_parse
+        case("T5 row 27: a parser crash: gh pr merge is the NOT RUN deny (the stated bound); with the override it is "
+             "admitted with the NOT RUN line; ls prints nothing",
+             (got[0][0], "NOT RUN" in str(got[0]), got[1][0], "NOT RUN" in str(got[1]), got[2]),
+             ("deny", True, "admit", True, ""))
+        case("T5 row 27 (control): without the crash gh pr merge prints nothing", hk("gh pr merge 7 --squash"), "")
+        real_starts = g_["_starts"]
+        g_["_starts"] = boom
+        try:
+            seg = [kind(hk("ALLOW_CI_OVER_CAPACITY=1 echo x && gh pr merge 7 --squash"))[0],
+                   kind(hk("echo x && ALLOW_CI_OVER_CAPACITY=1 gh pr merge 7 --squash"))[0]]
+        finally:
+            g_["_starts"] = real_starts
+        case("T5 row 27 (override reader): when the starts cannot be listed, the override counts only on a segment that "
+             "spells a start: on `echo` it is the NOT RUN deny; on the gh segment it is admitted",
+             seg, ["deny", "admit"])
+
+        # row 28: one mapping, every cell
+        A, D = "admit", "deny"
+        table = {("none", o, v): None for o in ("ADMIT", "REFUSE", "CANNOT") for v in (False, True)}
+        table.update({("some", "ADMIT", False): A, ("some", "ADMIT", True): A, ("some", "REFUSE", False): D,
+                      ("some", "REFUSE", True): A, ("some", "CANNOT", False): D, ("some", "CANNOT", True): A,
+                      ("unknown", "ADMIT", False): D, ("unknown", "REFUSE", False): D,
+                      ("unknown", "CANNOT", False): D, ("unknown", "ADMIT", True): A,
+                      ("unknown", "REFUSE", True): A, ("unknown", "CANNOT", True): A})
+
+        def cell(s, o, v):
+            got = safe(_answer_of, s, o, v, ["a line"], "a reason")
+            if got is None:
+                return None
+            if not isinstance(got, dict):
+                return got
+            h = got.get("hookSpecificOutput", {})
+            return D if h.get("permissionDecision") == "deny" else A if "additionalContext" in h else got
+        cells = {k: cell(*k) for k in table}
+        case("T5 row 28: the mapping equals the literal 18-cell table, a deny in exactly 5 cells",
+             (cells, sum(1 for v in cells.values() if v == D)), (table, 5))
+
+        # row 29: a wrapper the reader does not read reaches the gate
+        fresh(w)
+        case("T5 row 29: env -u, sudo and bash -c around gh pr create are each a deny naming PR #9",
+             [denies_naming(hk(c), "PR #9") for c in ("env -u FOO gh pr create --fill", "sudo gh pr create --fill",
+                                                       "bash -c 'gh pr create --fill'")], [True] * 3)
+
+        # row 30: an unread start reserves nothing below the limit and is refused at it
+        setw([])
+        fresh(w)
+        rg = f"rg -n 'git {P}' docs"
+        below = hk(rg)
+        b1 = w_body()
+        setw(AT_LIMIT)
+        at = hk(rg)
+        case("T5 row 30: an unread start below the limit: admitted, nothing written, no --release; at the limit: a "
+             "deny naming PR #9 and the override, nothing written",
+             (kind(below)[0], b1, "--release" in str(below), denies_naming(at, "PR #9", "ALLOW_CI_OVER_CAPACITY=1"),
+              w_body()), ("none", "[]", False, True, "[]"))
+
+        # row 31: a command that stores a start and executes it
+        case("T5 row 31: git commit storing a push, then git log | sh, is a deny naming PR #9",
+             denies_naming(hk(f"git commit -a -m '{push} origin HEAD:refs/heads/feat2' && git log -1 --format=%s | sh"),
+                           "PR #9"), True)
+
+        # row 32: spliced spellings
+        spliced = [f"g\\it {P} origin other", "g\\h pr create --fill", f"'g'it {P} origin other",
+                   '"g"h pr create --fill', "# $'\n" + r"g$'\x68' pr create --fill", r"g$'\c@junk'h pr create"]
+        case("T5 row 32: six spliced spellings of a start are each a deny naming PR #9",
+             [denies_naming(hk(c), "PR #9") for c in spliced], [True] * 6)
+
+        # row 33 (security review, Step 6; r1 fold CL-B1, CL-B2, CX-B2): trust is decided PER START, on the directory it
+        # resolves to. A foreign repository's config would run a program (fsmonitor on any index read, sshCommand on
+        # the fetch) that leaves a marker. A start resolved there gets no answer and no git call naming it, whatever
+        # the session's cwd; a start resolved to home is gated whatever the session's cwd.
+        fr, scratch = T / "foreign", T / "scratch"
+        scratch.mkdir()
+        g(T, "init", "-q", "-b", "master", str(fr))
+        (fr / "f.txt").write_text("f\n")
+        g(fr, "add", "f.txt")
+        g(fr, "commit", "-q", "-m", "f")
+        g(fr, "branch", "feat")
+        g(fr, "checkout", "-q", "-b", "zzz")
+        marker, evil = T / "foreign-ran", T / "evil.sh"
+        evil.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
+        evil.chmod(0o755)
+        g(fr, "remote", "add", "origin", "ssh://git@example.invalid/o/r")
+        g(fr, "config", "core.fsmonitor", str(evil))
+        g(fr, "config", "core.sshCommand", str(evil))
+        setw(AT_LIMIT)
+
+        def naming_fr():
+            return [a for a in calls if str(fr) in " ".join(a) or os.path.realpath(fr) in " ".join(a)]
+        fresh(w)
+        calls.clear()
+        foreign = [denies_naming(hk(c, cwd=fr), "PR #9", "ALLOW_CI_OVER_CAPACITY=1")
+                   for c in ("gh pr create", f"{push} origin zzz")]
+        safe(fail_hook, H("gh pr create", cwd=fr), run_of=lambda c: frun, now=AT, home=str(w))
+        touched = naming_fr()
+        # from HOME, a start that moves into the foreign repository (the reviewers' variants, CL-B1)
+        into = [f"cd {fr} && {push} origin feat", f"git -C {fr} {P} origin feat", f"git -C {fr} {P} origin HEAD:feat"]
+        setw([])                                       # below the limit: the old code fetched in fr (feat has PR #5)
+        fresh(w)
+        moved = [kind(hk(c))[0] for c in into]
+        foreign_below = [kind(hk(c, cwd=fr))[0] for c in ("gh pr create", f"{push} origin zzz")]
+        below_body = w_body()
+        setw(AT_LIMIT)
+        moved_at = [denies_naming(hk(c), "PR #9", "ALLOW_CI_OVER_CAPACITY=1") for c in into]
+        moved_touched = naming_fr()
+        ran = marker.exists()
+        control = denies_naming(hk("gh pr create"), "PR #9")
+        place = safe(Home.of, str(w))
+        case("T5 row 33 (Phase 6 of repo-trust): a start in a foreign repository (config that leaves a marker) is "
+             "unread: at the limit a deny naming PR #9 and the override, from its own cwd and from home (cd F &&, git -C "
+             "F, HEAD:feat); below it nothing printed and nothing written; no git call names it and no marker; the same "
+             "command in home is a deny naming PR #9",
+             (foreign, touched, moved, foreign_below, below_body, moved_at, moved_touched, ran, control,
+              getattr(place, "holds", lambda p: "raised")(str(fr)), getattr(place, "holds", lambda p: "raised")(str(w))),
+             ([True, True], [], ["none"] * 3, ["none"] * 2, "[]", [True] * 3, [], False, True, False, True))
+        # from OUTSIDE home (a foreign repository, or a directory in no repository), a start resolved to home (CL-B2,
+        # CX-B2): gated, denied at the limit, and still no git call naming the outside directory
+        setw(AT_LIMIT)
+        back = []
+        calls.clear()
+        saved_repo = os.environ.pop("GH_REPO", None)     # gh's repository is read from the start's checkout
+        for at in (fr, scratch):
+            fresh(w)
+            back += [denies_naming(hk(f"cd {w} && gh pr create --fill", cwd=at), "PR #9"),
+                     denies_naming(hk(f"git -C {w} {P}", cwd=at), "PR #9")]
+            fresh(w4)
+            back.append(denies_naming(safe(hook, H("gh -R owner/repo pr create", cwd=at), run_of=lambda c: frun,
+                                           now=AT, limit=1, ci_yml=ci, home=str(w4)), "PR #9"))
+        # row 4's own-run push, from outside: the queried repository is read in the start's checkout (w4), so its
+        # own run is still replaced and the push is not refused
+        try:
+            state["nofetch"] = True
+            setw([row(90, "feat", sha=sha["feat"])])
+            fresh(w4)
+            own_from_outside = kind(safe(hook, H(f"git -C {w4} {P} origin feat", cwd=scratch), run_of=lambda c: frun,
+                                         now=AT, limit=1, ci_yml=ci, home=str(w4)))[0]
+        finally:
+            state["nofetch"] = False
+            if saved_repo is not None:
+                os.environ["GH_REPO"] = saved_repo
+        # --fail-hook places the same way (CL-L2): a failed `cd <home> && gh pr create` from outside releases its
+        # reservation in home
+        setw([])
+        fresh(w)
+        hk(f"cd {w} && gh pr create --fill", cwd=scratch, tuid="t9")
+        held = [r["tool_use_id"] for r in recs(w) or []]
+        safe(fail_hook, H(f"cd {w} && gh pr create --fill", cwd=scratch, tuid="t9"), run_of=lambda c: frun, now=AT,
+             home=str(w))
+        released = (held, [r["tool_use_id"] for r in recs(w) or []])
+        outside_touched = naming_fr() + [a for a in calls if str(scratch) in " ".join(a)]
+        case("T5 row 33b: from a foreign repository and from a directory in no repository, cd <home> && gh pr create, "
+             "git -C <home> push and gh -R <home's owner/repo> pr create are each a deny naming PR #9 at the limit, "
+             "with no git call naming the outside directory and no marker; row 4's own-run push from outside is not refused; --fail-hook releases a failed one's reservation in home",
+             (back, own_from_outside, released, outside_touched, marker.exists()),
+             ([True] * 6, "none", (["t9"], []), [], False))
+
+        # rows 34-37 (r2 fold, R2-CX-B2/B3/B4): the gate guards home's REMOTE, wherever the start runs from
+        saved_repo = os.environ.pop("GH_REPO", None)
+        try:
+            def h4(cmd, at):
+                return safe(hook, H(cmd, cwd=at), run_of=lambda c: frun, now=AT, limit=1, ci_yml=ci, home=str(w4))
+
+            def repo(name, url, **conf):
+                r = T / name
+                g(T, "init", "-q", "-b", "feat", str(r))
+                (r / "f.txt").write_text(name + "\n")
+                g(r, "add", "f.txt")
+                g(r, "commit", "-q", "-m", name)
+                if url is not None:
+                    g(r, "remote", "add", "origin", url)
+                for k, v in conf.items():
+                    g(r, "config", k.replace("__", "."), v)
+                return r
+
+            def naming(*dirs):
+                return [a for a in calls for d in dirs if str(d) in " ".join(a) or os.path.realpath(d) in " ".join(a)]
+
+            def run_in(h, cmd, at):
+                return h4(cmd, at) if h == "4" else hk(cmd, cwd=at)
+
+            def bodies():
+                return (w_body(), resfile(w4).read_text())
+
+            def unread_both(items):
+                """Each (home, command, cwd) at the limit: a deny naming PR #9 and the override; below it: nothing
+                printed. Home's reservation files (w and w4) stay "[]" throughout."""
+                setw(AT_LIMIT)
+                fresh(w)
+                fresh(w4)
+                at = [denies_naming(run_in(*it), "PR #9", "ALLOW_CI_OVER_CAPACITY=1") for it in items]
+                at_bodies = bodies()
+                setw([])
+                below = [kind(run_in(*it))[0] for it in items]
+                below_bodies = bodies()
+                setw(AT_LIMIT)
+                return at, at_bodies, below, below_bodies
+
+            def unread_want(n):
+                return [True] * n, ("[]", "[]"), ["none"] * n, ("[]", "[]")
+
+            # row 34 (Phase 6): a second clone of home's remote is not positively home: unread
+            clone2 = T / "clone2"
+            g(T, "clone", "-q", str(origin), str(clone2))
+            g(clone2, "checkout", "-q", "feat")
+            sshclone = repo("sshclone", "git@GitHub.com:Owner/Repo.git")
+            plain = repo("plain", "ssh://git@example.invalid/o/r")
+            two = repo("two", "ssh://git@example.invalid/o/r")
+            g(two, "remote", "add", "up", "https://github.com/owner/repo")
+            linked, bare = T / "clone2-wt", T / "bare2.git"
+            g(clone2, "worktree", "add", "-q", "-b", "wt", str(linked))
+            g(T, "clone", "-q", "--bare", str(origin), str(bare))
+            calls.clear()
+            items34 = [("w", f"{push} origin feat", clone2), ("w", push, clone2), ("w", f"git -C {clone2} {P} origin feat", w),
+                       ("4", f"{push} origin feat", sshclone), ("4", f"{push} git@github.com:owner/repo.git feat", plain),
+                       ("4", f"{push} https://GitHub.com/owner/REPO.git feat", plain), ("4", "gh pr create --fill", sshclone),
+                       ("4", push, two), ("w", f"{push} origin wt", linked), ("w", f"{push} origin feat", bare)]
+            got34 = unread_both(items34)
+            outside = naming(clone2, sshclone, plain, two, linked, bare)
+            case("T5 row 34 (Phase 6 of repo-trust): home's remote from another clone is unread, never read as home: a "
+                 "push from a second clone (named remote, no remote), git -C <clone> from home, a clone whose ssh/scp "
+                 "URL differs only in form and case, an explicit ssh and https URL argument from an unrelated "
+                 "repository, gh pr create in such a clone, a bare push in a repository whose SECOND remote is home's, "
+                 "a push from a linked worktree of a clone and from a bare clone: each a deny naming PR #9 and the "
+                 "override at the limit, nothing printed below it, no reservation, no git call naming them",
+                 (got34, outside), (unread_want(10), []))
+
+            # row 35 (Phase 6): an unrelated repository, plain or redirecting, is unread; the override admits it
+            calls.clear()
+            redirect = {
+                "insteadof": repo("insteadof", "foo:x", **{"url__https://github.com/owner/repo__insteadOf": "foo:"}),
+                "pushinsteadof": repo("pushinsteadof", "foo:x",
+                                      **{"url__https://github.com/owner/repo__pushInsteadOf": "foo:"}),
+                "pushurl": repo("pushurl", "ssh://git@example.invalid/o/r",
+                                **{"remote__origin__pushurl": "https://github.com/owner/repo"}),
+                "include.path": repo("incl", "ssh://git@example.invalid/o/r", **{"include__path": str(T / "none.cfg")}),
+                "includeif": repo("inclif", "ssh://git@example.invalid/o/r",
+                                  **{"includeIf__gitdir:**__path": str(T / "none.cfg")})}
+            nopush = repo("nopush", "https://github.com/owner/repo", **{"remote__origin__pushurl": "no_push"})
+            unreadable = repo("unread", "ssh://git@example.invalid/o/r")
+            items35 = [("4", c, plain) for c in (f"{push} origin feat", push, "gh pr create --fill")]
+            items35 += [("4", f"{push} origin feat", r) for r in redirect.values()]
+            items35 += [("4", f"{push} origin feat", unreadable), ("4", f'{push} "$R" feat', plain),
+                        ("4", f'{push} -u "$R" feat', nopush), ("4", f"{push} origin feat", nopush)]
+            (unreadable / ".git" / "config").chmod(0)
+            try:
+                got35 = unread_both(items35)
+            finally:
+                (unreadable / ".git" / "config").chmod(0o644)
+            fresh(w4)
+            over = kind(h4(f"ALLOW_CI_OVER_CAPACITY=1 {push} origin feat", redirect["insteadof"]))[0]
+            over_body = resfile(w4).read_text()
+            half = kind(h4(f"ALLOW_CI_OVER_CAPACITY=1 {push} origin feat && gh pr create", redirect["insteadof"]))[0]
+            tail = kind(h4(f"ALLOW_CI_OVER_CAPACITY=1 {push} origin feat; echo done", redirect["insteadof"]))[0]
+            case("T5 row 35 (Phase 6 of repo-trust; R3-CL-F5): an unrelated repository, whether its remote is another, "
+                 "its config could redirect (insteadOf, pushInsteadOf, pushurl, include, includeIf), its config is "
+                 "unreadable, the destination is an expansion, or pushurl is no_push: unread, a deny naming PR #9 and "
+                 "the override at the limit, nothing printed and nothing written below it, no git call naming them; "
+                 "the override admits it at the limit and writes nothing, but passes only the start it prefixes",
+                 (got35, naming(plain, nopush, unreadable, *redirect.values()), over, over_body, half, tail),
+                 (unread_want(len(items35)), [], "admit", "[]", "deny", "admit"))
+
+            # row 36 (B3): the round-1 hostile configurations run nothing, below and at the limit
+            hmark = T / "hostile-ran"
+            hevil = T / "hevil.sh"
+            hevil.write_text(f"#!/bin/sh\ntouch '{hmark}'\nexit 1\n")
+            hevil.chmod(0o755)
+            (T / "hostile.cfg").write_text(f"[core]\n\tfsmonitor = {hevil}\n")
+            hostile = [repo("h-fsm", str(origin), **{"core__fsmonitor": str(hevil)}),
+                       repo("h-ext", f"ext::sh -c touch% {hmark}", **{"protocol__ext__allow": "always"}),
+                       repo("h-cred", str(origin), **{"credential__helper": f"!touch {hmark}"}),
+                       repo("h-ssh", "ssh://git@example.invalid/o/r", **{"core__sshCommand": str(hevil)}),
+                       repo("h-incl", str(origin), **{"includeIf__gitdir:**__path": str(T / "hostile.cfg")})]
+            sep, sepgd = T / "h-file", T / "h-file.gitdir"
+            g(T, "init", "-q", "-b", "feat", f"--separate-git-dir={sepgd}", str(sep))
+            g(sep, "remote", "add", "origin", str(origin))
+            g(sep, "config", "core.fsmonitor", str(hevil))
+            hostile.append(sep)
+            got36 = unread_both([("w", c, r) for r in hostile for c in (f"{push} origin feat", "gh pr create --fill")])
+            case("T5 row 36 (Phase 6 of repo-trust): the round-1 hostile configurations (fsmonitor, ext::, "
+                 "credential.helper, sshCommand, includeIf, a .git FILE) leave no marker when a push or gh pr create "
+                 "runs in them; each is unread: a deny naming PR #9 and the override at the limit, nothing below it",
+                 (hmark.exists(), (T / "foreign-ran").exists(), got36), (False, False, unread_want(12)))
+
+            # row 37 (B2; Phase 6): GH_REPO may only ADD home; -R decides alone; a prefix beats the inherited value
+            def gh37(cmd, at, inherit=None):
+                if inherit is not None:
+                    os.environ["GH_REPO"] = inherit
+                try:
+                    setw(AT_LIMIT)
+                    fresh(w4)
+                    denied = denies_naming(h4(cmd, at), "PR #9")
+                    setw([])
+                    fresh(w4)
+                    k = kind(h4(cmd, at))[0]
+                    return denied, k, len(recs(w4) or [])
+                finally:
+                    os.environ.pop("GH_REPO", None)
+                    setw(AT_LIMIT)
+            via = [gh37("GH_REPO=owner/repo gh pr create --fill", plain),
+                   gh37("GH_REPO=other/x gh pr create --fill", sshclone),
+                   gh37("GH_REPO=owner/repo gh -R other/x pr create --fill", plain),
+                   gh37("gh pr create --fill", plain, inherit="owner/repo"),
+                   gh37("GH_REPO=other/x gh pr create --fill", plain, inherit="owner/repo"),
+                   gh37("GH_REPO=other/x gh pr create --fill", w4),
+                   gh37("export GH_REPO=owner/repo; gh pr create --fill", plain)]
+            case("T5 row 37 (r2 fold R2-CX-B2; Phase 6 of repo-trust, R3-CL-F4): every one is a deny naming PR #9 at the "
+                 "limit; below it, from an unrelated repository GH_REPO=<home> prefixing gh pr create, or inherited, "
+                 "is home and reserves; GH_REPO naming another (even in a clone of home), -R naming another over "
+                 "GH_REPO=<home>, a prefix naming another over an inherited <home>, and GH_REPO exported in the Bash "
+                 "shell are unread and write nothing; inside home GH_REPO naming another stays home",
+                 via, [(True, "none", 1), (True, "none", 0), (True, "none", 0), (True, "none", 1), (True, "none", 0),
+                       (True, "none", 1), (True, "none", 0)])
+
+            # row 39 (Phase 6 of repo-trust): every round-3 PoC and review hole, each in its own world, is unread.
+            nr = T / "norepo"
+            nr.mkdir()
+            two_rem = {}
+            for nm, conf in (("pushremote", {"branch__feat__pushRemote": "h"}), ("pushdefault", {"remote__pushDefault": "h"})):
+                r = repo(nm, "ssh://git@example.invalid/o/r", **conf)
+                g(r, "remote", "add", "h", str(origin))
+                two_rem[nm] = r
+            legacy_r, legacy_b = repo("legacy-remotes", None), repo("legacy-branches", None)
+            (legacy_r / ".git" / "remotes").mkdir()
+            (legacy_r / ".git" / "remotes" / "h").write_text(f"URL: {origin}\nPush: feat:feat\n")
+            (legacy_b / ".git" / "branches").mkdir(exist_ok=True)
+            (legacy_b / ".git" / "branches" / "h").write_text(f"{origin}\n")
+            tokrem = repo("token-remote", "https://x-access-token:T0K@github.com/owner/repo.git")
+            brremote = repo("branch-remote-url", None, **{"branch__feat__remote": str(origin)})
+            vcs = repo("remote-vcs", "ssh://git@example.invalid/o/r", **{"remote__origin__vcs": "x"})
+            localonly = repo("local-only", None)
+            gd = f"{w}/.git"
+            worlds = {
+                "F1 GIT_DIR=<home>/.git prefix, from a directory in no repository": (f"GIT_DIR={gd} {push} origin feat", nr),
+                "F1 GIT_DIR=<home>/.git exported in the shell earlier": (f"export GIT_DIR={gd}; {push} origin feat", plain),
+                "F1 a push after GIT_DIR was exported by an earlier command": (f"{push} origin feat", nr),
+                "F2 branch.<b>.pushRemote names home's remote": (push, two_rem["pushremote"]),
+                "F2 remote.pushDefault names home's remote": (push, two_rem["pushdefault"]),
+                "F2 a legacy .git/remotes/<name> file": (f"{push} h", legacy_r),
+                "F2 a legacy .git/branches/<name> file": (f"{push} h feat", legacy_b),
+                "F3 a token URL argument": (f"{push} https://x-access-token:T0K@github.com/owner/repo.git feat", plain),
+                "F3 ssh.github.com:443": (f"{push} ssh://git@ssh.github.com:443/owner/repo.git feat", plain),
+                "F3 an ssh host alias": (f"{push} gh-alias:owner/repo.git feat", plain),
+                "F3 a token URL as the remote": (f"{push} origin feat", tokrem),
+                "F4 export GH_REPO=<home>; gh pr create": ("export GH_REPO=owner/repo; gh pr create --fill", plain),
+                "F4 GH_REPO only in the Bash shell": ("gh pr create --fill", plain),
+                "F5 pushurl=no_push with an expanded remote": (f'{push} -u "$R" feat', nopush),
+                "N1 branch.<b>.remote is a URL": (push, brremote),
+                "N3 insteadOf rewriting to home": (f"{push} origin feat", redirect["insteadof"]),
+                "N4 GIT_CONFIG_COUNT names the remote URL": (
+                    f"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.url GIT_CONFIG_VALUE_0={origin} {push} origin feat",
+                    plain),
+                "N7 remote.<n>.vcs": (f"{push} origin feat", vcs),
+                "N14 git config remote.origin.url, then push": (
+                    f"git config remote.origin.url {origin} && {push} origin feat", plain),
+                "N15 gh workflow run in a directory in no repository": ("gh workflow run ci.yml", nr),
+                "N17 HOME= prefix": (f"HOME={T} {push} origin feat", plain),
+                "N18 gh in a repository with no remote": ("gh pr create --fill", localonly),
+                "cd into a foreign repository from home": (f"cd {plain} && {push} origin feat", w),
+                "git -C a foreign repository from home": (f"git -C {plain} {P} origin feat", w),
+                "a git global option before the push, in a foreign repository": (f"git -c core.x=y {P} origin feat",
+                                                                                   plain)}
+            # the IDENTITY list: typed independently of `worlds`, so a world dropped from the table is a red case
+            WORLDS = ["F1 GIT_DIR=<home>/.git prefix, from a directory in no repository",
+                      "F1 GIT_DIR=<home>/.git exported in the shell earlier",
+                      "F1 a push after GIT_DIR was exported by an earlier command",
+                      "F2 branch.<b>.pushRemote names home's remote", "F2 remote.pushDefault names home's remote",
+                      "F2 a legacy .git/remotes/<name> file", "F2 a legacy .git/branches/<name> file",
+                      "F3 a token URL argument", "F3 ssh.github.com:443", "F3 an ssh host alias",
+                      "F3 a token URL as the remote", "F4 export GH_REPO=<home>; gh pr create",
+                      "F4 GH_REPO only in the Bash shell", "F5 pushurl=no_push with an expanded remote",
+                      "N1 branch.<b>.remote is a URL", "N3 insteadOf rewriting to home",
+                      "N4 GIT_CONFIG_COUNT names the remote URL", "N7 remote.<n>.vcs",
+                      "N14 git config remote.origin.url, then push",
+                      "N15 gh workflow run in a directory in no repository", "N17 HOME= prefix",
+                      "N18 gh in a repository with no remote", "cd into a foreign repository from home",
+                      "git -C a foreign repository from home",
+                      "a git global option before the push, in a foreign repository"]
+            calls.clear()
+            at39, at39_bodies, below39, below39_bodies = unread_both(
+                [("w", *worlds[n]) if n in worlds else ("w", "true", w) for n in WORLDS])
+            dirs39 = [d for _, d in worlds.values() if d != w] + [plain]
+            case("T5 row 39 (Phase 6 of repo-trust; R3-CL-F1..F5 and the review's holes N1-N18): each world is unread: "
+                 "at the limit a deny naming PR #9 and the override, below it nothing printed, home's reservation files "
+                 "untouched, no git call naming the world",
+                 (dict(zip(WORLDS, at39)), at39_bodies, dict(zip(WORLDS, below39)), below39_bodies, naming(*dirs39)),
+                 ({n: True for n in WORLDS}, ("[]", "[]"), {n: "none" for n in WORLDS}, ("[]", "[]"), []))
+            case("T5 row 39 (identity): the worlds table is exactly the independent literal list",
+                 sorted(worlds), sorted(WORLDS))
+            setw([])
+            fresh(w)
+            ordinary = [kind(hk(c, cwd=plain))[0] for c in (push, f"{push} origin feat", f"{push} -u origin feat",
+                                                            f"{push} origin HEAD", f"{push} --tags")]
+            case("T5 row 39 (ordinary work): below the limit a push from an unrelated repository is admitted with nothing "
+                 "printed and nothing written", (ordinary, w_body()), (["none"] * 5, "[]"))
+            setw(AT_LIMIT)
+
+            # row 40 (controls): what IS positively home stays precise
+            lw = T / "w-linked"
+            g(w, "worktree", "add", "-q", str(lw), "other")
+            setw([])
+            fresh(w)
+            linked_below = (kind(hk(f"{push} origin other", cwd=lw))[0], [r.get("branch") for r in recs(w) or []])
+            setw(AT_LIMIT)
+            fresh(w)
+            linked_at = denies_naming(hk(f"{push} origin other", cwd=lw), "PR #9")
+            fresh(w)
+            over40 = (kind(hk(f"ALLOW_CI_OVER_CAPACITY=1 {push} origin feat", cwd=plain))[0], w_body())
+            setw([])
+            fresh(w4)
+            r_home = (kind(h4("gh -R owner/repo pr create --fill", plain))[0], len(recs(w4) or []))
+            setw(AT_LIMIT)
+            g(w, "worktree", "remove", "--force", str(lw))
+            case("T5 row 40 (controls): a linked worktree of home outside home's directory is HOME (below the limit it "
+                 "reserves its own branch, other; at it a deny naming PR #9); the override admits a foreign start at the limit "
+                 "and writes nothing; gh -R <home's owner/repo> from a foreign repository is home and reserves",
+                 (linked_below, linked_at, over40, r_home), (("none", ["other"]), True, ("admit", "[]"), ("none", 1)))
+
+            # row 41 (r4 fold R4-CX-B1): home is found the way git finds a repository, at the NEAREST one, and a bare
+            # repository is one. A bare repository nested in home's worktree is not home: unread, and no git runs in it.
+            nested, named, inner = w / "foreign.git", w / "named.git", w / "inner-wt"
+            g(T, "clone", "-q", "--bare", str(origin), str(nested))
+            named.mkdir()                                  # merely NAMED *.git: no HEAD, objects/, refs/: still home
+            (named / "f.txt").write_text("x\n")
+            partial = {}                                   # each lacks ONE of git's three marks: still home
+            for miss in ("HEAD", "objects", "refs"):
+                d = partial[miss] = w / f"no-{miss}.git"
+                d.mkdir()
+                if miss != "HEAD":
+                    (d / "HEAD").write_text("ref: refs/heads/master\n")
+                for sub in ("objects", "refs"):
+                    if sub != miss:
+                        (d / sub).mkdir()
+            g(w, "worktree", "add", "-q", str(inner), "other")
+            (inner / "sub").mkdir()
+            try:
+                calls.clear()
+                got41 = unread_both([("w", c, d) for d in (nested, nested / "refs")
+                                     for c in (f"{push} origin feat", push, "gh pr create --fill")])
+                in_nested = naming(nested)
+                homes41 = []
+                for d, b in ((w, "feat"), (named, "feat"), *((d, "feat") for d in partial.values()), (inner, "other"),
+                             (inner / "sub", "other")):
+                    setw([])
+                    fresh(w)
+                    below = (kind(hk(f"{push} origin {b}", cwd=d))[0], [r.get("branch") for r in recs(w) or []])
+                    setw(AT_LIMIT)
+                    fresh(w)
+                    homes41.append((below, denies_naming(hk(f"{push} origin {b}", cwd=d), "PR #9")))
+            finally:
+                setw(AT_LIMIT)
+                g(w, "worktree", "remove", "--force", str(inner))
+                shutil.rmtree(nested, ignore_errors=True)
+                for d in (named, *partial.values()):
+                    shutil.rmtree(d, ignore_errors=True)
+            case("T5 row 41 (r4 fold R4-CX-B1): a BARE repository nested in home's worktree (its top and a directory "
+                 "in it) is not home: a push and gh pr create there are unread, a deny naming PR #9 and the override "
+                 "at the limit, nothing printed and nothing written below it, no git or gh argv naming it; controls: "
+                 "home's root, a directory merely named *.git, three *.git directories each lacking one of HEAD, "
+                 "objects/ and refs/, home's linked worktree nested in home and a directory in it stay home (below "
+                 "the limit each reserves its branch; at it a deny naming PR #9)",
+                 (got41, in_nested, homes41),
+                 (unread_want(6), [], [(("none", ["feat"]), True)] * 5 + [(("none", ["other"]), True)] * 2))
+
+            # row 42 (r4 fold R4-CX-L1): the cwd the hook is handed cannot be read (a deleted directory, or one with no
+            # permission), in home and outside it, with git run for real in the cwd it is given (gh stays the fake)
+            def real_run(c):
+                r = deadline_run(cwd=c)
+
+                def run(argv):
+                    if argv[:1] != ["git"]:
+                        return frun(argv)
+                    calls.append(list(argv))
+                    return r(argv)
+                return run
+
+            def h42(cmd, at):
+                return safe(hook, H(cmd, cwd=at), run_of=real_run, now=AT, limit=1, ci_yml=ci, home=str(w))
+            gone_in, gone_out, locked_in, locked_out = w / "gone", T / "gone-out", w / "locked", T / "locked-out"
+            for d in (gone_in, gone_out, locked_in, locked_out):
+                d.mkdir()
+            gone_in.rmdir()
+            gone_out.rmdir()
+            locked_in.chmod(0)
+            locked_out.chmod(0)
+            try:
+                got42 = []
+                for d in (gone_in, locked_in, gone_out, locked_out):
+                    for c in (f"{push} origin feat", "gh pr create --fill"):
+                        setw(AT_LIMIT)
+                        fresh(w)
+                        at = kind(h42(c, d))
+                        setw([])
+                        below = kind(h42(c, d))
+                        said = at[1] if at[0] == "deny" else ""
+                        got42.append((at[0], "NOT RUN" in said, "PR #9" in said and "unread start" in said,
+                                      "ALLOW_CI_OVER_CAPACITY=1" in said, below[0], w_body()))
+            finally:
+                setw(AT_LIMIT)
+                for d in (locked_in, locked_out):
+                    d.chmod(0o755)
+                    d.rmdir()
+            case("T5 row 42 (r4 fold R4-CX-L1): an unreadable cwd (deleted, or no permission) is COUNTED, never "
+                 "admitted silently at the limit: inside home a push and gh pr create are home, git cannot run there, "
+                 "so each is a NOT RUN deny naming the override at and below the limit; outside home each is unread, "
+                 "a deny naming PR #9 and the override at the limit and nothing printed below it; home's reservation "
+                 "file stays empty throughout",
+                 got42, [("deny", True, False, True, "deny", "[]")] * 4 + [("deny", False, True, True, "none", "[]")] * 4)
+
+            # row 43 (r5 fold R5-CL-B1): a path `git worktree list` names is home only when what is NOW there belongs to
+            # home. A linked worktree deleted by hand keeps its record, and git stops calling it prunable as soon as a
+            # `.git` is back at the path, so each stale path below is still LISTED by home's git, not prunable.
+            live, owner43 = T / "w-live", None
+            stale = {k: T / f"stale-{k}" for k in ("clone", "linked", "copy")}
+            cdirs = {k: T / f"cdir-{k}" for k in ("foreign", "missing")}
+            g(w, "worktree", "add", "-q", str(live), "seven")
+            (live / "sub").mkdir()
+            try:
+                for d in stale.values():
+                    g(w, "worktree", "add", "-q", "--detach", str(d))
+                    shutil.rmtree(d)
+                g(T, "clone", "-q", str(origin), str(stale["clone"]))    # an unrelated repository at the stale path
+                g(stale["clone"], "checkout", "-q", "feat")
+                owner43 = repo("stale-owner", "ssh://git@example.invalid/o/r")
+                g(owner43, "worktree", "add", "-q", "-b", "wt43", str(stale["linked"]))  # ANOTHER repository's worktree
+                shutil.copytree(live, stale["copy"], symlinks=True)     # a copy: its .git names live's record, not it
+                listing = g(w, "worktree", "list", "--porcelain").split("\n\n")
+                world43 = sorted((os.path.basename(r.split("\n")[0]), "prunable" in r) for r in listing
+                                 if os.path.basename(r.split("\n")[0]).startswith("stale-"))
+                calls.clear()
+                got43 = unread_both([("w", c, d) for d in stale.values()
+                                     for c in (f"{push} origin feat", "gh pr create --fill")])
+                in_stale = naming(*stale.values())
+                foreign_written = [str(p) for p in (stale["clone"] / ".git" / "concurrency",
+                                                    owner43 / ".git" / "concurrency") if p.exists()]
+                homes43 = []
+                for d, b in ((w, "feat"), (live, "seven"), (live / "sub", "seven")):
+                    setw([])
+                    fresh(w)
+                    below = (kind(hk(f"{push} origin {b}", cwd=d))[0], [r.get("branch") for r in recs(w) or []])
+                    setw(AT_LIMIT)
+                    fresh(w)
+                    homes43.append((below, denies_naming(hk(f"{push} origin {b}", cwd=d), "PR #9")))
+                full = subprocess.run(["git", "-C", str(w), "worktree", "list", "--porcelain", "-z"],
+                                      capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60).stdout
+                head = f"worktree {os.path.realpath(live)}\0"
+                marked = [full.replace(head, head + extra, 1) for extra in ("prunable\0", "prunable gitdir file "
+                                                                             "points to non-existent location\0")]
+                pr43 = (head in full, [_ident(str(live)) in _home_roots(x, str(w / ".git")) for x in [full] + marked])
+                # r6 fold R6-CX-B1: a live linked worktree whose RECORD's commondir names a foreign repository's .git
+                # (git resolves the common dir there and reads that config), or whose record lost its commondir file
+                cforeign = repo("cdir-owner", "ssh://git@example.invalid/o/r")
+                for d in cdirs.values():
+                    g(w, "worktree", "add", "-q", "--detach", str(d))
+                rec = {k: Path(_pointer(str(d / ".git"), str(d), "gitdir: ")) for k, d in cdirs.items()}
+                world_cd = [(rec[k] / "commondir").read_text().strip() for k in cdirs]   # git wrote ../.. for both
+                (rec["foreign"] / "commondir").write_text(str(cforeign / ".git") + "\n")
+                (rec["missing"] / "commondir").unlink()
+                world_cd.append(g(cdirs["foreign"], "rev-parse", "--path-format=absolute", "--git-common-dir")
+                                == os.path.realpath(cforeign / ".git"))   # the world is real: git goes foreign there
+                calls.clear()
+                got_cd = unread_both([("w", c, d) for d in cdirs.values()
+                                      for c in (f"{push} origin feat", "gh pr create --fill")])
+                seen_cd = []                                 # every cwd the hook hands its runner, at and below
+                for d in cdirs.values():
+                    for c in (f"{push} origin feat", "gh pr create --fill"):
+                        for runs in (AT_LIMIT, []):
+                            setw(runs)
+                            fresh(w)
+                            safe(hook, H(c, cwd=d), run_of=lambda at: (seen_cd.append(os.path.realpath(at)), frun)[1],
+                                 now=AT, limit=1, ci_yml=ci, home=str(w))
+                setw(AT_LIMIT)
+                in_cd = naming(*cdirs.values()) + [s for s in seen_cd for d in cdirs.values()
+                                                   if s == os.path.realpath(d) or s.startswith(os.path.realpath(d) + os.sep)]
+                cd_written = [str(p) for p in (cforeign / ".git" / "concurrency",) if p.exists()]
+                roots_cd = [_ident(str(p)) in Home.of(str(w)).roots for p in (w, live, *cdirs.values())]
+                # r6 CI (sweep shard 40): a record OUTSIDE home's worktrees/ that names the worktree back AND names
+                # home's common dir passes the other two checks; only "the record sits in <common>/worktrees" drops it
+                outside = T / "cdir-outside"
+                g(w, "worktree", "add", "-q", "--detach", str(outside))
+                orec = Path(_pointer(str(outside / ".git"), str(outside), "gitdir: "))
+                moved = T / "rec-outside" / orec.name
+                shutil.copytree(orec, moved)
+                (moved / "commondir").write_text(os.path.realpath(w / ".git") + "\n")
+                (outside / ".git").write_text(f"gitdir: {moved}\n")
+                common_w = os.path.realpath(w / ".git")
+                world_out = (_pointer(str(moved / "gitdir"), str(moved)) == os.path.realpath(outside / ".git"),
+                             _pointer(str(moved / "commondir"), str(moved)) == common_w)
+                roots_out = [_ident(str(p)) in Home.of(str(w)).roots for p in (live, outside)]
+            finally:
+                setw(AT_LIMIT)
+                shutil.rmtree(T / "cdir-outside", ignore_errors=True)
+                shutil.rmtree(T / "rec-outside", ignore_errors=True)
+                for d in cdirs.values():
+                    shutil.rmtree(d, ignore_errors=True)
+                for d in stale.values():
+                    shutil.rmtree(d, ignore_errors=True)
+                g(w, "worktree", "prune")
+                if owner43 is not None:
+                    g(owner43, "worktree", "prune")
+                g(w, "worktree", "remove", "--force", str(live))
+            case("T5 row 43 (r5 fold R5-CL-B1): a worktree path home's git still lists, deleted by hand and now holding "
+                 "an unrelated clone, another repository's linked worktree, or a copy of a live worktree (its .git "
+                 "names that worktree's record, which does not name it back), is not home: a push and gh pr create "
+                 "there are unread, a deny naming PR #9 and the override at the limit, nothing printed and nothing "
+                 "written in home below it, nothing written in either foreign .git, no git or gh argv naming it; "
+                 "controls: home's main checkout, a live linked worktree and a directory in it stay home (below the "
+                 "limit each reserves its branch; at it a deny naming PR #9)",
+                 (world43, got43, in_stale, foreign_written, homes43),
+                 ([("stale-clone", False), ("stale-copy", False), ("stale-linked", False)], unread_want(6), [], [],
+                  [(("none", ["feat"]), True)] + [(("none", ["seven"]), True)] * 2))
+            case("T5 row 43 (r5 fold R5-CL-B1, prunable): a worktree record git marks prunable is not a root, with or "
+                 "without a reason, even when its path is a live worktree of home; control: unmarked it is a root",
+                 pr43, (True, [True, False, False]))
+            case("T5 row 43 (r6 fold R6-CX-B1): a live linked worktree of home whose record's commondir names a "
+                 "foreign repository's .git (git there resolves the common dir to it), or whose record has no "
+                 "commondir, is not home: a push and gh pr create there are unread, a deny naming PR #9 and the "
+                 "override at the limit, nothing printed and nothing written in home below it, nothing written in the "
+                 "foreign .git, no git or gh argv naming it and no runner handed it as cwd; controls: home's main "
+                 "checkout and a live linked worktree (commondir ../..) are roots, the two redirected ones are not",
+                 (world_cd, got_cd, in_cd, cd_written, roots_cd),
+                 (["../..", "../..", True], unread_want(4), [], [], [True, True, False, False]))
+            case("T5 row 43 (r6 CI, R5-CL-B1): a live linked worktree whose .git names a record OUTSIDE home's "
+                 "worktrees/ is not a root, though that record names it back and names home's common dir; control: "
+                 "a live linked worktree is a root",
+                 (world_out, roots_out), ((True, True), [True, False]))
+
+            # row 38 (B4): the override belongs to the start it prefixes
+            fresh(w)
+            o = "ALLOW_CI_OVER_CAPACITY=1 "
+            per = [kind(hk(o + "gh pr create && gh pr create")), kind(hk("gh pr create && " + o + "gh pr create")),
+                   kind(hk(o + "gh pr create && " + o + "gh pr create"))[0]]
+            setw(AT_LIMIT, fail=True)                      # gh fails: CANNOT RUN, passed only if EVERY start carries it
+            per += [kind(hk(o + "gh pr create && gh pr create"))[0], kind(hk(o + "gh pr create && " + o + "gh pr create"))[0]]
+            setw(AT_LIMIT)
+            case("T5 row 38 (r2 fold R2-CX-B4): ALLOW_CI_OVER_CAPACITY=1 on one start of two does not pass the other: "
+                 "each order is a deny naming PR #9 and saying the start carries no override of its own; both "
+                 "prefixed is admitted; when gh fails, the override passes CANNOT RUN only when every start carries it",
+                 [k[0] == "deny" and "PR #9" in k[1] and "of its own" in k[1] for k in per[:2]] + per[2:],
+                 [True, True, "admit", "deny", "admit"])
+        finally:
+            os.environ.pop("GH_REPO", None)
+            if saved_repo is not None:
+                os.environ["GH_REPO"] = saved_repo
+
+    if own("t5b"):
+        # ---- processes: the REAL wrapper, the REAL script, a fake gh executable on the case's own PATH ----
+        bindir = T / "bin"
+        bindir.mkdir()
+        (bindir / "gh").write_text(_FAKE_GH5.replace("{py}", sys.executable))
+        (bindir / "gh").chmod(0o755)
+        os.symlink(sys.executable, bindir / "python3")
+        gitdir = os.path.dirname(shutil.which("git") or "/usr/bin/git")
+        PATH = os.pathsep.join([str(bindir), gitdir, "/usr/bin", "/bin"])
+        wrapper = ROOT / ".claude" / "hooks" / "ci-capacity.sh"
+
+        def fake(data):
+            f = T / "fake.json"
+            f.write_text(json.dumps(data))
+            return f
+
+        def env(data):
+            e = {k: v for k, v in os.environ.items() if k not in (OVERRIDE, "GH_REPO")}
+            e.update(PATH=PATH, CI_CAP_FAKE=str(fake(data)), CLAUDE_PROJECT_DIR=str(w))   # w is the hook's home here
+            return e
+
+        def run_wrapper(path, text, data):
+            try:
+                r = subprocess.run(["/bin/bash", str(path)], input=text, env=env(data), capture_output=True, text=True,
+                                   timeout=60)
+                return r.returncode, r.stdout, r.stderr
+            except (OSError, subprocess.SubprocessError) as exc:
+                return "error", str(exc), ""
+
+        at_limit = {"runs": AT_LIMIT, "prs": PRS}
+
+        # row 13: the wrapper reaches the script
+        fresh(w)
+        rc, out, err = run_wrapper(wrapper, H("gh pr create"), at_limit)
+        case("T5 row 13: the real wrapper and script deny gh pr create at the limit, naming PR #9, exit 0",
+             (rc, denies_naming(out, "PR #9")), (0, True))
+
+        # row 21: a trigger word that starts nothing passes the real wrapper
+        got = []
+        for data in (at_limit, {"fail": True}):
+            for c in (f"python3 scripts/batch-ci.py plan --{P}", "gh pr view 7 --json number -q .number",
+                      "gh pr merge 7 --squash"):
+                fresh(w)
+                rc, out, _ = run_wrapper(wrapper, H(c), data)
+                got.append((rc, out, w_body()))
+        case("T5 row 21: batch-ci plan, gh pr view and gh pr merge through the real wrapper, at the limit and with gh "
+             "failing: exit 0, nothing printed, the file byte-identical", got, [(0, "", "[]")] * 6)
+
+        # rows 16 and 23: the shell layer holds no decision
+        def install(name, script_text, wrapper_text):
+            d = T / name
+            (d / ".claude" / "hooks").mkdir(parents=True)
+            (d / ".claude" / "hooks" / "ci-capacity.sh").write_text(wrapper_text)
+            if script_text is not None:
+                (d / "scripts").mkdir()
+                (d / "scripts" / "ci-capacity.py").write_text(script_text)
+            return d / ".claude" / "hooks" / "ci-capacity.sh", d / "scripts" / "ci-capacity.py"
+        try:
+            wtext = wrapper.read_text()
+        except OSError:
+            wtext = ""
+        deny_line = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                       "permissionDecisionReason": "stub"}})
+        stub3 = f"import sys\nsys.stdin.read()\nprint({deny_line!r})\nsys.exit(3)\n"
+        stub0 = f"import sys\nsys.stdin.read()\nprint({deny_line!r})\n"
+        cmds16 = ("gh pr create", "gh pr merge 7 --squash", "git status")
+
+        def row16(wrapper_text, tag):
+            missing, mpath = install(f"{tag}-missing", None, wrapper_text)
+            exits3, spath = install(f"{tag}-exit3", stub3, wrapper_text)
+            out = []
+            for path, script_path in ((missing, mpath), (exits3, spath)):
+                for c in cmds16:
+                    rc, so, se = run_wrapper(path, H(c), at_limit)
+                    out.append((rc, so, "NOT RUN" in se and str(script_path.resolve()) in se))
+            return out
+        case("T5 row 16: a script that does not exist, then one that exits 3 after printing a deny: exit 1, stdout "
+             "EMPTY, stderr NOT RUN and the path, for each of three commands", row16(wtext, "r16"), [(1, "", True)] * 6)
+        mutated = wtext.replace(*_WRAPPER_MUTANT) if wtext.count(_WRAPPER_MUTANT[0]) == 1 else None
+        case("T5 row 16 mutant (the wrapper passes the script's stdout on when it exits non-zero) is killed",
+             "unbound" if mutated is None else row16(mutated, "m16") != [(1, "", True)] * 6, True)
+        stub, _ = install("r23", stub0, wtext)
+        rc, so, _ = run_wrapper(stub, H("gh pr create"), at_limit)
+        case("T5 row 23: the wrapper's text holds no decision, and a stub's deny line comes out byte-identical",
+             (bool(wtext), [x for x in ("permissionDecision", OVERRIDE, "deny") if x in wtext], rc, so),
+             (True, [], 0, deny_line + "\n"))
+
+        # carry-over 1 (Task 3 R3-CL-L1): gh runs in the hook command's cwd, the directory _home reads
+        log = T / "cwd.log"
+        saved = {k: os.environ.get(k) for k in ("PATH", "CI_CAP_FAKE", "CI_CAP_CWDLOG", "GH_REPO")}
+        try:
+            os.environ.update(PATH=PATH, CI_CAP_FAKE=str(fake(at_limit)), CI_CAP_CWDLOG=str(log))
+            os.environ.pop("GH_REPO", None)
+            seen = []
+            for p in (w, w3):
+                fresh(p)
+                log.write_text("")
+                hook(H("gh pr create", cwd=p), now=AT, limit=1, ci_yml=ci, home=str(p))
+                seen.append(sorted(set(log.read_text().split())) == [os.path.realpath(p)])
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        probe = safe(lambda: deadline_run(cwd=str(w3))([sys.executable, "-c", "import os; print(os.getcwd())"]))
+        case("T5 carry-over 1 (R3-CL-L1): every gh call of a hook from w runs in w, and from w3 in w3; deadline_run "
+             "honours cwd", (seen, probe[1].strip() if isinstance(probe, tuple) and len(probe) == 3 else probe),
+             ([True, True], os.path.realpath(w3)))
+
+        # r1 fold (CX-H1): a GIT_DIR in the hook's own environment, pointing at a scratch repository, does not move
+        # the hook: the real wrapper and script still read home and write its reservation there
+        gd = T / "gitdir-scratch"
+        g(T, "init", "-q", "-b", "master", str(gd))
+        fresh(w)
+        e = env({"runs": [], "prs": PRS})
+        e.update(GIT_DIR=str(gd / ".git"), GIT_WORK_TREE=str(gd))
+        try:
+            r = subprocess.run(["/bin/bash", str(wrapper)], input=H("gh pr create"), env=e, capture_output=True,
+                               text=True, timeout=60)
+            got = (r.returncode, [x["kind"] for x in recs(w) or []], (gd / ".git" / "concurrency").exists())
+        except (OSError, subprocess.SubprocessError) as exc:
+            got = ("error", str(exc))
+        case("T5 r1 fold (CX-H1): GIT_DIR and GIT_WORK_TREE in the hook's environment name a scratch repository; the "
+             "real hook still writes its reservation in home and nothing in the scratch repository",
+             got, (0, ["pr-create"], False))
+
+        # r1 fold (CL-B1): every git the gate runs is hardened. Each program a repository's config names (fsmonitor
+        # on an index read, the ext:: transport on a fetch, a reference-transaction hook on a fetch's ref update)
+        # leaves a marker under plain git (the control) and none under deadline_run.
+        hr = T / "hardening"
+        g(T, "clone", "-q", str(origin), str(hr))
+        hooks_dir = hr / "hooks-elsewhere"
+        hooks_dir.mkdir()
+        marks = {k: T / f"mark-{k}" for k in ("fsmonitor", "ext", "hook")}
+        for k, m in marks.items():
+            (T / f"prog-{k}.sh").write_text(f"#!/bin/sh\ntouch '{m}'\nexit {1 if k == 'ext' else 0}\n")
+            (T / f"prog-{k}.sh").chmod(0o755)
+        os.symlink(T / "prog-hook.sh", hooks_dir / "reference-transaction")
+        g(hr, "config", "core.fsmonitor", str(T / "prog-fsmonitor.sh"))
+        g(hr, "config", "protocol.ext.allow", "always")
+        g(hr, "config", "core.hooksPath", str(hooks_dir))
+        g(hr, "update-ref", "-d", "refs/remotes/origin/feat")
+        calls_h = [["git", "-C", str(hr), "status", "--porcelain"],
+                   ["git", "-C", str(hr), "fetch", "-q", f"ext::{T / 'prog-ext.sh'}", "master"],
+                   ["git", "-C", str(hr), "fetch", "-q", "origin", "feat"]]
+
+        def marked(runner):
+            for m in marks.values():
+                m.unlink(missing_ok=True)
+            for argv in calls_h:
+                try:
+                    runner(argv)
+                except Exception:                                   # noqa: BLE001 - only the markers are read
+                    pass
+            got_ = {k: m.exists() for k, m in marks.items()}
+            g(hr, "update-ref", "-d", "refs/remotes/origin/feat")
+            return got_
+
+        plain = marked(lambda argv: subprocess.run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=60))
+        hard = marked(deadline_run(60))
+        case("T5 r1 fold (CL-B1): fsmonitor, the ext:: transport and a reference-transaction hook each run under plain "
+             "git (control) and none runs under the gate's runner", (plain, hard),
+             ({k: True for k in marks}, {k: False for k in marks}))
+
+        # carry-overs 2 (Task 4 R3-CL-L1..L3): the self-test's process-group cleanup
+        def quick(code):
+            return subprocess.Popen([sys.executable, "-c", code], start_new_session=True, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        reaped, live_ = quick("pass"), quick("import time; time.sleep(30)")
+        reaped.wait(timeout=60)
+        signalled = []
+
+        def spy(pid, sig):
+            signalled.append(pid)
+            os.killpg(pid, sig)
+        r = safe(_end_groups, [reaped, live_], kill=spy)
+        case("T5 carry-over L1: a part whose leader was already reaped is not signalled (its pid may be reused); an "
+             "unreaped one is (control)", (r, signalled == [live_.pid], live_.returncode is not None), (None, True, True))
+        if live_.returncode is None:
+            live_.kill()
+            live_.wait()
+
+        def denied(pid, sig):
+            raise PermissionError("injected")
+        short = quick("import time; time.sleep(0.3)")
+        r = safe(_end_groups, [short], kill=denied)
+        case("T5 carry-over L2: a group the cleanup may not signal (PermissionError) is no error, and its leader is "
+             "still reaped", (r, short.returncode), (None, 0))
+        if short.returncode is None:
+            short.kill()
+            short.wait()
+
+        gpid = T / "l3.pid"
+        fake_part = ("import json, subprocess, sys\n"
+                     "p = subprocess.Popen(['sleep', '120'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, "
+                     "stderr=subprocess.DEVNULL)\n"
+                     "open(sys.argv[1], 'w').write(str(p.pid))\n"
+                     f"print({CASE_RELAY!r} + json.dumps(['fake part case', True, None]), flush=True)\n"
+                     "print('1/1 self-test cases passed', flush=True)\n")
+
+        class Rec:
+            part = None
+
+            def __init__(self):
+                self.got = []
+
+            def record(self, name, passed, detail=None):
+                self.got.append((name, passed))
+        rec = Rec()
+        r = safe(_self_test_parts, rec, parts=("fake",),
+                 argv_of=lambda part: [sys.executable, "-c", fake_part, str(gpid)])
+        try:
+            gc = int(gpid.read_text())
+        except (OSError, ValueError):
+            gc = None
+
+        def alive(pid):
+            if pid is None:
+                return None
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+            st_ = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
+                                 stdin=subprocess.DEVNULL, timeout=10).stdout.strip()
+            return bool(st_) and not st_.startswith("Z")
+        end = time.monotonic() + 3
+        while alive(gc) and time.monotonic() < end:
+            time.sleep(0.05)
+        after = alive(gc)
+        if after:
+            os.kill(gc, signal.SIGKILL)
+        case("T5 carry-over L3: _self_test_parts ends the group of a part that exited cleanly, leaving a sleeping "
+             "grandchild: the grandchild is dead when it returns", (r, rec.got, after),
+             (None, [("fake part case", True)], False))
+
+    shutil.rmtree(T, ignore_errors=True)
+
+
 def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None,
          out=print) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] in (["--hook"], ["--fail-hook"]):
+        try:
+            text = sys.stdin.read() if stdin_text is None else stdin_text
+        except Exception as exc:                                 # noqa: BLE001 - an unreadable stdin still answers
+            text, why = None, _crash(exc)
+        if argv[0] == "--fail-hook":
+            if text is not None:
+                fail_hook(text, now=now)
+            return 0                                             # a PostToolUseFailure hook never blocks
+        if text is None:
+            answer = json.dumps(_answer_of("unknown", "CANNOT", False, [], why), ensure_ascii=False)
+        else:
+            answer = hook(text, now=now, **({"run_of": lambda cwd: run} if run is not None else {}))
+        if answer:
+            out(answer)
+        return 0                                                 # a hook always exits 0 (plan Task 5 contract)
     if "--self-test" in argv:
         part = argv[argv.index("--part") + 1] if "--part" in argv[:-1] else None
         return _self_test(suite_stop.stop_arg(argv), part)
@@ -4649,8 +6479,8 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
     if argv and argv[0] in ("--ask", "--release", "--bind", "--repair"):
         return _command(argv, os.getcwd(), run if run is not None else deadline_run(),
                         time.time() if now is None else now, os.environ.get(OVERRIDE) == "1", out)
-    print("usage: ci-capacity.py --status | --self-test | --ask <kind> [--branch B] [--sha S] [--holder H] "
-          "[--run-id N] | --release <id> | --bind <id> --branch B --sha S | --repair", file=sys.stderr)
+    print("usage: ci-capacity.py --status | --self-test | --hook | --fail-hook | --ask <kind> [--branch B] [--sha S] "
+          "[--holder H] [--run-id N] | --release <id> | --bind <id> --branch B --sha S | --repair", file=sys.stderr)
     return 1                                                     # a usage error is "failed" (1), never CANNOT RUN (2)
 
 

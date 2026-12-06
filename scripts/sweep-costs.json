@@ -10,7 +10,7 @@
   "hand-timed:scripts/check-regen-features-hook.py@branch explain-w1-s4-hook-cases (new target, no CI cost before it merges: its 4-case self-test runs 0.29 / 0.28 / 0.28 s locally, median 0.28 s, x1.44 for PR CI being up to 44% slower than the nightly = 0.40, rounded up to 1 s for control, re-control and each of its 5 mutations (2 at Task 5, 1 at its r1 fold, 1 at its r2 fold; \u27f3 r3 fold, Phase 6 redesign 2026-12-01: the r2 one retired and 2 added), every mutant running the whole suite)",
   "hand-timed:scripts/suite_stop.py@branch build-481 (new target, backlog #481 plan Task 1, no CI cost before it merges: its 30-case self-test runs 1.17 s locally, and the local --mutate --only run took 37.8 s for control, 21 mutations and re-control, about 1.6 s a run; x1.44 for PR CI being up to 44% slower than the nightly = 2.3, priced 2.0 s for control, re-control and each mutation, an estimate, not a CI timing)",
   "hand-timed:scripts/transcript_browser.py@branch transcript-page (new target, no CI cost before it merges: after the round-3 fold its 48-case self-test, which drives the page under node+jsdom, runs 1.54 / 1.65 / 1.62 s locally, median 1.62 s, x1.44 for PR CI being up to 44% slower than the nightly = 2.33, rounded up to 3 s for control, re-control and each of its 44 mutations, every mutant running the whole suite; an estimate, not a CI timing)",
-  "hand-timed:scripts/ci-capacity.py@branch build-811-s1-t4 (new target, backlog #811 S1 Task 4; re-priced at its early-stop adoption (backlog #481): ⟳ r2 fold (R2-CX-B1/M1): 606 cases, five new; with THREE copies at once 26.3-28.5 s each over three runs against 26.6-27.2 s for the pre-fold tip measured alongside, so 28.5 x1.44 = 41.0, priced 41 s for control, re-control and each of its 237 mutations. Before that fold: its 601-case self-test runs 10.6 / 10.3 / 10.6 s real alone locally (11 parts at once on 12 cores), but 26.4-27.7 s each with THREE copies at once, the ~4-core runner, so 27.7 x1.44 for PR CI being up to 44% slower than the nightly = 39.9, priced 39 s for control, re-control and each of its 235 mutations, every mutant priced as a FULL run: sweep-costs has no early-stop pricing, and the scheduled sweep's seeded runs stay FULL (plan D6). Measured under the stop on a clean 12 cores: 8 stopped mutants 0.8-13.4 s, 2 routed FULL 10.8 / 11.5 s; 168 of 235 entries route to a stopped run. An estimate, not a CI timing. Was 19 s, one copy; before the speed fold 78 s)"
+  "hand-timed:scripts/ci-capacity.py@branch build-811-s1-t4 (new target, backlog #811 S1 Task 4; re-priced at its early-stop adoption (backlog #481): ⟳ S1 Task 5 r6 fold (R6-CX-B1): 667 cases and 303 mutations (a linked worktree is home only when its record's commondir is home's); with THREE copies at once, started at load average 5.19, 69.64 / 69.92 / 69.98 s each, so 69.98 x1.44 = 100.8, priced 101 s for control, re-control and each of its 303 mutations (was 99 s); an earlier round started at load 6.00 (70.19-70.28 s) was not used. ⟳ S1 Task 5 r5 fold (R5-CL-B1): 666 cases and 302 mutations (a listed worktree path is home only when its .git points back into home); with THREE copies at once, started at load average 5.42, 68.44 / 68.55 / 68.58 s each, so 68.58 x1.44 = 98.8, priced 99 s for control, re-control and each of its 302 mutations (was 89 s); an earlier round started at load 5.31 ran beside this fold's own gates (71.2-71.5 s) and was not used. ⟳ S1 Task 5 r4 fold (R4-CX-B1, R4-CX-L1): 664 cases and 298 mutations (a bare repository nested in home is not home; an unreadable cwd is counted); with THREE copies at once, started at load average 5.98, 61.45 / 61.80 / 61.80 s each, so 61.80 x1.44 = 89.0, priced 89 s for control, re-control and each of its 298 mutations (was 82 s). ⟳ S1 Task 5 r3 fold (Phase 6 of repo-trust): 662 cases and 293 mutations (a start not positively home is unread; the destination reader deleted); with THREE copies at once, started at load average 2.96, 56.23 / 56.36 / 56.46 s each, so 56.46 x1.44 = 81.3, priced 82 s for control, re-control and each of its 293 mutations (was 66 s); a second round started at load 74 (the first round's own 39 parts) ran 54.2-54.4 s and was not used. ⟳ S1 Task 5 r1 fold: 652 cases and 278 mutations (trust decided per start, hardened git); alone 17.6 / 17.9 s, with THREE copies at once 39.9-41.3 s each over two rounds (load average 100-138 at the end), so 41.34 x1.44 = 59.5, priced 60 s for control, re-control and each of its 278 mutations. ⟳ S1 Task 5 Step 6 security fold: 648 cases and 261 mutations (the hook answers nothing in another repository); run beside the 647-case tip under the same load, three copies each, 71.5-73.2 s against 73.4-74.5 s, so the price stays 53 s. ⟳ S1 Task 5 Step 6: the --hook path took it to 647 cases; alone 13.8-14.0 s over three runs, with THREE copies at once 35.5-36.5 s each, so 36.45 x1.44 = 52.5, priced 53 s for control, re-control and each of its 258 mutations. ⟳ r2 fold (R2-CX-B1/M1): 606 cases, five new; with THREE copies at once 26.3-28.5 s each over three runs against 26.6-27.2 s for the pre-fold tip measured alongside, so 28.5 x1.44 = 41.0, priced 41 s for control, re-control and each of its 237 mutations. Before that fold: its 601-case self-test runs 10.6 / 10.3 / 10.6 s real alone locally (11 parts at once on 12 cores), but 26.4-27.7 s each with THREE copies at once, the ~4-core runner, so 27.7 x1.44 for PR CI being up to 44% slower than the nightly = 39.9, priced 39 s for control, re-control and each of its 235 mutations, every mutant priced as a FULL run: sweep-costs has no early-stop pricing, and the scheduled sweep's seeded runs stay FULL (plan D6). Measured under the stop on a clean 12 cores: 8 stopped mutants 0.8-13.4 s, 2 routed FULL 10.8 / 11.5 s; 168 of 235 entries route to a stopped run. An estimate, not a CI timing. Was 19 s, one copy; before the speed fold 78 s)"
  ],
  "defaults": {
   "mutation": 11.454,
@@ -484,7 +484,7 @@
    "recontrol": 50.51,
    "mutation": 36.929,
    "samples": 8,
-   "mutations": 141
+   "mutations": 144
   },
   "scripts/check-selection-card.py": {
    "control": 0.991,
@@ -585,11 +585,11 @@
    "mutations": 15
   },
   "scripts/ci-capacity.py": {
-   "control": 41,
-   "recontrol": 41,
-   "mutation": 41,
+   "control": 101,
+   "recontrol": 101,
+   "mutation": 101,
    "samples": 1,
-   "mutations": 237
+   "mutations": 303
   },
   "scripts/ci-durations.py": {
    "control": 0.646,

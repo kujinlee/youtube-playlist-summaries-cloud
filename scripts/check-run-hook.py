@@ -68,7 +68,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 175 cases
+    python3 scripts/check-run-hook.py --self-test  # 187 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -77,6 +77,7 @@ EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shlex
 import subprocess
@@ -184,12 +185,13 @@ class Result:
 
 
 def launch(cwd: Path, project: str | None, args: list[str], extra: dict[str, str], out: Path,
-           timeout: float = 60, vanish: bool = False) -> Result:
+           timeout: float = 60, vanish: bool = False, stdin: str = PAYLOAD) -> Result:
     """Run the registered command from `cwd` as the harness does: `/bin/sh -c`, CLAUDE_PROJECT_DIR set.
 
     `PWD` is the cwd as GIVEN (logical, as a shell that had `cd`'d there would export it), so a
     launcher that reads the logical path sees the symlink. `extra` may override it, or anything.
-    `vanish` (backlog #688): `cwd` is made, entered and REMOVED before the launch, so the child's cwd is deleted."""
+    `vanish` (backlog #688): `cwd` is made, entered and REMOVED before the launch, so the child's cwd is deleted.
+    `stdin` (backlog #811 Task 5, row 25): the hook input, PAYLOAD unless a case names a PreToolUse JSON."""
     env = base_env()
     env["PWD"] = str(cwd)
     env["PROBE_OUT"] = str(out)
@@ -206,7 +208,7 @@ def launch(cwd: Path, project: str | None, args: list[str], extra: dict[str, str
         chdir_parts(cwd)
         if vanish:
             os.rmdir(cwd)
-        r = subprocess.run(["/bin/sh", "-c", cmd], env=env, input=PAYLOAD, capture_output=True, text=True,
+        r = subprocess.run(["/bin/sh", "-c", cmd], env=env, input=stdin, capture_output=True, text=True,
                            timeout=timeout)
     except subprocess.TimeoutExpired:
         # ⟳ backlog #388: a launch past its budget is a RED WORLD, named by its case — never an uncaught
@@ -405,6 +407,24 @@ def build(x: Path, launcher: Path) -> World:
     put(main / ".claude/x.sh", PROBE)                       # `../x.sh`
     put(main / ".claude/hooks/a/b.sh", PROBE)               # `a/b.sh`
     put(main / ".claude/hooks/.x.sh", PROBE)                # `.x.sh`
+    # Backlog #811 Task 5 (P17, row 24): a ci-capacity hook in the MAIN checkout only, never committed, so no linked
+    # worktree holds it: the worktree's checkout lacks the gate, as an older branch's does.
+    put(main / ".claude/hooks" / CI_PROBE, PROBE)
+    # Backlog #811 Task 5 r1 fold (CX-B1): a scratch repository that holds its OWN ci-capacity hook. A session whose
+    # cwd is in it must never run that file (it would be its own main checkout under the walk).
+    # r1 fold CX-B1: CLAUDE_PROJECT_DIR may be a LINKED worktree (a session started in one), whose own launcher runs.
+    # Its launcher is a symlink to main's, so a mutant written there (mutant_target) is the one this world runs, and
+    # it lacks the ci-capacity hook, so only the main-checkout arm finds it.
+    p["wtci"] = x / "wtci"
+    git(main, "worktree", "add", "-q", "-b", "wtci", str(p["wtci"]), "main")
+    (p["wtci"] / LAUNCHER_REL).unlink()
+    (p["wtci"] / LAUNCHER_REL).symlink_to(main / LAUNCHER_REL)
+    p["cirogue"] = x / "cirogue"
+    put(p["cirogue"] / ".claude/hooks" / CI_PROBE, PROBE)
+    (p["cirogue"] / "sub").mkdir()
+    # with CLAUDE_PROJECT_DIR unset the registered command finds the launcher through `./` (as p["export"] does)
+    (p["cirogue"] / LAUNCHER_REL).symlink_to(main / LAUNCHER_REL)
+    git(x, "init", "-q", str(p["cirogue"]))
     return w
 
 
@@ -555,8 +575,15 @@ def build_r3(x: Path, main: Path, w: World) -> None:
     (p["junk"] / ".git").mkdir(parents=True)
     # Fake gits on PATH: one answers a single line, one never answers (the launcher's alarm must end it).
     put(x / "fakebin-one/git", "#!/bin/sh\necho /one-line\n")
-    put(x / "fakebin-slow/git", "#!/bin/sh\nexec sleep 20\n")
+    put(x / "fakebin-slow/git", "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nexec sleep 20\n")
     p["fakebin-one"], p["fakebin-slow"] = x / "fakebin-one", x / "fakebin-slow"
+    # Backlog #811 T5 r1 fold (CL-L3): exec each fake git ONCE here, outside the launcher's 5 s alarm. Measured 12-05:
+    # macOS scans an executable on its first exec, one at a time system-wide; with other suites writing fresh
+    # executables (64 at once took 21 s), the one-line git's first exec outlived the alarm and its world read the
+    # timeout's message instead (12 of 16 runs red, 4 concurrent copies). A warmed git answers at once.
+    for fake in (x / "fakebin-one/git", x / "fakebin-slow/git"):
+        subprocess.run([str(fake), "warm"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=120)
 
 
 def git_main_worktree(cwd: Path) -> str | None:
@@ -582,6 +609,8 @@ class Case:
     want_err: str | None = None   # r1 C4: a substring stderr must carry — WHICH refusal spoke, not only that one did
     want_out: str | None = None   # r1 C3: stdout, exactly
     vanish: bool = False          # backlog #688: the cwd is deleted before the launch (see launch())
+    stdin: str = PAYLOAD          # backlog #811 Task 5: the hook input (row 25 gives a PreToolUse JSON)
+    want_err_lines: int | None = None   # backlog #811 Task 5 r1 fold: how many lines stderr holds, exactly
 
 
 def cases(w: World) -> list[Case]:
@@ -672,6 +701,7 @@ def cases(w: World) -> list[Case]:
         Case(SYM, p["symwt"], 0, NOT_RAN, args=[USAGE], want_err="has no .claude/hooks/", want_out=SYSTEM_JSON),
         *r3_cases(w),
         *real_name_cases(w),
+        *ci_capacity_cases(w),
         Case("U6 a NON-usage hook in the same worktree still runs the WORKTREE's copy", p["wtrel"] / "scripts", PROBE_RC,
              ran(p["wtrel"])),
         Case("refused name `../x.sh` (exit 2, nothing runs)", m / "scripts", 2, NOT_RAN, args=["../x.sh"]),
@@ -682,6 +712,43 @@ def cases(w: World) -> list[Case]:
              args=["probe.sh", "extra"]),
         Case("no argument at all is refused (exit 2, nothing runs)", m / "scripts", 2, NOT_RAN, args=[]),
     ]
+
+
+CI_PROBE = "ci-capacity-probe.sh"
+CI24 = ("P17 row 24 (backlog #811): a ci-capacity hook from a worktree whose checkout lacks it runs the MAIN "
+        "checkout's copy, exit 0")   # r1 fold CX-B1: that worktree is CLAUDE_PROJECT_DIR, the launcher's only start
+CI25 = "P17 row 25 (backlog #811): a ci-capacity hook no checkout holds: exit 1, NOT RUN on stderr, stdout EMPTY, stdin "
+CI25_CMDS = ("gh pr create", "gh pr merge 7 --squash", "ls")
+CI26 = ("P17 r1 fold CX-B1 (backlog #811): cwd in a scratch repository holding its own ci-capacity hook: the PROJECT's "
+        "main checkout's copy runs, never the scratch one")
+CI27 = ("P17 r1 fold CX-B1 (backlog #811): the same cwd with CLAUDE_PROJECT_DIR unset: exit 1, ONE stderr line, NOT RUN, "
+        "stdout empty, the scratch copy not run")
+CI28 = ("P17 r2 fold R2-CX-B1 (backlog #811): cwd at that scratch repository's root with CLAUDE_PROJECT_DIR=. (relative): "
+        "exit 1, ONE stderr line, NOT RUN, stdout empty, the scratch copy not run")
+
+
+def ci_hook_json(command: str) -> str:
+    return json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t", "cwd": "/",
+                       "tool_input": {"command": command}}) + "\n"
+
+
+def ci_capacity_cases(w: World) -> list[Case]:
+    """Backlog #811 Task 5 (P17): the CI capacity gate runs from the MAIN checkout, and where it cannot it is NOT RUN on
+    stderr with exit 1 and nothing on stdout: never a deny, and never #513's fixed JSON (which a deny reader would
+    not read, but which is not the gate's answer either)."""
+    return [Case(CI24, w.paths["wtci"], 0, w.hook(w.main, CI_PROBE), args=[CI_PROBE],
+                 extra={"PROBE_EXIT": "0"}, project=str(w.paths["wtci"])),
+            *(Case(CI25 + cmd, w.paths["wtnew"] / "scripts", 1, NOT_RAN, args=["ci-capacity-missing.sh"],
+                   want_err="ci-capacity: NOT RUN", want_out="", stdin=ci_hook_json(cmd), want_err_lines=1)
+              for cmd in CI25_CMDS),
+            Case(CI26, w.paths["cirogue"] / "sub", 0, w.hook(w.main, CI_PROBE), args=[CI_PROBE],
+                 extra={"PROBE_EXIT": "0"}),
+            Case(CI27, w.paths["cirogue"], 1, NOT_RAN, args=[CI_PROBE], project=None,
+                 want_err="ci-capacity: NOT RUN — the hook could not be started (CLAUDE_PROJECT_DIR is unset",
+                 want_out="", want_err_lines=1, stdin=ci_hook_json("gh pr create")),
+            Case(CI28, w.paths["cirogue"], 1, NOT_RAN, args=[CI_PROBE], project=".",
+                 want_err="ci-capacity: NOT RUN — the hook could not be started (CLAUDE_PROJECT_DIR (.) is not an absolute",
+                 want_out="", want_err_lines=1, stdin=ci_hook_json("gh pr create"))]
 
 
 def r3_cases(w: World) -> list[Case]:
@@ -821,16 +888,18 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
             out.append((c.name, (f"NOT RUN — no base without a .git ancestor among "
                                  f"{[str(b) for b in outside_candidates()]}",), (c.want_rc, c.want_ran)))
             continue
-        r = launch(c.cwd, project, c.args, c.extra, markers / f"m{i}", vanish=c.vanish)
+        r = launch(c.cwd, project, c.args, c.extra, markers / f"m{i}", vanish=c.vanish, stdin=c.stdin)
         got, want = (r.rc, r.ran), (c.want_rc, c.want_ran)
         if c.want_err is not None:
             got, want = got + (c.want_err in r.err,), want + (True,)
         if c.want_out is not None:
             got, want = got + (r.out,), want + (c.want_out,)
+        if c.want_err_lines is not None:
+            got, want = got + (len(r.err.splitlines()),), want + (c.want_err_lines,)
         out.append((c.name, got, want))
     if only is None or not only.isdisjoint(IO_CASES):
-        r = launch(w.main / "scripts", str(w.main), ["probe.sh"], {}, markers / "io")
-        out.append((IO_CASES[0], (r.rc, r.stdin), (PROBE_RC, PAYLOAD)))
+        r = launch(w.main / "scripts", str(w.main), ["probe.sh"], {}, markers / "io", stdin="io-payload-811\n")
+        out.append((IO_CASES[0], (r.rc, r.stdin), (PROBE_RC, "io-payload-811\n")))
         out.append((IO_CASES[1], (r.rc, r.argc), (PROBE_RC, "0")))
     for name, code in zip(STREAM_CASES, ("0", "2")):
         if only is None or name in only:
@@ -889,7 +958,7 @@ MUTANTS = [
            "(no other checkout's copy is used)\" >&2\n  exit 1", "(no other checkout's copy is used)\" >&2\n  exit 0",
            ("W6 hook missing in the cwd's worktree: NOT RUN, and main's copy is NOT run",)),
     Mutant("m9 ask git first (r2)",
-           "root=\nwhile :; do", 'root=$(git rev-parse --show-toplevel 2>/dev/null)\nwhile [ -z "$root" ]; do',
+           "  root=\n  while :; do", '  root=$(git rev-parse --show-toplevel 2>/dev/null)\n  while [ -z "$root" ]; do',
            ("W7 GIT_DIR and GIT_WORK_TREE naming main do not steer it",)),
     Mutant("m10 the no-.git fallback is removed",
            'if [ -z "$root" ]; then root=${CLAUDE_PROJECT_DIR:-}; fi\n', "",
@@ -916,9 +985,9 @@ MUTANTS = [
     Mutant("m18 the hook's stderr is merged into stdout", 'exec bash "$hook"', 'exec bash "$hook" 2>&1',
            (STREAM_CASES[0],)),
     # Backlog #513: the usage-pace exception.
-    Mutant("u1 the usage-pace exception is gone (the branch's copy runs)", "  usage-pace-*)", "  usage-pace-none-*)",
-           (U1, U2)),
-    Mutant("u8 the exception covers EVERY hook", "  usage-pace-*)", "  *)",
+    Mutant("u1 the usage-pace exception is gone (the branch's copy runs)", "  usage-pace-*|ci-capacity*)",
+           "  usage-pace-none-*|ci-capacity*)", (U1, U2)),
+    Mutant("u8 the exception covers EVERY hook", "  usage-pace-*|ci-capacity*)", "  *)",
            ("U6 a NON-usage hook in the same worktree still runs the WORKTREE's copy",)),
     # Backlog #513 r3 (Phase 6): git names the main checkout. The r1/r2 hand-parsing mutants (u2–u7, c1a–c1g, r2a–r2g)
     # are retired with the code they mutated; every input they were killed by is still a case above.
@@ -953,8 +1022,24 @@ MUTANTS = [
            "git_clean rev-parse", (GITDIR_CWD,)),
     Mutant("g12 the session's toplevel is run, not the main checkout", "    root=$main;;", "    root=$top;;", (U1,)),
     Mutant("c2 a usage hook missing in git's main checkout runs the worktree's copy",
-           'case $name in usage-pace-*) usage_not_run "$root has no',
-           'case $name in usage-pace-*) exec bash "$dir/.claude/hooks/$name"; usage_not_run "$root has no', (SYM,)),
+           'case $name in usage-pace-*|ci-capacity*) usage_not_run "$root has no',
+           'case $name in usage-pace-*|ci-capacity*) exec bash "$dir/.claude/hooks/$name"; usage_not_run "$root has no',
+           (SYM,)),
+    # Backlog #811 Task 5 (P17): the ci-capacity gate's routing and its NOT RUN answer.
+    Mutant("M24 the ci-capacity* arm is removed (the cwd's checkout is used)", "  usage-pace-*|ci-capacity*)",
+           "  usage-pace-*)", (CI24,)),
+    Mutant("M25 a missing ci-capacity* hook takes the usage-pace fixed-JSON answer",
+           '  case $name in ci-capacity*) echo "ci-capacity: NOT RUN', '  case $name in none-*) echo "ci-capacity: NOT RUN',
+           tuple(CI25 + c for c in CI25_CMDS)),
+    # Backlog #811 Task 5 r1 fold (CX-B1): a ci-capacity* hook starts from CLAUDE_PROJECT_DIR, and its NOT RUN is one line.
+    Mutant("M26 a ci-capacity* hook starts from the cwd's checkout (the walk), not CLAUDE_PROJECT_DIR",
+           'if [ "${name#ci-capacity}" != "$name" ]; then', "if false; then", (CI26, CI27)),
+    Mutant("M28 a relative CLAUDE_PROJECT_DIR is accepted (resolved against the cwd; r2 fold R2-CX-B1)",
+           '  case $root in /*) ;; *) usage_not_run', '  case $root in *) ;; /*) usage_not_run', (CI28,)),
+    Mutant("M27 a ci-capacity* NOT RUN also prints run-hook's own line (two stderr lines)",
+           'usage_not_run() {\n  case $name in ci-capacity*)',
+           'usage_not_run() {\n  echo "run-hook: NOT RUN $name — $1" >&2\n  case $name in ci-capacity*)',
+           (*(CI25 + c for c in CI25_CMDS), CI27)),
     Mutant("c3a a usage hook's NOT RUN is stderr only and exits 1 (r1 C3)",
            "  fi\n  exit 0\n}", "  fi >/dev/null\n  exit 1\n}", (U4, U5)),
     Mutant("c3b the prompt hook's NOT RUN is a systemMessage, which UserPromptSubmit does not add to context",
@@ -1134,11 +1219,12 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
     # Backlog #688 r1 fold: the `vanish` flag itself, at both values. True makes, enters and deletes the cwd before
     # the launch (the launcher refuses it); False, the control, launches from an existing cwd and main's probe runs.
     gone = launch(w.main / "vanish-flag", str(w.main), ["probe.sh"], {}, markers / "vt", vanish=True)
-    kept = launch(w.main / "scripts", str(w.main), ["probe.sh"], {}, markers / "vf", vanish=False)
+    kept = launch(w.main / "scripts", str(w.main), ["probe.sh"], {}, markers / "vf", vanish=False,
+                  stdin="vf-payload-811\n")
     rows.append(("launch(vanish=True) deletes the cwd first: NOT RUN, 'cannot read the cwd' on stderr",
                  (gone.rc, gone.ran, NOCWD_ERR in gone.err), (1, None, True)))
-    rows.append(("...and launch(vanish=False) over a kept cwd runs main's probe", (kept.rc, kept.ran is not None),
-                 (PROBE_RC, True)))
+    rows.append(("...and launch(vanish=False) over a kept cwd runs main's probe, given launch's own stdin",
+                 (kept.rc, kept.ran is not None, kept.stdin), (PROBE_RC, True, "vf-payload-811\n")))
     real = (w.main / LAUNCHER_REL).read_text()
     if red_names(results):
         rows.append(("the control is green, so the mutants mean something", "RED", "green"))

@@ -1,0 +1,39 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4391 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "33e913a65fe5de14bafe4a91cc058569f17e0e97",
+  "intrusions": [],
+  "loosening_answers": {
+    "007ab7e68816": "not a loosening",
+    "14004497619a": "not a loosening",
+    "25d42173d589": "not a loosening",
+    "42d137f987cc": "not a loosening",
+    "4d4eb3d840e6": "not a loosening",
+    "515f0ea0cbc4": "not a loosening",
+    "670d1a52a551": "not a loosening",
+    "810275758ee2": "not a loosening",
+    "882b1cd1a561": "not a loosening",
+    "8afc375614ac": "not a loosening",
+    "c7f9e84f9272": "not a loosening",
+    "d4b90557e033": "not a loosening",
+    "d7a71c59f293": "not a loosening",
+    "da5adc394ce3": "not a loosening",
+    "dbb83d14a742": "not a loosening",
+    "df8fec0daae7": "not a loosening",
+    "ea393a43bc7e": "not a loosening",
+    "ea51189a6b45": "not a loosening",
+    "f96d2df8722a": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-811-t5-r1.txt",
+  "reason": "4391 chars",
+  "refused": false,
+  "review": "build-811-t5-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-811-t5-cx"
+}

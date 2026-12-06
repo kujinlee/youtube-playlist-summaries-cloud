@@ -8,6 +8,9 @@
 # submodule). Only when NO ancestor has `.git` does it use $CLAUDE_PROJECT_DIR.
 # ONE EXCEPTION (backlog #513): a `usage-pace-*` hook runs from the MAIN checkout of the session's repository,
 # as git names it — a budget guard must not change with the branch being edited.
+# The same routing serves a `ci-capacity*` hook (backlog #811 Task 5, P17): the CI capacity gate must not be bypassed by
+# an older worktree that lacks it. Its starting point is $CLAUDE_PROJECT_DIR, NEVER the cwd (Task 5 r1 fold, CX-B1). Where its main checkout cannot be named or lacks it, it is NOT RUN with exit 1 and
+# one stderr line, never backlog #513's fixed JSON and never a deny (the gate refuses nothing it did not decide).
 #
 # WHY THIS SHAPE, AND NOT ONE OF THE THREE THAT LOST (PR #409 r1–r3;
 # docs/reviews/architecture-review-2026-10-26-hook-launch.md). Every lost design FELL BACK to another
@@ -55,6 +58,7 @@ esac
 # A usage hook's NOT RUN (backlog #513 r1 C3; why, below the walk): a fixed JSON line on stdout, exit 0. Defined
 # before the walk so its two exits (an unreadable cwd; no checkout found) speak on that channel too (backlog #688 X2).
 usage_not_run() {
+  case $name in ci-capacity*) echo "ci-capacity: NOT RUN — the hook could not be started ($1). CI capacity is NOT being checked; fast-forward the main checkout." >&2; exit 1;; esac
   echo "run-hook: NOT RUN $name — $1" >&2
   if [ "$name" = usage-pace-prompt.sh ]; then
     printf '%s\n' '{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "⚠ usage pace NOT RUN — run-hook.sh could not locate this hook in the main checkout (backlog #513: the copy in a worktree is not trusted; the reason is on stderr). Treat the usage verdict as NOT RUN; unknown is not a stop."}}'
@@ -63,23 +67,35 @@ usage_not_run() {
   fi
   exit 0
 }
-dir=$(pwd -P && echo .) || {
-  case $name in usage-pace-*) usage_not_run "cannot read the cwd (backlog #688)";; esac
-  echo "run-hook: NOT RUN $name — cannot read the cwd" >&2; exit 1
-}
-dir=${dir%.}
-dir=${dir%$'\n'}
-root=
-while :; do
-  if [ -e "$dir/.git" ]; then root=$dir; break; fi
-  if [ -z "$dir" ] || [ "$dir" = / ]; then break; fi
-  dir=${dir%/*}
-done
-if [ -z "$root" ]; then root=${CLAUDE_PROJECT_DIR:-}; fi
-if [ -z "$root" ]; then
-  case $name in usage-pace-*) usage_not_run "no checkout contains $(pwd -P) and CLAUDE_PROJECT_DIR is unset (backlog #688)";; esac
-  echo "run-hook: NOT RUN $name — no checkout contains $(pwd -P) and CLAUDE_PROJECT_DIR is unset" >&2
-  exit 1
+# Backlog #811 Task 5 r1 fold (CX-B1): a `ci-capacity*` hook never reads the cwd. The cwd is wherever the session's
+# command ran, so a scratch repository holding its own .claude/hooks/ci-capacity.sh would otherwise have that file run
+# (its main checkout is itself). The project is $CLAUDE_PROJECT_DIR, and its main checkout is resolved below; unset is
+# NOT RUN. Other hooks keep the walk (their routing is backlog #829).
+if [ "${name#ci-capacity}" != "$name" ]; then
+  root=${CLAUDE_PROJECT_DIR:-}
+  [ -n "$root" ] || usage_not_run "CLAUDE_PROJECT_DIR is unset, so the project is unknown; the cwd is never used"
+  # Task 5 r2 fold (R2-CX-B1): a RELATIVE value (`.`) would be resolved against the cwd, which is the cwd routing
+  # again. Only an absolute path names the project; anything else is NOT RUN before git runs.
+  case $root in /*) ;; *) usage_not_run "CLAUDE_PROJECT_DIR ($root) is not an absolute path, so it would be read against the cwd; the cwd is never used";; esac
+else
+  dir=$(pwd -P && echo .) || {
+    case $name in usage-pace-*) usage_not_run "cannot read the cwd (backlog #688)";; esac
+    echo "run-hook: NOT RUN $name — cannot read the cwd" >&2; exit 1
+  }
+  dir=${dir%.}
+  dir=${dir%$'\n'}
+  root=
+  while :; do
+    if [ -e "$dir/.git" ]; then root=$dir; break; fi
+    if [ -z "$dir" ] || [ "$dir" = / ]; then break; fi
+    dir=${dir%/*}
+  done
+  if [ -z "$root" ]; then root=${CLAUDE_PROJECT_DIR:-}; fi
+  if [ -z "$root" ]; then
+    case $name in usage-pace-*) usage_not_run "no checkout contains $(pwd -P) and CLAUDE_PROJECT_DIR is unset (backlog #688)";; esac
+    echo "run-hook: NOT RUN $name — no checkout contains $(pwd -P) and CLAUDE_PROJECT_DIR is unset" >&2
+    exit 1
+  fi
 fi
 # Backlog #513: a USAGE-PACE hook governs what the session spends, so it never follows the branch being edited.
 # It runs from the MAIN checkout of the repository the session is in, and GIT names that checkout (r3 Phase 6,
@@ -107,7 +123,7 @@ git_clean() (
   exec perl -e 'alarm shift; exec @ARGV or exit 127' 5 git "$@"
 )
 case $name in
-  usage-pace-*)
+  usage-pace-*|ci-capacity*)
     out=$(git_clean -C "$root" rev-parse --path-format=absolute --git-dir --git-common-dir --show-toplevel 2>/dev/null) \
       || usage_not_run "git cannot read the repository at $root (backlog #513)"
     gd=${out%%$'\n'*}; rest=${out#*$'\n'}; common=${rest%%$'\n'*}; top=${rest#*$'\n'}
@@ -132,7 +148,7 @@ case $name in
 esac
 hook="$root/.claude/hooks/$name"
 if [ ! -f "$hook" ]; then
-  case $name in usage-pace-*) usage_not_run "$root has no .claude/hooks/$name (backlog #513)";; esac
+  case $name in usage-pace-*|ci-capacity*) usage_not_run "$root has no .claude/hooks/$name (backlog #513)";; esac
   echo "run-hook: NOT RUN $name — $root has no .claude/hooks/$name (no other checkout's copy is used)" >&2
   exit 1
 fi
