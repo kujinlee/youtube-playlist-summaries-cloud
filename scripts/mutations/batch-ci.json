@@ -1403,8 +1403,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        admitted, _ = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n",
-        "        admitted, _ = True, None\n"
+        "        admitted, rid = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n",
+        "        admitted, rid = True, None\n"
       ]
     ],
     "expect": [
@@ -1498,8 +1498,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            _settle(run, root, out, \"--release\", rid)\n",
-        "            pass\n"
+        "not pushed:                      # every exit with no refresh push, a STOP or a crash included\n            _settle(run, root, out, \"--release\", rid)\n",
+        "not pushed:                      # every exit with no refresh push, a STOP or a crash included\n            pass\n"
       ]
     ],
     "expect": [
@@ -1524,8 +1524,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    return True, (ids[-1] if ids else None)\n",
-        "    return True, None\n"
+        "        return True, ids[0]\n",
+        "        return True, None\n"
       ]
     ],
     "expect": [
@@ -1563,8 +1563,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        admitted, _ = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n    except CannotRun as exc:\n",
-        "        admitted, _ = run([\"python3\", _gate(root), \"--status\"], root).returncode == 0, None\n    except CannotRun as exc:\n"
+        "        admitted, rid = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n    except CannotRun as exc:\n",
+        "        admitted, rid = run([\"python3\", _gate(root), \"--status\"], root).returncode == 0, None\n    except CannotRun as exc:\n"
       ]
     ],
     "expect": [
@@ -1582,6 +1582,110 @@
     ],
     "expect": [
       "T7 row 13: the gate's path is the root's own, whatever the process cwd"
+    ]
+  },
+  {
+    "name": "T7 fold: a usage error from the gate reads as a capacity STOP",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if r.returncode == 1 and any(x.startswith(\"usage:\") for x in said):",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L1: a usage error from the gate (rc 1, `usage:`) is CANNOT RUN (rc 2) naming a caller bug, never a capacity STOP; nothing pushed"
+    ]
+  },
+  {
+    "name": "T7 fold: the STOP keeps the gate's own `CI capacity:` prefix",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "re.sub(r\"^CI capacity:\\s*\", \"\", \" \".join(said))",
+        "\" \".join(said)"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L2: the STOP line carries ONE `CI capacity:` prefix and ONE full stop"
+    ]
+  },
+  {
+    "name": "T7 fold: the STOP keeps the gate's own full stop",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        ".rstrip(\".\") or \"the gate refused\"",
+        " or \"the gate refused\""
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L2: the STOP line carries ONE `CI capacity:` prefix and ONE full stop"
+    ]
+  },
+  {
+    "name": "T7 fold: an admit with no id and no override line is taken as an admit",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if not ids and GATE_NO_RESERVATION in said:",
+        "    if not ids:"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CX-M1: an admit (rc 0) that prints no reservation id and no override line is CANNOT RUN (rc 2): nothing pushed, nothing released, no local branch left"
+    ]
+  },
+  {
+    "name": "T7 fold: the override's no-reservation line is read in another wording",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "was used; no reservation was written\"\n",
+        "was used; nothing was reserved\"\n"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CX-M1: the REAL gate's override admit of a CANNOT RUN (no reservation written) is the one admit taken without an id; without the override the same gate is CannotRun"
+    ]
+  },
+  {
+    "name": "T7 fold: two ids admit, taking the last",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if len(ids) == 1:\n        return True, ids[0]\n",
+        "    if ids:\n        return True, ids[-1]\n"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L4: an admit that prints TWO reservation ids is CANNOT RUN (rc 2): nothing pushed, and each id is released once"
+    ]
+  },
+  {
+    "name": "T7 fold: two ids are refused but neither is released",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        _settle(run, root, out, \"--release\", i)     # what it reserved goes now",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-L4: an admit that prints TWO reservation ids is CANNOT RUN (rc 2): nothing pushed, and each id is released once"
+    ]
+  },
+  {
+    "name": "T7 fold: a failed batch push keeps its reservation to the expiry",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _settle(run, root, out, \"--release\", rid)\n        raise\n",
+        "            pass\n        raise\n"
+      ]
+    ],
+    "expect": [
+      "T7 fold R1-CL-M1: a batch push that FAILS after an admit releases the id the ask printed, exactly once, and still reports the push failure (CANNOT RUN, rc 2)"
     ]
   }
 ]

@@ -3017,7 +3017,7 @@ def _self_test_body() -> int:
         # 388 / 291db4d3effb3c8a. Gained: `batch-ci.py` -> `ci-capacity.py` (its self-test loads the gate by path to
         # check every argv with `parse_args` and to compose with the real gate) ONLY — removing exactly that one pair from
         # the live set reproduces 387 / 41d0a631eeccfabb. Lost: 0.
-        tracked_py =[f for f in tracked(REPO) if f.endswith(".py")]
+        tracked_py = [f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
         # in neither side, 0 lost). A first pin of 353 was measured on the working tree mid-merge, where `git ls-files`
