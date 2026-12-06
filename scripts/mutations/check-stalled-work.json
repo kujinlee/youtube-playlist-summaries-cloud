@@ -711,12 +711,17 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "    shown.sort(key=lambda ln: HOOK_TIER.get(ln.split(\" \", 1)[0], len(HOOK_TIERS)))",
+        "    shown.sort(key=lambda ln: (HOOK_TIER.get(ln.split(\" \", 1)[0], len(HOOK_TIERS)), ln.split(\" \", 1)[0] != HOOK_FIRST))",
         "    pass"
       ]
     ],
     "expect": [
-      "cap: at most 8 item lines — drafts and tips first, oldest first, then the OLDEST unfolded halves"
+      "cap: at most 8 item lines — drafts and tips first, oldest first, then the OLDEST unfolded halves",
+      "545 r1: with 8 OLDER stalled tips, the young DIRTY-NO-CI line is still in the capped hook block, first",
+      "cap: under the cap, MERGED cleanup comes LAST though it is the oldest, and no scratchpad means no --scratch",
+      "⭐ #647: in the hook block STALE-AGENDA is its own tier — after DIRTY-NO-CI, before unpushed tips — and is counted in `showing N of M`",
+      "811 T8 row 6: --hook with nine other items — the OVER-CAPACITY line survives the 8-line cap",
+      "811 T8 r1 L4: eight older DIRTY-NO-CI lines do not push OVER-CAPACITY past the hook's 8-line cap"
     ]
   },
   {
@@ -893,7 +898,7 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "        if left <= 0:\n            raise CannotRun(f\"the check passed its {self.seconds:g}s deadline before {what}\")\n",
+        "        if left <= 0:\n            raise CannotRun(f\"{self.name} passed its {self.seconds:g}s deadline before {what}\")\n",
         ""
       ]
     ],
@@ -1467,7 +1472,12 @@
       ]
     ],
     "expect": [
-      "545: DIRTY-NO-CI is a stalled state and in the hook's FIRST tier, before unfolded halves"
+      "545: DIRTY-NO-CI is a stalled state and in the hook's FIRST tier, before unfolded halves",
+      "545 r1: with 8 OLDER stalled tips, the young DIRTY-NO-CI line is still in the capped hook block, first",
+      "⭐ #647: in the hook block STALE-AGENDA is its own tier — after DIRTY-NO-CI, before unpushed tips — and is counted in `showing N of M`",
+      "545: ...and the hook block carries that line",
+      "545 P6: collect: UNKNOWN and truncated PRs are UNMEASURED CLI lines, never in the hook block; alone they are rc 0 and no block",
+      "811 T8 r1 L4: eight older DIRTY-NO-CI lines do not push OVER-CAPACITY past the hook's 8-line cap"
     ]
   },
   {
@@ -1571,7 +1581,9 @@
       ]
     ],
     "expect": [
-      "545 r1: with 8 OLDER stalled tips, the young DIRTY-NO-CI line is still in the capped hook block, first"
+      "545 r1: with 8 OLDER stalled tips, the young DIRTY-NO-CI line is still in the capped hook block, first",
+      "545: DIRTY-NO-CI is a stalled state and in the hook's FIRST tier, before unfolded halves",
+      "⭐ #647: in the hook block STALE-AGENDA is its own tier — after DIRTY-NO-CI, before unpushed tips — and is counted in `showing N of M`"
     ]
   },
   {
@@ -1779,7 +1791,8 @@
       ]
     ],
     "expect": [
-      "⭐ #647: the line, in render's format — `STALE-AGENDA agenda <subject> merged after the plan was set; re-plan it — <who acts>` — and it is STALLED (rc 1)"
+      "⭐ #647: the line, in render's format — `STALE-AGENDA agenda <subject> merged after the plan was set; re-plan it — <who acts>` — and it is STALLED (rc 1)",
+      "⭐ #647, END TO END: the hook prints the STALE AGENDA line, and its count, when nothing else is stalled"
     ]
   },
   {
@@ -1852,12 +1865,15 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "unread = [ln for ln in lines if ln.startswith(\"NOTE\") and AGENDA_UNREAD in ln]",
+        "unread = [ln for ln in lines if ln.startswith(\"NOTE\") and any(u in ln for u in HOOK_UNREAD)]",
         "unread = []"
       ]
     ],
     "expect": [
-      "⭐ r1: nothing stalled but the agenda NOT CHECKED — the hook prints the note, framed as data, never silence"
+      "⭐ r1: nothing stalled but the agenda NOT CHECKED — the hook prints the note, framed as data, never silence",
+      "811 T8 r1 B1: the hook prints a heavy-run count that did NOT run — alone and beside the agenda note, for gh rc 1, bad JSON, a full 100-row list and the deadline",
+      "⭐ r1, END TO END: nothing stalled and NO goal-tree log — the hook prints the NOT CHECKED note",
+      "⭐ r1, END TO END: nothing stalled and a malformed last line — the hook prints the note naming why"
     ]
   },
   {
@@ -1865,12 +1881,17 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "ln.startswith(\"NOTE\") and AGENDA_UNREAD in ln]",
+        "ln.startswith(\"NOTE\") and any(u in ln for u in HOOK_UNREAD)]",
         "ln.startswith(\"NOTE\")]"
       ]
     ],
     "expect": [
-      "r1: nothing stalled and only a scratchpad note — the hook still prints NOTHING"
+      "r1: nothing stalled and only a scratchpad note — the hook still prints NOTHING",
+      "hook_block: nothing stalled adds NOTHING to context",
+      "545 P6: collect: UNKNOWN and truncated PRs are UNMEASURED CLI lines, never in the hook block; alone they are rc 0 and no block",
+      "main --hook: nothing stalled prints NOTHING",
+      "⭐ r1, END TO END: nothing stalled and NO goal-tree log — the hook prints the NOT CHECKED note",
+      "⭐ #647, END TO END: the agenda naming the merged PR prints NOTHING"
     ]
   },
   {
@@ -2011,7 +2032,9 @@
       ]
     ],
     "expect": [
-      "811 T8 row 2: one heavy run in flight is no line"
+      "811 T8 row 2: one heavy run in flight is no line",
+      "811 T8 row 3: light runs do not count — one heavy run, the nightly sweep and a master push, no line",
+      "811 T8 row 4: the limit is the TABLE's — limit 2: two heavy runs no line, three a line saying limit 2"
     ]
   },
   {
@@ -2024,7 +2047,8 @@
       ]
     ],
     "expect": [
-      "811 T8 row 3: light runs do not count — one heavy run, the nightly sweep and a master push, no line"
+      "811 T8 row 3: light runs do not count — one heavy run, the nightly sweep and a master push, no line",
+      "811 T8 row 8: the line's count IS ci-capacity's heavy_in_flight count, at two lists"
     ]
   },
   {
@@ -2037,7 +2061,8 @@
       ]
     ],
     "expect": [
-      "811 T8 row 4: the limit is the TABLE's — limit 2: two heavy runs no line, three a line saying limit 2"
+      "811 T8 row 4: the limit is the TABLE's — limit 2: two heavy runs no line, three a line saying limit 2",
+      "811 T8 r1 M3: limit 2 with three running runs — keeps the two oldest, names ONLY the third for cancel"
     ]
   },
   {
@@ -2050,7 +2075,9 @@
       ]
     ],
     "expect": [
-      "811 T8 row 5: the REAL gh_in_flight raising ci_capacity.CannotRun is ONE NOT RUN line naming why; every other line and the rc unchanged"
+      "811 T8 row 5: the REAL gh_in_flight raising ci_capacity.CannotRun is ONE NOT RUN line naming why; every other line and the rc unchanged",
+      "811 T8 r1 B1: the hook prints a heavy-run count that did NOT run — alone and beside the agenda note, for gh rc 1, bad JSON, a full 100-row list and the deadline",
+      "811 T8 r1 M2: a runs query slower than the deadline is ONE NOT RUN note, never the whole check CANNOT RUN"
     ]
   },
   {
@@ -2067,7 +2094,8 @@
       ]
     ],
     "expect": [
-      "811 T8 row 6: --hook with nine other items — the OVER-CAPACITY line survives the 8-line cap"
+      "811 T8 row 6: --hook with nine other items — the OVER-CAPACITY line survives the 8-line cap",
+      "811 T8 r1 L4: eight older DIRTY-NO-CI lines do not push OVER-CAPACITY past the hook's 8-line cap"
     ]
   },
   {
@@ -2081,6 +2109,150 @@
     ],
     "expect": [
       "811 T8 row 9: the line asks FIVE --status queries, together (a sixth or a serial one breaks the barrier)"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-B1: the hook's clear state drops a heavy-run count that did NOT run (only the agenda note survives)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "and any(u in ln for u in HOOK_UNREAD)]",
+        "and AGENDA_UNREAD in ln]"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 B1: the hook prints a heavy-run count that did NOT run — alone and beside the agenda note, for gh rc 1, bad JSON, a full 100-row list and the deadline"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CL-M1: main's default runs= is a no-op — layer 4 off in production, no line and no note",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "now: \"float | None\" = None, runs=gh_heavy_runs) -> int:",
+        "now: \"float | None\" = None, runs=lambda repo, b=None: []) -> int:"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 M1: with NO runs=, main --hook, main, run and hook_output each reach the stub gh on PATH and print the OVER-CAPACITY line"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CL-M1: run's default runs= is a no-op",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "now: \"float | None\" = None, runs=gh_heavy_runs) -> tuple[int, list[str]]:",
+        "now: \"float | None\" = None, runs=lambda repo, b=None: []) -> tuple[int, list[str]]:"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 M1: with NO runs=, main --hook, main, run and hook_output each reach the stub gh on PATH and print the OVER-CAPACITY line"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CL-M1: hook_output's default runs= is a no-op",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "runs=gh_heavy_runs) -> \"str | None\":",
+        "runs=lambda repo, b=None: []) -> \"str | None\":"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 M1: with NO runs=, main --hook, main, run and hook_output each reach the stub gh on PATH and print the OVER-CAPACITY line"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CL-M1: collect hands the heavy-run query NO budget",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "b.share(CAPACITY_SHARE, HOOK_UNREAD[\n            CAPACITY_UNREAD])",
+        "None"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 M1: with NO runs=, main --hook, main, run and hook_output each reach the stub gh on PATH and print the OVER-CAPACITY line",
+      "811 T8 r1 M2: a runs query slower than the deadline is ONE NOT RUN note, never the whole check CANNOT RUN"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CL-M2: the heavy-run query spends the WHOLE deadline, not its own share",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "CAPACITY_SHARE = 0.5\n",
+        "CAPACITY_SHARE = 1.0\n"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 M2: a runs query slower than the deadline is ONE NOT RUN note, never the whole check CANNOT RUN"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CX-B2: keep order loses 'running first' — an older queued run is kept over a newer running one",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "(r.status != \"in_progress\", ",
+        "("
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 B2: an OLDER queued run and a NEWER running one, limit 1 — the running one is kept, the queued one named for cancel"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CX-B2: keep order loses the run-id tiebreak — the line depends on the order gh listed the runs",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "r.created, r.id))",
+        "r.created))"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 B2: the line is ONE line for all 24 orders of a listing whose four runs tie on status rank and createdAt (the run id decides)"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CL-M3: every run past the FRONT is named for cancel, not only the excess past the limit",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "for _, rid, _ in runs[limit:])",
+        "for _, rid, _ in runs[1:])"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 M3: limit 2 with three running runs — keeps the two oldest, names ONLY the third for cancel"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CL-L1: the age is not clamped — a clock-skewed future createdAt prints a negative age",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "max(0, int(now - f[\"since\"]))",
+        "int(now - f[\"since\"])"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 L1: the line's age is since the limit was first exceeded, and a future createdAt is 0"
+    ]
+  },
+  {
+    "name": "#811 T8 r1 R1-CL-L4: OVER-CAPACITY is not first in its tier — eight older DIRTY-NO-CI lines cut it at the cap",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        ", ln.split(\" \", 1)[0] != HOOK_FIRST))",
+        "))"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 L4: eight older DIRTY-NO-CI lines do not push OVER-CAPACITY past the hook's 8-line cap"
     ]
   }
 ]

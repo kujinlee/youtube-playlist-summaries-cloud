@@ -1449,9 +1449,14 @@ among the five; the gate still sees that one within the recent 100.
 `prs=`), threaded through `run` and `main` as `prs=` is. The runs call goes through `collect`'s `Budget`
 (`b.call`), never `ci-capacity.py`'s own default runner and deadline (round-1 L5).
 
-**The line.** `OVER-CAPACITY: <n> heavy CI runs in flight, limit <limit>: <branch> run <id>, …` with the
-action `cancel all but the front: gh run cancel <id>`. Reservations are not counted here: this line reports
-what GitHub is running. The five queries run inside the hook's existing `Budget`, each through `b.call`
+**The line.** `OVER-CAPACITY: <n> heavy CI runs in flight, limit <limit>: <branch> run <id>, …`, the runs in
+KEEP order — in progress before queued, then the earlier start (createdAt: the run fields carry no startedAt),
+then the lower id — with the action `cancel down to the limit, keeping run <id>, … (running first, then
+oldest): gh run cancel <id>; …`, which keeps the first `<limit>` runs and names ONLY the excess (round-1
+fold, R1-CX-B2 + R1-CL-M3: cancelling a running run throws its work away). Its age is since the limit was
+first exceeded, clamped at 0. Reservations are not counted here: this line reports
+what GitHub is running. The five queries run inside a SHARE of the hook's `Budget` (half its deadline, R1-CL-M2:
+a slow query is one NOT RUN note, never the whole check CANNOT RUN), each through `b.call`
 from its own thread (`Budget.call` holds no shared state but the deadline it reads; MEASURED: five 1-second
 children through it from five threads returned in about 1 second, and five 5-second children against a
 1-second `Budget` raised `CannotRun`).

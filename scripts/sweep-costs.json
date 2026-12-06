@@ -515,9 +515,9 @@
    "mutations": 650
   },
   "scripts/check-stalled-work.py": {
-   "control": 11.71,
-   "recontrol": 11.492,
-   "mutation": 12.121,
+   "control": 13.168,
+   "recontrol": 12.923,
+   "mutation": 13.63,
    "samples": 6,
    "mutations": 453
   },
