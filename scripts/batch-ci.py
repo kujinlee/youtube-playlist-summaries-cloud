@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 210 cases
+    python3 scripts/batch-ci.py --self-test              # 211 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -1042,12 +1042,13 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
         if undecided is not None:
             raise undecided
         return 1
+    left = False
     try:
         _git(run, root, "push", "-q", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
-    except CannotRun:                               # R1-CL-M1: a push that never left holds no start, so the
-        if rid:                                     # reservation goes now, not at its expiry; the failure stands
-            _settle(run, root, out, "--release", rid)
-        raise
+        left = True
+    finally:                                        # R1-CL-M1, R3-CL-L1: a push that never left holds no start, so
+        if rid and not left:                        # the reservation goes now, not at its expiry (a CANNOT RUN, a
+            _settle(run, root, out, "--release", rid)   # crash or a Ctrl-C alike); the failure stands
     out(f"pushed {branch}: CI runs the FULL sweep. Then: python3 scripts/batch-ci.py status {branch}")
     return 0
 
@@ -2219,6 +2220,8 @@ def _e2e_body(case, td: Path) -> None:
             return gh(cmd)
         if cmd[0] == "python3" and cmd[1].endswith(MERGE_READY):
             return gh.merge_ready(cmd, cwd)
+        if hooks.get("push_crash") and cmd[:2] == ["git", "push"]:
+            raise OSError("git vanished (a fake push crash)")   # R3-CL-L1: an error that is NOT CannotRun
         if hooks.get("push_fails") and cmd[:2] == ["git", "push"]:
             return subprocess.CompletedProcess(cmd, 1, "", "fatal: the remote hung up (a fake push failure)")
         if hooks.get("wt_half") and cmd[:3] == ["git", "worktree", "add"] and "-b" in cmd:
@@ -2335,6 +2338,18 @@ def _e2e_body(case, td: Path) -> None:
          (rc, "git push" in text() and "a fake push failure" in text(),
           [c[2:] for c in gated(order[mark:], "--release")], gated(order[mark:], "--bind")),
          (2, True, [["--release", next_id]], []))
+    hooks["push_crash"], next_id = True, f"{len(gate['ids']) + 1:016x}"
+    mark = len(order)
+    try:
+        go("plan", "--push", at=now - dt.timedelta(minutes=18))
+        crashed = None
+    except OSError as exc:                          # it must propagate: a crash is never turned into an rc
+        crashed = str(exc)
+    hooks.clear()
+    case("T7 fold R3-CL-L1: a batch push that RAISES a non-CannotRun error (OSError) after an admit releases the id "
+         "the ask printed exactly once, binds nothing, and the error propagates",
+         (crashed, [c[2:] for c in gated(order[mark:], "--release")], gated(order[mark:], "--bind")),
+         ("git vanished (a fake push crash)", [["--release", next_id]], []))
     gate["rc"] = 0
 
     import importlib.util
@@ -2375,7 +2390,8 @@ def _e2e_body(case, td: Path) -> None:
         rc = go("plan", "--push", at=now - dt.timedelta(minutes=11))
         cs = order[mark:]
         a, p_ = gated(cs, "--ask"), pushes(cs)
-        admitted = (rc, len(a), len(p_), bool(a and p_) and at(cs, a[0]) < at(cs, p_[0]))
+        admitted = (rc, len(a), len(p_), bool(a and p_) and at(cs, a[0]) < at(cs, p_[0]),
+                    gated(cs, "--release"), gated(cs, "--bind"))   # R3-CL-M1: a pushed batch keeps its reservation
         # T7 round-1 fold (R1-CX-M1): the REAL gate's words through `_ask`, so a change to how the gate prints its
         # id, or its override's "no reservation was written" line, turns a case here red.
         held = common / "concurrency" / cc.RESERVATIONS
@@ -2412,7 +2428,7 @@ def _e2e_body(case, td: Path) -> None:
             os.environ[cc.OVERRIDE] = kept
     case("T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); "
          "with none it is admitted and the push follows the ask (rc 0)",
-         (refused, admitted), ((1, True, [], 1), (0, 1, 1, True)))
+         (refused, admitted), ((1, True, [], 1), (0, 1, 1, True, [], [])))
     case("T7 fold R1-CX-M1: the REAL gate's admit is read as exactly the one id the reservation file holds, and its "
          "release leaves the file empty, nothing else said", real_admit, (True, True, [], []))
     case("T7 fold R1-CX-M1: the REAL gate's override admit of a CANNOT RUN (no reservation written) is the one admit "

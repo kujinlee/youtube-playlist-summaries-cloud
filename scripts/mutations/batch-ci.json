@@ -1693,12 +1693,55 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            _settle(run, root, out, \"--release\", rid)\n        raise\n",
-        "            pass\n        raise\n"
+        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n",
+        "            pass   # crash or a Ctrl-C alike); the failure stands\n"
       ]
     ],
     "expect": [
       "T7 fold R1-CL-M1: a batch push that FAILS after an admit releases the id the ask printed, exactly once, and still reports the push failure (CANNOT RUN, rc 2)"
+    ]
+  },
+  {
+    "name": "T7 fold r3: a successful batch push releases its reservation",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    out(f\"pushed {branch}: CI runs the FULL sweep.",
+        "    _settle(run, root, out, \"--release\", rid)\n    out(f\"pushed {branch}: CI runs the FULL sweep."
+      ]
+    ],
+    "expect": [
+      "T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); with none it is admitted and the push follows the ask (rc 0)"
+    ]
+  },
+  {
+    "name": "T7 fold r3: the batch push's release drops its did-the-push-leave guard",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if rid and not left:  ",
+        "        if rid:  "
+      ]
+    ],
+    "expect": [
+      "T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); with none it is admitted and the push follows the ask (rc 0)"
+    ]
+  },
+  {
+    "name": "T7 fold r3: the batch push releases only on CannotRun (a crash keeps the reservation)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    finally:                                        # R1-CL-M1, R3-CL-L1",
+        "    except CannotRun:                               # R1-CL-M1, R3-CL-L1"
+      ],
+      [
+        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n",
+        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n        raise\n"
+      ]
+    ],
+    "expect": [
+      "T7 fold R3-CL-L1: a batch push that RAISES a non-CannotRun error (OSError) after an admit releases the id the ask printed exactly once, binds nothing, and the error propagates"
     ]
   }
 ]
