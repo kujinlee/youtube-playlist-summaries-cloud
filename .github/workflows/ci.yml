@@ -51,8 +51,9 @@ on:
 # share `github.ref`, and in one group the multi-hour nightly sweep would hold every master push PENDING
 # behind it, where a second push replaces (cancels) the first's pending run. Its own group, its own queue.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # backlog #811 S1b Task 10 probe, branch probe-group-b (scratch; never merged)
+  group: ${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/batch/')) && 'ci-heavy' || format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
+  cancel-in-progress: false
 
 jobs:
   verify:
