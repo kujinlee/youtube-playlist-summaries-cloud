@@ -3007,7 +3007,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 63, read from the workflow", ci_heavy_jobs(ci_text), 63)
+    case("row 9: verify + ci.yml's shard list is 64, read from the workflow", ci_heavy_jobs(ci_text), 64)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -3038,18 +3038,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 63)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 64)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 64
-    case("row 9: a table whose 63 became 64 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 64, workflow 63"])
-    case("row 9: a shard added to ci.yml's list is drift on the 63",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 65
+    case("row 9: a table whose 64 became 65 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 65, workflow 64"])
+    case("row 9: a shard added to ci.yml's list is drift on the 64",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 63, workflow 64"])
+         ["heavy_jobs_per_heavy_run: table 64, workflow 65"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
