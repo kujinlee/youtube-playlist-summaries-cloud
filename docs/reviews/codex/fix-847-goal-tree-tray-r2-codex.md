@@ -1,0 +1,17 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+**Findings**
+
+- **MEDIUM — source discovery is outside the compose timeout.** In [goal-tree.py:4037](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-847-r2cx/scripts/goal-tree.py:4037), `write_page` calls `find_source` before starting the subprocess governed by `COMPOSE_TIMEOUT`. [brief-compose.py:844](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-847-r2cx/scripts/brief-compose.py:844) sorts and reads candidate HTML files until it finds a tray; that work has no local deadline. A slow filesystem or enough large candidates can consume the Refresh’s 60-second budget before composition or the visible tray-less fallback. Previously the search ran inside the bounded composer. Evidence: `sed -n '809,855p' scripts/brief-compose.py` and inspection of `write_page`; I did not measure a 60-second reproduction.
+
+- **LOW — replacing a symlink changes the served-path contract.** [goal-tree.py:_replace_into](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-847-r2cx/scripts/goal-tree.py:3980) copies the target’s mode but `os.replace` replaces the symlink itself. A temporary-directory probe invoking `_replace_into` on a symlink printed `link remains= False served= NEW target= OLD`. Previously `write_text` followed the link. A consumer reading the link’s target therefore continues to see the old page. Command: a `python3` heredoc importing `scripts/goal-tree.py`, creating `target.html` and a `served.html` symlink in `TemporaryDirectory`, then calling `_replace_into`.
+
+The round-1 fixes are present: the chrome check receives the shell; all handled tray-less paths write the current whole fragment; the whole-compose reference is independently generated; zero and two seams are checked; and the page is replaced using a same-directory temporary file with its old mode. Their self-test cases assert the relevant behavior, though I did not independently rerun the individual mutations. Separate page and sidecar renames can still interleave between concurrent refreshes.
+
+The source scan excludes the served page by resolved path. A second temporary-directory probe with the served page as the **only** tray candidate produced the explicit “no page … contains an Ask tray” reason; `write_page` displays that reason on its fallback page. Escaped marker text remained inside the cut in a third probe. The composer’s private directory is cleaned on normal exit; the final rename is within the destination directory, so its atomicity does not depend on the composer temp directory’s filesystem.
+
+The variation change is a **loosening**: before the fold there were no `page_fragment` exemptions; after it, six entries exempt `live`, `answers`, `answers_error`, `judge`, `nodes`, and `open_rows`. Their shared stated reason is that “every one of these parameters is varied at write_page’s own call sites, which forward it to page_fragment unchanged.” That rationale fits the two reference calls, although the exemption itself no longer checks variation at those calls.
+
+Validation: `python3 scripts/goal-tree.py --self-test` returned **0**, with **694/694** cases passing. `python3 scripts/check-fixture-variation.py --self-test` returned **0**, with **67/67** passing; its intentional empty-population probe printed `CANNOT RUN`. No subject files were changed.
+
+VERDICT: NOT CONVERGED
