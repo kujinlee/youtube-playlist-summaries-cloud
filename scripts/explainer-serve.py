@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 498 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 499 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1736,7 +1736,9 @@ def stop_identity(root: pathlib.Path, port: int, ident: dict) -> str:
 #     (no pidfd): a server that exits, is reaped, and whose pid is taken by a NEW process that makes itself a group
 #     leader, all inside that interval, would receive the signal. A server this process forked itself cannot: it is
 #     an unreaped child, so its pid stays held until this process waits on it. A CLI child's server is reaped by
-#     launchd, so for it the window is open (microseconds; not reproduced, only interleaved by a mock).
+#     launchd, so for it the window is open (microseconds; not reproduced, only interleaved by a mock). Nor is every
+#     in-process start unreaped (Codex r2): a claimed start that FAILS is reaped by `after_fork`, leaving its claim.
+#     Its pid is then free, and only the stamp compare in `observe` keeps a reuse from reading "alive" — bound B6.
 CLAIM_ENV = "EXPLAINER_SERVE_CLAIM"
 CLAIMS_ROOT_ENV = "EXPLAINER_SERVE_CLAIMS_ROOT"     # Codex r1 H1: where every shard's `suite_servers()` claims
 _CLAIM_TLS = threading.local()     # .path: the claim file an IN-PROCESS start on this thread writes (suite_servers)
@@ -3689,9 +3691,16 @@ def reap_child(pid: int) -> None:
                 return
             time.sleep(0.05)
     except BaseException:
-        with contextlib.suppress(OSError, ChildProcessError):
-            os.kill(pid, signal.SIGKILL)
-            os.waitpid(pid, 0)
+        # r3: the interrupt may land after `waitpid` reaped the child but before `return` — then the pid is free and
+        # may be reused. Ask first: 0 = still our unreaped child (safe to signal); the pid or ECHILD = already reaped.
+        try:
+            unreaped = os.waitpid(pid, os.WNOHANG)[0] == 0
+        except ChildProcessError:
+            unreaped = False
+        if unreaped:
+            with contextlib.suppress(OSError, ChildProcessError):
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
         raise
     try:
         os.kill(pid, signal.SIGKILL)
@@ -9137,6 +9146,47 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#863 r1 H3 claim_child: a claimed child runs on; a refused or interrupted claim reaps its child",
              lambda: _equal_or_say(_claim_child_paths(), [(None, True, True), ("refused", False), ("interrupted", False),
                                                             ("interrupted", False)]))
+
+        # ── r3: an interrupt that lands AFTER `waitpid` reaped the child (before `return`) signals nothing — the pid
+        # is free then. `os` is replaced by a recorder for the call, so no real pid can be signalled.
+        def _reap_interrupted_after_reap():
+            child = subprocess.Popen(["true"])
+            _wait_until(lambda: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+            real_os, kills, reaped = globals()["os"], [], []
+
+            class _OsReapsThenRaises:
+                def __getattr__(self, name):
+                    return getattr(real_os, name)
+
+                def kill(self, pid, sig):      # recorded, never sent; only what comes AFTER the reap is the defect
+                    if reaped:
+                        kills.append(sig)
+
+                def waitpid(self, pid, flags):
+                    got = real_os.waitpid(pid, flags)
+                    if got[0] and not reaped:
+                        reaped.append(pid)
+                        raise KeyboardInterrupt
+                    return got
+            globals()["os"] = _OsReapsThenRaises()
+            try:
+                try:
+                    reap_child(child.pid)
+                    how = "returned"
+                except KeyboardInterrupt:
+                    how = "interrupted"
+            finally:
+                globals()["os"] = real_os
+            plain = subprocess.Popen(["true"])      # the control: uninterrupted, it reaps an exited child
+            reap_child(plain.pid)
+            try:
+                os.waitpid(plain.pid, os.WNOHANG)
+                plain_reaped = False
+            except ChildProcessError:
+                plain_reaped = True
+            return how, kills, plain_reaped
+        case("#863 r3 reap_child interrupted just after it reaped the child sends no SIGKILL to the freed pid",
+             lambda: _equal_or_say(_reap_interrupted_after_reap(), ("interrupted", [], True)))
 
         # ── Codex r2: a SIGINT that arrives between the fork and the claim is held until the claim is written, so
         # the child is claimed and runs on, and the interrupt still arrives. In a CHILD PROCESS (its main thread
