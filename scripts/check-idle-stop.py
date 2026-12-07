@@ -1267,18 +1267,20 @@ def _self_test_body() -> int:
         def beat(at=NOW, quiet_min=30, watches=None, pid=4848, d=None, lock="held"):
             """One heartbeat file as a watchdog writes it — fresh at NOW, watching the REALPATH of wt848 (on macOS tmp
             is /var → /private/var, so the ledger's spelling is NOT the realpath) — and its <pid>.lock: "held" (by
-            `hold_beat`, as a live watchdog holds it), "file" (present, nobody holds it: a dead watchdog's) or None."""
+            `hold_beat`, as a live watchdog holds it), "file" (present, nobody holds it: a dead watchdog's) or None.
+            The lock is taken BEFORE the heartbeat is written, the watchdog's own order: `hold_beat` removes any
+            `<pid>.json` already there (backlog #848 R4-1, a reused pid)."""
             release()
             d = beats_dir if d is None else d
             shutil.rmtree(d, ignore_errors=True)
             os.makedirs(d)
-            Path(d, f"{pid}.json").write_text(json.dumps({
-                "pid": pid, "quiet_min": quiet_min, "updated_at": at,
-                "watches": [os.path.realpath(wt848)] if watches is None else watches}))
             if lock == "held":
                 held_fds.append(WD.hold_beat(d, pid))
             elif lock == "file":
                 Path(d, f"{pid}.lock").write_text("")
+            Path(d, f"{pid}.json").write_text(json.dumps({
+                "pid": pid, "quiet_min": quiet_min, "updated_at": at,
+                "watches": [os.path.realpath(wt848)] if watches is None else watches}))
 
         shutil.rmtree(beats_dir, ignore_errors=True)
         rc, err = drive(payload(T0229, mate))

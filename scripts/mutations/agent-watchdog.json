@@ -1732,5 +1732,32 @@
     "expect": [
       "#848 p6 hold_beat: the lock descriptor is not inheritable, so a child the watchdog starts cannot keep the lock after it dies"
     ]
+  },
+  {
+    "name": "#848 R4-1: the stale <pid>.json is not removed before the lock is taken",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            os.unlink(stale)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 R4-1 reused pid: a dead predecessor's fresh <pid>.json is never paired with the new watchdog's held lock — its heartbeat write failing at every poll, the old worktree is covered at no poll",
+      "⭐ #848 R4-1 reused pid: in the window after the lock is taken and before the first heartbeat is written, a dead predecessor's fresh <pid>.json covers nothing"
+    ]
+  },
+  {
+    "name": "#848 R4-1: any failure removing the stale <pid>.json is swallowed and the lock taken anyway",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    except FileNotFoundError:\n        pass\n    fd = os.open(",
+        "    except OSError:\n        pass\n    fd = os.open("
+      ]
+    ],
+    "expect": [
+      "#848 R4-1 hold_beat: a stale <pid>.json that cannot be removed (EACCES) raises and leaves the lock untaken"
+    ]
   }
 ]

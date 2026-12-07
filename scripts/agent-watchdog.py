@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 142 cases
+    python3 scripts/agent-watchdog.py --self-test  # 145 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -467,8 +467,21 @@ def hold_beat(directory: str, pid: int) -> int:
     """Phase 6: take and keep the EXCLUSIVE flock on `<directory>/<pid>.lock` (created 0600, never through a link);
     -> the descriptor, which the caller holds for as long as it is a watchdog. The descriptor is NOT inheritable, so
     a child cannot outlive the watchdog holding its lock. A lock that cannot be taken closes the descriptor and
-    raises OSError."""
+    raises OSError.
+    R4-1 (reused pid): any `<pid>.json` already there is REMOVED FIRST — a dead predecessor under the same pid may
+    have left a fresh one naming ITS worktrees, and the Stop hook pairs a held lock with whatever `<pid>.json` says.
+    So a held lock is only ever beside a heartbeat its holder wrote, or none (no cover until the first write). Only
+    a regular file or a symlink entry is unlinked (never followed; anything else is no heartbeat to the reader). A
+    missing file is fine; any other failure raises OSError BEFORE the lock is opened, so it is never taken with the
+    stale file in place."""
     os.makedirs(directory, exist_ok=True)
+    stale = os.path.join(directory, f"{pid}.json")
+    try:
+        mode = os.lstat(stale).st_mode
+        if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
+            os.unlink(stale)
+    except FileNotFoundError:
+        pass
     fd = os.open(os.path.join(directory, f"{pid}.lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     os.set_inheritable(fd, False)
     try:
@@ -1780,13 +1793,13 @@ def _self_test_body() -> int:
          (ready, alive, killed, os.path.exists(os.path.join(k5, f"{holder.pid}.json"))),
          ("ready", {"/w/k5"}, set(), True))
     k6 = tempfile.mkdtemp(prefix="wd848-k6-")
-    for p in (4361, 4362, 4363, 4365):
-        Path(k6, f"{p}.json").write_text(json.dumps({"pid": p, "quiet_min": 30, "updated_at": 5000.0,
-                                                     "watches": [f"/w/{p}"]}))
     Path(k6, "4362.lock").write_text("")
     k6_fds = []
     try:
-        k6_fds = [hold_beat(k6, 4364), hold_beat(k6, 4365)]
+        k6_fds = [hold_beat(k6, 4364), hold_beat(k6, 4365)]   # first: hold_beat removes a <pid>.json (R4-1)
+        for p in (4361, 4362, 4363, 4365):
+            Path(k6, f"{p}.json").write_text(json.dumps({"pid": p, "quiet_min": 30, "updated_at": 5000.0,
+                                                         "watches": [f"/w/{p}"]}))
         k6_got = refused(fresh_watches, k6, 5000.0)
     finally:
         for f in k6_fds:
@@ -2029,6 +2042,64 @@ def _self_test_body() -> int:
          "next poll once it is free",
          (rc, k10_log[0][0] if k10_log else None, all(h for _m, h, _f in k10_log), err.count("heartbeat NOT WRITTEN")),
          (1, 3, True, 1))
+
+    # R4-1: a REUSED pid. A dead predecessor under the same pid left a FRESH <pid>.json naming its own worktree and an
+    # unheld <pid>.lock; a new watchdog takes that lock. Its held lock must never be paired with the old `watches`.
+    def reused_pid_world():
+        w = World()
+        wa, _ = w.wt("wa")
+        os.makedirs(w.beats)
+        Path(w.beats, "4242.json").write_text(json.dumps({"pid": 4242, "quiet_min": 30, "updated_at": w.t,
+                                                         "watches": ["/w/dead-predecessor"]}))
+        Path(w.beats, "4242.lock").write_text("")
+        return w, wa
+
+    w, wa = reused_pid_world()
+    r41_seen: list = []
+
+    def write_fails(directory, pid, *_a):
+        r41_seen.append(fresh_watches(directory, w.t))
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    globals()["write_beat"] = write_fails
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+    case("⭐ #848 R4-1 reused pid: a dead predecessor's fresh <pid>.json is never paired with the new watchdog's held "
+         "lock — its heartbeat write failing at every poll, the old worktree is covered at no poll",
+         (rc, len(r41_seen) > 1, [s for s in r41_seen if s], err.count("heartbeat NOT WRITTEN")), (1, True, [], 1))
+    w, wa = reused_pid_world()
+    r41_window: list = []
+
+    def write_late(directory, pid, *a):
+        r41_window.append(fresh_watches(directory, w.t))
+        return real_wb(directory, pid, *a)
+
+    globals()["write_beat"] = write_late
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+    case("⭐ #848 R4-1 reused pid: in the window after the lock is taken and before the first heartbeat is written, "
+         "a dead predecessor's fresh <pid>.json covers nothing",
+         (rc, r41_window[:1]), (1, [set()]))
+    k12 = tempfile.mkdtemp(prefix="wd848-k12-")
+    Path(k12, "4312.json").write_text(json.dumps({"pid": 4312, "quiet_min": 30, "updated_at": 5000.0,
+                                                  "watches": ["/w/k12"]}))
+    Path(k12, "4312.lock").write_text("")
+    os.chmod(k12, 0o500)   # the stale heartbeat cannot be unlinked; the existing lock file can still be opened
+    try:
+        k12_raised = refused(hold_beat, k12, 4312)
+        if isinstance(k12_raised, int):
+            os.close(k12_raised)
+            k12_raised = "took the lock"
+        k12_held = refused(beat_held, k12, 4312)
+    finally:
+        os.chmod(k12, 0o700)
+    case("#848 R4-1 hold_beat: a stale <pid>.json that cannot be removed (EACCES) raises and leaves the lock untaken",
+         (str(k12_raised).startswith("raised PermissionError"), k12_held,
+          os.path.exists(os.path.join(k12, "4312.json"))), (True, False, True))
     w = World()
     wa, _ = w.wt("wa")
     beats_seen: list = []

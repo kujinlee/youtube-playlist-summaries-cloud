@@ -2909,7 +2909,9 @@ EXPECTED_MUTATIONS = {
     # lock / a SHARED one / never removing it / never re-taking a gone one / writing a beat without it / an
     # inheritable descriptor. Re-bound: a dead pid's beat covers (lock file merely present), the beat never removed,
     # any file type read (the shared open helper), the read ignoring its deadline (renamed case).
-    "scripts/agent-watchdog.py": 131,
+    # backlog #848 r4 fold R4-1 (2026-12-07): 131 -> 133 (+2). A reused pid: the stale <pid>.json not removed before
+    # the lock is taken; a failure removing it swallowed and the lock taken anyway.
+    "scripts/agent-watchdog.py": 133,
     # The publishability scan (marketplace-inventory plan Tasks 8-12, spec §5). Pinned in the commit that creates it
     # (Task 8, 2026-11-17): 17 — the file set (emptied, substituted member, count, symlinks, undeclared, coordinates,
     # absent file, outside the repository), the CANNOT RUN entry's shape, measured_at, and the CLI's exits.
