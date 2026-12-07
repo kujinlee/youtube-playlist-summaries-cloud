@@ -1634,8 +1634,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        if not held(directory, pid):\n",
-        "        if not held(directory, \"watchdog\"):\n"
+        "        if not held(directory, pid):\n            continue\n        out.update(",
+        "        if not held(directory, \"watchdog\"):\n            continue\n        out.update("
       ]
     ],
     "expect": [
@@ -1673,8 +1673,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n",
-        "        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)\n"
+        "        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n    except OSError:\n        os.close(fd)\n        raise\n",
+        "        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)\n    except OSError:\n        os.close(fd)\n        raise\n"
       ]
     ],
     "expect": [
