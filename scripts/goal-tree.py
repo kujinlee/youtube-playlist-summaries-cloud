@@ -3818,6 +3818,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
               f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a> (backlog #389).</p>']
     # owner 2026-11-05 17:28: each entry reads as ONE sentence; its change lines are muted inside; past the newest
     # TIMELINE_SHOWN the entries fold into one "older" block, so the list does not run on
+    parts.append(TIMELINE_BEGIN)   # backlog #847: `write_page` composes WITHOUT what lies between, then splices it in
     for i in range(len(log) - 1, -1, -1):
         if i == len(log) - 1 - TIMELINE_SHOWN:
             parts.append(f'<details class="older"><summary>{i + 1} older snapshot(s), back to '
@@ -3829,6 +3830,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
                      + '</ul>' + render_tree_html(snap) + '</details>')
     if len(log) > TIMELINE_SHOWN:
         parts.append('</details>')
+    parts.append(TIMELINE_END)
     parts += [older_qa_html(qa, seen), '</main>']   # at the BOTTOM: answers whose key left the tree
     return "\n".join(parts)
 
@@ -3943,6 +3945,37 @@ PAGE_TITLE = "Goal tree"
 # Refresh's own fresh-clone setup (not measured here). 30 is still 1.6x the measured normal compose.
 # (Round 1 G: the old 40 left ~4 s — 6.3 + 9.8 + 40 = 56.1.)
 COMPOSE_TIMEOUT = 30
+# ⛔ backlog #847 — THE COMPOSE MUST NOT SCALE WITH THE LOG. brief-compose parses its whole input ~29 times (cProfile,
+# 2026-12-06), so on the 27 MB page it took 83.2 s against the 30 above and the tray was silently dropped. The tray does
+# not depend on the timeline, and the timeline is ~98% of the page, so `write_page` composes the page with the
+# timeline CUT OUT between these two markers and splices it back into the composed page. What compose decides from its
+# input (chrome bar, text scope, decisions, palettes) is decided by the markup OUTSIDE the cut; the self-test pins
+# that the spliced page equals a whole compose byte for byte. The markers are HTML comments, and every timeline line is
+# escaped text, so neither marker can occur inside the cut.
+TIMELINE_BEGIN = "<!--goal-tree:timeline-->"
+TIMELINE_END = "<!--/goal-tree:timeline-->"
+
+
+def split_timeline(body: str) -> tuple[str, str] | None:
+    """PURE. (body with the timeline cut out — the markers kept, adjacent — , the cut), or None when the markers are
+    not each present exactly once in order (the caller then composes the whole body: correct, only slower)."""
+    if body.count(TIMELINE_BEGIN) != 1 or body.count(TIMELINE_END) != 1:
+        return None
+    b, e = body.index(TIMELINE_BEGIN) + len(TIMELINE_BEGIN), body.index(TIMELINE_END)
+    return (body[:b] + body[e:], body[b:e]) if b <= e else None
+
+
+def page_fragment(log: list[dict], built: str, live: dict | None = None, answers=(), answers_error: str = "",
+                  judge: str | None = None, nodes=None, open_rows=None) -> str:
+    """The whole page as a brief-compose fragment (title, style, body, chrome script), chrome-wired."""
+    # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
+    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows),
+                                 log[-1].get("repo"))
+    fragment = (f"<title>{PAGE_TITLE}</title>"
+                f"<style>{CSS}\n{page_chrome.chrome_css()}</style>{body}"
+                f"<script>{page_chrome.chrome_script()}</script>")
+    page_chrome.assert_wired(fragment, "goal-tree.py")
+    return fragment
 
 
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
@@ -3962,19 +3995,15 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     answers, answers_error = load_answers(answers_path or ROOT / ANSWERS_REL)
     if answers_error:
         print(f"⚠  goal tree: answers NOT shown — {answers_error}", file=sys.stderr)
-    # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
-    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows),
-                                 log[-1].get("repo"))
-    fragment = (f"<title>{PAGE_TITLE}</title>"
-                f"<style>{CSS}\n{page_chrome.chrome_css()}</style>{body}"
-                f"<script>{page_chrome.chrome_script()}</script>")
-    page_chrome.assert_wired(fragment, "goal-tree.py")
+    fragment = page_fragment(log, built, live, answers, answers_error, judge, nodes, open_rows)
     out.parent.mkdir(parents=True, exist_ok=True)
+    split = split_timeline(fragment)
+    shell, cut = split if split else (fragment, "")
     import subprocess
     import tempfile
     with tempfile.TemporaryDirectory() as td:
         frag = pathlib.Path(td) / "goal-tree-fragment.html"
-        frag.write_text(fragment, encoding="utf-8")
+        frag.write_text(shell, encoding="utf-8")
         cmd = (composer or [sys.executable, str(SCRIPTS / "brief-compose.py")]) + ["--content", str(frag),
                "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(out)]
         if tray_source:
@@ -3990,9 +4019,26 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
         written = out.read_text(encoding="utf-8") if out.is_file() else ""
         if not _has_tray(written):
             why = f"brief-compose exited 0 but {out} carries no Ask tray"
+        elif split:
+            seam = TIMELINE_BEGIN + TIMELINE_END
+            if written.count(seam) != 1:
+                why = f"brief-compose's page holds the timeline seam {written.count(seam)} times, not once"
+            else:
+                out.write_text(written.replace(seam, TIMELINE_BEGIN + cut + TIMELINE_END), encoding="utf-8")
+                # the source travels with the page (brief-compose, backlog #88): the WHOLE fragment, not the shell
+                side = out.with_suffix("")
+                side = side.with_name(side.name + ".fragment.html")
+                if side.is_file():
+                    side.write_text(fragment, encoding="utf-8")
     if why:
+        # ⛔ backlog #847: SAID ON THE PAGE. The reason used to reach only the Refresh's log, so a tray-less page
+        # looked exactly like a page that never had one — for weeks.
+        say = (f'<p class="warn" id="tray-missing">⚠ This page was built WITHOUT the Ask tray, so the ask '
+               f'button is missing: {html.escape(why)}</p>')
+        body_at = fragment.index("</style>") + len("</style>")
         out.write_text(f"<!doctype html><meta charset=utf-8>"
-                       f"<meta name=viewport content='width=device-width,initial-scale=1'>{fragment}")
+                       f"<meta name=viewport content='width=device-width,initial-scale=1'>"
+                       f"{fragment[:body_at]}{say}{fragment[body_at:]}")
     return why
 
 
@@ -7444,6 +7490,39 @@ def _self_test_cases(*, outside: dict) -> int:
         case("write_page creates its directory and carries the failed live read",
              ("could NOT run" in out_down.read_text(), "<time>2026-10-28 08:30</time>" in
               out_down.read_text()), (True, True))
+        # ⛔ backlog #847: at 27 MB the compose took 83 s against COMPOSE_TIMEOUT 30, so the tray was dropped and the
+        # reason went only to the Refresh's log. The compose's INPUT must not grow with the timeline — asked of what
+        # the composer RECEIVES, at two log sizes, through a recording composer.
+        rec = pathlib.Path(d) / "record-shim.py"
+        rec.write_text("import sys, pathlib\na = sys.argv\nc = pathlib.Path(a[a.index('--content') + 1]).read_text()\n"
+                       "pathlib.Path(a[a.index('--out') + 1] + '.seen').write_text(c)\n"
+                       "pathlib.Path(a[a.index('--out') + 1]).write_text(c)\n", encoding="utf-8")
+        _small, _big = log2 * (TIMELINE_SHOWN + 2), log2 * (TIMELINE_SHOWN + 200)
+        _seen = []
+        for _n, _lg in (("s.html", _small), ("b.html", _big)):
+            write_page(pathlib.Path(d) / _n, _lg, "2026-10-28 07:00", composer=[sys.executable, str(rec)])
+            _seen.append((pathlib.Path(d) / (_n + ".seen")).read_text())
+        case("⛔ backlog #847: the composer's input does NOT carry the timeline, so its size does not grow with the log "
+             "(198 more snapshots change it by under 64 bytes, and no timeline entry reaches it)",
+             (abs(len(_seen[1]) - len(_seen[0])) < 64, '<details class="snap">' in _seen[1]), (True, False))
+        # ...and the page the reader gets is the page a WHOLE compose gives: the same bytes, the timeline included.
+        import subprocess
+        _full_out = pathlib.Path(d) / "whole.html"
+        _split_out = pathlib.Path(d) / "split.html"
+        _why_split = write_page(_split_out, _big, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
+        _whole_frag = pathlib.Path(d) / "whole-fragment.html"
+        _whole_frag.write_text(page_fragment(_big, "2026-10-28 07:00"), encoding="utf-8")
+        subprocess.run([sys.executable, str(SCRIPTS / "brief-compose.py"), "--content", str(_whole_frag),
+                        "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(_full_out),
+                        "--source", str(tray_src)], capture_output=True, text=True, timeout=120)
+        _norm = lambda p: re.sub(r"generated <time>[^<]*</time>", "", p.read_text()) if p.is_file() else None
+        case("⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), "
+             "tray and every timeline entry included",
+             (_why_split, _norm(_split_out) == _norm(_full_out), _bc.has_tray(_split_out.read_text()),
+              _split_out.read_text().count('<details class="snap">')), ("", True, True, len(_big)))
+        # ⛔ backlog #847, the class: a tray-less page must SAY so ON THE PAGE, not only in the Refresh's log.
+        case("⛔ backlog #847: a tray-less page says WHY on the page itself",
+             ("built WITHOUT the Ask tray" in plain, "no Ask tray" in plain), (True, True))
 
     # ── collect, through a fake `run` (no git, no gh) ───────────────────────────────────────
     def fake(answers):

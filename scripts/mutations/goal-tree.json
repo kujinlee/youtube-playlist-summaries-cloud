@@ -4350,8 +4350,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if why:\n        out.write_text(f\"<!doctype html><meta charset=utf-8>\"",
-        "    if True:\n        out.write_text(f\"<!doctype html><meta charset=utf-8>\""
+        "    if why:\n        # ⛔ backlog #847: SAID ON THE PAGE.",
+        "    if True:\n        # ⛔ backlog #847: SAID ON THE PAGE."
       ]
     ],
     "expect": [
@@ -8311,5 +8311,38 @@
       ]
     ],
     "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
+  },
+  {
+    "name": "backlog #847: the timeline is NOT cut out of the compose input (the whole page composed)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    split = split_timeline(fragment)\n",
+        "    split = None\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847: the composer's input does NOT carry the timeline"
+  },
+  {
+    "name": "backlog #847: the cut timeline is never spliced back into the composed page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "written.replace(seam, TIMELINE_BEGIN + cut + TIMELINE_END)",
+        "written"
+      ]
+    ],
+    "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes"
+  },
+  {
+    "name": "backlog #847: a tray-less page no longer says why on the page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{fragment[:body_at]}{say}{fragment[body_at:]}",
+        "{fragment}"
+      ]
+    ],
+    "expect": "⛔ backlog #847: a tray-less page says WHY on the page itself"
   }
 ]
