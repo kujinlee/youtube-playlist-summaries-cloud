@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 472 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 473 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -3318,7 +3318,20 @@ def start() -> int:
     os._exit(code)
 
 
-AFTER_FORK_WAIT = 2.0
+# backlog #861: a CEILING, reached only when the start fails. 2 s was exceeded on a loaded CI runner; a child that has
+# already EXITED ends the wait at once (it can never answer), so the ceiling costs time only while something holds
+# the port and does not answer as this start.
+AFTER_FORK_WAIT = 10.0
+
+
+def child_exited(pid: int) -> bool:
+    """True when our forked child `pid` has exited, and REAPS it (`waitpid` WNOHANG): its pid may then be reused, so
+    the caller must never signal it again. False while it runs; True too when it is not our child to wait for."""
+    try:
+        done, _st = os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return True
+    return done != 0
 
 
 def after_fork(pid: int, token: str) -> int:
@@ -3336,11 +3349,14 @@ def after_fork(pid: int, token: str) -> int:
             print(f"  one-click:  http://{HOST}:{PORT}/latest")
             print(f"  questions:  {QUESTIONS}")
             return 0
+        if exited := child_exited(pid):       # backlog #861: a dead child never answers — stop waiting, never signal it
+            break
         if time.monotonic() >= deadline:
             break
         time.sleep(0.1)
     held = port_busy(HOST, PORT)
-    reap_child(pid)
+    if not exited:
+        reap_child(pid)
     left = forget_own(ROOT, PORT, pid, token)
     print(f"FAIL: forked pid {pid} but {HOST}:{PORT} never answered as it"
           + (" — ANOTHER program holds the port, and it was left alone" if held
@@ -3370,7 +3386,9 @@ def reap_child(pid: int) -> None:
         pass
 
 
-STOP_WAIT = 2.0
+# backlog #861: a CEILING on the poll below, reached only when a stop that was accepted does not complete. 2 s was
+# exceeded on a loaded CI runner.
+STOP_WAIT = 10.0
 
 
 def _released(ident: dict) -> bool:
@@ -7909,6 +7927,13 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 p.kill()
             p.wait(10)
 
+        # backlog #861: wait for what a case is waiting FOR, under a ceiling reached only on failure. A count of short
+        # sleeps (40 x 0.05 s) was a 2 s bound; a loaded CI runner exceeded it.
+        def _wait_until(cond, ceiling=15.0):
+            deadline = time.monotonic() + ceiling
+            while not cond() and time.monotonic() < deadline:
+                time.sleep(0.05)
+
         # ⟳ r2 Y1: a stand-in that runs the way a REAL server runs — `<python> <program file> …`, the program being
         # a FILE, never `-c`. `prog` is where the stand-in's code is written; the caller decides whether that path
         # is the script under test (`_as_script`) or some other program.
@@ -8082,6 +8107,13 @@ def _self_test_body(shard: "str | None" = None) -> int:
              == (("pid 4242 (`python3 x.py 4242`)", "kill 4242"), ("pids 7, 11 (lsof names several)", ""),
                  ("a program lsof does not name", ""), ("a program lsof could not name (lsof failed)", "")))
 
+        # backlog #861: a red case that printed only `[FAIL]` could not say WHICH element flipped. This one raises with
+        # the value it got, which the runner's `except` arm prints after the name (`: got ... want no exception`).
+        def _equal_or_say(got, want):
+            if got != want:
+                raise AssertionError(f"got {got!r}, want {want!r}")
+            return True
+
         # ── r3 Z1: identity belongs to the ROOT and PORT, never to the script file. A CURRENT server started from a
         # sibling checkout's copy of `scripts/` is ours by its token, from this copy, and the reverse.
         def _sibling_cycle():
@@ -8106,10 +8138,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         rc2, o2 = run(other)
                         rc3, _o = run(other, "--status")
                         rc4, o4 = run(other, "--stop")
-                        for _ in range(40):
-                            if not pid_alive(pid):
-                                break
-                            time.sleep(0.05)
+                        _wait_until(lambda: not pid_alive(pid))
                         out.append((rc1, rc2, "already serving" in o2, rc3, rc4, f"stopped pid {pid}" in o4,
                                     pid_alive(pid)))
                 finally:
@@ -8117,7 +8146,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 return out
         case("#631 Phase 6 Z1 a CURRENT server started from a SIBLING checkout's copy, same root and port, is ours by "
              "its token: already serving, status 0, stopped — in both directions",
-             lambda: _sibling_cycle() == [(0, 0, True, 0, 0, True, False)] * 2)
+             lambda: _equal_or_say(_sibling_cycle(), [(0, 0, True, 0, 0, True, False)] * 2))
 
         # ── r3 Z4: a record write that fails removes its temp file (mkstemp leaves one until `os.replace`) ──────────
         def _tmp_cleanup(which):
@@ -8212,6 +8241,30 @@ def _self_test_body(shard: "str | None" = None) -> int:
                       for mine in ("tok-B", "tok-C")]
              == [((0, False, True, False), (1, True, False, False))] * 2)
 
+        # ── backlog #861: a child that has already EXITED ends the parent's wait at once, under a ceiling of 30 s ──
+        def _after_fork_dead_child(argv):
+            child = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            real = globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"]
+            try:
+                with tempfile.TemporaryDirectory() as t:
+                    _wait_until(lambda: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+                    globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = pathlib.Path(t), _free_port(), 30.0
+                    import io as _io, contextlib as _ctx
+                    buf = _io.StringIO()
+                    began = time.monotonic()
+                    with _ctx.redirect_stdout(buf):
+                        rc = after_fork(child.pid, "tok-of-this-start")
+                    return rc, time.monotonic() - began < 5.0, "nothing is listening" in buf.getvalue()
+            finally:
+                globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = real
+                try:
+                    child.wait(10)
+                except ChildProcessError:
+                    pass
+        case("#861 after the fork: a child that already EXITED (status 0 or 1) ends the wait at once — FAIL rc 1 in "
+             "under 5 s with a 30 s ceiling, 'nothing is listening'",
+             lambda: (_after_fork_dead_child(["true"]), _after_fork_dead_child(["false"])) == ((1, True, True),) * 2)
+
         def _two_roots():
             with tempfile.TemporaryDirectory() as ta, tempfile.TemporaryDirectory() as tb:
                 ra, rb = pathlib.Path(ta), pathlib.Path(tb)
@@ -8244,10 +8297,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     rc2, o2 = _cli(port, t)
                     rc3, _o3 = _cli(port, t, "--status")
                     rc4, o4 = _cli(port, t, "--stop")
-                    for _ in range(40):
-                        if not pid_alive(pid):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not pid_alive(pid))
                     return (rc1, rc2, "already serving" in o2 and f"pid {pid}" in o2, rc3, rc4,
                             f"stopped pid {pid}" in o4, pid_alive(pid))
                 finally:
@@ -8659,10 +8709,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                and classify_listener(answer, ident, tr, port, _N) == "ours")
                     rc_st, _o = _cli(port, t, "--status")
                     rc_sp, _o = _cli(port, t, "--stop")
-                    for _ in range(40):
-                        if not port_busy(HOST, port):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not port_busy(HOST, port))
                     return (sorted(r[0] for r in res)[0], matches, rc_st, rc_sp, port_busy(HOST, port))
                 finally:
                     stop_by_record(tr, port)     # #748 M: the signed request, never lsof + SIGKILL
@@ -8679,17 +8726,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     rcb, _ = _cli(pb, t)
                     pids = [read_pid(pidfile_for(pathlib.Path(t), p)) for p in (pa, pb)]
                     rc_sa, _ = _cli(pa, t, "--stop")
-                    for _ in range(40):
-                        if not pid_alive(pids[0]):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not pid_alive(pids[0]))
                     a_dead, b_alive = not pid_alive(pids[0]), pid_alive(pids[1])
                     rc_stb, _ = _cli(pb, t, "--status")
                     rc_sb, _ = _cli(pb, t, "--stop")
-                    for _ in range(40):
-                        if not pid_alive(pids[1]):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not pid_alive(pids[1]))
                     return rca, rcb, pids[0] != pids[1], rc_sa, a_dead, b_alive, rc_stb, rc_sb, pid_alive(pids[1])
                 finally:
                     for p_ in (pa, pb):
