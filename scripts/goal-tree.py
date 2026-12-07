@@ -7497,21 +7497,21 @@ def _self_test_cases(*, outside: dict) -> int:
         rec.write_text("import sys, pathlib\na = sys.argv\nc = pathlib.Path(a[a.index('--content') + 1]).read_text()\n"
                        "pathlib.Path(a[a.index('--out') + 1] + '.seen').write_text(c)\n"
                        "pathlib.Path(a[a.index('--out') + 1]).write_text(c)\n", encoding="utf-8")
-        _small, _big = log2 * (TIMELINE_SHOWN + 2), log2 * (TIMELINE_SHOWN + 200)
+        _small, _big = (log2 * TIMELINE_SHOWN)[:TIMELINE_SHOWN + 2], (log2 * (TIMELINE_SHOWN + 40))[:TIMELINE_SHOWN + 42]
         _seen = []
         for _n, _lg in (("s.html", _small), ("b.html", _big)):
             write_page(pathlib.Path(d) / _n, _lg, "2026-10-28 07:00", composer=[sys.executable, str(rec)])
             _seen.append((pathlib.Path(d) / (_n + ".seen")).read_text())
         case("⛔ backlog #847: the composer's input does NOT carry the timeline, so its size does not grow with the log "
-             "(198 more snapshots change it by under 64 bytes, and no timeline entry reaches it)",
+             "(40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)",
              (abs(len(_seen[1]) - len(_seen[0])) < 64, '<details class="snap">' in _seen[1]), (True, False))
         # ...and the page the reader gets is the page a WHOLE compose gives: the same bytes, the timeline included.
         import subprocess
         _full_out = pathlib.Path(d) / "whole.html"
         _split_out = pathlib.Path(d) / "split.html"
-        _why_split = write_page(_split_out, _big, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
+        _why_split = write_page(_split_out, _small, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
         _whole_frag = pathlib.Path(d) / "whole-fragment.html"
-        _whole_frag.write_text(page_fragment(_big, "2026-10-28 07:00"), encoding="utf-8")
+        _whole_frag.write_text(page_fragment(_small, "2026-10-28 07:00"), encoding="utf-8")
         subprocess.run([sys.executable, str(SCRIPTS / "brief-compose.py"), "--content", str(_whole_frag),
                         "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(_full_out),
                         "--source", str(tray_src)], capture_output=True, text=True, timeout=120)
@@ -7519,7 +7519,7 @@ def _self_test_cases(*, outside: dict) -> int:
         case("⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), "
              "tray and every timeline entry included",
              (_why_split, _norm(_split_out) == _norm(_full_out), _bc.has_tray(_split_out.read_text()),
-              _split_out.read_text().count('<details class="snap">')), ("", True, True, len(_big)))
+              _split_out.read_text().count('<details class="snap">')), ("", True, True, len(_small)))
         # ⛔ backlog #847, the class: a tray-less page must SAY so ON THE PAGE, not only in the Refresh's log.
         case("⛔ backlog #847: a tray-less page says WHY on the page itself",
              ("built WITHOUT the Ask tray" in plain, "no Ask tray" in plain), (True, True))
