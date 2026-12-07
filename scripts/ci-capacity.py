@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 814 cases
+    python3 scripts/ci-capacity.py --self-test  # 822 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -859,6 +859,11 @@ _COND_SAME_REPO = re.compile(r"^\(github\.event_name == '(?P<v>[a-z_]+)' && "
 _COND_REF = re.compile(r"^startsWith\(github\.ref, 'refs/heads/(?P<v>[A-Za-z0-9_./-]+)'\)$")
 # The events ci.yml starts a run for, the ones the drift grid asks about; a condition naming another is not modeled.
 _GROUP_EVENTS = ("pull_request", "push", "schedule")
+# ⟳ round 2 H1 (R2-1): the condition set `shared` REQUIRES, as `_group_parts` parses it — the same-repository
+# pull_request arm and the `batch/` branch arm, each exactly once, nothing else. The grid below is a sample (a
+# `batchx/z` disjunct or a duplicate agreed with it on every row), so it is the second, behavioural check, never
+# the only one. The order of the arms is free: the parsed set is what is compared.
+GROUP_MODELED_CONDS = (("same-repo-event", "pull_request"), ("branch-prefix", "batch/"))
 
 
 def ci_concurrency(ci_text: str) -> dict:
@@ -893,7 +898,8 @@ def ci_concurrency(ci_text: str) -> dict:
 def ci_group_mode(ci_text: str) -> str:
     """`shared` (S1b: the one heavy group, never cancelling a RUNNING member), `per-pr` (the per-pull-request group
     before it), or CannotRun for any other block. `shared` needs the complete modeled expression: every condition one
-    the scan models, the else-branch exactly `GROUP_ELSE_KEY`, and no drift against `is_heavy` (round 1 F1/F2)."""
+    the scan models, the else-branch exactly `GROUP_ELSE_KEY`, the conditions exactly `GROUP_MODELED_CONDS` (round 2 H1),
+    and no drift against `is_heavy` (round 1 F1/F2)."""
     c = ci_concurrency(ci_text)
     if c["group"] == GROUP_PER_PR and c["cancel-in-progress"] == GROUP_PER_PR_CANCEL:
         return "per-pr"
@@ -903,10 +909,24 @@ def ci_group_mode(ci_text: str) -> str:
     conds, other = _group_parts(ci_text)
     if other != GROUP_ELSE_KEY:
         raise CannotRun(f"ci.yml's group's else-branch is not today's key {GROUP_ELSE_KEY!r}: {other!r}")
+    _require_modeled_conditions(conds)
     drift = heavy_group_drift(ci_text)
     if drift:
         raise CannotRun(f"ci.yml's heavy group and is_heavy disagree: {drift}")
     return "shared"
+
+
+def _require_modeled_conditions(conds: list) -> None:
+    """CannotRun unless `conds` is exactly `GROUP_MODELED_CONDS` in any order: no condition twice, none missing,
+    none extra (round 2 H1)."""
+    if len(conds) != len(set(conds)):
+        raise CannotRun(f"ci.yml's group gives a condition more than once: {conds}")
+    extra = [c for c in conds if c not in GROUP_MODELED_CONDS]
+    if extra:
+        raise CannotRun(f"ci.yml's group has a condition outside the modeled set {list(GROUP_MODELED_CONDS)}: {extra}")
+    missing = [c for c in GROUP_MODELED_CONDS if c not in conds]
+    if missing:
+        raise CannotRun(f"ci.yml's group lacks the modeled condition(s) {missing}")
 
 
 def _group_parts(ci_text: str) -> tuple:
@@ -7644,6 +7664,36 @@ def _task12_cases(case) -> None:
     case("T12 r1 F2: a job-level concurrency beside the shared workflow block is CannotRun",
          cannot(wf(shared).replace("    runs-on: x\n", "    runs-on: x\n    concurrency:\n      group: x\n"
                                    "      cancel-in-progress: true\n")), True)
+    # round 2 H1 (R2-1, MED): `shared` needs the STRUCTURALLY modeled condition set, each arm exactly once — the grid
+    # is a sample, so a disjunct it never asks about (`batchx/z`) or a duplicate agreed with it on every row
+    arm_pr = "(github.event_name == 'pull_request' && " + guard + ")"
+    arm_batch = "startsWith(github.ref, 'refs/heads/batch/')"
+    case("T12 r2 H1: an extra branch-prefix disjunct the grid never samples (batchx/z) is CannotRun",
+         cannot(wf(shared.replace(arm_batch + ")", arm_batch + " || startsWith(github.ref, 'refs/heads/batchx/z'))"))),
+         True)
+    case("T12 r2 H1: the batch/ arm given twice is CannotRun",
+         cannot(wf(shared.replace(arm_batch + ")", arm_batch + " || " + arm_batch + ")"))), True)
+    case("T12 r2 H1: the same-repository pull_request arm given twice is CannotRun",
+         cannot(wf(shared.replace(arm_pr + " ||", arm_pr + " || " + arm_pr + " ||"))), True)
+    case("T12 r2 H1: the batch/ arm missing (only the pull_request arm) is CannotRun",
+         cannot(wf(shared.replace(" || " + arm_batch, ""))), True)
+    # the grid ALSO refuses a missing arm (its rows go heavy-but-not-in-group), so only the structural check itself,
+    # asked directly, can show its own missing-arm refusal
+    case("T12 r2 H1: the structural check alone refuses a set missing an arm",
+         str(attempt(_require_modeled_conditions, [("same-repo-event", "pull_request")])).startswith(
+             "CannotRun: ci.yml's group lacks"), True)
+    # the structural check would ALSO refuse an unmodeled event, so the parse's own refusal is asked directly
+    case("T12 r2 H1: the parse itself refuses a condition naming an unmodeled event (pull_request_target)",
+         str(attempt(ci_group_conditions, wf(shared.replace(
+             "|| startsWith(", "|| github.event_name == 'pull_request_target' || startsWith(")))).startswith(
+             "CannotRun: ci.yml's group names an event the scan does not model"), True)
+    # reordering is accepted only because the PARSED set is identical: the two arms swapped is shared, while the
+    # pull_request arm's own operands swapped is not the form the arm's reader parses, so it stays CannotRun
+    case("T12 r2 H1: the two arms in the other order parse to the same set: shared",
+         attempt(ci_group_mode, wf(shared.replace("(" + arm_pr + " || " + arm_batch + ")",
+                                                  "(" + arm_batch + " || " + arm_pr + ")"))), "shared")
+    case("T12 r2 H1: the pull_request arm's operands swapped is not a modeled arm: CannotRun",
+         cannot(wf(shared.replace(arm_pr, "(" + guard + " && github.event_name == 'pull_request')"))), True)
     # round 1 F5 (LOW): boundary prefixes the batch/x sample alone missed
     case("T12 r1 F5: the batch prefix narrowed to batch/x alone is drift (batch/y is heavy, not in the group)",
          attempt(heavy_group_drift, ci_text.replace("'refs/heads/batch/'", "'refs/heads/batch/x'")),

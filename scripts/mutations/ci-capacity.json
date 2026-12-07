@@ -4912,7 +4912,7 @@
       ]
     ],
     "expect": [
-      "T12 r1 F2: an added pull_request_target condition (an event the grid does not model) is CannotRun"
+      "T12 r2 H1: the parse itself refuses a condition naming an unmodeled event (pull_request_target)"
     ]
   },
   {
@@ -4920,8 +4920,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if other != GROUP_ELSE_KEY:\n        raise CannotRun(f\"ci.yml's group's else-branch is not today's key {GROUP_ELSE_KEY!r}: {other!r}\")\n    drift",
-        "    drift"
+        "    if other != GROUP_ELSE_KEY:\n        raise CannotRun(f\"ci.yml's group's else-branch is not today's key {GROUP_ELSE_KEY!r}: {other!r}\")\n    _require_modeled_conditions(conds)\n",
+        "    _require_modeled_conditions(conds)\n"
       ]
     ],
     "expect": [
@@ -4952,6 +4952,60 @@
     ],
     "expect": [
       "T12 row 2: a third condition in the group alone (every push) is drift"
+    ]
+  },
+  {
+    "name": "t12-r2-H1 the cardinality check removed (a duplicated arm is shared)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(conds) != len(set(conds)):\n        raise",
+        "    if False:\n        raise"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: the batch/ arm given twice is CannotRun",
+      "T12 r2 H1: the same-repository pull_request arm given twice is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r2-H1 the extra-disjunct refusal removed (batchx/z is shared)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if extra:\n        raise",
+        "    if False:\n        raise"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: an extra branch-prefix disjunct the grid never samples (batchx/z) is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r2-H1 the missing-arm refusal removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if missing:\n        raise",
+        "    if False:\n        raise"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: the structural check alone refuses a set missing an arm"
+    ]
+  },
+  {
+    "name": "t12-r2-H1 the structural check skipped (only the grid decides shared)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    _require_modeled_conditions(conds)\n    drift = heavy_group_drift(ci_text)\n",
+        "    drift = heavy_group_drift(ci_text)\n"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: an extra branch-prefix disjunct the grid never samples (batchx/z) is CannotRun",
+      "T12 r2 H1: the batch/ arm given twice is CannotRun"
     ]
   }
 ]
