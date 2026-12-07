@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 116 cases
+    python3 scripts/agent-watchdog.py --self-test  # 118 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -1408,6 +1408,14 @@ def _self_test_body() -> int:
     case("#848 a RELATIVE declared worktree is read against the main checkout, not the current directory",
          [b[:2] for b in got[0]] if isinstance(got, tuple) else got,
          [("b-dirty", g848), ("b-rel", os.path.join(os.path.realpath(m848), "wt", "rel"))])
+    got = refused(lambda: ledger_builders(m848, time.time() + 10 * 86400))
+    case("#848 r1 M2 through ledger_builders: read ten days later, the same dirty builders are abandoned — `now` is "
+         "the wall clock each worktree's age is measured against",
+         [b[0] for b in got[0]] if isinstance(got, tuple) else got, [])
+    nogit848 = tempfile.mkdtemp(prefix="wd848-nogit-")
+    got = refused(lambda: ledger_builders(nogit848, time.time()))
+    case("#848 ledger_builders from a root git cannot name a main checkout of returns a PROBLEM, never builders",
+         (got[0], bool(got[2]) and "main checkout" in got[2]) if isinstance(got, tuple) else got, ([], True))
     with open(led848, "a") as fh:
         fh.write("{not json\n")
     got = refused(ledger_builders, m848, time.time())
@@ -1532,9 +1540,9 @@ def _self_test_body() -> int:
          "covers nothing; QUIET_MIN itself does",
          [beat_cover(quiet_min=1440), beat_cover(quiet_min=QUIET_MIN), beat_cover(quiet_min=QUIET_MIN + 0.5)],
          [set(), {"/w/x"}, set()])
-    case("#848 fresh_watches: a malformed heartbeat covers nothing — pid not matching its file name, a string "
+    case("#848 fresh_watches: a malformed heartbeat covers nothing — a LIVE pid not matching its file name, a string "
          "pid, no watches list, a 0 or NaN window, a non-number stamp",
-         [beat_cover(pid=me + 1), beat_cover(pid=str(me)), beat_cover(watches="/w/x"), beat_cover(quiet_min=0),
+         [beat_cover(pid=os.getppid()), beat_cover(pid=str(me)), beat_cover(watches="/w/x"), beat_cover(quiet_min=0),
           beat_cover(quiet_min=float("nan")), beat_cover(updated_at="now")], [set()] * 6)
     junk = tempfile.mkdtemp(prefix="wd848-j-")
     Path(junk, f"{me}.json").write_text("{not json")

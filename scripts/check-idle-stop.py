@@ -119,7 +119,7 @@ named as `transcript_path` cannot hold the hook.
     M2): a builder held longer than a day by a wait is not seen.
 
     python3 scripts/check-idle-stop.py --hook < payload.json
-    python3 scripts/check-idle-stop.py --self-test  # 107 cases
+    python3 scripts/check-idle-stop.py --self-test  # 108 cases
 
 EXIT CODES: `--hook` 0 = allowed (silent) · 2 = BLOCKED (the reason on stderr, which Claude reads) · 1 = allowed,
 NOT CHECKED (the warning on stderr, which the human reads).
@@ -1265,6 +1265,17 @@ def _self_test_body() -> int:
     beat(at=NOW - WD.BEAT_FRESH_S + 5)
     case("#848 r1 main identity: a heartbeat just inside BEAT_FRESH_S still covers → exit 0",
          drive(payload(T0229, mate))[0], 0)
+    def drive_b(beats_fn):
+        with contextlib.redirect_stderr(io.StringIO()):
+            return main(["--hook"], json.dumps(payload(T0229, mate)).encode(), NOW, home, repo, gh_says(),
+                        beats=beats_fn)
+
+    over_file = drive_b(lambda _m: set())
+    shutil.rmtree(beats_dir, ignore_errors=True)
+    no_file = drive_b(lambda _m: {os.path.realpath(wt848)})
+    case("#848 main forwards an injected `beats`: it is the ONLY cover asked — empty over a fresh heartbeat file → "
+         "exit 2; the builder's realpath with no file at all → exit 0",
+         [over_file, no_file], [2, 0])
     beat()
     ticks = iter([0.0])
 

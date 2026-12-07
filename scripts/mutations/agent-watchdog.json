@@ -85,8 +85,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        for w in watches:\n            try:\n                mark = fingerprint(observe(w))",
-        "        for w in watches[:1]:\n            try:\n                mark = fingerprint(observe(w))"
+        "            for w in watches:\n                try:\n                    mark = fingerprint(observe(w))",
+        "            for w in watches[:1]:\n                try:\n                    mark = fingerprint(observe(w))"
       ]
     ],
     "expect": [
@@ -940,8 +940,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "return max(e.mtime_ns for e in observe(Watch(\"worktree\", worktree)))",
-        "return min(e.mtime_ns for e in observe(Watch(\"worktree\", worktree)))"
+        "return max(e.mtime_ns for e in observe(Watch(\"worktree\", worktree), deadline, clock))",
+        "return min(e.mtime_ns for e in observe(Watch(\"worktree\", worktree), deadline, clock))"
       ]
     ],
     "expect": [
@@ -966,8 +966,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "def newest_change_ns(worktree: str) -> int:\n",
-        "def newest_change_ns(worktree: str) -> int:\n    if not os.path.isdir(worktree):\n        return 0\n"
+        "def newest_change_ns(worktree: str, deadline: \"float | None\" = None, clock=time.monotonic) -> int:\n",
+        "def newest_change_ns(worktree: str, deadline: \"float | None\" = None, clock=time.monotonic) -> int:\n    if not os.path.isdir(worktree):\n        return 0\n"
       ]
     ],
     "expect": [
@@ -979,8 +979,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "            if dirty(wt):\n",
-        "            if False:\n"
+        "        if is_dirty:\n",
+        "        if False:\n"
       ]
     ],
     "expect": [
@@ -1096,7 +1096,7 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "    problem = \"; \".join(problems + ([f\"{len(raw)} unreadable ledger line(s)\"] if raw and not problems else []))\n",
+        "    problem = \"; \".join(problems + unread)\n",
         "    problem = \"\"\n"
       ]
     ],
@@ -1122,8 +1122,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "            if problem:\n                raise CannotRun(f\"the in-flight ledger",
-        "            if False:\n                raise CannotRun(f\"the in-flight ledger"
+        "        if problem:\n            raise CannotRun(f\"the in-flight ledger",
+        "        if False:\n            raise CannotRun(f\"the in-flight ledger"
       ]
     ],
     "expect": [
@@ -1148,12 +1148,246 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "                if any(w.name == id_ for w in watches):\n",
-        "                if False:\n"
+        "                if id_ in pair_names:\n                    raise CannotRun",
+        "                if False:\n                    raise CannotRun"
       ]
     ],
     "expect": [
       "#848 --from-ledger with explicit pairs too: a ledger id that repeats a given name is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "#848 r1 M2: a dirty worktree is in flight however old",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            if age < STALE_DIRTY_S:\n",
+        "            if True:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 M2: a DIRTY worktree whose newest change is 10 days old is NOT in flight (it blocked every first stop for ever); one second inside STALE_DIRTY_S still is; exactly at it is not"
+    ]
+  },
+  {
+    "name": "#848 r1 M2: the stale bound is inclusive",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if is_dirty:\n            if age < STALE_DIRTY_S:\n",
+        "        if is_dirty:\n            if age <= STALE_DIRTY_S:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 M2: a DIRTY worktree whose newest change is 10 days old is NOT in flight (it blocked every first stop for ever); one second inside STALE_DIRTY_S still is; exactly at it is not"
+    ]
+  },
+  {
+    "name": "#848 r1 H4: an entry past the deadline is still walked",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if deadline is not None and clock() >= deadline:\n            found.append((id_, wt, \"NOT MEASURED",
+        "        if False:\n            found.append((id_, wt, \"NOT MEASURED"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H4: discovery is given only the time LEFT (never session-state's 21 s), and a budget it spends leaves every builder NOT MEASURED — counted in flight, not dropped, not walked"
+    ]
+  },
+  {
+    "name": "#848 r1 H4: discovery is asked after its budget is spent",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if left <= 0:\n            return 124,",
+        "        if False:\n            return 124,"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H4: a ledger pass whose deadline has ALREADY passed asks git nothing, and says the budget was spent (a problem — so the hook blocks, never allows)"
+    ]
+  },
+  {
+    "name": "#848 r1 H4: discovery gets session-state's full timeout",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        return run(cmd, cwd, min(timeout, left))",
+        "        return run(cmd, cwd, timeout)"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H4: discovery is given only the time LEFT (never session-state's 21 s), and a budget it spends leaves every builder NOT MEASURED — counted in flight, not dropped, not walked"
+    ]
+  },
+  {
+    "name": "#848 r1 H4: git status gets its full timeout past the deadline",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "lambda wt: git_dirty(wt, min(GIT_STATUS_TIMEOUT_S, max(deadline - clock(), 0.01))),",
+        "lambda wt: git_dirty(wt, GIT_STATUS_TIMEOUT_S),"
+      ]
+    ],
+    "expect": [
+      "#848 r1 H4: each `git status` is given at most the time left before the deadline"
+    ]
+  },
+  {
+    "name": "#848 r1 H4: a walk ignores the deadline",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if deadline is not None and clock() >= deadline:\n            raise CannotRun",
+        "        if False:\n            raise CannotRun"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H4: a walk checks the deadline INSIDE the walk: a walk begun past it is CANNOT RUN, never a number (newest_change_ns too)"
+    ]
+  },
+  {
+    "name": "#848 r1: a heartbeat from the future is fresh",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "abs(now - at) <= BEAT_FRESH_S",
+        "now - at <= BEAT_FRESH_S"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 fresh_watches: a fresh heartbeat of a live pid covers its realpaths; at exactly BEAT_FRESH_S it still does; one second past it, or as far in the FUTURE, it does not"
+    ]
+  },
+  {
+    "name": "#848 r1: a stale heartbeat covers",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "math.isfinite(at) and abs(now - at) <= BEAT_FRESH_S",
+        "math.isfinite(at) and abs(now - at) <= 100 * BEAT_FRESH_S"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 fresh_watches: a fresh heartbeat of a live pid covers its realpaths; at exactly BEAT_FRESH_S it still does; one second past it, or as far in the FUTURE, it does not"
+    ]
+  },
+  {
+    "name": "#848 r1: a dead pid's heartbeat covers",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if not alive(pid):\n            continue\n",
+        "        if False:\n            continue\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 fresh_watches: a heartbeat whose pid is NOT alive covers nothing"
+    ]
+  },
+  {
+    "name": "#848 r1 M1: any watchdog window covers",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "0 < q <= QUIET_MIN",
+        "0 < q"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 M1: a heartbeat of a watchdog whose window is longer than QUIET_MIN (the 1440-minute probe) covers nothing; QUIET_MIN itself does"
+    ]
+  },
+  {
+    "name": "#848 r1: a heartbeat's pid need not match its file name",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "type(pid) is int and pid == int(stem)",
+        "type(pid) is int"
+      ]
+    ],
+    "expect": [
+      "#848 fresh_watches: a malformed heartbeat covers nothing — a LIVE pid not matching its file name, a string pid, no watches list, a 0 or NaN window, a non-number stamp"
+    ]
+  },
+  {
+    "name": "#848 r1: a heartbeat names worktrees as given, not their realpaths",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "\"watches\": sorted({os.path.realpath(w.worktree) for w in watches})",
+        "\"watches\": sorted({w.worktree for w in watches})"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 write_beat writes <pid>.json atomically (no temp left) with pid, quiet_min, updated_at and the REALPATHS watched, once each"
+    ]
+  },
+  {
+    "name": "#848 r1: the heartbeat is never removed",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                os.remove(beat_path)\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 main writes ITS heartbeat (<pid>.json) while it watches, and removes it when it exits"
+    ]
+  },
+  {
+    "name": "#848 r1: the heartbeat is written once, not every poll",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                beat_path = write_beat(d, pid, quiet_s, watches, wall())",
+        "                beat_path = beat_path or write_beat(d, pid, quiet_s, watches, wall())"
+      ]
+    ],
+    "expect": [
+      "#848 the heartbeat is REWRITTEN every poll: its updated_at is the wall clock of each poll, its window the watchdog's own"
+    ]
+  },
+  {
+    "name": "#848 r1 H2: --from-ledger never re-reads the ledger",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            if from_ledger and polls:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H2 probe: a builder declared AFTER the watchdog armed is watched from the next poll — named in the heartbeat, and reported when it goes quiet"
+    ]
+  },
+  {
+    "name": "#848 r1 H2: a ledger gone unreadable mid-run is ignored",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                    broken[FROM_LEDGER] = str(exc)\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H2: a ledger that becomes unreadable MID-RUN ends the watch CANNOT RUN (exit 2), saying a builder declared since may be NOT WATCHED"
+    ]
+  },
+  {
+    "name": "#848 r1: the heartbeat-not-written warning repeats every poll",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                    beat_said = True\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": [
+      "#848 a heartbeat that cannot be written is said ONCE on stderr; the watchdog still watches and reports"
     ]
   }
 ]
