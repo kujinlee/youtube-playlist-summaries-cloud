@@ -1893,7 +1893,7 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #847: --exclude is honoured when --out is elsewhere"
+      "⛔ backlog #847: --exclude is honoured when --out is elsewhere (the tray comes from the OTHER page)"
     ]
   }
 ]
