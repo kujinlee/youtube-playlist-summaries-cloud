@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 66"
+      "row 9: a shard added to ci.yml's list is drift on the 67"
     ]
   },
   {
@@ -82,8 +82,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if rc != 0:\n",
-        "    if rc != 0:\n        return []\n"
+        "    if rc != 0:\n        raise CannotRun(f\"gh exited {rc} reading {what}",
+        "    if rc != 0:\n        return []\n        raise CannotRun(f\"gh exited {rc} reading {what}"
       ]
     ],
     "expect": [
@@ -3114,8 +3114,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "end = time.monotonic() + LOCK_DEADLINE_S",
-        "end = time.monotonic() + LOCK_DEADLINE_S + 12"
+        "        end = time.monotonic() + wait\n",
+        "        end = time.monotonic() + wait + 12\n"
       ]
     ],
     "expect": [
@@ -4350,8 +4350,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if heads != [rec[\"sha\"]]:\n        return [f\"CI capacity: the push of {rec['branch']} did not land",
-        "    if heads == [rec[\"sha\"]]:\n        return [f\"CI capacity: the push of {rec['branch']} did not land"
+        "    if heads != [rec[\"sha\"]]:\n        has = ",
+        "    if heads == [rec[\"sha\"]]:\n        has = "
       ]
     ],
     "expect": [
@@ -4363,8 +4363,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        records[:] = _pending_records(starts, tool_use_id, now)\n",
-        "        records[:] = [dict(r, run_ids=sorted(x.id for x in runs if is_heavy(x) and x.status != \"completed\")) for r in _pending_records(starts, tool_use_id, now)]\n"
+        "        records[:], said = _pending_records(starts, tool_use_id, now, runs, skip_ci, heads=_pr_heads(prs))\n",
+        "        records[:], said = _pending_records(starts, tool_use_id, now, runs, skip_ci, heads=_pr_heads(prs))\n        records[:] = [dict(r, run_ids=sorted(x.id for x in runs if is_heavy(x) and x.status != \"completed\")) for r in records]\n"
       ]
     ],
     "expect": [
@@ -4393,8 +4393,12 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    kept = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and r[\"tool_use_id\"] != tool_use_id]\n    hits = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and r[\"tool_use_id\"] == tool_use_id]\n",
-        "    kept = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and False]\n    hits = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S]\n"
+        "    return any(not _valid_record(r) or r[\"tool_use_id\"] == tool_use_id or now - r[\"at\"] >= PENDING_TTL_S\n",
+        "    return any(not _valid_record(r) or True or now - r[\"at\"] >= PENDING_TTL_S\n"
+      ],
+      [
+        "    return [r for r in fresh if r[\"tool_use_id\"] == tool_use_id], lines + gone\n",
+        "    return list(fresh), lines + gone\n"
       ]
     ],
     "expect": [
@@ -4406,8 +4410,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    kept = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and r[\"tool_use_id\"] != tool_use_id]\n    hits = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and r[\"tool_use_id\"] == tool_use_id]\n    if len(kept) != len(rows):\n",
-        "    kept = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and (r[\"branch\"], r[\"remote\"]) not in {(x[\"branch\"], x[\"remote\"]) for x in rows if x[\"tool_use_id\"] == tool_use_id}]\n    hits = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and (r[\"branch\"], r[\"remote\"]) in {(x[\"branch\"], x[\"remote\"]) for x in rows if x[\"tool_use_id\"] == tool_use_id}]\n    if len(kept) != len(rows):\n"
+        "    return [r for r in fresh if r[\"tool_use_id\"] == tool_use_id], lines + gone\n",
+        "    return [r for r in fresh if (r[\"branch\"], r[\"remote\"]) in {(x[\"branch\"], x[\"remote\"]) for x in fresh if x[\"tool_use_id\"] == tool_use_id}], lines + gone\n"
       ]
     ],
     "expect": [
@@ -4424,7 +4428,7 @@
       ]
     ],
     "expect": [
-      "T11 row 13: an up-to-date push (origin's feat already is the pushed sha, run 77 is for that sha) writes no record and cancels nothing; a run of an OLDER head (78) is still recorded (control)"
+      "T11 row 13: an up-to-date push (origin's feat already is the pushed sha, run 77 is for that sha) writes no record and cancels nothing; the next push's run of the head it replaces (78) is recorded (control)"
     ]
   },
   {
@@ -4502,7 +4506,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + the post deadline + two lock waits is at least 10 s under every post entry's timeout"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used is at least 10 s under every post entry's timeout (three git calls and two lock waits were seen)"
     ]
   },
   {
@@ -4549,8 +4553,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            f\"{PENDING_TTL_S} s old or older and was dropped unread; nothing was cancelled.\" for r in stale])\n",
-        "            f\"{PENDING_TTL_S} s old or older and was dropped unread; nothing was cancelled.\" for r in stale if False])\n"
+        "             \"<id>.\" for r in stale])\n",
+        "             \"<id>.\" for r in stale if False])\n"
       ]
     ],
     "expect": [
@@ -4568,6 +4572,201 @@
     ],
     "expect": [
       "T11 row 23: a head commit whose message carries [skip ci] / [ci skip] writes no record, and says so"
+    ]
+  },
+  {
+    "name": "t11-r2-a run of another head on the branch is recorded",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        other = [i for i in ids if sha_of[i] != head]\n",
+        "        other = []\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 25: runs 90 (the pull request's head) and 91 (feat, another head) in flight: the record names run 90 only, only 90 is cancelled, and the pre hook names run 91 as NOT cancelled"
+    ]
+  },
+  {
+    "name": "t11-r2-a run of another head is left out without a line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if other:\n            lines.append(",
+        "        if False:\n            lines.append("
+      ]
+    ],
+    "expect": [
+      "T11 row 25: runs 90 (the pull request's head) and 91 (feat, another head) in flight: the record names run 90 only, only 90 is cancelled, and the pre hook names run 91 as NOT cancelled"
+    ]
+  },
+  {
+    "name": "t11-r2-the skip-checks trailer is not read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        " or bool(_SKIP_TRAILER.search(out))",
+        ""
+      ]
+    ],
+    "expect": [
+      "T11 row 26: a head commit ending in GitHub's skip-checks trailer (skip-checks: true, skip-checks:true) writes no record, and says so"
+    ]
+  },
+  {
+    "name": "t11-r2-the skip-checks trailer needs its space",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_SKIP_TRAILER = re.compile(r\"^skip-checks: ?true",
+        "_SKIP_TRAILER = re.compile(r\"^skip-checks: true"
+      ]
+    ],
+    "expect": [
+      "T11 row 26: a head commit ending in GitHub's skip-checks trailer (skip-checks: true, skip-checks:true) writes no record, and says so"
+    ]
+  },
+  {
+    "name": "t11-r2-skip markers match one case only",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "any(m in out.lower() for m in _SKIP_MARKERS)",
+        "any(m in out for m in _SKIP_MARKERS)"
+      ]
+    ],
+    "expect": [
+      "T11 row 27: a head commit whose subject carries [Skip CI] (mixed case) writes no record"
+    ]
+  },
+  {
+    "name": "t11-r2-an unreadable head message records a cancel",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        skip = skip_ci(s.sha)\n",
+        "        skip = skip_ci(s.sha) or False\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 28: skip_ci answers None (the message could not be read): no record and a line saying so; False: one record naming run 90 (control)"
+    ]
+  },
+  {
+    "name": "t11-r2-the fast path ignores another call's stale record",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return any(not _valid_record(r) or r[\"tool_use_id\"] == tool_use_id or now - r[\"at\"] >= PENDING_TTL_S\n               for r in rows)\n",
+        "    return any(not _valid_record(r) or r[\"tool_use_id\"] == tool_use_id\n               for r in rows)\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 29: _needs_post for call t29 over another call's record: True at 600 s old, False at 599 s"
+    ]
+  },
+  {
+    "name": "t11-r2-every post event is PostToolUse",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    event = d.get(\"hook_event_name\") if d.get(\"hook_event_name\") in _POST_EVENTS else \"PostToolUse\"\n",
+        "    event = \"PostToolUse\"\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 30 (r2 fold R2-L4): row 3's PostToolUseFailure payload through post_hook answers as PostToolUseFailure and says the push did not land"
+    ]
+  },
+  {
+    "name": "t11-r2-an emptied pending file is kept",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if not rows:\n        try:\n            path.unlink()",
+        "    if False:\n        try:\n            path.unlink()"
+      ]
+    ],
+    "expect": [
+      "T11 row 31: the post hook that consumes the last record leaves NO pending file; the wrapper with no pending file exits 0, prints nothing and starts no python3; with the file it starts python3 (control)"
+    ]
+  },
+  {
+    "name": "t11-r2-a failed drop lock after a cancel is NOT RUN",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            except CannotRun as exc:                              # r2 fold (R2-L2): the outcomes above stand\n",
+        "            except ZeroDivisionError as exc:                      # r2 fold (R2-L2): the outcomes above stand\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 32: run 90 was cancelled, then the lock to remove its record was not taken: a line still says run 90 was cancelled, a line says the record was not removed, none says it may be left in flight or that nothing was cancelled; when the record is later reaped its line does not say nothing was cancelled"
+    ]
+  },
+  {
+    "name": "t11-r2-a reaped record says nothing was cancelled",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "dropped unread; no cancel was made for it here (an outcome \"",
+        "dropped unread; nothing was cancelled (an outcome \""
+      ]
+    ],
+    "expect": [
+      "T11 row 32: run 90 was cancelled, then the lock to remove its record was not taken: a line still says run 90 was cancelled, a line says the record was not removed, none says it may be left in flight or that nothing was cancelled; when the record is later reaped its line does not say nothing was cancelled"
+    ]
+  },
+  {
+    "name": "t11-r2-a failed peek lock is the generic NOT RUN",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        except CannotRun as exc:                                  # r2 fold (R2-L2): say exactly what is true\n",
+        "        except ZeroDivisionError as exc:                          # r2 fold (R2-L2): say exactly what is true\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 33: the lock to READ this call's record is not taken (a pre hook holds it while it reads GitHub): no cancel; ONE line saying the record was NOT read, that it stays and is dropped unread at 600 s; the record is still in the file"
+    ]
+  },
+  {
+    "name": "t11-r2-Home.of keeps its 10 s git timeouts in the post hook",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        place = Home.of(home, git_timeout=POST_HOME_GIT_S)\n",
+        "        place = Home.of(home)\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used is at least 10 s under every post entry's timeout (three git calls and two lock waits were seen)"
+    ]
+  },
+  {
+    "name": "t11-r2-the post hook's peek waits the full lock deadline",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            hits, lines = _locked(common, lambda dd: _peek_pending(dd / PENDING, tool_use_id, t),\n                                  deadline=POST_LOCK_DEADLINE_S)\n",
+        "            hits, lines = _locked(common, lambda dd: _peek_pending(dd / PENDING, tool_use_id, t))\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used is at least 10 s under every post entry's timeout (three git calls and two lock waits were seen)"
+    ]
+  },
+  {
+    "name": "t11-r2-the lock ignores a shorter deadline",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        wait = LOCK_DEADLINE_S if deadline is None else deadline\n",
+        "        wait = LOCK_DEADLINE_S\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 34: _locked(deadline=0.3) over a lock held elsewhere raises CannotRun naming 0.3s within 3 s"
     ]
   }
 ]

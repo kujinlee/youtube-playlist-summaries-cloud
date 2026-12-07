@@ -1559,7 +1559,9 @@ jobs:
         # mutations for check-stalled-work.py; at 62 `--fit` is -0% on the schedule (7691 s against 7680 s), and 63 is the N it names.
         # ⟳ 2026-12-06, S1b Task 11 r1 fold: 64 -> 65, the same rule: 347 mutations for ci-capacity.py at 115 s a
         # run; at 64 `--fit` is -1% on the schedule (7719 s against 7680 s), and 65 is the N it names.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65]
+        # ⟳ 2026-12-06, S1b Task 11 r2 fold: 65 -> 66, the same rule: 362 mutations for ci-capacity.py at 115 s a
+        # run; at 65 `--fit` is -1% on the schedule (7719 s against 7680 s), and 66 is the N it names.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66]
     steps:
       # ⛔ FIRST, BEFORE CHECKOUT — PR #538 r2 fold (backlog #558). `check-plan-code.ci_deadline` counts the
       # sweep's time budget from this epoch, so checkout, setup and `npm ci` are spent FROM the budget, not
