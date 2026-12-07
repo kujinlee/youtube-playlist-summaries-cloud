@@ -10,10 +10,10 @@ halves:
   claude: "GAP: alternation, one reviewer per round in rounds 2+ (backlog #339)"
   codex: ran
 findings:
-  - {id: R3-H1, severity: HIGH, aim: deliverable, fix_induced: true, component: post-hook, disposition: phase6}
-  - {id: R3-M1, severity: MEDIUM, aim: deliverable, fix_induced: true, component: post-hook, disposition: phase6}
-  - {id: R3-M2, severity: MEDIUM, aim: deliverable, fix_induced: true, component: post-hook, disposition: phase6}
-  - {id: R3-L1, severity: LOW, aim: instrument, fix_induced: true, component: post-hook, disposition: phase6}
+  - {id: R3-H1, severity: HIGH, aim: deliverable, fix_induced: true, component: post-hook, disposition: fixed}
+  - {id: R3-M1, severity: MEDIUM, aim: deliverable, fix_induced: true, component: post-hook, disposition: fixed}
+  - {id: R3-M2, severity: MEDIUM, aim: deliverable, fix_induced: true, component: post-hook, disposition: fixed}
+  - {id: R3-L1, severity: LOW, aim: instrument, fix_induced: true, component: post-hook, disposition: fixed}
 ```
 
 Subject `04329eb6..47e1a69e` (the round-2 fold). Half: `docs/reviews/codex/build-811-s1b-t11-r3-codex.md`.
@@ -22,8 +22,7 @@ No BLOCKER; the self-test passes (772/772).
 **THRASHING is armed** (`docs/dev-process.md`, Phase 6): round 2's findings came mostly from round 1's fold, and
 round 3's all come from round 2's fold, in one component (the post hook: `.claude/hooks/ci-capacity-post.sh` and
 `scripts/ci-capacity.py --post-hook`). No round-3 fold is dispatched; an architecture review of that component is
-convened and these findings are its input. The `phase6` dispositions are set to `fixed`, `filed` or `declined` when
-its decision is built.
+convened and these findings are its input. Its decision (REDESIGN, candidate C) was built in 432098c1, which removes the cause of all four; each is `fixed`.
 
 - **R3-H1**: the shell fast path resolves the pending-cancels file with the ambient `GIT_*` environment, which the
   Python side strips (`child_env`); with `GIT_DIR` pointing elsewhere a real pending cancel is skipped in silence.
