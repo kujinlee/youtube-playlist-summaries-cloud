@@ -1183,7 +1183,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 main: the same stop with a fresh heartbeat of a live pid naming the worktree's realpath exits 0, silent (r1 L2: the ledger's spelling and the heartbeat's realpath agree)"
+      "⭐ #848 p6 main: a fresh heartbeat whose <pid>.lock is HELD and names the worktree's realpath exits 0, silent; the same stop once the lock is released exits 2"
     ]
   },
   {
@@ -1248,7 +1248,7 @@
       ]
     ],
     "expect": [
-      "#848 END TO END: the same launcher once a fresh heartbeat of a live pid names the worktree exits 0, silent"
+      "#848 END TO END: the same launcher once a fresh heartbeat whose lock is held names the worktree exits 0, silent"
     ]
   },
   {

@@ -2903,7 +2903,13 @@ EXPECTED_MUTATIONS = {
     # passed to ps; H2 a blocking open, any file type read, an oversize beat parsed, the scan admitting any entry
     # type / not capped, the heartbeat deadline ignored, the walk checking only per directory; M1 a worktree-less
     # entry skipped / named only before the deadline / agents dropped by ledger_builders; M2 a moved worktree kept.
-    "scripts/agent-watchdog.py": 122,
+    # backlog #848 Phase 6 build (2026-12-07): 122 -> 131 (-5 +14; four re-bound). The `ps` identity rows go with the
+    # code they mutated; the lock: the probe LOCK_EX / acquiring read as held / any OSError held / a symlink followed /
+    # any file type; held never asked / probed under a fixed name; the deadline checked once; the watchdog taking no
+    # lock / a SHARED one / never removing it / never re-taking a gone one / writing a beat without it / an
+    # inheritable descriptor. Re-bound: a dead pid's beat covers (lock file merely present), the beat never removed,
+    # any file type read (the shared open helper), the read ignoring its deadline (renamed case).
+    "scripts/agent-watchdog.py": 131,
     # The publishability scan (marketplace-inventory plan Tasks 8-12, spec §5). Pinned in the commit that creates it
     # (Task 8, 2026-11-17): 17 — the file set (emptied, substituted member, count, symlinks, undeclared, coordinates,
     # absent file, outside the repository), the CANNOT RUN entry's shape, measured_at, and the CLI's exits.

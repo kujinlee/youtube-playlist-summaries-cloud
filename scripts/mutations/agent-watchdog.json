@@ -1280,13 +1280,12 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "    for pid in identify(set(candidates), left):",
-        "    for pid in set(candidates):"
+        "        if not held(directory, pid):\n",
+        "        if not os.path.exists(os.path.join(directory, f\"{pid}.lock\")):\n"
       ]
     ],
     "expect": [
-      "⭐ #848 fresh_watches: a heartbeat whose pid `identify` does not confirm as a watchdog covers nothing",
-      "⭐ #848 r2 H1 probe: with the DEFAULT identity, only the heartbeat of the process running agent-watchdog.py covers — a live NON-watchdog pid (this self-test, a python -c) and a dead pid do not"
+      "⭐ #848 p6 fresh_watches: with the DEFAULT probe a fresh heartbeat covers only while its own <pid>.lock is held — no lock file, an unheld lock file, and a lock held under ANOTHER pid's name cover nothing"
     ]
   },
   {
@@ -1338,7 +1337,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 main writes ITS heartbeat (<pid>.json) while it watches, and removes it when it exits"
+      "⭐ #848 p6 main: the watchdog holds <pid>.lock before it writes <pid>.json, still holds it at the next poll, and removes both files when it exits"
     ]
   },
   {
@@ -1408,72 +1407,6 @@
     ]
   },
   {
-    "name": "#848 r2 H1: the hook's ps answer is not filtered to this user",
-    "file": "scripts/agent-watchdog.py",
-    "edits": [
-      [
-        "and parts[1] == me",
-        ""
-      ]
-    ],
-    "expect": [
-      "⭐ #848 r2 H1: _confirmed_pids keeps only ASKED pids of uid `me` running agent-watchdog.py — a watchdog of ANOTHER user (uid 0 here) is not this user's cover, an unasked pid is not read, a non-watchdog is not one"
-    ]
-  },
-  {
-    "name": "#848 r2 H1: any process whose argv names agent-watchdog.py anywhere is a watchdog",
-    "file": "scripts/agent-watchdog.py",
-    "edits": [
-      [
-        "        script = next((w for w in words[1:] if not w.startswith(\"-\")), \"\")",
-        "        script = next((w for w in words[1:] if w.endswith(WATCHDOG_SCRIPT)), \"\")"
-      ]
-    ],
-    "expect": [
-      "#848 r2 H1: _runs_watchdog reads the SCRIPT an interpreter runs, past its options, and refuses the self-test",
-      "⭐ #848 r2 H1: watchdog_pids confirms a live process RUNNING agent-watchdog.py (a child started as one) and nothing else — not a live process whose argv merely names it later (python -c), not THIS self-test, not a reaped pid"
-    ]
-  },
-  {
-    "name": "#848 r2 H1: the self-test of agent-watchdog.py is a watchdog",
-    "file": "scripts/agent-watchdog.py",
-    "edits": [
-      [
-        " and \"--self-test\" not in words",
-        ""
-      ]
-    ],
-    "expect": [
-      "#848 r2 H1: _runs_watchdog reads the SCRIPT an interpreter runs, past its options, and refuses the self-test"
-    ]
-  },
-  {
-    "name": "#848 r2 H1: a script executed directly is not recognised",
-    "file": "scripts/agent-watchdog.py",
-    "edits": [
-      [
-        "    if os.path.basename(words[0]) == WATCHDOG_SCRIPT:",
-        "    if False:"
-      ]
-    ],
-    "expect": [
-      "#848 r2 H1: _runs_watchdog reads the SCRIPT an interpreter runs, past its options, and refuses the self-test"
-    ]
-  },
-  {
-    "name": "#848 r2 H1: any pid is passed to ps",
-    "file": "scripts/agent-watchdog.py",
-    "edits": [
-      [
-        "ask = sorted(p for p in pids if type(p) is int and 0 < p < 1 << 22)",
-        "ask = sorted(p for p in pids if type(p) is int)"
-      ]
-    ],
-    "expect": [
-      "⭐ #848 r2 H1: a pid `ps` cannot take, asked BESIDE a real watchdog, is dropped before `ps` runs — so it cannot spoil the whole answer (macOS `ps -p` refuses the list) and the watchdog is still confirmed"
-    ]
-  },
-  {
     "name": "#848 r2 H2: a heartbeat is opened blocking",
     "file": "scripts/agent-watchdog.py",
     "edits": [
@@ -1491,8 +1424,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        if not stat.S_ISREG(os.fstat(fd).st_mode):\n            return None\n",
-        ""
+        "        if stat.S_ISREG(os.fstat(fd).st_mode):\n            return fd\n",
+        "        return fd\n"
       ]
     ],
     "expect": [
@@ -1548,7 +1481,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 r2 H2: a heartbeat read begun past its deadline covers nothing and asks no identity"
+      "⭐ #848 r2 H2: a heartbeat read begun past its deadline covers nothing and probes no lock"
     ]
   },
   {
@@ -1616,6 +1549,188 @@
     ],
     "expect": [
       "⭐ #848 r2 M2 probe: a ledger entry whose worktree CHANGES after arming is watched at its NEW path from the next poll — the heartbeat names only the new realpath, and the quiet new path is reported (the old one, kept busy, is no longer watched)"
+    ]
+  },
+  {
+    "name": "#848 p6: the probe takes LOCK_EX, so two Stop hooks vouch for each other",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)\n",
+        "        flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 beat_held: a lock another reader holds SHARED is not held — the probe is LOCK_SH, so two Stop hooks at once never vouch for each other"
+    ]
+  },
+  {
+    "name": "#848 p6: a probe that ACQUIRES the lock reads it as held",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        os.close(fd)\n    return False\n\n\ndef _read_beat(",
+        "        os.close(fd)\n    return True\n\n\ndef _read_beat("
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 beat_held: a lock HELD by hold_beat on another descriptor of this process is held; once that descriptor closes it is not; a missing lock file is not"
+    ]
+  },
+  {
+    "name": "#848 p6: any OSError from the probe's flock reads as held",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    except OSError:\n        return False\n    finally:\n        os.close(fd)\n    return False\n",
+        "    except OSError:\n        return True\n    finally:\n        os.close(fd)\n    return False\n"
+      ]
+    ],
+    "expect": [
+      "#848 p6 beat_held: a probe whose flock fails with anything but EWOULDBLOCK (ENOLCK) is not held"
+    ]
+  },
+  {
+    "name": "#848 p6: the probe follows a symlink to the lock file",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    fd = _open_regular(os.path.join(directory, f\"{pid}.lock\"))\n",
+        "    fd = _open_regular(os.path.realpath(os.path.join(directory, f\"{pid}.lock\")))\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 beat_held: a SYMLINK to a held lock file, a DIRECTORY named <pid>.lock on which a lock is held, and a FIFO so named are not held, and none blocks"
+    ]
+  },
+  {
+    "name": "#848 p6: the probe accepts any file type as the lock file",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    fd = _open_regular(os.path.join(directory, f\"{pid}.lock\"))\n    if fd is None:\n        return False\n",
+        "    try:\n        fd = os.open(os.path.join(directory, f\"{pid}.lock\"), os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)\n    except OSError:\n        return False\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 beat_held: a SYMLINK to a held lock file, a DIRECTORY named <pid>.lock on which a lock is held, and a FIFO so named are not held, and none blocks"
+    ]
+  },
+  {
+    "name": "#848 p6: fresh_watches never asks whether the lock is held",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if not held(directory, pid):\n            continue\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 fresh_watches: with the DEFAULT probe a fresh heartbeat covers only while its own <pid>.lock is held — no lock file, an unheld lock file, and a lock held under ANOTHER pid's name cover nothing"
+    ]
+  },
+  {
+    "name": "#848 p6: the lock is probed under a fixed name, not the heartbeat's pid",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if not held(directory, pid):\n",
+        "        if not held(directory, \"watchdog\"):\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 fresh_watches: with the DEFAULT probe a fresh heartbeat covers only while its own <pid>.lock is held — no lock file, an unheld lock file, and a lock held under ANOTHER pid's name cover nothing"
+    ]
+  },
+  {
+    "name": "#848 p6: the deadline is checked once before the heartbeats, not before each",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    out: \"set[str]\" = set()\n    for n in sorted(names):\n        if spent():\n            return set()\n",
+        "    out: \"set[str]\" = set()\n    if spent():\n        return set()\n    for n in sorted(names):\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 fresh_watches: a deadline that passes after the FIRST of two fresh held heartbeats covers nothing, and the second is never opened"
+    ]
+  },
+  {
+    "name": "#848 p6: the watchdog takes no lock",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 main: the watchdog holds <pid>.lock before it writes <pid>.json, still holds it at the next poll, and removes both files when it exits"
+    ]
+  },
+  {
+    "name": "#848 p6: the watchdog takes its lock SHARED",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n",
+        "        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 main: the watchdog holds <pid>.lock before it writes <pid>.json, still holds it at the next poll, and removes both files when it exits"
+    ]
+  },
+  {
+    "name": "#848 p6: the lock file is never removed",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                    os.remove(lock_path)\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 main: the watchdog holds <pid>.lock before it writes <pid>.json, still holds it at the next poll, and removes both files when it exits"
+    ]
+  },
+  {
+    "name": "#848 p6: the watchdog never re-takes a lock file that is gone",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                if lock_fd is None or not _holds(lock_fd, lock_path):\n",
+        "                if lock_fd is None:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 main: a lock file deleted between two polls is created and held again at the next poll"
+    ]
+  },
+  {
+    "name": "#848 p6: a lock that cannot be taken still writes the heartbeat",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                    lock_fd = hold_beat(d, pid)\n",
+        "                    try:\n                        lock_fd = hold_beat(d, pid)\n                    except OSError:\n                        pass\n"
+      ]
+    ],
+    "expect": [
+      "#848 p6 main: a lock that cannot be taken writes NO heartbeat, is said ONCE on stderr, and is taken at the next poll once it is free"
+    ]
+  },
+  {
+    "name": "#848 p6: the lock descriptor is made inheritable",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    os.set_inheritable(fd, False)\n",
+        "    os.set_inheritable(fd, True)\n"
+      ]
+    ],
+    "expect": [
+      "#848 p6 hold_beat: the lock descriptor is not inheritable, so a child the watchdog starts cannot keep the lock after it dies"
     ]
   }
 ]
