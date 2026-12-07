@@ -1280,8 +1280,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        if not held(directory, pid):\n",
-        "        if not os.path.exists(os.path.join(directory, f\"{pid}.lock\")):\n"
+        "held(directory, stem)\n        between(",
+        "os.path.exists(os.path.join(directory, f\"{stem}.lock\"))\n        between("
       ]
     ],
     "expect": [
@@ -1306,7 +1306,7 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "type(pid) is int and pid == int(n.partition(\".\")[0])",
+        "type(pid) is int and pid == stem",
         "type(pid) is int"
       ]
     ],
@@ -1621,8 +1621,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        if not held(directory, pid):\n            continue\n",
-        ""
+        "        alive = held(directory, stem)\n",
+        "        alive = True\n"
       ]
     ],
     "expect": [
@@ -1634,8 +1634,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        if not held(directory, pid):\n            continue\n        out.update(",
-        "        if not held(directory, \"watchdog\"):\n            continue\n        out.update("
+        "alive = held(directory, stem)",
+        "alive = held(directory, \"watchdog\")"
       ]
     ],
     "expect": [
@@ -1744,7 +1744,9 @@
     ],
     "expect": [
       "⭐ #848 R4-1 reused pid: a dead predecessor's fresh <pid>.json is never paired with the new watchdog's held lock — its heartbeat write failing at every poll, the old worktree is covered at no poll",
-      "⭐ #848 R4-1 reused pid: in the window after the lock is taken and before the first heartbeat is written, a dead predecessor's fresh <pid>.json covers nothing"
+      "⭐ #848 R4-1 reused pid: in the window after the lock is taken and before the first heartbeat is written, a dead predecessor's fresh <pid>.json covers nothing",
+      "#848 R4-1 hold_beat: a stale <pid>.json that cannot be removed (EACCES) raises and leaves the lock untaken",
+      "⭐ #848 R5 reused pid: a new watchdog that takes the lock BETWEEN the reader's two reads never has a dead predecessor's heartbeat credited to it"
     ]
   },
   {
@@ -1758,6 +1760,32 @@
     ],
     "expect": [
       "#848 R4-1 hold_beat: a stale <pid>.json that cannot be removed (EACCES) raises and leaves the lock untaken"
+    ]
+  },
+  {
+    "name": "#848 R5-BLOCKER1: the reader reads the heartbeat BEFORE it probes the lock",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        alive = held(directory, stem)\n        between(directory, stem)\n        doc = _read_beat(directory, n)\n",
+        "        doc = _read_beat(directory, n)\n        between(directory, stem)\n        alive = held(directory, stem)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 R5 reused pid: a new watchdog that takes the lock BETWEEN the reader's two reads never has a dead predecessor's heartbeat credited to it"
+    ]
+  },
+  {
+    "name": "#848 R5: a heartbeat stem that is a non-ASCII digit is scanned",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "stem.isascii() and stem.isdigit()",
+        "stem.isdigit()"
+      ]
+    ],
+    "expect": [
+      "#848 R5 fresh_watches: a heartbeat named by a non-ASCII digit (str.isdigit but not int) is no heartbeat, never a crash of the Stop hook's read"
     ]
   }
 ]

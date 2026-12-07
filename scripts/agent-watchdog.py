@@ -555,18 +555,20 @@ def _read_beat(directory: str, name: str) -> "object | None":
 
 
 def fresh_watches(directory: str, now: float, deadline: "float | None" = None, clock=time.monotonic,
-                  held=None) -> "set[str]":
+                  held=None, between=None) -> "set[str]":
     """The Stop hook's READ (backlog #848 r1, r2, Phase 6): the realpaths watched by every heartbeat in `directory`
     that is COVER — a REGULAR file named `<pid>.json` with that same `pid` inside, `updated_at` at most BEAT_FRESH_S
     before `now` and at most BEAT_SKEW_S after it (r2 H1), a window of at most QUIET_MIN minutes (r1 M1:
     `agent-watchdog.py 1440` wakes no one for a day), and whose `<pid>.lock` `held` (default `beat_held`) finds HELD.
-    Anything else covers nothing.
+    Anything else covers nothing. The lock is probed FIRST, by the pid in the file name, and the file read after
+    (r5 R5-BLOCKER1; the ordering argument is at the probe). `between` (tests only) runs between the two reads.
     r2 H2 — the read cannot block and stays inside the ONE deadline (on `clock`; the hook passes its ledger pass's):
     the directory is scanned with os.scandir and the scan stops after BEAT_MAX_FILES entries, BEFORE sorting;
     only regular files are opened (`_read_beat`); the deadline is checked before each heartbeat, whose lock probe
     never waits. A directory that is missing or unlistable, or a deadline passed before any heartbeat is done, is no
     cover at all, never an error: it can only block."""
     held = beat_held if held is None else held
+    between = (lambda _d, _p: None) if between is None else between
 
     def spent() -> bool:
         return deadline is not None and clock() >= deadline
@@ -576,7 +578,8 @@ def fresh_watches(directory: str, now: float, deadline: "float | None" = None, c
         with os.scandir(directory) as it:
             for k, e in enumerate(it, 1):
                 stem, dot, ext = e.name.partition(".")
-                if stem.isdigit() and dot and ext == "json" and e.is_file(follow_symlinks=False):
+                if (stem.isascii() and stem.isdigit() and dot and ext == "json"
+                        and e.is_file(follow_symlinks=False)):
                     names.append(e.name)
                 if k >= BEAT_MAX_FILES:
                     break
@@ -586,17 +589,27 @@ def fresh_watches(directory: str, now: float, deadline: "float | None" = None, c
     for n in sorted(names):
         if spent():
             return set()
+        stem = int(n.partition(".")[0])
+        # R5-BLOCKER1: the lock is probed BEFORE the heartbeat is read, by the pid in the file NAME. The ordering
+        # argument: every write of `<pid>.json` is made by a process holding `<pid>.lock`, and `hold_beat` removes
+        # any `<pid>.json` BEFORE it takes the lock. So if the probe finds the lock held at moment P, its holder's
+        # `hold_beat` had already removed a dead predecessor's file before P, and the file read at R > P is that
+        # holder's own (or a later holder's, written under its lock), or none. A `hold_beat` landing between P
+        # and R cannot help: the probe saw the lock NOT held and the entry was already skipped. Read the other way
+        # round (file, then lock) a reused pid's `hold_beat` between the two pairs a held lock with a file it has
+        # just deleted (round 5, reproduced). `between` is the seam that injects exactly that instant; the file is
+        # read even when the lock is not held, so the seam runs between the two reads in either order.
+        alive = held(directory, stem)
+        between(directory, stem)
         doc = _read_beat(directory, n)
-        if not isinstance(doc, dict):
+        if not (alive and isinstance(doc, dict)):
             continue
         pid, q, at, ws = doc.get("pid"), doc.get("quiet_min"), doc.get("updated_at"), doc.get("watches")
-        if not (type(pid) is int and pid == int(n.partition(".")[0]) and isinstance(q, (int, float))
+        if not (type(pid) is int and pid == stem and isinstance(q, (int, float))
                 and isinstance(at, (int, float)) and isinstance(ws, list)):
             continue
         if not (math.isfinite(q) and 0 < q <= QUIET_MIN and math.isfinite(at)
                 and -BEAT_SKEW_S <= now - at <= BEAT_FRESH_S):
-            continue
-        if not held(directory, pid):
             continue
         out.update(x for x in ws if isinstance(x, str))
     return out
@@ -764,7 +777,7 @@ def _self_test_body() -> int:
     import re
     import shutil
     import tempfile
-    ok = fail = 0
+    ok = fail = skipped = 0
 
     def case(name, got, want):
         nonlocal ok, fail
@@ -773,6 +786,12 @@ def _self_test_body() -> int:
         else:
             fail += 1
             print(f"[FAIL] {name}: got {got!r}, want {want!r}")
+
+    def skip(name, why):
+        """A case that CANNOT run here: printed and counted as NOT RUN, never a pass and never silent."""
+        nonlocal skipped
+        skipped += 1
+        print(f"[SKIP] {name}: NOT RUN ({why})")
 
     class World:
         """A temp directory of worktree-shaped dirs and two FAKE clocks. `sleep` advances both and runs what the
@@ -2084,22 +2103,56 @@ def _self_test_body() -> int:
     case("⭐ #848 R4-1 reused pid: in the window after the lock is taken and before the first heartbeat is written, "
          "a dead predecessor's fresh <pid>.json covers nothing",
          (rc, r41_window[:1]), (1, [set()]))
-    k12 = tempfile.mkdtemp(prefix="wd848-k12-")
-    Path(k12, "4312.json").write_text(json.dumps({"pid": 4312, "quiet_min": 30, "updated_at": 5000.0,
-                                                  "watches": ["/w/k12"]}))
-    Path(k12, "4312.lock").write_text("")
-    os.chmod(k12, 0o500)   # the stale heartbeat cannot be unlinked; the existing lock file can still be opened
+    k12_name = ("#848 R4-1 hold_beat: a stale <pid>.json that cannot be removed (EACCES) raises and leaves the lock "
+                "untaken")
+    if os.geteuid() == 0:   # R5-L2: chmod cannot deny root, so the unlink would succeed for an ambient reason
+        skip(k12_name, "running as root, where chmod 0o500 does not deny the unlink")
+    else:
+        k12 = tempfile.mkdtemp(prefix="wd848-k12-")
+        Path(k12, "4312.json").write_text(json.dumps({"pid": 4312, "quiet_min": 30, "updated_at": 5000.0,
+                                                      "watches": ["/w/k12"]}))
+        Path(k12, "4312.lock").write_text("")
+        os.chmod(k12, 0o500)   # the stale heartbeat cannot be unlinked; the existing lock file can still be opened
+        try:
+            k12_raised = refused(hold_beat, k12, 4312)
+            if isinstance(k12_raised, int):
+                os.close(k12_raised)
+                k12_raised = "took the lock"
+            k12_held = refused(beat_held, k12, 4312)
+        finally:
+            os.chmod(k12, 0o700)
+        case(k12_name,
+             (str(k12_raised).startswith("raised PermissionError"), k12_held,
+              os.path.exists(os.path.join(k12, "4312.json"))), (True, False, True))
+    # R5-BLOCKER1: the READER's two pieces of evidence, read at different moments. A dead predecessor under pid 4313
+    # left a fresh <pid>.json naming its own worktree and an unheld <pid>.lock; a new watchdog under the reused pid runs
+    # the REAL hold_beat (removes the json, takes the lock) in the instant BETWEEN the reader's two reads — injected
+    # through fresh_watches' `between` seam, not a sleep. Whichever order the reader reads in, it must credit nothing.
+    k13 = tempfile.mkdtemp(prefix="wd848-k13-")
+    Path(k13, "4313.json").write_text(json.dumps({"pid": 4313, "quiet_min": 30, "updated_at": 5000.0,
+                                                  "watches": ["/w/dead-predecessor"]}))
+    Path(k13, "4313.lock").write_text("")
+    k13_fds: list = []
+
+    def k13_new_watchdog(directory, pid):
+        if not k13_fds:
+            k13_fds.append(hold_beat(directory, pid))
+
     try:
-        k12_raised = refused(hold_beat, k12, 4312)
-        if isinstance(k12_raised, int):
-            os.close(k12_raised)
-            k12_raised = "took the lock"
-        k12_held = refused(beat_held, k12, 4312)
+        k13_got = fresh_watches(k13, 5000.0, between=k13_new_watchdog)
+        k13_after = (len(k13_fds), os.path.exists(os.path.join(k13, "4313.json")), beat_held(k13, 4313))
     finally:
-        os.chmod(k12, 0o700)
-    case("#848 R4-1 hold_beat: a stale <pid>.json that cannot be removed (EACCES) raises and leaves the lock untaken",
-         (str(k12_raised).startswith("raised PermissionError"), k12_held,
-          os.path.exists(os.path.join(k12, "4312.json"))), (True, False, True))
+        for fd in k13_fds:
+            os.close(fd)
+    case("⭐ #848 R5 reused pid: a new watchdog that takes the lock BETWEEN the reader's two reads never has a dead "
+         "predecessor's heartbeat credited to it",
+         (k13_got, k13_after), (set(), (1, False, True)))
+    k14 = tempfile.mkdtemp(prefix="wd848-k14-")
+    Path(k14, "\u00b2.json").write_text(json.dumps({"pid": 2, "quiet_min": 30, "updated_at": 5000.0,
+                                                     "watches": ["/w/k14"]}))
+    case("#848 R5 fresh_watches: a heartbeat named by a non-ASCII digit (str.isdigit but not int) is no heartbeat, "
+         "never a crash of the Stop hook's read",
+         refused(fresh_watches, k14, 5000.0), set())
     w = World()
     wa, _ = w.wt("wa")
     beats_seen: list = []
@@ -2173,6 +2226,8 @@ def _self_test_body() -> int:
     case("#848 a heartbeat that cannot be written is said ONCE on stderr; the watchdog still watches and reports",
          (rc, err.count("heartbeat NOT WRITTEN")), (1, 1))
 
+    if skipped:
+        print(f"\n⚠ {skipped} case(s) SKIPPED — NOT RUN (the [SKIP] lines above); not counted as passed")
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
 
