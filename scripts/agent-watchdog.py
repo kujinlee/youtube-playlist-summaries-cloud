@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 133 cases
+    python3 scripts/agent-watchdog.py --self-test  # 138 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -487,9 +487,14 @@ def watchdog_pids(pids, timeout_s: float = PS_TIMEOUT_S) -> "set[int]":
                            timeout=timeout_s)
     except (OSError, subprocess.SubprocessError):
         return set()
+    return _confirmed_pids(r.stdout, ask, str(os.getuid()))
+
+
+def _confirmed_pids(answer: str, ask: "list[int]", me: str) -> "set[int]":
+    """r2 H1, the pure half of `watchdog_pids`: from `ps -o pid=,uid=,command=` output, the pids that were ASKED,
+    belong to uid `me`, and run agent-watchdog.py. At most one line per asked pid is read."""
     out: "set[int]" = set()
-    me = str(os.getuid())
-    for line in r.stdout.splitlines()[:len(ask)]:
+    for line in answer.splitlines()[:len(ask)]:
         parts = line.split(None, 2)
         if (len(parts) == 3 and parts[0].isdigit() and int(parts[0]) in ask and parts[1] == me
                 and _runs_watchdog(parts[2])):
@@ -1673,6 +1678,9 @@ def _self_test_body() -> int:
              "and nothing else — not a live process whose argv merely names it later (python -c), not THIS "
              "self-test, not a reaped pid",
              refused(watchdog_pids, asked, 5.0), {child.pid})
+        case("⭐ #848 r2 H1: a pid `ps` cannot take, asked BESIDE a real watchdog, is dropped before `ps` runs — so it "
+             "cannot spoil the whole answer (macOS `ps -p` refuses the list) and the watchdog is still confirmed",
+             refused(watchdog_pids, {child.pid, 10 ** 12, 0, -5}, 5.0), {child.pid})
         idd = tempfile.mkdtemp(prefix="wd848-id-")
         for pid_ in (child.pid, impostor.pid, me, dead848.pid):
             Path(idd, f"{pid_}.json").write_text(json.dumps({"pid": pid_, "quiet_min": 30, "updated_at": 5000.0,
@@ -1687,6 +1695,13 @@ def _self_test_body() -> int:
     case("#848 r2 H1: watchdog_pids asks nothing for no pid, and a pid `ps` cannot take (too large, 0, negative) "
          "is never confirmed and never a crash",
          (refused(watchdog_pids, set(), 5.0), refused(watchdog_pids, {10 ** 12, 0, -5}, 5.0)), (set(), set()))
+    wd_line = "/usr/bin/python3 scripts/agent-watchdog.py 30 --from-ledger"
+    case("⭐ #848 r2 H1: _confirmed_pids keeps only ASKED pids of uid `me` running agent-watchdog.py — a watchdog of "
+         "ANOTHER user (uid 0 here) is not this user's cover, an unasked pid is not read, a non-watchdog is not one",
+         (_confirmed_pids(f"  101 501 {wd_line}\n  102 0 {wd_line}\n  103 501 /bin/sleep 9\n  104 501 {wd_line}\n",
+                          [101, 102, 103], "501"),
+          _confirmed_pids(f"  102 0 {wd_line}\n", [102], "0")),
+         ({101}, {102}))
     case("#848 r2 H1: _runs_watchdog reads the SCRIPT an interpreter runs, past its options, and refuses the self-test",
          [_runs_watchdog(c) for c in ("/usr/bin/python3 scripts/agent-watchdog.py 30 --from-ledger",
                                       "python3 -u /r/scripts/agent-watchdog.py 30 a=/w",
@@ -1718,6 +1733,53 @@ def _self_test_body() -> int:
     case("⭐ #848 r2 H2 probe: a FIFO named <pid>.json does not hold the read (it returns within 3 s), and it, a "
          "SYMLINK to a valid heartbeat and a DIRECTORY so named cover nothing",
          (blocked, got_fifo[0] if got_fifo else None, time.monotonic() - t0 < 3.0), (False, set(), True))
+    # _read_beat on its own: each layer must hold without the scan's filter in front of it
+    got_rb: list = []
+    t = threading.Thread(target=lambda: got_rb.append(_read_beat(fifo, "4243.json")), daemon=True)
+    t0 = time.monotonic()
+    t.start()
+    t.join(3.0)
+    blocked = t.is_alive()
+    if blocked:
+        os.close(os.open(os.path.join(fifo, "4243.json"), os.O_WRONLY))
+        t.join(3.0)
+    case("⭐ #848 r2 H2: _read_beat opens a FIFO NON-BLOCKING — called directly (no scan filter in front), a FIFO "
+         "with no writer returns None within 3 s",
+         (blocked, got_rb[0] if got_rb else "unset", time.monotonic() - t0 < 3.0), (False, None, True))
+    fifo2 = tempfile.mkdtemp(prefix="wd848-fifo2-")
+    fpath = os.path.join(fifo2, "4247.json")
+    os.mkfifo(fpath)
+    hold = os.open(fpath, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        wfd = os.open(fpath, os.O_WRONLY)
+        os.write(wfd, json.dumps({"pid": 4247, "quiet_min": 30, "updated_at": 5000.0,
+                                  "watches": ["/w/fifo"]}).encode())
+        os.close(wfd)
+        got_rb2: list = []
+        t = threading.Thread(target=lambda: got_rb2.append(_read_beat(fifo2, "4247.json")), daemon=True)
+        t.start()
+        t.join(3.0)
+        if t.is_alive():   # a blocking open waits for a writer: give it one, so the suite reports instead of hanging
+            os.close(os.open(fpath, os.O_WRONLY | os.O_NONBLOCK))
+            t.join(3.0)
+        case("⭐ #848 r2 H2: _read_beat reads only a REGULAR file — a FIFO already holding a valid heartbeat, its "
+             "writer gone (so a read would end at EOF, not block), is still not a heartbeat",
+             got_rb2, [None])
+    finally:
+        os.close(hold)
+    Path(fifo, "4248.json").write_text(json.dumps({"pid": 4248, "quiet_min": 30, "updated_at": 5000.0,
+                                                   "watches": ["/w/reg"]}))
+    opened: list = []
+    g_ = globals()
+    real_rb = g_["_read_beat"]
+    g_["_read_beat"] = lambda d, n: (opened.append(n), real_rb(d, n))[1]
+    try:
+        scanned = refused(fresh_watches, fifo, 5000.0, None, time.monotonic, yes)
+    finally:
+        g_["_read_beat"] = real_rb
+    case("⭐ #848 r2 H2: the SCAN admits only regular files — beside a FIFO, a symlink and a directory named "
+         "<pid>.json, only the regular heartbeat is ever opened, and it covers",
+         (opened, scanned), (["4248.json"], {"/w/reg"}))
     big = tempfile.mkdtemp(prefix="wd848-big-")
     Path(big, "4246.json").write_text(json.dumps({"pid": 4246, "quiet_min": 30, "updated_at": 5000.0,
                                                   "watches": ["/w/big"]}) + " " * BEAT_MAX_BYTES)

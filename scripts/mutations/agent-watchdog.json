@@ -72,8 +72,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "                quiet[w.name] = idle\n",
-        "                quiet[w.name] = idle\n                break\n"
+        "                    quiet[w.name] = idle\n",
+        "                    quiet[w.name] = idle\n                    break\n"
       ]
     ],
     "expect": [
@@ -1417,7 +1417,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 r2 H1: watchdog_pids confirms a live process RUNNING agent-watchdog.py (a child started as one) and nothing else — not a live process whose argv merely names it later (python -c), not THIS self-test, not a reaped pid"
+      "⭐ #848 r2 H1: _confirmed_pids keeps only ASKED pids of uid `me` running agent-watchdog.py — a watchdog of ANOTHER user (uid 0 here) is not this user's cover, an unasked pid is not read, a non-watchdog is not one"
     ]
   },
   {
@@ -1470,7 +1470,7 @@
       ]
     ],
     "expect": [
-      "#848 r2 H1: watchdog_pids asks nothing for no pid, and a pid `ps` cannot take (too large, 0, negative) is never confirmed and never a crash"
+      "⭐ #848 r2 H1: a pid `ps` cannot take, asked BESIDE a real watchdog, is dropped before `ps` runs — so it cannot spoil the whole answer (macOS `ps -p` refuses the list) and the watchdog is still confirmed"
     ]
   },
   {
@@ -1483,7 +1483,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 r2 H2 probe: a FIFO named <pid>.json does not hold the read (it returns within 3 s), and it, a SYMLINK to a valid heartbeat and a DIRECTORY so named cover nothing"
+      "⭐ #848 r2 H2: _read_beat opens a FIFO NON-BLOCKING — called directly (no scan filter in front), a FIFO with no writer returns None within 3 s"
     ]
   },
   {
@@ -1496,7 +1496,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 r2 H2 probe: a FIFO named <pid>.json does not hold the read (it returns within 3 s), and it, a SYMLINK to a valid heartbeat and a DIRECTORY so named cover nothing"
+      "⭐ #848 r2 H2: _read_beat reads only a REGULAR file — a FIFO already holding a valid heartbeat, its writer gone (so a read would end at EOF, not block), is still not a heartbeat"
     ]
   },
   {
@@ -1522,7 +1522,7 @@
       ]
     ],
     "expect": [
-      "⭐ #848 r2 H2 probe: a FIFO named <pid>.json does not hold the read (it returns within 3 s), and it, a SYMLINK to a valid heartbeat and a DIRECTORY so named cover nothing"
+      "⭐ #848 r2 H2: the SCAN admits only regular files — beside a FIFO, a symlink and a directory named <pid>.json, only the regular heartbeat is ever opened, and it covers"
     ]
   },
   {
