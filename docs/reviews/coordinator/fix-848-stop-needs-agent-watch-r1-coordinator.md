@@ -8,14 +8,14 @@ halves:
   claude: ran
   codex: ran
 findings:
-  - {id: R1-H1, severity: HIGH, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fix}
-  - {id: R1-H2, severity: HIGH, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fix}
-  - {id: R1-H3, severity: HIGH, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fix}
-  - {id: R1-H4, severity: HIGH, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fix}
-  - {id: R1-M1, severity: MEDIUM, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fix}
-  - {id: R1-M2, severity: MEDIUM, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fix}
-  - {id: R1-L1, severity: LOW, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fix}
-  - {id: R1-L2, severity: LOW, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fix}
+  - {id: R1-H1, severity: HIGH, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fixed}
+  - {id: R1-H2, severity: HIGH, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fixed}
+  - {id: R1-H3, severity: HIGH, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fixed}
+  - {id: R1-H4, severity: HIGH, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fixed}
+  - {id: R1-M1, severity: MEDIUM, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fixed}
+  - {id: R1-M2, severity: MEDIUM, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fixed}
+  - {id: R1-L1, severity: LOW, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fixed}
+  - {id: R1-L2, severity: LOW, aim: deliverable, fix_induced: false, component: idle-stop-watch, disposition: fixed}
 ```
 
 Subject `fdcffab1..a0a2e140`. Halves: `docs/reviews/claude/fix-848-stop-needs-agent-watch-r1-claude.md`,
