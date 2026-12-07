@@ -1708,6 +1708,11 @@ and, ONLY when the answer equals the recorded sha, runs `gh run cancel <id>` for
 deletes the record. Any other answer cancels nothing. A record older than 600 seconds is deleted unread.
 While GitHub's per-pull-request group still exists (between S1b-1 and S1b-2), the cancel finds the run
 already cancelled, and that `gh` failure is ignored.
+⟳ r1 fold (R1-B1): **a run whose `headSha` equals the pushed sha is never a replacement.** "`ls-remote` answers
+the recorded sha" is not "this push moved the branch": an up-to-date or rejected push leaves the remote at a sha it
+already had, starts nothing, and cancelling that sha's own run leaves the pull request with no run. So the
+pending-cancel record leaves such a run out (Task 3's `replaces` is unchanged: the decision may still count it), and
+a dry run (`-n`, `--dry-run`) starts nothing and replaces nothing.
 
 **Enumerated Behaviors**
 
@@ -1725,6 +1730,8 @@ already cancelled, and that `gh` failure is ignored.
 | 10 | The hook is registered | read `.claude/settings.json` | one PostToolUse `Bash` entry runs `run-hook.sh ci-capacity-post.sh` with `"if": "Bash(*push*)"` |
 | 11 | A failed push fires the post step too | read `.claude/settings.json` | the same wrapper is also registered under PostToolUseFailure for `Bash(*push*)` |
 | 12 | Two identical commands, two records | two records with the SAME command text, cwd, branch and remote, `tool_use_id` `t1` and `t2`; `--post-hook` for `t1` | only `t1`'s record is read and deleted; `t2`'s is byte-identical (round-1 X4) |
+| 13 | An up-to-date push, its own sha's run in flight (r1 fold R1-B1) | origin already has the pushed sha; run R's `headSha` is that sha; a real push answers "up-to-date" | no record; no cancel argv. Control: a run of the PREVIOUS head is recorded |
+| 14 | A dry run writes no record (r1 fold R1-B1) | `--dry-run` and `-n`, the run in flight | no record |
 
 - [ ] **Step 1: [COORDINATOR] Measure the seam for PostToolUse**, by Task 5 Step 1's method: the PreToolUse and
       the PostToolUse inputs of one successful `Bash` call, and the PostToolUseFailure input of a `git push` to
@@ -1745,6 +1752,8 @@ already cancelled, and that `gh` failure is ignored.
 | a failed `ls-remote` cancels | row 4 |
 | the record is matched without its `tool_use_id` | row 5 |
 | the record is matched by command text and cwd | row 12 |
+| the record's `headSha != sha` filter is removed | row 13 |
+| a dry run is not marked dry | row 14 |
 
 - [ ] The standard per-task footer.
 - [ ] **Step 7: [COORDINATOR] Merge S1b-1, activate, verify live.** Merge pull request S1b-1, fast-forward the

@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 749 cases
+    python3 scripts/ci-capacity.py --self-test  # 751 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1437,7 +1437,7 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
     doubt = [_doubt("push")]
     if not resolve or cwd is None or not ctx.exact:
         return doubt
-    delete, pos, dd = False, [], False
+    delete, pos, dd, dry = False, [], False, False
     for a in args:
         w = a.lit
         if w is None or a.glob:
@@ -1447,6 +1447,8 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
         elif not dd and w.startswith("-"):
             if w in ("-d", "--delete"):
                 delete = True
+            elif w in ("-n", "--dry-run"):
+                dry = True                                       # Task 11 r1 fold (R1-B1): in _PUSH_FLAGS too
             elif w not in _PUSH_FLAGS and not w.startswith("--force-with-lease="):
                 return doubt                                     # --all, --mirror, --tags, or a flag not modelled
         else:
@@ -1468,7 +1470,11 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
     tag = src == pos[1].lstrip("+") and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/tags/" + src)[0] == 0 \
         and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/heads/" + src)[0] != 0
     sha = _tip(ctx, cwd, src)
-    return doubt if sha is None else [_push_start(ctx, cwd, dst, sha, tag)]
+    if sha is None:
+        return doubt
+    got = _push_start(ctx, cwd, dst, sha, tag)
+    # Task 11 r1 fold (R1-B1, Codex): a dry run moves nothing, so it starts nothing and replaces nothing.
+    return [got._replace(counts=False, replaces=frozenset()) if dry else got]
 
 
 def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
@@ -2314,7 +2320,7 @@ def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holde
             if s.kind not in _NO_RESERVATION:
                 provisional.append(Reservation(secrets.token_hex(8), holder, s.kind, s.branch, s.sha, s.run_id,
                                                seen, tool_use_id, now))
-        records[:] = _pending_records(starts, tool_use_id, now)
+        records[:] = _pending_records(starts, tool_use_id, now, runs)
         lines = [f"CI capacity: admitted over the limit because {OVERRIDE}=1 was used"] if over else []
         return ("ADMIT", [r.id for r in provisional], lines), (live + provisional if provisional else None)
 
@@ -2856,13 +2862,24 @@ PENDING_TTL_S = 600
 _PENDING_KEYS = ("tool_use_id", "branch", "sha", "remote", "run_ids", "at")
 
 
-def _pending_records(starts, tool_use_id: Optional[str], now: float) -> list:
-    """The records an admitted command writes: one per push start that replaces a run; none without a tool_use_id."""
+def _pending_records(starts, tool_use_id: Optional[str], now: float, runs: list) -> list:
+    """The records an admitted command writes: one per push start that replaces a run; none without a tool_use_id.
+    r1 fold (R1-B1): a run whose headSha IS the pushed sha (or whose sha is not in `runs`) is never recorded. When
+    the remote already has that sha the push is up to date (or rejected) and starts nothing, so cancelling that run
+    would leave the pull request with no run at all. Task 3's `replaces` is left as it is: the decision still counts
+    such a push as replacing (over-counting nothing), only the cancel is withheld."""
     if tool_use_id is None:
         return []
-    return [{"tool_use_id": tool_use_id, "branch": s.branch, "sha": s.sha, "remote": "origin",
-             "run_ids": sorted(s.replaces), "at": now}
-            for s in starts if s.kind == "push" and s.replaces and s.branch and s.sha]
+    sha_of = {r.id: r.sha for r in runs}
+    out = []
+    for s in starts:
+        if not (s.kind == "push" and s.replaces and s.branch and s.sha):
+            continue
+        ids = sorted(i for i in s.replaces if sha_of.get(i) not in (None, s.sha))
+        if ids:
+            out.append({"tool_use_id": tool_use_id, "branch": s.branch, "sha": s.sha, "remote": "origin",
+                        "run_ids": ids, "at": now})
+    return out
 
 
 def _load_pending(path: Path) -> list:
@@ -7477,9 +7494,9 @@ def _task11_cases(case, part: str = "all") -> None:
     def stamp(t):
         return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    def row(rid, branch, status="in_progress"):
+    def row(rid, branch, status="in_progress", sha="c" * 40):
         return {"databaseId": rid, "workflowName": "CI", "event": "pull_request", "headBranch": branch,
-                "headSha": "c" * 40, "status": status, "conclusion": "", "createdAt": stamp(AT - 1000)}
+                "headSha": sha, "status": status, "conclusion": "", "createdAt": stamp(AT - 1000)}
 
     def safe(f, *a, **k):
         try:
@@ -7740,6 +7757,41 @@ def _task11_cases(case, part: str = "all") -> None:
              ([r.get("tool_use_id") for r in two if isinstance(r, dict)], len(t2_before), t2_after == t2_before,
               cancels()),
              (["t1", "t2"], 1, True, [["gh", "run", "cancel", "90"]]))
+
+        # row 13 (r1 fold R1-B1): the remote ALREADY has the pushed sha and run 77 is FOR that sha. The push is up to
+        # date, starts nothing, so run 77 is not a replacement: no record, and the real push's post hook cancels
+        # nothing. Run 78 is the PREVIOUS head's run (another headSha) and is the control: it is still recorded.
+        tip13 = g(w, "rev-parse", "HEAD")
+        prev13 = g(w, "rev-parse", "HEAD~1")
+        state["runs"] = [row(77, "feat", sha=tip13)]
+        fresh()
+        hk(cmd, "t13")
+        rec13 = pending()
+        real13 = g(w, P, "origin", "feat", check=False)
+        del calls[:]
+        post(cmd, "t13")
+        state["runs"] = [row(78, "feat", sha=prev13)]
+        fresh()
+        commit(w, "r13-control")
+        hk(cmd, "t13c")
+        ctl13 = [r.get("run_ids") for r in pending() if isinstance(r, dict)]
+        land()
+        case("T11 row 13: an up-to-date push (origin's feat already is the pushed sha, run 77 is for that sha) writes "
+             "no record and cancels nothing; a run of an OLDER head (78) is still recorded (control)",
+             (rec13, real13.returncode, "up-to-date" in (real13.stdout + real13.stderr), cancels(), ctl13),
+             ([], 0, True, [], [[78]]))
+
+        # row 14 (r1 fold R1-B1, Codex): a dry-run push changes nothing on the remote: no record, for -n and --dry-run
+        state["runs"] = [row(90, "feat")]
+        got14 = []
+        for flag in ("--dry-run", "-n"):
+            fresh()
+            commit(w, "r14" + flag)
+            hk(f"{push} {flag} origin feat", "t14")
+            got14.append((flag, pending()))
+            land()
+        case("T11 row 14: a dry-run (--dry-run, -n) with its run in flight writes no record",
+             got14, [("--dry-run", []), ("-n", [])])
     finally:
         if saved_repo is not None:
             os.environ["GH_REPO"] = saved_repo

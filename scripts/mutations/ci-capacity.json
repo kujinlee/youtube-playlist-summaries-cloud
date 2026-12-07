@@ -4413,5 +4413,31 @@
     "expect": [
       "T11 row 12: two records from the SAME command text, cwd, branch and remote (t1, t2); the post hook for t1 reads and deletes t1's only, cancelling once; t2's record is byte-identical"
     ]
+  },
+  {
+    "name": "t11-r1-a run of the pushed sha is recorded for cancel",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        ids = sorted(i for i in s.replaces if sha_of.get(i) not in (None, s.sha))\n",
+        "        ids = sorted(i for i in s.replaces if True)\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 13: an up-to-date push (origin's feat already is the pushed sha, run 77 is for that sha) writes no record and cancels nothing; a run of an OLDER head (78) is still recorded (control)"
+    ]
+  },
+  {
+    "name": "t11-r1-a dry run is not marked dry",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                dry = True                                       # Task 11 r1 fold (R1-B1): in _PUSH_FLAGS too\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 14: a dry-run (--dry-run, -n) with its run in flight writes no record"
+    ]
   }
 ]
