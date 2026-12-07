@@ -8427,10 +8427,32 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "find_source(None, exclude=out)",
-        "find_source(None, exclude=None)"
+        "find_source(None, exclude=out, deadline=deadline",
+        "find_source(None, exclude=None, deadline=deadline"
       ]
     ],
     "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page"
+  },
+  {
+    "name": "backlog #847 R2-M1: the tray search is not told the deadline (it runs unbounded before the compose)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "find_source(None, exclude=out, deadline=deadline, clock=clock)",
+        "find_source(None, exclude=out)"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R2-M1: a tray search that runs past the deadline takes the tray-less page"
+  },
+  {
+    "name": "backlog #847 R2-L1: a symlinked served page is replaced as the link itself (the link lost, its target stale)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    path = pathlib.Path(os.path.realpath(path))\n",
+        "    path = pathlib.Path(path)\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R2-L1: replacing a symlinked served page keeps the link and writes its target"
   }
 ]

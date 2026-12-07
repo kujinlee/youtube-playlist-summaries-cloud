@@ -3981,6 +3981,9 @@ def _replace_into(path: pathlib.Path, text: str) -> None:
     """backlog #847 R1-L3: write `text` to a temp file in `path`'s OWN directory, then rename it over `path` ONCE, so
     a reader (or a kill from the Refresh's 60 s bound) sees the old file or the new one, never a half-built one."""
     import tempfile
+    # ⛔ R2-L1: a SYMLINKED served path is replaced at its TARGET, so the link survives and reads the new page
+    # (os.replace on the link itself would swap the link for a file and leave the target stale).
+    path = pathlib.Path(os.path.realpath(path))
     # mkstemp makes the file 0600; the page keeps the mode it had (a new one gets 0644, what write_text gave it)
     mode = path.stat().st_mode & 0o777 if path.is_file() else 0o644
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".partial")
@@ -3996,7 +3999,8 @@ def _replace_into(path: pathlib.Path, text: str) -> None:
 
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
                tray_source: str | None = None, answers_path: pathlib.Path | None = None,
-               composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None) -> str:
+               composer: list[str] | None = None, judge: str | None = None, nodes=None, open_rows=None,
+               clock=time.monotonic) -> str:
     """Write the page, with the Ask tray LIFTED by `brief-compose.py` — never retyped (owner 2026-11-11:
     "goal-tree page do not have interactive 'ask' feature"). The same mechanism the backlog and dashboard
     pages use; `brief-compose.py`'s docstring records why the tray is never hand-copied.
@@ -4007,7 +4011,9 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     self-test passes a tracked one); None lets `brief-compose` pick the newest page that has a tray.
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
-    command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray."""
+    command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray.
+    `clock` reads the ONE deadline over the tray search and the compose (backlog #847 R2-M1) — the self-test's seam
+    for a slow search."""
     answers, answers_error = load_answers(answers_path or ROOT / ANSWERS_REL)
     if answers_error:
         print(f"⚠  goal tree: answers NOT shown — {answers_error}", file=sys.stderr)
@@ -4033,22 +4039,29 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
         # goal-tree page, the newest page with a tray, would re-lift its own tray from then on.
         composed = pathlib.Path(td) / out.name
         why, source = "", tray_source
+        # ⛔ backlog #847 R2-M1: ONE deadline over the tray search AND the compose. The search reads candidate pages
+        # until one has a tray; unbounded, a slow disk or many large pages could eat the Refresh's 60 s before the
+        # tray-less fallback is written. It is told the deadline, and the compose gets only what is left.
+        deadline = clock() + COMPOSE_TIMEOUT
         if source is None and composer is None:
             try:
-                source = str(_sibling("brief-compose").find_source(None, exclude=out))
+                source = str(_sibling("brief-compose").find_source(None, exclude=out, deadline=deadline, clock=clock))
             except SystemExit as exc:
                 why = str(exc) or "brief-compose found no page with an Ask tray to lift from"
+        left = deadline - clock()
+        if not why and left <= 0:
+            why = f"the tray-source search used the whole {COMPOSE_TIMEOUT}s deadline; brief-compose was not started"
         if not why:
             cmd = (composer or [sys.executable, str(SCRIPTS / "brief-compose.py")]) + ["--content", str(frag),
                    "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(composed)]
             if source:
                 cmd += ["--source", str(source)]
             try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=COMPOSE_TIMEOUT)
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=left)
                 why = "" if r.returncode == 0 else (r.stderr.strip() or r.stdout.strip() or
                                                     f"brief-compose exited {r.returncode} with no output")
             except subprocess.TimeoutExpired:
-                why = f"brief-compose did not finish in {COMPOSE_TIMEOUT}s"
+                why = f"brief-compose did not finish in the {left:.0f}s left of the {COMPOSE_TIMEOUT}s deadline"
         # ⛔ ASKED OF THE FILE, not of the exit code: rc 0 with no tray on disk is the failure this exists for.
         if not why:
             written = composed.read_text(encoding="utf-8") if composed.is_file() else ""
@@ -7676,6 +7689,43 @@ def _self_test_cases(*, outside: dict) -> int:
              (_why_self, _bc.has_tray(_gtp), "SELF-LIFT" in _gtp, "no page in" in _why_none,
               'id="tray-missing"' in _nonep, (_empty / "goal-tree.fragment.html").read_text() == _want_side),
              ("", True, False, True, True, True))
+        # ⛔ backlog #847 R2-M1: the tray SEARCH and the compose share ONE deadline. A slow search (a clock that moves
+        # 10 s per reading) over four tray-less pages newer than the one tray page must stop at the deadline and take
+        # the tray-less page, naming the search — never lift the tray after the bound, never start the compose.
+        _slow = _D / "slow-root"
+        _slow.mkdir()
+        (_slow / "tray.html").write_text(_tray_text, encoding="utf-8")
+        os.utime(_slow / "tray.html", (1_600_000_000, 1_600_000_000))
+        for _i in range(4):
+            (_slow / f"plain{_i}.html").write_text("<p>no tray</p>", encoding="utf-8")
+        _tick = [0.0]
+
+        def _clock():
+            _tick[0] += 10.0
+            return _tick[0]
+        _t0 = time.monotonic()
+        try:
+            os.environ["EXPLAINER_SERVE_ROOT"] = str(_slow)
+            _why_slow = _never_raises(lambda: write_page(_slow / "goal-tree.html", log2, "2026-10-28 07:00",
+                                                         answers_path=_ap, clock=_clock))
+        finally:
+            if _env is None:
+                os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+            else:
+                os.environ["EXPLAINER_SERVE_ROOT"] = _env
+        _slowp = (_slow / "goal-tree.html").read_text() if (_slow / "goal-tree.html").is_file() else ""
+        case("⛔ backlog #847 R2-M1: a tray search that runs past the deadline takes the tray-less page, saying so, "
+             "within the bound (search and compose share ONE deadline)",
+             ("tray-source search ran past its deadline" in str(_why_slow), 'id="tray-missing"' in _slowp,
+              _bc.has_tray(_slowp), time.monotonic() - _t0 < COMPOSE_TIMEOUT), (True, True, False, True))
+        # ⛔ backlog #847 R2-L1: a SYMLINKED served path keeps its link; the link's target gets the new page.
+        _tgt, _lnk = _D / "link-target.html", _D / "link-served.html"
+        _tgt.write_text("OLD", encoding="utf-8")
+        _lnk.symlink_to(_tgt)
+        _replace_into(_lnk, "NEW")
+        case("⛔ backlog #847 R2-L1: replacing a symlinked served page keeps the link and writes its target",
+             (_lnk.is_symlink(), _lnk.read_text(), _tgt.read_text(),
+              sorted(p.name for p in _D.iterdir() if ".partial" in p.name)), (True, "NEW", "NEW", []))
 
     # ── collect, through a fake `run` (no git, no gh) ───────────────────────────────────────
     def fake(answers):

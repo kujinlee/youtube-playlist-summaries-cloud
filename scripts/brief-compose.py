@@ -66,6 +66,7 @@ import datetime as _dt
 import os
 import pathlib
 import re
+import time
 from html import escape as html_escape, unescape as html_unescape
 from html.parser import HTMLParser
 import sys
@@ -807,7 +808,8 @@ def assert_shimmed(tray_css: str, content_css: str) -> None:
 
 
 def find_source(explicit: str | None, root: pathlib.Path | None = None,
-                exclude: pathlib.Path | None = None) -> pathlib.Path:
+                exclude: pathlib.Path | None = None, deadline: float | None = None,
+                clock=time.monotonic) -> pathlib.Path:
     """The newest page that actually HAS a tray. Never guesses; raises if there is none.
 
     `exclude` is the page about to be written. A page must never lift its tray from ITSELF:
@@ -826,6 +828,9 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
     would freeze the reader's real `~/explainers` into the signature, and `--self-test` could
     then never drive `main()` against a temp directory — the wiring that passes `exclude`
     would be guarded by nothing.
+
+    `deadline` (a `clock()` reading; backlog #847 R2-M1) bounds the scan: it is checked before each candidate is
+    read, and a scan that runs past it refuses, naming the overrun. None — every caller in this file — scans as before.
     """
     root = served_root() if root is None else root
     if explicit:
@@ -842,6 +847,9 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
     for p in sorted(root.glob("*.html"), key=lambda f: f.stat().st_mtime, reverse=True):
         if skip and p.resolve() == skip:
             continue
+        if deadline is not None and clock() > deadline:
+            raise SystemExit(f"brief-compose: the tray-source search ran past its deadline in {root} "
+                             f"before reading {p.name}")
         if has_tray(p.read_text(encoding="utf-8", errors="ignore")):
             return p
     raise SystemExit(
@@ -3449,6 +3457,14 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
         os.utime(_self, (2 ** 31, 2 ** 31))          # unambiguously the newest
         case("find_source picks the newest tray page", find_source(None, root=_r) == _self)
         case("...but never the page being written", find_source(None, root=_r, exclude=_self) != _self)
+        # backlog #847 R2-M1: goal-tree passes a DEADLINE; brief-compose's own callers pass none, and a clock that
+        # reads far past any deadline changes nothing for them. A deadline already passed refuses, naming it.
+        try:
+            _late = f"returned {find_source(None, root=_r, deadline=0.0, clock=lambda: 1.0)}"
+        except SystemExit as _e:
+            _late = str(_e)
+        case("⛔ backlog #847 R2-M1: no deadline = the search as before; a passed deadline stops it, named",
+             (find_source(None, root=_r, clock=lambda: 1e18) == _self, "ran past its deadline" in _late) == (True, True))
 
         # ⭐ AND main() ACTUALLY PASSES IT. The two cases above pin `find_source`; neither
         # would notice `main` calling it without `exclude`, which is the whole wiring. The
