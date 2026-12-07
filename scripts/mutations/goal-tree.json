@@ -6816,8 +6816,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            errors[\"asks\"] = \"; \".join(problems) + \" — NOT READ\"",
-        "            pass"
+        "        errors[\"asks\"] = \"; \".join(problems) + \" — NOT READ\"",
+        "        pass"
       ]
     ],
     "expect": [
@@ -8654,17 +8654,6 @@
     "expect": "⭐ backlog #862 R1-CX-5: a pass past its deadline once the refs are listed starts no `git cat-file` — the branches' asks are NOT READ, named"
   },
   {
-    "name": "backlog #862: R1-CX-5 the collect call site's deadline not shared with the fetch (a fresh budget after it)",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "deadline=asks_deadline, fetch_why=fetch_why)",
-        "deadline=None, fetch_why=fetch_why)"
-      ]
-    ],
-    "expect": "⭐ backlog #862 R1-CX-5: the ONE deadline covers the page's fetch too — a fetch past it leaves the branches' asks NOT READ, named, never a fresh budget after it"
-  },
-  {
     "name": "backlog #862: collect never reads the other branches and worktrees (call site severed)",
     "file": "scripts/goal-tree.py",
     "edits": [
@@ -8746,7 +8735,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            sources.append((sha, where, (ASK_HERE if p == str(root) else ASK_WORKTREE, p)))",
+        "            sources.append((sha, where, (ASK_WORKTREE, p)))",
         "            pass"
       ]
     ],
@@ -8757,8 +8746,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if not r[\"bare\"] and r[\"head\"] and r[\"head\"] not in listed:",
-        "if not r[\"bare\"] and r[\"head\"]:"
+        "r[\"head\"] not in listed and r[\"path\"] != here_path:",
+        "r[\"path\"] != here_path:"
       ]
     ],
     "expect": "⭐ backlog #862 R2-2: a worktree HEAD at a listed branch tip is read ONCE — deduplicated by commit id against the refs, so the copy is the branch's"
@@ -8808,17 +8797,6 @@
     "expect": "⭐ backlog #862 R2-2: a merged-test of the HEAD commits that fails leaves them NOT READ, named — never read unfiltered"
   },
   {
-    "name": "backlog #862: R2-3 the fetch given its old 60 s, not what is left of the deadline",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "min(60, max(asks_deadline - time.monotonic(), 0.01)))",
-        "60)"
-      ]
-    ],
-    "expect": "⭐ backlog #862 R2-3: with a 0.3 s budget, a 2 s fetch and a 2 s read of this checkout, `collect` returns within the budget (+0.9 s), the fetch is given only what is left of it, and this checkout's asks are NOT READ, named (Codex: 0.75 s on a 0.2 s budget, the fetch given 60 s)"
-  },
-  {
     "name": "backlog #862: R2-3 this checkout's own asks read outside the bounded pass (joined without the deadline)",
     "file": "scripts/goal-tree.py",
     "edits": [
@@ -8827,7 +8805,7 @@
         "own_reader.join()"
       ]
     ],
-    "expect": "⭐ backlog #862 R2-3: with a 0.3 s budget, a 2 s fetch and a 2 s read of this checkout, `collect` returns within the budget (+0.9 s), the fetch is given only what is left of it, and this checkout's asks are NOT READ, named (Codex: 0.75 s on a 0.2 s budget, the fetch given 60 s)"
+    "expect": "⭐ backlog #862 Phase 6: with a 0.3 s ask budget, a 0.5 s fetch and a 2 s read of this checkout, the fetch is not cut, `collect` spends at most the budget (+0.9 s) after the fetch returns, and this checkout's asks are NOT READ, named"
   },
   {
     "name": "backlog #862: R2-3 this checkout's late read is not named NOT READ",
@@ -8838,6 +8816,109 @@
         "own.get(\"got\") or ([], [] and [f\"{ASKS_REL}/ in this checkout NOT READ"
       ]
     ],
-    "expect": "⭐ backlog #862 R2-3: with a 0.3 s budget, a 2 s fetch and a 2 s read of this checkout, `collect` returns within the budget (+0.9 s), the fetch is given only what is left of it, and this checkout's asks are NOT READ, named (Codex: 0.75 s on a 0.2 s budget, the fetch given 60 s)"
+    "expect": "⭐ backlog #862 Phase 6: with a 0.3 s ask budget, a 0.5 s fetch and a 2 s read of this checkout, the fetch is not cut, `collect` spends at most the budget (+0.9 s) after the fetch returns, and this checkout's asks are NOT READ, named"
+  },
+  {
+    "name": "backlog #862 Phase 6: R3-1 git's all-zero id read as a HEAD commit (an unborn worktree a source)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"head\": rec.get(\"HEAD\") if (rec.get(\"HEAD\") or \"\").strip(\"0\") else None",
+        "\"head\": rec.get(\"HEAD\") or None"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6 R3-1: git's all-zero object id is NO commit (an unborn worktree), a real id is its HEAD commit"
+  },
+  {
+    "name": "backlog #862 Phase 6: R3-1 a missing HEAD commit fails the merged-test for every worktree (--ignore-missing dropped)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"git\", \"rev-list\", \"--ignore-missing\", *sorted(heads)",
+        "\"git\", \"rev-list\", *sorted(heads)"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6: a worktree whose HEAD commit is missing blinds no other — the detached worktree's ask is shown with it intact and with it missing, and the broken one is named NOT READ by its own line"
+  },
+  {
+    "name": "backlog #862 Phase 6: R3-2 this checkout's HEAD read as a tree source",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and r[\"path\"] != here_path:",
+        ":"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6 R3-2: this checkout's HEAD is no tree source — run from a detached worktree, directly and through a symlink, its uncommitted edit is shown as such with the edit's text, and a malformed ask is named once"
+  },
+  {
+    "name": "backlog #862 Phase 6: R3-2 this checkout recognised by the caller's path string, not git's spelling",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "here_path = top.strip() if rc == 0 and top.strip() else str(root)",
+        "here_path = str(root)"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6 R3-2: this checkout's HEAD is no tree source — run from a detached worktree, directly and through a symlink, its uncommitted edit is shown as such with the edit's text, and a malformed ask is named once"
+  },
+  {
+    "name": "backlog #862 Phase 6: the page's fetch capped by the ask budget (R1-CX-5's old reading)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)",
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, min(60, ASKS_BUDGET_S))"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6: a fetch slower than the whole ask budget is given its own 60 s and succeeds — the merged section is not failed and the branches' asks are read (R1-CX-5's 'one deadline over the fetch' reversed by architecture-review-2026-12-07-asks-reader)"
+  },
+  {
+    "name": "backlog #862 Phase 6: the ask pass's clock started at the top of collect, before the fetch and the gh calls",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)",
+        "    asks_deadline_top = time.monotonic() + ASKS_BUDGET_S\n    rc, out = run([\"git\", \"fetch\", \"--quiet\", \"origin\", ASK_FETCH_REFSPEC], root, 60)"
+      ],
+      [
+        "    asks_deadline = time.monotonic() + ASKS_BUDGET_S\n    own_asks: dict = {}",
+        "    asks_deadline = asks_deadline_top\n    own_asks: dict = {}"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls of 0.6 s on a 1 s budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started"
+  },
+  {
+    "name": "backlog #862 Phase 6: R3-4 this checkout's read raising drops the copies read elsewhere",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if \"exc\" in own:\n",
+        "    if \"exc\" in own:\n        copies = {}\n"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6 R3-4: this checkout's own read RAISING still shows the asks read elsewhere (a branch's, a detached worktree's), and names this checkout's read with 'NOT READ' said once"
+  },
+  {
+    "name": "backlog #862 Phase 6: R3-4 this checkout's read raising is not named",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "[], [f\"{ASKS_REL}/ in this checkout raised",
+        "[], [] and [f\"{ASKS_REL}/ in this checkout raised"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6 R3-4: this checkout's own read RAISING still shows the asks read elsewhere (a branch's, a detached worktree's), and names this checkout's read with 'NOT READ' said once"
+  },
+  {
+    "name": "backlog #862 Phase 6: R3-4 this checkout's raised read says NOT READ twice",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "f\"{_SS.clean(own['exc'], 120)}\"]",
+        "f\"{_SS.clean(own['exc'], 120)} NOT READ\"]"
+      ]
+    ],
+    "expect": "⭐ backlog #862 Phase 6 R3-4: this checkout's own read RAISING still shows the asks read elsewhere (a branch's, a detached worktree's), and names this checkout's read with 'NOT READ' said once"
   }
 ]
