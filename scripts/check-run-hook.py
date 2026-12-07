@@ -68,7 +68,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 187 cases
+    python3 scripts/check-run-hook.py --self-test  # 193 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -102,6 +102,7 @@ PROBE_STDERR = "probe-stderr-364\n"
 PROBE = """#!/usr/bin/env bash
 printf '%s' "${BASH_SOURCE[0]}" > "$PROBE_OUT.src"
 printf '%s' "$#" > "$PROBE_OUT.argc"
+printf '%s' "${1-}" > "$PROBE_OUT.arg"
 cat > "$PROBE_OUT.stdin"
 printf 'probe-stdout-364\\n'
 printf 'probe-stderr-364\\n' >&2
@@ -182,6 +183,7 @@ class Result:
     stdin: str | None
     err: str
     out: str = ""
+    arg: str | None = None  # the probe's first argument (backlog #811 Task 11 Phase 6: a ci-capacity hook's only one)
 
 
 def launch(cwd: Path, project: str | None, args: list[str], extra: dict[str, str], out: Path,
@@ -198,7 +200,7 @@ def launch(cwd: Path, project: str | None, args: list[str], extra: dict[str, str
     if project is not None:
         env["CLAUDE_PROJECT_DIR"] = project
     env.update(extra)
-    for suffix in (".src", ".argc", ".stdin"):
+    for suffix in (".src", ".argc", ".stdin", ".arg"):
         Path(str(out) + suffix).unlink(missing_ok=True)
     cmd = " ".join([COMMAND, *(shlex.quote(a) for a in args)])
     saved = os.getcwd()
@@ -220,7 +222,7 @@ def launch(cwd: Path, project: str | None, args: list[str], extra: dict[str, str
     def read(suffix: str) -> str | None:
         p = Path(str(out) + suffix)
         return p.read_text() if p.exists() else None
-    return Result(r.returncode, read(".src"), read(".argc"), read(".stdin"), r.stderr, r.stdout)
+    return Result(r.returncode, read(".src"), read(".argc"), read(".stdin"), r.stderr, r.stdout, read(".arg"))
 
 
 @dataclass
@@ -869,7 +871,16 @@ GITFAIL_ERR = "git cannot read the repository"
 NL_ERR = "is not three lines"
 BARE_ERR = "is bare"
 NOOWNER_ERR = "names no main checkout"
-IO_CASES = ("stdin reaches the hook, byte for byte", "the hook is passed NO argument (its name is not forwarded)")
+IO_CASES = ("stdin reaches the hook, byte for byte",
+            "an ordinary hook is passed NO argument (its name is not forwarded)")
+# Backlog #811 Task 11 Phase 6 (docs/reviews/architecture-review-2026-12-06-ci-capacity-post-hook.md, item 2): a
+# ci-capacity* hook is passed EXACTLY ONE argument, the common directory the launcher's own git named, so the hook
+# never asks git where it is. Each world: (name, project, extra environment).
+CI_ARG_CASES = (
+    "P6 a ci-capacity hook from the main checkout is passed ONE argument: main's common directory",
+    "P6 a ci-capacity hook whose project is a linked worktree is passed ONE argument: main's common directory",
+    "P6 a ci-capacity hook under an ambient GIT_DIR/GIT_WORK_TREE naming another repository: main's common directory",
+    "P6 a ci-capacity hook under an ambient GIT_COMMON_DIR naming another repository: main's common directory")
 STREAM_CASES = ("exit 0 with stdout (the shape of the push gate's DENY): stdout, stderr and code arrive exactly",
                 "exit 2 (a blocking hook): stdout, stderr and code arrive exactly")
 MSG_CASE = "NOT RUN names the hook and says no other checkout's copy is used"
@@ -901,6 +912,18 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
         r = launch(w.main / "scripts", str(w.main), ["probe.sh"], {}, markers / "io", stdin="io-payload-811\n")
         out.append((IO_CASES[0], (r.rc, r.stdin), (PROBE_RC, "io-payload-811\n")))
         out.append((IO_CASES[1], (r.rc, r.argc), (PROBE_RC, "0")))
+    if only is None or not only.isdisjoint(CI_ARG_CASES):
+        # An INDEPENDENT expectation: the real path of main's `.git`, never the launcher's own git question.
+        want_common = os.path.realpath(w.main / ".git")
+        steer = w.paths["steer"]
+        for name, project, extra in zip(CI_ARG_CASES, (str(w.main), str(w.paths["wtci"]), str(w.main), str(w.main)),
+                                        ({}, {}, {"GIT_DIR": str(steer / ".git"), "GIT_WORK_TREE": str(steer)},
+                                         {"GIT_COMMON_DIR": str(steer / ".git")})):
+            if only is not None and name not in only:
+                continue
+            r = launch(w.main / "scripts", project, [CI_PROBE], extra, markers / "ciarg")
+            out.append((name, (r.rc, r.ran, r.argc, r.arg),
+                        (PROBE_RC, w.hook(w.main, CI_PROBE), "1", want_common)))
     for name, code in zip(STREAM_CASES, ("0", "2")):
         if only is None or name in only:
             r = launch(w.main / "scripts", str(w.main), ["probe.sh"], {"PROBE_EXIT": code}, markers / "streams")
@@ -976,14 +999,22 @@ MUTANTS = [
            '[ $# -eq 1 ] || {', '[ $# -ge 1 ] || {',
            ("an extra argument is refused (exit 2, nothing runs)",)),
     Mutant("m15 stdin is not forwarded",
-           'exec bash "$hook"', 'exec bash "$hook" </dev/null',
+           'exec bash "$hook" "$@"', 'exec bash "$hook" "$@" </dev/null',
            ("stdin reaches the hook, byte for byte",)),
     Mutant("m16 the hook's stdout is dropped (r1 M1: every push gate DENY is lost)",
-           'exec bash "$hook"', 'exec bash "$hook" >/dev/null', (STREAM_CASES[0],)),
-    Mutant("m17 the hook's stderr is dropped", 'exec bash "$hook"', 'exec bash "$hook" 2>/dev/null',
+           'exec bash "$hook" "$@"', 'exec bash "$hook" "$@" >/dev/null', (STREAM_CASES[0],)),
+    Mutant("m17 the hook's stderr is dropped", 'exec bash "$hook" "$@"', 'exec bash "$hook" "$@" 2>/dev/null',
            (STREAM_CASES[1],)),
-    Mutant("m18 the hook's stderr is merged into stdout", 'exec bash "$hook"', 'exec bash "$hook" 2>&1',
+    Mutant("m18 the hook's stderr is merged into stdout", 'exec bash "$hook" "$@"', 'exec bash "$hook" "$@" 2>&1',
            (STREAM_CASES[0],)),
+    # Backlog #811 Task 11 Phase 6 (item 2): the common directory reaches a ci-capacity* hook ONLY, and it is the one
+    # the launcher's scrubbed git named, never one an ambient GIT_* variable steers.
+    Mutant("m18b the argument is passed to EVERY hook",
+           'set --; case $name in ci-capacity*) set -- "$common";; esac', 'set -- "${common-}"',
+           (IO_CASES[1],)),
+    Mutant("m18c the argument is a GIT_DIR-steered git answer",
+           'set -- "$common";;', 'set -- "$(git rev-parse --path-format=absolute --git-common-dir)";;',
+           (CI_ARG_CASES[2], CI_ARG_CASES[3])),
     # Backlog #513: the usage-pace exception.
     Mutant("u1 the usage-pace exception is gone (the branch's copy runs)", "  usage-pace-*|ci-capacity*)",
            "  usage-pace-none-*|ci-capacity*)", (U1, U2)),
@@ -1079,7 +1110,8 @@ def red_names(results: list[tuple[str, tuple, tuple]]) -> set[str]:
 def kill_report(w: World, markers: Path, real: str, mutants: list[Mutant]) -> list[tuple[str, object, object]]:
     """One case per mutant: it must be bound AND its named worlds must go red. Restores the launcher."""
     target = w.main / LAUNCHER_REL
-    known = {c.name for c in cases(w)} | set(IO_CASES) | set(STREAM_CASES) | {MSG_CASE, USAGE_MSG_CASE}
+    known = ({c.name for c in cases(w)} | set(IO_CASES) | set(STREAM_CASES) | set(CI_ARG_CASES)
+             | {MSG_CASE, USAGE_MSG_CASE})
     out = []
     try:
         for m in mutants:
@@ -1240,7 +1272,7 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
         finally:
             target.write_text(real)
         rows.append(("a no-op edit turns no world red (the kill check is not vacuous)", sorted(noop_red), []))
-        named = Mutant("no-op (a comment)", 'exec bash "$hook"', 'exec bash "$hook"  # same', tuple(only))
+        named = Mutant("no-op (a comment)", 'exec bash "$hook" "$@"', 'exec bash "$hook" "$@"  # same', tuple(only))
         rows.append(("a mutant that changes nothing is reported SURVIVED, not killed",
                      kill_report(w, markers, real, [named])[0][1].startswith("SURVIVED"), True))
         rows.extend(kill_report(w, markers, real, MUTANTS))

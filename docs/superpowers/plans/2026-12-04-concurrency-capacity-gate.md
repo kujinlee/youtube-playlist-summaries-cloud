@@ -1726,6 +1726,39 @@ and, ONLY when the answer equals the recorded sha, runs `gh run cancel <id>` for
 deletes the record. Any other answer cancels nothing. A record older than 600 seconds is deleted unread.
 While GitHub's per-pull-request group still exists (between S1b-1 and S1b-2), the cancel finds the run
 already cancelled, and that `gh` failure is ignored.
+⟳ r1 fold (R1-B1): **a run whose `headSha` equals the pushed sha is never a replacement.** "`ls-remote` answers
+the recorded sha" is not "this push moved the branch": an up-to-date or rejected push leaves the remote at a sha it
+already had, starts nothing, and cancelling that sha's own run leaves the pull request with no run. So the
+pending-cancel record leaves such a run out (Task 3's `replaces` is unchanged: the decision may still count it), and
+a dry run (`-n`, `--dry-run`) starts nothing and replaces nothing.
+⟳ r1 fold (R1-H1 .. R1-L4): **the post hook runs on EVERY `Bash` call, with no `if`** (a push spelled without
+the word push, such as `git pu''sh`, is read as a push by the pre hook, and an `if` would hide its record from the
+post hook). Its fast path reads the pending file WITHOUT the lock (writes are atomic replaces) and returns when no
+record is this call's, stale or malformed. MEASURED 2026-12-06 on the build machine: the fast path inside the
+process ~80-100 ms (four `git` calls: home's worktrees, common dir, origin, the common dir again); the whole hook
+~0.5-0.8 s wall, most of it interpreter start and compiling this script as `__main__` (~0.4 s). Not milliseconds:
+the cost per `Bash` call is the price of not filtering. **stdin** is read with `bounded_read.read_stream` (bytes
+and time); an unreadable stdin, a non-object input or a cwd that does not exist prints a NOT RUN line.
+**The worst case fits the 75 s timeout** (⟳ Phase 6, `docs/reviews/architecture-review-2026-12-06-ci-capacity-post-hook.md`
+item 6): `bounded_read.STDIN_WAIT` (2 s) + `Home.of`'s three `git` calls (3 x `POST_HOME_GIT_S` = 9 s) +
+`POST_DEADLINE_S` (15 s, one deadline for every other `git` and `gh` call) + two lock waits (2 x
+`POST_LOCK_DEADLINE_S` = 20 s) + the launcher's `git_clean` alarm (5 s, read from `run-hook.sh`) at each of its three
+call sites (15 s) = 61 s, 14 s of margin. **The record
+is removed only after its cancel's outcome is known** (peek under the lock, cancel, then drop under the lock); a
+cancel that raises or fails prints a line naming the run and `gh run cancel <id>` to run by hand. **On PostToolUse
+(the call succeeded) a remote without the sha is an UNKNOWN outcome** (a backgrounded push may not have finished):
+one line saying so, naming the run as NOT cancelled; the record is dropped, so a backgrounded push is never cancelled
+after (the stated bound). On PostToolUseFailure the line is still "did not land". **A malformed record** (not
+exactly the six keys with their types) or a file that is not a JSON list **is dropped with a line**, never a wedge.
+**A stale record** (600 s), this call's or another's, is dropped with a line naming its runs. **A head commit whose
+message carries a skip-CI marker** (`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]`) starts
+no run, so no record is written and a line says so; a message `git` cannot read writes no record either.
+⟳ Phase 6 ("R3-M2"): **the cancel set has ONE rule, `Start.replaces` minus the runs of the pushed sha** (a run of an
+older head of the branch is superseded too), and **the launcher supplies the wrapper's path**: `run-hook.sh` hands a
+`ci-capacity*` hook the common directory its own git named, and the wrapper runs no `git`; it exits at once when that
+absolute directory holds no pending file. The wrapper's three mutants (the test inverted, the test removed, the
+argument ignored in favour of a git call) are in-self-test mutants of row 31, each killed in its own leg, since no
+manifest row can target a shell file (backlog #856).
 
 **Enumerated Behaviors**
 
@@ -1740,9 +1773,21 @@ already cancelled, and that `gh` failure is ignored.
 | 7 | A push with nothing to replace | `replaces` empty | no record is written |
 | 8 | A stale record | `now = at + 600` | deleted, nothing cancelled |
 | 9 | Only the recorded ids are cancelled | another pull request's run is also in flight | its id is in no cancel argv |
-| 10 | The hook is registered | read `.claude/settings.json` | one PostToolUse `Bash` entry runs `run-hook.sh ci-capacity-post.sh` with `"if": "Bash(*push*)"` |
-| 11 | A failed push fires the post step too | read `.claude/settings.json` | the same wrapper is also registered under PostToolUseFailure for `Bash(*push*)` |
+| 10 | The hook is registered | read `.claude/settings.json` | one PostToolUse `Bash` entry runs `run-hook.sh ci-capacity-post.sh`, with NO `if` (r1 fold R1-H1) |
+| 11 | A failed push fires the post step too | read `.claude/settings.json` | the same wrapper is also registered under PostToolUseFailure, with NO `if` |
 | 12 | Two identical commands, two records | two records with the SAME command text, cwd, branch and remote, `tool_use_id` `t1` and `t2`; `--post-hook` for `t1` | only `t1`'s record is read and deleted; `t2`'s is byte-identical (round-1 X4) |
+| 13 | An up-to-date push, its own sha's run in flight (r1 fold R1-B1) | origin already has the pushed sha; run R's `headSha` is that sha; a real push answers "up-to-date" | no record; no cancel argv. Control: a run of the PREVIOUS head is recorded |
+| 14 | A dry run writes no record (r1 fold R1-B1) | `--dry-run` and `-n`, the run in flight | no record |
+| 15 | A push spelled without the word push (R1-H1) | `git pu''sh origin feat`, the run in flight, landed | recorded; no post registration's `if` filters it; its post hook cancels the run and consumes the record |
+| 16 | A backgrounded push on PostToolUse (R1-M3) | origin lacks the sha | ONE line: outcome unknown, run NOT cancelled, named; never "did not land"; no cancel; record gone |
+| 17 | `gh run cancel` raises (R1-M2) | the deadline passes in the cancel | a line naming the run and `gh run cancel <id>`; record gone |
+| 18 | The record outlives the cancel (R1-M2) | read the file during `gh run cancel` | the record is there; after the hook it is gone |
+| 19 | The worst case fits (R1-M2) | the constants and each post entry's timeout | stdin wait + Home.of's git timeouts + post deadline + two lock waits + the launcher's alarms + 10 s <= the timeout |
+| 20 | A malformed record (R1-L1) | a bad row beside a good one; then an unparseable file | the bad row dropped with a line, the good one kept; the next push still writes its record |
+| 21 | An unreadable input (R1-L2) | a cwd that does not exist; an empty stdin through `main` | a NOT RUN line; a NOT RUN `systemMessage`, exit 0 |
+| 22 | This call's record is stale (R1-L3) | `now = at + 700` | a line naming the run as dropped unread; no cancel; gone |
+| 23 | A skip-CI head commit (R1-L4) | `[skip ci]`, then `[ci skip]` | no record; a line saying so |
+| 24 | stdin held open (R1-M1) | `--post-hook` as a process, the pipe never closed | exits within 8 s with a NOT RUN `systemMessage` |
 
 - [ ] **Step 1: [COORDINATOR] Measure the seam for PostToolUse**, by Task 5 Step 1's method: the PreToolUse and
       the PostToolUse inputs of one successful `Bash` call, and the PostToolUseFailure input of a `git push` to
@@ -1762,14 +1807,29 @@ already cancelled, and that `gh` failure is ignored.
 | the cancel loop covers every heavy run in flight | row 9 |
 | a failed `ls-remote` cancels | row 4 |
 | the record is matched without its `tool_use_id` | row 5 |
-| the record is matched by command text and cwd | row 12 |
+| the record is matched by branch and remote instead of `tool_use_id` (R3-L1) | row 12 |
+| the record's `headSha != sha` filter is removed | row 13 |
+| a dry run is not marked dry | row 14 |
+| the lockless fast path never sees a record | row 2 |
+| the post hook's stdin is read unbounded | row 24 |
+| a raising `gh run cancel` is not caught per run | row 17 |
+| the record is removed before the cancel | row 18 |
+| the post deadline is the pre hook's (40 s) | row 19 |
+| a PostToolUse mismatch says "did not land" | row 16 |
+| every record is well-formed | row 20 |
+| a missing cwd is not checked | row 21 |
+| a stale record is dropped silently | row 22 |
+| a skip-CI head commit is recorded | row 23 |
 
 - [ ] The standard per-task footer.
 - [ ] **Step 7: [COORDINATOR] Merge S1b-1, activate, verify live.** Merge pull request S1b-1, fast-forward the
       main checkout, and confirm the post hook is live in the running session (as Task 9 Step 7). Then push a
       clean commit to a pull request whose run is in flight. **FAILS IF** the post hook's line (the cancel, or
       "already cancelled" while the per-pull-request group still exists) is absent from that call's
-      output, or a pending-cancel record for that call is still in `ci-pending-cancels.json` afterwards. Only after a PASS does S1b-2 (Task 12's `ci.yml`
+      output, or a pending-cancel record for that call is still in `ci-pending-cancels.json` afterwards.
+      ⟳ r1 fold (R1-M4): then push to the fixture branch so it is REJECTED (non-fast-forward) while a run is in
+      flight. **FAILS IF** that call's PostToolUseFailure `additionalContext` (the "did not land" line naming the
+      run) does not reach the session, or the run was cancelled. Only after a PASS does S1b-2 (Task 12's `ci.yml`
       change) merge.
 
 ## Task 12: The group, and layer 4's cancelled-run line
