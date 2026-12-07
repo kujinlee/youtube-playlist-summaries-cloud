@@ -8,17 +8,17 @@ halves:
   claude: ran
   codex: ran
 findings:
-  - {id: R1-B1, severity: BLOCKER, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-H1, severity: HIGH, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-M1, severity: MEDIUM, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-M2, severity: MEDIUM, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-M3, severity: MEDIUM, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-M4, severity: MEDIUM, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-L1, severity: LOW, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-L2, severity: LOW, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-L3, severity: LOW, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-L4, severity: LOW, aim: deliverable, fix_induced: false, component: post-hook, disposition: fix}
-  - {id: R1-L5, severity: LOW, aim: deliverable, fix_induced: false, component: capacity-selftest, disposition: fix}
+  - {id: R1-B1, severity: BLOCKER, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-H1, severity: HIGH, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-M1, severity: MEDIUM, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-M2, severity: MEDIUM, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-M3, severity: MEDIUM, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-M4, severity: MEDIUM, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-L1, severity: LOW, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-L2, severity: LOW, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-L3, severity: LOW, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-L4, severity: LOW, aim: deliverable, fix_induced: false, component: post-hook, disposition: fixed}
+  - {id: R1-L5, severity: LOW, aim: deliverable, fix_induced: false, component: capacity-selftest, disposition: fixed}
 ```
 
 Subject: `1a16a92e..cc1735c0`, two commits: Task 11 (ade1324c) and the fix for sweep-red issue #713 (cc1735c0). Halves:
