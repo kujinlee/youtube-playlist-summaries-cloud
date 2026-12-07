@@ -8109,9 +8109,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # backlog #861: a red case that printed only `[FAIL]` could not say WHICH element flipped. This one raises with
         # the value it got, which the runner's `except` arm prints after the name (`: got ... want no exception`).
-        def _equal_or_say(got, want):
-            if got != want:
-                raise AssertionError(f"got {got!r}, want {want!r}")
+        def _equal_or_say(value, expected):
+            if value != expected:
+                raise AssertionError(f"got {value!r}, want {expected!r}")
             return True
 
         # ── r3 Z1: identity belongs to the ROOT and PORT, never to the script file. A CURRENT server started from a
