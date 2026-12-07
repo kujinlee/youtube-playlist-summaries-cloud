@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 496 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 498 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1881,6 +1881,23 @@ def claim_child(claim: str, pid: int, token: str) -> "str | None":
             reap_child(pid)
 
 
+def fork_claimed(claim: "str | None", token: str) -> "tuple[int, str | None]":
+    """`os.fork()`, and in the parent claim the child (`claim_child`) before an interrupt can land: on the main
+    thread SIGINT is BLOCKED from before the fork until the claim is written or the child reaped (Codex r2), so a
+    Ctrl-C there is delivered after, never between. Returns (0, None) in the child (its mask restored), else
+    (pid, why) — `why` None when claimed or when there is no claim to write."""
+    held = bool(claim) and threading.current_thread() is threading.main_thread()
+    old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT}) if held else None
+    try:
+        pid = os.fork()
+        if pid == 0:
+            return 0, None
+        return pid, (claim_child(claim, pid, token) if claim else None)
+    finally:
+        if held:
+            signal.pthread_sigmask(signal.SIG_SETMASK, old)
+
+
 def sweep_claims(root: "str | pathlib.Path") -> list:
     """Codex r1 H1: what a KILLED shard left. Every claim still under `root` (a shard's `suite_servers()` removes its
     own claims when its block unwinds, so only a shard that never unwound leaves one) is ended without a signed stop:
@@ -1948,12 +1965,15 @@ def suite_servers(ask=signed_stop, registry=None):
     try:
         yield start
     finally:
+        ended = False
         try:
             for server in started:
                 end_server(server, ask)
+            ended = True
         finally:
-            import shutil
-            shutil.rmtree(claims, ignore_errors=True)
+            if ended:     # Codex r2: an interrupted end keeps its claims, so the orchestrator's sweep still finds them
+                import shutil
+                shutil.rmtree(claims, ignore_errors=True)
 
 
 def listener_identity(host: str, port: int, timeout: float = 1.5, nonce: str = "") -> object:
@@ -3565,14 +3585,13 @@ def start() -> int:
         return 0
     SERVE_TOKEN = secrets.token_hex(16)      # BEFORE the fork: the child inherits it, answers with it and records it
     claim = claim_path()     # backlog #863 r2 G1: named only by the self-test's `suite_servers()`
-    pid = os.fork()
+    pid, why = fork_claimed(claim, SERVE_TOKEN)
     if pid > 0:
         # backlog #863 r2 G1/G2: the claim is the FIRST thing the parent does — what this start created is the pid
         # and token it holds right now, never what a record says later. Phase 6 (R3-3): it is stamped HERE, while the
         # parent still holds its unreaped child, so the stamp names that child. A stamp `ps` cannot give, or a claim
         # that cannot be written: reap the child — no claimed server is ever unstamped.
         if claim:
-            why = claim_child(claim, pid, SERVE_TOKEN)
             if why:
                 left = forget_own(ROOT, PORT, pid, SERVE_TOKEN)
                 print(f"FAIL: forked pid {pid} but could not claim it in {claim} ({why}); reaped it. NOT RUNNING."
@@ -3653,19 +3672,27 @@ def after_fork(pid: int, token: str) -> int:
 
 
 def reap_child(pid: int) -> None:
-    """SIGTERM our own child and wait for it (bounded), SIGKILL if it will not go. Never raises."""
+    """SIGTERM our own child and wait for it (bounded), SIGKILL if it will not go. Raises nothing of its own; an
+    interrupt during the wait (Codex r2 on backlog #863) still ends the child — SIGKILL and a blocking wait — before
+    it propagates. Safe to signal there: the pid is our UNREAPED child, so no other process can hold it."""
     try:
-        os.kill(pid, signal.SIGTERM)
-    except OSError:
-        pass
-    for _ in range(40):
         try:
-            done, _st = os.waitpid(pid, os.WNOHANG)
-        except ChildProcessError:
-            return
-        if done:
-            return
-        time.sleep(0.05)
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        for _ in range(40):
+            try:
+                done, _st = os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                return
+            if done:
+                return
+            time.sleep(0.05)
+    except BaseException:
+        with contextlib.suppress(OSError, ChildProcessError):
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+        raise
     try:
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
@@ -5901,19 +5928,21 @@ def _run_shards() -> int:
             fe.seek(0)
             results.append((rc, fo.read(), fe.read()))
     finally:
-        end_shards(procs, SHARD_WATCHDOG_GRACE)     # backlog #863 P6-1: an interrupted suite lets its shards unwind
         try:
-            swept = sweep_claims(claims_root)      # Codex r1 H1: end what a KILLED shard's servers left running
+            end_shards(procs, SHARD_WATCHDOG_GRACE)     # backlog #863 P6-1: an interrupted suite lets its shards unwind
         finally:
-            import shutil
-            shutil.rmtree(claims_root, ignore_errors=True)
-            for fo, fe in files:
-                fo.close()
-                fe.close()
+            try:
+                swept = sweep_claims(claims_root)      # Codex r1 H1: end what a KILLED shard's servers left running
+            finally:
+                import shutil
+                shutil.rmtree(claims_root, ignore_errors=True)
+                for fo, fe in files:
+                    fo.close()
+                    fe.close()
     so, se, passed, ran, not_run, problem, rc = merge_shards(results)
     leak = shard_leak_reason(results)     # backlog #863: each shard checked its own servers last
-    if leak is None and swept:
-        leak = "a killed shard left claimed servers: " + (leak_reason(swept) or "every one already gone")
+    if leak is None and leak_reason(swept) is not None:
+        leak = "a killed or interrupted shard left claimed servers: " + leak_reason(swept)
     if leak is not None:
         print(f"  [FAIL] {LEAK_CASE}: {leak}")
     post_ok, post_ran = (leak is None) * 1, 1
@@ -8804,6 +8833,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     try:
                         with suite_servers(registry=reg) as start:
                             (rc, out), = start(lambda: _as_script(SCRIPT_FILE, t, port, "start"), t, port)
+                    except RuntimeError as e:      # Codex r2 M: an UNSTAMPED claim was written — say so, not raise
+                        return "a claim was written without a stamp", str(e)[:120]
                     finally:
                         g["process_stamp"] = real
                     with socket.socket() as so:
@@ -9077,9 +9108,105 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     with contextlib.suppress(Exception):
                         child.kill()
                         child.wait(5)
+                # Codex r2: the fallback reap itself interrupted (in its wait, on a child that ignores SIGTERM) —
+                # the child still ends
+                child = subprocess.Popen(["sh", "-c", 'trap "" TERM; exec sleep 30'])
+                time.sleep(0.3)      # let the shell install its ignore before the reap's SIGTERM
+
+                class _SleepInterrupted:
+                    def __getattr__(self, name):
+                        return getattr(_real_time, name)
+
+                    def sleep(self, secs):
+                        raise KeyboardInterrupt
+                _real_time = globals()["time"]
+                globals()["process_stamp"], globals()["time"] = (lambda pid: ""), _SleepInterrupted()
+                try:
+                    try:
+                        claim_child(str(pathlib.Path(t) / "claim-reap"), child.pid, "tk")
+                        why = "returned"
+                    except KeyboardInterrupt:
+                        why = "interrupted"
+                finally:
+                    globals()["process_stamp"], globals()["time"] = real, _real_time
+                got.append((why, pid_alive(child.pid)))
+                with contextlib.suppress(Exception):
+                    child.kill()
+                    child.wait(5)
             return got
         case("#863 r1 H3 claim_child: a claimed child runs on; a refused or interrupted claim reaps its child",
-             lambda: _equal_or_say(_claim_child_paths(), [(None, True, True), ("refused", False), ("interrupted", False)]))
+             lambda: _equal_or_say(_claim_child_paths(), [(None, True, True), ("refused", False), ("interrupted", False),
+                                                            ("interrupted", False)]))
+
+        # ── Codex r2: a SIGINT that arrives between the fork and the claim is held until the claim is written, so
+        # the child is claimed and runs on, and the interrupt still arrives. In a CHILD PROCESS (its main thread
+        # takes the signal; this shard's own is never touched).
+        _FORK_CLAIMED_PROBE = ("import json, os, signal, sys, time, importlib.util\n"
+                               "spec = importlib.util.spec_from_file_location('es_fork_probe', sys.argv[1])\n"
+                               "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+                               "real = m.process_stamp\n"
+                               "def stamp(pid):\n"
+                               "    os.kill(os.getpid(), signal.SIGINT)\n"
+                               "    time.sleep(0.2)\n"
+                               "    return real(pid)\n"
+                               "m.process_stamp = stamp\n"
+                               "try:\n"
+                               "    pid, why = m.fork_claimed(sys.argv[2], 'tk-probe')\n"
+                               "    if pid == 0:\n"
+                               "        time.sleep(30)\n"
+                               "        os._exit(0)\n"
+                               "    interrupted = False\n"
+                               "except KeyboardInterrupt:\n"
+                               "    interrupted = True\n"
+                               "got = m.read_claim(sys.argv[2])\n"
+                               "alive = bool(got) and m.pid_alive(got[0])\n"
+                               "if got:\n"
+                               "    os.kill(got[0], signal.SIGKILL)\n"
+                               "    os.waitpid(got[0], 0)\n"
+                               "print(json.dumps([interrupted, bool(got) and got[1] == 'tk-probe', alive]))\n")
+
+        def _fork_claimed_under_sigint():
+            with tempfile.TemporaryDirectory() as t:
+                r = subprocess.run([sys.executable, "-c", _FORK_CLAIMED_PROBE, str(pathlib.Path(__file__).resolve()),
+                                    str(pathlib.Path(t) / "claim")], capture_output=True, text=True, timeout=60)
+                return json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else r.stderr[-300:]
+        case("#863 r2 fork_claimed holds a SIGINT between the fork and the claim: the child is claimed, alive, and "
+             "the interrupt still arrives", lambda: _equal_or_say(_fork_claimed_under_sigint(), [True, True, True]))
+
+        # ── Codex r2: suite_servers() whose end is INTERRUPTED keeps its claims, so the orchestrator's sweep ends
+        # the server anyway; one whose end completes leaves no claim behind.
+        def _interrupted_end_keeps_claims():
+            out = []
+            for interrupt in (True, False):
+                with tempfile.TemporaryDirectory() as t:
+                    child = subprocess.Popen(["sleep", "30"], start_new_session=True)
+                    real_end = globals()["end_server"]
+
+                    def end_raises(server, ask):
+                        raise KeyboardInterrupt
+                    prev = os.environ.get(CLAIMS_ROOT_ENV)
+                    os.environ[CLAIMS_ROOT_ENV] = t
+                    if interrupt:
+                        globals()["end_server"] = end_raises
+                    try:
+                        try:
+                            with suite_servers(ask=lambda server: False, registry=[]) as start:
+                                start(lambda: write_claim(_CLAIM_TLS.path, child.pid, "tk",
+                                                          process_stamp(child.pid)), "/r", 1)
+                        except KeyboardInterrupt:
+                            pass
+                    finally:
+                        globals()["end_server"] = real_end
+                        if prev is None:
+                            os.environ.pop(CLAIMS_ROOT_ENV, None)
+                        else:
+                            os.environ[CLAIMS_ROOT_ENV] = prev
+                    swept = sweep_claims(t)
+                    child.wait(10)
+                    out.append([r[1:] for r in swept])
+            return out
+        case("#863 r2 an interrupted suite_servers() end keeps its claim and the sweep ends the server; a completed "
+             "end leaves none", lambda: _equal_or_say(_interrupted_end_keeps_claims(), [[("alive", "gone")], []]))
 
         # ── Codex r1 H1: suite_servers() claims UNDER the shard's claims root when one is set, so the orchestrator's
         # sweep can find a killed shard's claims; with none set it claims in the system temp dir.
