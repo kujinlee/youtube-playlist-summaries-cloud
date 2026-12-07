@@ -13,7 +13,7 @@ findings:
   - {id: R2-1, severity: HIGH, aim: deliverable, fix_induced: false, component: asks-reader, disposition: fixed}
   - {id: R2-2, severity: HIGH, aim: deliverable, fix_induced: false, component: asks-reader, disposition: fixed}
   - {id: R2-3, severity: HIGH, aim: deliverable, fix_induced: true, component: asks-reader, disposition: fixed}
-  - {id: R2-4, severity: MEDIUM, aim: deliverable, fix_induced: false, component: asks-reader, disposition: rejected}
+  - {id: R2-4, severity: MEDIUM, aim: deliverable, fix_induced: false, component: asks-reader, disposition: declined}
 ```
 
 Subject `59a4a59d..7dafeeea` (the round-1 fold). Half: `docs/reviews/codex/fix-862-asks-on-branches-r2-codex.md`.

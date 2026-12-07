@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-862-asks-on-branches-r3-claude.md": "100644 f02d690f53a3c8a094ba6c8d5597ac6faeda6da5"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "461784613384712767363d2261af8a3f0be095a6",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-862-r3.txt",
+  "reason": "claude half filed: 9941 chars, names 461784613384",
+  "refused": false,
+  "review": "fix-862-asks-on-branches-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-862-r3",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

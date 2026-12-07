@@ -8,7 +8,7 @@ halves:
   claude: ran
   codex: ran
 findings:
-  - {id: R1-CX-1, severity: BLOCKER, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: rejected}
+  - {id: R1-CX-1, severity: BLOCKER, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: declined}
   - {id: R1-CX-2, severity: HIGH, aim: deliverable, fix_induced: false, component: asks-reader, disposition: fixed}
   - {id: R1-CX-3, severity: HIGH, aim: deliverable, fix_induced: false, component: asks-reader, disposition: fixed}
   - {id: R1-CX-4, severity: HIGH, aim: deliverable, fix_induced: false, component: asks-reader, disposition: fixed}
