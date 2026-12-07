@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 479 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 485 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1714,6 +1714,12 @@ def stop_by_record(root: pathlib.Path, port: int) -> str:
 # still that same process, ends its process group. Each process that ran a start keeps the list
 # (`_SUITE_SERVERS`); a shard also appends each to the ledger its suite named (`SUITE_LEDGER_ENV`), so the suite
 # can tell after its shards exit — a shard that died included — whether any server it started is still alive.
+# ⟳ r1 (F1, BLOCKER): what a start CREATED is only the pid in its root's record under a token that was not there
+# before the start — never a port listener, never a command line that contains the script's path (both adopted,
+# and killed, another run's server). A refused start writes no record, so it claims nothing. (F2) A server `ps`
+# cannot stamp is still tracked and still gets its signed stop; only the group end needs the stamp, and the last
+# case reports it. (F3) The suite's last case reads the ledger as EVIDENCE: missing, unreadable, malformed, empty,
+# or short of the count the shards report is a failure, never a pass.
 SUITE_LEDGER_ENV = "EXPLAINER_SERVE_SUITE_LEDGER"
 _SUITE_LEDGER = os.environ.get(SUITE_LEDGER_ENV)     # read at IMPORT: `fixture_git.isolated()` replaces os.environ
 _SUITE_SERVERS: list = []     # [pid, stamp] of every server a start in this process made
@@ -1734,7 +1740,11 @@ def process_stamp(pid: int) -> str:
 
 
 def tracked_alive(entry: list) -> bool:
-    """Is the server `entry` ([pid, stamp]) recorded still that same process, alive?"""
+    """Is the server `entry` ([pid, stamp]) recorded still that same process, alive? An UNSTAMPED entry (stamp "":
+    `ps` could not stamp it at its start) is never proved to be any process, so never "alive" here — it is never
+    signalled, and the last case reports it on its own (`settle_leaks`)."""
+    if not entry[1]:
+        return False
     return pid_alive(entry[0]) and process_stamp(entry[0]) == entry[1]
 
 
@@ -1752,38 +1762,50 @@ def end_tracked(entry: list) -> None:
             time.sleep(0.05)
 
 
-def track_server(pid: int) -> "list | None":
-    """Record `pid` as a server this process started (and in the suite's ledger, when one was named); the entry, or
-    None when `ps` cannot stamp it."""
-    stamp = process_stamp(pid)
-    if not stamp:
-        return None
-    entry = [int(pid), stamp]
+def track_server(pid: int) -> list:
+    """Record `pid` as a server this process started — stamped, or UNSTAMPED ([pid, ""]) when `ps` cannot say — and
+    append it to the suite's ledger, when one was named. A ledger write that fails is said on stderr, and the suite's
+    last case then finds the ledger short of this shard's count (`settle_leaks`)."""
+    entry = [int(pid), process_stamp(pid)]
     _SUITE_SERVERS.append(entry)
     if _SUITE_LEDGER:
-        with contextlib.suppress(OSError), open(_SUITE_LEDGER, "a") as f:
-            f.write(json.dumps(entry) + "\n")
+        try:
+            with open(_SUITE_LEDGER, "a") as f:
+                f.write(json.dumps(entry) + "\n")
+        except OSError as e:
+            print(f"FAIL: could not record server pid {entry[0]} in the suite's ledger {_SUITE_LEDGER} ({e})",
+                  file=sys.stderr)
     return entry
 
 
-def started_server_pids(root: pathlib.Path, port: int, script: "str | pathlib.Path") -> "set[int]":
-    """The servers a start of `script` over `root`/`port` left running: the record's pid, and any listener on `port`,
-    kept only when it is a SESSION LEADER (the daemon `start` forks calls `setsid`; a stand-in or a victim a case
-    made does not) running `script`, and is not this process."""
-    found = set()
-    rec = read_pid(pidfile_for(pathlib.Path(root), port))
-    for pid in ({rec} if rec else set()) | (listening_pids(port) or set()):
-        with contextlib.suppress(OSError):
-            if pid != os.getpid() and os.getsid(pid) == pid and str(script) in pid_command(pid):
-                found.add(pid)
-    return found
+def record_token(root: "str | pathlib.Path", port: int) -> "str | None":
+    """The token `root`'s record names for `port`, or None — taken BEFORE a start, so `started_server` can tell a
+    record that start wrote from one that was already there."""
+    ident = read_identity(pathlib.Path(root), port)
+    return ident["token"] if ident else None
+
+
+def started_server(root: "str | pathlib.Path", port: int, before: "str | None") -> "int | None":
+    """The server a start over `root`/`port` CREATED, or None: the pid in `root`'s record when that record carries a
+    token that was not there before the start (`before`) — every start that forks writes a fresh token, a refused
+    one writes none — and the pid is a session leader (the daemon calls `setsid`) other than this process. Never a
+    port listener and never a command-line match (r1 F1): either adopts a process this start did not create."""
+    ident = read_identity(pathlib.Path(root), port)
+    if ident is None or ident["token"] == before:     # a refused start, or one that wrote nothing: claims NOTHING
+        return None
+    pid = ident["pid"]
+    with contextlib.suppress(OSError):
+        if pid != os.getpid() and os.getsid(pid) == pid:
+            return pid
+    return None
 
 
 def stop_started(started: list) -> None:
-    """Stop every server in `started` ([root, port, entry]): the signed stop first, for each still alive; then each
-    that has not ended itself — within SUITE_STOP_WAIT when its signed stop was taken, at once when it was refused or
-    found no record — has its process group ended (`end_tracked`)."""
-    answers = [stop_by_record(pathlib.Path(root), port) if tracked_alive(entry) else "gone"
+    """Stop every server in `started` ([root, port, entry]): the signed stop first, for each still alive — and for
+    each UNSTAMPED one always, since nothing can say it is gone (r1 F2); then each that has not ended itself — within
+    SUITE_STOP_WAIT when its signed stop was taken, at once when it was refused or found no record — has its process
+    group ended (`end_tracked`, which never signals an unstamped one)."""
+    answers = [stop_by_record(pathlib.Path(root), port) if not entry[1] or tracked_alive(entry) else "gone"
                for root, port, entry in started]
     for (_root, _port, entry), answer in zip(started, answers):
         deadline = time.monotonic() + (SUITE_STOP_WAIT if answer == "stopped" else 0)
@@ -1794,27 +1816,28 @@ def stop_started(started: list) -> None:
 
 @contextlib.contextmanager
 def suite_servers():
-    """THE ONE WAY the self-test starts a real server (backlog #863). Yields `start(launch, root, port, script)`:
-    it calls `launch()` (the start command) and returns what it returns, and — even when `launch` raised — records
-    the servers that start left running (`started_server_pids`, `track_server`). On EVERY exit from the block — a
-    pass, a failure, a raise — each is stopped (`stop_started`)."""
+    """THE ONE WAY the self-test starts a real server (backlog #863). Yields `start(launch, root, port)`: it calls
+    `launch()` (the start command) and returns what it returns, and — even when `launch` raised — records the server
+    that start CREATED (`started_server`, `track_server`). On EVERY exit from the block — a pass, a failure, a
+    raise — each is stopped (`stop_started`)."""
     started: list = []
     seen: set = set()
     lock = threading.Lock()
 
-    def start(launch, root, port, script):
+    def start(launch, root, port):
+        before = record_token(root, port)
         try:
             return launch()
         finally:
-            for pid in started_server_pids(root, port, script):
-                with lock:
-                    if pid in seen:
-                        continue
+            pid = started_server(root, port, before)
+            with lock:
+                fresh = pid is not None and pid not in seen
+                if fresh:
                     seen.add(pid)
+            if fresh:
                 entry = track_server(pid)
-                if entry is not None:
-                    with lock:
-                        started.append([root, port, entry])
+                with lock:
+                    started.append([root, port, entry])
     try:
         yield start
     finally:
@@ -3650,7 +3673,7 @@ def _copy_guard_cases(case) -> None:
                 return subprocess.run([sys.executable, str(sc / SCRIPT_FILE.name), *a], capture_output=True,
                                       text=True, timeout=60, env=env, cwd=t).returncode
             with suite_servers() as start:     # backlog #863: stopped on every exit, a raise included
-                started = start(run, served, port, sc / SCRIPT_FILE.name)
+                started = start(run, served, port)
                 status, body = None, ""
                 for _ in range(50):
                     try:
@@ -5096,7 +5119,7 @@ def _registration_cases(case) -> None:
             t, port = pathlib.Path(td), _port()
             _tree(t, **kw)
             with suite_servers() as start:     # backlog #863: the start INSIDE the block, stopped on every exit
-                rc, out = start(lambda: _cli(t, port), t / "explainers", port, t / "scripts" / SCRIPT_FILE.name)
+                rc, out = start(lambda: _cli(t, port), t / "explainers", port)
                 yield t, port, rc, out
 
     def _post(port, page):
@@ -5766,7 +5789,7 @@ def _run_shards() -> int:
             fo.close()
             fe.close()
     so, se, passed, ran, not_run, problem, rc = merge_shards(results)
-    post_ok, post_ran = _leak_check(ledger.name)     # backlog #863: AFTER every shard has exited
+    post_ok, post_ran = _leak_check(ledger.name, shard_server_count(results))     # backlog #863: AFTER every shard exited
     passed, ran = passed + pre_ok + post_ok, ran + pre_ran + post_ran
     if problem is None:      # the suite's rc over the counts the leak check joined (a problem's rc is never 0)
         import fixture_git
@@ -5785,25 +5808,91 @@ def _run_shards() -> int:
     return rc
 
 
-def _leak_check(ledger: str) -> tuple[int, int]:
-    """Backlog #863, the suite's LAST case, run by the suite after every shard has exited: no server any shard started
-    (each recorded in `ledger` by `track_server`) is still alive. A red one prints `[FAIL] LEAK_CASE` naming the
-    pids, and then ends them (`end_tracked`) — so the run leaves none behind either way. Removes `ledger`. Returns
-    (passed, ran) = (1, 1) or (0, 1)."""
-    entries = []
-    with contextlib.suppress(OSError):
-        for line in pathlib.Path(ledger).read_text().splitlines():
-            with contextlib.suppress(ValueError):
-                entries.append(json.loads(line))
-    with contextlib.suppress(OSError):
-        os.unlink(ledger)
+def ledger_entries(ledger: str) -> "tuple[list, str | None]":
+    """Backlog #863 r1 (F3): the entries ([pid, stamp]) the shards wrote to `ledger`, and why they are NOT evidence
+    (None when they are): a ledger missing or unreadable, or a line that is not a [pid, stamp] pair. Every entry
+    that parsed is returned either way, so the caller still ends what it can. Removes `ledger`."""
+    entries, why = [], None
+    try:
+        text = pathlib.Path(ledger).read_text()
+    except OSError as e:
+        return [], f"got no readable server ledger {ledger} ({e}) want the one the shards wrote"
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(ledger)
+    for n, line in enumerate(text.splitlines(), 1):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            e = None
+        if not (isinstance(e, list) and len(e) == 2 and _is_count(e[0]) and e[0] > 0 and isinstance(e[1], str)):
+            why = why or f"got server ledger line {n} {line[:80]!r} want a [pid, stamp] pair"
+            continue
+        entries.append(e)
+    return entries, why
+
+
+def settle_leaks(entries: list, expected: "int | None") -> "str | None":
+    """Backlog #863, the suite's LAST check, ONE for both modes (r1 F4): None when every server the run started
+    (`entries`, [pid, stamp]) is gone, else why not — and every one still alive as itself is ended here
+    (`end_tracked`), so the run leaves none behind either way. Also a failure (r1 F3): `expected` — how many the
+    starts registered — is None (unknown), 0 (the suite always starts real servers: a check that saw none saw
+    nothing), or not the number of `entries`; or an entry is UNSTAMPED (r1 F2: its group could not be ended)."""
     leaked = leaked_servers(entries)
-    if not leaked:
-        return 1, 1
-    print(f"  [FAIL] {LEAK_CASE}: got {sorted(e[0] for e in leaked)!r} alive want none")
     for e in leaked:
         end_tracked(e)
+    unstamped = sorted(e[0] for e in entries if not e[1])
+    if leaked:
+        return f"got {sorted(e[0] for e in leaked)!r} alive want none"
+    if expected is None:
+        return "got no server count from a shard want each shard's count"
+    if expected == 0:
+        return "got 0 servers registered want at least one — a check that saw no server checked nothing"
+    if len(entries) != expected:
+        return f"got {len(entries)} servers in the ledger want {expected}, the count the starts registered"
+    if unstamped:
+        return f"got {unstamped!r} unstamped (ps could not stamp them, so their groups could not be ended) want none"
+    return None
+
+
+def shard_server_count(results: list) -> "int | None":
+    """PURE. The servers the shards registered, summed from each summary's "servers" (`results`: (rc, stdout,
+    stderr) per shard); None when any shard gave no summary line or no such count."""
+    total = 0
+    for _rc, so, _se in results:
+        lines = so.splitlines()
+        tail = lines[-1] if lines else ""
+        if not tail.startswith(SHARD_SUMMARY):
+            return None
+        try:
+            n = json.loads(tail[len(SHARD_SUMMARY):]).get("servers")
+        except (ValueError, AttributeError):
+            return None
+        if not _is_count(n):
+            return None
+        total += n
+    return total
+
+
+def _leak_check(ledger: str, expected: "int | None") -> tuple[int, int]:
+    """Backlog #863, the suite's LAST case, run by the suite after every shard has exited, over `ledger` and the
+    `expected` count the shards reported (`settle_leaks`). A red one prints `[FAIL] LEAK_CASE` with the reason.
+    Returns (passed, ran) = (1, 1) or (0, 1)."""
+    entries, why = ledger_entries(ledger)
+    reason = settle_leaks(entries, expected)     # FIRST, so what is alive is ended even when the ledger is bad
+    reason = why or reason
+    if reason is None:
+        return 1, 1
+    print(f"  [FAIL] {LEAK_CASE}: {reason}")
     return 0, 1
+
+
+def _final_leak_case() -> bool:
+    """The last case in ONE process (SELF_TEST_SHARDS 1, or no shards): `settle_leaks` over this process's list."""
+    reason = settle_leaks(_SUITE_SERVERS, len(_SUITE_SERVERS))
+    if reason is not None:
+        print(f"    {reason}")
+    return reason is None
 
 
 def _shard_watchdog(parent: int) -> None:
@@ -8068,7 +8157,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         def _start(start, port, root):
             """Backlog #863: a START through `suite_servers()`'s `start`, so whatever it leaves running is stopped when
             that block exits — a pass, a failure or a raise."""
-            return start(lambda: _cli(port, root), root, port, _SELF)
+            return start(lambda: _cli(port, root), root, port)
 
         # A stand-in SERVER in its own process, so the OS reports IT as the listener: it answers every GET with
         # `body` (404 when empty — what a server from before `/__whoami` does), and carries `argv` as extra
@@ -8087,11 +8176,20 @@ def _self_test_body(shard: "str | None" = None) -> int:
                   "print('up', flush=True)\n"
                   "s.serve_forever()\n")
 
-        def _stand_in(port, body="", argv=(), cwd=None):
-            p = subprocess.Popen([sys.executable, "-c", _STAND, body, str(port), *argv], cwd=cwd,
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            p.stdout.readline()
+        def _popen_ready(argv, cwd=None, **kw):
+            """Backlog #863 r1 (F5): start `argv` and wait for its first stdout line ("up"). The handle reaches the
+            caller only after that read, so a read that RAISES must end the child here, before re-raising."""
+            p = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **kw)
+            try:
+                p.stdout.readline()
+            except BaseException:
+                p.kill()
+                p.wait(10)
+                raise
             return p
+
+        def _stand_in(port, body="", argv=(), cwd=None):
+            return _popen_ready([sys.executable, "-c", _STAND, body, str(port), *argv], cwd=cwd)
 
         def _kill(p):
             if p.poll() is None:
@@ -8112,10 +8210,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
             prog = pathlib.Path(prog)
             prog.parent.mkdir(parents=True, exist_ok=True)
             prog.write_text(_STAND)
-            p = subprocess.Popen([sys.executable, str(run_as or prog), body, str(port), *argv], cwd=cwd,
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            p.stdout.readline()
-            return p
+            return _popen_ready([sys.executable, str(run_as or prog), body, str(port), *argv], cwd=cwd)
 
         def _as_script(script, root, port, *cmds):
             """Run start/status/stop IN-PROCESS with `script` as SCRIPT_FILE. ⟳ Phase 6: nothing in identity reads
@@ -8261,8 +8356,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     (pathlib.Path(t) / (pidname or pidfile_for(pathlib.Path(t), port).name)).write_text(str(p.pid))
                     with suite_servers() as start:     # backlog #863: an in-process `start` forks THIS file
                         (rc1, o1), (rc2, o2), (rc3, o3) = start(
-                            lambda: _as_script(script, t, port, "start", "status", "stop"), t, port,
-                            pathlib.Path(__file__).resolve())
+                            lambda: _as_script(script, t, port, "start", "status", "stop"), t, port)
                     time.sleep(0.2)
                     named = all(f"pid {p.pid}" in o and f"kill {p.pid}" in o for o in (o1, o2))
                     third = (f"pid {p.pid}" in o3 and f"kill {p.pid}" in o3) if rc3 else "not running" in o3
@@ -8307,10 +8401,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 out, pids = [], []
                 with suite_servers() as start:     # backlog #863: both starts stopped on every exit
                     for starter, other in ((sib / SCRIPT_FILE.name, SCRIPT_FILE), (SCRIPT_FILE, sib / SCRIPT_FILE.name)):
-                        rc1, _o = start(lambda starter=starter: run(starter), t, port, starter)
+                        rc1, _o = start(lambda starter=starter: run(starter), t, port)
                         pid = read_pid(pidfile_for(pathlib.Path(t), port))
                         pids.append(pid)
-                        rc2, o2 = start(lambda other=other: run(other), t, port, other)
+                        rc2, o2 = start(lambda other=other: run(other), t, port)
                         rc3, _o = run(other, "--status")
                         rc4, o4 = run(other, "--stop")
                         _wait_until(lambda: not pid_alive(pid))
@@ -8569,6 +8663,155 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#863 end_tracked leaves a process stamped as ANOTHER alive, and ends the stamped one's whole group; "
              "process_stamp tells the leader from its child",
              lambda: _end_tracked_group() == (True, True, True, False))
+
+        # ── backlog #863 r1: the cases below see exactly what THEIR starts tracked. A scratch registry and no ledger
+        # swap in for the process's own, restored on every exit — so a server such a case tracks on purpose is
+        # neither counted by the suite's last case nor left to it: the case itself proves it ended.
+        @contextlib.contextmanager
+        def _scratch_registry():
+            g = globals()
+            saved = g["_SUITE_SERVERS"], g["_SUITE_LEDGER"]
+            g["_SUITE_SERVERS"], g["_SUITE_LEDGER"] = [], None
+            try:
+                yield g["_SUITE_SERVERS"]
+            finally:
+                g["_SUITE_SERVERS"], g["_SUITE_LEDGER"] = saved
+
+        # ── backlog #863 r1 (F1, BLOCKER): a start tracks ONLY what it created. A FOREIGN session leader this case
+        # starts — its own Popen handle, reaped on every path — runs a file whose path CONTAINS the script's path
+        # (`explainer-serve.py.foreign`), listens on the case's port, and (first variant) is named by the root's
+        # record under a token no start of this case wrote. A start that is REFUSED (rc 3: it is not this server),
+        # and a launch that starts nothing, must track nothing and signal nothing.
+        def _foreign_not_claimed(with_record):
+            port = _free_port()
+            with tempfile.TemporaryDirectory() as t:
+                tr = pathlib.Path(t)
+                prog = tr / "scripts" / (SCRIPT_FILE.name + ".foreign")
+                prog.parent.mkdir()
+                prog.write_text(_STAND)
+                p = _popen_ready([sys.executable, str(prog), "", str(port)], start_new_session=True)
+                try:
+                    if with_record:
+                        write_identity(tr, port, p.pid, "a-token-no-start-of-this-case-wrote")
+                    with _scratch_registry() as reg, suite_servers() as start:
+                        rc = start(lambda: _cli(port, t)[0] if with_record else None, t, port)
+                    time.sleep(0.2)
+                    return rc, [e[0] for e in reg], p.poll() is None
+                finally:
+                    _kill(p)
+        case("#863 r1 F1 a start tracks only what it created: a foreign session leader on the port, in the record, "
+             "running a path that contains the script's, is neither tracked nor signalled — refused start or none",
+             lambda: (_foreign_not_claimed(True), _foreign_not_claimed(False)) == ((3, [], True), (None, [], True)))
+
+        # ── backlog #863 r1 (F2): a server `ps` cannot stamp is still TRACKED and still gets its signed stop; only
+        # its group end is skipped (nothing proves which process the pid is), and it is reported, never dropped.
+        # `process_stamp` answers "" for every pid while the block runs — `ps` failing throughout.
+        def _unstamped_still_stopped():
+            port = _free_port()
+            with tempfile.TemporaryDirectory() as t:
+                g, pid = globals(), None
+                real = g["process_stamp"]
+                try:
+                    q = subprocess.Popen(["sleep", "60"], start_new_session=True)     # ours: never signalled unstamped
+                    try:
+                        with _scratch_registry() as reg:
+                            g["process_stamp"] = lambda _pid: ""
+                            try:
+                                with suite_servers() as start:
+                                    rc, _o = _start(start, port, t)
+                                    pid = read_pid(pidfile_for(pathlib.Path(t), port))
+                                end_tracked([q.pid, ""])
+                            finally:
+                                g["process_stamp"] = real
+                        spared = q.poll() is None
+                    finally:
+                        q.kill()
+                        q.wait()
+                    _wait_until(lambda: not pid_alive(pid))
+                    reason = settle_leaks(reg, len(reg))
+                    return rc, reg == [[pid, ""]], pid_alive(pid), reason is not None and "unstamped" in reason, spared
+                finally:
+                    _cli(port, t, "--stop")     # the signed stop, for a server the red path left alive
+        case("#863 r1 F2 a server ps cannot stamp is still tracked (unstamped), still gets its signed stop on exit, "
+             "and the last check reports it; an unstamped entry is never signalled",
+             lambda: _unstamped_still_stopped() == (0, True, False, True, True))
+
+        # ── backlog #863 r1 (F3): the last case reads the ledger as EVIDENCE. A missing ledger, a malformed line, a
+        # ledger short of the count the shards reported, no count at all, and a count of 0 each FAIL; a ledger that
+        # matches its count, every server gone, passes. The entries are processes this case started and reaped.
+        def _ledger_evidence():
+            gone = []
+            for _ in range(2):
+                q = subprocess.Popen(["sleep", "60"], start_new_session=True)
+                try:
+                    gone.append([q.pid, process_stamp(q.pid)])
+                finally:
+                    q.kill()
+                    q.wait()
+            with tempfile.TemporaryDirectory() as t:
+                def verdict(text, expected):
+                    path = pathlib.Path(t) / "ledger.jsonl"
+                    if text is not None:
+                        path.write_text(text)
+                    entries, why = ledger_entries(str(path))
+                    return (why or settle_leaks(entries, expected)) is None, path.exists()
+                good = "".join(json.dumps(e) + "\n" for e in gone)
+                return (verdict(None, 2), verdict(good + "not json\n", 2), verdict(good, 3), verdict(good, None),
+                        verdict("", 0), verdict(good, 2), all(e[1] for e in gone))
+        case("#863 r1 F3 the last check FAILS on a missing ledger, a malformed line, a short ledger, no count and a "
+             "count of 0, passes on a ledger that matches its count, and removes the ledger every time",
+             lambda: _ledger_evidence() == ((False, False),) * 5 + ((True, False), True))
+
+        # ── backlog #863 r1 (F4): the one-process last case ENDS what it finds alive, as the sharded one does. A
+        # session leader this case starts (its own Popen handle) is in the scratch list: the case is red and the
+        # process is gone after it.
+        def _final_case_reaps():
+            q = subprocess.Popen(["sleep", "60"], start_new_session=True)
+            try:
+                with _scratch_registry() as reg:
+                    reg.append([q.pid, process_stamp(q.pid)])
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        verdict = _final_leak_case()
+                _wait_until(lambda: q.poll() is not None)
+                return verdict, q.poll() is not None
+            finally:
+                q.kill()
+                q.wait()
+        case("#863 r1 F4 the one-process last case ends a server it finds alive, as the sharded check does",
+             lambda: _final_case_reaps() == (False, True))
+
+        # ── backlog #863 r1 (F3): the count the parent compares the ledger with is the SUM of every shard's count, and
+        # any shard without one makes it None (the last check then fails) — never a partial sum.
+        def _summary(servers):
+            return (0, "x\n" + SHARD_SUMMARY + json.dumps({"servers": servers}), "")
+        case("#863 r1 F3 the shards' server count sums every shard and is None when one shard gave no count",
+             lambda: (shard_server_count([_summary(2), _summary(3)]), shard_server_count([_summary(4)]),
+                      shard_server_count([_summary(2), (0, "no summary", "")]),
+                      shard_server_count([_summary(2), _summary("2")]), shard_server_count([]))
+             == (5, 4, None, None, 0))
+
+        # ── backlog #863 r1 (F5): a stand-in whose first read RAISES is ended before the raise leaves the helper. Its
+        # first line is not UTF-8, so the text-mode read raises; it wrote its pid to a file first.
+        def _ready_read_raises():
+            with tempfile.TemporaryDirectory() as t:
+                pidf = pathlib.Path(t) / "pid"
+                code = ("import os, sys, time\n"
+                        f"open({str(pidf)!r}, 'w').write(str(os.getpid()))\n"
+                        "sys.stdout.buffer.write(b'\\xff\\xfe\\n'); sys.stdout.flush()\n"
+                        "time.sleep(60)\n")
+                try:
+                    _popen_ready([sys.executable, "-c", code])
+                    raised = None
+                except Exception as e:  # noqa: BLE001 — WHICH error is asserted below
+                    raised = type(e).__name__
+                pid = int(pidf.read_text()) if pidf.is_file() else None
+                alive = pid is not None and pid_alive(pid)
+                if alive:     # the red path: the child is ours (its pid file is in our temp dir), end it
+                    with contextlib.suppress(OSError):
+                        os.kill(pid, signal.SIGKILL)
+                return raised, pid is not None, alive
+        case("#863 r1 F5 a stand-in whose first read raises is ended by the helper before the raise reaches the caller",
+             lambda: _ready_read_raises() == ("UnicodeDecodeError", True, False))
 
         # ── backlog #861 r1 (R1-1): OUR server, descheduled past ONE whoami try, is still ours. SIGSTOP stands in for a
         # starved runner. ONE thread stops it, then resumes it 2.5 s on (a try is 1.5 s), with nothing between that can
@@ -8989,7 +9232,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 (tokenfile_for if which == "token" else pidfile_for)(tr, port).mkdir()
                 # #748 r1 XH1/CM1: the pid `after_fork` names is NEVER signalled — it has reaped it, so that pid alive
                 # now can only be ANOTHER process; a surviving child is the case's red `gone`. Backlog #863: what
-                # `suite_servers()` ends is only a session leader running this script that it stamped AT the start.
+                # `suite_servers()` ends is only the server a start CREATED (a fresh record token), stamped then.
                 with suite_servers() as start:
                     rc, out = _start(start, port, t)
                     time.sleep(0.3)
@@ -9202,7 +9445,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         if shard is None:         # backlog #822 r1 (CL-H2): with shards, the PARENT runs these (`_run_partition_cases`)
             _shard_partition_cases(case)
         if shard is None:         # backlog #863: LAST. With shards the suite runs it after they exit (`_leak_check`)
-            case(LEAK_CASE, lambda: not leaked_servers(_SUITE_SERVERS))
+            case(LEAK_CASE, _final_leak_case)
 
         registered = [n for n, _f in cases]
         # backlog #822: this shard's cases, in registration order, each carrying its registered INDEX (R2-CX-B1)
@@ -9234,7 +9477,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
         not_run = len(fixture_git.not_run_names())
         print(SHARD_SUMMARY + json.dumps({"shard": shard.partition("@")[0], "total": len(registered),
                                           "ran": len(cases), "passed": ok, "not_run": not_run,
-                                          "names": registered, "executed": executed}))
+                                          "names": registered, "executed": executed,
+                                          "servers": len(_SUITE_SERVERS)}))     # backlog #863 r1 F3
         return fixture_git.suite_rc(ok, len(cases), not_run)
     not_run = fixture_git.report_not_run()
     print(f"self-test: {ok}/{len(cases)} passed")
