@@ -8456,12 +8456,12 @@
     "expect": "⛔ backlog #847 R3-M1: a dangling or an unreadable candidate in the served root gives a tray-less page saying why in ONE line naming the error — never a raise, never no page"
   },
   {
-    "name": "backlog #862: the branches' asks read and dropped — never added as copies",
+    "name": "backlog #862: the branches' asks read and dropped — a branch tip never a source",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "add(name, {\"where\": f\"on branch {label}\", \"time\": t,",
-        "(lambda *_: None)(name, {\"where\": f\"on branch {label}\", \"time\": t,"
+        "sources.append((sha, f\"on branch {label}\", (ASK_BRANCH, label)))",
+        "(sha, f\"on branch {label}\", (ASK_BRANCH, label))"
       ]
     ],
     "expect": "⭐ backlog #862: an ask only on a branch is shown ONCE, marked with its branch — a local head and its origin/* name at one commit are one ask, named by the local head"
@@ -8478,59 +8478,92 @@
     "expect": "⭐ backlog #862: an ask only on a branch is shown ONCE, marked with its branch — a local head and its origin/* name at one commit are one ask, named by the local head"
   },
   {
-    "name": "backlog #862: origin/master's asks read and dropped — a branch's older open copy then wins",
+    "name": "backlog #862: origin/master's tip never a source — a merged branch's ask then shows on its branch",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "add(name, {\"where\": \"on master\", \"time\": t,",
-        "(lambda *_: None)(name, {\"where\": \"on master\", \"time\": t,"
+        "sources.append((master, \"on master\", (ASK_MASTER, \"\")))",
+        "(master, \"on master\", (ASK_MASTER, \"\"))"
       ]
     ],
-    "expect": "⭐ backlog #862: the NEWEST copy decides — answered on master after a branch's open edit is answered; open on master and answered on a newer branch commit is answered"
+    "expect": "⭐ backlog #862: a merged branch and a squash-merged one are each shown ONCE, on master"
   },
   {
-    "name": "backlog #862: the copy that decides chosen by place before time (master always wins)",
+    "name": "backlog #862: R1-CL-2 an answer is permanent: ALL copies must be answered (an open copy anywhere re-opens it)",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "win = max(copies[name], key=lambda c: (c[\"time\"], -c[\"rank\"]))",
-        "win = max(copies[name], key=lambda c: (-c[\"rank\"], c[\"time\"]))"
+        "if any(c[\"ask\"] is None for c in copies[name]):\n            continue\n        lab = min(copies[name], key=lambda c: c[\"order\"])",
+        "if all(c[\"ask\"] is None for c in copies[name]):\n            continue\n        lab = min((c for c in copies[name] if c[\"ask\"]), key=lambda c: c[\"order\"])"
       ]
     ],
-    "expect": "⭐ backlog #862: re-opened on a branch AFTER master answered it is OPEN, on that branch — the rule is time, never 'an answer wins'"
+    "expect": "⭐ backlog #862 R1-CL-2: a branch rebased AFTER master answered (its open copy now the newer commit) is ANSWERED — an answer in any copy is permanent"
   },
   {
-    "name": "backlog #862: a committed blob in a checkout counted as an uncommitted copy (its mtime then wins)",
+    "name": "backlog #862: R1-CL-2 the FIRST copy in the fixed order decides the state, not 'any answer'",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "            if blob in known:\n                continue",
-        "            if False:\n                continue"
+        "if any(c[\"ask\"] is None for c in copies[name]):\n            continue\n        lab = min(copies[name], key=lambda c: c[\"order\"])\n        if lab[\"here\"] and stem in mine:",
+        "lab = min(copies[name], key=lambda c: c[\"order\"])\n        if lab[\"ask\"] is None:\n            continue\n        if lab[\"here\"] and stem in mine:"
       ]
     ],
-    "expect": "⭐ backlog #862: the NEWEST copy decides — answered on master after a branch's open edit is answered; open on master and answered on a newer branch commit is answered"
+    "expect": "⭐ backlog #862: an answer in ANY copy is permanent — answered on master beside a branch's open edit is answered; open on master and answered on a branch is answered"
+  },
+  {
+    "name": "backlog #862: the label taken from the LAST open copy in the fixed order, not the first",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "lab = min(copies[name], key=lambda c: c[\"order\"])",
+        "lab = max(copies[name], key=lambda c: c[\"order\"])"
+      ]
+    ],
+    "expect": "⭐ backlog #862: a merged branch and a squash-merged one are each shown ONCE, on master"
+  },
+  {
+    "name": "backlog #862: a merged branch's tip read as an unmerged one (the --no-merged filter dropped)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "refs = {s: refs[s] for s in set(out.split()) & set(refs)}",
+        "refs = refs"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CL-4: an ask deleted on master after its branch MERGED is not shown — a merged branch's tip is an ancestor of master's, never a source"
   },
   {
     "name": "backlog #862: a review worktree's copy read as a new ask",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "if ASK_REVIEW_COPY in p + \"/\" or",
-        "if \"\\0\" in p + \"/\" or"
+        "if ASK_REVIEW_COPY not in c[\"path\"] + \"/\"]",
+        "if \"\\0\" not in c[\"path\"] + \"/\"]"
       ]
     ],
     "expect": "⭐ backlog #862: a worktree's UNCOMMITTED ask is shown, in that worktree; a review worktree's is not"
   },
   {
-    "name": "backlog #862: the other worktrees' uncommitted asks not read",
+    "name": "backlog #862: R1-CX-2 another worktree's changed files never read",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "uncommitted(pathlib.Path(p), where, ASK_WORKTREE, None)",
-        "None"
+        "names = sorted(n for n in changed if not os.path.basename(n).startswith(\".\"))",
+        "names = []"
       ]
     ],
-    "expect": "⭐ backlog #862: a worktree's UNCOMMITTED ask is shown, in that worktree; a review worktree's is not"
+    "expect": "⭐ backlog #862 R1-CX-2: a worktree's UNCOMMITTED copy is read although its bytes match an old blob — here its answer answers the ask its branch's tip still holds open"
+  },
+  {
+    "name": "backlog #862: R1-CL-5 a dotfile in another worktree's store read as a stray name",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if not os.path.basename(n).startswith(\".\"))",
+        "if True)"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CL-5: a dotfile in another worktree's store is ignored; any other stray name there is still NOT READ, named"
   },
   {
     "name": "backlog #862: a ref git cannot parse is not a problem (`git refs verify` ignored)",
@@ -8555,12 +8588,100 @@
     "expect": "⭐ backlog #862: a ref whose commit is missing is NOT READ, naming it — never 'nothing waits on you' (control: with every ref readable and no open ask, the section says nothing waits)"
   },
   {
+    "name": "backlog #862: no origin/master read silently as an empty master",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if rc != 0 or not out.strip():\n            problems.append(f\"origin/master's asks NOT READ",
+        "        if False:\n            problems.append(f\"origin/master's asks NOT READ"
+      ]
+    ],
+    "expect": "backlog #862: with no origin/master to read, its asks are NOT READ, named — never 'nothing waits on you'"
+  },
+  {
+    "name": "backlog #862: R1-CX-4 a branch's blob decoded lossily before the validator",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "got = (held[oid], len(held[oid]), None)",
+        "got = (held[oid].decode(\"utf-8\", \"replace\").encode(), len(held[oid]), None)"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CX-4: a branch's ask that is not UTF-8 is NOT READ, named with its branch — never read as answered through a lossy decode"
+  },
+  {
+    "name": "backlog #862: R1-CL-1 the page's fetch brings origin/master alone, not origin's branch heads",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "ASK_FETCH_REFSPEC = \"+refs/heads/*:refs/remotes/origin/*\"",
+        "ASK_FETCH_REFSPEC = \"master\""
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CL-1: an ask on a branch pushed to origin from another clone is shown, on that branch — the page's fetch brings origin's branch heads"
+  },
+  {
+    "name": "backlog #862: R1-CL-1 a failed fetch not a problem (the refs this clone holds read as current)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if fetch_why:\n        problems.append(",
+        "    if False:\n        problems.append("
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CL-1: a FAILED fetch is NOT READ 'origin branches not refreshed' — never the refs this clone holds read as current"
+  },
+  {
+    "name": "backlog #862: R1-CL-3 the worktree pass waited on past the deadline",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "worker.join(max(0.0, left()))",
+        "worker.join()"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CX-5/R1-CL-3: with every git call and a worktree's filesystem hanging, the page is built within the pass's ONE deadline (+1.5 s) and the unread sources are NOT READ, named"
+  },
+  {
+    "name": "backlog #862: R1-CL-3 a worktree not read by the deadline not named",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if unread:\n        problems.append(late(",
+        "    if False:\n        problems.append(late("
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CX-5/R1-CL-3: with every git call and a worktree's filesystem hanging, the page is built within the pass's ONE deadline (+1.5 s) and the unread sources are NOT READ, named"
+  },
+  {
+    "name": "backlog #862: R1-CX-5 the blobs read past the deadline (the batch's deadline check dropped)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if sources and left() <= 0:\n        problems.append(late(\"the branches' asks\"))",
+        "    if False:\n        problems.append(late(\"the branches' asks\"))"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CX-5: a pass past its deadline once the refs are listed starts no `git cat-file` — the branches' asks are NOT READ, named"
+  },
+  {
+    "name": "backlog #862: R1-CX-5 the collect call site's deadline not shared with the fetch (a fresh budget after it)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "deadline=asks_deadline, fetch_why=fetch_why)",
+        "deadline=None, fetch_why=fetch_why)"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R1-CX-5: the ONE deadline covers the page's fetch too — a fetch past it leaves the branches' asks NOT READ, named, never a fresh budget after it"
+  },
+  {
     "name": "backlog #862: collect never reads the other branches and worktrees (call site severed)",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "copies, root_hashes, more = ask_copies(main, root, src.get(\"checkouts\"), src.get(\"checkouts_error\"), run)",
-        "copies, root_hashes, more = {}, {}, []"
+        "copies, more = ask_copies(main, root,",
+        "copies, more = (lambda *a, **k: ({}, []))(main, root,"
       ]
     ],
     "expect": "⭐ backlog #862: a ref whose commit is missing is NOT READ, naming it — never 'nothing waits on you' (control: with every ref readable and no open ask, the section says nothing waits)"
@@ -8570,8 +8691,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "problems = list(problems) + more + more2",
-        "problems = list(problems)"
+        "problems = list(problems) + more\n",
+        "problems = list(problems)\n"
       ]
     ],
     "expect": "⭐ backlog #862: a ref whose commit is missing is NOT READ, naming it — never 'nothing waits on you' (control: with every ref readable and no open ask, the section says nothing waits)"
