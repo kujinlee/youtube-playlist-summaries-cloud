@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 493 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 496 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1732,7 +1732,13 @@ def stop_identity(root: pathlib.Path, port: int, ident: dict) -> str:
 #     end reaches it; it ends at its own timeout.
 #  B5 `ps` failing persistently is a red last check (r2 G3), and such a server is never signalled.
 #  B6 a stamp is the start time to the second plus the command line: a reused pid with both equal is not told apart.
+#  B7 (Codex r1 H2) between the "alive" observation and `os.killpg` there is no atomic check-and-signal on macOS
+#     (no pidfd): a server that exits, is reaped, and whose pid is taken by a NEW process that makes itself a group
+#     leader, all inside that interval, would receive the signal. A server this process forked itself cannot: it is
+#     an unreaped child, so its pid stays held until this process waits on it. A CLI child's server is reaped by
+#     launchd, so for it the window is open (microseconds; not reproduced, only interleaved by a mock).
 CLAIM_ENV = "EXPLAINER_SERVE_CLAIM"
+CLAIMS_ROOT_ENV = "EXPLAINER_SERVE_CLAIMS_ROOT"     # Codex r1 H1: where every shard's `suite_servers()` claims
 _CLAIM_TLS = threading.local()     # .path: the claim file an IN-PROCESS start on this thread writes (suite_servers)
 _SUITE_SERVERS: list = []     # every `Server` a start in this process made
 SUITE_STOP_WAIT = 5.0         # seconds a server gets to end itself after its signed stop, before its group is ended
@@ -1786,7 +1792,8 @@ def end_group(server: Server) -> str:
     """End `server`'s process group: SIGTERM, then SIGKILL, each sent only directly after an observation that said
     "alive" — never to a pid that is now another process, or one `ps` cannot check. Returns the last observation.
     It is a session leader (`setsid`), so its group is its own; BOUND B4: a runner it started through `run_in_group`
-    has its OWN session (`start_new_session=True`), so the group end does not reach it — it ends at its timeout."""
+    has its OWN session (`start_new_session=True`), so the group end does not reach it — it ends at its timeout.
+    BOUND B7: the observation and the signal are two calls, not one (Codex r1 H2)."""
     last = observe(server)
     for sig in (signal.SIGTERM, signal.SIGKILL):
         if last != "alive":
@@ -1859,6 +1866,38 @@ def write_claim(path: str, pid: int, token: str, stamp: str) -> "str | None":
     return None
 
 
+def claim_child(claim: str, pid: int, token: str) -> "str | None":
+    """The start's parent, right after its fork: stamp the child and write its claim. None when claimed; else why
+    not, and the child is already reaped. Codex r1 H3: ANY exit that wrote no claim — a KeyboardInterrupt in the
+    stamp included — reaps the child first, so no forked server is ever left unclaimed and running."""
+    claimed = False
+    try:
+        stamp = process_stamp(pid)
+        why = write_claim(claim, pid, token, stamp) if stamp else "ps could not stamp it"
+        claimed = why is None
+        return why
+    finally:
+        if not claimed:
+            reap_child(pid)
+
+
+def sweep_claims(root: "str | pathlib.Path") -> list:
+    """Codex r1 H1: what a KILLED shard left. Every claim still under `root` (a shard's `suite_servers()` removes its
+    own claims when its block unwinds, so only a shard that never unwound leaves one) is ended without a signed stop:
+    `[(pid, found, left)]` per claim, `leak_reason`'s input. A claim that cannot be read is `(0, "unreadable", why)`
+    — reported, never signalled."""
+    out = []
+    for path in sorted(pathlib.Path(root).glob("*/claim-*")):
+        try:
+            got = read_claim(path)
+        except RuntimeError as e:
+            out.append((0, "unreadable", str(e)))
+            continue
+        if got is not None:
+            out.append((got[0], *end_server(Server(got[0], got[1], got[2], "", 0), None)))
+    return out
+
+
 def read_claim(path: "str | pathlib.Path") -> "tuple[int, str, str] | None":
     """PURE but for the read. The (pid, token, stamp) a start's parent claimed in `path`, or None when there is no
     claim (a start that forked nothing: refused, already serving). A claim that is there but malformed — an empty
@@ -1887,7 +1926,7 @@ def suite_servers(ask=signed_stop, registry=None):
     registry = _SUITE_SERVERS if registry is None else registry
     started: list = []
     lock = threading.Lock()
-    claims = pathlib.Path(tempfile.mkdtemp(prefix="serve-claims-"))
+    claims = pathlib.Path(tempfile.mkdtemp(prefix="serve-claims-", dir=os.environ.get(CLAIMS_ROOT_ENV) or None))
     issued = [0]
 
     def start(launch, root, port):
@@ -3533,10 +3572,8 @@ def start() -> int:
         # parent still holds its unreaped child, so the stamp names that child. A stamp `ps` cannot give, or a claim
         # that cannot be written: reap the child — no claimed server is ever unstamped.
         if claim:
-            stamp = process_stamp(pid)
-            why = write_claim(claim, pid, SERVE_TOKEN, stamp) if stamp else "ps could not stamp it"
+            why = claim_child(claim, pid, SERVE_TOKEN)
             if why:
-                reap_child(pid)
                 left = forget_own(ROOT, PORT, pid, SERVE_TOKEN)
                 print(f"FAIL: forked pid {pid} but could not claim it in {claim} ({why}); reaped it. NOT RUNNING."
                       + (f" ⚠ Its record was NOT removed: {left}." if left else ""))
@@ -5847,12 +5884,16 @@ def _run_shards() -> int:
         return 1
     k = SELF_TEST_SHARDS
     files, procs = [], []
+    claims_root = tempfile.mkdtemp(prefix="serve-claims-root-")     # Codex r1 H1: every shard claims under it
+    shard_env = {**os.environ, CLAIMS_ROOT_ENV: claims_root}
+    swept: list = []
     try:
         for i in range(k):
             fo, fe = tempfile.TemporaryFile("w+"), tempfile.TemporaryFile("w+")
             files.append((fo, fe))
             procs.append(subprocess.Popen([sys.executable, str(pathlib.Path(__file__).resolve()), SHARD_FLAG,
-                                           f"{i}/{k}@{os.getpid()}"], stdin=subprocess.DEVNULL, stdout=fo, stderr=fe))
+                                           f"{i}/{k}@{os.getpid()}"], stdin=subprocess.DEVNULL, stdout=fo, stderr=fe,
+                                          env=shard_env))
         results = []
         for p, (fo, fe) in zip(procs, files):
             rc = p.wait()
@@ -5861,11 +5902,18 @@ def _run_shards() -> int:
             results.append((rc, fo.read(), fe.read()))
     finally:
         end_shards(procs, SHARD_WATCHDOG_GRACE)     # backlog #863 P6-1: an interrupted suite lets its shards unwind
-        for fo, fe in files:
-            fo.close()
-            fe.close()
+        try:
+            swept = sweep_claims(claims_root)      # Codex r1 H1: end what a KILLED shard's servers left running
+        finally:
+            import shutil
+            shutil.rmtree(claims_root, ignore_errors=True)
+            for fo, fe in files:
+                fo.close()
+                fe.close()
     so, se, passed, ran, not_run, problem, rc = merge_shards(results)
     leak = shard_leak_reason(results)     # backlog #863: each shard checked its own servers last
+    if leak is None and swept:
+        leak = "a killed shard left claimed servers: " + (leak_reason(swept) or "every one already gone")
     if leak is not None:
         print(f"  [FAIL] {LEAK_CASE}: {leak}")
     post_ok, post_ran = (leak is None) * 1, 1
@@ -8996,6 +9044,88 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#863 P6 the claim round-trips as {pid, token, stamp}; missing is None, malformed raises, a rewrite is refused, "
              "and a claim path in a missing directory is refused with its reason",
              lambda: _equal_or_say(_claim_round_trip(), (None, True, True, (12, "tk", "st"), None, ["raised"] * 4)))
+
+        # ── Codex r1 H3: the parent's claim after the fork reaps its child on ANY exit that wrote no claim — an
+        # interrupt in the stamp, and ps giving no stamp — and a claimed child is left running. Real children.
+        def _claim_child_paths():
+            real = globals()["process_stamp"]
+            got = []
+            with tempfile.TemporaryDirectory() as t:
+                kept = subprocess.Popen(["sleep", "30"])
+                try:
+                    claimed = claim_child(os.path.join(t, "kept"), kept.pid, "tk-kept")
+                    got.append((claimed, pid_alive(kept.pid), read_claim(os.path.join(t, "kept"))[:2]
+                                == (kept.pid, "tk-kept")))
+                finally:
+                    with contextlib.suppress(Exception):
+                        kept.kill()
+                        kept.wait(5)
+                for n, stamp_fn in enumerate((lambda pid: "", None)):
+                    child = subprocess.Popen(["sleep", "30"])
+                    if stamp_fn is None:
+                        def stamp_fn(pid):
+                            raise KeyboardInterrupt
+                    globals()["process_stamp"] = stamp_fn
+                    try:
+                        try:
+                            why = claim_child(str(pathlib.Path(t) / f"claim-{n}"), child.pid, "tk")
+                        except KeyboardInterrupt:
+                            why = "interrupted"
+                    finally:
+                        globals()["process_stamp"] = real
+                    got.append((why if why in (None, "interrupted") else "refused", pid_alive(child.pid)))
+                    with contextlib.suppress(Exception):
+                        child.kill()
+                        child.wait(5)
+            return got
+        case("#863 r1 H3 claim_child: a claimed child runs on; a refused or interrupted claim reaps its child",
+             lambda: _equal_or_say(_claim_child_paths(), [(None, True, True), ("refused", False), ("interrupted", False)]))
+
+        # ── Codex r1 H1: suite_servers() claims UNDER the shard's claims root when one is set, so the orchestrator's
+        # sweep can find a killed shard's claims; with none set it claims in the system temp dir.
+        def _claims_under(root):
+            seen = []
+            prev = os.environ.pop(CLAIMS_ROOT_ENV, None)
+            try:
+                if root:
+                    os.environ[CLAIMS_ROOT_ENV] = root
+                with suite_servers(registry=[]) as start:
+                    start(lambda: seen.append(_CLAIM_TLS.path), "/r", 1)
+            finally:
+                os.environ.pop(CLAIMS_ROOT_ENV, None)
+                if prev is not None:
+                    os.environ[CLAIMS_ROOT_ENV] = prev
+            return seen[0]
+
+        def _claims_two_roots():
+            with tempfile.TemporaryDirectory() as t:
+                return (_claims_under(t).startswith(t + os.sep), _claims_under(None).startswith(t + os.sep))
+        case("#863 r1 H1 suite_servers claims under the claims root when one is set, and not under it otherwise",
+             lambda: _equal_or_say(_claims_two_roots(), (True, False)))
+
+        # ── Codex r1 H1: sweep_claims ends what a killed shard left — every claim under the root, a live server
+        # ended (group), a malformed claim reported and never signalled, a dead pid gone. One root, three claims.
+        def _sweep_three():
+            with tempfile.TemporaryDirectory() as t:
+                live = subprocess.Popen(["sleep", "30"], start_new_session=True)
+                dead = subprocess.Popen(["true"])
+                dead.wait()
+                try:
+                    for d, body in (("a", {"pid": live.pid, "token": "tk", "stamp": process_stamp(live.pid)}),
+                                    ("b", "not json"), ("c", {"pid": dead.pid, "token": "tk", "stamp": "st"})):
+                        (pathlib.Path(t) / d).mkdir()
+                        (pathlib.Path(t) / d / "claim-1").write_text(body if isinstance(body, str)
+                                                                    else json.dumps(body) + "\n")
+                    got = sweep_claims(t)
+                    live.wait(5)
+                    return [(r[0] == live.pid, r[1], r[2]) if i == 0 else (r[1], r[2] if r[1] != "unreadable"
+                                                                         else "why") for i, r in enumerate(got)]
+                finally:
+                    with contextlib.suppress(Exception):
+                        live.kill()
+                        live.wait(5)
+        case("#863 r1 H1 sweep_claims ends a killed shard's live server, reports a malformed claim, and finds a dead one gone",
+             lambda: _equal_or_say(_sweep_three(), [(True, "alive", "gone"), ("unreadable", "why"), ("gone", "gone")]))
 
         # ── backlog #863: observe reads ONE server — this process with its own stamp is "alive", the same pid under
         # another stamp is "gone" (a reused pid), and a freed pid is "gone". Three distinct servers, one call each.
