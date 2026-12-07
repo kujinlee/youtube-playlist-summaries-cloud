@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 751 cases
+    python3 scripts/ci-capacity.py --self-test  # 762 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -107,6 +107,7 @@ from typing import Callable, NamedTuple, Optional
 # `-c` racer, another guard's import) has no `scripts/` on its path, so it is APPENDED: nothing it already finds moves.
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))
+import bounded_read  # noqa: E402 - r1 fold (R1-M1): the post hook's stdin is read under its byte AND time bound
 import suite_stop  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -2293,7 +2294,7 @@ def _advice(verdict: str, starts: list, runs: list, prs: list, run: Run) -> list
 
 def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holder: str,
              tool_use_id: Optional[str], override: bool, limit: int, prs: Callable = lambda: [],
-             advice: Optional[Callable] = None) -> tuple:
+             advice: Optional[Callable] = None, skip_ci: Callable = lambda sha: False) -> tuple:
     """(verdict, reservation ids, lines) for the starts of one command, decided under the lock (P16), every time from
     FRESH reads: r2 fold (R2-CX-B1) removed the shortcut that admitted, unread, a push the pre-lock pass had not
     counted when no held `pr-create` named its branch; under the lock a pull request may have appeared for it.
@@ -2320,14 +2321,15 @@ def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holde
             if s.kind not in _NO_RESERVATION:
                 provisional.append(Reservation(secrets.token_hex(8), holder, s.kind, s.branch, s.sha, s.run_id,
                                                seen, tool_use_id, now))
-        records[:] = _pending_records(starts, tool_use_id, now, runs)
+        records[:], said = _pending_records(starts, tool_use_id, now, runs, skip_ci)
+        notes.extend(said)
         lines = [f"CI capacity: admitted over the limit because {OVERRIDE}=1 was used"] if over else []
         return ("ADMIT", [r.id for r in provisional], lines), (live + provisional if provisional else None)
 
     def after(d):
         if records:
             try:
-                _add_pending(d / PENDING, records, now)
+                notes.extend(_add_pending(d / PENDING, records, now))
             except CannotRun as exc:                              # never a deny: the push itself is admitted
                 ids = ", ".join(str(i) for r in records for i in r["run_ids"])
                 notes.append(f"CI capacity: run(s) {ids} will NOT be cancelled after this push (the pending-cancel "
@@ -2401,7 +2403,8 @@ def _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_ym
         return classify(command, cwd, latest[0], runs, under_lock, ci_yml=ci_yml, home=home, start=start)
     return _outcome(common_dir(cwd if start is None else start, run), now, read=lambda: gh_runs(run), starts_of=starts_of,
                     holder=holder, tool_use_id=tool_use_id, override=override, limit=limit, prs=lambda: latest[0],
-                    advice=lambda verdict, starts, runs: _advice(verdict, starts, runs, latest[0], run))
+                    advice=lambda verdict, starts, runs: _advice(verdict, starts, runs, latest[0], run),
+                    skip_ci=lambda sha: _skips_ci(cwd, sha, run))
 
 
 def _opts(argv: list, names: tuple) -> Optional[dict]:
@@ -2862,45 +2865,105 @@ PENDING_TTL_S = 600
 _PENDING_KEYS = ("tool_use_id", "branch", "sha", "remote", "run_ids", "at")
 
 
-def _pending_records(starts, tool_use_id: Optional[str], now: float, runs: list) -> list:
-    """The records an admitted command writes: one per push start that replaces a run; none without a tool_use_id.
+# GitHub's skip instructions: a push whose head commit message carries one starts no pull_request run.
+_SKIP_MARKERS = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]")
+
+
+def _skips_ci(cwd: str, sha: str, run: Run) -> Optional[bool]:
+    """r1 fold (R1-L4): whether `sha`'s commit message carries a skip-CI marker; None when git cannot say."""
+    try:
+        rc, out, _ = run(["git", "-C", cwd, "log", "-1", "--format=%B", sha])
+    except Exception:                                            # noqa: BLE001 - a raise is "cannot say"
+        return None
+    if rc != 0:
+        return None
+    return any(m in out.lower() for m in _SKIP_MARKERS)
+
+
+def _pending_records(starts, tool_use_id: Optional[str], now: float, runs: list,
+                     skip_ci: Callable = lambda sha: False) -> tuple:
+    """(records, lines) for an admitted command: one record per push start that replaces a run; none without a
+    tool_use_id.
     r1 fold (R1-B1): a run whose headSha IS the pushed sha (or whose sha is not in `runs`) is never recorded. When
     the remote already has that sha the push is up to date (or rejected) and starts nothing, so cancelling that run
     would leave the pull request with no run at all. Task 3's `replaces` is left as it is: the decision still counts
-    such a push as replacing (over-counting nothing), only the cancel is withheld."""
+    such a push as replacing (over-counting nothing), only the cancel is withheld.
+    r1 fold (R1-L4): a head commit carrying a skip-CI marker starts no run, so nothing is recorded; when git cannot
+    read the message nothing is recorded either. Either way a line names the runs left in flight."""
     if tool_use_id is None:
-        return []
+        return [], []
     sha_of = {r.id: r.sha for r in runs}
-    out = []
+    out, lines = [], []
     for s in starts:
         if not (s.kind == "push" and s.replaces and s.branch and s.sha):
             continue
         ids = sorted(i for i in s.replaces if sha_of.get(i) not in (None, s.sha))
-        if ids:
-            out.append({"tool_use_id": tool_use_id, "branch": s.branch, "sha": s.sha, "remote": "origin",
-                        "run_ids": ids, "at": now})
-    return out
+        if not ids:
+            continue
+        skip = skip_ci(s.sha)
+        if skip is not False:
+            named = ", ".join(str(i) for i in ids)
+            lines.append(f"CI capacity: run(s) {named} will NOT be cancelled after this push: "
+                         + (f"its head commit {s.sha[:12]} carries a skip-CI marker, so it starts no run to replace "
+                            "them." if skip else
+                            f"the message of its head commit {s.sha[:12]} could not be read to rule out a skip-CI "
+                            "marker; once the push's own run starts, cancel by hand: gh run cancel <id>."))
+            continue
+        out.append({"tool_use_id": tool_use_id, "branch": s.branch, "sha": s.sha, "remote": "origin",
+                    "run_ids": ids, "at": now})
+    return out, lines
 
 
-def _load_pending(path: Path) -> list:
-    """The pending-cancel records; an absent file is none; anything unreadable is CannotRun naming the file."""
+def _valid_record(r: object) -> bool:
+    return (isinstance(r, dict) and set(r) == set(_PENDING_KEYS)
+            and all(isinstance(r[k], str) and r[k] for k in ("tool_use_id", "branch", "sha", "remote"))
+            and isinstance(r["run_ids"], list) and bool(r["run_ids"])
+            and all(type(i) is int for i in r["run_ids"]) and type(r["at"]) in (int, float))
+
+
+def _named(rec: dict) -> str:
+    return ", ".join(str(i) for i in rec["run_ids"])
+
+
+def _load_pending(path: Path) -> tuple:
+    """(records, lines). An absent file is none. r1 fold (R1-L1): a malformed record is DROPPED with a line, never a
+    wedge: a file that is not a JSON list drops everything with one line, a record without exactly the keys and
+    types drops that record. Only an OS error reading the file is CannotRun naming it."""
     try:
-        rows = json.loads(path.read_text())
+        raw = path.read_bytes()
     except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as exc:
+        return [], []
+    except OSError as exc:
         raise CannotRun(f"the pending-cancel file {path} cannot be read ({' '.join(str(exc).split())[:120]})") from None
-    if not isinstance(rows, list) or not all(isinstance(r, dict) and set(r) == set(_PENDING_KEYS) for r in rows):
-        raise CannotRun(f"the pending-cancel file {path} is not a list of records with exactly the keys "
-                        f"{', '.join(_PENDING_KEYS)}")
-    return rows
+    lost = ("; any run it named will NOT be cancelled — check with python3 scripts/ci-capacity.py --status and "
+            "cancel by hand: gh run cancel <id>.")
+    try:
+        rows = json.loads(raw.decode("utf-8"))
+    except ValueError as exc:
+        return [], [f"CI capacity: the pending-cancel file {path} is not JSON ({' '.join(str(exc).split())[:80]}); "
+                    f"it was dropped{lost}"]
+    if not isinstance(rows, list):
+        return [], [f"CI capacity: the pending-cancel file {path} is not a list; it was dropped{lost}"]
+    good = [r for r in rows if _valid_record(r)]
+    bad = len(rows) - len(good)
+    return good, ([f"CI capacity: {bad} malformed record(s) in the pending-cancel file {path} were dropped (not "
+                   f"exactly the keys {', '.join(_PENDING_KEYS)} with their types){lost}"] if bad else [])
+
+
+def _reap(rows: list, now: float) -> tuple:
+    """(fresh records, lines). r1 fold (R1-L3): a record PENDING_TTL_S old is dropped unread WITH a line naming its
+    runs, whichever call it belongs to."""
+    stale = [r for r in rows if now - r["at"] >= PENDING_TTL_S]
+    return ([r for r in rows if now - r["at"] < PENDING_TTL_S],
+            [f"CI capacity: the pending cancel of run(s) {_named(r)} after a push of {r['branch']} is "
+             f"{PENDING_TTL_S} s old or older and was dropped unread; nothing was cancelled." for r in stale])
 
 
 def _save_pending(path: Path, rows: list) -> None:
     tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
     try:
         tmp.write_text(json.dumps(rows, indent=1) + "\n")
-        os.replace(tmp, path)
+        os.replace(tmp, path)                                     # atomic: a reader without the lock sees whole files
     except OSError as exc:
         try:
             tmp.unlink()
@@ -2909,72 +2972,138 @@ def _save_pending(path: Path, rows: list) -> None:
         raise CannotRun(f"the pending-cancel file {path} cannot be written: {exc}") from None
 
 
-def _add_pending(path: Path, records: list, now: float) -> None:
-    """Append records, dropping any already stale (never read again)."""
-    kept = [r for r in _load_pending(path) if now - r["at"] < PENDING_TTL_S]
+def _add_pending(path: Path, records: list, now: float) -> list:
+    """Append records, dropping malformed and stale ones; the lines saying what was dropped."""
+    rows, lines = _load_pending(path)
+    kept, gone = _reap(rows, now)
     _save_pending(path, kept + records)
+    return lines + gone
 
 
-def _take_pending(path: Path, tool_use_id: str, now: float) -> list:
-    """Under the lock: delete and return this call's records; stale records are deleted unread. The file is written
-    only when something left it, so another call's record stays byte-identical."""
-    rows = _load_pending(path)
-    kept = [r for r in rows if now - r["at"] < PENDING_TTL_S and r["tool_use_id"] != tool_use_id]
-    hits = [r for r in rows if now - r["at"] < PENDING_TTL_S and r["tool_use_id"] == tool_use_id]
-    if len(kept) != len(rows):
+def _needs_post(path: Path, tool_use_id: str, now: float) -> bool:
+    """r1 fold (R1-H1), the FAST PATH, read WITHOUT the lock (writes are atomic replaces): False only when the file
+    is absent, or is a JSON list of well-formed records none of which is this call's or stale. Every Bash call's
+    post hook passes here, so nothing else is read and nothing is locked."""
+    try:
+        rows = json.loads(path.read_bytes().decode("utf-8"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    if not isinstance(rows, list):
+        return True
+    return any(not _valid_record(r) or r["tool_use_id"] == tool_use_id or now - r["at"] >= PENDING_TTL_S
+               for r in rows)
+
+
+def _peek_pending(path: Path, tool_use_id: str, now: float) -> tuple:
+    """Under the lock: (this call's records, lines). Malformed and stale records are dropped from the file with a
+    line; this call's records STAY until `_drop_pending` (r1 fold R1-M2: removed only once the cancel's outcome is
+    known). The file is written only when something left it, so another call's record stays byte-identical."""
+    rows, lines = _load_pending(path)
+    fresh, gone = _reap(rows, now)
+    if lines or gone:
+        _save_pending(path, fresh)
+    return [r for r in fresh if r["tool_use_id"] == tool_use_id], lines + gone
+
+
+def _drop_pending(path: Path, tool_use_id: str) -> list:
+    """Under the lock: delete this call's records, once their outcome is known."""
+    rows, lines = _load_pending(path)
+    kept = [r for r in rows if r["tool_use_id"] != tool_use_id]
+    if lines or len(kept) != len(rows):
         _save_pending(path, kept)
-    return hits
+    return lines
 
 
-def _cancel_after(rec: dict, at: str, run: Run) -> list:
-    """The lines for one record: cancel its runs if the push landed, else say why nothing was cancelled."""
-    ids = [int(i) for i in rec["run_ids"]]
-    named = ", ".join(str(i) for i in ids)
+def _cancel_after(rec: dict, at: str, run: Run, event: str = "PostToolUseFailure") -> list:
+    """The lines for one record: cancel its runs if the push landed, else say why nothing was cancelled. Every line
+    that leaves a run in flight names it (r1 fold R1-M2)."""
+    ids = list(rec["run_ids"])
+    named = _named(rec)
     try:
         ls_rc, out, err = run(["git", "-C", at, "ls-remote", rec["remote"], "refs/heads/" + rec["branch"]])
     except Exception as exc:                                     # noqa: BLE001 - a raise is "could not answer"
-        ls_rc, out, err = None, "", _crash(exc)
+        ls_rc, out, err = None, "", (str(exc) if isinstance(exc, CannotRun) else _crash(exc))
     if ls_rc != 0:
         return [f"CI capacity: the cancel was NOT RUN — git ls-remote {rec['remote']} could not answer "
                 f"({' '.join(str(err).split())[:160]}); run(s) {named} left in flight. If the push of "
                 f"{rec['branch']} landed, cancel by hand: gh run cancel <id>."]
     heads = [ln.split("\t")[0] for ln in out.splitlines() if ln.endswith("\trefs/heads/" + rec["branch"])]
     if heads != [rec["sha"]]:
-        return [f"CI capacity: the push of {rec['branch']} did not land ({rec['remote']} has "
-                f"{heads[0][:12] if heads else 'no such branch'}, not {rec['sha'][:12]}); run(s) {named} not "
-                "cancelled."]
+        has = heads[0][:12] if heads else "no such branch"
+        if event == "PostToolUseFailure":
+            return [f"CI capacity: the push of {rec['branch']} did not land ({rec['remote']} has {has}, not "
+                    f"{rec['sha'][:12]}); run(s) {named} not cancelled."]
+        # r1 fold (R1-M3): the call SUCCEEDED but the remote lacks the sha: a backgrounded push may still be running.
+        # The record is dropped (no later hook would read it), so a backgrounded push is never cancelled after.
+        return [f"CI capacity: the outcome of the push of {rec['branch']} is unknown ({rec['remote']} has {has}, not "
+                f"{rec['sha'][:12]}; a backgrounded push may not have finished); run(s) {named} NOT cancelled. If "
+                "it lands, cancel by hand: gh run cancel <id>."]
     lines = []
     for i in ids:
-        crc, _, cerr = run(["gh", "run", "cancel", str(i)])
+        try:
+            crc, _, cerr = run(["gh", "run", "cancel", str(i)])
+        except Exception as exc:                                 # noqa: BLE001 - r1 fold (R1-M2): name the run
+            crc, cerr = None, (str(exc) if isinstance(exc, CannotRun) else _crash(exc))
         lines.append(f"CI capacity: the push of {rec['branch']} landed; cancelled run {i}, the run it replaces."
                      if crc == 0 else
-                     f"CI capacity: run {i} was not cancelled (gh run cancel failed: "
-                     f"{' '.join(str(cerr).split())[:160]}; it may have finished already).")
+                     f"CI capacity: run {i} was NOT cancelled (gh run cancel "
+                     f"{'failed' if crc is not None else 'could not run'}: {' '.join(str(cerr).split())[:160]}; it "
+                     f"may have finished already). If it is still in flight, cancel by hand: gh run cancel {i}.")
     return lines
 
 
-def post_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), now: Optional[float] = None,
-              home: Optional[str] = None) -> str:
+# r1 fold (R1-M2): the post hook's worst case, from the constants, against its 60 s settings timeout (row 19 checks
+# it): bounded_read.STDIN_WAIT (2 s) + POST_DEADLINE_S (15 s, every git and gh call, ONE deadline) + two lock waits
+# (2 x LOCK_DEADLINE_S = 30 s: peek, then drop) = 47 s, 13 s under 60 s.
+POST_DEADLINE_S = 15
+_POST_EVENTS = ("PostToolUse", "PostToolUseFailure")
+
+
+def _post_not_run(why: str) -> str:
+    """An answer for input that names no event: a systemMessage is valid for every hook event."""
+    return json.dumps({"systemMessage": f"ci-capacity --post-hook: NOT RUN — {why}. A run a push replaces may be left "
+                                        "in flight; check with python3 scripts/ci-capacity.py --status."},
+                      ensure_ascii=False)
+
+
+def post_hook(text: str, run_of: Callable = lambda cwd: deadline_run(seconds=POST_DEADLINE_S, cwd=cwd),
+              now: Optional[float] = None, home: Optional[str] = None) -> str:
     """`--post-hook` (Task 11): the PostToolUse or PostToolUseFailure JSON in; the hook's JSON answer out ("" when
-    there is nothing to say). Never raises; a failure is a NOT RUN line."""
-    event = "PostToolUse"
+    there is nothing to say). Never raises; a failure is a NOT RUN line. Registered on EVERY Bash call (r1 fold
+    R1-H1), so a call with no record of its own returns at `_needs_post` after one git call and one small read."""
+    try:
+        d = json.loads(text)
+    except (ValueError, TypeError):
+        d = None
+    if not isinstance(d, dict):
+        return _post_not_run("the hook's input is not a JSON object")
+    event = d.get("hook_event_name") if d.get("hook_event_name") in _POST_EVENTS else "PostToolUse"
+    hits = []
     try:
         ok, command, cwd, tool_use_id, _ = _hook_input(text)
-        try:
-            event = json.loads(text).get("hook_event_name") or event
-        except (ValueError, AttributeError):
-            pass
-        if not ok or tool_use_id is None or cwd is None:
+        if not ok or tool_use_id is None:
             return ""
+        if cwd is None or not os.path.isdir(cwd):                 # r1 fold (R1-L2)
+            raise CannotRun(f"the hook's input names no working directory that exists ({cwd!r})")
         place = Home.of(home)
         at = cwd if place.holds(cwd) else place.top
         run = run_of(at)
         t = time.time() if now is None else now
-        hits = _locked(common_dir(at, run), lambda d: _take_pending(d / PENDING, tool_use_id, t))
-        lines = [ln for rec in hits for ln in _cancel_after(rec, at, run)]
+        common = common_dir(at, run)
+        if not _needs_post(Path(common) / "concurrency" / PENDING, tool_use_id, t):
+            return ""
+        hits, lines = _locked(common, lambda dd: _peek_pending(dd / PENDING, tool_use_id, t))
+        for rec in hits:
+            lines += _cancel_after(rec, at, run, event)
+        if hits:
+            lines += _locked(common, lambda dd: _drop_pending(dd / PENDING, tool_use_id))
     except Exception as exc:                                     # noqa: BLE001 - never a traceback from a hook
-        lines = [f"ci-capacity --post-hook: NOT RUN — {_crash(exc) if not isinstance(exc, CannotRun) else exc}. "
-                 "A run this push replaces may be left in flight; check with python3 scripts/ci-capacity.py --status."]
+        left = f" Run(s) {', '.join(_named(r) for r in hits)} may be left in flight." if hits else \
+            " A run this push replaces may be left in flight."
+        lines = [f"ci-capacity --post-hook: NOT RUN — {_crash(exc) if not isinstance(exc, CannotRun) else exc}."
+                 f"{left} Check with python3 scripts/ci-capacity.py --status."]
     if not lines:
         return ""
     return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(lines)}},
@@ -3378,7 +3507,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 65, read from the workflow", ci_heavy_jobs(ci_text), 65)
+    case("row 9: verify + ci.yml's shard list is 66, read from the workflow", ci_heavy_jobs(ci_text), 66)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -3409,18 +3538,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 65)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 66)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 66
-    case("row 9: a table whose 65 became 66 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 66, workflow 65"])
-    case("row 9: a shard added to ci.yml's list is drift on the 65",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 67
+    case("row 9: a table whose 66 became 67 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 67, workflow 66"])
+    case("row 9: a shard added to ci.yml's list is drift on the 66",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 65, workflow 66"])
+         ["heavy_jobs_per_heavy_run: table 66, workflow 67"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -6004,7 +6133,9 @@ def _task5_cases(case, part: str = "all") -> None:
         class Unbounded(BaseException):
             pass
 
-        def bounded(cmd, secs=8.0):
+        def bounded(cmd, secs=20.0):
+            """r1 fold (R1-L5): 20 s, generous over the 0.3 s lock deadline set below; an alarm timer already set
+            (a harness's own bound) is put back with its remaining time, never cleared."""
             import threading
             if threading.current_thread() is not threading.main_thread():
                 return kind(hk(cmd))
@@ -6012,7 +6143,8 @@ def _task5_cases(case, part: str = "all") -> None:
             def ring(signum, frame):
                 raise Unbounded()
             old = signal.signal(signal.SIGALRM, ring)
-            signal.setitimer(signal.ITIMER_REAL, secs)
+            began = time.monotonic()
+            prev, _ = signal.setitimer(signal.ITIMER_REAL, secs)
             try:
                 return kind(hk(cmd))
             except Unbounded:
@@ -6020,6 +6152,8 @@ def _task5_cases(case, part: str = "all") -> None:
             finally:
                 signal.setitimer(signal.ITIMER_REAL, 0)
                 signal.signal(signal.SIGALRM, old)
+                if prev > 0:
+                    signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             g_["LOCK_DEADLINE_S"] = 0.3
@@ -6033,6 +6167,23 @@ def _task5_cases(case, part: str = "all") -> None:
              got26, [("admit", True, "[]")] * 3)
         case("T5 row 26 (control): the held lock without the override is the NOT RUN deny naming the lock",
              (held[0][0], str(lock) in str(held[0])), ("deny", True))
+        # r1 fold (R1-L5): the bound restores an alarm timer that was already set (a harness's own bound), with its
+        # remaining time, never clears it. The lock is free here, so the hook returns at once.
+        import threading
+        if threading.current_thread() is threading.main_thread():
+            prev_h = signal.signal(signal.SIGALRM, lambda *_: None)
+            signal.setitimer(signal.ITIMER_REAL, 1000.0)
+            try:
+                bounded("gh pr create")
+                left = signal.getitimer(signal.ITIMER_REAL)[0]
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, prev_h)
+        else:
+            left = 999.0
+        fresh(w)
+        case("T5 row 26 (outer timer): an alarm timer set before the bounded call is still armed after it, with its "
+             "remaining time (900-1000 s of 1000 s)", 900.0 < left <= 1000.0, True)
 
         # row 17: the deadlines fit the timeout
         tmo = [h.get("timeout") for h in pre]
@@ -7525,7 +7676,7 @@ def _task11_cases(case, part: str = "all") -> None:
     ci.write_text("name: CI\non:\n  pull_request:\n    branches: [master]\njobs:\n  t:\n    runs-on: ubuntu-latest\n")
     PRS = [{"number": 5, "headRefName": "feat", "headRefOid": "d" * 40, "baseRefName": "master"},
            {"number": 9, "headRefName": "zzz", "headRefOid": "e" * 40, "baseRefName": "master"}]
-    state = {"runs": [], "cancel_rc": 0}
+    state = {"runs": [], "cancel_rc": 0, "cancel_raise": False, "seen": []}
     calls = []
 
     def frun(argv):
@@ -7534,6 +7685,9 @@ def _task11_cases(case, part: str = "all") -> None:
             r = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
             return r.returncode, r.stdout, r.stderr
         if argv[:3] == ["gh", "run", "cancel"]:
+            state["seen"].append(pend_bytes())                     # r1 fold (R1-M2): the file while the cancel runs
+            if state["cancel_raise"]:
+                raise CannotRun(f"the 15s deadline passed before {argv[:3]}")
             rc = state["cancel_rc"]
             return rc, "", (f"cannot cancel a workflow run that is completed (run {argv[3]})" if rc else "")
         if argv[:3] == ["gh", "pr", "list"]:
@@ -7556,18 +7710,18 @@ def _task11_cases(case, part: str = "all") -> None:
         except (OSError, ValueError) as exc:
             return ("unreadable", str(exc))
 
-    def H(cmd, tuid, event="PreToolUse"):
-        return json.dumps({"session_id": "s", "hook_event_name": event, "tool_name": "Bash", "cwd": str(w),
-                           "tool_use_id": tuid, "tool_input": {"command": cmd}})
+    def H(cmd, tuid, event="PreToolUse", cwd=None):
+        return json.dumps({"session_id": "s", "hook_event_name": event, "tool_name": "Bash",
+                           "cwd": str(w) if cwd is None else cwd, "tool_use_id": tuid, "tool_input": {"command": cmd}})
 
     def hk(cmd, tuid, limit=1, now=AT):
         return safe(hook, H(cmd, tuid), run_of=lambda c: frun, now=now, limit=limit, ci_yml=ci, home=str(w))
 
-    def post(cmd, tuid, now=AT + 5, event="PostToolUse"):
+    def post(cmd, tuid, now=AT + 5, event="PostToolUse", cwd=None):
         f = globals().get("post_hook")
         if f is None:
             return ("raised", "NameError", "post_hook is not defined")
-        return safe(f, H(cmd, tuid, event), run_of=lambda c: frun, now=now, home=str(w))
+        return safe(f, H(cmd, tuid, event, cwd), run_of=lambda c: frun, now=now, home=str(w))
 
     def context(out):
         """The post hook's additionalContext lines, or what was wrong with its output."""
@@ -7792,33 +7946,187 @@ def _task11_cases(case, part: str = "all") -> None:
             land()
         case("T11 row 14: a dry-run (--dry-run, -n) with its run in flight writes no record",
              got14, [("--dry-run", []), ("-n", [])])
+
+        # row 15 (r1 fold R1-H1): a spelling WITHOUT the word push (pu''sh: the shell joins pu and sh) is a push the pre
+        # hook READS and records, so every post registration must reach it: no `if` on either entry filters it out, and
+        # its record is consumed. (pu$'\x73'h is no example: the pre hook cannot read $'...' and records nothing.)
+        import fnmatch
+        spell = "git pu''sh origin feat"
+        state["runs"] = [row(90, "feat")]
+        fresh()
+        commit(w, "r15")
+        hk(spell, "t15")
+        rec15 = [r.get("run_ids") for r in pending() if isinstance(r, dict)]
+        land()
+        del calls[:]
+        post(spell, "t15")
+        live = json.loads((ROOT / ".claude" / "settings.json").read_text())
+        regs = [h.get("if") for ev in ("PostToolUse", "PostToolUseFailure") for grp in live["hooks"].get(ev, [])
+                if grp.get("matcher") == "Bash" for h in grp["hooks"] if "ci-capacity-post.sh" in h.get("command", "")]
+        missed = [f for f in regs if f is not None and not (f.startswith("Bash(") and f.endswith(")")
+                                                            and fnmatch.fnmatchcase(spell, f[5:-1]))]
+        case("T11 row 15: a push spelled without the word push (git pu''sh) is recorded, NO post registration's "
+             "`if` filters it out, and its post hook cancels run 90 and consumes the record",
+             (rec15, len(regs), missed, cancels(), pending()), ([[90]], 2, [], [["gh", "run", "cancel", "90"]], []))
+
+        # row 16 (r1 fold R1-M3): PostToolUse (the call SUCCEEDED) but origin does not have the sha yet (a backgrounded
+        # push still running): the outcome is UNKNOWN, never "did not land"; nothing cancelled, the run is named.
+        fresh()
+        commit(w, "r16")
+        hk(cmd, "t16")
+        del calls[:]
+        lines16 = context(post(cmd, "t16", event="PostToolUse"))
+        case("T11 row 16: a PostToolUse whose push has not reached origin (backgrounded): ONE line saying the outcome "
+             "is unknown and run 90 was NOT cancelled (never 'did not land'); no cancel; the record is gone",
+             (isinstance(lines16, list) and len(lines16) == 1 and "unknown" in lines16[0]
+              and "NOT cancelled" in lines16[0] and "90" in lines16[0] and "did not land" not in lines16[0],
+              cancels(), pending()), (True, [], []))
+        land()
+
+        # row 17 (r1 fold R1-M2): the cancel itself RAISES (the deadline passed): the line names run 90 and says to
+        # cancel it by hand; the record is gone (its outcome is known: not cancelled)
+        fresh()
+        commit(w, "r17")
+        hk(cmd, "t17")
+        land()
+        state["cancel_raise"] = True
+        try:
+            lines17 = context(post(cmd, "t17"))
+        finally:
+            state["cancel_raise"] = False
+        case("T11 row 17: gh run cancel RAISES (deadline): a line names run 90 and 'gh run cancel 90' to run by hand; "
+             "the record is gone",
+             (isinstance(lines17, list) and any("90" in x and "gh run cancel 90" in x for x in lines17), pending()),
+             (True, []))
+
+        # row 18 (r1 fold R1-M2): the record is removed only AFTER the cancel's outcome is known: while gh run cancel
+        # runs, the file still holds it; afterwards it is gone
+        fresh()
+        commit(w, "r18")
+        hk(cmd, "t18")
+        land()
+        state["seen"] = []
+        post(cmd, "t18")
+        during = [b is not None and b"t18" in b for b in state["seen"]]
+        case("T11 row 18: while gh run cancel 90 runs the record is still in the file; after the post hook it is gone",
+             (during, pending()), ([True], []))
+
+        # row 20 (r1 fold R1-L1): a malformed record is dropped with a line and never wedges either hook
+        other = {"tool_use_id": "t-o", "branch": "zzz", "sha": "f" * 40, "remote": "origin", "run_ids": [80], "at": AT}
+        fresh()
+        (common / PENDING_FILE).write_text(json.dumps([{"tool_use_id": "x"}, other]))
+        lines20 = context(post(cmd, "t20"))
+        left20 = pending()
+        fresh()
+        (common / PENDING_FILE).write_text("{not json")
+        commit(w, "r20")
+        out20 = hk(cmd, "t20b")
+        ids20 = [(r.get("tool_use_id"), r.get("run_ids")) for r in pending() if isinstance(r, dict)]
+        land()
+        case("T11 row 20: a malformed record is dropped with a line naming it, the well-formed one stays; an "
+             "unparseable file is dropped and the next push still writes its record",
+             (isinstance(lines20, list) and any("malformed" in x for x in lines20), left20,
+              "NOT written" in str(out20), ids20),
+             (True, [other], False, [("t20b", [90])]))
+
+        # row 21 (r1 fold R1-L2): a working directory that does not exist, or a stdin that is not the hook's JSON, is
+        # NOT RUN (never silence)
+        lines21 = context(post(cmd, "t21", cwd=str(T / "gone")))
+        printed21 = []
+        rc21 = safe(main, ["--post-hook"], run=frun, stdin_text="", now=AT + 5, out=printed21.append)
+        case("T11 row 21: a missing cwd prints a NOT RUN line; an empty (unreadable) stdin through main prints a NOT "
+             "RUN systemMessage and exits 0",
+             (isinstance(lines21, list) and any("NOT RUN" in x for x in lines21), rc21,
+              any("NOT RUN" in x and "systemMessage" in x for x in printed21)), (True, 0, True))
+
+        # row 22 (r1 fold R1-L3): THIS call's record is stale (700 s): dropped with a line naming run 90, no cancel
+        fresh()
+        commit(w, "r22")
+        hk(cmd, "t22")
+        land()
+        del calls[:]
+        lines22 = context(post(cmd, "t22", now=AT + 700))
+        case("T11 row 22: this call's record is 700 s old: a line names run 90 as dropped unread; no cancel; gone",
+             (isinstance(lines22, list) and any("90" in x and "dropped" in x for x in lines22), cancels(), pending()),
+             (True, [], []))
+
+        # row 23 (r1 fold R1-L4): the pushed head commit's message carries a skip-CI marker, so the push starts no run
+        # to replace run 90: no record, and a line says why
+        got23 = []
+        for marker in ("[skip ci]", "[ci skip]"):
+            fresh()
+            (w / "r23.txt").write_text(marker + "\n")
+            g(w, "add", "r23.txt")
+            g(w, "commit", "-q", "-m", f"r23 {marker}")
+            out23 = hk(cmd, "t23")
+            got23.append((marker, pending(), "skip" in str(out23).lower()))
+            land()
+        case("T11 row 23: a head commit whose message carries [skip ci] / [ci skip] writes no record, and says so",
+             got23, [("[skip ci]", [], True), ("[ci skip]", [], True)])
     finally:
         if saved_repo is not None:
             os.environ["GH_REPO"] = saved_repo
 
-    # rows 10-11: the post hook is registered under PostToolUse AND PostToolUseFailure, for Bash(*push*)
+    # rows 10-11: the post hook is registered under PostToolUse AND PostToolUseFailure, on EVERY Bash call (r1 fold
+    # R1-H1: no `if`, so a push spelled without the word push still reaches it)
     settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
 
     def entries(event, name):
         return [(h.get("if"), h.get("timeout")) for grp in settings["hooks"].get(event, [])
                 if grp.get("matcher") == "Bash" for h in grp["hooks"]
                 if h.get("command") == f'bash "${{CLAUDE_PROJECT_DIR:-.}}"/.claude/hooks/run-hook.sh {name}']
-    case("T11 row 10: ONE PostToolUse Bash entry runs run-hook.sh ci-capacity-post.sh with if Bash(*push*)",
-         entries("PostToolUse", "ci-capacity-post.sh"), [("Bash(*push*)", 60)])
-    case("T11 row 11: the same wrapper is registered ONCE under PostToolUseFailure for Bash(*push*), and the "
+    case("T11 row 10: ONE PostToolUse Bash entry runs run-hook.sh ci-capacity-post.sh, with NO if",
+         entries("PostToolUse", "ci-capacity-post.sh"), [(None, 60)])
+    case("T11 row 11: the same wrapper is registered ONCE under PostToolUseFailure, with NO if, and the "
          "ci-capacity-fail.sh entry is kept",
          (entries("PostToolUseFailure", "ci-capacity-post.sh"), entries("PostToolUseFailure", "ci-capacity-fail.sh")),
-         ([("Bash(*push*)", 60)], [(None, 60)]))
+         ([(None, 60)], [(None, 60)]))
     wrapper = ROOT / ".claude" / "hooks" / "ci-capacity-post.sh"
     case("T11 row 10: the wrapper exists and passes stdin to --post-hook",
          wrapper.exists() and "--post-hook" in wrapper.read_text(), True)
+
+    # row 19 (r1 fold R1-M2): the post hook's worst case fits under its settings timeout with margin
+    import bounded_read
+    budget = [h.get("timeout") for ev in ("PostToolUse", "PostToolUseFailure")
+              for grp in settings["hooks"].get(ev, []) for h in grp["hooks"]
+              if "ci-capacity-post.sh" in h.get("command", "")]
+    worst = bounded_read.STDIN_WAIT + globals().get("POST_DEADLINE_S", INVOCATION_DEADLINE_S) + 2 * LOCK_DEADLINE_S
+    case("T11 row 19: stdin wait + the post deadline + two lock waits is at least 10 s under every post entry's "
+         "timeout", (budget, [b is not None and worst + 10 <= b for b in budget]), ([60, 60], [True, True]))
+
+    # row 24 (r1 fold R1-M1): a stdin pipe held OPEN: --post-hook still finishes within the bound and prints NOT RUN
+    t0 = time.monotonic()
+    proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--post-hook"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:                                                          # wait(), not communicate(): that CLOSES stdin
+        proc.wait(timeout=10)
+        secs, said = time.monotonic() - t0, proc.stdout.read().decode("utf-8", "replace")
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        secs, said = None, "killed after 10 s"
+    finally:
+        for f in (proc.stdin, proc.stdout, proc.stderr):
+            f.close()
+    case("T11 row 24: --post-hook with stdin held open exits within 8 s and prints a NOT RUN systemMessage",
+         (secs is not None and secs < 8, "NOT RUN" in said and "systemMessage" in said), (True, True))
     shutil.rmtree(T, ignore_errors=True)
 
 
 def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None,
          out=print) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] in (["--hook"], ["--fail-hook"], ["--post-hook"]):
+    if argv[:1] == ["--post-hook"]:
+        # r1 fold (R1-M1): bounded in bytes AND time; an unreadable stdin is a NOT RUN line, never a hang or silence
+        if stdin_text is None:
+            data, why = bounded_read.read_stream(sys.stdin)
+            stdin_text = None if data is None else data.decode("utf-8", "replace")
+        answer = _post_not_run(why) if stdin_text is None else \
+            post_hook(stdin_text, now=now, **({"run_of": lambda cwd: run} if run is not None else {}))
+        if answer:
+            out(answer)
+        return 0                                                 # a Post hook never blocks (Task 11)
+    if argv[:1] in (["--hook"], ["--fail-hook"]):
         try:
             text = sys.stdin.read() if stdin_text is None else stdin_text
         except Exception as exc:                                 # noqa: BLE001 - an unreadable stdin still answers
@@ -7827,12 +8135,6 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
             if text is not None:
                 fail_hook(text, now=now)
             return 0                                             # a PostToolUseFailure hook never blocks
-        if argv[0] == "--post-hook":
-            answer = post_hook(text, now=now, **({"run_of": lambda cwd: run} if run is not None else {})) \
-                if text is not None else ""
-            if answer:
-                out(answer)
-            return 0                                             # a Post hook never blocks (Task 11)
         if text is None:
             answer = json.dumps(_answer_of("unknown", "CANNOT", False, [], why), ensure_ascii=False)
         else:

@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 65"
+      "row 9: a shard added to ci.yml's list is drift on the 66"
     ]
   },
   {
@@ -4438,6 +4438,136 @@
     ],
     "expect": [
       "T11 row 14: a dry-run (--dry-run, -n) with its run in flight writes no record"
+    ]
+  },
+  {
+    "name": "t11-r1-the lockless fast path never sees a record",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    try:\n        rows = json.loads(path.read_bytes().decode(\"utf-8\"))\n    except FileNotFoundError:\n        return False\n",
+        "    return False\n    try:\n        rows = json.loads(path.read_bytes().decode(\"utf-8\"))\n    except FileNotFoundError:\n        return False\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 2: the push landed (origin's feat is the recorded sha): gh run cancel 90 ran ONCE, the record is gone, and the line names run 90"
+    ]
+  },
+  {
+    "name": "t11-r1-the post hook's stdin is read unbounded",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            data, why = bounded_read.read_stream(sys.stdin)\n",
+        "            data, why = sys.stdin.buffer.read(), \"\"\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 24: --post-hook with stdin held open exits within 8 s and prints a NOT RUN systemMessage"
+    ]
+  },
+  {
+    "name": "t11-r1-a raising gh run cancel is not caught per run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            crc, _, cerr = run([\"gh\", \"run\", \"cancel\", str(i)])\n        except Exception as exc:                                 # noqa: BLE001 - r1 fold (R1-M2): name the run\n",
+        "            crc, _, cerr = run([\"gh\", \"run\", \"cancel\", str(i)])\n        except ZeroDivisionError as exc:                         # noqa: BLE001 - r1 fold (R1-M2): name the run\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 17: gh run cancel RAISES (deadline): a line names run 90 and 'gh run cancel 90' to run by hand; the record is gone"
+    ]
+  },
+  {
+    "name": "t11-r1-the record is removed before the cancel",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if lines or gone:\n        _save_pending(path, fresh)\n    return [r for r in fresh if r[\"tool_use_id\"] == tool_use_id], lines + gone\n",
+        "    _save_pending(path, [r for r in fresh if r[\"tool_use_id\"] != tool_use_id])\n    return [r for r in fresh if r[\"tool_use_id\"] == tool_use_id], lines + gone\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 18: while gh run cancel 90 runs the record is still in the file; after the post hook it is gone"
+    ]
+  },
+  {
+    "name": "t11-r1-the post deadline is the pre hook's",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "POST_DEADLINE_S = 15\n",
+        "POST_DEADLINE_S = 40\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19: stdin wait + the post deadline + two lock waits is at least 10 s under every post entry's timeout"
+    ]
+  },
+  {
+    "name": "t11-r1-a PostToolUse mismatch says did not land",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if event == \"PostToolUseFailure\":\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 16: a PostToolUse whose push has not reached origin (backgrounded): ONE line saying the outcome is unknown and run 90 was NOT cancelled (never 'did not land'); no cancel; the record is gone"
+    ]
+  },
+  {
+    "name": "t11-r1-every record is well-formed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "def _valid_record(r: object) -> bool:\n    return (",
+        "def _valid_record(r: object) -> bool:\n    return True or ("
+      ]
+    ],
+    "expect": [
+      "T11 row 20: a malformed record is dropped with a line naming it, the well-formed one stays; an unparseable file is dropped and the next push still writes its record"
+    ]
+  },
+  {
+    "name": "t11-r1-a missing cwd is not checked",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if cwd is None or not os.path.isdir(cwd):                 # r1 fold (R1-L2)\n",
+        "        if cwd is None:                                           # r1 fold (R1-L2)\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 21: a missing cwd prints a NOT RUN line; an empty (unreadable) stdin through main prints a NOT RUN systemMessage and exits 0"
+    ]
+  },
+  {
+    "name": "t11-r1-a stale record is dropped silently",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            f\"{PENDING_TTL_S} s old or older and was dropped unread; nothing was cancelled.\" for r in stale])\n",
+        "            f\"{PENDING_TTL_S} s old or older and was dropped unread; nothing was cancelled.\" for r in stale if False])\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 22: this call's record is 700 s old: a line names run 90 as dropped unread; no cancel; gone"
+    ]
+  },
+  {
+    "name": "t11-r1-a skip-CI head commit is recorded",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if skip is not False:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 23: a head commit whose message carries [skip ci] / [ci skip] writes no record, and says so"
     ]
   }
 ]
