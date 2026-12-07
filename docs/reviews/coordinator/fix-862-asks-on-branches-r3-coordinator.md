@@ -10,10 +10,10 @@ halves:
   claude: ran
   codex: skipped
 findings:
-  - {id: R3-1, severity: LOW, aim: deliverable, fix_induced: true, component: asks-reader, disposition: filed}
-  - {id: R3-2, severity: LOW, aim: deliverable, fix_induced: true, component: asks-reader, disposition: filed}
-  - {id: R3-3, severity: LOW, aim: deliverable, fix_induced: true, component: asks-reader, disposition: filed}
-  - {id: R3-4, severity: LOW, aim: deliverable, fix_induced: false, component: asks-reader, disposition: filed}
+  - {id: R3-1, severity: LOW, aim: deliverable, fix_induced: true, component: asks-reader, disposition: fixed}
+  - {id: R3-2, severity: LOW, aim: deliverable, fix_induced: true, component: asks-reader, disposition: fixed}
+  - {id: R3-3, severity: LOW, aim: deliverable, fix_induced: true, component: asks-reader, disposition: fixed}
+  - {id: R3-4, severity: LOW, aim: deliverable, fix_induced: false, component: asks-reader, disposition: fixed}
 ```
 
 Subject `5a58e77b..46178461` (the round-2 fold). Half: `docs/reviews/claude/fix-862-asks-on-branches-r3-claude.md`.
