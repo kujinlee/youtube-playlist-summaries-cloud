@@ -4323,8 +4323,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    with _sibling_sweep():\n        return _self_test_cases(outside=outside)",
-        "    if True:\n        return _self_test_cases(outside=outside)"
+        "    with _sibling_sweep():\n        _self_test_cases(st, outside=outside)",
+        "    if True:\n        _self_test_cases(st, outside=outside)"
       ]
     ],
     "expect": [

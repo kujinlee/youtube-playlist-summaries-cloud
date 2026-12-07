@@ -118,6 +118,7 @@ SCRIPTS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
+import suite_stop  # noqa: E402
 
 ROOT = SCRIPTS.parent
 THREADS_REL = "docs/goal-threads.md"
@@ -4542,9 +4543,12 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                     help="print the Owed items with no reason or a finished blocker, from the newest LOGGED snapshot "
                          "(no network; the SessionStart hook's mode, backlog #650)")
     ap.add_argument("--self-test", action="store_true")
-    a = ap.parse_args(sys.argv[1:] if argv is None else argv)
+    ap.add_argument("--suite-stop", metavar="JSON",
+                    help="with --self-test only: the mutation harness's early stop (backlog #481, `suite_stop.py`)")
+    raw = sys.argv[1:] if argv is None else argv
+    a = ap.parse_args(raw)
     if a.self_test:
-        return _self_test()
+        return _self_test(suite_stop.stop_arg(raw))
     fixed = now
 
     def read_clock() -> tuple:
@@ -6199,11 +6203,18 @@ def _cases_862_r1(case) -> None:
         base = pathlib.Path(dx).resolve()
         m = world(base)
         commit(m, "base")
+        # the 20 branches (each master + one ask) in ONE `git fast-import` — 60 git processes cost ~2.5 s of a mutant
+        stream, tip = [], git("rev-parse", "master", cwd=m)
         for i in range(20):
-            git("checkout", "-q", "-b", f"b{i}", "master", cwd=m)
-            put(m, f"2026-12-03-many-{i}.md", opened)
-            commit(m, f"ask {i}")
-        git("checkout", "-q", "master", cwd=m)
+            msg, body = f"ask {i}".encode(), opened.format(q=f"2026-12-03-many-{i}.md").encode("utf-8")
+            stream += [f"commit refs/heads/b{i}\ncommitter t <t@t> {next(clock)} +0000\n".encode(),
+                       b"data %d\n%s\n" % (len(msg), msg), f"from {tip}\n".encode(),
+                       f"M 100644 inline {ASKS_REL}/2026-12-03-many-{i}.md\n".encode(),
+                       b"data %d\n%s\n" % (len(body), body)]
+        p = sp.run(["git", "-C", str(m), "fast-import", "--quiet"], input=b"".join(stream), capture_output=True,
+                   timeout=60)
+        assert p.returncode == 0, p.stderr
+        assert [git("rev-parse", f"b{i}^", cwd=m) for i in (0, 19)] == [tip] * 2, "every branch is master + one ask"
         git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
         spawned = []
         real_batch = globals().get("_git_batch")
@@ -6246,7 +6257,9 @@ def _cases_862_r1(case) -> None:
             return real_read(p, *a, **k)
         saved = {k: globals().get(k) for k in ("ASKS_BUDGET_S", "MEASURE_BUDGET_S", "_git_batch")}
         try:
-            globals()["ASKS_BUDGET_S"], globals()["MEASURE_BUDGET_S"] = 1.0, 0.5
+            # budget 0.5 s (was 1.0): every hang is 3 s, so a pass that waited on any one would take >= 3 s — 1.0 s
+            # past the case's bound of 0.5 + 1.5 s
+            globals()["ASKS_BUDGET_S"], globals()["MEASURE_BUDGET_S"] = 0.5, 0.25
             if real_batch is not None:
                 globals()["_git_batch"] = lambda cmd, cwd, data, timeout: (
                     time.sleep(min(timeout, 3)), (124, b"timed out"))[1]
@@ -6263,8 +6276,8 @@ def _cases_862_r1(case) -> None:
                     globals()[k] = v
         case("⭐ backlog #862 R1-CX-5/R1-CL-3: with every git call and a worktree's filesystem hanging, the page is built "
              "within the pass's ONE deadline (+1.5 s) and the unread sources are NOT READ, named",
-             (took < 1.0 + 1.5, "the branches' asks NOT READ (not read within 1 s" in err,
-              f"the asks in {hang} NOT READ (not read within 1 s" in err), (True, True, True))
+             (took < 0.5 + 1.5, "the branches' asks NOT READ (not read within 0.5 s" in err,
+              f"the asks in {hang} NOT READ (not read within 0.5 s" in err), (True, True, True))
 
         # R1-CX-5: the deadline passes while the refs are listed — the blobs are then NOT read at all (no `git cat-file`
         # started past the deadline), and the branches' asks are NOT READ, named
@@ -6272,11 +6285,11 @@ def _cases_862_r1(case) -> None:
 
         def late_listing(cmd, cwd, timeout):
             if cmd[:2] == ["git", "for-each-ref"] and "--no-merged=origin/master" in cmd:
-                time.sleep(1.2)
+                time.sleep(0.6)                         # 0.2 s past the 0.4 s deadline (was 1.2 on 1.0)
             return inner(cmd, cwd, timeout)
         saved = {k: globals().get(k) for k in ("ASKS_BUDGET_S", "_git_batch")}
         try:
-            globals()["ASKS_BUDGET_S"] = 1.0
+            globals()["ASKS_BUDGET_S"] = 0.4
             if real_batch is not None:
                 globals()["_git_batch"] = lambda cmd, cwd, data, timeout: (spawned.append(cmd),
                                                                            real_batch(cmd, cwd, data, 30))[1]
@@ -6289,7 +6302,7 @@ def _cases_862_r1(case) -> None:
                     globals()[k] = v
         case("⭐ backlog #862 R1-CX-5: a pass past its deadline once the refs are listed starts no `git cat-file` — the "
              "branches' asks are NOT READ, named",
-             (len(spawned), "the branches' asks NOT READ (not read within 1 s" in err), (0, True))
+             (len(spawned), "the branches' asks NOT READ (not read within 0.4 s" in err), (0, True))
 
         # Phase 6 (architecture-review-2026-12-07-asks-reader) REVERSES R1-CX-5's "the ONE deadline covers the fetch
         # too": the fetch is the merged section's call as well, so it keeps its own 60 s, and the ask pass's clock starts
@@ -6629,20 +6642,30 @@ def _cases_862_p6(case) -> None:
              ((("uncommitted, in this checkout", "edited here"), 1),) * 2)
 
 
-def _self_test() -> int:
+# The mutation harness re-runs this suite for EVERY mutant (956 rows), and the cases that build real git repositories
+# sit at its END. So the suite opts into the harness's early stop (backlog #481): every case reports through ONE
+# reporter (`suite_stop.State.record`), and a mutant run handed `--suite-stop` ends once the cases its manifest entry
+# names have failed, instead of paying the whole suite (PR #718's CI shard ran out of its time budget without it).
+MUTATION_EARLY_STOP = True
+SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
+
+
+def _self_test(stop=None) -> int:
     """No git and no gh: every source is a fixture, injected through `run`. Wrapped anyway, so that a
     later case that does reach git cannot inherit the caller's GIT_* (backlog #373). The body runs in ONE
-    `_sibling_sweep()` (backlog #406); what a caller OUTSIDE a sweep sees is observed first, before it starts."""
+    `_sibling_sweep()` (backlog #406); what a caller OUTSIDE a sweep sees is observed first, before it starts.
+    Run through `suite_stop.run` (backlog #481): `stop` is the harness's `--suite-stop` text, None for a full run."""
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_body()
+        # a CALL inside the lambda (as ci-capacity.py does): check-fixture-variation follows only calls into `_` helpers
+        return suite_stop.run(lambda st: _self_test_body(st), SELF_TEST_SUMMARY, stop=stop)
 
 
-def _self_test_body() -> int:
+def _self_test_body(st) -> None:
     """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep."""
     outside = _sibling_outside_probe()
     with _sibling_sweep():
-        return _self_test_cases(outside=outside)
+        _self_test_cases(st, outside=outside)
 
 
 def _rewrite_same_stamp(f: pathlib.Path, text: str) -> None:
@@ -6691,18 +6714,15 @@ def _sibling_outside_probe() -> dict:
     return got
 
 
-def _self_test_cases(*, outside: dict) -> int:
+def _self_test_cases(st, *, outside: dict) -> None:
     import contextlib
     import io
     import tempfile
-    cases = failures = 0
 
     def case(name, got, want):
-        nonlocal cases, failures
-        cases += 1
-        if got != want:
-            failures += 1
-            print(f"  [FAIL] {name}\n    got:  {got!r}\n    want: {want!r}")
+        """The ONE reporter of every case (`suite_stop.State.record`, backlog #481)."""
+        passed = bool(got == want)
+        st.record(name, passed, None if passed else f"got {got!r}, want {want!r}")
 
     def malformed(text):
         try:
@@ -10384,8 +10404,6 @@ def _self_test_cases(*, outside: dict) -> int:
     _cases_862_r1(case)
     _cases_862_r2(case)
     _cases_862_p6(case)
-    print(f"\n{cases - failures}/{cases} self-test cases passed")
-    return 1 if failures else 0
 
 
 if __name__ == "__main__":

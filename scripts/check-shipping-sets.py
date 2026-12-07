@@ -3021,6 +3021,9 @@ def _self_test_body() -> int:
         # = 389 / b4178ab9e8b90dc7. Gained: `check-stalled-work.py` -> `ci-capacity.py` (it loads the gate by path for
         # `gh_in_flight`, `heavy_in_flight` and the table's limit) ONLY — removing exactly that one pair from the live set
         # reproduces 388 / 291db4d3effb3c8a. Lost: 0.
+        # ⟳ 2026-12-07 backlog #862 (branch fix-862-asks-on-branches, goal-tree.py adopts the early stop, backlog #481):
+        # 389 + 1 = 390 / aa4bf5fb4f355cff. Gained: `goal-tree.py` -> `suite_stop.py` (its import) ONLY — removing
+        # exactly that one pair from the live set reproduces 389 / b4178ab9e8b90dc7. Lost: 0.
         tracked_py =[f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -3032,7 +3035,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (389, "b4178ab9e8b90dc7", []))
+             (390, "aa4bf5fb4f355cff", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
