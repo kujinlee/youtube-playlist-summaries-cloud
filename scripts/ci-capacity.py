@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 772 cases
+    python3 scripts/ci-capacity.py --self-test  # 775 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -8194,6 +8194,11 @@ def _task11_cases(case, part: str = "all") -> None:
         # PATH says whether it ran); with the file present it does (control). With NO argument, or a RELATIVE one, it
         # cannot rule a record out, so python3 starts. Through the REAL launcher, under an ambient GIT_DIR and
         # GIT_COMMON_DIR naming another repository, a record in home is still read and consumed (Phase 6, the R3 bug).
+        # The wrapper's own mutants are killed HERE (Phase 6, the coordinator's answer B): `check-plan-code.py
+        # --mutate .` runs `python3 <file> --self-test` against a manifest's `.py` file, so no manifest row can edit a
+        # `.sh` file. As `check-run-hook.py` does for the launcher, each mutant is a text edit to a COPY of the
+        # wrapper; the copy runs the leg the mutant names, and a mutant whose leg stays green, or whose anchor is not
+        # found exactly once, is its own red case (backlog #856).
         fresh()
         commit(w, "r31")
         hk(cmd, "t31")
@@ -8209,18 +8214,48 @@ def _task11_cases(case, part: str = "all") -> None:
         hook31 = ROOT / ".claude" / "hooks" / "ci-capacity-post.sh"
         home31 = str(common.parent)                                   # the directory the launcher hands down
 
-        def wrap31(*args):
+        def wrap31(*args, hook=hook31, env=None):
             if marker.exists():
                 marker.unlink()
-            r = subprocess.run(["bash", str(hook31), *args], input=H(cmd, "t31w", "PostToolUse"), env=env31,
+            r = subprocess.run(["bash", str(hook), *args], input=H(cmd, "t31w", "PostToolUse"), env=env or env31,
                                capture_output=True, text=True, timeout=30)
             return r.returncode, r.stdout, marker.exists()
-        absent31 = wrap31(home31)
-        (common / PENDING_FILE).write_text(json.dumps([other29]))
-        present31 = wrap31(home31)
-        fresh()
-        noarg31 = wrap31()
-        relative31 = wrap31(os.path.relpath(home31, str(T)))
+        # the ambient leg: home's pending file is present, and GIT_DIR / GIT_COMMON_DIR name w3, another repository
+        env31a = dict(env31, GIT_DIR=str(w3 / ".git"), GIT_COMMON_DIR=str(w3 / ".git"))
+
+        def legs31(hook):
+            fresh()
+            absent = wrap31(home31, hook=hook)
+            (common / PENDING_FILE).write_text(json.dumps([other29]))
+            present = wrap31(home31, hook=hook)
+            ambient = wrap31(home31, hook=hook, env=env31a)
+            fresh()
+            return {"absent": absent, "present": present, "ambient": ambient, "noarg": wrap31(hook=hook),
+                    "relative": wrap31(os.path.relpath(home31, str(T)), hook=hook)}
+        absent31 = wrap31(home31)                       # straight after the consuming post hook: no file at all
+        real31 = legs31(hook31)
+        want31 = {"absent": (0, "", False), "present": (0, "", True), "ambient": (0, "", True),
+                  "noarg": (0, "", True), "relative": (0, "", True)}
+        line31 = 'case ${1:-} in /*) [ -e "$1/concurrency/ci-pending-cancels.json" ] || exit 0;; esac\n'
+        mutants31 = [   # (name, replacement for the wrapper's one test, the leg that must go red)
+            ("the test inverted", line31.replace("[ -e", "[ ! -e"), "absent"),
+            ("the test removed", "", "absent"),
+            ("the argument ignored in favour of a git call",
+             'common=$(git -C "${CLAUDE_PROJECT_DIR:-$REPO_ROOT}" rev-parse --path-format=absolute --git-common-dir '
+             '2>/dev/null) && [ -n "$common" ] && [ ! -e "$common/concurrency/ci-pending-cancels.json" ] && exit 0\n',
+             "ambient"),
+        ]
+        killed31 = []
+        wrapper31 = hook31.read_text() if hook31.exists() else ""
+        mhook = T / "m31" / ".claude" / "hooks" / "ci-capacity-post.sh"
+        mhook.parent.mkdir(parents=True, exist_ok=True)
+        for mname, mline, mleg in mutants31:
+            if wrapper31.count(line31) != 1:
+                killed31.append((mname, "UNBOUND (the test is not found exactly once)"))
+                continue
+            mhook.write_text(wrapper31.replace(line31, mline))
+            got = legs31(mhook)[mleg]
+            killed31.append((mname, f"killed in {mleg}: {got}" if got != want31[mleg] else f"SURVIVED in {mleg}"))
         # the launcher leg: home `w` holds the wrapper (this checkout's text) and reaches the real script through a
         # scripts symlink; a stub gh records the cancel; GIT_DIR and GIT_COMMON_DIR name w3, another repository
         (w / ".claude" / "hooks").mkdir(parents=True, exist_ok=True)
@@ -8250,11 +8285,15 @@ def _task11_cases(case, part: str = "all") -> None:
         fresh()
         case("T11 row 31: the post hook that consumes the last record leaves NO pending file; the wrapper handed the "
              "common directory with no pending file there exits 0, prints nothing and starts no python3; with the file "
-             "it starts python3 (control); with no argument, or a relative one, it starts python3; through the "
+             "it starts python3 (control), and still does under an ambient GIT_DIR naming another repository; with no "
+             "argument, or a relative one, it starts python3; through the "
              "launcher under an ambient GIT_DIR and GIT_COMMON_DIR naming another repository, home's record is "
              "consumed and run 90 cancelled",
-             (file31, absent31, present31, noarg31, relative31, launched31),
-             (None, (0, "", False), (0, "", True), (0, "", True), (0, "", True), (0, [], "run cancel 90\n")))
+             (file31, absent31, real31, launched31),
+             (None, (0, "", False), want31, (0, [], "run cancel 90\n")))
+        for mname, verdict31 in killed31:
+            case(f"T11 row 31 mutant: {mname} — the wrapper copy goes red", verdict31.split(":")[0],
+                 f"killed in {next(m[2] for m in mutants31 if m[0] == mname)}")
 
         # rows 32-33 (r2 fold R2-L2): a lock wait that fails AFTER a successful cancel, and one that fails BEFORE the
         # record is read, each say what is true

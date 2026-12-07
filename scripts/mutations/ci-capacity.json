@@ -4675,7 +4675,7 @@
       ]
     ],
     "expect": [
-      "T11 row 31: the post hook that consumes the last record leaves NO pending file; the wrapper handed the common directory with no pending file there exits 0, prints nothing and starts no python3; with the file it starts python3 (control); with no argument, or a relative one, it starts python3; through the launcher under an ambient GIT_DIR and GIT_COMMON_DIR naming another repository, home's record is consumed and run 90 cancelled"
+      "T11 row 31: the post hook that consumes the last record leaves NO pending file; the wrapper handed the common directory with no pending file there exits 0, prints nothing and starts no python3; with the file it starts python3 (control), and still does under an ambient GIT_DIR naming another repository; with no argument, or a relative one, it starts python3; through the launcher under an ambient GIT_DIR and GIT_COMMON_DIR naming another repository, home's record is consumed and run 90 cancelled"
     ]
   },
   {

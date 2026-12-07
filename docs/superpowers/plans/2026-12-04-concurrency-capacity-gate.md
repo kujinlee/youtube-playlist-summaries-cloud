@@ -1738,7 +1738,9 @@ no run, so no record is written and a line says so; a message `git` cannot read 
 ⟳ Phase 6 ("R3-M2"): **the cancel set has ONE rule, `Start.replaces` minus the runs of the pushed sha** (a run of an
 older head of the branch is superseded too), and **the launcher supplies the wrapper's path**: `run-hook.sh` hands a
 `ci-capacity*` hook the common directory its own git named, and the wrapper runs no `git`; it exits at once when that
-absolute directory holds no pending file.
+absolute directory holds no pending file. The wrapper's three mutants (the test inverted, the test removed, the
+argument ignored in favour of a git call) are in-self-test mutants of row 31, each killed in its own leg, since no
+manifest row can target a shell file (backlog #856).
 
 **Enumerated Behaviors**
 
