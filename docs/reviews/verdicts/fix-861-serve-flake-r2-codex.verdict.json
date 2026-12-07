@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 978 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6c43f918c96fabdcc7414c22cb0e2213542a8331",
+  "intrusions": [],
+  "loosening_answers": {
+    "adf1514d5fef": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-861-r2.txt",
+  "reason": "978 chars",
+  "refused": false,
+  "review": "fix-861-serve-flake-r2-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-861-r2-cx"
+}
