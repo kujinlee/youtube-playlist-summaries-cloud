@@ -1721,8 +1721,11 @@ process ~80-100 ms (four `git` calls: home's worktrees, common dir, origin, the 
 ~0.5-0.8 s wall, most of it interpreter start and compiling this script as `__main__` (~0.4 s). Not milliseconds:
 the cost per `Bash` call is the price of not filtering. **stdin** is read with `bounded_read.read_stream` (bytes
 and time); an unreadable stdin, a non-object input or a cwd that does not exist prints a NOT RUN line.
-**The worst case fits the 60 s timeout:** `bounded_read.STDIN_WAIT` (2 s) + `POST_DEADLINE_S` (15 s, one deadline
-for every `git` and `gh` call) + two lock waits (2 x `LOCK_DEADLINE_S` = 30 s) = 47 s, 13 s of margin. **The record
+**The worst case fits the 75 s timeout** (⟳ Phase 6, `docs/reviews/architecture-review-2026-12-06-ci-capacity-post-hook.md`
+item 6): `bounded_read.STDIN_WAIT` (2 s) + `Home.of`'s three `git` calls (3 x `POST_HOME_GIT_S` = 9 s) +
+`POST_DEADLINE_S` (15 s, one deadline for every other `git` and `gh` call) + two lock waits (2 x
+`POST_LOCK_DEADLINE_S` = 20 s) + the launcher's `git_clean` alarm (5 s, read from `run-hook.sh`) at each of its three
+call sites (15 s) = 61 s, 14 s of margin. **The record
 is removed only after its cancel's outcome is known** (peek under the lock, cancel, then drop under the lock); a
 cancel that raises or fails prints a line naming the run and `gh run cancel <id>` to run by hand. **On PostToolUse
 (the call succeeded) a remote without the sha is an UNKNOWN outcome** (a backgrounded push may not have finished):
@@ -1732,6 +1735,10 @@ exactly the six keys with their types) or a file that is not a JSON list **is dr
 **A stale record** (600 s), this call's or another's, is dropped with a line naming its runs. **A head commit whose
 message carries a skip-CI marker** (`[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, `[actions skip]`) starts
 no run, so no record is written and a line says so; a message `git` cannot read writes no record either.
+⟳ Phase 6 ("R3-M2"): **the cancel set has ONE rule, `Start.replaces` minus the runs of the pushed sha** (a run of an
+older head of the branch is superseded too), and **the launcher supplies the wrapper's path**: `run-hook.sh` hands a
+`ci-capacity*` hook the common directory its own git named, and the wrapper runs no `git`; it exits at once when that
+absolute directory holds no pending file.
 
 **Enumerated Behaviors**
 
@@ -1755,7 +1762,7 @@ no run, so no record is written and a line says so; a message `git` cannot read 
 | 16 | A backgrounded push on PostToolUse (R1-M3) | origin lacks the sha | ONE line: outcome unknown, run NOT cancelled, named; never "did not land"; no cancel; record gone |
 | 17 | `gh run cancel` raises (R1-M2) | the deadline passes in the cancel | a line naming the run and `gh run cancel <id>`; record gone |
 | 18 | The record outlives the cancel (R1-M2) | read the file during `gh run cancel` | the record is there; after the hook it is gone |
-| 19 | The worst case fits (R1-M2) | the constants and each post entry's timeout | stdin wait + post deadline + two lock waits + 10 s <= the timeout |
+| 19 | The worst case fits (R1-M2) | the constants and each post entry's timeout | stdin wait + Home.of's git timeouts + post deadline + two lock waits + the launcher's alarms + 10 s <= the timeout |
 | 20 | A malformed record (R1-L1) | a bad row beside a good one; then an unparseable file | the bad row dropped with a line, the good one kept; the next push still writes its record |
 | 21 | An unreadable input (R1-L2) | a cwd that does not exist; an empty stdin through `main` | a NOT RUN line; a NOT RUN `systemMessage`, exit 0 |
 | 22 | This call's record is stale (R1-L3) | `now = at + 700` | a line naming the run as dropped unread; no cancel; gone |
@@ -1780,7 +1787,7 @@ no run, so no record is written and a line says so; a message `git` cannot read 
 | the cancel loop covers every heavy run in flight | row 9 |
 | a failed `ls-remote` cancels | row 4 |
 | the record is matched without its `tool_use_id` | row 5 |
-| the record is matched by command text and cwd | row 12 |
+| the record is matched by branch and remote instead of `tool_use_id` (R3-L1) | row 12 |
 | the record's `headSha != sha` filter is removed | row 13 |
 | a dry run is not marked dry | row 14 |
 | the lockless fast path never sees a record | row 2 |

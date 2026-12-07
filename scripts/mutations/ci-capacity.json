@@ -4363,8 +4363,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        records[:], said = _pending_records(starts, tool_use_id, now, runs, skip_ci, heads=_pr_heads(prs))\n",
-        "        records[:], said = _pending_records(starts, tool_use_id, now, runs, skip_ci, heads=_pr_heads(prs))\n        records[:] = [dict(r, run_ids=sorted(x.id for x in runs if is_heavy(x) and x.status != \"completed\")) for r in records]\n"
+        "        records[:], said = _pending_records(starts, tool_use_id, now, runs, skip_ci)\n",
+        "        records[:], said = _pending_records(starts, tool_use_id, now, runs, skip_ci)\n        records[:] = [dict(r, run_ids=sorted(x.id for x in runs if is_heavy(x) and x.status != \"completed\")) for r in records]\n"
       ]
     ],
     "expect": [
@@ -4406,7 +4406,7 @@
     ]
   },
   {
-    "name": "t11-record-matched-by-command-text-and-cwd",
+    "name": "t11-record-matched-by-branch-and-remote-not-tool-use-id",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
@@ -4506,7 +4506,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used is at least 10 s under every post entry's timeout (three git calls and two lock waits were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git_clean alarms read from run-hook.sh is at least 10 s under every post entry's timeout (three git calls, two lock waits and a 5 s alarm at three call sites were seen)"
     ]
   },
   {
@@ -4575,29 +4575,16 @@
     ]
   },
   {
-    "name": "t11-r2-a run of another head on the branch is recorded",
+    "name": "t11-p6-a run of an older head is not recorded",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        other = [i for i in ids if sha_of[i] != head]\n",
-        "        other = []\n"
+        "        if not ids:\n            continue\n        skip = skip_ci(s.sha)\n",
+        "        ids = [i for i in ids if sha_of[i] == sha_of[ids[0]]] if ids else ids\n        if not ids:\n            continue\n        skip = skip_ci(s.sha)\n"
       ]
     ],
     "expect": [
-      "T11 row 25: runs 90 (the pull request's head) and 91 (feat, another head) in flight: the record names run 90 only, only 90 is cancelled, and the pre hook names run 91 as NOT cancelled"
-    ]
-  },
-  {
-    "name": "t11-r2-a run of another head is left out without a line",
-    "file": "scripts/ci-capacity.py",
-    "edits": [
-      [
-        "        if other:\n            lines.append(",
-        "        if False:\n            lines.append("
-      ]
-    ],
-    "expect": [
-      "T11 row 25: runs 90 (the pull request's head) and 91 (feat, another head) in flight: the record names run 90 only, only 90 is cancelled, and the pre hook names run 91 as NOT cancelled"
+      "T11 row 25: runs 90 (the current head), 91 (an older head of feat) and 92 (the pushed sha) in flight: the record names 90 and 91, both are cancelled, and 92 is neither recorded nor cancelled"
     ]
   },
   {
@@ -4688,7 +4675,7 @@
       ]
     ],
     "expect": [
-      "T11 row 31: the post hook that consumes the last record leaves NO pending file; the wrapper with no pending file exits 0, prints nothing and starts no python3; with the file it starts python3 (control)"
+      "T11 row 31: the post hook that consumes the last record leaves NO pending file; the wrapper handed the common directory with no pending file there exits 0, prints nothing and starts no python3; with the file it starts python3 (control); with no argument, or a relative one, it starts python3; through the launcher under an ambient GIT_DIR and GIT_COMMON_DIR naming another repository, home's record is consumed and run 90 cancelled"
     ]
   },
   {
@@ -4740,7 +4727,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used is at least 10 s under every post entry's timeout (three git calls and two lock waits were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git_clean alarms read from run-hook.sh is at least 10 s under every post entry's timeout (three git calls, two lock waits and a 5 s alarm at three call sites were seen)"
     ]
   },
   {
@@ -4753,7 +4740,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used is at least 10 s under every post entry's timeout (three git calls and two lock waits were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git_clean alarms read from run-hook.sh is at least 10 s under every post entry's timeout (three git calls, two lock waits and a 5 s alarm at three call sites were seen)"
     ]
   },
   {
