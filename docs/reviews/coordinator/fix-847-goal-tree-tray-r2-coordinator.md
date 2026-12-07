@@ -10,8 +10,8 @@ halves:
   codex: ran
   claude: "GAP: alternation, one reviewer per round in rounds 2+ (backlog #339)"
 findings:
-  - {id: R2-M1, severity: MEDIUM, aim: deliverable, fix_induced: true, component: goal-tree-page, disposition: fix}
-  - {id: R2-L1, severity: LOW, aim: deliverable, fix_induced: true, component: goal-tree-page, disposition: fix}
+  - {id: R2-M1, severity: MEDIUM, aim: deliverable, fix_induced: true, component: goal-tree-page, disposition: fixed}
+  - {id: R2-L1, severity: LOW, aim: deliverable, fix_induced: true, component: goal-tree-page, disposition: fixed}
 ```
 
 Subject `f2ab512a..23ed1ba6` (the round-1 fold). Half: `docs/reviews/codex/fix-847-goal-tree-tray-r2-codex.md`.

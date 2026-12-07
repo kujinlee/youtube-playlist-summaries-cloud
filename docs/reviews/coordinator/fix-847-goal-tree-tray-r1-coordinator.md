@@ -8,12 +8,12 @@ halves:
   claude: ran
   codex: ran
 findings:
-  - {id: R1-H1, severity: HIGH, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fix}
-  - {id: R1-M1, severity: MEDIUM, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fix}
-  - {id: R1-M2, severity: MEDIUM, aim: deliverable, fix_induced: false, component: ask-answerer, disposition: file}
-  - {id: R1-L1, severity: LOW, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fix}
-  - {id: R1-L2, severity: LOW, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fix}
-  - {id: R1-L3, severity: LOW, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fix}
+  - {id: R1-H1, severity: HIGH, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fixed}
+  - {id: R1-M1, severity: MEDIUM, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fixed}
+  - {id: R1-M2, severity: MEDIUM, aim: deliverable, fix_induced: false, component: ask-answerer, disposition: filed}
+  - {id: R1-L1, severity: LOW, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fixed}
+  - {id: R1-L2, severity: LOW, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fixed}
+  - {id: R1-L3, severity: LOW, aim: deliverable, fix_induced: false, component: goal-tree-page, disposition: fixed}
 ```
 
 Subject `fdcffab1..1b4d1a74`. Halves: `docs/reviews/claude/fix-847-goal-tree-tray-r1-claude.md`,
