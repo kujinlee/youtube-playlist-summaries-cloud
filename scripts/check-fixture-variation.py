@@ -1942,6 +1942,9 @@ def analyse(source: str, path: str,
     return findings, {f"{fn}.{param}" for fn, param in seen}
 
 
+_ANALYSE = analyse  # the module function, which dead_exemptions' memoising local shadows
+
+
 def dead_exemptions(sources: "list[tuple[str, str]]") -> list[str]:
     """Exemptions not load-bearing ANYWHERE in the population: removing one changes nothing. PURE.
 
@@ -1966,6 +1969,20 @@ def dead_exemptions(sources: "list[tuple[str, str]]") -> list[str]:
     if not sources:
         return ["CANNOT RUN — deadness was judged over an EMPTY population, so every exemption "
                 "would read as needed nowhere. NOT CHECKED."]
+    # MEMOISED, so its cost is not the number of exemptions TIMES the number of files (backlog #847, PR #715 CI shard 5).
+    # `analyse` reads an exemption only as `f"{path}:{fn}.{param}" in exempt`, so its result for one
+    # source depends on that FILE's own exemptions alone; the key is exactly that. Today each key
+    # misses (only `kfile` is analysed, and its own exemptions differ per `k`), so nothing is saved;
+    # it is the mutant judging over EVERY file that re-analysed every other file once per exemption,
+    # 594 s on master and 661 s with six more exemptions, over the harness's 600 s ceiling.
+    memo: dict = {}
+
+    def analyse(src: str, name: str, exempt: dict) -> "tuple[list[str], set[str]]":
+        key = (src, name, tuple(sorted(kk for kk in exempt if kk.startswith(f"{name}:"))))
+        if key not in memo:
+            memo[key] = _ANALYSE(src, name, exempt=exempt)
+        return memo[key]
+
     out = []
     for k in EXEMPT:
         trimmed = {kk: vv for kk, vv in EXEMPT.items() if kk != k}
