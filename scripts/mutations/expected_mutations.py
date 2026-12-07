@@ -2854,7 +2854,11 @@ EXPECTED_MUTATIONS = {
     # eight are added: H1 prefix cover, L2 ledger spelling vs realpath, H3 a heartbeat excusing an unread ledger,
     # unreadable heartbeats covering everything, H4 a deadline started late / no deadline, no heartbeat read, and
     # H3 advice recommending --from-ledger.
-    "scripts/check-idle-stop.py": 97,  # 83 -> 96 (backlog #848: the watch rule never asked, a teammate not an agent, a finished agent live, any entry type / a non-string command / the self-test a watcher, --from-ledger covering nothing, a relative name covering nothing, a watched builder still blocked, a ledger problem blocking past a watchdog or never blocking, a raising ledger pass read as no builders, main never reading the ledger); 79 -> 83 (backlog #751, PR #652 r3 Claude Y1/Y2: the handler narrowed, the line built outside the try, a short write undetected, its torn bytes left; the "never written" mutation re-bound to the new write line, same intent); 72 -> 79 (backlog #750 r2 Codex: LOCK_NB, the lock deadline, rotated-away, mid-rotation missing, the moving-path deadline, the reopen through _open_log, the old fd held until the new one is open); 65 -> 72 (backlog #750 r1: surrogate, FIFO, not-regular, parser reason, PR placeholder, 0600, rule names); 61 -> 65 (backlog #750: the decision log — written, live-only, a failed write said, rotation)
+    # backlog #848 r2 fold (2026-12-06): 97 -> 102 (+5; six re-bound to the new coverage line and the hook's
+    # heartbeat deadline). M1 no live agent named to the ledger pass / a teammate id read whole / a worktree-less
+    # builder covered by realpath('') / the NOT WATCHABLE repair dropped from the message; H2 the hook's heartbeat
+    # read given no deadline.
+    "scripts/check-idle-stop.py": 102,  # 83 -> 96 (backlog #848: the watch rule never asked, a teammate not an agent, a finished agent live, any entry type / a non-string command / the self-test a watcher, --from-ledger covering nothing, a relative name covering nothing, a watched builder still blocked, a ledger problem blocking past a watchdog or never blocking, a raising ledger pass read as no builders, main never reading the ledger); 79 -> 83 (backlog #751, PR #652 r3 Claude Y1/Y2: the handler narrowed, the line built outside the try, a short write undetected, its torn bytes left; the "never written" mutation re-bound to the new write line, same intent); 72 -> 79 (backlog #750 r2 Codex: LOCK_NB, the lock deadline, rotated-away, mid-rotation missing, the moving-path deadline, the reopen through _open_log, the old fd held until the new one is open); 65 -> 72 (backlog #750 r1: surrogate, FIFO, not-regular, parser reason, PR placeholder, 0600, rule names); 61 -> 65 (backlog #750: the decision log — written, live-only, a failed write said, rotation)
     # backlog #657 (2026-11-16): the agent watchdog, pinned in the commit that creates it. 43: the argument rules
     # (10, the 270 s floor and its identity with `check-agent-long-call.LIMIT_S` among them), the git directory (4),
     # what counts as activity (12: files, directories, the three git files, the three excluded directories, the
@@ -2893,7 +2897,13 @@ EXPECTED_MUTATIONS = {
     # unclamped, a walk ignoring it); the heartbeat read (future fresh, stale, dead pid, any window, pid not its
     # file name, watches not realpaths) and written (never removed, written once); H2 no re-read / mid-run
     # unreadable ignored; the not-written warning repeating.
-    "scripts/agent-watchdog.py": 105,
+    # backlog #848 r2 fold (2026-12-06): 105 -> 122 (+17; five re-bound: the walk's per-file deadline, the skew's
+    # lower bound, staleness, identity in place of liveness, pid vs file name). H1 the skew any size, the uid not
+    # filtered, any argv naming the script, the self-test a watchdog, a directly executed script missed, any pid
+    # passed to ps; H2 a blocking open, any file type read, an oversize beat parsed, the scan admitting any entry
+    # type / not capped, the heartbeat deadline ignored, the walk checking only per directory; M1 a worktree-less
+    # entry skipped / named only before the deadline / agents dropped by ledger_builders; M2 a moved worktree kept.
+    "scripts/agent-watchdog.py": 122,
     # The publishability scan (marketplace-inventory plan Tasks 8-12, spec §5). Pinned in the commit that creates it
     # (Task 8, 2026-11-17): 17 — the file set (emptied, substituted member, count, symlinks, undeclared, coordinates,
     # absent file, outside the repository), the CANNOT RUN entry's shape, measured_at, and the CLI's exits.

@@ -1239,12 +1239,13 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        if deadline is not None and clock() >= deadline:\n            raise CannotRun",
-        "        if False:\n            raise CannotRun"
+        "            if deadline is not None and clock() >= deadline:   # r2 H2: per FILE",
+        "            if False:   # r2 H2: per FILE"
       ]
     ],
     "expect": [
-      "⭐ #848 r1 H4: a walk checks the deadline INSIDE the walk: a walk begun past it is CANNOT RUN, never a number (newest_change_ns too)"
+      "⭐ #848 r1 H4: a walk checks the deadline INSIDE the walk: a walk begun past it is CANNOT RUN, never a number (newest_change_ns too)",
+      "⭐ #848 r2 H2: the walk checks the deadline INSIDE one large directory: 40 files in one directory, a deadline 8 clock reads away → CANNOT RUN (between directories alone it would finish)"
     ]
   },
   {
@@ -1252,12 +1253,13 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "abs(now - at) <= BEAT_FRESH_S",
-        "now - at <= BEAT_FRESH_S"
+        "-BEAT_SKEW_S <= now - at",
+        "-1e18 <= now - at"
       ]
     ],
     "expect": [
-      "⭐ #848 fresh_watches: a fresh heartbeat of a live pid covers its realpaths; at exactly BEAT_FRESH_S it still does; one second past it, or as far in the FUTURE, it does not"
+      "⭐ #848 fresh_watches: a fresh heartbeat of a watchdog pid covers its realpaths; at exactly BEAT_FRESH_S it still does; one second past it, or as far in the FUTURE, it does not",
+      "⭐ #848 r2 H1: a heartbeat stamped in the FUTURE covers only within BEAT_SKEW_S (the hook's `now` is read before its ledger pass, so a beat rewritten during that pass is up to LEDGER_BUDGET_S ahead): 120 s ahead and BEAT_SKEW_S + 1 ahead cover nothing; BEAT_SKEW_S ahead covers"
     ]
   },
   {
@@ -1265,12 +1267,12 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "math.isfinite(at) and abs(now - at) <= BEAT_FRESH_S",
-        "math.isfinite(at) and abs(now - at) <= 100 * BEAT_FRESH_S"
+        "now - at <= BEAT_FRESH_S)",
+        "now - at <= 1e18)"
       ]
     ],
     "expect": [
-      "⭐ #848 fresh_watches: a fresh heartbeat of a live pid covers its realpaths; at exactly BEAT_FRESH_S it still does; one second past it, or as far in the FUTURE, it does not"
+      "⭐ #848 fresh_watches: a fresh heartbeat of a watchdog pid covers its realpaths; at exactly BEAT_FRESH_S it still does; one second past it, or as far in the FUTURE, it does not"
     ]
   },
   {
@@ -1278,12 +1280,13 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "        if not alive(pid):\n            continue\n",
-        "        if False:\n            continue\n"
+        "    for pid in identify(set(candidates), left):",
+        "    for pid in set(candidates):"
       ]
     ],
     "expect": [
-      "⭐ #848 fresh_watches: a heartbeat whose pid is NOT alive covers nothing"
+      "⭐ #848 fresh_watches: a heartbeat whose pid `identify` does not confirm as a watchdog covers nothing",
+      "⭐ #848 r2 H1 probe: with the DEFAULT identity, only the heartbeat of the process running agent-watchdog.py covers — a live NON-watchdog pid (this self-test, a python -c) and a dead pid do not"
     ]
   },
   {
@@ -1304,7 +1307,7 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "type(pid) is int and pid == int(stem)",
+        "type(pid) is int and pid == int(n.partition(\".\")[0])",
         "type(pid) is int"
       ]
     ],
@@ -1388,6 +1391,231 @@
     ],
     "expect": [
       "#848 a heartbeat that cannot be written is said ONCE on stderr; the watchdog still watches and reports"
+    ]
+  },
+  {
+    "name": "#848 r2 H1: a beat stamped any distance ahead is within the skew",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "BEAT_SKEW_S = 5.0",
+        "BEAT_SKEW_S = 1e9"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H1: a heartbeat stamped in the FUTURE covers only within BEAT_SKEW_S (the hook's `now` is read before its ledger pass, so a beat rewritten during that pass is up to LEDGER_BUDGET_S ahead): 120 s ahead and BEAT_SKEW_S + 1 ahead cover nothing; BEAT_SKEW_S ahead covers",
+      "#848 r2 H1: BEAT_SKEW_S is more than the ledger pass's whole budget and far less than BEAT_FRESH_S"
+    ]
+  },
+  {
+    "name": "#848 r2 H1: the hook's ps answer is not filtered to this user",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "and parts[1] == me",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H1: watchdog_pids confirms a live process RUNNING agent-watchdog.py (a child started as one) and nothing else — not a live process whose argv merely names it later (python -c), not THIS self-test, not a reaped pid"
+    ]
+  },
+  {
+    "name": "#848 r2 H1: any process whose argv names agent-watchdog.py anywhere is a watchdog",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        script = next((w for w in words[1:] if not w.startswith(\"-\")), \"\")",
+        "        script = next((w for w in words[1:] if w.endswith(WATCHDOG_SCRIPT)), \"\")"
+      ]
+    ],
+    "expect": [
+      "#848 r2 H1: _runs_watchdog reads the SCRIPT an interpreter runs, past its options, and refuses the self-test",
+      "⭐ #848 r2 H1: watchdog_pids confirms a live process RUNNING agent-watchdog.py (a child started as one) and nothing else — not a live process whose argv merely names it later (python -c), not THIS self-test, not a reaped pid"
+    ]
+  },
+  {
+    "name": "#848 r2 H1: the self-test of agent-watchdog.py is a watchdog",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        " and \"--self-test\" not in words",
+        ""
+      ]
+    ],
+    "expect": [
+      "#848 r2 H1: _runs_watchdog reads the SCRIPT an interpreter runs, past its options, and refuses the self-test"
+    ]
+  },
+  {
+    "name": "#848 r2 H1: a script executed directly is not recognised",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    if os.path.basename(words[0]) == WATCHDOG_SCRIPT:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "#848 r2 H1: _runs_watchdog reads the SCRIPT an interpreter runs, past its options, and refuses the self-test"
+    ]
+  },
+  {
+    "name": "#848 r2 H1: any pid is passed to ps",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "ask = sorted(p for p in pids if type(p) is int and 0 < p < 1 << 22)",
+        "ask = sorted(p for p in pids if type(p) is int)"
+      ]
+    ],
+    "expect": [
+      "#848 r2 H1: watchdog_pids asks nothing for no pid, and a pid `ps` cannot take (too large, 0, negative) is never confirmed and never a crash"
+    ]
+  },
+  {
+    "name": "#848 r2 H2: a heartbeat is opened blocking",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "os.O_RDONLY | os.O_NONBLOCK |",
+        "os.O_RDONLY |"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H2 probe: a FIFO named <pid>.json does not hold the read (it returns within 3 s), and it, a SYMLINK to a valid heartbeat and a DIRECTORY so named cover nothing"
+    ]
+  },
+  {
+    "name": "#848 r2 H2: any file type is read as a heartbeat",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if not stat.S_ISREG(os.fstat(fd).st_mode):\n            return None\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H2 probe: a FIFO named <pid>.json does not hold the read (it returns within 3 s), and it, a SYMLINK to a valid heartbeat and a DIRECTORY so named cover nothing"
+    ]
+  },
+  {
+    "name": "#848 r2 H2: an oversize heartbeat is parsed",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if len(data) > BEAT_MAX_BYTES:\n            return None\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#848 r2 H2: a heartbeat larger than BEAT_MAX_BYTES covers nothing — even one whose first BEAT_MAX_BYTES are valid JSON (trailing spaces)"
+    ]
+  },
+  {
+    "name": "#848 r2 H2: the scan admits any entry type",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        " and e.is_file(follow_symlinks=False)",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H2 probe: a FIFO named <pid>.json does not hold the read (it returns within 3 s), and it, a SYMLINK to a valid heartbeat and a DIRECTORY so named cover nothing"
+    ]
+  },
+  {
+    "name": "#848 r2 H2: the scan is not capped",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                if k >= BEAT_MAX_FILES:\n                    break\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H2: the heartbeat directory is SCANNED (os.scandir) and the scan stops at BEAT_MAX_FILES entries — it never lists a huge directory whole to sort it"
+    ]
+  },
+  {
+    "name": "#848 r2 H2: the heartbeat read ignores its deadline",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    def spent() -> bool:\n        return deadline is not None and clock() >= deadline",
+        "    def spent() -> bool:\n        return False"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H2: a heartbeat read begun past its deadline covers nothing and asks no identity"
+    ]
+  },
+  {
+    "name": "#848 r2 H2: the walk checks the deadline only per directory",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            if deadline is not None and clock() >= deadline:   # r2 H2",
+        "            if path == root and deadline is not None and clock() >= deadline:   # r2 H2"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H2: the walk checks the deadline INSIDE one large directory: 40 files in one directory, a deadline 8 clock reads away → CANNOT RUN (between directories alone it would finish)"
+    ]
+  },
+  {
+    "name": "#848 r2 M1: a worktree-less entry a live agent bears is skipped",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if isinstance(id_, str) and id_ in agents and not (isinstance(wt, str) and wt):",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 M1: a ledger entry with NO worktree whose id names a LIVE agent is NOT WATCHABLE — returned with an empty worktree and that reason, never skipped; one no live agent names is still not a builder",
+      "#848 r2 M1: NOT WATCHABLE needs no measurement, so it is named even past the deadline",
+      "⭐ #848 r2 M1 through ledger_builders: the live agents' names reach inflight_builders — the worktree-less entry a live agent bears is NOT WATCHABLE"
+    ]
+  },
+  {
+    "name": "#848 r2 M1: NOT WATCHABLE waits behind the deadline",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "id_ in agents and not (isinstance(wt, str) and wt):",
+        "id_ in agents and not (isinstance(wt, str) and wt) and not (deadline is not None and clock() >= deadline):"
+      ]
+    ],
+    "expect": [
+      "#848 r2 M1: NOT WATCHABLE needs no measurement, so it is named even past the deadline"
+    ]
+  },
+  {
+    "name": "#848 r2 M1: ledger_builders drops the live agents",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "clock, deadline, agents)",
+        "clock, deadline)"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 M1 through ledger_builders: the live agents' names reach inflight_builders — the worktree-less entry a live agent bears is NOT WATCHABLE"
+    ]
+  },
+  {
+    "name": "#848 r2 M2: a moved worktree keeps the old path",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                    elif watches[at[id_]].worktree != wt:",
+        "                    elif False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 M2 probe: a ledger entry whose worktree CHANGES after arming is watched at its NEW path from the next poll — the heartbeat names only the new realpath, and the quiet new path is reported (the old one, kept busy, is no longer watched)"
     ]
   }
 ]
