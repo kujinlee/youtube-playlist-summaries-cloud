@@ -1249,10 +1249,14 @@ def _self_test_body() -> int:
     WD = _watchdog()
     wt848 = os.path.join(tmp, "wt848")
     subprocess.run(["git", "init", "-q", wt848], check=True)
+    # The ledger spells the worktree through a SYMLINK, so its spelling differs from the realpath on EVERY platform —
+    # on a Linux runner tmp is already real, and comparing the raw spelling survived there (backlog #848 r1 L2, CI).
+    os.symlink(tmp, os.path.join(tmp, "via-link"))
+    led848 = os.path.join(tmp, "via-link", "wt848")
     Path(wt848, "edit.py").write_text("x = 1\n")
     os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
     led = os.path.join(repo, ".claude", "inflight.jsonl")
-    Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": wt848}) + "\n")
+    Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": led848}) + "\n")
     beats_dir = WD.beat_dir(repo)
     try:
         # Phase 6: a heartbeat covers only while its <pid>.lock is HELD. The self-test holds it itself, through the
@@ -1315,7 +1319,7 @@ def _self_test_body() -> int:
         case("⭐ #848 p6 main: a fresh heartbeat whose lock NOBODY holds covers nothing, nor a held one stamped 120 s in "
              "the future → exit 2 each; held and BEAT_SKEW_S ahead still covers → exit 0",
              [unheld, ahead, skew], [2, 2, 0])
-        Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": wt848}) + "\n"
+        Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": led848}) + "\n"
                              + json.dumps({"id": "build-811-s1b-t11", "what": "no worktree declared"}) + "\n")
         beat()
         rc, err = drive(payload(T0229, mate))
@@ -1325,7 +1329,7 @@ def _self_test_body() -> int:
         other = [{**mate[0], "id": "someone-else@s"}]
         case("#848 r2 M1 identity: the same worktree-less entry when no live agent bears its name → exit 0 (an owner "
              "wait or a spec entry is not a builder)", drive(payload(T0229, other))[0], 0)
-        Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": wt848}) + "\n")
+        Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": led848}) + "\n")
         blind = WD.NOT_WATCHABLE
         case("#848 r2 M1: a NOT WATCHABLE builder (empty worktree) is never covered — not even by a heartbeat naming "
              "the current directory, which is what realpath('') would be",

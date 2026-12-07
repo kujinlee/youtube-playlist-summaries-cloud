@@ -3026,6 +3026,10 @@ def _self_test_body() -> int:
         # `.claude/hooks/ci-capacity-post.sh` and -> `bounded_read.py` (the post hook's cases run the wrapper and the
         # stdin read), and `ci-capacity.py` -> `.claude/hooks/run-hook.sh` (row 19 reads the launcher's alarm and its
         # `git_clean` sites; row 31 runs it). Lost: 0.
+        # ⟳ 2026-12-07 backlog #848 (branch fix-848-stop-needs-agent-watch, PR #719): 392 + 2 = 394 / 6cb2f35da8ef1c98.
+        # Gained, diffed by hand against origin/master eef80f27: `agent-watchdog.py` -> `session-state.py` (the
+        # watchdog reads the in-flight ledger) and `check-idle-stop.py` -> `agent-watchdog.py` (the Stop hook asks
+        # whether a builder's watchdog is armed). Lost: 0.
         tracked_py =[f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -3037,7 +3041,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (392, "7efa0f7fde86820b", []))
+             (394, "6cb2f35da8ef1c98", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
