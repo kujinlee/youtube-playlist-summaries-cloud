@@ -1525,6 +1525,13 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    # 2026-12-06, backlog #847 round-1 fold (R1-L1): the byte-identity reference is page_fragment's own output.
+    "goal-tree.py:page_fragment.live": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.answers": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.answers_error": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.judge": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.nodes": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.open_rows": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
     # 2026-12-03, backlog #481 plan Tasks 1-2 (mutation early stop): suite_stop.py and check-plan-code.py's stop.
     "suite_stop.py:declared_tail.doc": "declared_tail has ONE suite call site, case 29's `dt` helper, whose callers vary the doc (three declaration forms, and no declaration at all) and the count it is checked against; `dt.doc` is what the cases vary",
     "suite_stop.py:stop_arg.argv": "stop_arg has ONE suite call site, case 30's `sa` helper, whose callers vary argv (no flag, the flag with a value, the flag with none) while sys.argv holds a DIFFERENT value, so a read of sys.argv goes red",
@@ -1927,6 +1934,9 @@ def analyse(source: str, path: str,
     return findings, {f"{fn}.{param}" for fn, param in seen}
 
 
+_ANALYSE = analyse  # the module function, which dead_exemptions' memoising local shadows
+
+
 def dead_exemptions(sources: "list[tuple[str, str]]") -> list[str]:
     """Exemptions not load-bearing ANYWHERE in the population: removing one changes nothing. PURE.
 
@@ -1951,6 +1961,20 @@ def dead_exemptions(sources: "list[tuple[str, str]]") -> list[str]:
     if not sources:
         return ["CANNOT RUN — deadness was judged over an EMPTY population, so every exemption "
                 "would read as needed nowhere. NOT CHECKED."]
+    # MEMOISED, so its cost is not the number of exemptions TIMES the number of files (backlog #847, PR #715 CI shard 5).
+    # `analyse` reads an exemption only as `f"{path}:{fn}.{param}" in exempt`, so its result for one
+    # source depends on that FILE's own exemptions alone; the key is exactly that. Today each key
+    # misses (only `kfile` is analysed, and its own exemptions differ per `k`), so nothing is saved;
+    # it is the mutant judging over EVERY file that re-analysed every other file once per exemption,
+    # 594 s on master and 661 s with six more exemptions, over the harness's 600 s ceiling.
+    memo: dict = {}
+
+    def analyse(src: str, name: str, exempt: dict) -> "tuple[list[str], set[str]]":
+        key = (src, name, tuple(sorted(kk for kk in exempt if kk.startswith(f"{name}:"))))
+        if key not in memo:
+            memo[key] = _ANALYSE(src, name, exempt=exempt)
+        return memo[key]
+
     out = []
     for k in EXEMPT:
         trimmed = {kk: vv for kk, vv in EXEMPT.items() if kk != k}

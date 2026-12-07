@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 280 cases
+    python3 scripts/brief-compose.py --self-test  # 281 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -1985,7 +1985,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--slug", help="short slug for the filename, e.g. backlog-36")
     ap.add_argument("--title", default="Brief", help="document title")
     ap.add_argument("--source", help="explainer to lift the tray from (default: newest with one)")
-    ap.add_argument("--out", help="output path (default: <EXPLAINER_SERVE_ROOT, else ~/explainers>/<date>-brief-<slug>.html)")
+    ap.add_argument("--out", help="the file to write, and only that (default: <EXPLAINER_SERVE_ROOT, else "
+                                  "~/explainers>/<date>-brief-<slug>.html); the fragment is copied beside it")
+    ap.add_argument("--exclude", help="the page the tray-source search skips (default: --out). A caller that "
+                                      "composes into a private file and renames it over a served page names "
+                                      "that page here (backlog #847)")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--reship-seed", action="store_true",
                     help=f"rewrite {SEED_PAGE} (or --out) as the page the current composer emits for the seed")
@@ -2010,7 +2014,10 @@ def main(argv: list[str]) -> int:
     out = pathlib.Path(a.out).expanduser() if a.out else (
         root / f"{_dt.date.today():%Y-%m-%d}-brief-{a.slug}.html"
     )
-    src = find_source(a.source, root=root, exclude=out)
+    # ⛔ backlog #847 (Phase 6): the page to skip is its OWN option. `--out` used to mean it too, and a caller that
+    # pointed `--out` at a private file (goal-tree, to replace its served page by one rename) silently lost the skip.
+    exclude = pathlib.Path(a.exclude).expanduser() if a.exclude else out
+    src = find_source(a.source, root=root, exclude=exclude)
     # ⚠ The fragment is read BEFORE the tray is extracted: an UNMARKED source is scanned by
     # selector, and the scan needs the fragment's own CSS to tell a page-specific `#tray …`
     # override from a real tray rule (r1 Codex). A MARKED source ignores it entirely — that
@@ -3474,6 +3481,27 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
         _written = _self.read_text(encoding="utf-8")
         case("main lifts from the OTHER page, not the one it is overwriting",
              _rc == 0 and "#tray{a:1}" in _written and "#tray{zz:9}" not in _written)
+        # ⛔ backlog #847 (Phase 6, candidate (c)): `--exclude` names the page the search skips, apart from `--out`.
+        # goal-tree composes into a PRIVATE directory and renames the result over its served page, so its `--out` is
+        # not the page to skip. Driven with `--out` OUTSIDE the root and `--exclude` naming the newest tray page:
+        # the tray must come from the OTHER page (honouring only `--out` would lift the excluded page's own tray).
+        _self.write_text(good.replace("#tray{a:1}", "#tray{zz:9}"), encoding="utf-8")
+        os.utime(_self, (2 ** 31, 2 ** 31))
+        with tempfile.TemporaryDirectory() as _elsewhere:
+            _away = pathlib.Path(_elsewhere) / "composed.html"
+            os.environ["EXPLAINER_SERVE_ROOT"] = str(_r)
+            try:
+                _rc_x = main(["--content", str(_frag), "--slug", "z", "--out", str(_away), "--exclude", str(_self)])
+            except SystemExit as _e:
+                _rc_x = f"refused: {_e}"
+            finally:
+                if _saved is None:
+                    os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                else:
+                    os.environ["EXPLAINER_SERVE_ROOT"] = _saved
+            _away_text = _away.read_text(encoding="utf-8") if _away.is_file() else ""
+        case("⛔ backlog #847: --exclude is honoured when --out is elsewhere (the tray comes from the OTHER page)",
+             (_rc_x, "#tray{a:1}" in _away_text, "#tray{zz:9}" in _away_text) == (0, True, False))
 
     # ── BACKLOG #603: DECISION TAGS, LIKE A CONTRACT'S SIGNATURE LINES ───────────────────
     # The owner, 11-11 06:03: a decision on a page under review is marked AT THE SPOT, as a

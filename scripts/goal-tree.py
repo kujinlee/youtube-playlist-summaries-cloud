@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 686 cases
+    python3 scripts/goal-tree.py --self-test                 # 696 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -3818,6 +3818,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
               f'<a href="{WORK_LINES_ARCHIVE}">the work-lines archive</a> (backlog #389).</p>']
     # owner 2026-11-05 17:28: each entry reads as ONE sentence; its change lines are muted inside; past the newest
     # TIMELINE_SHOWN the entries fold into one "older" block, so the list does not run on
+    parts.append(TIMELINE_BEGIN)   # backlog #847: `write_page` composes WITHOUT what lies between, then splices it in
     for i in range(len(log) - 1, -1, -1):
         if i == len(log) - 1 - TIMELINE_SHOWN:
             parts.append(f'<details class="older"><summary>{i + 1} older snapshot(s), back to '
@@ -3829,6 +3830,7 @@ def render_page(log: list[dict], built: str, live: dict | None = None, answers: 
                      + '</ul>' + render_tree_html(snap) + '</details>')
     if len(log) > TIMELINE_SHOWN:
         parts.append('</details>')
+    parts.append(TIMELINE_END)
     parts += [older_qa_html(qa, seen), '</main>']   # at the BOTTOM: answers whose key left the tree
     return "\n".join(parts)
 
@@ -3935,14 +3937,83 @@ section.needs .src{font-family:var(--mono);font-size:.72rem;color:var(--ink-fain
 
 PAGE_TITLE = "Goal tree"
 # The lift is bounded: a Refresh runs `goal-tree.py` with no arguments (= `--snapshot --page`) and explainer-serve
-# waits REGEN_TIMEOUTS["goal-tree"] (60 s) for the WHOLE run. A compose that hangs must leave time to write the
-# tray-less page and say so. ⚠ MEASURED 2026-11-11 on the real 8.2 MB page (round 1 Claude half): the compose
-# alone 18.2 s, the whole `--page` 28.0 s, so the rest of `--page` ~9.8 s. MEASURED in the PR #558 r1 fold
-# (`time python3 scripts/goal-tree.py --snapshot`, two runs): 5.3 s and 6.3 s. With a HUNG compose the run is
-# 6.3 + 9.8 + COMPOSE_TIMEOUT; at 30 that is 46.1 s, leaving ~14 s of the 60 for the fallback write and the
-# Refresh's own fresh-clone setup (not measured here). 30 is still 1.6x the measured normal compose.
-# (Round 1 G: the old 40 left ~4 s — 6.3 + 9.8 + 40 = 56.1.)
+# waits REGEN_TIMEOUTS["goal-tree"] (60 s) for the WHOLE run. ONE child — tray search, lift and compose — runs under
+# this one timeout (backlog #847, Phase 6), and a child that hangs must leave time to write the tray-less page.
+# ⚠ MEASURED 2026-12-06 on this branch (backlog #847 Phase 6 build, two runs; 527 snapshots, a 26.6 MB page, outside
+# the repo): `write_page` 9.6-9.7 s with the tray lifted, 9.3 s with the child replaced by one that exits at once, and
+# the whole driving process 11.8-11.9 s. A HUNG child therefore costs ~11.5 + COMPOSE_TIMEOUT; at 30 that is ~41.5 s,
+# leaving ~18.5 s of the 60 for the Refresh's own fresh-clone setup — which has NEVER been measured. The child's
+# normal run is the difference, ~0.3-0.4 s (the timeline is cut out of its input), so 30 is a generous margin, not a
+# tight one; whether to lower it is a decision to make from a measured Refresh setup time, not a guess. (30 was set
+# when the 8.2 MB page of 2026-11-11 composed in 18.2 s; that reasoning no longer applies.)
 COMPOSE_TIMEOUT = 30
+# ⛔ backlog #847 — THE COMPOSE MUST NOT SCALE WITH THE LOG. brief-compose parses its whole input ~29 times (cProfile,
+# 2026-12-06), so on the 27 MB page it took 83.2 s against the 30 above and the tray was silently dropped. The tray does
+# not depend on the timeline, and the timeline is ~98% of the page, so `write_page` composes the page with the
+# timeline CUT OUT between these two markers and splices it back into the composed page. What compose decides from its
+# input (chrome bar, text scope, decisions, palettes) is decided by the markup OUTSIDE the cut; the self-test pins
+# that the spliced page equals a whole compose byte for byte. The markers are HTML comments, and every timeline line is
+# escaped text, so neither marker can occur inside the cut.
+TIMELINE_BEGIN = "<!--goal-tree:timeline-->"
+TIMELINE_END = "<!--/goal-tree:timeline-->"
+
+
+def split_timeline(body: str) -> tuple[str, str] | None:
+    """PURE. (body with the timeline cut out — the markers kept, adjacent — , the cut), or None when the markers are
+    not each present exactly once in order (the caller then composes the whole body: correct, only slower)."""
+    if body.count(TIMELINE_BEGIN) != 1 or body.count(TIMELINE_END) != 1:
+        return None
+    b, e = body.index(TIMELINE_BEGIN) + len(TIMELINE_BEGIN), body.index(TIMELINE_END)
+    return (body[:b] + body[e:], body[b:e]) if b <= e else None
+
+
+def page_fragment(log: list[dict], built: str, live: dict | None = None, answers=(), answers_error: str = "",
+                  judge: str | None = None, nodes=None, open_rows=None) -> str:
+    """The whole page as a brief-compose fragment (title, style, body, chrome script). NOT chrome-checked here:
+    `write_page` checks the shell it composes (backlog #847 R1-H1)."""
+    # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
+    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows),
+                                 log[-1].get("repo"))
+    return (f"<title>{PAGE_TITLE}</title>"
+            f"<style>{CSS}\n{page_chrome.chrome_css()}</style>{body}"
+            f"<script>{page_chrome.chrome_script()}</script>")
+
+
+def _replace_into(path: pathlib.Path, text: str) -> None:
+    """backlog #847 R1-L3: write `text` to a temp file in `path`'s OWN directory, then rename it over `path` ONCE, so
+    a reader (or a kill from the Refresh's 60 s bound) sees the old file or the new one, never a half-built one.
+
+    ⛔ The rename needs the (resolved) target's directory to EXIST and be WRITABLE, and a write that fails there is
+    FATAL and loud, never a tray-less page: the tray-less page goes through this same function, so no fallback can
+    write it either (backlog #847 R3-L2, declined by the Phase 6 review — replacing the link instead is R2-L1 again)."""
+    import tempfile
+    # ⛔ R2-L1: a SYMLINKED served path is replaced at its TARGET, so the link survives and reads the new page
+    # (os.replace on the link itself would swap the link for a file and leave the target stale).
+    path = pathlib.Path(os.path.realpath(path))
+    # mkstemp makes the file 0600; the page keeps the mode it had (a new one gets 0644, what write_text gave it)
+    mode = path.stat().st_mode & 0o777 if path.is_file() else 0o644
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".partial")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        pathlib.Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _compose_reason(rc: int, stderr: str, stdout: str) -> str:
+    """PURE (backlog #847 Phase 6). Why a brief-compose child that exited `rc` lifted no tray. A refusal
+    (`SystemExit`) is brief-compose's own words, kept whole: its headline is line 1 and the remedy line 2. A CRASH
+    is a raw traceback, so it is cut to ONE line, its last — the exception and its message (a candidate page it
+    could not stat or read, R3-M1)."""
+    text = stderr.strip() or stdout.strip()
+    if not text:
+        return f"brief-compose exited {rc} with no output"
+    if "Traceback (most recent call last):" in text:
+        return f"brief-compose crashed: {text.splitlines()[-1].strip()}"
+    return text
 
 
 def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None = None, *,
@@ -3958,41 +4029,74 @@ def write_page(out: pathlib.Path, log: list[dict], built: str, live: dict | None
     self-test passes a tracked one); None lets `brief-compose` pick the newest page that has a tray.
     `answers_path` (default `ANSWERS_REL`) holds the answers to questions asked here; an unreadable one is
     said on the page AND on stderr, and the page is still written. `composer` replaces the brief-compose
-    command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray."""
+    command (its arguments are appended) — the self-test's seam for a compose that exits 0 and writes no tray.
+
+    ⛔ backlog #847 (Phase 6): where "NOT fatal" ends. Everything in the brief-compose CHILD — the tray search, the
+    lift, the compose — is the tray, and any failure there (a crash, a refusal, a timeout) is a tray-less page that
+    says why. Everything in THIS process — the render, the answers file, the chrome check, the two writes — is the
+    page, and a failure there is fatal by design."""
     answers, answers_error = load_answers(answers_path or ROOT / ANSWERS_REL)
     if answers_error:
         print(f"⚠  goal tree: answers NOT shown — {answers_error}", file=sys.stderr)
-    # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
-    body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows),
-                                 log[-1].get("repo"))
-    fragment = (f"<title>{PAGE_TITLE}</title>"
-                f"<style>{CSS}\n{page_chrome.chrome_css()}</style>{body}"
-                f"<script>{page_chrome.chrome_script()}</script>")
-    page_chrome.assert_wired(fragment, "goal-tree.py")
+    fragment = page_fragment(log, built, live, answers, answers_error, judge, nodes, open_rows)
+    split = split_timeline(fragment)
+    shell, cut = split if split else (fragment, "")
+    # ⛔ backlog #847 R1-H1: the chrome check runs on the SHELL. On the whole 26.5 MB fragment it took 24-26 s of a
+    # 38.9 s build (~10 HTML parses) and grew with every snapshot; on the shell it takes 0.18 s with the same verdict,
+    # because the cut is escaped timeline text that carries no chrome (no id, no script, no theme control). The
+    # FINISHED document is checked again by brief-compose on the composed shell.
+    page_chrome.assert_wired(shell, "goal-tree.py")
     out.parent.mkdir(parents=True, exist_ok=True)
     import subprocess
     import tempfile
+    page = ""
     with tempfile.TemporaryDirectory() as td:
         frag = pathlib.Path(td) / "goal-tree-fragment.html"
-        frag.write_text(fragment, encoding="utf-8")
+        frag.write_text(shell, encoding="utf-8")
+        # ⛔ backlog #847 R1-L3: brief-compose writes into THIS private directory, never the served path, so the
+        # served page is replaced once, by a rename, below. ⛔ Phase 6: it is told the served page to SKIP with
+        # `--exclude` — its `--out` is the private file now — or the served goal-tree page, the newest page with a
+        # tray, would re-lift its own tray from then on. The search runs in the child, under the child's ONE timeout,
+        # so a slow or failing search is bounded and caught the way any compose failure is (R2-M1, R3-M1).
+        composed = pathlib.Path(td) / out.name
         cmd = (composer or [sys.executable, str(SCRIPTS / "brief-compose.py")]) + ["--content", str(frag),
-               "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(out)]
+               "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(composed), "--exclude", str(out)]
         if tray_source:
             cmd += ["--source", str(tray_source)]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=COMPOSE_TIMEOUT)
-            why = "" if r.returncode == 0 else (r.stderr.strip() or r.stdout.strip() or
-                                                f"brief-compose exited {r.returncode} with no output")
+            why = "" if r.returncode == 0 else _compose_reason(r.returncode, r.stderr, r.stdout)
         except subprocess.TimeoutExpired:
             why = f"brief-compose did not finish in {COMPOSE_TIMEOUT}s"
-    # ⛔ ASKED OF THE FILE, not of the exit code: rc 0 with no tray on disk is the failure this exists for.
-    if not why:
-        written = out.read_text(encoding="utf-8") if out.is_file() else ""
-        if not _has_tray(written):
-            why = f"brief-compose exited 0 but {out} carries no Ask tray"
+        # ⛔ ASKED OF THE FILE, not of the exit code: rc 0 with no tray on disk is the failure this exists for.
+        if not why:
+            written = composed.read_text(encoding="utf-8") if composed.is_file() else ""
+            if not _has_tray(written):
+                why = f"brief-compose exited 0 but {out} carries no Ask tray"
+            elif split:
+                seam = TIMELINE_BEGIN + TIMELINE_END
+                if written.count(seam) != 1:
+                    why = f"brief-compose's page holds the timeline seam {written.count(seam)} times, not once"
+                else:
+                    page = written.replace(seam, TIMELINE_BEGIN + cut + TIMELINE_END)
+            else:
+                page = written
     if why:
-        out.write_text(f"<!doctype html><meta charset=utf-8>"
-                       f"<meta name=viewport content='width=device-width,initial-scale=1'>{fragment}")
+        # ⛔ backlog #847: SAID ON THE PAGE. The reason used to reach only the Refresh's log, so a tray-less page
+        # looked exactly like a page that never had one — for weeks.
+        say = (f'<p class="warn" id="tray-missing">⚠ This page was built WITHOUT the Ask tray, so the ask '
+               f'button is missing: {html.escape(why)}</p>')
+        body_at = fragment.index("</style>") + len("</style>")
+        page = (f"<!doctype html><meta charset=utf-8>"
+                f"<meta name=viewport content='width=device-width,initial-scale=1'>"
+                f"{fragment[:body_at]}{say}{fragment[body_at:]}")
+    # ⛔ backlog #847 R1-M1: the source travels with the page (brief-compose, backlog #88), and on EVERY path it is
+    # THIS build's WHOLE fragment — never an older build's (a tray-less build used to leave it), never brief-compose's
+    # timeline-less shell. Written, not removed: the side file is how a page is recomposed, and a tray-less page is
+    # exactly the one a later recompose would repair. Written BEFORE the page, so the page's rename is the last step.
+    side = out.with_suffix("")
+    _replace_into(side.with_name(side.name + ".fragment.html"), fragment)
+    _replace_into(out, page)
     return why
 
 
@@ -7444,6 +7548,193 @@ def _self_test_cases(*, outside: dict) -> int:
         case("write_page creates its directory and carries the failed live read",
              ("could NOT run" in out_down.read_text(), "<time>2026-10-28 08:30</time>" in
               out_down.read_text()), (True, True))
+        # ⛔ backlog #847: at 27 MB the compose took 83 s against COMPOSE_TIMEOUT 30, so the tray was dropped and the
+        # reason went only to the Refresh's log. The compose's INPUT must not grow with the timeline — asked of what
+        # the composer RECEIVES, at two log sizes, through a recording composer. (The composer writes into a private
+        # directory now, R1-L3, so the shim records into `d` by its output's NAME.)
+        import subprocess
+        _D = pathlib.Path(d)
+        rec = _D / "record-shim.py"
+        rec.write_text("import sys, pathlib\na = sys.argv\nc = pathlib.Path(a[a.index('--content') + 1]).read_text()\n"
+                       f"pathlib.Path({str(_D)!r}, pathlib.Path(a[a.index('--out') + 1]).name + '.seen').write_text(c)\n"
+                       "pathlib.Path(a[a.index('--out') + 1]).write_text(c)\n", encoding="utf-8")
+        _small, _big = (log2 * TIMELINE_SHOWN)[:TIMELINE_SHOWN + 2], (log2 * (TIMELINE_SHOWN + 40))[:TIMELINE_SHOWN + 42]
+        _seen, _checked = [], []
+        _aw = page_chrome.assert_wired
+
+        def _rec_aw(page, where, **kw):
+            _checked[-1].append((len(page), '<details class="snap">' in page))
+            return _aw(page, where, **kw)
+        page_chrome.assert_wired = _rec_aw
+        try:
+            for _n, _lg in (("s.html", _small), ("b.html", _big)):
+                _checked.append([])
+                write_page(_D / _n, _lg, "2026-10-28 07:00", composer=[sys.executable, str(rec)])
+                _seen.append((_D / (_n + ".seen")).read_text())
+        finally:
+            page_chrome.assert_wired = _aw
+        case("⛔ backlog #847: the composer's input does NOT carry the timeline, so its size does not grow with the log "
+             "(40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)",
+             (abs(len(_seen[1]) - len(_seen[0])) < 64, '<details class="snap">' in _seen[1]), (True, False))
+        # ⛔ R1-H1: goal-tree's OWN chrome check ran on the whole 26.5 MB fragment (24-26 s of a 38.9 s build, ~10 HTML
+        # parses). It must check an input that does not grow with the timeline either — asked of what it RECEIVES.
+        case("⛔ backlog #847 R1-H1: goal-tree's chrome check (assert_wired) runs ONCE per build on an input that does "
+             "NOT grow with the log (40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)",
+             ([len(c) for c in _checked], abs(_checked[1][0][0] - _checked[0][0][0]) < 64,
+              any(s for c in _checked for _, s in c)), ([1, 1], True, False))
+        # ...and the page the reader gets is the page a WHOLE compose gives: the same bytes, the timeline included.
+        # ⛔ R1-L1: the reference is an INDEPENDENT whole compose of the page's input (`page_fragment`), not of the
+        # side file the same build wrote; and the composer is wrapped, so the case also sees that the build took the
+        # SPLIT path (with the split disabled both are whole composes, equal, and only the wrapper's record differs).
+        # ⛔ R1-L3: the wrapper also reads the SERVED path after brief-compose has finished — it must still be the page
+        # planted before the build — and the final page replaces it by ONE rename (a new inode, no temp file left).
+        _ap = _D / "a.json"
+        _split_out = _D / "split.html"
+        _split_out.write_text("OLD PAGE", encoding="utf-8")
+        _ino, _mode = _split_out.stat().st_ino, _split_out.stat().st_mode & 0o777
+        _wrap = _D / "compose-wrap.py"
+        _wrap.write_text(
+            "import sys, pathlib, subprocess\na = sys.argv\n"
+            f"D = pathlib.Path({str(_D)!r})\n"
+            "(D / 'wrap.seen').write_text(pathlib.Path(a[a.index('--content') + 1]).read_text())\n"
+            f"r = subprocess.run([sys.executable, {str(SCRIPTS / 'brief-compose.py')!r}] + a[1:])\n"
+            f"(D / 'served-during').write_text(pathlib.Path({str(_split_out)!r}).read_text())\n"
+            "sys.exit(r.returncode)\n", encoding="utf-8")
+        _why_split = write_page(_split_out, _small, "2026-10-28 07:00", tray_source=tray_src and str(tray_src),
+                                answers_path=_ap, composer=[sys.executable, str(_wrap)])
+        _ref_frag = _D / "ref-whole-fragment.html"
+        _ref_frag.write_text(page_fragment(_small, "2026-10-28 07:00", None, *load_answers(_ap)), encoding="utf-8")
+        _full_out = _D / "ref-whole.html"
+        subprocess.run([sys.executable, str(SCRIPTS / "brief-compose.py"), "--content", str(_ref_frag),
+                        "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(_full_out),
+                        "--source", str(tray_src)], capture_output=True, text=True, timeout=120)
+        _norm = lambda p: re.sub(r"generated <time>[^<]*</time>", "", p.read_text()) if p.is_file() else None
+        _side = _D / "split.fragment.html"
+        case("⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), "
+             "tray and every timeline entry included, the composer received NO timeline, and the fragment beside "
+             "the page is this build's WHOLE one",
+             (_why_split, _norm(_split_out) == _norm(_full_out), _bc.has_tray(_split_out.read_text()),
+              _split_out.read_text().count('<details class="snap">'), '<details class="snap">' in
+              (_D / "wrap.seen").read_text(), _side.is_file() and _side.read_text() == _ref_frag.read_text()),
+             ("", True, True, len(_small), False, True))
+        case("⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose "
+             "finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it",
+             ((_D / "served-during").read_text(), _split_out.stat().st_ino != _ino,
+              _split_out.stat().st_mode & 0o777 == _mode,
+              sorted(p.name for p in _D.iterdir() if p.name.startswith("split") or ".partial" in p.name)),
+             ("OLD PAGE", True, True, ["split.fragment.html", "split.html"]))
+        # ⛔ backlog #847, the class: a tray-less page must SAY so ON THE PAGE, not only in the Refresh's log.
+        case("⛔ backlog #847: a tray-less page says WHY on the page itself",
+             ("built WITHOUT the Ask tray" in plain, "no Ask tray" in plain), (True, True))
+        # ⛔ R1-M1 + R1-L2: EVERY tray-less path leaves beside the page THIS build's whole fragment — never an older
+        # build's (planted as STALE), never brief-compose's timeline-less shell — and keeps the timeline on the page.
+        # Seams 0 and 2 come from composers that DO lift a tray, so only the seam count makes them tray-less (a
+        # `!= 1` -> `> 1` mutant ships the zero-seam page with a tray, no timeline and no warning).
+        _tray_text = tray_src.read_text(encoding="utf-8") if tray_src else ""
+        _seam = TIMELINE_BEGIN + TIMELINE_END
+        _shims = {
+            "rc1": "import sys\nsys.exit(1)\n",
+            "notray": "import sys, pathlib\na = sys.argv\npathlib.Path(a[a.index('--out') + 1]).write_text("
+                      "pathlib.Path(a[a.index('--content') + 1]).read_text())\n",
+            "seam0": "import sys, pathlib\na = sys.argv\npathlib.Path(a[a.index('--out') + 1]).write_text("
+                     f"pathlib.Path({str(tray_src)!r}).read_text())\n",
+            "seam2": "import sys, pathlib\na = sys.argv\npathlib.Path(a[a.index('--out') + 1]).write_text("
+                     f"pathlib.Path({str(tray_src)!r}).read_text() + {_seam * 2!r})\n",
+            "slow": "import time\ntime.sleep(10)\n",
+        }
+        _want_side = page_fragment(log2, "2026-10-28 07:00", None, *load_answers(_ap))
+        _trayless = {}
+        _ct = COMPOSE_TIMEOUT
+        globals()["COMPOSE_TIMEOUT"] = 1        # the timeout path, in a second rather than thirty
+        try:
+            for _k, _src in _shims.items():
+                (_D / f"tl-{_k}.py").write_text(_src, encoding="utf-8")
+                _o = _D / f"tl-{_k}.html"
+                (_D / f"tl-{_k}.fragment.html").write_text("STALE", encoding="utf-8")
+                _w = write_page(_o, log2, "2026-10-28 07:00", answers_path=_ap,
+                                composer=[sys.executable, str(_D / f"tl-{_k}.py")])
+                _pg = _o.read_text()
+                _trayless[_k] = (bool(_w), 'id="tray-missing"' in _pg, _pg.count('<details class="snap">'),
+                                 (_D / f"tl-{_k}.fragment.html").read_text() == _want_side)
+        finally:
+            globals()["COMPOSE_TIMEOUT"] = _ct
+        case("⛔ backlog #847 R1-M1: on EVERY tray-less path (rc 1, rc 0 with no tray, seam 0, seam 2, a timeout) the "
+             "page says why, keeps the timeline, and the fragment beside it is THIS build's whole one, never a stale one",
+             _trayless, {k: (True, True, len(log2), True) for k in _shims})
+        # the seam branch's own reasons, so a seam failure is never reported as some other failure
+        case("⛔ backlog #847 R1-L2: zero and two seams are each named as the seam count",
+             tuple("holds the timeline seam" in (_D / f"tl-{k}.html").read_text() and f" {n} times" in
+                   (_D / f"tl-{k}.html").read_text() for k, n in (("seam0", 0), ("seam2", 2))), (True, True))
+        # ⛔ R1-L3's own risk: brief-compose writes into a private directory, so its `--out` is not the served page.
+        # write_page names the served page with `--exclude` (Phase 6), and this case proves the skip crosses the
+        # process boundary — or the served goal-tree page (newest, with a tray) would re-lift its own tray for good.
+        # Driven against a temp served root; with an EMPTY root it is a tray-less path.
+        _root = _D / "served-root"
+        _root.mkdir()
+        _old = _root / "older.html"
+        _old.write_text(_tray_text, encoding="utf-8")
+        os.utime(_old, (1_600_000_000, 1_600_000_000))
+        _gt = _root / "goal-tree.html"
+        _gt.write_text(_tray_text.replace(_bc.TRAY_BEGIN, _bc.TRAY_BEGIN + "/* SELF-LIFT */", 1), encoding="utf-8")
+        _empty = _D / "empty-root"
+        _empty.mkdir()
+        _env = os.environ.get("EXPLAINER_SERVE_ROOT")
+        try:
+            os.environ["EXPLAINER_SERVE_ROOT"] = str(_root)
+            _why_self = write_page(_gt, log2, "2026-10-28 07:00", answers_path=_ap)
+            os.environ["EXPLAINER_SERVE_ROOT"] = str(_empty)
+            _why_none = write_page(_empty / "goal-tree.html", log2, "2026-10-28 07:00", answers_path=_ap)
+        finally:
+            if _env is None:
+                os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+            else:
+                os.environ["EXPLAINER_SERVE_ROOT"] = _env
+        _gtp, _nonep = _gt.read_text(), (_empty / "goal-tree.html").read_text()
+        case("⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree "
+             "page being replaced; an empty served root is a tray-less page that says why, with this build's fragment",
+             (_why_self, _bc.has_tray(_gtp), "SELF-LIFT" in _gtp, "no page in" in _why_none,
+              'id="tray-missing"' in _nonep, (_empty / "goal-tree.fragment.html").read_text() == _want_side),
+             ("", True, False, True, True, True))
+        # ⛔ backlog #847 R3-M1 (Phase 6, candidate (c)): the tray search runs in the brief-compose CHILD, so a candidate
+        # it cannot stat or read is that child's crash — a tray-less page that says why, never a raise from write_page
+        # and never no page. Two candidates, each newer than the one tray page so the search reaches it first: a
+        # DANGLING link (its stat fails while the candidates are sorted) and an UNREADABLE one (a directory named
+        # `*.html`: its read fails whoever runs the suite, where a mode-000 file is readable to root). The reason is
+        # ONE readable line naming the error, never the child's raw multi-line traceback.
+        _bad = {}
+        for _k in ("dangling", "unreadable"):
+            _br = _D / f"bad-root-{_k}"
+            _br.mkdir()
+            (_br / "tray.html").write_text(_tray_text, encoding="utf-8")
+            os.utime(_br / "tray.html", (1_600_000_000, 1_600_000_000))
+            if _k == "dangling":
+                (_br / "dead.html").symlink_to(_br / "gone.html")
+            else:
+                (_br / "unreadable.html").mkdir()
+            try:
+                os.environ["EXPLAINER_SERVE_ROOT"] = str(_br)
+                _wb = _never_raises(lambda: write_page(_br / "goal-tree.html", log2, "2026-10-28 07:00",
+                                                       answers_path=_ap))
+            finally:
+                if _env is None:
+                    os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                else:
+                    os.environ["EXPLAINER_SERVE_ROOT"] = _env
+            _bp = (_br / "goal-tree.html").read_text() if (_br / "goal-tree.html").is_file() else ""
+            _bad[_k] = (isinstance(_wb, str) and bool(_wb), 'id="tray-missing"' in _bp, _bc.has_tray(_bp),
+                        isinstance(_wb, str) and "\n" not in _wb and "Traceback" not in _wb,
+                        isinstance(_wb, str) and ("FileNotFoundError" if _k == "dangling" else "IsADirectoryError") in _wb)
+        case("⛔ backlog #847 R3-M1: a dangling or an unreadable candidate in the served root gives a tray-less page "
+             "saying why in ONE line naming the error — never a raise, never no page",
+             _bad, {"dangling": (True, True, False, True, True), "unreadable": (True, True, False, True, True)})
+        # ⛔ backlog #847 R2-L1: a SYMLINKED served path keeps its link; the link's target gets the new page.
+        _tgt, _lnk = _D / "link-target.html", _D / "link-served.html"
+        _tgt.write_text("OLD", encoding="utf-8")
+        _lnk.symlink_to(_tgt)
+        _replace_into(_lnk, "NEW")
+        case("⛔ backlog #847 R2-L1: replacing a symlinked served page keeps the link and writes its target",
+             (_lnk.is_symlink(), _lnk.read_text(), _tgt.read_text(),
+              sorted(p.name for p in _D.iterdir() if ".partial" in p.name)), (True, "NEW", "NEW", []))
 
     # ── collect, through a fake `run` (no git, no gh) ───────────────────────────────────────
     def fake(answers):

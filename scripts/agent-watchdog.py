@@ -226,7 +226,7 @@ def observe(w: Watch, deadline: "float | None" = None, clock=time.monotonic) -> 
     running when it passes is CANNOT RUN (backlog #848 r1 H4: the Stop hook's pass is bounded INSIDE one walk).
     Bound: the deadline is checked per entry, never inside ONE directory's listing — measured 354-363 ms for
     200,000 entries (warm cache, about 1.8 us each), so one directory needs about a million entries to use the
-    hook's 2 s of slack (backlog #850)."""
+    hook's 2 s of slack (backlog #864)."""
     if not os.path.isdir(w.worktree):
         raise CannotRun(f"the worktree {w.worktree} is missing")
     gd = gitdir_of(w.worktree)
