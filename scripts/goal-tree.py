@@ -6282,9 +6282,11 @@ def _cases_862_r1(case) -> None:
         # R1-CX-5: the deadline passes while the refs are listed — the blobs are then NOT read at all (no `git cat-file`
         # started past the deadline), and the branches' asks are NOT READ, named
         spawned.clear()
+        listed: list = []                               # the delayed listing was REACHED (fix-862-speed r1 MEDIUM)
 
         def late_listing(cmd, cwd, timeout):
             if cmd[:2] == ["git", "for-each-ref"] and "--no-merged=origin/master" in cmd:
+                listed.append(cmd)
                 time.sleep(0.6)                         # 0.2 s past the 0.4 s deadline (was 1.2 on 1.0)
             return inner(cmd, cwd, timeout)
         saved = {k: globals().get(k) for k in ("ASKS_BUDGET_S", "_git_batch")}
@@ -6302,7 +6304,7 @@ def _cases_862_r1(case) -> None:
                     globals()[k] = v
         case("⭐ backlog #862 R1-CX-5: a pass past its deadline once the refs are listed starts no `git cat-file` — the "
              "branches' asks are NOT READ, named",
-             (len(spawned), "the branches' asks NOT READ (not read within 0.4 s" in err), (0, True))
+             (len(listed), len(spawned), "the branches' asks NOT READ (not read within 0.4 s" in err), (1, 0, True))
 
         # Phase 6 (architecture-review-2026-12-07-asks-reader) REVERSES R1-CX-5's "the ONE deadline covers the fetch
         # too": the fetch is the merged section's call as well, so it keeps its own 60 s, and the ask pass's clock starts
