@@ -177,8 +177,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if rc != 0:\n        errors[\"merged\"] = f\"git fetch",
-        "    if False:\n        errors[\"merged\"] = f\"git fetch"
+        "    if rc != 0:\n        errors[\"merged\"] = fetch_why\n",
+        "    if False:\n        errors[\"merged\"] = fetch_why\n"
       ]
     ],
     "expect": [
@@ -6829,8 +6829,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        it[\"decision_warning\"] = \"; \".join(warn) if warn else None\n        items.append(it)\n",
-        "        it[\"decision_warning\"] = \"; \".join(warn) if warn else None\n        if not warn:\n            items.append(it)\n"
+        "    return [_ask_item(gate, a) for a in asks], problems\n",
+        "    return [it for it in (_ask_item(gate, a) for a in asks) if not it[\"decision_warning\"]], problems\n"
       ]
     ],
     "expect": [
@@ -6855,8 +6855,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                                  | {k: it[k] for k in (\"options\", \"decision_warning\") if it.get(k)})",
-        "                                  )"
+        "| {k: it[k] for k in (\"options\", \"decision_warning\", \"where\") if it.get(k)})",
+        "| {k: it[k] for k in (\"where\",) if it.get(k)})"
       ]
     ],
     "expect": [
@@ -8251,8 +8251,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"--porcelain\", \"-z\"]",
-        "\"--porcelain\"]"
+        "\"--porcelain\", \"-z\"], main, 30)",
+        "\"--porcelain\"], main, 30)"
       ]
     ],
     "expect": "⭐ R2-CX-B2: a REAL git worktree whose path holds a NEWLINE is listed whole (the NUL-delimited listing) and measured — never split into a path that reads gone"
@@ -8533,17 +8533,6 @@
     "expect": "⭐ backlog #862 R1-CL-4: an ask deleted on master after its branch MERGED is not shown — a merged branch's tip is an ancestor of master's, never a source"
   },
   {
-    "name": "backlog #862: a review worktree's copy read as a new ask",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "if ASK_REVIEW_COPY not in c[\"path\"] + \"/\"]",
-        "if \"\\0\" not in c[\"path\"] + \"/\"]"
-      ]
-    ],
-    "expect": "⭐ backlog #862: a worktree's UNCOMMITTED ask is shown, in that worktree; a review worktree's is not"
-  },
-  {
     "name": "backlog #862: R1-CX-2 another worktree's changed files never read",
     "file": "scripts/goal-tree.py",
     "edits": [
@@ -8691,7 +8680,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "problems = list(problems) + more\n",
+        "problems = list(problems) + list(more)\n",
         "problems = list(problems)\n"
       ]
     ],
@@ -8740,5 +8729,115 @@
       ]
     ],
     "expect": "backlog #862: an ask merged into another item keeps WHERE it lives on its `also` line"
+  },
+  {
+    "name": "backlog #862: R2-1 review worktrees skipped again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                 for c in [{\"path\": str(cwd), \"main\": True}] + list(checkouts)]",
+        "                 for c in [{\"path\": str(cwd), \"main\": True}] + [c for c in checkouts\n                                                                if \"/review-\" not in c[\"path\"]]]"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-1: a REVIEW worktree's uncommitted ask is shown, in that worktree — never skipped as a copy (Codex: a detached `.claude/worktrees/review-*` with an untracked open ask was neither shown nor NOT READ)"
+  },
+  {
+    "name": "backlog #862: R2-2 a worktree's HEAD commit is never a tree source",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            sources.append((sha, where, (ASK_HERE if p == str(root) else ASK_WORKTREE, p)))",
+        "            pass"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-2: a DETACHED worktree's committed ask is shown after its branch is deleted — the worktree's HEAD commit is a tree source (Codex: the reader returned ([], []))"
+  },
+  {
+    "name": "backlog #862: R2-2 a worktree HEAD not deduplicated against the listed ref tips",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if not r[\"bare\"] and r[\"head\"] and r[\"head\"] not in listed:",
+        "if not r[\"bare\"] and r[\"head\"]:"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-2: a worktree HEAD at a listed branch tip is read ONCE — deduplicated by commit id against the refs, so the copy is the branch's"
+  },
+  {
+    "name": "backlog #862: R2-2 a worktree HEAD merged into origin/master read as a source",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                heads = {h: heads[h] for h in set(out.split()) & set(heads)}",
+        "                heads = heads"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-2: a worktree HEAD merged into origin/master is not a source — an ask master deleted after that commit stays absent, as a merged branch's does (the stated bound)"
+  },
+  {
+    "name": "backlog #862: R2-2 a failed worktree listing for the HEAD commits is silent",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            problems.append(f\"the worktrees' HEAD commits NOT READ (git worktree list",
+        "            (f\"the worktrees' HEAD commits NOT READ (git worktree list"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-2: a worktree listing that fails leaves the HEAD commits NOT READ, named — and the detached worktree's ask is not shown"
+  },
+  {
+    "name": "backlog #862: R2-2 a failed merged-test of the HEAD commits is silent",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                problems.append(f\"the worktrees' HEAD commits NOT READ (git rev-list",
+        "                (f\"the worktrees' HEAD commits NOT READ (git rev-list"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-2: a merged-test of the HEAD commits that fails leaves them NOT READ, named — never read unfiltered"
+  },
+  {
+    "name": "backlog #862: R2-2 a failed merged-test reads the HEAD commits unfiltered",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "exited {rc}: \"\n                                f\"{_SS.clean(out, 160)})\")\n                heads = {}\n",
+        "exited {rc}: \"\n                                f\"{_SS.clean(out, 160)})\")\n"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-2: a merged-test of the HEAD commits that fails leaves them NOT READ, named — never read unfiltered"
+  },
+  {
+    "name": "backlog #862: R2-3 the fetch given its old 60 s, not what is left of the deadline",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "min(60, max(asks_deadline - time.monotonic(), 0.01)))",
+        "60)"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-3: with a 0.3 s budget, a 2 s fetch and a 2 s read of this checkout, `collect` returns within the budget (+0.9 s), the fetch is given only what is left of it, and this checkout's asks are NOT READ, named (Codex: 0.75 s on a 0.2 s budget, the fetch given 60 s)"
+  },
+  {
+    "name": "backlog #862: R2-3 this checkout's own asks read outside the bounded pass (joined without the deadline)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "own_reader.join(max(0.0, asks_deadline - time.monotonic()))",
+        "own_reader.join()"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-3: with a 0.3 s budget, a 2 s fetch and a 2 s read of this checkout, `collect` returns within the budget (+0.9 s), the fetch is given only what is left of it, and this checkout's asks are NOT READ, named (Codex: 0.75 s on a 0.2 s budget, the fetch given 60 s)"
+  },
+  {
+    "name": "backlog #862: R2-3 this checkout's late read is not named NOT READ",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "own.get(\"got\") or ([], [f\"{ASKS_REL}/ in this checkout NOT READ",
+        "own.get(\"got\") or ([], [] and [f\"{ASKS_REL}/ in this checkout NOT READ"
+      ]
+    ],
+    "expect": "⭐ backlog #862 R2-3: with a 0.3 s budget, a 2 s fetch and a 2 s read of this checkout, `collect` returns within the budget (+0.9 s), the fetch is given only what is left of it, and this checkout's asks are NOT READ, named (Codex: 0.75 s on a 0.2 s budget, the fetch given 60 s)"
   }
 ]
