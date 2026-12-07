@@ -1736,16 +1736,213 @@ def needs_from_asks(directory: pathlib.Path) -> tuple[list[dict], list[str]]:
     — it is louder, never quieter. A problem the reader names makes the source NOT READ (the caller's job)."""
     gate = _sibling("check-ask-store")
     asks, problems = gate.read_asks(directory)
-    items = []
-    for a in asks:
-        whole = f"{a['question']}\n{a['body']}"
-        warn = gate.decision_errors(a["body"], "needs-you")
-        it = _item("decision", "asks", a["stem"], None, _SS.clean(a["question"], 160), identity(whole), whole)
-        it["options"] = [o["text"] + (f" {gate.REC}" if o["recommended"] else "")
-                         for d in gate.decisions(a["body"]) for o in d["options"]]
-        it["decision_warning"] = "; ".join(warn) if warn else None
-        items.append(it)
-    return items, problems
+    return [_ask_item(gate, a) for a in asks], problems
+
+
+def _ask_item(gate, a: dict) -> dict:
+    """One OPEN ask (`read_asks`' shape) as a NEEDS YOU item — the one builder, for the checkout's own asks and for a
+    copy read from another branch or worktree (backlog #862)."""
+    whole = f"{a['question']}\n{a['body']}"
+    warn = gate.decision_errors(a["body"], "needs-you")
+    it = _item("decision", "asks", a["stem"], None, _SS.clean(a["question"], 160), identity(whole), whole)
+    it["options"] = [o["text"] + (f" {gate.REC}" if o["recommended"] else "")
+                     for d in gate.decisions(a["body"]) for o in d["options"]]
+    it["decision_warning"] = "; ".join(warn) if warn else None
+    return it
+
+
+# backlog #862: an ask written on a branch that has not merged is still an ask. Where a copy lives, ranked for a tie in
+# commit time — the same blob on master and on a branch is "on master".
+ASK_MASTER, ASK_BRANCH, ASK_HERE, ASK_WORKTREE = 0, 1, 2, 3
+ASK_REVIEW_COPY = "/.claude/worktrees/review-"      # a review worktree is a COPY of a branch, never a new ask
+ASK_SKIP_REFS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+
+
+def _blob_id(data: bytes, hexlen: int = 40) -> str:
+    """PURE. The id git gives `data` as a blob — sha1, or sha256 in a repository whose ids are 64 hex digits."""
+    import hashlib
+    return (hashlib.sha256 if hexlen == 64 else hashlib.sha1)(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def _ask_log(text: str) -> list[tuple[float, str, str, str, str]]:
+    """PURE. `git log --raw --no-abbrev --format=%x01%ct %S` over `docs/asks/` as [(time, source, mode, blob, name)],
+    one per file a commit added or changed. Text before the first record (a fake's, or git's noise) is ignored."""
+    out = []
+    for rec in text.split("\x01")[1:]:
+        head, _, body = rec.partition("\n")
+        ct, _, source = head.strip().partition(" ")
+        try:
+            t = float(ct)
+        except ValueError:
+            continue
+        for ln in body.splitlines():
+            meta, tab, path = ln.partition("\t")
+            bits = meta.split()
+            if not tab or not ln.startswith(":") or len(bits) < 5:
+                continue
+            out.append((t, source.strip(), bits[1], bits[3], path.rsplit("/", 1)[-1]))
+    return out
+
+
+def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, run) -> tuple[dict, dict, list[str]]:
+    """backlog #862. ({name: [copy]}, {name: blob id of root's own file}, problems): every copy of an ask that lives
+    OUTSIDE the checkout `root` — origin/master's, each unmerged branch's newest (local and origin/*), and every
+    worktree's UNCOMMITTED one — read from git and the worktrees' files alone (never `gh`: offline, and never refused
+    by the CI-capacity hook). A copy is {"where", "time", "rank", "blob", "mode", "path"}; `time` is the committer
+    time of the commit that wrote it, or an uncommitted file's mtime.
+
+    ⛔ A REF OR WORKTREE THAT CANNOT BE READ IS A PROBLEM NAMING IT, never a silent skip: a ref git cannot parse
+    (`git refs verify`), a ref whose commit is missing, a worktree whose directory is gone. A branch merged into
+    origin/master adds nothing (`<refs> --not origin/master` walks no commit of it); a review worktree is skipped by
+    path. Bound: a blob is read as text, so a non-UTF-8 byte in a branch's copy reads as U+FFFD, not "not UTF-8"."""
+    gate = _sibling("check-ask-store")
+    copies: dict[str, list[dict]] = {}
+    problems: list[str] = []
+    add = lambda name, c: copies.setdefault(name, []).append(c)
+    rc, out = run(["git", "refs", "verify"], cwd, 30)
+    if rc != 0:
+        problems.append(f"a ref git cannot parse is NOT READ (git refs verify exited {rc}: {_SS.clean(out, 200)})")
+    known: set[str] = set()
+    hexlen = 40
+    rc, out = run(["git", "log", "--no-abbrev", "--raw", "--no-renames", "--format=%x01%ct %H", "origin/master",
+                   "--", f"{ASKS_REL}/"], cwd, 30)
+    master_ok = rc == 0
+    if not master_ok:
+        problems.append(f"origin/master's asks NOT READ (git log exited {rc}: {_SS.clean(out, 160)})")
+    else:
+        newest: dict = {}
+        for t, _src, mode, blob, name in _ask_log(out):
+            known.add(blob)
+            hexlen = len(blob)
+            if name not in newest or t > newest[name][0]:
+                newest[name] = (t, mode, blob)
+        for name, (t, mode, blob) in newest.items():
+            add(name, {"where": "on master", "time": t, "rank": ASK_MASTER, "blob": blob, "mode": mode, "path": None})
+    rc, out = run(["git", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes/origin"],
+                  cwd, 30)
+    if rc != 0:
+        problems.append(f"the branches' asks NOT READ (git for-each-ref exited {rc}: {_SS.clean(out, 160)})")
+    elif master_ok:
+        refs: dict[str, list[str]] = {}
+        for ln in out.splitlines():
+            sha, _, ref = ln.strip().partition(" ")
+            if sha and ref and ref not in ASK_SKIP_REFS:
+                refs.setdefault(sha, []).append(ref)
+        present: set[str] = set()
+        if refs:
+            rc, out = run(["git", "rev-list", "--no-walk", "--ignore-missing", *sorted(refs)], cwd, 30)
+            if rc != 0:
+                problems.append(f"the branches' asks NOT READ (git rev-list exited {rc}: {_SS.clean(out, 160)})")
+                refs = {}
+            else:
+                present = set(out.split()) & set(refs)
+        for sha in sorted(set(refs) - present):
+            problems.append(f"{', '.join(refs[sha])} NOT READ (its commit {sha[:12]} is missing)")
+        if present:
+            rc, out = run(["git", "log", "--no-abbrev", "--raw", "--no-renames", "--diff-filter=AM", "--source",
+                           "--format=%x01%ct %S", *sorted(present), "--not", "origin/master", "--", f"{ASKS_REL}/"],
+                          cwd, 60)
+            if rc != 0:
+                problems.append(f"the branches' asks NOT READ (git log exited {rc}: {_SS.clean(out, 160)})")
+            else:
+                newest = {}
+                for t, src, mode, blob, name in _ask_log(out):
+                    known.add(blob)
+                    if (src, name) not in newest or t > newest[(src, name)][0]:
+                        newest[(src, name)] = (t, mode, blob)
+                for (src, name), (t, mode, blob) in newest.items():
+                    names = sorted(refs.get(src) or [src], key=lambda r: (not r.startswith("refs/heads/"), r))
+                    label = names[0].removeprefix("refs/heads/").removeprefix("refs/remotes/")
+                    add(name, {"where": f"on branch {label}", "time": t, "rank": ASK_BRANCH, "blob": blob,
+                               "mode": mode, "path": None})
+
+    def uncommitted(base: pathlib.Path, where: str, rank: int, hashes: dict | None) -> None:
+        """Every ask file under `base` whose bytes no commit read above wrote is an UNCOMMITTED copy."""
+        d = base / ASKS_REL
+        try:
+            names = sorted(os.listdir(d))
+        except FileNotFoundError:
+            return                                   # a checkout of a branch from before the store: it holds no ask
+        except OSError as exc:
+            problems.append(f"{where}: {ASKS_REL}/ NOT READ ({exc.strerror})")
+            return
+        for name in names:
+            if name == gate.ASK_KEEP:
+                continue
+            data, _size, why = gate._read_ask_bytes(d / name)
+            if why is not None:
+                if hashes is None:                   # the checkout's own read already names its own files
+                    problems.append(f"{where}: {ASKS_REL}/{name} NOT READ ({why})")
+                continue
+            blob = _blob_id(data, hexlen)
+            if hashes is not None:
+                hashes[name] = blob
+            if blob in known:
+                continue
+            try:
+                t = os.stat(d / name).st_mtime
+            except OSError as exc:
+                problems.append(f"{where}: {ASKS_REL}/{name} NOT READ ({exc.strerror})")
+                continue
+            add(name, {"where": f"uncommitted, {where}", "time": t, "rank": rank, "blob": blob, "mode": "100644",
+                       "path": d / name})
+
+    root_hashes: dict[str, str] = {}
+    uncommitted(root, "in this checkout", ASK_HERE, root_hashes)
+    if checkouts is None:
+        problems.append(f"the worktrees' asks NOT READ ({checkouts_why or 'git named no checkouts'})")
+    else:
+        me = os.path.realpath(root)
+        for c in [{"path": str(cwd), "main": True}] + list(checkouts):
+            p = c["path"]
+            if ASK_REVIEW_COPY in p + "/" or os.path.realpath(p) == me:
+                continue
+            if not os.path.isdir(p):
+                problems.append(f"worktree {p} NOT READ (its directory is gone)")
+                continue
+            where = "in the main checkout" if c.get("main") else f"in worktree {os.path.basename(p)}"
+            uncommitted(pathlib.Path(p), where, ASK_WORKTREE, None)
+    return copies, root_hashes, problems
+
+
+def asks_with_copies(root_items: list[dict], copies: dict, root_hashes: dict, cwd: pathlib.Path,
+                     run) -> tuple[list[dict], list[str]]:
+    """backlog #862. The NEEDS YOU asks, ONCE each, the copy from the NEWEST commit deciding whether it is open —
+    answered on master and open on an older branch is answered; open on master and answered on a newer branch is
+    answered too. Each item says `where` its deciding copy lives. A winner whose bytes are the checkout's own file IS
+    the checkout's own read (no second read); any other is read through the gate's rules (`_judge_asks`), so an
+    answered copy is dropped and a malformed one is a problem naming where it lives."""
+    gate = _sibling("check-ask-store")
+    mine = {it["ref"]: it for it in root_items}
+    out: list[dict] = []
+    problems: list[str] = []
+    decided: set[str] = set()
+    for name in sorted(copies):
+        win = max(copies[name], key=lambda c: (c["time"], -c["rank"]))
+        stem = name[:-len(".md")] if name.endswith(".md") else name
+        decided.add(stem)
+        if win["rank"] == ASK_HERE or win["blob"] == root_hashes.get(name):
+            if stem in mine:
+                out.append(dict(mine[stem], where=win["where"]))
+            continue
+
+        def load(_n, c=win):
+            if c["path"] is not None:
+                return gate._read_ask_bytes(c["path"])
+            if c["mode"] == "120000":
+                return None, 0, "is a symlink, not a regular file"
+            if not c["mode"].startswith("100"):
+                return None, 0, "not a regular file"
+            rc, text = run(["git", "cat-file", "blob", c["blob"]], cwd, 30)
+            if rc != 0:
+                return None, 0, f"could not be read from git ({_SS.clean(text, 120)})"
+            data = text.encode("utf-8")
+            return data, len(data), None
+        asks, probs = gate._judge_asks([name], load)
+        problems += [f"{p} ({win['where']})" for p in probs]
+        out += [dict(_ask_item(gate, a), where=win["where"]) for a in asks]
+    out += [it for it in root_items if it["ref"] not in decided]
+    return out, problems
 
 
 def needs_from_ledger(entries: list[dict]) -> list[dict]:
@@ -1815,7 +2012,7 @@ def consolidate(items: list[dict]) -> list[dict]:
         if target is not None:
             target["also"].append({k: it[k] for k in ("source", "ref", "href", "text", "multi")}
                                   # r1 Claude M1 (spec §2.4): an ask's options and warning ride along, never dropped
-                                  | {k: it[k] for k in ("options", "decision_warning") if it.get(k)})
+                                  | {k: it[k] for k in ("options", "decision_warning", "where") if it.get(k)})
             continue
         out.append(it)
     return out
@@ -2024,6 +2221,17 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "none"
         errors["asks"] = f"{ASKS_REL}/ NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"
     else:
+        # backlog #862: the asks on unmerged branches and in other worktrees, once each, the newest copy deciding.
+        # Every one of them is NOT READ (and the source with it) when the main checkout is not named.
+        try:
+            if main_why:
+                raise ValueError(f"the main checkout could not be named ({main_why})")
+            copies, root_hashes, more = ask_copies(main, root, src.get("checkouts"), src.get("checkouts_error"), run)
+            items, more2 = asks_with_copies(items, copies, root_hashes, main, run)
+            problems = list(problems) + more + more2
+        except Exception as exc:                  # noqa: BLE001 - NOT READ, named, never "none"
+            problems = list(problems) + [f"the asks on other branches and worktrees NOT READ "
+                                         f"({type(exc).__name__}: {_SS.clean(exc, 120)})"]
         needs += items
         if problems:
             errors["asks"] = "; ".join(problems) + " — NOT READ"
@@ -3160,7 +3368,7 @@ def needs_state(snap: dict) -> str:
 
 
 def _item_line(n: dict) -> str:
-    bits = [f'[{n["source"]}] {n["ref"]} · {n["text"]}']
+    bits = [f'[{n["source"]}] {n["ref"]}' + (f' ({n["where"]})' if n.get("where") else "") + f' · {n["text"]}']
     if n.get("multi") is not None:
         bits.append(f'stands for {n["multi"]} open answers')
     if n.get("flag"):
@@ -3168,7 +3376,8 @@ def _item_line(n: dict) -> str:
     if n.get("conflict"):
         bits.append(f'⚠ {n["conflict"]}')
     for a in n.get("also") or []:
-        bits.append(f'also recorded in {a["source"]} {a["ref"]}: {a["text"]}'
+        bits.append(f'also recorded in {a["source"]} {a["ref"]}' + (f' ({a["where"]})' if a.get("where") else "")
+                    + f': {a["text"]}'
                     + (f' (stands for {a["multi"]} open answers)' if a.get("multi") is not None else ""))
     if counts_conflict(n):
         bits.append("⚠ the sources state different counts")
@@ -3275,11 +3484,12 @@ def needs_lines(snap: dict) -> list[str]:
     return out
 
 
-def _ref_html(source: str, ref: str, href: str | None) -> str:
+def _ref_html(source: str, ref: str, href: str | None, where: str | None = None) -> str:
     if href:
         return f'<a href="{html.escape(href, quote=True)}">{html.escape(ref)}</a>'
-    if source == "asks":
-        return f'<code>{html.escape(ref)}</code> <span class="src">(docs/asks/)</span>'
+    if source == "asks":   # backlog #862: an ask on a branch or in a worktree says where it lives
+        return (f'<code>{html.escape(ref)}</code> <span class="src">(docs/asks/'
+                + (f', {html.escape(where)}' if where else "") + ')</span>')
     return f'<code>{html.escape(ref)}</code> <span class="src">(.claude/inflight.jsonl)</span>'
 
 
@@ -3325,14 +3535,14 @@ def needs_html(snap: dict) -> str:
                 extra += f' · <span class="warn">⚠ {html.escape(n["conflict"])}</span>'
             for a in n.get("also") or []:
                 extra += (f' · also recorded in <span class="src">{html.escape(a["source"])}</span> '
-                          + _ref_html(a["source"], a["ref"], a.get("href")) + ": " + html.escape(a["text"])
+                          + _ref_html(a["source"], a["ref"], a.get("href"), a.get("where")) + ": " + html.escape(a["text"])
                           + (f' (stands for {html.escape(str(a["multi"]))} open answers)'
                              if a.get("multi") is not None else ""))
             if counts_conflict(n):
                 extra += ' · <span class="warn">⚠ the sources state different counts</span>'
 
             parts.append(f'<li><span class="src">{html.escape(n["source"])}</span> '
-                         f'{_ref_html(n["source"], n["ref"], n.get("href"))} · '
+                         f'{_ref_html(n["source"], n["ref"], n.get("href"), n.get("where"))} · '
                          f'{html.escape(n["text"])}{extra}{_details_html(n)}</li>')
         parts.append("</ul>")
     parts += [f'<p class="warn">⚠ NOT READ — {html.escape(w)}</p>'
@@ -4619,8 +4829,10 @@ def _cases_672(case) -> None:
         def run_(cmd, cwd, timeout):
             if cmd[:2] == ["git", "rev-parse"]:
                 return 0, str(m / ".git") + "\n"
-            if cmd[:2] in (["git", "fetch"], ):
+            if cmd[:2] in (["git", "fetch"], ["git", "refs"], ["git", "for-each-ref"]):   # backlog #862: no branches
                 return 0, ""
+            if cmd[:2] == ["git", "worktree"]:          # backlog #862: the main checkout alone
+                return 0, f"worktree {m}\0HEAD 0123abcd\0branch refs/heads/master\0\0"
             if cmd[:2] == ["git", "log"]:
                 return 0, "abc1234\t2026-11-03 19:09\tone (#20)\n"
             if cmd[:3] == ["gh", "pr", "list"]:
@@ -5432,6 +5644,151 @@ def _write_world(root: pathlib.Path, threads_text: str) -> None:
     (root / THREADS_REL).write_text(threads_text)
     slugs = [m.group(1) for m in (GOAL_RE.match(x) for x in threads_text.split("\n")) if m]
     (root / FEATURES_REL).write_text("# Feature map\n## PRODUCT\n" + "".join(f"### {s}\nfor: {s}.\n" for s in slugs))
+
+
+def _cases_862(case) -> None:
+    """backlog #862: NEEDS YOU reads the asks on unmerged branches and in other worktrees. A REAL git repository, since
+    the reader is `git log`, `for-each-ref`, `rev-list` and `git worktree list`; the suite runs inside
+    `fixture_git.isolated()`, so no caller GIT_* reaches it. Every commit is stamped by a clock that only moves forward,
+    so "newer" below is a fact of the fixture, not of the machine's speed."""
+    import subprocess as sp
+    import tempfile
+    opened = "# {q}\n\n**Decide:** which?\n- a [recommended]\n- b\n"
+    answered = opened + "\n## Answer\n\na\n"
+    with tempfile.TemporaryDirectory() as dx:
+        base = pathlib.Path(dx).resolve()
+        m = base / "main"
+        m.mkdir()
+        clock = iter(range(1_700_000_000, 1_800_000_000, 100))
+
+        def git(*args, cwd=m):
+            t = next(clock)
+            env = dict(os.environ, GIT_COMMITTER_DATE=f"@{t} +0000", GIT_AUTHOR_DATE=f"@{t} +0000")
+            p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                        "-C", str(cwd), *args], capture_output=True, text=True, timeout=60, env=env)
+            assert p.returncode == 0, (args, p.stderr)
+            return p.stdout.strip()
+
+        def put(name, text, cwd=m):
+            (cwd / ASKS_REL).mkdir(parents=True, exist_ok=True)
+            (cwd / ASKS_REL / name).write_text(text.format(q=name), encoding="utf-8")
+
+        def commit(msg, *on):
+            if on:
+                git("checkout", "-q", *on)
+            git("add", "-A")
+            git("commit", "-q", "-m", msg)
+
+        git("init", "-q", "-b", "master")
+        put(".gitkeep", "")
+        for n in ("2026-12-01-stale", "2026-12-01-answer-on-branch", "2026-12-01-reopened"):
+            put(n + ".md", opened)
+        (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        commit("base")
+        for b in ("stale", "answers", "only-branch", "merged", "squashed", "reopen"):
+            git("branch", b)
+        put("2026-12-01-stale.md", opened.replace("which?", "which, still?"))
+        commit("the stale branch edits its copy, still open", "stale")
+        git("checkout", "-q", "only-branch")
+        put("2026-12-02-b-only.md", opened)
+        commit("an ask only this branch has")
+        git("checkout", "-q", "answers")
+        put("2026-12-01-answer-on-branch.md", answered)
+        commit("the branch answers the master's open ask")
+        git("checkout", "-q", "merged")
+        put("2026-12-02-merged.md", opened)
+        commit("merged later")
+        git("checkout", "-q", "squashed")
+        put("2026-12-02-squashed.md", opened)
+        commit("squash-merged later")
+        git("checkout", "-q", "master")
+        git("merge", "-q", "--no-ff", "merged", "-m", "merge")
+        put("2026-12-02-squashed.md", opened)                       # the squash: the same bytes, master's own commit
+        put("2026-12-01-stale.md", answered)
+        put("2026-12-01-reopened.md", answered)
+        commit("master answers two asks and squashes a branch")
+        git("checkout", "-q", "reopen")
+        put("2026-12-01-reopened.md", opened.replace("which?", "which, again?"))
+        commit("the branch re-opens it AFTER master answered")
+        git("checkout", "-q", "master")
+        git("update-ref", "refs/remotes/origin/master", "master")
+        git("update-ref", "refs/remotes/origin/only-branch", "only-branch")   # the same commit under a second name
+        wt = base / "wt"
+        git("worktree", "add", "-q", str(wt), "-b", "wt-branch")
+        put("2026-12-02-wt-only.md", opened, cwd=wt)                  # uncommitted, in another worktree
+        review = m / ".claude" / "worktrees" / "review-x"
+        git("worktree", "add", "-q", "--detach", str(review), "only-branch")
+        put("2026-12-02-review-only.md", opened, cwd=review)          # a review copy: never a new ask
+        (m / ".claude" / "inflight.jsonl").write_text("")
+
+        def read():
+            cos, cwhy = list_checkouts(m, _SS._run)
+            items, probs = needs_from_asks(m / ASKS_REL)
+            copies, hashes, more = ask_copies(m, m, cos, cwhy, _SS._run)
+            got, more2 = asks_with_copies(items, copies, hashes, m, _SS._run)
+            return sorted((it["ref"], it.get("where")) for it in got), list(probs) + more + more2
+        shown, problems = read()
+        where = dict(shown)
+        case("⭐ backlog #862: an ask only on a branch is shown ONCE, marked with its branch — a local head and its "
+             "origin/* name at one commit are one ask, named by the local head",
+             ([r for r, _ in shown].count("2026-12-02-b-only"), where.get("2026-12-02-b-only")),
+             (1, "on branch only-branch"))
+        case("⭐ backlog #862: the NEWEST copy decides — answered on master after a branch's open edit is answered; "
+             "open on master and answered on a newer branch commit is answered",
+             ("2026-12-01-stale" in where, "2026-12-01-answer-on-branch" in where), (False, False))
+        case("⭐ backlog #862: re-opened on a branch AFTER master answered it is OPEN, on that branch — the rule is "
+             "time, never 'an answer wins'",
+             where.get("2026-12-01-reopened"), "on branch reopen")
+        case("⭐ backlog #862: a merged branch and a squash-merged one are each shown ONCE, on master",
+             ([r for r, _ in shown].count("2026-12-02-merged"), where.get("2026-12-02-merged"),
+              [r for r, _ in shown].count("2026-12-02-squashed"), where.get("2026-12-02-squashed")),
+             (1, "on master", 1, "on master"))
+        case("⭐ backlog #862: a worktree's UNCOMMITTED ask is shown, in that worktree; a review worktree's is not",
+             (where.get("2026-12-02-wt-only"), "2026-12-02-review-only" in where),
+             ("uncommitted, in worktree wt", False))
+        case("backlog #862: every source read, nothing else shown — and no problem (the control for the NOT READ "
+             "cases below)", (len(shown), problems), (5, []))
+
+        def run_(cmd, cwd, timeout):                              # real git; no network and no GitHub
+            if cmd[:2] == ["git", "fetch"]:
+                return 0, ""
+            if cmd[:3] == ["gh", "pr", "list"]:
+                return 0, "[]"
+            if cmd[:2] == ["gh", "repo"]:
+                return 0, '{"nameWithOwner": "o/r"}'
+            if cmd[:1] == ["gh"]:
+                return 1, "unexpected"
+            return _SS._run(cmd, cwd, timeout)
+        for f in (m / ASKS_REL).iterdir():                       # no open ask in the checkout: only the branches'
+            if f.name != ".gitkeep":
+                f.unlink()
+
+        def state():
+            s = collect(m, run_, read_plans=lambda d: ([], []))
+            return needs_state(derive([], dict(s, needs=[]), "t")), s["errors"].get("asks", "")
+        control = state()
+        (m / ".git" / "refs" / "heads" / "ghost").write_text("1234567890" * 4 + "\n")
+        ghost = state()
+        (m / ".git" / "refs" / "heads" / "ghost").unlink()
+        (m / ".git" / "refs" / "heads" / "garbled").write_text("not a commit id\n")
+        garbled = state()
+        case("⭐ backlog #862: a ref whose commit is missing is NOT READ, naming it — never 'nothing waits on you' "
+             "(control: with every ref readable and no open ask, the section says nothing waits)",
+             (control, ghost[0], "refs/heads/ghost NOT READ" in ghost[1]), (("none", ""), "not-read", True))
+        case("⭐ backlog #862: a ref git cannot parse is NOT READ, naming it — never 'nothing waits on you'",
+             (garbled[0], "NOT READ" in garbled[1], "garbled" in garbled[1]), ("not-read", True, True))
+    _c = consolidate([dict(_item("decision", "backlog", "backlog #5", None, "pick", (5, "decision")), row=5),
+                      dict(_item("decision", "asks", "2026-12-07-y", None, "decision: backlog #5 pick?", (5, "decision")),
+                           where="on branch fix-848")])
+    case("backlog #862: an ask merged into another item keeps WHERE it lives on its `also` line",
+         (len(_c), "(on branch fix-848)" in "\n".join(_item_line(x) for x in _c)), (1, True))
+    _n = dict(_item("decision", "asks", "2026-12-07-x", None, "Q?"), where="on branch fix-848")
+    _a = dict(_item("decision", "ledger", "led", None, "Q?"), also=[dict(_n)])
+    case("⭐ backlog #862: the text and the page both say WHERE an ask lives — its own line and an `also` line",
+         ("[asks] 2026-12-07-x (on branch fix-848) · Q?" in _item_line(_n),
+          "(on branch fix-848)" in _item_line(dict(_a, also=[dict(_n, source="asks")])),
+          "(docs/asks/, on branch fix-848)" in needs_html({"needs": [_n], "needs_not_read": []})),
+         (True, True, True))
 
 
 def _self_test() -> int:
@@ -7759,6 +8116,9 @@ def _self_test_cases(*, outside: dict) -> int:
         (r / ASKS_REL).mkdir()   # dashboard-retire S1: the ask store, empty and READ
         (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
         ok = [(["git", "fetch"], (0, "")),
+              # backlog #862: the asks on other branches and worktrees — none, every source read
+              (["git", "log", "--no-abbrev"], (0, "")), (["git", "refs"], (0, "")), (["git", "for-each-ref"], (0, "")),
+              (["git", "worktree"], (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
               (["git", "log"], (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\nabc0000\t2026-11-02 10:00\tno pr here\n")),
               (["gh", "pr", "list", "--state", "open"], (0, '[{"number": 21, "title": "t"}]')),
               (["gh", "pr", "list", "--state", "all"], (0, '[{"number": 22, "state": "CLOSED"}]')),
@@ -9172,6 +9532,7 @@ def _self_test_cases(*, outside: dict) -> int:
     _cases_672(case)
     _cases_815(case)
     _self_test_cases_768(case)
+    _cases_862(case)
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 

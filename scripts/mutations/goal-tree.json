@@ -8454,5 +8454,170 @@
       ]
     ],
     "expect": "⛔ backlog #847 R3-M1: a dangling or an unreadable candidate in the served root gives a tray-less page saying why in ONE line naming the error — never a raise, never no page"
+  },
+  {
+    "name": "backlog #862: the branches' asks read and dropped — never added as copies",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "add(name, {\"where\": f\"on branch {label}\", \"time\": t,",
+        "(lambda *_: None)(name, {\"where\": f\"on branch {label}\", \"time\": t,"
+      ]
+    ],
+    "expect": "⭐ backlog #862: an ask only on a branch is shown ONCE, marked with its branch — a local head and its origin/* name at one commit are one ask, named by the local head"
+  },
+  {
+    "name": "backlog #862: a branch named by its origin/* ref before its local head",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "key=lambda r: (not r.startswith(\"refs/heads/\"), r))",
+        "key=lambda r: (r.startswith(\"refs/heads/\"), r))"
+      ]
+    ],
+    "expect": "⭐ backlog #862: an ask only on a branch is shown ONCE, marked with its branch — a local head and its origin/* name at one commit are one ask, named by the local head"
+  },
+  {
+    "name": "backlog #862: origin/master's asks read and dropped — a branch's older open copy then wins",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "add(name, {\"where\": \"on master\", \"time\": t,",
+        "(lambda *_: None)(name, {\"where\": \"on master\", \"time\": t,"
+      ]
+    ],
+    "expect": "⭐ backlog #862: the NEWEST copy decides — answered on master after a branch's open edit is answered; open on master and answered on a newer branch commit is answered"
+  },
+  {
+    "name": "backlog #862: the copy that decides chosen by place before time (master always wins)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "win = max(copies[name], key=lambda c: (c[\"time\"], -c[\"rank\"]))",
+        "win = max(copies[name], key=lambda c: (-c[\"rank\"], c[\"time\"]))"
+      ]
+    ],
+    "expect": "⭐ backlog #862: re-opened on a branch AFTER master answered it is OPEN, on that branch — the rule is time, never 'an answer wins'"
+  },
+  {
+    "name": "backlog #862: a committed blob in a checkout counted as an uncommitted copy (its mtime then wins)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if blob in known:\n                continue",
+        "            if False:\n                continue"
+      ]
+    ],
+    "expect": "⭐ backlog #862: the NEWEST copy decides — answered on master after a branch's open edit is answered; open on master and answered on a newer branch commit is answered"
+  },
+  {
+    "name": "backlog #862: a review worktree's copy read as a new ask",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if ASK_REVIEW_COPY in p + \"/\" or",
+        "if \"\\0\" in p + \"/\" or"
+      ]
+    ],
+    "expect": "⭐ backlog #862: a worktree's UNCOMMITTED ask is shown, in that worktree; a review worktree's is not"
+  },
+  {
+    "name": "backlog #862: the other worktrees' uncommitted asks not read",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "uncommitted(pathlib.Path(p), where, ASK_WORKTREE, None)",
+        "None"
+      ]
+    ],
+    "expect": "⭐ backlog #862: a worktree's UNCOMMITTED ask is shown, in that worktree; a review worktree's is not"
+  },
+  {
+    "name": "backlog #862: a ref git cannot parse is not a problem (`git refs verify` ignored)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    if rc != 0:\n        problems.append(f\"a ref git cannot parse",
+        "    if False:\n        problems.append(f\"a ref git cannot parse"
+      ]
+    ],
+    "expect": "⭐ backlog #862: a ref git cannot parse is NOT READ, naming it — never 'nothing waits on you'"
+  },
+  {
+    "name": "backlog #862: a ref whose commit is missing silently skipped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for sha in sorted(set(refs) - present):",
+        "for sha in []:"
+      ]
+    ],
+    "expect": "⭐ backlog #862: a ref whose commit is missing is NOT READ, naming it — never 'nothing waits on you' (control: with every ref readable and no open ask, the section says nothing waits)"
+  },
+  {
+    "name": "backlog #862: collect never reads the other branches and worktrees (call site severed)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "copies, root_hashes, more = ask_copies(main, root, src.get(\"checkouts\"), src.get(\"checkouts_error\"), run)",
+        "copies, root_hashes, more = {}, {}, []"
+      ]
+    ],
+    "expect": "⭐ backlog #862: a ref whose commit is missing is NOT READ, naming it — never 'nothing waits on you' (control: with every ref readable and no open ask, the section says nothing waits)"
+  },
+  {
+    "name": "backlog #862: collect drops the other sources' problems",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "problems = list(problems) + more + more2",
+        "problems = list(problems)"
+      ]
+    ],
+    "expect": "⭐ backlog #862: a ref whose commit is missing is NOT READ, naming it — never 'nothing waits on you' (control: with every ref readable and no open ask, the section says nothing waits)"
+  },
+  {
+    "name": "backlog #862: an ask's own text line drops where it lives",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (f' ({n[\"where\"]})' if n.get(\"where\") else \"\") + f' · {n[\"text\"]}']",
+        "+ f' · {n[\"text\"]}']"
+      ]
+    ],
+    "expect": "⭐ backlog #862: the text and the page both say WHERE an ask lives — its own line and an `also` line"
+  },
+  {
+    "name": "backlog #862: an `also` line drops where the merged ask lives",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{a[\"ref\"]}' + (f' ({a[\"where\"]})' if a.get(\"where\") else \"\")",
+        "{a[\"ref\"]}'"
+      ]
+    ],
+    "expect": "⭐ backlog #862: the text and the page both say WHERE an ask lives — its own line and an `also` line"
+  },
+  {
+    "name": "backlog #862: the page drops where an ask lives",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "+ (f', {html.escape(where)}' if where else \"\") + ')</span>')",
+        "+ ')</span>')"
+      ]
+    ],
+    "expect": "⭐ backlog #862: the text and the page both say WHERE an ask lives — its own line and an `also` line"
+  },
+  {
+    "name": "backlog #862: consolidate drops an ask's where when it merges it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "(\"options\", \"decision_warning\", \"where\") if it.get(k)})",
+        "(\"options\", \"decision_warning\") if it.get(k)})"
+      ]
+    ],
+    "expect": "backlog #862: an ask merged into another item keeps WHERE it lives on its `also` line"
   }
 ]
