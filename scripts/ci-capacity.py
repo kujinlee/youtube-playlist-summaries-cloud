@@ -5980,10 +5980,33 @@ def _task5_cases(case, part: str = "all") -> None:
         fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
         old_deadline = g_["LOCK_DEADLINE_S"]
 
+        # Backlog #811, sweep-red issue #713: the lock is held by THIS process on a second descriptor, so an acquire
+        # that blocks (the mutant 'T4: LOCK_NB is dropped') never returns, and hung this part past the shard's bound
+        # (CANNOT RUN, not a catch). Each hook call is bounded by an alarm that raises a BaseException, which the
+        # hook's own `except Exception` (a crash becomes the NOT RUN deny) cannot turn into a plausible answer.
+        class Unbounded(BaseException):
+            pass
+
+        def bounded(cmd, secs=8.0):
+            import threading
+            if threading.current_thread() is not threading.main_thread():
+                return kind(hk(cmd))
+
+            def ring(signum, frame):
+                raise Unbounded()
+            old = signal.signal(signal.SIGALRM, ring)
+            signal.setitimer(signal.ITIMER_REAL, secs)
+            try:
+                return kind(hk(cmd))
+            except Unbounded:
+                return ("unbounded wait", f"the hook did not return within {secs}s while the lock was held")
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, old)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             g_["LOCK_DEADLINE_S"] = 0.3
-            held = (kind(hk("gh pr create")), kind(hk("ALLOW_CI_OVER_CAPACITY=1 gh pr create")))
+            held = (bounded("gh pr create"), bounded("ALLOW_CI_OVER_CAPACITY=1 gh pr create"))
         finally:
             g_["LOCK_DEADLINE_S"] = old_deadline
             os.close(fd)
