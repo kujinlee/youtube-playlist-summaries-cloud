@@ -8321,7 +8321,7 @@
         "    split = None\n"
       ]
     ],
-    "expect": "⛔ backlog #847: the composer's input does NOT carry the timeline"
+    "expect": "⛔ backlog #847: the composer's input does NOT carry the timeline, so its size does not grow with the log (40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)"
   },
   {
     "name": "backlog #847: the cut timeline is never spliced back into the composed page",
@@ -8332,7 +8332,7 @@
         "written"
       ]
     ],
-    "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes"
+    "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), tray and every timeline entry included, the composer received NO timeline, and the fragment beside the page is this build's WHOLE one"
   },
   {
     "name": "backlog #847: a tray-less page no longer says why on the page",
@@ -8354,7 +8354,7 @@
         "    _replace_into(side.with_name(side.name + \".fragment.html\"), shell)\n"
       ]
     ],
-    "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes"
+    "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), tray and every timeline entry included, the composer received NO timeline, and the fragment beside the page is this build's WHOLE one"
   },
   {
     "name": "backlog #847 R1-H1: goal-tree's chrome check runs on the WHOLE fragment again (grows with the log)",
@@ -8365,7 +8365,7 @@
         "    page_chrome.assert_wired(fragment, \"goal-tree.py\")\n"
       ]
     ],
-    "expect": "⛔ backlog #847 R1-H1: goal-tree's chrome check (assert_wired) runs ONCE per build"
+    "expect": "⛔ backlog #847 R1-H1: goal-tree's chrome check (assert_wired) runs ONCE per build on an input that does NOT grow with the log (40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)"
   },
   {
     "name": "backlog #847 R1-M1: a build no longer writes the fragment beside the page (a stale one stays)",
@@ -8376,7 +8376,7 @@
         "    side = out.with_suffix(\"\")\n    (lambda *_: None)(side"
       ]
     ],
-    "expect": "⛔ backlog #847 R1-M1: on EVERY tray-less path"
+    "expect": "⛔ backlog #847 R1-M1: on EVERY tray-less path (rc 1, rc 0 with no tray, seam 0, seam 2, a timeout) the page says why, keeps the timeline, and the fragment beside it is THIS build's whole one, never a stale one"
   },
   {
     "name": "backlog #847 R1-L2: the seam count accepts zero seams (`!= 1` -> `> 1`)",
@@ -8398,7 +8398,7 @@
         "        path.write_text(text, encoding=\"utf-8\")\n"
       ]
     ],
-    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place"
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it"
   },
   {
     "name": "backlog #847 R1-L3: the served page loses its mode (the temp file's 0600 kept)",
@@ -8409,7 +8409,7 @@
         "        pass\n"
       ]
     ],
-    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place"
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it"
   },
   {
     "name": "backlog #847 R1-L3: brief-compose writes the SERVED path again, not a private one",
@@ -8420,7 +8420,7 @@
         "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(out), \"--exclude\""
       ]
     ],
-    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place"
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it"
   },
   {
     "name": "backlog #847 R1-L3 (Phase 6): brief-compose is run WITHOUT --exclude, so the served goal-tree page re-lifts its own tray",
@@ -8431,7 +8431,7 @@
         "\"--out\", str(composed)]"
       ]
     ],
-    "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page"
+    "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree page being replaced; an empty served root is a tray-less page that says why, with this build's fragment"
   },
   {
     "name": "backlog #847 R2-L1: a symlinked served page is replaced as the link itself (the link lost, its target stale)",
@@ -8453,6 +8453,6 @@
         "why = \"\" if r.returncode == 0 else (r.stderr.strip() or r.stdout.strip())"
       ]
     ],
-    "expect": "⛔ backlog #847 R3-M1: a dangling or an unreadable candidate in the served root gives a tray-less page"
+    "expect": "⛔ backlog #847 R3-M1: a dangling or an unreadable candidate in the served root gives a tray-less page saying why in ONE line naming the error — never a raise, never no page"
   }
 ]
