@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 138 cases
+    python3 scripts/agent-watchdog.py --self-test  # 142 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -18,14 +18,21 @@ builder declared after arming is watched from the next poll, and (r2 M2) an entr
 watched at its new path only, its quiet window restarted; a ledger that becomes unreadable mid-run ends the watch
 CANNOT RUN (exit 2).
 
-THE HEARTBEAT (backlog #848 r1). Every poll REWRITES `<git common dir>/agent-watchdog/<pid>.json` (temp + rename):
-{pid, quiet_min, watches: [realpath of each worktree], updated_at}. The Stop hook counts a builder watched only
-through `fresh_watches` — a REGULAR file stamped at most BEAT_FRESH_S (3 polls) before the hook's `now` and at most
-BEAT_SKEW_S (5 s) after it, whose pid `ps` shows RUNNING agent-watchdog.py (r2 H1: a live pid is not proof — pids
-are reused), with a window of at most QUIET_MIN, naming that worktree's realpath exactly. The read is bounded (r2
-H2): a capped scandir, non-blocking opens of regular files only, the hook's one deadline. The file is removed on
-exit; a crash leaves one that goes stale. A heartbeat that cannot be written is said once on stderr; the watchdog
-still watches.
+THE HEARTBEAT (backlog #848 r1, Phase 6). Every poll REWRITES `<git common dir>/agent-watchdog/<pid>.json` (temp +
+rename): {pid, quiet_min, watches: [realpath of each worktree], updated_at}; for its whole life the watchdog HOLDS an
+exclusive flock on `<pid>.lock` beside it (`hold_beat`). The rule: a builder is watched when a heartbeat that is
+fresh names its worktree, AND the lock file beside that heartbeat is held. The lock answers "alive"; updated_at
+answers "polling"; watches answers "watching what". No fact about a process is read from text. Through
+`fresh_watches`: a REGULAR file stamped at most BEAT_FRESH_S (3 polls) before the hook's `now` and at most BEAT_SKEW_S
+(5 s) after it, with a window of at most QUIET_MIN, naming that worktree's realpath exactly, whose `<pid>.lock` a
+non-blocking SHARED probe finds held (`beat_held`). The kernel drops the lock when the holder dies, however it dies,
+so a crash leaves a heartbeat that covers nothing at once. The read is bounded (r2 H2): a capped scandir,
+non-blocking opens of regular files only, the hook's one deadline. Both files are removed on exit. A heartbeat that
+cannot be written, or a lock that cannot be taken (no heartbeat is then written), is said once on stderr; the
+watchdog still watches, and takes the lock again at the next poll.
+Bounds: the threat is accident, not an adversary — a process of this user that deliberately holds a `<pid>.lock`
+and writes a matching heartbeat is counted as a watchdog; a holder that is alive but no longer polling covers until
+its heartbeat is BEAT_FRESH_S old.
 
 WHY THIS EXISTS. The owner, 2026-11-15: "It seems that orchestrator need to actively check progress of
 subagents periodically." An orchestrator that only waits for a builder's report learns nothing from a builder
@@ -98,6 +105,7 @@ NO-CALLER: the orchestrator starts this by hand as a background job each time it
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import math
@@ -215,7 +223,10 @@ def _entry(name: str, st: os.stat_result) -> Entry:
 
 def observe(w: Watch, deadline: "float | None" = None, clock=time.monotonic) -> "list[Entry]":
     """One Entry for everything that counts as this builder's activity. With a `deadline` (on `clock`), a walk still
-    running when it passes is CANNOT RUN (backlog #848 r1 H4: the Stop hook's pass is bounded INSIDE one walk)."""
+    running when it passes is CANNOT RUN (backlog #848 r1 H4: the Stop hook's pass is bounded INSIDE one walk).
+    Bound: the deadline is checked per entry, never inside ONE directory's listing — measured 354-363 ms for
+    200,000 entries (warm cache, about 1.8 us each), so one directory needs about a million entries to use the
+    hook's 2 s of slack (backlog #850)."""
     if not os.path.isdir(w.worktree):
         raise CannotRun(f"the worktree {w.worktree} is missing")
     gd = gitdir_of(w.worktree)
@@ -405,7 +416,10 @@ def ledger_builders(root: str, now: float, deadline: "float | None" = None, cloc
 # (a `printf`), matches by prefix (`build-x-r2` covered `build-x`), is cut at 1000 characters, and says nothing about
 # what a `--from-ledger` watchdog read later. Now each running watchdog REWRITES `<git common dir>/agent-watchdog/
 # <pid>.json` at every poll, {pid, quiet_min, watches: [realpath of each worktree], updated_at}, and the hook reads
-# that. A watchdog removes its file on exit; a crash leaves one that goes STALE and whose pid is dead.
+# that. ⟳ Phase 6 (architecture review 2026-12-06): a builder is watched when a heartbeat that is fresh names its
+# worktree, AND the lock file beside that heartbeat is held. The lock answers "alive"; updated_at answers "polling";
+# watches answers "watching what". No fact about a process is read from text (the r2 `ps` command-line identity is
+# gone). A watchdog removes both files on exit; a crash leaves a heartbeat whose lock nobody holds.
 BEAT_DIRNAME = "agent-watchdog"
 # A heartbeat is FRESH for three polls: one missed rewrite (a slow walk, a slow ledger read) is tolerated, a
 # watchdog stopped or wedged for three minutes is not counted.
@@ -417,9 +431,6 @@ BEAT_MAX_FILES = 256      # directory ENTRIES scanned (r2 H2), not heartbeats: t
 # rewrites during that pass (at most LEDGER_BUDGET_S, 4 s) stamps up to 4 s later. 5 s covers that and nothing more;
 # a beat further ahead was written by a wrong clock or by hand, and refusing it can only block a stop once.
 BEAT_SKEW_S = 5.0
-# r2 H1: the one `ps` that proves which heartbeat pids RUN agent-watchdog.py gets at most this, inside the deadline.
-PS_TIMEOUT_S = 1.0
-WATCHDOG_SCRIPT = "agent-watchdog.py"
 
 
 def beat_dir(main: str) -> str:
@@ -452,67 +463,69 @@ def write_beat(directory: str, pid: int, quiet_s: float, watches: "list[Watch]",
     return path
 
 
-def _runs_watchdog(command: str) -> bool:
-    """r2 H1: does this `ps` command line RUN agent-watchdog.py as a watchdog? The script is the first word when the
-    file is executed directly, else the first word after the interpreter that is not an option (`python3 -u
-    scripts/agent-watchdog.py 30 ...`). Its basename must be WATCHDOG_SCRIPT, and `--self-test` is not a watchdog.
-    ⚠ BOUND: words are split on spaces, so a script path that contains a space, or an interpreter option that takes
-    a separate value (`python3 -X utf8 ...`), is not recognised — that heartbeat covers nothing, which can only
-    block a stop once, never allow one."""
-    words = command.split()
-    if not words:
-        return False
-    if os.path.basename(words[0]) == WATCHDOG_SCRIPT:
-        script = words[0]
-    else:
-        script = next((w for w in words[1:] if not w.startswith("-")), "")
-    return os.path.basename(script) == WATCHDOG_SCRIPT and "--self-test" not in words
-
-
-def watchdog_pids(pids, timeout_s: float = PS_TIMEOUT_S) -> "set[int]":
-    """r2 H1 — a LIVE pid is not proof: a crashed watchdog's pid is reused, and any process can be named. -> the
-    pids in `pids` that are processes of THIS user (the `uid` column) running agent-watchdog.py (`_runs_watchdog`), from ONE `ps` of
-    their command lines, given `timeout_s`. A pid `ps` cannot take (not a positive int below 2**22, Linux's
-    largest pid_max; macOS refuses even 100000, which is then no answer at all) is never asked. Any failure —
-    `ps` missing, timed out, an unreadable answer — confirms NOTHING: it can only block a stop once.
-    ⚠ BOUND: `ps -o command` is the process's argv, which a process can set — an agent can still start a process
-    named agent-watchdog.py that watches nothing (forgery, like the usage cache's, backlog #665)."""
-    import subprocess
-    ask = sorted(p for p in pids if type(p) is int and 0 < p < 1 << 22)
-    if not ask or timeout_s <= 0:
-        return set()
+def hold_beat(directory: str, pid: int) -> int:
+    """Phase 6: take and keep the EXCLUSIVE flock on `<directory>/<pid>.lock` (created 0600, never through a link);
+    -> the descriptor, which the caller holds for as long as it is a watchdog. The descriptor is NOT inheritable, so
+    a child cannot outlive the watchdog holding its lock. A lock that cannot be taken closes the descriptor and
+    raises OSError."""
+    os.makedirs(directory, exist_ok=True)
+    fd = os.open(os.path.join(directory, f"{pid}.lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    os.set_inheritable(fd, False)
     try:
-        r = subprocess.run(["ps", "-ww", "-o", "pid=,uid=,command=", "-p", ",".join(map(str, ask))],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                           timeout=timeout_s)
-    except (OSError, subprocess.SubprocessError):
-        return set()
-    return _confirmed_pids(r.stdout, ask, str(os.getuid()))
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
 
 
-def _confirmed_pids(answer: str, ask: "list[int]", me: str) -> "set[int]":
-    """r2 H1, the pure half of `watchdog_pids`: from `ps -o pid=,uid=,command=` output, the pids that were ASKED,
-    belong to uid `me`, and run agent-watchdog.py. At most one line per asked pid is read."""
-    out: "set[int]" = set()
-    for line in answer.splitlines()[:len(ask)]:
-        parts = line.split(None, 2)
-        if (len(parts) == 3 and parts[0].isdigit() and int(parts[0]) in ask and parts[1] == me
-                and _runs_watchdog(parts[2])):
-            out.add(int(parts[0]))
-    return out
+def _open_regular(path: str) -> "int | None":
+    """r2 H2 / Phase 6: a read-only descriptor on `path` if it is a REGULAR file, else None. Opened non-blocking and
+    without following a link, so a FIFO cannot hold the open and a symlink is not followed; never creates."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    try:
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            return fd
+    except OSError:
+        pass
+    os.close(fd)
+    return None
+
+
+def beat_held(directory: str, pid: int, flock=fcntl.flock) -> bool:
+    """Phase 6: is `<directory>/<pid>.lock` HELD — is the watchdog that wrote `<pid>.json` alive? A non-blocking
+    SHARED probe: True only when it is refused with EWOULDBLOCK (someone holds it exclusively). A probe that ACQUIRES
+    (nobody holds it, or only other shared readers — two Stop hooks at once never vouch for each other), any other
+    OSError, a missing file, or anything but a regular file (a symlink, a directory, a FIFO) is NOT held. It never
+    creates the file and always closes what it opened; the shared lock it may take lasts an instant.
+    Bounds: a process of this user that deliberately holds the lock but watches nothing is counted (the threat is
+    accident, not an adversary); a holder that is alive and no longer polling is bounded by BEAT_FRESH_S, which the
+    heartbeat's updated_at answers, not this."""
+    fd = _open_regular(os.path.join(directory, f"{pid}.lock"))
+    if fd is None:
+        return False
+    try:
+        flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
 
 
 def _read_beat(directory: str, name: str) -> "object | None":
     """r2 H2: one heartbeat file's JSON, or None. Opened non-blocking and without following a link (a FIFO cannot
     hold the read, a symlink is not followed), then only a REGULAR file is read, at most BEAT_MAX_BYTES; a larger
     one is not a heartbeat."""
-    try:
-        fd = os.open(os.path.join(directory, name), os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
-    except OSError:
+    fd = _open_regular(os.path.join(directory, name))
+    if fd is None:
         return None
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return None
         data = b""
         while len(data) <= BEAT_MAX_BYTES:
             chunk = os.read(fd, BEAT_MAX_BYTES + 1 - len(data))
@@ -529,18 +542,18 @@ def _read_beat(directory: str, name: str) -> "object | None":
 
 
 def fresh_watches(directory: str, now: float, deadline: "float | None" = None, clock=time.monotonic,
-                  identify=None) -> "set[str]":
-    """The Stop hook's READ (backlog #848 r1, r2): the realpaths watched by every heartbeat in `directory` that is
-    COVER — a REGULAR file named `<pid>.json` with that same `pid` inside, `updated_at` at most BEAT_FRESH_S before
-    `now` and at most BEAT_SKEW_S after it (r2 H1), a window of at most QUIET_MIN minutes (r1 M1: `agent-watchdog.py
-    1440` wakes no one for a day), and a pid that `identify` (default `watchdog_pids`) confirms RUNS agent-watchdog.py
-    (r2 H1: a live pid alone is not proof). Anything else covers nothing.
+                  held=None) -> "set[str]":
+    """The Stop hook's READ (backlog #848 r1, r2, Phase 6): the realpaths watched by every heartbeat in `directory`
+    that is COVER — a REGULAR file named `<pid>.json` with that same `pid` inside, `updated_at` at most BEAT_FRESH_S
+    before `now` and at most BEAT_SKEW_S after it (r2 H1), a window of at most QUIET_MIN minutes (r1 M1:
+    `agent-watchdog.py 1440` wakes no one for a day), and whose `<pid>.lock` `held` (default `beat_held`) finds HELD.
+    Anything else covers nothing.
     r2 H2 — the read cannot block and stays inside the ONE deadline (on `clock`; the hook passes its ledger pass's):
     the directory is scanned with os.scandir and the scan stops after BEAT_MAX_FILES entries, BEFORE sorting;
-    only regular files are opened (`_read_beat`); the deadline is checked before each file and before `ps`, which
-    gets only the time left. A directory that is missing or unlistable, or a deadline already passed, is no cover
-    at all, never an error: it can only block."""
-    identify = watchdog_pids if identify is None else identify
+    only regular files are opened (`_read_beat`); the deadline is checked before each heartbeat, whose lock probe
+    never waits. A directory that is missing or unlistable, or a deadline passed before any heartbeat is done, is no
+    cover at all, never an error: it can only block."""
+    held = beat_held if held is None else held
 
     def spent() -> bool:
         return deadline is not None and clock() >= deadline
@@ -556,7 +569,7 @@ def fresh_watches(directory: str, now: float, deadline: "float | None" = None, c
                     break
     except OSError:
         return set()
-    candidates: "dict[int, list]" = {}
+    out: "set[str]" = set()
     for n in sorted(names):
         if spent():
             return set()
@@ -570,13 +583,9 @@ def fresh_watches(directory: str, now: float, deadline: "float | None" = None, c
         if not (math.isfinite(q) and 0 < q <= QUIET_MIN and math.isfinite(at)
                 and -BEAT_SKEW_S <= now - at <= BEAT_FRESH_S):
             continue
-        candidates[pid] = ws
-    if not candidates or spent():
-        return set()
-    left = PS_TIMEOUT_S if deadline is None else min(PS_TIMEOUT_S, deadline - clock())
-    out: "set[str]" = set()
-    for pid in identify(set(candidates), left):
-        out.update(x for x in candidates.get(pid, []) if isinstance(x, str))
+        if not held(directory, pid):
+            continue
+        out.update(x for x in ws if isinstance(x, str))
     return out
 
 
@@ -600,6 +609,15 @@ def report(wall_now: float, quiet_s: float, quiet: dict, active: dict, broken: d
         lines.append(f"  This watchdog has EXITED. To keep watching the active ones: "
                      f"python3 scripts/agent-watchdog.py {quiet_s / 60:g} {' '.join(rest)}")
     return "\n".join(lines)
+
+
+def _holds(fd: int, path: str) -> bool:
+    """Phase 6: is the file at `path` still the one `fd` is open on (st_dev and st_ino, check-idle-stop's `_is_at`
+    rule)? A lock file deleted or replaced since it was taken is not, and is taken again."""
+    try:
+        return os.path.samestat(os.fstat(fd), os.stat(path))
+    except OSError:
+        return False
 
 
 def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep, wall=time.time,
@@ -641,6 +659,8 @@ def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep
     pid = os.getpid() if pid is None else pid
     beat_path = None
     beat_said = False
+    lock_fd = None      # Phase 6: the descriptor holding <pid>.lock, for as long as this is a watchdog
+    lock_path = None
     # name -> (the fingerprint last observed, the MONOTONIC clock when it last changed). The window restarts when
     # the fingerprint changes at all; no modification time is compared with any clock (r2).
     seen: dict = {}
@@ -669,6 +689,12 @@ def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep
             polls += 1
             try:
                 d = beats if beats is not None else beat_dir(main_dir or _default_main())
+                lock_path = os.path.join(d, f"{pid}.lock")
+                if lock_fd is None or not _holds(lock_fd, lock_path):
+                    if lock_fd is not None:
+                        os.close(lock_fd)
+                        lock_fd = None
+                    lock_fd = hold_beat(d, pid)
                 beat_path = write_beat(d, pid, quiet_s, watches, wall())
             except (CannotRun, OSError) as exc:
                 if not beat_said:
@@ -701,6 +727,13 @@ def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep
                 os.remove(beat_path)
             except OSError:
                 pass
+        if lock_fd is not None:
+            try:
+                if _holds(lock_fd, lock_path):
+                    os.remove(lock_path)
+            except OSError:
+                pass
+            os.close(lock_fd)
 
 
 def _self_test() -> int:
@@ -1644,10 +1677,10 @@ def _self_test_body() -> int:
          (body, sorted(os.listdir(hb))),
          ({"pid": me, "quiet_min": 30.0, "updated_at": 5000.0, "watches": [os.path.realpath(g848)]},
           [f"{me}.json"]))
-    def yes(pids, _timeout):
-        """An `identify` that says every pid it is asked about IS a watchdog: the unit cases below test the FILE
-        rules; the identity rule has its own cases (a real child, this process, a reaped pid)."""
-        return set(pids)
+    def yes(_d, _p):
+        """A `held` that says every heartbeat's lock IS held: the unit cases below test the FILE rules; the lock
+        rule has its own cases (K1-K11: a descriptor of this process, a real child, `main`)."""
+        return True
 
     case("⭐ #848 fresh_watches: a fresh heartbeat of a watchdog pid covers its realpaths; at exactly BEAT_FRESH_S it "
          "still does; one second past it, or as far in the FUTURE, it does not",
@@ -1662,55 +1695,132 @@ def _self_test_body() -> int:
          [set(), set(), {os.path.realpath(g848)}])
     case("#848 r2 H1: BEAT_SKEW_S is more than the ledger pass's whole budget and far less than BEAT_FRESH_S",
          LEDGER_BUDGET_S < BEAT_SKEW_S < BEAT_FRESH_S / 10, True)
-    case("⭐ #848 fresh_watches: a heartbeat whose pid `identify` does not confirm as a watchdog covers nothing",
-         refused(fresh_watches, hb, 5000.0, None, time.monotonic, lambda _p, _t: set()), set())
-    fakewd = tempfile.mkdtemp(prefix="wd848-fake-")
-    Path(fakewd, "agent-watchdog.py").write_text("import time\ntime.sleep(120)\n")
-    child = _sp.Popen([sys.executable, os.path.join(fakewd, "agent-watchdog.py"), "30", "--from-ledger"],
-                      stdin=_sp.DEVNULL, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
-    impostor = _sp.Popen([sys.executable, "-c", "import time; time.sleep(120)", "agent-watchdog.py"],
-                         stdin=_sp.DEVNULL, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
-    dead848 = _sp.Popen(["true"])
-    dead848.wait()
+    case("⭐ #848 fresh_watches: a heartbeat whose <pid>.lock `held` says is NOT held covers nothing",
+         refused(fresh_watches, hb, 5000.0, None, time.monotonic, lambda _d, _p: False), set())
+
+    # --- backlog #848 Phase 6: the LOCK — a watchdog holds <pid>.lock for its life; the hook probes it SHARED ------
+    import errno
+    import fcntl
+    import threading
+    k1 = tempfile.mkdtemp(prefix="wd848-k1-")
+    fd = refused(hold_beat, k1, 4301)
+    k1_got = [refused(beat_held, k1, 4301)]
+    if isinstance(fd, int):
+        os.close(fd)
+    k1_got += [refused(beat_held, k1, 4301), refused(beat_held, k1, 4399)]
+    case("⭐ #848 p6 beat_held: a lock HELD by hold_beat on another descriptor of this process is held; once that "
+         "descriptor closes it is not; a missing lock file is not",
+         (k1_got, os.path.exists(os.path.join(k1, "4399.lock"))), ([True, False, False], False))
+    k2 = tempfile.mkdtemp(prefix="wd848-k2-")
+    Path(k2, "4302.lock").write_text("")
+    reader = os.open(os.path.join(k2, "4302.lock"), os.O_RDONLY)
     try:
-        asked = {child.pid, impostor.pid, me, dead848.pid}
-        case("⭐ #848 r2 H1: watchdog_pids confirms a live process RUNNING agent-watchdog.py (a child started as one) "
-             "and nothing else — not a live process whose argv merely names it later (python -c), not THIS "
-             "self-test, not a reaped pid",
-             refused(watchdog_pids, asked, 5.0), {child.pid})
-        case("⭐ #848 r2 H1: a pid `ps` cannot take, asked BESIDE a real watchdog, is dropped before `ps` runs — so it "
-             "cannot spoil the whole answer (macOS `ps -p` refuses the list) and the watchdog is still confirmed",
-             refused(watchdog_pids, {child.pid, 10 ** 12, 0, -5}, 5.0), {child.pid})
-        idd = tempfile.mkdtemp(prefix="wd848-id-")
-        for pid_ in (child.pid, impostor.pid, me, dead848.pid):
-            Path(idd, f"{pid_}.json").write_text(json.dumps({"pid": pid_, "quiet_min": 30, "updated_at": 5000.0,
-                                                             "watches": [f"/w/{pid_}"]}))
-        case("⭐ #848 r2 H1 probe: with the DEFAULT identity, only the heartbeat of the process running "
-             "agent-watchdog.py covers — a live NON-watchdog pid (this self-test, a python -c) and a dead pid do not",
-             refused(fresh_watches, idd, 5000.0), {f"/w/{child.pid}"})
+        fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        k2_got = refused(beat_held, k2, 4302)
     finally:
-        for pr in (child, impostor):
-            pr.kill()
-            pr.wait()
-    case("#848 r2 H1: watchdog_pids asks nothing for no pid, and a pid `ps` cannot take (too large, 0, negative) "
-         "is never confirmed and never a crash",
-         (refused(watchdog_pids, set(), 5.0), refused(watchdog_pids, {10 ** 12, 0, -5}, 5.0)), (set(), set()))
-    wd_line = "/usr/bin/python3 scripts/agent-watchdog.py 30 --from-ledger"
-    case("⭐ #848 r2 H1: _confirmed_pids keeps only ASKED pids of uid `me` running agent-watchdog.py — a watchdog of "
-         "ANOTHER user (uid 0 here) is not this user's cover, an unasked pid is not read, a non-watchdog is not one",
-         (_confirmed_pids(f"  101 501 {wd_line}\n  102 0 {wd_line}\n  103 501 /bin/sleep 9\n  104 501 {wd_line}\n",
-                          [101, 102, 103], "501"),
-          _confirmed_pids(f"  102 0 {wd_line}\n", [102], "0")),
-         ({101}, {102}))
-    case("#848 r2 H1: _runs_watchdog reads the SCRIPT an interpreter runs, past its options, and refuses the self-test",
-         [_runs_watchdog(c) for c in ("/usr/bin/python3 scripts/agent-watchdog.py 30 --from-ledger",
-                                      "python3 -u /r/scripts/agent-watchdog.py 30 a=/w",
-                                      "/r/scripts/agent-watchdog.py 30 --from-ledger",
-                                      "python3 scripts/agent-watchdog.py --self-test",
-                                      "python3 -c import time agent-watchdog.py",
-                                      "python3 scripts/not-agent-watchdog.py 30",
-                                      "printf python3 scripts/agent-watchdog.py", "")],
-         [True, True, True, False, False, False, False, False])
+        os.close(reader)
+    case("⭐ #848 p6 beat_held: a lock another reader holds SHARED is not held — the probe is LOCK_SH, so two Stop "
+         "hooks at once never vouch for each other", k2_got, False)
+    k3 = tempfile.mkdtemp(prefix="wd848-k3-")
+    k3_real = tempfile.mkdtemp(prefix="wd848-k3real-")
+    k3_fds = []
+    try:
+        k3_fds.append(hold_beat(k3_real, 4303))
+        os.symlink(os.path.join(k3_real, "4303.lock"), os.path.join(k3, "4303.lock"))
+        os.makedirs(os.path.join(k3, "4304.lock"))
+        k3_fds.append(os.open(os.path.join(k3, "4304.lock"), os.O_RDONLY))
+        fcntl.flock(k3_fds[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.mkfifo(os.path.join(k3, "4305.lock"))
+        k3_got: list = []
+        t = threading.Thread(target=lambda: k3_got.append([refused(beat_held, k3, p) for p in (4303, 4304, 4305)]),
+                             daemon=True)
+        t.start()
+        t.join(3.0)
+        k3_blocked = t.is_alive()
+        if k3_blocked:   # free a probe stuck in open(): a writer arrives and leaves
+            os.close(os.open(os.path.join(k3, "4305.lock"), os.O_WRONLY))
+            t.join(3.0)
+    finally:
+        for f in k3_fds:
+            os.close(f)
+    case("⭐ #848 p6 beat_held: a SYMLINK to a held lock file, a DIRECTORY named <pid>.lock on which a lock is held, "
+         "and a FIFO so named are not held, and none blocks",
+         (k3_blocked, k3_got[0] if k3_got else None), (False, [False, False, False]))
+    k4 = tempfile.mkdtemp(prefix="wd848-k4-")
+    os.close(hold_beat(k4, 4306))
+
+    def enolck(_fd, _op):
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+    case("#848 p6 beat_held: a probe whose flock fails with anything but EWOULDBLOCK (ENOLCK) is not held",
+         beat_held(k4, 4306, flock=enolck), False)
+    k5 = tempfile.mkdtemp(prefix="wd848-k5-")
+    holder = _sp.Popen([sys.executable, "-c",
+                        "import fcntl, os, sys, time\n"
+                        "fd = os.open(os.path.join(sys.argv[1], f'{os.getpid()}.lock'), os.O_RDWR | os.O_CREAT, 0o600)\n"
+                        "fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                        "print('ready', flush=True)\n"
+                        "time.sleep(120)\n", k5],
+                       stdin=_sp.DEVNULL, stdout=_sp.PIPE, stderr=_sp.DEVNULL, text=True)
+    try:
+        ready = holder.stdout.readline().strip()
+        Path(k5, f"{holder.pid}.json").write_text(json.dumps({"pid": holder.pid, "quiet_min": 30,
+                                                              "updated_at": 5000.0, "watches": ["/w/k5"]}))
+        alive = refused(fresh_watches, k5, 5000.0)
+        holder.kill()
+        holder.wait()
+        killed = refused(fresh_watches, k5, 5000.0)
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait()
+        holder.stdout.close()
+    case("⭐ #848 p6 probe: a REAL child process holding <pid>.lock covers; killed with SIGKILL it covers nothing at "
+         "once, its fresh <pid>.json still on disk",
+         (ready, alive, killed, os.path.exists(os.path.join(k5, f"{holder.pid}.json"))),
+         ("ready", {"/w/k5"}, set(), True))
+    k6 = tempfile.mkdtemp(prefix="wd848-k6-")
+    for p in (4361, 4362, 4363, 4365):
+        Path(k6, f"{p}.json").write_text(json.dumps({"pid": p, "quiet_min": 30, "updated_at": 5000.0,
+                                                     "watches": [f"/w/{p}"]}))
+    Path(k6, "4362.lock").write_text("")
+    k6_fds = []
+    try:
+        k6_fds = [hold_beat(k6, 4364), hold_beat(k6, 4365)]
+        k6_got = refused(fresh_watches, k6, 5000.0)
+    finally:
+        for f in k6_fds:
+            os.close(f)
+    case("⭐ #848 p6 fresh_watches: with the DEFAULT probe a fresh heartbeat covers only while its own <pid>.lock is "
+         "held — no lock file, an unheld lock file, and a lock held under ANOTHER pid's name cover nothing",
+         k6_got, {"/w/4365"})
+    k7 = tempfile.mkdtemp(prefix="wd848-k7-")
+    for p in (4371, 4372):
+        Path(k7, f"{p}.json").write_text(json.dumps({"pid": p, "quiet_min": 30, "updated_at": 5000.0,
+                                                     "watches": [f"/w/{p}"]}))
+    k7_ticks = iter([0.0])
+    k7_opened: list = []
+    g_ = globals()
+    real_rb = g_["_read_beat"]
+    g_["_read_beat"] = lambda d, n: (k7_opened.append(n), real_rb(d, n))[1]
+    try:
+        k7_got = refused(lambda: fresh_watches(k7, 5000.0, 5.0, lambda: next(k7_ticks, 10.0), yes))
+    finally:
+        g_["_read_beat"] = real_rb
+    case("⭐ #848 p6 fresh_watches: a deadline that passes after the FIRST of two fresh held heartbeats covers nothing, "
+         "and the second is never opened", (k7_got, k7_opened), (set(), ["4371.json"]))
+    k11 = tempfile.mkdtemp(prefix="wd848-k11-")
+    fd = hold_beat(k11, 4311)
+    inheritable = os.get_inheritable(fd)
+    kid = _sp.Popen(["sleep", "60"], stdin=_sp.DEVNULL, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, close_fds=False)
+    try:
+        os.close(fd)
+        after = refused(beat_held, k11, 4311)
+    finally:
+        kid.kill()
+        kid.wait()
+    case("#848 p6 hold_beat: the lock descriptor is not inheritable, so a child the watchdog starts cannot keep the "
+         "lock after it dies", (inheritable, after), (False, False))
 
     # r2 H2: every heartbeat read is bounded — regular files only, opened non-blocking, the scan capped, one deadline
     fifo = tempfile.mkdtemp(prefix="wd848-fifo-")
@@ -1816,9 +1926,9 @@ def _self_test_body() -> int:
          "entries — it never lists a huge directory whole to sort it",
          0 < pulled["n"] <= BEAT_MAX_FILES, True)
     asked_after: list = []
-    case("⭐ #848 r2 H2: a heartbeat read begun past its deadline covers nothing and asks no identity",
+    case("⭐ #848 r2 H2: a heartbeat read begun past its deadline covers nothing and probes no lock",
          (refused(lambda: fresh_watches(hb, 5000.0, 5.0, lambda: 10.0,
-                                        identify=lambda p, _t: asked_after.append(p) or set(p))),
+                                        held=lambda _d, p: asked_after.append(p) or True)),
           asked_after), (set(), []))
     flat = os.path.join(tempfile.mkdtemp(prefix="wd848-flat-"), "w")
     os.makedirs(os.path.join(flat, "one"))
@@ -1839,7 +1949,7 @@ def _self_test_body() -> int:
         d = tempfile.mkdtemp(prefix="wd848-b-")
         Path(d, f"{me}.json").write_text(json.dumps({"pid": me, "quiet_min": 30, "updated_at": 5000.0,
                                                     "watches": ["/w/x"], **over}))
-        return fresh_watches(d, now, identify=yes)
+        return fresh_watches(d, now, held=yes)
 
     case("#848 fresh_watches: freshness is measured against the `now` it is given — the same beat stamped 5000 "
          "covers at now = 5000 + BEAT_FRESH_S and not one second later",
@@ -1860,15 +1970,65 @@ def _self_test_body() -> int:
          "directory is no cover, never an error",
          (fresh_watches(junk, 5000.0), fresh_watches(os.path.join(junk, "none"), 5000.0)), (set(), set()))
 
+    # K8-K10: main holds <pid>.lock — seen through a spy on write_beat, which main calls by its global name
+    real_wb = globals()["write_beat"]
+
+    def spy_writes(w, log):
+        def spy(directory, pid, *a):
+            log.append((len(w.sleeps), beat_held(directory, pid),
+                        sorted(os.listdir(directory)) if os.path.isdir(directory) else None))
+            return real_wb(directory, pid, *a)
+        return spy
+
     w = World()
     wa, _ = w.wt("wa")
     w.on(5, lambda: w.stamp(os.path.join(wa, "src", "a.py")))
-    snaps: list = []
-    w.every.append(lambda: snaps.append(sorted(os.listdir(w.beats))))
-    rc, minutes, out, err = w.run("10", f"build-x={wa}")
-    mid = snaps[0] if snaps else None
-    case("⭐ #848 main writes ITS heartbeat (<pid>.json) while it watches, and removes it when it exits",
-         (rc, mid, os.listdir(w.beats)), (1, ["4242.json"], []))
+    k8_log: list = []
+    globals()["write_beat"] = spy_writes(w, k8_log)
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+    case("⭐ #848 p6 main: the watchdog holds <pid>.lock before it writes <pid>.json, still holds it at the next poll, "
+         "and removes both files when it exits",
+         (rc, len(k8_log) > 1, all(h for _m, h, _f in k8_log), k8_log[0][2] if k8_log else None,
+          sorted(os.listdir(w.beats)) if os.path.isdir(w.beats) else None),
+         (1, True, True, ["4242.lock"], []))
+    w = World()
+    wa, _ = w.wt("wa")
+    w.on(2, lambda: os.remove(os.path.join(w.beats, "4242.lock")))
+    k9_log: list = []
+    globals()["write_beat"] = spy_writes(w, k9_log)
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+    case("⭐ #848 p6 main: a lock file deleted between two polls is created and held again at the next poll",
+         (rc, [m for m, h, _f in k9_log if not h], len(k9_log) > 3), (1, [], True))
+    w = World()
+    wa, _ = w.wt("wa")
+    os.makedirs(w.beats)
+    blocker = os.open(os.path.join(w.beats, "4242.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(blocker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    freed = []
+
+    def free():
+        if not freed:
+            freed.append(True)
+            os.close(blocker)
+
+    w.on(3, free)
+    k10_log: list = []
+    globals()["write_beat"] = spy_writes(w, k10_log)
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+        free()
+    case("#848 p6 main: a lock that cannot be taken writes NO heartbeat, is said ONCE on stderr, and is taken at the "
+         "next poll once it is free",
+         (rc, k10_log[0][0] if k10_log else None, all(h for _m, h, _f in k10_log), err.count("heartbeat NOT WRITTEN")),
+         (1, 3, True, 1))
     w = World()
     wa, _ = w.wt("wa")
     beats_seen: list = []
