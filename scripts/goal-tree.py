@@ -5748,6 +5748,20 @@ def _cases_862(case) -> None:
              ("uncommitted, in worktree wt", False))
         case("backlog #862: every source read, nothing else shown — and no problem (the control for the NOT READ "
              "cases below)", (len(shown), problems), (5, []))
+        calls = []
+
+        def counted(cmd, cwd, timeout):
+            calls.append(cmd[:2])
+            return _SS._run(cmd, cwd, timeout)
+        w_items, _ = needs_from_asks(wt / ASKS_REL)
+        w_copies, w_hashes, w_probs = ask_copies(wt, wt, None, "no listing", counted)
+        w_got, w_more = asks_with_copies(w_items, w_copies, w_hashes, wt, counted)
+        case("backlog #862: read FROM a worktree, its own uncommitted ask is its own read, a branch's copy is read from "
+             "git, and with no worktree listing the other worktrees are NOT READ, named",
+             (dict((it["ref"], it.get("where")) for it in w_got).get("2026-12-02-wt-only"),
+              dict((it["ref"], it.get("where")) for it in w_got).get("2026-12-02-b-only"),
+              w_probs + w_more, ["git", "cat-file"] in calls),
+             ("uncommitted, in this checkout", "on branch only-branch", ["the worktrees' asks NOT READ (no listing)"], True))
 
         def run_(cmd, cwd, timeout):                              # real git; no network and no GitHub
             if cmd[:2] == ["git", "fetch"]:
