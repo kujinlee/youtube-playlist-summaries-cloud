@@ -2951,8 +2951,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "        if new is not None:\n            _save(path, new)\n        return result\n    return _locked(common_dir, body)",
-        "        return result, new, path\n    result, new, path = _locked(common_dir, body)\n    if new is not None:\n        _save(path, new)\n    return result"
+        "        if new is not None:\n            _save(path, new)\n        if after is not None:\n            after(d)\n        return result\n    return _locked(common_dir, body)",
+        "        if after is not None:\n            after(d)\n        return result, new, path\n    result, new, path = _locked(common_dir, body)\n    if new is not None:\n        _save(path, new)\n    return result"
       ]
     ],
     "expect": [
@@ -4330,6 +4330,88 @@
     ],
     "expect": [
       "T10 r2 M2: a LATE job whose status is \"bogus\" is rc 2, CANNOT RUN naming line 2 and run 102"
+    ]
+  },
+  {
+    "name": "t11-ls-remote-comparison-removed-always-cancels",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if heads != [rec[\"sha\"]]:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 3: a push really rejected as non-fast-forward: the record named its sha, no cancel argv, the record is gone"
+    ]
+  },
+  {
+    "name": "t11-ls-remote-comparison-inverted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if heads != [rec[\"sha\"]]:\n        return [f\"CI capacity: the push of {rec['branch']} did not land",
+        "    if heads == [rec[\"sha\"]]:\n        return [f\"CI capacity: the push of {rec['branch']} did not land"
+      ]
+    ],
+    "expect": [
+      "T11 row 2: the push landed (origin's feat is the recorded sha): gh run cancel 90 ran ONCE, the record is gone, and the line names run 90"
+    ]
+  },
+  {
+    "name": "t11-record-names-every-heavy-run-in-flight",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        records[:] = _pending_records(starts, tool_use_id, now)\n",
+        "        records[:] = [dict(r, run_ids=sorted(x.id for x in runs if is_heavy(x) and x.status != \"completed\")) for r in _pending_records(starts, tool_use_id, now)]\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 9: with PR #9's run 80 also in flight, the record names run 90 only and only run 90 is cancelled"
+    ]
+  },
+  {
+    "name": "t11-failed-ls-remote-cancels",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if ls_rc != 0:\n        return [f\"CI capacity: the cancel was NOT RUN",
+        "    if ls_rc is None:\n        return [f\"CI capacity: the cancel was NOT RUN"
+      ],
+      [
+        "    if heads != [rec[\"sha\"]]:\n",
+        "    if ls_rc == 0 and heads != [rec[\"sha\"]]:\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 4: git ls-remote cannot answer (origin removed): no cancel argv, one line saying the cancel was NOT RUN and naming run 90, the record is gone"
+    ]
+  },
+  {
+    "name": "t11-record-matched-without-tool-use-id",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    kept = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and r[\"tool_use_id\"] != tool_use_id]\n    hits = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and r[\"tool_use_id\"] == tool_use_id]\n",
+        "    kept = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and False]\n    hits = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S]\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 5: another tool_use_id's post hook (the push landed): the record file is byte-identical and nothing is cancelled; the record exists (control)"
+    ]
+  },
+  {
+    "name": "t11-record-matched-by-command-text-and-cwd",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    kept = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and r[\"tool_use_id\"] != tool_use_id]\n    hits = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and r[\"tool_use_id\"] == tool_use_id]\n    if len(kept) != len(rows):\n",
+        "    kept = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and (r[\"branch\"], r[\"remote\"]) not in {(x[\"branch\"], x[\"remote\"]) for x in rows if x[\"tool_use_id\"] == tool_use_id}]\n    hits = [r for r in rows if now - r[\"at\"] < PENDING_TTL_S and (r[\"branch\"], r[\"remote\"]) in {(x[\"branch\"], x[\"remote\"]) for x in rows if x[\"tool_use_id\"] == tool_use_id}]\n    if len(kept) != len(rows):\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 12: two records from the SAME command text, cwd, branch and remote (t1, t2); the post hook for t1 reads and deletes t1's only, cancelling once; t2's record is byte-identical"
     ]
   }
 ]

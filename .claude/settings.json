@@ -123,6 +123,12 @@
             "command": "bash \"${CLAUDE_PROJECT_DIR:-.}\"/.claude/hooks/run-hook.sh regen-pages.sh",
             "statusMessage": "Rebuilding the generated pages...",
             "timeout": 180
+          },
+          {
+            "type": "command",
+            "if": "Bash(*push*)",
+            "command": "bash \"${CLAUDE_PROJECT_DIR:-.}\"/.claude/hooks/run-hook.sh ci-capacity-post.sh",
+            "timeout": 60
           }
         ]
       },
@@ -185,6 +191,12 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PROJECT_DIR:-.}\"/.claude/hooks/run-hook.sh ci-capacity-fail.sh",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "if": "Bash(*push*)",
+            "command": "bash \"${CLAUDE_PROJECT_DIR:-.}\"/.claude/hooks/run-hook.sh ci-capacity-post.sh",
             "timeout": 60
           }
         ]
