@@ -121,7 +121,7 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    src = find_source(a.source, root=root, exclude=out)",
+        "    src = find_source(a.source, root=root, exclude=exclude)",
         "    src = find_source(a.source, root=root)"
       ]
     ],
@@ -1882,5 +1882,18 @@
       ]
     ],
     "expect": "⭐ a fresh project's compose with an invalid fragment, or a missing --source, creates nothing — the root is made only after the page composes (S6 r2, Codex M1)"
+  },
+  {
+    "name": "backlog #847 (Phase 6): main ignores --exclude and skips only --out, so a caller composing into a private file re-lifts its served page's own tray",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    exclude = pathlib.Path(a.exclude).expanduser() if a.exclude else out\n",
+        "    exclude = out\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #847: --exclude is honoured when --out is elsewhere"
+    ]
   }
 ]

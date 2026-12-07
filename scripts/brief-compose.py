@@ -66,7 +66,6 @@ import datetime as _dt
 import os
 import pathlib
 import re
-import time
 from html import escape as html_escape, unescape as html_unescape
 from html.parser import HTMLParser
 import sys
@@ -808,8 +807,7 @@ def assert_shimmed(tray_css: str, content_css: str) -> None:
 
 
 def find_source(explicit: str | None, root: pathlib.Path | None = None,
-                exclude: pathlib.Path | None = None, deadline: float | None = None,
-                clock=time.monotonic) -> pathlib.Path:
+                exclude: pathlib.Path | None = None) -> pathlib.Path:
     """The newest page that actually HAS a tray. Never guesses; raises if there is none.
 
     `exclude` is the page about to be written. A page must never lift its tray from ITSELF:
@@ -828,9 +826,6 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
     would freeze the reader's real `~/explainers` into the signature, and `--self-test` could
     then never drive `main()` against a temp directory — the wiring that passes `exclude`
     would be guarded by nothing.
-
-    `deadline` (a `clock()` reading; backlog #847 R2-M1) bounds the scan: it is checked before each candidate is
-    read, and a scan that runs past it refuses, naming the overrun. None — every caller in this file — scans as before.
     """
     root = served_root() if root is None else root
     if explicit:
@@ -847,9 +842,6 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
     for p in sorted(root.glob("*.html"), key=lambda f: f.stat().st_mtime, reverse=True):
         if skip and p.resolve() == skip:
             continue
-        if deadline is not None and clock() > deadline:
-            raise SystemExit(f"brief-compose: the tray-source search ran past its deadline in {root} "
-                             f"before reading {p.name}")
         if has_tray(p.read_text(encoding="utf-8", errors="ignore")):
             return p
     raise SystemExit(
@@ -1993,7 +1985,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--slug", help="short slug for the filename, e.g. backlog-36")
     ap.add_argument("--title", default="Brief", help="document title")
     ap.add_argument("--source", help="explainer to lift the tray from (default: newest with one)")
-    ap.add_argument("--out", help="output path (default: <EXPLAINER_SERVE_ROOT, else ~/explainers>/<date>-brief-<slug>.html)")
+    ap.add_argument("--out", help="the file to write, and only that (default: <EXPLAINER_SERVE_ROOT, else "
+                                  "~/explainers>/<date>-brief-<slug>.html); the fragment is copied beside it")
+    ap.add_argument("--exclude", help="the page the tray-source search skips (default: --out). A caller that "
+                                      "composes into a private file and renames it over a served page names "
+                                      "that page here (backlog #847)")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--reship-seed", action="store_true",
                     help=f"rewrite {SEED_PAGE} (or --out) as the page the current composer emits for the seed")
@@ -2018,7 +2014,10 @@ def main(argv: list[str]) -> int:
     out = pathlib.Path(a.out).expanduser() if a.out else (
         root / f"{_dt.date.today():%Y-%m-%d}-brief-{a.slug}.html"
     )
-    src = find_source(a.source, root=root, exclude=out)
+    # ⛔ backlog #847 (Phase 6): the page to skip is its OWN option. `--out` used to mean it too, and a caller that
+    # pointed `--out` at a private file (goal-tree, to replace its served page by one rename) silently lost the skip.
+    exclude = pathlib.Path(a.exclude).expanduser() if a.exclude else out
+    src = find_source(a.source, root=root, exclude=exclude)
     # ⚠ The fragment is read BEFORE the tray is extracted: an UNMARKED source is scanned by
     # selector, and the scan needs the fragment's own CSS to tell a page-specific `#tray …`
     # override from a real tray rule (r1 Codex). A MARKED source ignores it entirely — that
@@ -3457,14 +3456,6 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
         os.utime(_self, (2 ** 31, 2 ** 31))          # unambiguously the newest
         case("find_source picks the newest tray page", find_source(None, root=_r) == _self)
         case("...but never the page being written", find_source(None, root=_r, exclude=_self) != _self)
-        # backlog #847 R2-M1: goal-tree passes a DEADLINE; brief-compose's own callers pass none, and a clock that
-        # reads far past any deadline changes nothing for them. A deadline already passed refuses, naming it.
-        try:
-            _late = f"returned {find_source(None, root=_r, deadline=0.0, clock=lambda: 1.0)}"
-        except SystemExit as _e:
-            _late = str(_e)
-        case("⛔ backlog #847 R2-M1: no deadline = the search as before; a passed deadline stops it, named",
-             (find_source(None, root=_r, clock=lambda: 1e18) == _self, "ran past its deadline" in _late) == (True, True))
 
         # ⭐ AND main() ACTUALLY PASSES IT. The two cases above pin `find_source`; neither
         # would notice `main` calling it without `exclude`, which is the whole wiring. The
@@ -3490,6 +3481,27 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
         _written = _self.read_text(encoding="utf-8")
         case("main lifts from the OTHER page, not the one it is overwriting",
              _rc == 0 and "#tray{a:1}" in _written and "#tray{zz:9}" not in _written)
+        # ⛔ backlog #847 (Phase 6, candidate (c)): `--exclude` names the page the search skips, apart from `--out`.
+        # goal-tree composes into a PRIVATE directory and renames the result over its served page, so its `--out` is
+        # not the page to skip. Driven with `--out` OUTSIDE the root and `--exclude` naming the newest tray page:
+        # the tray must come from the OTHER page (honouring only `--out` would lift the excluded page's own tray).
+        _self.write_text(good.replace("#tray{a:1}", "#tray{zz:9}"), encoding="utf-8")
+        os.utime(_self, (2 ** 31, 2 ** 31))
+        with tempfile.TemporaryDirectory() as _elsewhere:
+            _away = pathlib.Path(_elsewhere) / "composed.html"
+            os.environ["EXPLAINER_SERVE_ROOT"] = str(_r)
+            try:
+                _rc_x = main(["--content", str(_frag), "--slug", "z", "--out", str(_away), "--exclude", str(_self)])
+            except SystemExit as _e:
+                _rc_x = f"refused: {_e}"
+            finally:
+                if _saved is None:
+                    os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                else:
+                    os.environ["EXPLAINER_SERVE_ROOT"] = _saved
+            _away_text = _away.read_text(encoding="utf-8") if _away.is_file() else ""
+        case("⛔ backlog #847: --exclude is honoured when --out is elsewhere (the tray comes from the OTHER page)",
+             (_rc_x, "#tray{a:1}" in _away_text, "#tray{zz:9}" in _away_text) == (0, True, False))
 
     # ── BACKLOG #603: DECISION TAGS, LIKE A CONTRACT'S SIGNATURE LINES ───────────────────
     # The owner, 11-11 06:03: a decision on a page under review is marked AT THE SPOT, as a

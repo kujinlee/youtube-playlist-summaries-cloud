@@ -8416,33 +8416,22 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(composed)]",
-        "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(out)]"
+        "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(composed), \"--exclude\"",
+        "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(out), \"--exclude\""
       ]
     ],
     "expect": "⛔ backlog #847 R1-L3: the served page is never written in place"
   },
   {
-    "name": "backlog #847 R1-L3: the tray source scan no longer excludes the served goal-tree page (it re-lifts its own tray)",
+    "name": "backlog #847 R1-L3 (Phase 6): brief-compose is run WITHOUT --exclude, so the served goal-tree page re-lifts its own tray",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "find_source(None, exclude=out, deadline=deadline",
-        "find_source(None, exclude=None, deadline=deadline"
+        "\"--out\", str(composed), \"--exclude\", str(out)]",
+        "\"--out\", str(composed)]"
       ]
     ],
     "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page"
-  },
-  {
-    "name": "backlog #847 R2-M1: the tray search is not told the deadline (it runs unbounded before the compose)",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "find_source(None, exclude=out, deadline=deadline, clock=clock)",
-        "find_source(None, exclude=out)"
-      ]
-    ],
-    "expect": "⛔ backlog #847 R2-M1: a tray search that runs past the deadline takes the tray-less page"
   },
   {
     "name": "backlog #847 R2-L1: a symlinked served page is replaced as the link itself (the link lost, its target stale)",
@@ -8454,5 +8443,16 @@
       ]
     ],
     "expect": "⛔ backlog #847 R2-L1: replacing a symlinked served page keeps the link and writes its target"
+  },
+  {
+    "name": "backlog #847 R3-M1 (Phase 6): a crashed brief-compose child's raw multi-line traceback becomes the page's reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "why = \"\" if r.returncode == 0 else _compose_reason(r.returncode, r.stderr, r.stdout)",
+        "why = \"\" if r.returncode == 0 else (r.stderr.strip() or r.stdout.strip())"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R3-M1: a dangling or an unreadable candidate in the served root gives a tray-less page"
   }
 ]
