@@ -5,3 +5,6 @@ You answered Q5 of the comprehensibility-suite spec (backlog #384) with A: renam
 - Keep `needs-you`, and write every status use as `status: needs-you` so the two cannot be confused [recommended]
 - Rename it `owner-decisions`
 - Keep the old name `dashboard-decisions`
+
+## Answer
+The owner chose the recommended option: keep `needs-you`, and write every status use as `status: needs-you` so the two cannot be confused (in chat, 2026-12-06 10:42, read from the goal-tree page's NEEDS YOU list).

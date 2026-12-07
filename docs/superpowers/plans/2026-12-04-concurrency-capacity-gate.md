@@ -1641,22 +1641,22 @@ Rows 1–14 were run on a transcription of the lookup before this text was commi
 and the old rule ("`NOJOB` is in the set") gives `HELD` on row 10's set. That shows the table is consistent
 with the fixtures. It does not show the implementation will match the table: Step 0's cases do.
 
-- [ ] **Step 0 (subagent, on the S1b-1 branch, before Step 1):** write rows 1–14 as failing cases in
+- [x] **Step 0 (subagent, on the S1b-1 branch, before Step 1):** write rows 1–14 as failing cases in
       `ci-capacity.py`'s self-test, implement `overlap_verdict` and `--overlap-verdict <log.jsonl>` (prints the
       word, the six timestamps and the set of shapes with a count of samples per shape; rc 0 for any word,
       rc 2 for an unreadable log), run the self-test (rc 0), and add to the manifest: `<` becomes `<=` in the
       `RUNNING` timestamp test (row 9); `HELD` is membership, not equality (row 10); `NOJOB` and `QUEUED` are
       one shape (row 3 reads `HELD`); an empty set reads `HELD` (row 13); the `attempt` test is dropped
       (row 5); EARLY is the first argument (row 8). The standard per-task footer. It ships with S1b-1.
-- [ ] **Step 1:** Cut two scratch branches from master, `probe-group-a` and `probe-group-b`. On each, change
+- [x] **Step 1:** Cut two scratch branches from master, `probe-group-a` and `probe-group-b`. On each, change
       ONLY `ci.yml`'s `concurrency:` block to the block in Task 12, and add one differing comment line so the
       two heads differ. Push both: a push to a branch that is neither master nor `batch/**` starts no `CI` run
       (`ci.yml`'s `push: branches:`), so nothing runs yet.
-- [ ] **Step 2:** Open pull request A with `gh pr create` (under the override). Its run is P.
-- [ ] **Step 3:** Within 60 seconds of P's creation, open pull request B for `probe-group-b` from GitHub's web
+- [x] **Step 2:** Open pull request A with `gh pr create` (under the override). Its run is P.
+- [x] **Step 3:** Within 60 seconds of P's creation, open pull request B for `probe-group-b` from GitHub's web
       page. Its run is Q (§5.5: two heavy starts within a minute, one from the web page). Start nothing else on
       A or B until Step 5.
-- [ ] **Step 4:** Start a background poll (every 15 seconds, until both P and Q are `completed` or 120 minutes
+- [x] **Step 4:** Start a background poll (every 15 seconds, until both P and Q are `completed` or 120 minutes
       pass) that appends one JSON line `{"at": <epoch>, "runs": {<P>: …, <Q>: …}}` of
       `gh run view <id> --json attempt,status,conclusion,createdAt,jobs` to a raw log — a line is appended only
       when BOTH calls succeeded and printed JSON (a failed call skips that poll; written in, it would make the
@@ -1664,8 +1664,8 @@ with the fixtures. It does not show the implementation will match the table: Ste
       LAST line of the log holds both runs' final views (one line naming both, the same shape as every other
       line — the reader takes the last line as final), then run
       `python3 scripts/ci-capacity.py --overlap-verdict <log>` from the S1b-1 branch.
-- [ ] **Step 5:** Close both pull requests and delete both branches.
-- [ ] **Step 6:** Write the result into this plan under *Probe result*: the date, P's and Q's ids, each branch's
+- [x] **Step 5:** Close both pull requests and delete both branches.
+- [x] **Step 6:** Write the result into this plan under *Probe result*: the date, P's and Q's ids, each branch's
       commit, the six timestamps the verdict printed, and the word. Before recording `HELD`, read the raw log
       for two shapes the reader does not weigh (S1b-1 round 3, both LOW): (L-1) a `NOJOB` sample whose LATE run
       status is already `in_progress` — GitHub started LATE but listed no job yet, so that `NOJOB` is not group
@@ -1683,7 +1683,25 @@ a FAIL for Step 7 (S1b is not built) and the gap is written in backlog #811.
 
 ### Probe result
 
-Not run yet.
+**PASS — `HELD`, 2026-12-06.** Run first, on the S1b-1 reader as merged (PR #709, squash 1a16a92e).
+
+| | P (EARLY) | Q (LATE) |
+|---|---|---|
+| Pull request, branch, commit | PR #710, `probe-group-a`, 50490084 | PR #711, `probe-group-b`, 3f98430b |
+| Opened by | `gh pr create` (override), 10:37:31 PST | the web page's Create button, clicked in the owner's Chrome ~17 s later |
+| Run id, attempt | 47686420074, 1 | 47686448643, 1 |
+| `createdAt` | 2026-12-06T18:37:33Z | 2026-12-06T18:37:51Z |
+| first job start → last job end | E_start 18:37:36Z → E_end 19:30:41Z | L_start 19:30:44Z → L_end 20:18:53Z |
+| conclusion | failure (`verify` + 9 sweep shards; this probe's own ci.yml edit, not judged) | failure (`verify`) |
+
+- **Reader output:** `HELD`; shapes `NOJOB 171, QUEUED 0, RUNNING 0` (171 in-window samples of 316 lines);
+  `RUNNING from the timestamps (L_start < E_end): no`. Q started 3 s after P's last job ended.
+- **L-1:** all 171 `NOJOB` samples had Q's run status `pending` (P `queued` 125, P `in_progress` 46); **none**
+  had Q `in_progress`. The `HELD` does not rest on a started-but-unlisted LATE run.
+- **L-3:** no `OVERLAPPED`, so no cancelled-while-queued check was needed.
+- **Bound:** one pair, one web start, one day; it shows the group holds a web-page start behind a `gh` start,
+  not that GitHub always will. Both PRs were closed and both branches deleted (Step 5) on 2026-12-06.
+- Step 7 does not apply. Task 11 proceeds.
 
 ## Task 11: Push first, cancel after (pull request S1b-1)
 
