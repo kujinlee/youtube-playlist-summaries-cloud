@@ -4903,7 +4903,7 @@
     ]
   },
   {
-    "name": "t12-r1-F2 a condition naming an unmodeled event is accepted",
+    "name": "t12-r1-F2 the unmodeled-event refusal in the condition parser is removed (only its message changes; the modeled-set check still refuses)",
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
