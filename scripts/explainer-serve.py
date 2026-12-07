@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 476 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 479 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1702,6 +1702,128 @@ def stop_by_record(root: pathlib.Path, port: int) -> str:
     while port_busy(HOST, port) and time.monotonic() < deadline:
         time.sleep(0.05)
     return "stopped"
+
+
+# ── backlog #863: every server the self-test starts is stopped, whatever the case did ───────────────────────────
+# MEASURED 2026-12-07: 75 `explainer-serve.py` servers alive on one Mac, 1 to 6 days old, still LISTENING, their
+# roots (temporary directories) gone. Every cleanup site stopped its server ONLY through the signed `/__stop`
+# (`stop_by_record`) and discarded the answer: a case that raised after rewriting the record, a mutant of the stop
+# path, or a stop under load that went unanswered left a daemon (`setsid`, parent 1) that nothing ended. So a start
+# goes through `suite_servers()`, which records WHICH process the start made — its pid AND its start time, so a
+# reused pid is never mistaken for it — and on every exit asks the signed stop first and, for a server that is
+# still that same process, ends its process group. Each process that ran a start keeps the list
+# (`_SUITE_SERVERS`); a shard also appends each to the ledger its suite named (`SUITE_LEDGER_ENV`), so the suite
+# can tell after its shards exit — a shard that died included — whether any server it started is still alive.
+SUITE_LEDGER_ENV = "EXPLAINER_SERVE_SUITE_LEDGER"
+_SUITE_LEDGER = os.environ.get(SUITE_LEDGER_ENV)     # read at IMPORT: `fixture_git.isolated()` replaces os.environ
+_SUITE_SERVERS: list = []     # [pid, stamp] of every server a start in this process made
+SUITE_STOP_WAIT = 5.0         # seconds a server gets to end itself after its signed stop, before its group is ended
+LEAK_CASE = ("#863 no server this self-test started is still alive at its end — every start is stopped on a pass, "
+             "a failure or a raise")
+
+
+def process_stamp(pid: int) -> str:
+    """`ps`'s start time and argv for `pid`, or "" when it cannot say. A pid with the SAME stamp is the same process;
+    a reused pid has another start time."""
+    try:
+        r = subprocess.run(["ps", "-o", "lstart=,args=", "-p", str(int(pid))], capture_output=True, text=True,
+                           timeout=5)
+    except Exception:  # noqa: BLE001 — "" is "cannot say", and nothing is ever signalled on it
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def tracked_alive(entry: list) -> bool:
+    """Is the server `entry` ([pid, stamp]) recorded still that same process, alive?"""
+    return pid_alive(entry[0]) and process_stamp(entry[0]) == entry[1]
+
+
+def end_tracked(entry: list) -> None:
+    """End a server the self-test started that its signed stop did not end: SIGTERM to its process group (it is a
+    session leader, `setsid`, so its group is its own and holds the runners it started), then SIGKILL. Each signal
+    goes only while `entry`'s stamp still names the process — never a pid that is now another process."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if not tracked_alive(entry):
+            return
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(entry[0], sig)
+        deadline = time.monotonic() + 3.0
+        while tracked_alive(entry) and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+
+def track_server(pid: int) -> "list | None":
+    """Record `pid` as a server this process started (and in the suite's ledger, when one was named); the entry, or
+    None when `ps` cannot stamp it."""
+    stamp = process_stamp(pid)
+    if not stamp:
+        return None
+    entry = [int(pid), stamp]
+    _SUITE_SERVERS.append(entry)
+    if _SUITE_LEDGER:
+        with contextlib.suppress(OSError), open(_SUITE_LEDGER, "a") as f:
+            f.write(json.dumps(entry) + "\n")
+    return entry
+
+
+def started_server_pids(root: pathlib.Path, port: int, script: "str | pathlib.Path") -> "set[int]":
+    """The servers a start of `script` over `root`/`port` left running: the record's pid, and any listener on `port`,
+    kept only when it is a SESSION LEADER (the daemon `start` forks calls `setsid`; a stand-in or a victim a case
+    made does not) running `script`, and is not this process."""
+    found = set()
+    rec = read_pid(pidfile_for(pathlib.Path(root), port))
+    for pid in ({rec} if rec else set()) | (listening_pids(port) or set()):
+        with contextlib.suppress(OSError):
+            if pid != os.getpid() and os.getsid(pid) == pid and str(script) in pid_command(pid):
+                found.add(pid)
+    return found
+
+
+def stop_started(started: list) -> None:
+    """Stop every server in `started` ([root, port, entry]): the signed stop first, for each still alive; then each
+    that has not ended itself — within SUITE_STOP_WAIT when its signed stop was taken, at once when it was refused or
+    found no record — has its process group ended (`end_tracked`)."""
+    answers = [stop_by_record(pathlib.Path(root), port) if tracked_alive(entry) else "gone"
+               for root, port, entry in started]
+    for (_root, _port, entry), answer in zip(started, answers):
+        deadline = time.monotonic() + (SUITE_STOP_WAIT if answer == "stopped" else 0)
+        while tracked_alive(entry) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        end_tracked(entry)
+
+
+@contextlib.contextmanager
+def suite_servers():
+    """THE ONE WAY the self-test starts a real server (backlog #863). Yields `start(launch, root, port, script)`:
+    it calls `launch()` (the start command) and returns what it returns, and — even when `launch` raised — records
+    the servers that start left running (`started_server_pids`, `track_server`). On EVERY exit from the block — a
+    pass, a failure, a raise — each is stopped (`stop_started`)."""
+    started: list = []
+    seen: set = set()
+    lock = threading.Lock()
+
+    def start(launch, root, port, script):
+        try:
+            return launch()
+        finally:
+            for pid in started_server_pids(root, port, script):
+                with lock:
+                    if pid in seen:
+                        continue
+                    seen.add(pid)
+                entry = track_server(pid)
+                if entry is not None:
+                    with lock:
+                        started.append([root, port, entry])
+    try:
+        yield start
+    finally:
+        stop_started(started)
+
+
+def leaked_servers(entries: list) -> list:
+    """The entries ([pid, stamp]) still alive as the process they were — servers a run started and did not stop."""
+    return [e for e in entries if tracked_alive(e)]
 
 
 def listener_identity(host: str, port: int, timeout: float = 1.5, nonce: str = "") -> object:
@@ -3527,8 +3649,8 @@ def _copy_guard_cases(case) -> None:
             def run(*a):
                 return subprocess.run([sys.executable, str(sc / SCRIPT_FILE.name), *a], capture_output=True,
                                       text=True, timeout=60, env=env, cwd=t).returncode
-            started = run()
-            try:
+            with suite_servers() as start:     # backlog #863: stopped on every exit, a raise included
+                started = start(run, served, port, sc / SCRIPT_FILE.name)
                 status, body = None, ""
                 for _ in range(50):
                     try:
@@ -3542,10 +3664,6 @@ def _copy_guard_cases(case) -> None:
                     except (urllib.error.URLError, OSError, http.client.HTTPException):
                         time.sleep(0.1)
                 return (started, (sc / "regen-pages.py").exists(), status, "2026-01-01-topic-seed.html" in body)
-            finally:
-                # #748 r1 XH1/CM1: the signed stop only. A pid saved before `--stop` may belong to ANOTHER process
-                # once the stop worked, so it is never signalled.
-                stop_by_record(served, port)
     case("⭐ plan Task 2 behaviour 2: a tree with NO regen-pages.py answers GET / with 200, listing its page — the "
          "server no longer loads the runner to serve a page",
          lambda: _no_runner_get_root() == (0, False, 200, True))
@@ -4977,12 +5095,9 @@ def _registration_cases(case) -> None:
         with _tf.TemporaryDirectory() as td:
             t, port = pathlib.Path(td), _port()
             _tree(t, **kw)
-            rc, out = _cli(t, port)
-            try:
+            with suite_servers() as start:     # backlog #863: the start INSIDE the block, stopped on every exit
+                rc, out = start(lambda: _cli(t, port), t / "explainers", port, t / "scripts" / SCRIPT_FILE.name)
                 yield t, port, rc, out
-            finally:
-                _cli(t, port, "--stop")
-                stop_by_record(t / "explainers", port)     # #748 M: the signed request again, never a signal
 
     def _post(port, page):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
@@ -5627,12 +5742,15 @@ def _run_shards() -> int:
         return 1
     k = SELF_TEST_SHARDS
     files, procs = [], []
+    ledger = tempfile.NamedTemporaryFile("w+", prefix="suite-servers-", suffix=".jsonl", delete=False)
+    ledger.close()
     try:
         for i in range(k):
             fo, fe = tempfile.TemporaryFile("w+"), tempfile.TemporaryFile("w+")
             files.append((fo, fe))
             procs.append(subprocess.Popen([sys.executable, str(pathlib.Path(__file__).resolve()), SHARD_FLAG,
-                                           f"{i}/{k}@{os.getpid()}"], stdin=subprocess.DEVNULL, stdout=fo, stderr=fe))
+                                           f"{i}/{k}@{os.getpid()}"], stdin=subprocess.DEVNULL, stdout=fo, stderr=fe,
+                                          env={**os.environ, SUITE_LEDGER_ENV: ledger.name}))
         results = []
         for p, (fo, fe) in zip(procs, files):
             rc = p.wait()
@@ -5648,7 +5766,11 @@ def _run_shards() -> int:
             fo.close()
             fe.close()
     so, se, passed, ran, not_run, problem, rc = merge_shards(results)
-    passed, ran = passed + pre_ok, ran + pre_ran
+    post_ok, post_ran = _leak_check(ledger.name)     # backlog #863: AFTER every shard has exited
+    passed, ran = passed + pre_ok + post_ok, ran + pre_ran + post_ran
+    if problem is None:      # the suite's rc over the counts the leak check joined (a problem's rc is never 0)
+        import fixture_git
+        rc = fixture_git.suite_rc(passed, ran, not_run)
     if so:
         print(so)
     if se:
@@ -5661,6 +5783,27 @@ def _run_shards() -> int:
         return rc
     print(f"self-test: {passed}/{ran} passed")
     return rc
+
+
+def _leak_check(ledger: str) -> tuple[int, int]:
+    """Backlog #863, the suite's LAST case, run by the suite after every shard has exited: no server any shard started
+    (each recorded in `ledger` by `track_server`) is still alive. A red one prints `[FAIL] LEAK_CASE` naming the
+    pids, and then ends them (`end_tracked`) — so the run leaves none behind either way. Removes `ledger`. Returns
+    (passed, ran) = (1, 1) or (0, 1)."""
+    entries = []
+    with contextlib.suppress(OSError):
+        for line in pathlib.Path(ledger).read_text().splitlines():
+            with contextlib.suppress(ValueError):
+                entries.append(json.loads(line))
+    with contextlib.suppress(OSError):
+        os.unlink(ledger)
+    leaked = leaked_servers(entries)
+    if not leaked:
+        return 1, 1
+    print(f"  [FAIL] {LEAK_CASE}: got {sorted(e[0] for e in leaked)!r} alive want none")
+    for e in leaked:
+        end_tracked(e)
+    return 0, 1
 
 
 def _shard_watchdog(parent: int) -> None:
@@ -7922,6 +8065,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
             r = subprocess.run([sys.executable, _SELF, *args], capture_output=True, text=True, timeout=60, env=env)
             return r.returncode, r.stdout + r.stderr
 
+        def _start(start, port, root):
+            """Backlog #863: a START through `suite_servers()`'s `start`, so whatever it leaves running is stopped when
+            that block exits — a pass, a failure or a raise."""
+            return start(lambda: _cli(port, root), root, port, _SELF)
+
         # A stand-in SERVER in its own process, so the OS reports IT as the listener: it answers every GET with
         # `body` (404 when empty — what a server from before `/__whoami` does), and carries `argv` as extra
         # arguments, which is all `ps` sees of it.
@@ -7994,8 +8142,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _start_on_foreign(ln):
             try:
-                with tempfile.TemporaryDirectory() as t:
-                    rc, out = _cli(ln.port, t)
+                with tempfile.TemporaryDirectory() as t, suite_servers() as start:
+                    rc, out = _start(start, ln.port, t)
                     return rc, "NOT this server" in out, f"EXPLAINER_SERVE_PORT=" in out, ln.alive(), \
                         pidfile_for(pathlib.Path(t), ln.port).exists()
             finally:
@@ -8074,10 +8222,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
                             write_identity(tr, ln.port, victim.pid, token_on_disk)
                         else:
                             pidfile_for(tr, ln.port).write_text(str(victim.pid))
-                        rc_start, _o = _cli(ln.port, t)
-                        rc_stop, _o = _cli(ln.port, t, "--stop")
-                        time.sleep(0.2)
-                        return rc_start, rc_stop, victim.poll() is None
+                        with suite_servers() as start:
+                            rc_start, _o = _start(start, ln.port, t)
+                            rc_stop, _o = _cli(ln.port, t, "--stop")
+                            time.sleep(0.2)
+                            return rc_start, rc_stop, victim.poll() is None
                     finally:
                         ln.close()
             finally:
@@ -8110,7 +8259,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                    run_as=f"scripts/{SCRIPT_FILE.name}" if relative else None)
                 try:
                     (pathlib.Path(t) / (pidname or pidfile_for(pathlib.Path(t), port).name)).write_text(str(p.pid))
-                    (rc1, o1), (rc2, o2), (rc3, o3) = _as_script(script, t, port, "start", "status", "stop")
+                    with suite_servers() as start:     # backlog #863: an in-process `start` forks THIS file
+                        (rc1, o1), (rc2, o2), (rc3, o3) = start(
+                            lambda: _as_script(script, t, port, "start", "status", "stop"), t, port,
+                            pathlib.Path(__file__).resolve())
                     time.sleep(0.2)
                     named = all(f"pid {p.pid}" in o and f"kill {p.pid}" in o for o in (o1, o2))
                     third = (f"pid {p.pid}" in o3 and f"kill {p.pid}" in o3) if rc3 else "not running" in o3
@@ -8153,19 +8305,17 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                        timeout=60, env=env)
                     return r.returncode, r.stdout + r.stderr
                 out, pids = [], []
-                try:
+                with suite_servers() as start:     # backlog #863: both starts stopped on every exit
                     for starter, other in ((sib / SCRIPT_FILE.name, SCRIPT_FILE), (SCRIPT_FILE, sib / SCRIPT_FILE.name)):
-                        rc1, _o = run(starter)
+                        rc1, _o = start(lambda starter=starter: run(starter), t, port, starter)
                         pid = read_pid(pidfile_for(pathlib.Path(t), port))
                         pids.append(pid)
-                        rc2, o2 = run(other)
+                        rc2, o2 = start(lambda other=other: run(other), t, port, other)
                         rc3, _o = run(other, "--status")
                         rc4, o4 = run(other, "--stop")
                         _wait_until(lambda: not pid_alive(pid))
                         out.append((rc1, rc2, "already serving" in o2, rc3, rc4, f"stopped pid {pid}" in o4,
                                     pid_alive(pid)))
-                finally:
-                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
                 return out
         case("#631 Phase 6 Z1 a CURRENT server started from a SIBLING checkout's copy, same root and port, is ours by "
              "its token: already serving, status 0, stopped — in both directions",
@@ -8192,11 +8342,12 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 p = start_proc(port, t)
                 try:
                     pidfile_for(pathlib.Path(t), port).write_text(str(p.pid))
-                    rc1, _o = _cli(port, t)
-                    rc2, _o = _cli(port, t, "--status")
-                    rc3, _o = _cli(port, t, "--stop")
-                    time.sleep(0.2)
-                    return rc1, rc2, rc3, p.poll() is None
+                    with suite_servers() as start:
+                        rc1, _o = _start(start, port, t)
+                        rc2, _o = _cli(port, t, "--status")
+                        rc3, _o = _cli(port, t, "--stop")
+                        time.sleep(0.2)
+                        return rc1, rc2, rc3, p.poll() is None
                 finally:
                     _kill(p)
         case("#631 r1 X2 a listener whose argv only MENTIONS the file, or runs another copy, is not ours: start 3, stop 3, alive",
@@ -8359,21 +8510,65 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _own_server_cycle():
             port = _free_port()
-            with tempfile.TemporaryDirectory() as t:
-                pid = None
-                try:
-                    rc1, _o1 = _cli(port, t)
-                    pid = read_pid(pidfile_for(pathlib.Path(t), port))
-                    rc2, o2 = _cli(port, t)
-                    rc3, _o3 = _cli(port, t, "--status")
-                    rc4, o4 = _cli(port, t, "--stop")
-                    _wait_until(lambda: not pid_alive(pid))
-                    return (rc1, rc2, "already serving" in o2 and f"pid {pid}" in o2, rc3, rc4,
-                            f"stopped pid {pid}" in o4, pid_alive(pid))
-                finally:
-                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
+            with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863
+                rc1, _o1 = _start(start, port, t)
+                pid = read_pid(pidfile_for(pathlib.Path(t), port))
+                rc2, o2 = _start(start, port, t)
+                rc3, _o3 = _cli(port, t, "--status")
+                rc4, o4 = _cli(port, t, "--stop")
+                _wait_until(lambda: not pid_alive(pid))
+                return (rc1, rc2, "already serving" in o2 and f"pid {pid}" in o2, rc3, rc4,
+                        f"stopped pid {pid}" in o4, pid_alive(pid))
         case("#631 control: OUR server is recognised — start rc 0, again 'already serving' rc 0, status 0, stop kills it",
              lambda: _own_server_cycle() == (0, 0, True, 0, 0, True, False))
+
+        # ── backlog #863: a server whose signed stop is REFUSED still ends when its `suite_servers()` block exits, and
+        # the leak check names a tracked server while it is alive — never a pid whose stamp says another process. The
+        # record is rewritten with a token that is not the server's, so `stop_by_record` cannot stop it (the measured
+        # cause of the 75 orphans); only the stamp-checked group end can.
+        def _refused_stop_still_ends():
+            port = _free_port()
+            with tempfile.TemporaryDirectory() as t:
+                with suite_servers() as start:
+                    rc, _o = _start(start, port, t)
+                    pid = read_pid(pidfile_for(pathlib.Path(t), port))
+                    entry = next((e for e in _SUITE_SERVERS if e[0] == pid), None)
+                    if entry is None:
+                        return ("never tracked", rc, pid)
+                    named = leaked_servers([entry]) == [entry]
+                    other = leaked_servers([[pid, entry[1] + " (another process)"]])
+                    write_identity(pathlib.Path(t), port, pid, "not-the-servers-token")
+                _wait_until(lambda: not pid_alive(pid))
+                return rc, named, other, pid_alive(pid), leaked_servers([entry])
+        case("#863 a server whose signed stop is REFUSED still ends when its suite_servers() block exits, and the leak "
+             "check names a tracked server alive but never a pid stamped as another process",
+             lambda: _refused_stop_still_ends() == (0, True, [], False, []))
+
+        # ── backlog #863: `end_tracked` signals only the process its stamp names, and then its whole GROUP. A session
+        # leader this case starts (`sleep`, its own Popen handle — reaped by that handle on every path) with a child
+        # in its group: an entry stamped as another process leaves both alive; its true stamp ends both.
+        def _end_tracked_group():
+            p = subprocess.Popen(["/bin/sh", "-c", "sleep 60 & wait"], start_new_session=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                _wait_until(lambda: bool(subprocess.run(["pgrep", "-g", str(p.pid)], capture_output=True,
+                                                        text=True).stdout.split()[1:]))
+                kids = [int(x) for x in subprocess.run(["pgrep", "-g", str(p.pid)], capture_output=True,
+                                                       text=True).stdout.split() if int(x) != p.pid]
+                stamp = process_stamp(p.pid)
+                distinct = bool(kids) and process_stamp(kids[0]) not in ("", stamp)     # a stamp names ONE process
+                end_tracked([p.pid, stamp + " (another process)"])
+                spared = p.poll() is None and all(pid_alive(k) for k in kids)
+                end_tracked([p.pid, stamp])
+                p.wait(5)
+                _wait_until(lambda: not any(pid_alive(k) for k in kids))
+                return distinct, spared, p.poll() is not None, any(pid_alive(k) for k in kids)
+            finally:
+                p.kill()
+                p.wait()
+        case("#863 end_tracked leaves a process stamped as ANOTHER alive, and ends the stamped one's whole group; "
+             "process_stamp tells the leader from its child",
+             lambda: _end_tracked_group() == (True, True, True, False))
 
         # ── backlog #861 r1 (R1-1): OUR server, descheduled past ONE whoami try, is still ours. SIGSTOP stands in for a
         # starved runner. ONE thread stops it, then resumes it 2.5 s on (a try is 1.5 s), with nothing between that can
@@ -8388,27 +8583,24 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _stalled_own_server():
             port = _free_port()
-            with tempfile.TemporaryDirectory() as t:
+            with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863
                 out = []
-                try:
-                    rc1, _o1 = _cli(port, t)
-                    pid = read_pid(pidfile_for(pathlib.Path(t), port))
-                    if not (rc1 == 0 and pid):
-                        return ("start failed", rc1)
-                    for args in ((), ("--status",)):
-                        stopped = threading.Event()
-                        th = threading.Thread(target=_stall, args=(pid, 2.5, stopped), daemon=True)
-                        th.start()
-                        try:
-                            if not stopped.wait(10):
-                                return ("never stopped", args)
-                            rc, o = _cli(port, t, *args)
-                        finally:
-                            th.join(15)
-                        out.append((rc, ("already serving" if not args else "yes (ours)") in o))
-                    return out
-                finally:
-                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
+                rc1, _o1 = _start(start, port, t)
+                pid = read_pid(pidfile_for(pathlib.Path(t), port))
+                if not (rc1 == 0 and pid):
+                    return ("start failed", rc1)
+                for args in ((), ("--status",)):
+                    stopped = threading.Event()
+                    th = threading.Thread(target=_stall, args=(pid, 2.5, stopped), daemon=True)
+                    th.start()
+                    try:
+                        if not stopped.wait(10):
+                            return ("never stopped", args)
+                        rc, o = _start(start, port, t) if not args else _cli(port, t, *args)
+                    finally:
+                        th.join(15)
+                    out.append((rc, ("already serving" if not args else "yes (ours)") in o))
+                return out
         case("#861 r1 (R1-1) OUR server stalled 2.5 s (SIGSTOP) past one 1.5 s whoami try is still ours — a second start "
              "'already serving' rc 0, and --status 'yes (ours)' rc 0",
              lambda: _equal_or_say(_stalled_own_server(), [(0, True), (0, True)]))
@@ -8488,27 +8680,24 @@ def _self_test_body(shard: "str | None" = None) -> int:
         def _replay_to_a_later_server():
             """Capture the request that stops server A, then replay it to server B — same root, same port."""
             port = _free_port()
-            with tempfile.TemporaryDirectory() as t:
+            with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863: A and B both
                 tr = pathlib.Path(t)
-                try:
-                    rc_a, _o = _cli(port, t)
-                    ia = read_identity(tr, port)
-                    captured = _signed(ia["token"], _N, ia["pid"], port, t)
-                    code_a, _b = _post_stop(port, captured)
-                    _wait_until(lambda: not port_busy(HOST, port))     # backlog #861 r1 (R1-2): was a 3 s count
-                    a_gone, a_record = not port_busy(HOST, port), read_identity(tr, port)
-                    rc_b, _o = _cli(port, t)
-                    ib = read_identity(tr, port)
-                    code_b, _b = _post_stop(port, captured)
-                    time.sleep(0.2)
-                    b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
-                    foreign, _b = _post_stop(port, _signed(ib["token"], _N2, ib["pid"], port, t),
-                                             {"Origin": "https://evil.example"})
-                    rc_stop, o_stop = _cli(port, t, "--stop")
-                    return (rc_a, code_a, a_gone, a_record, rc_b, ib["token"] != ia["token"], code_b, b_up, foreign,
-                            rc_stop, f"stopped pid {ib['pid']}" in o_stop, port_busy(HOST, port))
-                finally:
-                    stop_by_record(tr, port)
+                rc_a, _o = _start(start, port, t)
+                ia = read_identity(tr, port)
+                captured = _signed(ia["token"], _N, ia["pid"], port, t)
+                code_a, _b = _post_stop(port, captured)
+                _wait_until(lambda: not port_busy(HOST, port))     # backlog #861 r1 (R1-2): was a 3 s count
+                a_gone, a_record = not port_busy(HOST, port), read_identity(tr, port)
+                rc_b, _o = _start(start, port, t)
+                ib = read_identity(tr, port)
+                code_b, _b = _post_stop(port, captured)
+                time.sleep(0.2)
+                b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
+                foreign, _b = _post_stop(port, _signed(ib["token"], _N2, ib["pid"], port, t),
+                                         {"Origin": "https://evil.example"})
+                rc_stop, o_stop = _cli(port, t, "--stop")
+                return (rc_a, code_a, a_gone, a_record, rc_b, ib["token"] != ia["token"], code_b, b_up, foreign,
+                        rc_stop, f"stopped pid {ib['pid']}" in o_stop, port_busy(HOST, port))
         case("#748 a captured signed stop stops ITS server (which removes its own record), and REPLAYED to a later "
              "server on the same root and port is refused 403 and that server keeps running; a cross-site POST is "
              "refused; --stop then stops it",
@@ -8770,7 +8959,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # ── #748 r1 XH1/CM1: no cleanup signals a pid it cannot prove is still the process it started ───────────
         # A `finally` block is cleanup. A bare pid saved before a stop (or read from an exited CLI's output) may be
         # ANOTHER process by the time it runs, so `os.kill`/`os.killpg` never appear there; cleanup ends a server
-        # through its signed `/__stop` (`stop_by_record`) or a handle it owns (a Popen's `.kill()`).
+        # through its signed `/__stop` (`stop_by_record`) or a handle it owns (a Popen's `.kill()`). Backlog #863:
+        # a server whose signed stop did not end it is ended by `end_tracked`, which signals only while the pid's
+        # start-time stamp, taken at the start, still names that process — proved, never a bare pid.
         def _finally_signals(src):
             hits = []
             for n in ast.walk(ast.parse(src)):
@@ -8796,18 +8987,16 @@ def _self_test_body(shard: "str | None" = None) -> int:
             with tempfile.TemporaryDirectory() as t:
                 tr = pathlib.Path(t)
                 (tokenfile_for if which == "token" else pidfile_for)(tr, port).mkdir()
-                try:
-                    rc, out = _cli(port, t)
+                # #748 r1 XH1/CM1: the pid `after_fork` names is NEVER signalled — it has reaped it, so that pid alive
+                # now can only be ANOTHER process; a surviving child is the case's red `gone`. Backlog #863: what
+                # `suite_servers()` ends is only a session leader running this script that it stamped AT the start.
+                with suite_servers() as start:
+                    rc, out = _start(start, port, t)
                     time.sleep(0.3)
                     m = re.search(r"forked pid (\d+)", out)
                     gone = m is not None and not pid_alive(int(m.group(1)))
                     return rc, out.startswith("FAIL"), gone, port_busy(HOST, port), \
                         tokenfile_for(tr, port).is_file(), read_identity(tr, port), str(tr / SERVE_LOG) in out
-                finally:
-                    # #748 r1 XH1/CM1: NO signal here. The start's own `after_fork` has already reaped the child it
-                    # names, so that pid alive now can only be ANOTHER process; a surviving child is the case's red
-                    # `gone`, never something cleanup kills.
-                    stop_by_record(tr, port)
         case("#631 r2 Y3 a record write that FAILS is rc 1 FAIL with no child left running and no record, and the FAIL line names .serve.log (r3 Z3), token or pidfile path",
              lambda: (_record_write_fails("token"), _record_write_fails("pid"))
              == ((1, True, True, False, False, None, True),) * 2)
@@ -8823,8 +9012,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
             with tempfile.TemporaryDirectory() as t:
                 tr = pathlib.Path(t)
                 res = []
-                try:
-                    ths = [threading.Thread(target=lambda: res.append(_cli(port, t))) for _ in range(2)]
+                with suite_servers() as start:     # backlog #863: whichever start won, it is stopped
+                    ths = [threading.Thread(target=lambda: res.append(_start(start, port, t))) for _ in range(2)]
                     for th in ths:
                         th.start()
                     for th in ths:
@@ -8840,8 +9029,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     rc_sp, _o = _cli(port, t, "--stop")
                     _wait_until(lambda: not port_busy(HOST, port))
                     return (sorted(r[0] for r in res)[0], matches, rc_st, rc_sp, port_busy(HOST, port))
-                finally:
-                    stop_by_record(tr, port)     # #748 M: the signed request, never lsof + SIGKILL
         case("#631 r2 Y4 two concurrent starts on one port: one server, its records match its /__whoami, status and stop manage it, twice",
              lambda: (_concurrent_starts(), _concurrent_starts()) == ((0, True, 0, 0, False),) * 2)
 
@@ -8850,9 +9037,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
             pa, pb = _free_port(), _free_port()
             with tempfile.TemporaryDirectory() as t:
                 pids = []
-                try:
-                    rca, _ = _cli(pa, t)
-                    rcb, _ = _cli(pb, t)
+                with suite_servers() as start:     # backlog #863: both ports' servers stopped on every exit
+                    rca, _ = _start(start, pa, t)
+                    rcb, _ = _start(start, pb, t)
                     pids = [read_pid(pidfile_for(pathlib.Path(t), p)) for p in (pa, pb)]
                     rc_sa, _ = _cli(pa, t, "--stop")
                     _wait_until(lambda: not pid_alive(pids[0]))
@@ -8861,9 +9048,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     rc_sb, _ = _cli(pb, t, "--stop")
                     _wait_until(lambda: not pid_alive(pids[1]))
                     return rca, rcb, pids[0] != pids[1], rc_sa, a_dead, b_alive, rc_stb, rc_sb, pid_alive(pids[1])
-                finally:
-                    for p_ in (pa, pb):
-                        stop_by_record(pathlib.Path(t), p_)     # #748 M: the signed request, never a signal
         case("#631 r1 X6 one root on two ports: stop one, the other is still ours and stops through its own record",
              lambda: _two_ports_one_root() == (0, 0, True, 0, True, True, 0, 0, False))
 
@@ -9017,6 +9201,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
         _shard_cases(case)        # backlog #822: the suite's shards
         if shard is None:         # backlog #822 r1 (CL-H2): with shards, the PARENT runs these (`_run_partition_cases`)
             _shard_partition_cases(case)
+        if shard is None:         # backlog #863: LAST. With shards the suite runs it after they exit (`_leak_check`)
+            case(LEAK_CASE, lambda: not leaked_servers(_SUITE_SERVERS))
 
         registered = [n for n, _f in cases]
         # backlog #822: this shard's cases, in registration order, each carrying its registered INDEX (R2-CX-B1)
