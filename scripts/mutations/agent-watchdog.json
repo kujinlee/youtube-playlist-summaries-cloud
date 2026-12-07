@@ -396,8 +396,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "    if len(argv) < 2:\n",
-        "    if len(argv) < 1:\n"
+        "    if len(argv) < (2 if pairs_required else 1):\n",
+        "    if len(argv) < (1 if pairs_required else 1):\n"
       ]
     ],
     "expect": [
@@ -770,8 +770,8 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "clock=time.monotonic,",
-        "clock=lambda: 0,"
+        "def main(argv: \"list[str] | None\" = None, clock=time.monotonic,",
+        "def main(argv: \"list[str] | None\" = None, clock=lambda: 0,"
       ]
     ],
     "expect": [

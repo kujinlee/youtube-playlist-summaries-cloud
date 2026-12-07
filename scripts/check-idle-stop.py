@@ -106,7 +106,7 @@ named as `transcript_path` cannot hold the hook.
     every builder, including one added to the ledger after it started.
 
     python3 scripts/check-idle-stop.py --hook < payload.json
-    python3 scripts/check-idle-stop.py --self-test  # 103 cases
+    python3 scripts/check-idle-stop.py --self-test  # 104 cases
 
 EXIT CODES: `--hook` 0 = allowed (silent) · 2 = BLOCKED (the reason on stderr, which Claude reads) · 1 = allowed,
 NOT CHECKED (the warning on stderr, which the human reads).
@@ -1172,6 +1172,8 @@ def _self_test_body() -> int:
          (verdict, why.get("builders"), "build-811-s1b-t11" in msg), (BLOCK, ["fix-9"], False))
     case("#848 the default (no `builders` given) reads no ledger: decide() keeps its four-argument meaning",
          decide(payload(T0229, mate), NOW, cache(60), gh_says())[0], ALLOW)
+    case("#848 decide() forwards `builders`: the same stop given an unwatched builder → BLOCK",
+         decide(payload(T0229, mate), NOW, cache(60), gh_says(), lambda: two)[0], BLOCK)
     # main() end to end over a REAL ledger and a REAL dirty worktree, through ledger_builders
     wt848 = os.path.join(tmp, "wt848")
     subprocess.run(["git", "init", "-q", wt848], check=True)

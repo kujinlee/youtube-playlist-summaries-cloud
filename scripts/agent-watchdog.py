@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 98 cases
+    python3 scripts/agent-watchdog.py --self-test  # 99 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -1152,6 +1152,12 @@ def _self_test_body() -> int:
             return int((NOW848 - ages.get(wt, 7200)) * 1e9)
         return refused(lambda: inflight_builders(entries, NOW848, Q848, lambda wt: wt not in gone, d, n, **kw))
 
+    got = refused(lambda: inflight_builders([{"id": "x", "worktree": "/x"}, {"id": "y", "worktree": "/y"}], 1000.0,
+                                            60.0, lambda wt: wt == "/x", lambda wt: False, lambda wt: int(990 * 1e9),
+                                            clock=lambda: 0.0, deadline=1.0))
+    case("#848 inflight_builders called directly: an existing clean worktree changed 10 s ago is in flight; one that "
+         "does not exist is not",
+         [b[:2] for b in got] if isinstance(got, list) else got, [("x", "/x")])
     E848 = [{"id": "dirty", "worktree": "/w/dirty"}, {"id": "fresh", "worktree": "/w/fresh"},
             {"id": "done", "worktree": "/w/done"}, {"id": "gone", "worktree": "/w/gone"}, {"id": "nowt"}]
     case("⭐ #848 in flight: a worktree with UNCOMMITTED changes, quiet for 2 h, is in flight (the 12-06 builder)",

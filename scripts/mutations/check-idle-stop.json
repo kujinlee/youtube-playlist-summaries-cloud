@@ -56,8 +56,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "    if usage_stop(cache_text, now):\n        return ALLOW, \"\", {\"rule\": \"usage\"}\n    unseen = []",
-        "    if usage_stop(cache_text, now) or str(doc.get(\"last_assistant_message\")).rstrip().endswith(\"?\"):\n        return ALLOW, \"\", {\"rule\": \"usage\"}\n    unseen = []"
+        "    if usage_stop(cache_text, now):\n        return ALLOW, \"\", {\"rule\": \"usage\"}\n    if builders is not None",
+        "    if usage_stop(cache_text, now) or str(doc.get(\"last_assistant_message\")).rstrip().endswith(\"?\"):\n        return ALLOW, \"\", {\"rule\": \"usage\"}\n    if builders is not None"
       ]
     ],
     "expect": [
@@ -667,8 +667,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh)\n",
-        "    try:\n        with open(doc.get(\"transcript_path\"), \"rb\") as _f:\n            _f.read(1)\n    except Exception:\n        pass\n    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh)\n"
+        "    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh,\n",
+        "    try:\n        with open(doc.get(\"transcript_path\"), \"rb\") as _f:\n            _f.read(1)\n    except Exception:\n        pass\n    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh,\n"
       ]
     ],
     "expect": [
