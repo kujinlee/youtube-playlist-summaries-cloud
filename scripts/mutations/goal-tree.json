@@ -8344,5 +8344,16 @@
       ]
     ],
     "expect": "⛔ backlog #847: a tray-less page says WHY on the page itself"
+  },
+  {
+    "name": "backlog #847: the fragment beside the page is left as the timeline-less shell",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                    side.write_text(fragment, encoding=\"utf-8\")",
+        "                    side.write_text(shell, encoding=\"utf-8\")"
+      ]
+    ],
+    "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes"
   }
 ]

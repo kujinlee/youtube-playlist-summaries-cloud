@@ -7510,16 +7510,18 @@ def _self_test_cases(*, outside: dict) -> int:
         _full_out = pathlib.Path(d) / "whole.html"
         _split_out = pathlib.Path(d) / "split.html"
         _why_split = write_page(_split_out, _small, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
-        _whole_frag = pathlib.Path(d) / "whole-fragment.html"
-        _whole_frag.write_text(page_fragment(_small, "2026-10-28 07:00"), encoding="utf-8")
+        # the source that travels with the page (brief-compose's `<page>.fragment.html`) is the WHOLE fragment, so a
+        # whole compose of it is the reference — and a shell left there would show as a page without its timeline
+        _whole_frag = pathlib.Path(d) / "split.fragment.html"
         subprocess.run([sys.executable, str(SCRIPTS / "brief-compose.py"), "--content", str(_whole_frag),
                         "--slug", "goal-tree", "--title", PAGE_TITLE, "--out", str(_full_out),
                         "--source", str(tray_src)], capture_output=True, text=True, timeout=120)
         _norm = lambda p: re.sub(r"generated <time>[^<]*</time>", "", p.read_text()) if p.is_file() else None
+        _side_whole = _whole_frag.is_file() and _whole_frag.read_text().count('<details class="snap">') == len(_small)
         case("⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), "
-             "tray and every timeline entry included",
+             "tray and every timeline entry included, and the fragment beside it is the WHOLE one",
              (_why_split, _norm(_split_out) == _norm(_full_out), _bc.has_tray(_split_out.read_text()),
-              _split_out.read_text().count('<details class="snap">')), ("", True, True, len(_small)))
+              _split_out.read_text().count('<details class="snap">'), _side_whole), ("", True, True, len(_small), True))
         # ⛔ backlog #847, the class: a tray-less page must SAY so ON THE PAGE, not only in the Refresh's log.
         case("⛔ backlog #847: a tray-less page says WHY on the page itself",
              ("built WITHOUT the Ask tray" in plain, "no Ask tray" in plain), (True, True))
