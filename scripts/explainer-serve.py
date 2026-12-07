@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 472 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 476 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1946,8 +1946,31 @@ def listener_verdict() -> tuple[str, object, int | None]:
     """("ours" | "other-root" | "foreign", the listener's answer, the recorded pid). "ours" is the token, only."""
     pid, _path = recorded_pid(ROOT, PORT)
     nonce = fresh_nonce()
-    answer = listener_identity(HOST, PORT, nonce=nonce)
+    answer = patient_identity(HOST, PORT, nonce)
     return classify_listener(answer, read_identity(ROOT, PORT), ROOT, PORT, nonce), answer, pid
+
+
+# backlog #861 r1 (R1-1): ONE 1.5 s probe judged OUR server "NOT this server" when it was descheduled for ~2 s (a
+# SIGSTOP of 1.8 s and of 3 s both reproduced it). A probe that stayed SILENT for its whole try is asked again, under
+# one patience; an answer, or a quick failure (refused, not HTTP, not JSON), is final at once. The cost lands on a
+# listener that holds the port and never answers: it is judged "foreign" after WHOAMI_PATIENCE, not after one try.
+WHOAMI_PATIENCE = 5.0
+WHOAMI_TRY = 1.5
+
+
+def patient_identity(host: str, port: int, nonce: str, patience: float | None = None) -> object:
+    """`listener_identity`, asked again while each try stays silent to its end, until `patience` (default
+    WHOAMI_PATIENCE) is spent. Returns the first answer, or None. Never raises."""
+    deadline = time.monotonic() + (WHOAMI_PATIENCE if patience is None else patience)
+    while True:
+        began = time.monotonic()
+        per = max(min(WHOAMI_TRY, deadline - began), 0.01)
+        answer = listener_identity(host, port, per, nonce)
+        silent = time.monotonic() - began >= 0.9 * per
+        if answer is not None or not silent:      # an answer, or a quick failure: asking again changes nothing
+            return answer
+        if time.monotonic() >= deadline - 0.05:   # silent until the patience ran out
+            return None
 
 
 def not_ours_message(verdict: str, answer: object) -> str:
@@ -3318,7 +3341,20 @@ def start() -> int:
     os._exit(code)
 
 
-AFTER_FORK_WAIT = 2.0
+# backlog #861: a CEILING, reached only when the start fails. 2 s was exceeded on a loaded CI runner; a child that has
+# already EXITED ends the wait at once (it can never answer), so the ceiling costs time only while something holds
+# the port and does not answer as this start.
+AFTER_FORK_WAIT = 10.0
+
+
+def child_exited(pid: int) -> bool:
+    """True when our forked child `pid` has exited, and REAPS it (`waitpid` WNOHANG): its pid may then be reused, so
+    the caller must never signal it again. False while it runs; True too when it is not our child to wait for."""
+    try:
+        done, _st = os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return True
+    return done != 0
 
 
 def after_fork(pid: int, token: str) -> int:
@@ -3336,11 +3372,14 @@ def after_fork(pid: int, token: str) -> int:
             print(f"  one-click:  http://{HOST}:{PORT}/latest")
             print(f"  questions:  {QUESTIONS}")
             return 0
+        if exited := child_exited(pid):       # backlog #861: a dead child never answers — stop waiting, never signal it
+            break
         if time.monotonic() >= deadline:
             break
         time.sleep(0.1)
     held = port_busy(HOST, PORT)
-    reap_child(pid)
+    if not exited:
+        reap_child(pid)
     left = forget_own(ROOT, PORT, pid, token)
     print(f"FAIL: forked pid {pid} but {HOST}:{PORT} never answered as it"
           + (" — ANOTHER program holds the port, and it was left alone" if held
@@ -3370,7 +3409,9 @@ def reap_child(pid: int) -> None:
         pass
 
 
-STOP_WAIT = 2.0
+# backlog #861: a CEILING on the poll below, reached only when a stop that was accepted does not complete. 2 s was
+# exceeded on a loaded CI runner.
+STOP_WAIT = 10.0
 
 
 def _released(ident: dict) -> bool:
@@ -7909,6 +7950,13 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 p.kill()
             p.wait(10)
 
+        # backlog #861: wait for what a case is waiting FOR, under a ceiling reached only on failure. A count of short
+        # sleeps (40 x 0.05 s) was a 2 s bound; a loaded CI runner exceeded it.
+        def _wait_until(cond, ceiling=15.0):
+            deadline = time.monotonic() + ceiling
+            while not cond() and time.monotonic() < deadline:
+                time.sleep(0.05)
+
         # ⟳ r2 Y1: a stand-in that runs the way a REAL server runs — `<python> <program file> …`, the program being
         # a FILE, never `-c`. `prog` is where the stand-in's code is written; the caller decides whether that path
         # is the script under test (`_as_script`) or some other program.
@@ -8082,6 +8130,13 @@ def _self_test_body(shard: "str | None" = None) -> int:
              == (("pid 4242 (`python3 x.py 4242`)", "kill 4242"), ("pids 7, 11 (lsof names several)", ""),
                  ("a program lsof does not name", ""), ("a program lsof could not name (lsof failed)", "")))
 
+        # backlog #861: a red case that printed only `[FAIL]` could not say WHICH element flipped. This one raises with
+        # the value it got, which the runner's `except` arm prints after the name (`: got ... want no exception`).
+        def _equal_or_say(value, expected):
+            if value != expected:
+                raise AssertionError(f"got {value!r}, want {expected!r}")
+            return True
+
         # ── r3 Z1: identity belongs to the ROOT and PORT, never to the script file. A CURRENT server started from a
         # sibling checkout's copy of `scripts/` is ours by its token, from this copy, and the reverse.
         def _sibling_cycle():
@@ -8106,10 +8161,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                         rc2, o2 = run(other)
                         rc3, _o = run(other, "--status")
                         rc4, o4 = run(other, "--stop")
-                        for _ in range(40):
-                            if not pid_alive(pid):
-                                break
-                            time.sleep(0.05)
+                        _wait_until(lambda: not pid_alive(pid))
                         out.append((rc1, rc2, "already serving" in o2, rc3, rc4, f"stopped pid {pid}" in o4,
                                     pid_alive(pid)))
                 finally:
@@ -8117,7 +8169,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 return out
         case("#631 Phase 6 Z1 a CURRENT server started from a SIBLING checkout's copy, same root and port, is ours by "
              "its token: already serving, status 0, stopped — in both directions",
-             lambda: _sibling_cycle() == [(0, 0, True, 0, 0, True, False)] * 2)
+             lambda: _equal_or_say(_sibling_cycle(), [(0, 0, True, 0, 0, True, False)] * 2))
 
         # ── r3 Z4: a record write that fails removes its temp file (mkstemp leaves one until `os.replace`) ──────────
         def _tmp_cleanup(which):
@@ -8212,6 +8264,77 @@ def _self_test_body(shard: "str | None" = None) -> int:
                       for mine in ("tok-B", "tok-C")]
              == [((0, False, True, False), (1, True, False, False))] * 2)
 
+        # ── backlog #861: a child that has already EXITED ends the parent's wait at once, under a ceiling of 10 s ──
+        # ⟳ r1 (R1-4): the ceiling was 30 s, and the mutant that drops the early exit waited it twice (+60 s per
+        # sweep run). 10 s still cannot pass for 'under 5 s', and the honest path never comes near either bound: a
+        # dead child ends the wait on the loop's first turn.
+        def _after_fork_dead_child(argv):
+            child = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            real = globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"]
+            try:
+                with tempfile.TemporaryDirectory() as t:
+                    _wait_until(lambda: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+                    globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = pathlib.Path(t), _free_port(), 10.0
+                    import io as _io, contextlib as _ctx
+                    buf = _io.StringIO()
+                    began = time.monotonic()
+                    with _ctx.redirect_stdout(buf):
+                        rc = after_fork(child.pid, "tok-of-this-start")
+                    return rc, time.monotonic() - began < 5.0, "nothing is listening" in buf.getvalue()
+            finally:
+                globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = real
+                try:
+                    child.wait(10)
+                except ChildProcessError:
+                    pass
+        case("#861 after the fork: a child that already EXITED (status 0 or 1) ends the wait at once — FAIL rc 1 in "
+             "under 5 s with a 10 s ceiling, 'nothing is listening'",
+             lambda: (_after_fork_dead_child(["true"]), _after_fork_dead_child(["false"])) == ((1, True, True),) * 2)
+
+        # ── backlog #861 r1 (R1-3): under an inherited SIGCHLD = SIG_IGN the kernel reaps an exited child itself, so
+        # `waitpid` answers ECHILD — `child_exited` must read that as EXITED, or a dead child holds the wait to its
+        # ceiling. Run in a CHILD PROCESS, so this shard's own SIGCHLD disposition is never touched. `reap_child` is
+        # replaced by a recorder there: the gone pid may be reused, and nothing may signal it.
+        _ECHILD_PROBE = ("import contextlib, importlib.util, io, os, pathlib, signal, sys, time\n"
+                         "spec = importlib.util.spec_from_file_location('es_echild_probe', sys.argv[1])\n"
+                         "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+                         "m.ROOT, m.PORT, m.AFTER_FORK_WAIT = pathlib.Path(sys.argv[2]), int(sys.argv[3]), 10.0\n"
+                         "reaped = []\n"
+                         "m.reap_child = reaped.append\n"
+                         "signal.signal(signal.SIGCHLD, signal.SIG_IGN)\n"
+                         "pid = os.fork()\n"
+                         "if pid == 0:\n"
+                         "    os._exit(int(sys.argv[4]))\n"
+                         "end = time.monotonic() + 15\n"
+                         "while time.monotonic() < end:\n"
+                         "    try:\n"
+                         "        os.kill(pid, 0)\n"
+                         "    except ProcessLookupError:\n"
+                         "        break\n"
+                         "    time.sleep(0.02)\n"
+                         "try:\n"
+                         "    os.waitpid(pid, os.WNOHANG)\n"
+                         "    echild = False\n"
+                         "except ChildProcessError:\n"
+                         "    echild = True\n"
+                         "buf = io.StringIO()\n"
+                         "began = time.monotonic()\n"
+                         "with contextlib.redirect_stdout(buf):\n"
+                         "    rc = m.after_fork(pid, 'tok-of-this-start')\n"
+                         "print(repr((echild, rc, time.monotonic() - began < 5.0, 'nothing is listening' in buf.getvalue(), "
+                         "reaped)), flush=True)\n")
+
+        def _after_fork_auto_reaped(status):
+            with tempfile.TemporaryDirectory() as t:
+                r = subprocess.run([sys.executable, "-c", _ECHILD_PROBE, str(SCRIPT_FILE), t, str(_free_port()),
+                                    str(status)], capture_output=True, text=True, timeout=60,
+                                   env={**os.environ, "EXPLAINER_SERVE_ROOT": t})
+                return r.stdout.strip() or f"rc {r.returncode}: {r.stderr.strip()[-160:]}"
+        case("#861 r1 (R1-3) after the fork under SIGCHLD = SIG_IGN: waitpid answers ECHILD for the auto-reaped child, "
+             "and that ends the wait at once — FAIL rc 1 in under 5 s with a 10 s ceiling, never reaped, at status 0 and 1",
+             lambda: _equal_or_say((_after_fork_auto_reaped(0), _after_fork_auto_reaped(1)),
+                                   ("(True, 1, True, True, [])",) * 2))
+
         def _two_roots():
             with tempfile.TemporaryDirectory() as ta, tempfile.TemporaryDirectory() as tb:
                 ra, rb = pathlib.Path(ta), pathlib.Path(tb)
@@ -8244,16 +8367,75 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     rc2, o2 = _cli(port, t)
                     rc3, _o3 = _cli(port, t, "--status")
                     rc4, o4 = _cli(port, t, "--stop")
-                    for _ in range(40):
-                        if not pid_alive(pid):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not pid_alive(pid))
                     return (rc1, rc2, "already serving" in o2 and f"pid {pid}" in o2, rc3, rc4,
                             f"stopped pid {pid}" in o4, pid_alive(pid))
                 finally:
                     stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
         case("#631 control: OUR server is recognised — start rc 0, again 'already serving' rc 0, status 0, stop kills it",
              lambda: _own_server_cycle() == (0, 0, True, 0, 0, True, False))
+
+        # ── backlog #861 r1 (R1-1): OUR server, descheduled past ONE whoami try, is still ours. SIGSTOP stands in for a
+        # starved runner. ONE thread stops it, then resumes it 2.5 s on (a try is 1.5 s), with nothing between that can
+        # raise, so the resume always runs; the case joins that thread on every path, then stops the server by its
+        # signed request. While it is stopped the process cannot exit, so its pid cannot be reused under the resume —
+        # and no `finally` here signals a pid (#748 r1 XH1/CM1).
+        def _stall(pid, seconds, stopped):
+            os.kill(pid, signal.SIGSTOP)
+            stopped.set()
+            time.sleep(seconds)
+            os.kill(pid, signal.SIGCONT)
+
+        def _stalled_own_server():
+            port = _free_port()
+            with tempfile.TemporaryDirectory() as t:
+                out = []
+                try:
+                    rc1, _o1 = _cli(port, t)
+                    pid = read_pid(pidfile_for(pathlib.Path(t), port))
+                    if not (rc1 == 0 and pid):
+                        return ("start failed", rc1)
+                    for args in ((), ("--status",)):
+                        stopped = threading.Event()
+                        th = threading.Thread(target=_stall, args=(pid, 2.5, stopped), daemon=True)
+                        th.start()
+                        try:
+                            if not stopped.wait(10):
+                                return ("never stopped", args)
+                            rc, o = _cli(port, t, *args)
+                        finally:
+                            th.join(15)
+                        out.append((rc, ("already serving" if not args else "yes (ours)") in o))
+                    return out
+                finally:
+                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
+        case("#861 r1 (R1-1) OUR server stalled 2.5 s (SIGSTOP) past one 1.5 s whoami try is still ours — a second start "
+             "'already serving' rc 0, and --status 'yes (ours)' rc 0",
+             lambda: _equal_or_say(_stalled_own_server(), [(0, True), (0, True)]))
+
+        # ── backlog #861 r1 (R1-1): the patience is spent only on SILENCE — a listener that never answers costs the
+        # whole patience and never more (2 s, 3 s), a quick non-JSON answer is final at once, and an answering
+        # explainer-serve's answer comes back carrying the proof for the nonce it was ASKED with, at two nonces.
+        def _patience_spent():
+            lns = [_Listener(), _Listener(), _Listener(b"<html>not json"),
+                   _Listener(_ans(os.getpid(), "/p/861", 9861, "tok-861"))]
+            out = []
+            try:
+                for call in (lambda: patient_identity(HOST, lns[0].port, _N, 2.0),
+                             lambda: patient_identity(HOST, lns[1].port, _N2, 3.0),
+                             lambda: patient_identity(HOST, lns[2].port, _N, 4.0)):
+                    began = time.monotonic()
+                    out.append((call(), round(time.monotonic() - began)))
+                out.append([patient_identity(HOST, lns[3].port, n) == _prove(_ans(os.getpid(), "/p/861", 9861,
+                                                                                    "tok-861"), n)
+                            for n in (_N, _N2)])
+            finally:
+                for ln in lns:
+                    ln.close()
+            return out
+        case("#861 r1 (R1-1) patient_identity: a silent listener is None after the WHOLE patience (2 s, 3 s), a non-JSON "
+             "answer is None at once",
+             lambda: _equal_or_say(_patience_spent(), [(None, 2), (None, 3), (None, 0), [True, True]]))
 
         # ── backlog #748: the signed stop — single-use, bound to ONE server instance, and checked in constant time ──
         _T = "tok-748"
@@ -8313,10 +8495,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     ia = read_identity(tr, port)
                     captured = _signed(ia["token"], _N, ia["pid"], port, t)
                     code_a, _b = _post_stop(port, captured)
-                    for _ in range(60):
-                        if not port_busy(HOST, port):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not port_busy(HOST, port))     # backlog #861 r1 (R1-2): was a 3 s count
                     a_gone, a_record = not port_busy(HOST, port), read_identity(tr, port)
                     rc_b, _o = _cli(port, t)
                     ib = read_identity(tr, port)
@@ -8659,10 +8838,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                and classify_listener(answer, ident, tr, port, _N) == "ours")
                     rc_st, _o = _cli(port, t, "--status")
                     rc_sp, _o = _cli(port, t, "--stop")
-                    for _ in range(40):
-                        if not port_busy(HOST, port):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not port_busy(HOST, port))
                     return (sorted(r[0] for r in res)[0], matches, rc_st, rc_sp, port_busy(HOST, port))
                 finally:
                     stop_by_record(tr, port)     # #748 M: the signed request, never lsof + SIGKILL
@@ -8679,17 +8855,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     rcb, _ = _cli(pb, t)
                     pids = [read_pid(pidfile_for(pathlib.Path(t), p)) for p in (pa, pb)]
                     rc_sa, _ = _cli(pa, t, "--stop")
-                    for _ in range(40):
-                        if not pid_alive(pids[0]):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not pid_alive(pids[0]))
                     a_dead, b_alive = not pid_alive(pids[0]), pid_alive(pids[1])
                     rc_stb, _ = _cli(pb, t, "--status")
                     rc_sb, _ = _cli(pb, t, "--stop")
-                    for _ in range(40):
-                        if not pid_alive(pids[1]):
-                            break
-                        time.sleep(0.05)
+                    _wait_until(lambda: not pid_alive(pids[1]))
                     return rca, rcb, pids[0] != pids[1], rc_sa, a_dead, b_alive, rc_stb, rc_sb, pid_alive(pids[1])
                 finally:
                     for p_ in (pa, pb):

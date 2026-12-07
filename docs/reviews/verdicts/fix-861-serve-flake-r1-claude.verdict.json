@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-861-serve-flake-r1-claude.md": "100644 e1beec2618568f99dfabb9a6eed6c89d00e7b662",
+    "docs/reviews/codex/fix-861-serve-flake-r1-codex.md": "100644 41d26b169eda9353f75e28ce77fddcdf51981970",
+    "docs/reviews/verdicts/fix-861-serve-flake-r1-codex.verdict.json": "100644 cd86750a4758d191fe267adcf57edd4663e82423"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6ec1d0ec9816050e457eb8284ad68da20a4e7bda",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-861-r1.txt",
+  "reason": "claude half filed: 7597 chars, names 6ec1d0ec9816",
+  "refused": false,
+  "review": "fix-861-serve-flake-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-861-serve-flake",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
