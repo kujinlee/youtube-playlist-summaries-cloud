@@ -1081,5 +1081,174 @@
     "expect": [
       "⭐ #751 Y2: a SHORT os.write is a failed write, SAID, and leaves no torn line: exit 2 both times, and the next decision is a whole JSON line right after the old one"
     ]
+  },
+  {
+    "name": "#848: the watch rule is never asked",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    if builders is not None and live_agents(doc):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 replay 13:44: a running teammate, the ledger's builder has uncommitted changes, NO watchdog → BLOCK, naming the builder and the one-line arm command"
+    ]
+  },
+  {
+    "name": "#848: a teammate is not an agent",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "AGENT_TYPES = frozenset({\"subagent\", \"teammate\"})",
+        "AGENT_TYPES = frozenset({\"subagent\"})"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 replay 13:44: a running teammate, the ledger's builder has uncommitted changes, NO watchdog → BLOCK, naming the builder and the one-line arm command"
+    ]
+  },
+  {
+    "name": "#848: a finished agent counts as live",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    return [t for t in _live(doc) or [] if str(t.get(\"type\", \"\")).lower() in AGENT_TYPES]",
+        "    return [t for t in doc.get(\"background_tasks\") or [] if str(t.get(\"type\", \"\")).lower() in AGENT_TYPES]"
+      ]
+    ],
+    "expect": [
+      "#848 a FINISHED teammate is not a live agent: the ledger is not read, and (a) finds nothing → BLOCK"
+    ]
+  },
+  {
+    "name": "#848: any live entry type is a watcher",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "            if str(t.get(\"type\", \"\")).lower() == \"shell\" and isinstance(t.get(\"command\"), str)\n",
+        "            if isinstance(t.get(\"command\"), str)\n"
+      ]
+    ],
+    "expect": [
+      "#848 a MONITOR entry running the watchdog command is not a background Bash watcher → BLOCK"
+    ]
+  },
+  {
+    "name": "#848: a non-string command is read as a watcher",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "isinstance(t.get(\"command\"), str)\n            and WATCHDOG in t[\"command\"]",
+        "t.get(\"command\")\n            and WATCHDOG in t[\"command\"]"
+      ]
+    ],
+    "expect": [
+      "#848 a shell entry with NO command, or a non-string one, covers nothing → BLOCK"
+    ]
+  },
+  {
+    "name": "#848: the watchdog's self-test is a watcher",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        " and \"--self-test\" not in t[\"command\"]]",
+        "]"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 `agent-watchdog.py --self-test` is not a watcher → BLOCK"
+    ]
+  },
+  {
+    "name": "#848: --from-ledger covers nothing",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    return any(\"--from-ledger\" in c or any(f\"={n}\" in c for n in names) for c in commands)",
+        "    return any(any(f\"={n}\" in c for n in names) for c in commands)"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 the same stop with a LIVE `agent-watchdog.py 30 --from-ledger` background shell → ALLOW"
+    ]
+  },
+  {
+    "name": "#848: a watchdog naming the worktree relatively covers nothing",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        names.add(os.path.relpath(worktree, main))\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a watchdog that NAMES the builder's worktree (absolute, or relative to the main checkout) covers it; one naming ANOTHER worktree does not"
+    ]
+  },
+  {
+    "name": "#848: a watched builder is still blocked on",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    ids = [b[0] for b in found if not watched(b[1], main, commands)]",
+        "    ids = [b[0] for b in found]"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a watchdog over ONE of two builders leaves the other unwatched → BLOCK naming only that one"
+    ]
+  },
+  {
+    "name": "#848: a ledger problem blocks even with a watchdog live",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    return ids, (problem if problem and not commands else None)",
+        "    return ids, problem"
+      ]
+    ],
+    "expect": [
+      "#848 the same unread ledger with a `--from-ledger` watchdog live → ALLOW"
+    ]
+  },
+  {
+    "name": "#848: a ledger problem never blocks",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        if ids or problem:\n",
+        "        if ids:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem"
+    ]
+  },
+  {
+    "name": "#848: a ledger pass that raises reads as no builders",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        found, main, problem = [], \"\", f\"the in-flight ledger was NOT READ ({type(exc).__name__}: {str(exc)[:120]})\"",
+        "        found, main, problem = [], \"\", None"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a ledger pass that RAISES is NOT READ → BLOCK naming it, never a crash, never an allow"
+    ]
+  },
+  {
+    "name": "#848: main never reads the ledger",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "                                       (lambda: _watchdog().ledger_builders(root, now)) if builders is None\n",
+        "                                       None if builders is None\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 main: a teammate + a ledger builder with an uncommitted file → exit 2, the arm command on stderr, and the log names rule `watch` and the builder"
+    ]
   }
 ]

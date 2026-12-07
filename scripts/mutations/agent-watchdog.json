@@ -973,5 +973,187 @@
     "expect": [
       "backlog #672: newest_change_ns of a missing worktree is CANNOT RUN, never a time"
     ]
+  },
+  {
+    "name": "#848: uncommitted changes do not make a builder in flight",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            if dirty(wt):\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 in flight: a worktree with UNCOMMITTED changes, quiet for 2 h, is in flight (the 12-06 builder)"
+    ]
+  },
+  {
+    "name": "#848: the activity window includes its edge",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if age < quiet_s:\n",
+        "        if age <= quiet_s:\n"
+      ]
+    ],
+    "expect": [
+      "#848 the activity window is QUIET_MIN: one second inside it is in flight, exactly at it is not"
+    ]
+  },
+  {
+    "name": "#848: a clean quiet worktree counts as in flight",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            age = now - newest(wt) / 1e9\n",
+        "            age = 0.0\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 identity: the SAME quiet worktree with NO uncommitted change is not in flight"
+    ]
+  },
+  {
+    "name": "#848: a gone worktree is not skipped",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            if not isdir(wt):\n                continue\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#848 a declared worktree that is GONE is not in flight, even if the fake calls it dirty"
+    ]
+  },
+  {
+    "name": "#848: an entry with no id is a builder",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "        if not (isinstance(id_, str) and id_ and isinstance(wt, str) and wt):\n",
+        "        if not (isinstance(wt, str) and wt):\n"
+      ]
+    ],
+    "expect": [
+      "#848 an entry declaring NO worktree is not a builder; a non-dict entry is skipped, never a crash"
+    ]
+  },
+  {
+    "name": "#848: past the deadline a builder is dropped",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            found.append((id_, wt, \"NOT MEASURED within the ledger pass's time budget\"))\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #848 past the deadline, every remaining builder counts as IN FLIGHT, NOT MEASURED — never dropped"
+    ]
+  },
+  {
+    "name": "#848: an unreadable worktree is dropped as finished",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            found.append((id_, wt, f\"NOT READ ({type(exc).__name__}: {str(exc)[:120]})\"))\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a worktree whose state cannot be READ counts as IN FLIGHT and says NOT READ — never as finished"
+    ]
+  },
+  {
+    "name": "#848: git_dirty reads a failing git as clean",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    if p.returncode != 0:\n        raise CannotRun(",
+        "    if False:\n        raise CannotRun("
+      ]
+    ],
+    "expect": [
+      "#848 git_dirty: a directory that is not a git checkout is CANNOT RUN, never 'clean'"
+    ]
+  },
+  {
+    "name": "#848: git_dirty ignores untracked files",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "\"--untracked-files=normal\"]",
+        "\"--untracked-files=no\"]"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 git_dirty: a clean checkout is False; an untracked file and a modified file are each True"
+    ]
+  },
+  {
+    "name": "#848: an unreadable ledger line is not a problem",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    problem = \"; \".join(problems + ([f\"{len(raw)} unreadable ledger line(s)\"] if raw and not problems else []))\n",
+        "    problem = \"\"\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a ledger line that cannot be read is a PROBLEM, returned beside the builders, never dropped"
+    ]
+  },
+  {
+    "name": "#848: a relative worktree is read against the current directory",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    entries = [{**e, \"worktree\": os.path.join(str(main), e[\"worktree\"])}\n",
+        "    entries = [{**e, \"worktree\": e[\"worktree\"]}\n"
+      ]
+    ],
+    "expect": [
+      "#848 a RELATIVE declared worktree is read against the main checkout, not the current directory"
+    ]
+  },
+  {
+    "name": "#848: --from-ledger runs over an unread ledger",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            if problem:\n                raise CannotRun(f\"the in-flight ledger",
+        "            if False:\n                raise CannotRun(f\"the in-flight ledger"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 main --from-ledger with an unread ledger is CANNOT RUN (exit 2) naming why, before anything sleeps"
+    ]
+  },
+  {
+    "name": "#848: --from-ledger with nothing to watch is not refused",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "            if not watches:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 main --from-ledger with no in-flight builder is CANNOT RUN (exit 2) naming why, before anything sleeps"
+    ]
+  },
+  {
+    "name": "#848: a ledger id repeating a pair's name is accepted",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "                if any(w.name == id_ for w in watches):\n",
+        "                if False:\n"
+      ]
+    ],
+    "expect": [
+      "#848 --from-ledger with explicit pairs too: a ledger id that repeats a given name is CANNOT RUN"
+    ]
   }
 ]

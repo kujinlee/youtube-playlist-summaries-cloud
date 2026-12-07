@@ -2848,7 +2848,7 @@ EXPECTED_MUTATIONS = {
     # announcement / any card excusing the stop (D2, D3, D6), the old block message and a dropped second out (D5),
     # a malformed `__typename` read past (r3 Cm1, D7), a signal asked before the order's allows (D8). Three
     # surviving anchors re-bound to the same intent (the two prose-question mutants, the question-teaching one).
-    "scripts/check-idle-stop.py": 83,  # 79 -> 83 (backlog #751, PR #652 r3 Claude Y1/Y2: the handler narrowed, the line built outside the try, a short write undetected, its torn bytes left; the "never written" mutation re-bound to the new write line, same intent); 72 -> 79 (backlog #750 r2 Codex: LOCK_NB, the lock deadline, rotated-away, mid-rotation missing, the moving-path deadline, the reopen through _open_log, the old fd held until the new one is open); 65 -> 72 (backlog #750 r1: surrogate, FIFO, not-regular, parser reason, PR placeholder, 0600, rule names); 61 -> 65 (backlog #750: the decision log — written, live-only, a failed write said, rotation)
+    "scripts/check-idle-stop.py": 96,  # 83 -> 96 (backlog #848: the watch rule never asked, a teammate not an agent, a finished agent live, any entry type / a non-string command / the self-test a watcher, --from-ledger covering nothing, a relative name covering nothing, a watched builder still blocked, a ledger problem blocking past a watchdog or never blocking, a raising ledger pass read as no builders, main never reading the ledger); 79 -> 83 (backlog #751, PR #652 r3 Claude Y1/Y2: the handler narrowed, the line built outside the try, a short write undetected, its torn bytes left; the "never written" mutation re-bound to the new write line, same intent); 72 -> 79 (backlog #750 r2 Codex: LOCK_NB, the lock deadline, rotated-away, mid-rotation missing, the moving-path deadline, the reopen through _open_log, the old fd held until the new one is open); 65 -> 72 (backlog #750 r1: surrogate, FIFO, not-regular, parser reason, PR placeholder, 0600, rule names); 61 -> 65 (backlog #750: the decision log — written, live-only, a failed write said, rotation)
     # backlog #657 (2026-11-16): the agent watchdog, pinned in the commit that creates it. 43: the argument rules
     # (10, the 270 s floor and its identity with `check-agent-long-call.LIMIT_S` among them), the git directory (4),
     # what counts as activity (12: files, directories, the three git files, the three excluded directories, the
@@ -2877,7 +2877,12 @@ EXPECTED_MUTATIONS = {
     # two polls, which no git operation does, so the class case cannot witness it.
     # ⟳ 2026-11-20, backlog #672: 70 -> 73, none retired. Three new: newest_change_ns returning the OLDEST time,
     # QUIET_MIN drifting from the checklist's armed window, a missing worktree read as time 0 instead of CANNOT RUN.
-    "scripts/agent-watchdog.py": 73,
+    # ⟳ 2026-12-06, backlog #848: 73 -> 87, none retired. Fourteen new, over inflight_builders / git_dirty /
+    # ledger_builders / --from-ledger: uncommitted changes ignored, the window's edge, a clean quiet worktree in
+    # flight, a gone worktree kept, an entry with no id kept, past-deadline and NOT READ builders dropped, a failing
+    # git read as clean, untracked files ignored, an unread ledger line not a problem, a relative worktree read
+    # against the cwd, --from-ledger over an unread ledger / with nothing to watch / with a repeated name.
+    "scripts/agent-watchdog.py": 87,
     # The publishability scan (marketplace-inventory plan Tasks 8-12, spec §5). Pinned in the commit that creates it
     # (Task 8, 2026-11-17): 17 — the file set (emptied, substituted member, count, symlinks, undeclared, coordinates,
     # absent file, outside the repository), the CANNOT RUN entry's shape, measured_at, and the CLI's exits.

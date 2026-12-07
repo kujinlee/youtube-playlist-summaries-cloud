@@ -2,7 +2,17 @@
 """Wake the orchestrator when a builder it spawned goes quiet (backlog #657).
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
-    python3 scripts/agent-watchdog.py --self-test  # 79 cases
+    python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
+    python3 scripts/agent-watchdog.py --self-test  # 98 cases
+
+--from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
+ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
+each named by its ledger id. A builder is an entry that declares a `worktree` which EXISTS and has UNCOMMITTED
+changes or a change in the last QUIET_MIN (30) minutes; a clean, quiet worktree is a finished builder and is
+left out (`inflight_builders`, the one rule — `check-idle-stop.py` reads the SAME function to decide whether a
+stop needs a watchdog, so the hook demands exactly the set this command watches). A worktree whose state cannot
+be read, or is not reached within LEDGER_BUDGET_S, counts as in flight. A ledger line that cannot be read, no
+builder at all, or a ledger id equal to a given pair's name is CANNOT RUN. Pairs and --from-ledger combine.
 
 WHY THIS EXISTS. The owner, 2026-11-15: "It seems that orchestrator need to actively check progress of
 subagents periodically." An orchestrator that only waits for a builder's report learns nothing from a builder
@@ -71,7 +81,7 @@ does not descend): its creation or retargeting is seen only through its parent d
 activity, so watch builder worktrees, not the main checkout that holds them. The wake depends on the caller
 starting this as a background job; started in the foreground it blocks the caller.
 
-NO-CALLER: the orchestrator starts this by hand as a background job each time it spawns a builder (`docs/process-checklists.md`, *Agent lifetime*); CI has no builder to watch, and the row keeps a hook in reserve if the convention lapses.
+NO-CALLER: the orchestrator starts this by hand as a background job each time it spawns a builder (`docs/process-checklists.md`, *Agent lifetime*); CI has no builder to watch. ⟳ backlog #848 (2026-12-06): the convention lapsed — a builder idled 5 h 26 min unwatched — so the Stop hook (`check-idle-stop.py`) now REFUSES a stop while a background agent is live and an in-flight builder has no live watchdog, and calls `ledger_builders` here to decide it.
 """
 from __future__ import annotations
 
@@ -97,7 +107,8 @@ EXCLUDED_DIRS = (".git", "node_modules", ".next")
 GIT_REQUIRED = "HEAD"
 GIT_OPTIONAL = ("index", "logs/HEAD")
 GITFILE_MAX = 1 << 16  # a `.git` pointer file is one short line; never read more of whatever sits there
-USAGE = "usage: agent-watchdog.py QUIET_MIN name=worktree[:transcript] [...]  |  --self-test"
+FROM_LEDGER = "--from-ledger"
+USAGE = "usage: agent-watchdog.py QUIET_MIN name=worktree[:transcript] [...] [--from-ledger]  |  --self-test"
 
 
 class CannotRun(Exception):
@@ -114,10 +125,11 @@ class Watch:
         return f"{self.name}={self.worktree}" + (f":{self.transcript}" if self.transcript else "")
 
 
-def parse_args(argv: list[str]) -> "tuple[float, list[Watch]]":
-    """-> (the quiet window in SECONDS, the watches). Anything it cannot read is CANNOT RUN, never a default."""
-    if len(argv) < 2:
-        raise CannotRun("it needs QUIET_MIN and at least one name=worktree pair")
+def parse_args(argv: list[str], pairs_required: bool = True) -> "tuple[float, list[Watch]]":
+    """-> (the quiet window in SECONDS, the watches). Anything it cannot read is CANNOT RUN, never a default.
+    `pairs_required` is False only under `--from-ledger` (backlog #848), whose watches come from the ledger."""
+    if len(argv) < (2 if pairs_required else 1):
+        raise CannotRun("it needs QUIET_MIN and at least one name=worktree pair (or --from-ledger)")
     try:
         quiet_s = float(argv[0]) * 60
     except ValueError:
@@ -239,6 +251,95 @@ def fingerprint(entries: "list[Entry]") -> str:
     return hashlib.sha256(repr(sorted(entries)).encode("utf-8", "backslashreplace")).hexdigest()
 
 
+# ── backlog #848: the in-flight ledger's builders — ONE rule, read by `--from-ledger` AND by the Stop hook ──────────
+GIT_STATUS_TIMEOUT_S = 2.0
+LEDGER_BUDGET_S = 4.0   # the whole ledger pass; the Stop hook's own timeout is 10 s (.claude/settings.json)
+
+
+def inflight_builders(entries, now: float, quiet_s: float, isdir, dirty, newest, clock=time.monotonic,
+                      deadline: "float | None" = None) -> "list[tuple[str, str, str]]":
+    """PURE (backlog #848). The ledger entries whose agent is still BUILDING, as (id, worktree, why): an entry
+    that declares a worktree (`session-state.py --add --worktree`) which EXISTS (`isdir`), and either has
+    UNCOMMITTED changes (`dirty`) or a newest change (`newest`, ns since the epoch) less than `quiet_s` before
+    `now` (wall seconds). A worktree that is clean AND quiet is a finished builder (or a stale entry) and is left
+    out; one that is gone is left out. ⛔ What cannot be read is IN FLIGHT, never finished: a `dirty`/`newest`
+    that raises gives `NOT READ`, and every entry reached at or after `deadline` (on `clock`) gives `NOT MEASURED`
+    — so an unread worktree can only make the Stop hook demand a watcher, never excuse one.
+    ⚠ The 12-06 builder that idled 5 h 26 min was quiet with uncommitted edits: the `dirty` clause is what sees it."""
+    found = []
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
+        id_, wt = e.get("id"), e.get("worktree")
+        if not (isinstance(id_, str) and id_ and isinstance(wt, str) and wt):
+            continue
+        if deadline is not None and clock() >= deadline:
+            found.append((id_, wt, "NOT MEASURED within the ledger pass's time budget"))
+            continue
+        try:
+            if not isdir(wt):
+                continue
+            if dirty(wt):
+                found.append((id_, wt, "uncommitted changes"))
+                continue
+            age = now - newest(wt) / 1e9
+        except Exception as exc:  # noqa: BLE001 - NOT READ is in flight, named; never a crash, never "finished"
+            found.append((id_, wt, f"NOT READ ({type(exc).__name__}: {str(exc)[:120]})"))
+            continue
+        if age < quiet_s:
+            found.append((id_, wt, f"a file changed {max(age, 0) / 60:.0f} min ago"))
+    return found
+
+
+def git_dirty(worktree: str, timeout_s: float = GIT_STATUS_TIMEOUT_S) -> bool:
+    """The FETCH for `inflight_builders`' `dirty`: does `git status` list anything (tracked or untracked, ignored
+    files excluded)? `--no-optional-locks`, so asking never rewrites the index (which the watchdog's fingerprint
+    reads). A git that fails, or does not answer within `timeout_s`, is CANNOT RUN — never "clean"."""
+    import subprocess
+    try:
+        p = subprocess.run(["git", "--no-optional-locks", "-C", worktree, "status", "--porcelain",
+                            "--untracked-files=normal"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=timeout_s)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CannotRun(f"git status in {worktree} could not run ({type(exc).__name__})") from None
+    if p.returncode != 0:
+        raise CannotRun(f"git status in {worktree} exited {p.returncode}: {p.stderr.strip()[:120]}")
+    return bool(p.stdout.strip())
+
+
+def _sibling(name: str):
+    """A hyphenated sibling script, imported by path — loaded only by `ledger_builders`, so a lone copy of this
+    file still runs every other mode."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def ledger_builders(root: str, now: float, budget_s: float = LEDGER_BUDGET_S,
+                    clock=time.monotonic) -> "tuple[list[tuple[str, str, str]], str, str | None]":
+    """The FETCH (backlog #848): (the in-flight builders of the MAIN checkout's ledger, that checkout, a problem
+    or None). The ledger and its main-checkout rule are `session-state.py`'s own (`main_checkout`, `read_ledger`,
+    `LEDGER_REL`). A relative declared worktree is read against the main checkout. A problem — no main checkout,
+    a ledger line that cannot be read — is returned, never dropped: an unread line may be an unwatched builder."""
+    from pathlib import Path
+    ss = _sibling("session-state")
+    main, why = ss.main_checkout(Path(root))
+    if why:
+        return [], str(main), f"the main checkout could not be named ({why})"
+    entries, problems, raw = ss.read_ledger(Path(main) / ss.LEDGER_REL)
+    entries = [{**e, "worktree": os.path.join(str(main), e["worktree"])}
+               if isinstance(e, dict) and isinstance(e.get("worktree"), str) and e["worktree"] else e
+               for e in entries]
+    found = inflight_builders(entries, now, QUIET_MIN * 60, os.path.isdir, git_dirty, newest_change_ns, clock,
+                              clock() + budget_s)
+    problem = "; ".join(problems + ([f"{len(raw)} unreadable ledger line(s)"] if raw and not problems else []))
+    return found, str(main), problem[:300] or None
+
+
 def report(wall_now: float, quiet_s: float, quiet: dict, active: dict, broken: dict, watches: "list[Watch]") -> str:
     """What the orchestrator reads on waking: every quiet builder, every unwatchable one, the rest, the re-arm."""
     lines = [f"{time.strftime('%m-%d %H:%M', time.localtime(wall_now))} AGENT WATCHDOG (backlog #657): "
@@ -259,11 +360,28 @@ def report(wall_now: float, quiet_s: float, quiet: dict, active: dict, broken: d
     return "\n".join(lines)
 
 
-def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep, wall=time.time) -> int:
-    """`clock` measures ELAPSED time and must be monotonic; `wall` only dates the report."""
+def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep, wall=time.time,
+         ledger=None) -> int:
+    """`clock` measures ELAPSED time and must be monotonic; `wall` only dates the report. `ledger` (injectable)
+    is `ledger_builders`' answer, asked only under `--from-ledger` (backlog #848)."""
     argv = sys.argv[1:] if argv is None else argv
+    from_ledger = FROM_LEDGER in argv
     try:
-        quiet_s, watches = parse_args(argv)
+        quiet_s, watches = parse_args([a for a in argv if a != FROM_LEDGER], pairs_required=not from_ledger)
+        if from_ledger:
+            found, _main, problem = (ledger or (lambda: ledger_builders(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))), wall())))()
+            if problem:
+                raise CannotRun(f"the in-flight ledger could not be read whole ({problem}): an unread line may be "
+                                "a builder nobody watches")
+            for id_, wt, _why in found:
+                if any(w.name == id_ for w in watches):
+                    raise CannotRun(f"the name {id_!r} is given twice (a pair and a ledger entry)")
+                watches.append(Watch(id_, wt))
+            if not watches:
+                raise CannotRun("--from-ledger found no in-flight builder in the ledger (no declared worktree "
+                                "that exists with uncommitted changes or a change in the last "
+                                f"{QUIET_MIN} min); there is nothing to watch")
     except CannotRun as exc:
         print(f"⛔ agent-watchdog CANNOT RUN: {exc}. Nothing is being watched.\n{USAGE}", file=sys.stderr)
         return 2
@@ -307,6 +425,7 @@ def _self_test() -> int:
 
 def _self_test_body() -> int:
     import contextlib
+    import json
     import io
     import re
     import shutil
@@ -1014,6 +1133,136 @@ def _self_test_body() -> int:
     rc, minutes, out, err = World().run("4", "a=/w/a")
     case("main: a window under the silent-call bound never starts watching",
          (rc, minutes, "270" in err), (2, 0, True))
+
+    # --- backlog #848: which ledger builders are IN FLIGHT, and --from-ledger -------------------------------------
+    # The rule `inflight_builders` is shared with the Stop hook (check-idle-stop.py), so the hook demands a watcher
+    # over exactly the set `--from-ledger` watches. Every world is built here; `dirty` and `newest` are fakes.
+    NOW848 = 4_000_000_000.0
+    Q848 = QUIET_MIN * 60
+
+    def ib(entries, dirty=(), ages=None, gone=(), unread=(), **kw):
+        ages = ages or {}
+
+        def d(wt):
+            if wt in unread:
+                raise CannotRun(f"{wt} unreadable")
+            return wt in dirty
+
+        def n(wt):
+            return int((NOW848 - ages.get(wt, 7200)) * 1e9)
+        return refused(lambda: inflight_builders(entries, NOW848, Q848, lambda wt: wt not in gone, d, n, **kw))
+
+    E848 = [{"id": "dirty", "worktree": "/w/dirty"}, {"id": "fresh", "worktree": "/w/fresh"},
+            {"id": "done", "worktree": "/w/done"}, {"id": "gone", "worktree": "/w/gone"}, {"id": "nowt"}]
+    case("⭐ #848 in flight: a worktree with UNCOMMITTED changes, quiet for 2 h, is in flight (the 12-06 builder)",
+         [b[0] for b in ib(E848[:1], dirty={"/w/dirty"})], ["dirty"])
+    case("⭐ #848 identity: the SAME quiet worktree with NO uncommitted change is not in flight",
+         ib(E848[:1]), [])
+    case("⭐ #848 in flight: a clean worktree whose newest file changed 5 min ago is in flight; 2 h ago is not",
+         [[b[0] for b in ib(E848[1:2], ages={"/w/fresh": a})] for a in (300, 7200)], [["fresh"], []])
+    case("#848 the activity window is QUIET_MIN: one second inside it is in flight, exactly at it is not",
+         [len(ib(E848[1:2], ages={"/w/fresh": a})) for a in (Q848 - 1, Q848)], [1, 0])
+    case("#848 a declared worktree that is GONE is not in flight, even if the fake calls it dirty",
+         ib(E848[3:4], dirty={"/w/gone"}, gone={"/w/gone"}), [])
+    case("#848 an entry declaring NO worktree is not a builder; a non-dict entry is skipped, never a crash",
+         ib([E848[4], "junk", {"worktree": "/w/dirty"}], dirty={"/w/dirty"}), [])
+    got = ib(E848[2:3], unread={"/w/done"})
+    case("⭐ #848 a worktree whose state cannot be READ counts as IN FLIGHT and says NOT READ — never as finished",
+         ([b[0] for b in got], "NOT READ" in (got[0][2] if got else "")), (["done"], True))
+    got = ib(E848[:3], dirty={"/w/dirty"}, ages={"/w/fresh": 60}, clock=lambda: 10.0, deadline=5.0)
+    case("⭐ #848 past the deadline, every remaining builder counts as IN FLIGHT, NOT MEASURED — never dropped",
+         ([b[0] for b in got], all("NOT MEASURED" in b[2] for b in got)), (["dirty", "fresh", "done"], True))
+    case("#848 each in-flight builder is (id, worktree, why), and the why says which evidence held",
+         [(b[0], b[1], b[2].split()[0]) for b in ib(E848[:2], dirty={"/w/dirty"}, ages={"/w/fresh": 60})],
+         [("dirty", "/w/dirty", "uncommitted"), ("fresh", "/w/fresh", "a")])
+
+    # git_dirty: the FETCH, over a real repository
+    g848 = tempfile.mkdtemp(prefix="wd848-")
+    import subprocess as _sp
+    _sp.run(["git", "init", "-q", g848], check=True)
+    Path848 = os.path.join(g848, "a.txt")
+    with open(Path848, "w") as fh:
+        fh.write("a\n")
+    _sp.run(["git", "-C", g848, "add", "a.txt"], check=True)
+    _sp.run(["git", "-C", g848, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "a"],
+            check=True)
+    clean = refused(git_dirty, g848)
+    with open(os.path.join(g848, "new.txt"), "w") as fh:
+        fh.write("n\n")
+    untracked = refused(git_dirty, g848)
+    os.remove(os.path.join(g848, "new.txt"))
+    with open(Path848, "w") as fh:
+        fh.write("changed\n")
+    modified = refused(git_dirty, g848)
+    notgit = tempfile.mkdtemp(prefix="wd848-notgit-")
+    case("⭐ #848 git_dirty: a clean checkout is False; an untracked file and a modified file are each True",
+         [clean, untracked, modified], [False, True, True])
+    case("#848 git_dirty: a directory that is not a git checkout is CANNOT RUN, never 'clean'",
+         is_refusal(refused(git_dirty, notgit)), True)
+
+    # ledger_builders: the FETCH end to end — a real main checkout, its real ledger, session-state's own reader
+    m848 = tempfile.mkdtemp(prefix="wd848-main-")
+    _sp.run(["git", "init", "-q", m848], check=True)
+    os.makedirs(os.path.join(m848, ".claude"))
+    led848 = os.path.join(m848, ".claude", "inflight.jsonl")
+    with open(led848, "w") as fh:
+        fh.write(json.dumps({"id": "b-dirty", "worktree": g848}) + "\n" +
+                 json.dumps({"id": "b-gone", "worktree": os.path.join(m848, "no-such")}) + "\n" +
+                 json.dumps({"id": "b-none", "what": "no worktree"}) + "\n")
+    got = refused(ledger_builders, m848, time.time())
+    case("⭐ #848 ledger_builders reads the MAIN checkout's real ledger: the dirty worktree is in flight, the gone "
+         "one and the one with no worktree are not, and nothing is a problem",
+         (got[0] and [b[0] for b in got[0]], got[2]) if isinstance(got, tuple) else got, (["b-dirty"], None))
+    rel848 = os.path.join(m848, "wt", "rel")
+    _sp.run(["git", "init", "-q", rel848], check=True)
+    with open(os.path.join(rel848, "e.py"), "w") as fh:
+        fh.write("e\n")
+    with open(led848, "a") as fh:
+        fh.write(json.dumps({"id": "b-rel", "worktree": os.path.join("wt", "rel")}) + "\n")
+    got = refused(ledger_builders, m848, time.time())
+    case("#848 a RELATIVE declared worktree is read against the main checkout, not the current directory",
+         [b[:2] for b in got[0]] if isinstance(got, tuple) else got,
+         [("b-dirty", g848), ("b-rel", os.path.join(os.path.realpath(m848), "wt", "rel"))])
+    with open(led848, "a") as fh:
+        fh.write("{not json\n")
+    got = refused(ledger_builders, m848, time.time())
+    case("⭐ #848 a ledger line that cannot be read is a PROBLEM, returned beside the builders, never dropped",
+         (isinstance(got, tuple) and [b[0] for b in got[0]], isinstance(got, tuple) and "unreadable" in (got[2] or "")),
+         (["b-dirty", "b-rel"], True))
+
+    # main --from-ledger: the watches come from the ledger; nothing found or an unread ledger is CANNOT RUN
+    w = World()
+    wa, _ = w.wt("wa")
+    w.on(5, lambda: w.stamp(os.path.join(wa, "src", "a.py")))
+    rc848 = []
+    out_err = io.StringIO()
+    with contextlib.redirect_stdout(out_err), contextlib.redirect_stderr(out_err):
+        rc848.append(main(["10", "--from-ledger"], clock=w.clock, sleep=w.sleep, wall=lambda: w.t,
+                          ledger=lambda: ([("build-x", wa, "uncommitted changes")], w.root, None)))
+    case("⭐ #848 main --from-ledger watches the ledger's in-flight builders BY ID, and reports the quiet one",
+         (rc848[0], "build-x" in out_err.getvalue(), len(w.sleeps)), (1, True, 15))
+    for label, fn, want in (
+            ("no in-flight builder", lambda: ([], "/m", None), "no in-flight builder"),
+            ("an unread ledger", lambda: ([("b", wa, "x")], "/m", "line 3 is not JSON"), "line 3 is not JSON")):
+        err848 = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err848):
+            try:
+                rc = main(["30", "--from-ledger"], clock=never, sleep=never, wall=lambda: NOW848, ledger=fn)
+            except RuntimeError as exc:   # a mutant that runs on reaches `never`: the case fails, not the suite
+                rc = f"raised {exc}"
+        case(f"⭐ #848 main --from-ledger with {label} is CANNOT RUN (exit 2) naming why, before anything sleeps",
+             (rc, "CANNOT RUN" in err848.getvalue(), want in err848.getvalue()), (2, True, True))
+    case("#848 without --from-ledger the ledger is never read: a pair alone still needs no ledger",
+         refused(parse_args, ["30", "a=/w/a"]), (1800.0, [Watch("a", "/w/a", None)]))
+    err848 = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err848):
+        try:
+            rc = main(["30", f"build-x={wa}", "--from-ledger"], clock=never, sleep=never, wall=lambda: NOW848,
+                      ledger=lambda: ([("build-x", wa, "x")], "/m", None))
+        except RuntimeError as exc:   # a mutant that runs on reaches `never`: the case fails, not the suite
+            rc = f"raised {exc}"
+    case("#848 --from-ledger with explicit pairs too: a ledger id that repeats a given name is CANNOT RUN",
+         (rc, "twice" in err848.getvalue()), (2, True))
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
