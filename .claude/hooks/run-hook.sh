@@ -152,4 +152,8 @@ if [ ! -f "$hook" ]; then
   echo "run-hook: NOT RUN $name — $root has no .claude/hooks/$name (no other checkout's copy is used)" >&2
   exit 1
 fi
-exec bash "$hook"
+# Backlog #811 Task 11 Phase 6 (docs/reviews/architecture-review-2026-12-06-ci-capacity-post-hook.md, candidate C): a
+# ci-capacity* hook is handed the common directory git named above as its ONLY argument, so the hook never asks git
+# where it is (this launcher is the one place that turns a session into a repository). Every other hook gets none.
+set --; case $name in ci-capacity*) set -- "$common";; esac
+exec bash "$hook" "$@"

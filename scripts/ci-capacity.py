@@ -50,9 +50,10 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --repair     # keep a corrupt reservation file aside as .corrupt-<epoch>, start []
     python3 scripts/ci-capacity.py --hook       # PreToolUse JSON on stdin: deny / admit-with-lines / nothing; exit 0
     python3 scripts/ci-capacity.py --fail-hook  # PostToolUseFailure JSON on stdin: release a failed start's reservation
+    python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 736 cases
+    python3 scripts/ci-capacity.py --self-test  # 775 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -74,6 +75,12 @@ PostToolUseFailure `Bash` hook each, logging stdin; the PreToolUse one answered 
   `.claude/hooks/ci-capacity-fail.sh`, and a PostToolUseFailure `Bash` entry with no `if:`.
   BOUND (P15): a call denied by ANOTHER hook or by the permission prompt fires no Post event, so its reservation
   lives to RESERVATION_TTL_S; a failed COMPOUND command (more than one counting start) keeps its reservations too.
+TASK 11 STEP 1, MEASURED 2026-12-06 on Claude Code 2.1.336 (headless `claude -p --settings <scratch> --allowedTools
+Bash`, one PreToolUse, PostToolUse and PostToolUseFailure `Bash` hook each, logging stdin): a successful `echo hi`
+carried the SAME tool_use_id on PreToolUse and PostToolUse (toolu_01KswkAP2bAVKdfyowVTVf3Z); a `git push origin main`
+rejected as non-fast-forward by a local bare repository carried the SAME tool_use_id on PreToolUse and
+PostToolUseFailure (toolu_01Eko24FtK7f9eZzmU8F9Ed3; error "Exit code 1"). So the record is keyed by tool_use_id
+alone, as the precondition requires.
 
 EXIT CODES: 0 ok · 1 refused or failed · 2 CANNOT RUN.
 """
@@ -100,6 +107,7 @@ from typing import Callable, NamedTuple, Optional
 # `-c` racer, another guard's import) has no `scripts/` on its path, so it is APPENDED: nothing it already finds moves.
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))
+import bounded_read  # noqa: E402 - r1 fold (R1-M1): the post hook's stdin is read under its byte AND time bound
 import suite_stop  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1430,7 +1438,7 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
     doubt = [_doubt("push")]
     if not resolve or cwd is None or not ctx.exact:
         return doubt
-    delete, pos, dd = False, [], False
+    delete, pos, dd, dry = False, [], False, False
     for a in args:
         w = a.lit
         if w is None or a.glob:
@@ -1440,6 +1448,8 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
         elif not dd and w.startswith("-"):
             if w in ("-d", "--delete"):
                 delete = True
+            elif w in ("-n", "--dry-run"):
+                dry = True                                       # Task 11 r1 fold (R1-B1): in _PUSH_FLAGS too
             elif w not in _PUSH_FLAGS and not w.startswith("--force-with-lease="):
                 return doubt                                     # --all, --mirror, --tags, or a flag not modelled
         else:
@@ -1461,7 +1471,11 @@ def _read_push(args: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> list
     tag = src == pos[1].lstrip("+") and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/tags/" + src)[0] == 0 \
         and _git(ctx, cwd, "show-ref", "--verify", "-q", "refs/heads/" + src)[0] != 0
     sha = _tip(ctx, cwd, src)
-    return doubt if sha is None else [_push_start(ctx, cwd, dst, sha, tag)]
+    if sha is None:
+        return doubt
+    got = _push_start(ctx, cwd, dst, sha, tag)
+    # Task 11 r1 fold (R1-B1, Codex): a dry run moves nothing, so it starts nothing and replaces nothing.
+    return [got._replace(counts=False, replaces=frozenset()) if dry else got]
 
 
 def _read_git(rest: list, cwd: Optional[str], ctx: _Ctx, resolve: bool) -> Optional[list]:
@@ -2004,9 +2018,10 @@ def common_dir(cwd: str, run: Run) -> str:
     return out.strip()
 
 
-def _locked(common: str, body: Callable) -> object:
+def _locked(common: str, body: Callable, deadline: Optional[float] = None) -> object:
     """body(directory) while the flock on `<common>/concurrency/lock` is held; CannotRun naming the lock file when it
-    is not taken within LOCK_DEADLINE_S."""
+    is not taken within `deadline` seconds (default LOCK_DEADLINE_S; the post hook passes a shorter one, r2 fold
+    R2-L1)."""
     d = Path(common) / "concurrency"
     lock = d / "lock"
     try:                                                          # r1 fold (R1-CX-B1): a file or directory in the way
@@ -2015,7 +2030,8 @@ def _locked(common: str, body: Callable) -> object:
     except OSError as exc:
         raise CannotRun(f"the lock {lock} cannot be opened: {exc}") from None
     try:
-        end = time.monotonic() + LOCK_DEADLINE_S
+        wait = LOCK_DEADLINE_S if deadline is None else deadline
+        end = time.monotonic() + wait
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -2024,7 +2040,7 @@ def _locked(common: str, body: Callable) -> object:
                 if exc.errno not in (errno.EWOULDBLOCK, errno.EAGAIN):
                     raise CannotRun(f"the lock {lock} cannot be taken: {exc}") from None
                 if time.monotonic() >= end:
-                    raise CannotRun(f"the lock {lock} was not taken within {LOCK_DEADLINE_S}s "
+                    raise CannotRun(f"the lock {lock} was not taken within {wait}s "
                                     "(another ci-capacity call holds it)") from None
                 time.sleep(0.05)
         return body(d)
@@ -2099,15 +2115,18 @@ def _save(path: Path, held: list) -> None:
         raise CannotRun(f"the reservation file {path} cannot be written: {exc}") from None
 
 
-def with_reservation(common_dir: str, now: float, fn: Callable) -> object:
+def with_reservation(common_dir: str, now: float, fn: Callable, after: Optional[Callable] = None) -> object:
     """Under the lock: fn(held), held being the reservations not yet expired at `now`, returns (result, new); `new`
-    (a list) replaces the file, None writes nothing."""
+    (a list) replaces the file, None writes nothing. Task 11: `after(directory)`, when given, runs next under the SAME
+    lock, once the reservations are saved."""
     def body(d):
         path = d / RESERVATIONS
         held = [r for r in _load(path) if not _ended(r, (), now)]
         result, new = fn(held)
         if new is not None:
             _save(path, new)
+        if after is not None:
+            after(d)
         return result
     return _locked(common_dir, body)
 
@@ -2277,12 +2296,12 @@ def _advice(verdict: str, starts: list, runs: list, prs: list, run: Run) -> list
 
 def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holder: str,
              tool_use_id: Optional[str], override: bool, limit: int, prs: Callable = lambda: [],
-             advice: Optional[Callable] = None) -> tuple:
+             advice: Optional[Callable] = None, skip_ci: Callable = lambda sha: False) -> tuple:
     """(verdict, reservation ids, lines) for the starts of one command, decided under the lock (P16), every time from
     FRESH reads: r2 fold (R2-CX-B1) removed the shortcut that admitted, unread, a push the pre-lock pass had not
     counted when no held `pr-create` named its branch; under the lock a pull request may have appeared for it.
     Task 6: `advice(verdict, starts, runs)` adds its lines AFTER the lock is released, when any start counted."""
-    decided = []
+    decided, records, notes = [], [], []
 
     def under_lock(held):
         runs = read()
@@ -2304,9 +2323,22 @@ def _outcome(common: str, now: float, read: Callable, starts_of: Callable, holde
             if s.kind not in _NO_RESERVATION:
                 provisional.append(Reservation(secrets.token_hex(8), holder, s.kind, s.branch, s.sha, s.run_id,
                                                seen, tool_use_id, now))
+        records[:], said = _pending_records(starts, tool_use_id, now, runs, skip_ci)
+        notes.extend(said)
         lines = [f"CI capacity: admitted over the limit because {OVERRIDE}=1 was used"] if over else []
         return ("ADMIT", [r.id for r in provisional], lines), (live + provisional if provisional else None)
-    verdict, ids, lines = with_reservation(common, now, under_lock)
+
+    def after(d):
+        if records:
+            try:
+                notes.extend(_add_pending(d / PENDING, records, now))
+            except CannotRun as exc:                              # never a deny: the push itself is admitted
+                ids = ", ".join(str(i) for r in records for i in r["run_ids"])
+                notes.append(f"CI capacity: run(s) {ids} will NOT be cancelled after this push (the pending-cancel "
+                             f"record was NOT written: {' '.join(str(exc).split())[:200]}); cancel by hand with "
+                             "gh run cancel <id> once the push lands.")
+    verdict, ids, lines = with_reservation(common, now, under_lock, after)
+    lines = lines + notes
     if advice is None or not decided or not decided[0][0]:
         return verdict, ids, lines
     extra = advice(verdict, *decided[0])
@@ -2373,7 +2405,8 @@ def _reserve(command, cwd, run, now, override, holder, tool_use_id, limit, ci_ym
         return classify(command, cwd, latest[0], runs, under_lock, ci_yml=ci_yml, home=home, start=start)
     return _outcome(common_dir(cwd if start is None else start, run), now, read=lambda: gh_runs(run), starts_of=starts_of,
                     holder=holder, tool_use_id=tool_use_id, override=override, limit=limit, prs=lambda: latest[0],
-                    advice=lambda verdict, starts, runs: _advice(verdict, starts, runs, latest[0], run))
+                    advice=lambda verdict, starts, runs: _advice(verdict, starts, runs, latest[0], run),
+                    skip_ci=lambda sha: _skips_ci(cwd, sha, run))
 
 
 def _opts(argv: list, names: tuple) -> Optional[dict]:
@@ -2598,10 +2631,13 @@ def _override(command: str) -> bool:
 # runs no git there: it is home when the nearest ancestor holding a `.git` is one of home's worktrees, compared by
 # device and inode after resolving symlinks (so letter case and links name the same directory). Home itself is read
 # with the hardened git of `child_env` and GIT_HARDENING.
-def _home_git(top: str, *args) -> tuple:
+HOME_GIT_TIMEOUT_S = 10
+
+
+def _home_git(top: str, *args, timeout: float = HOME_GIT_TIMEOUT_S) -> tuple:
     try:
         r = subprocess.run(hardened(["git", "-C", top, *args]), env=child_env(), capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=10)
+                           stdin=subprocess.DEVNULL, timeout=timeout)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
         return None, "", str(exc)
     return r.returncode, r.stdout, r.stderr
@@ -2706,23 +2742,26 @@ def _home_roots(listing: str, common: str) -> frozenset:
 
 class Home:
     """This gate's own clone: `top` (where the hook runs git when the session is elsewhere), the identities of its
-    worktrees, and the repository its origin names (None when it cannot be read)."""
-    def __init__(self, top: str, roots: frozenset, repo: Optional[str]):
-        self.top, self.roots, self.repo = top, roots, repo
+    worktrees, the repository its origin names (None when it cannot be read), and `common`, the common directory
+    `Home.of` read (Phase 6: the post hook's pending file lives there)."""
+    def __init__(self, top: str, roots: frozenset, repo: Optional[str], common: Optional[str] = None):
+        self.top, self.roots, self.repo, self.common = top, roots, repo, common
 
     @classmethod
-    def of(cls, top: Optional[str] = None) -> "Home":
-        """Home from CLAUDE_PROJECT_DIR (else this script's checkout); CannotRun when its worktrees cannot be read."""
+    def of(cls, top: Optional[str] = None, git_timeout: float = HOME_GIT_TIMEOUT_S) -> "Home":
+        """Home from CLAUDE_PROJECT_DIR (else this script's checkout); CannotRun when its worktrees cannot be read.
+        `git_timeout` bounds each of its three git calls (r2 fold R2-L1: the post hook passes a shorter one)."""
         top = top or os.environ.get("CLAUDE_PROJECT_DIR") or str(ROOT)
-        rc, out, err = _home_git(top, "worktree", "list", "--porcelain", "-z")
-        crc, common, cerr = _home_git(top, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        rc, out, err = _home_git(top, "worktree", "list", "--porcelain", "-z", timeout=git_timeout)
+        crc, common, cerr = _home_git(top, "rev-parse", "--path-format=absolute", "--git-common-dir",
+                                      timeout=git_timeout)
         roots = _home_roots(out, common.rstrip("\n")) if rc == 0 and crc == 0 and common.strip() else frozenset()
         err = err if rc != 0 else cerr
         if not roots:
             raise CannotRun(f"this repository's checkouts could not be read in {top}: "
                             f"{' '.join(str(err).split())[:200] or 'git listed none'}")
-        rc, out, _ = _home_git(top, "remote", "get-url", "origin")
-        return cls(top, roots, _repo_key(out) if rc == 0 else None)
+        rc, out, _ = _home_git(top, "remote", "get-url", "origin", timeout=git_timeout)
+        return cls(top, roots, _repo_key(out) if rc == 0 else None, common.rstrip("\n"))
 
     def holds(self, path: str) -> bool:
         """`path` is in one of home's worktrees: the NEAREST repository boundary above it (itself first) is one of
@@ -2819,6 +2858,302 @@ def fail_hook(text: str, run_of: Callable = lambda cwd: deadline_run(cwd=cwd), n
         err(f"ci-capacity --fail-hook: NOT RUN — {_crash(exc) if not isinstance(exc, CannotRun) else exc}. The "
             "reservation lives to its expiry; release it with python3 scripts/ci-capacity.py --release <id>.")
     return None
+
+
+# --- push first, cancel after (Task 11) ----------------------------------------------------------------------------
+# An admitted push that replaces its pull request's run in flight (`Start.replaces`, non-empty only when origin sends
+# home) writes ONE record per push under the reservation lock: {tool_use_id, branch, sha, remote, run_ids, at}. The
+# PostToolUse / PostToolUseFailure hook (`--post-hook`, `.claude/hooks/ci-capacity-post.sh`) finds the record by
+# `tool_use_id` ALONE (Task 11 Step 1 measured that the Pre and Post events of one call share it), deletes it, and
+# cancels the recorded runs only when `git ls-remote <remote> refs/heads/<branch>` answers the recorded sha: the push
+# LANDED. Any other answer cancels nothing; a record PENDING_TTL_S old is deleted unread.
+
+PENDING = "ci-pending-cancels.json"
+PENDING_TTL_S = 600
+_PENDING_KEYS = ("tool_use_id", "branch", "sha", "remote", "run_ids", "at")
+
+
+# GitHub's skip instructions: a push whose head commit message carries one starts no pull_request run.
+_SKIP_MARKERS = ("[skip ci]", "[ci skip]", "[no ci]", "[skip actions]", "[actions skip]")
+# r2 fold (R2-M1): GitHub's trailer form, after a blank line at the end of the message: `skip-checks:true` or
+# `skip-checks: true` (both documented, lowercase); matched case-insensitively, the safe direction (no record).
+_SKIP_TRAILER = re.compile(r"^skip-checks: ?true[ \t]*$", re.I | re.M)
+
+
+def _skips_ci(cwd: str, sha: str, run: Run) -> Optional[bool]:
+    """r1 fold (R1-L4): whether `sha`'s commit message carries a skip-CI marker; None when git cannot say."""
+    try:
+        rc, out, _ = run(["git", "-C", cwd, "log", "-1", "--format=%B", sha])
+    except Exception:                                            # noqa: BLE001 - a raise is "cannot say"
+        return None
+    if rc != 0:
+        return None
+    return any(m in out.lower() for m in _SKIP_MARKERS) or bool(_SKIP_TRAILER.search(out))
+
+
+def _pending_records(starts, tool_use_id: Optional[str], now: float, runs: list,
+                     skip_ci: Callable = lambda sha: False) -> tuple:
+    """(records, lines) for an admitted command: one record per push start that replaces a run; none without a
+    tool_use_id.
+    r1 fold (R1-B1): a run whose headSha IS the pushed sha (or whose sha is not in `runs`) is never recorded. When
+    the remote already has that sha the push is up to date (or rejected) and starts nothing, so cancelling that run
+    would leave the pull request with no run at all. Task 3's `replaces` is left as it is: the decision still counts
+    such a push as replacing (over-counting nothing), only the cancel is withheld.
+    r1 fold (R1-L4): a head commit carrying a skip-CI marker starts no run, so nothing is recorded; when git cannot
+    read the message nothing is recorded either. Either way a line names the runs left in flight.
+    Phase 6 (docs/reviews/architecture-review-2026-12-06-ci-capacity-post-hook.md, "R3-M2"): the cancel set has ONE
+    rule, `Start.replaces` minus the runs of the pushed sha. A run of an older head of the branch is superseded as
+    much as the current head's, so it is recorded too."""
+    if tool_use_id is None:
+        return [], []
+    sha_of = {r.id: r.sha for r in runs}
+    out, lines = [], []
+    for s in starts:
+        if not (s.kind == "push" and s.replaces and s.branch and s.sha):
+            continue
+        ids = sorted(i for i in s.replaces if sha_of.get(i) not in (None, s.sha))
+        if not ids:
+            continue
+        skip = skip_ci(s.sha)
+        if skip is not False:
+            named = ", ".join(str(i) for i in ids)
+            lines.append(f"CI capacity: run(s) {named} will NOT be cancelled after this push: "
+                         + (f"its head commit {s.sha[:12]} carries a skip-CI marker, so it starts no run to replace "
+                            "them." if skip else
+                            f"the message of its head commit {s.sha[:12]} could not be read to rule out a skip-CI "
+                            "marker; once the push's own run starts, cancel by hand: gh run cancel <id>."))
+            continue
+        out.append({"tool_use_id": tool_use_id, "branch": s.branch, "sha": s.sha, "remote": "origin",
+                    "run_ids": ids, "at": now})
+    return out, lines
+
+
+def _valid_record(r: object) -> bool:
+    return (isinstance(r, dict) and set(r) == set(_PENDING_KEYS)
+            and all(isinstance(r[k], str) and r[k] for k in ("tool_use_id", "branch", "sha", "remote"))
+            and isinstance(r["run_ids"], list) and bool(r["run_ids"])
+            and all(type(i) is int for i in r["run_ids"]) and type(r["at"]) in (int, float))
+
+
+def _named(rec: dict) -> str:
+    return ", ".join(str(i) for i in rec["run_ids"])
+
+
+def _load_pending(path: Path) -> tuple:
+    """(records, lines). An absent file is none. r1 fold (R1-L1): a malformed record is DROPPED with a line, never a
+    wedge: a file that is not a JSON list drops everything with one line, a record without exactly the keys and
+    types drops that record. Only an OS error reading the file is CannotRun naming it."""
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return [], []
+    except OSError as exc:
+        raise CannotRun(f"the pending-cancel file {path} cannot be read ({' '.join(str(exc).split())[:120]})") from None
+    lost = ("; any run it named will NOT be cancelled — check with python3 scripts/ci-capacity.py --status and "
+            "cancel by hand: gh run cancel <id>.")
+    try:
+        rows = json.loads(raw.decode("utf-8"))
+    except ValueError as exc:
+        return [], [f"CI capacity: the pending-cancel file {path} is not JSON ({' '.join(str(exc).split())[:80]}); "
+                    f"it was dropped{lost}"]
+    if not isinstance(rows, list):
+        return [], [f"CI capacity: the pending-cancel file {path} is not a list; it was dropped{lost}"]
+    good = [r for r in rows if _valid_record(r)]
+    bad = len(rows) - len(good)
+    return good, ([f"CI capacity: {bad} malformed record(s) in the pending-cancel file {path} were dropped (not "
+                   f"exactly the keys {', '.join(_PENDING_KEYS)} with their types){lost}"] if bad else [])
+
+
+def _reap(rows: list, now: float) -> tuple:
+    """(fresh records, lines). r1 fold (R1-L3): a record PENDING_TTL_S old is dropped unread WITH a line naming its
+    runs, whichever call it belongs to."""
+    stale = [r for r in rows if now - r["at"] >= PENDING_TTL_S]
+    return ([r for r in rows if now - r["at"] < PENDING_TTL_S],
+            [f"CI capacity: the pending cancel of run(s) {_named(r)} after a push of {r['branch']} is "
+             f"{PENDING_TTL_S} s old or older and was dropped unread; no cancel was made for it here (an outcome "
+             "its own post hook already reported stands). If one is still in flight, cancel by hand: gh run cancel "
+             "<id>." for r in stale])
+
+
+def _save_pending(path: Path, rows: list) -> None:
+    """r2 fold (R2-M2): an EMPTY list deletes the file, so the wrapper's shell fast path (no file, no Python) holds
+    for every call while nothing is pending."""
+    if not rows:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise CannotRun(f"the pending-cancel file {path} cannot be removed: {exc}") from None
+        return
+    tmp = path.with_name(path.name + f".tmp-{os.getpid()}")
+    try:
+        tmp.write_text(json.dumps(rows, indent=1) + "\n")
+        os.replace(tmp, path)                                     # atomic: a reader without the lock sees whole files
+    except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise CannotRun(f"the pending-cancel file {path} cannot be written: {exc}") from None
+
+
+def _add_pending(path: Path, records: list, now: float) -> list:
+    """Append records, dropping malformed and stale ones; the lines saying what was dropped."""
+    rows, lines = _load_pending(path)
+    kept, gone = _reap(rows, now)
+    _save_pending(path, kept + records)
+    return lines + gone
+
+
+def _needs_post(path: Path, tool_use_id: str, now: float) -> bool:
+    """r1 fold (R1-H1), the FAST PATH, read WITHOUT the lock (writes are atomic replaces): False only when the file
+    is absent, or is a JSON list of well-formed records none of which is this call's or stale. Every Bash call's
+    post hook passes here, so nothing else is read and nothing is locked."""
+    try:
+        rows = json.loads(path.read_bytes().decode("utf-8"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    if not isinstance(rows, list):
+        return True
+    return any(not _valid_record(r) or r["tool_use_id"] == tool_use_id or now - r["at"] >= PENDING_TTL_S
+               for r in rows)
+
+
+def _peek_pending(path: Path, tool_use_id: str, now: float) -> tuple:
+    """Under the lock: (this call's records, lines). Malformed and stale records are dropped from the file with a
+    line; this call's records STAY until `_drop_pending` (r1 fold R1-M2: removed only once the cancel's outcome is
+    known). The file is written only when something left it, so another call's record stays byte-identical."""
+    rows, lines = _load_pending(path)
+    fresh, gone = _reap(rows, now)
+    if lines or gone:
+        _save_pending(path, fresh)
+    return [r for r in fresh if r["tool_use_id"] == tool_use_id], lines + gone
+
+
+def _drop_pending(path: Path, tool_use_id: str) -> list:
+    """Under the lock: delete this call's records, once their outcome is known."""
+    rows, lines = _load_pending(path)
+    kept = [r for r in rows if r["tool_use_id"] != tool_use_id]
+    if lines or len(kept) != len(rows):
+        _save_pending(path, kept)
+    return lines
+
+
+def _cancel_after(rec: dict, at: str, run: Run, event: str = "PostToolUseFailure") -> list:
+    """The lines for one record: cancel its runs if the push landed, else say why nothing was cancelled. Every line
+    that leaves a run in flight names it (r1 fold R1-M2)."""
+    ids = list(rec["run_ids"])
+    named = _named(rec)
+    try:
+        ls_rc, out, err = run(["git", "-C", at, "ls-remote", rec["remote"], "refs/heads/" + rec["branch"]])
+    except Exception as exc:                                     # noqa: BLE001 - a raise is "could not answer"
+        ls_rc, out, err = None, "", (str(exc) if isinstance(exc, CannotRun) else _crash(exc))
+    if ls_rc != 0:
+        return [f"CI capacity: the cancel was NOT RUN — git ls-remote {rec['remote']} could not answer "
+                f"({' '.join(str(err).split())[:160]}); run(s) {named} left in flight. If the push of "
+                f"{rec['branch']} landed, cancel by hand: gh run cancel <id>."]
+    heads = [ln.split("\t")[0] for ln in out.splitlines() if ln.endswith("\trefs/heads/" + rec["branch"])]
+    if heads != [rec["sha"]]:
+        has = heads[0][:12] if heads else "no such branch"
+        if event == "PostToolUseFailure":
+            return [f"CI capacity: the push of {rec['branch']} did not land ({rec['remote']} has {has}, not "
+                    f"{rec['sha'][:12]}); run(s) {named} not cancelled."]
+        # r1 fold (R1-M3): the call SUCCEEDED but the remote lacks the sha: a backgrounded push may still be running.
+        # The record is dropped (no later hook would read it), so a backgrounded push is never cancelled after.
+        return [f"CI capacity: the outcome of the push of {rec['branch']} is unknown ({rec['remote']} has {has}, not "
+                f"{rec['sha'][:12]}; a backgrounded push may not have finished); run(s) {named} NOT cancelled. If "
+                "it lands, cancel by hand: gh run cancel <id>."]
+    lines = []
+    for i in ids:
+        try:
+            crc, _, cerr = run(["gh", "run", "cancel", str(i)])
+        except Exception as exc:                                 # noqa: BLE001 - r1 fold (R1-M2): name the run
+            crc, cerr = None, (str(exc) if isinstance(exc, CannotRun) else _crash(exc))
+        lines.append(f"CI capacity: the push of {rec['branch']} landed; cancelled run {i}, the run it replaces."
+                     if crc == 0 else
+                     f"CI capacity: run {i} was NOT cancelled (gh run cancel "
+                     f"{'failed' if crc is not None else 'could not run'}: {' '.join(str(cerr).split())[:160]}; it "
+                     f"may have finished already). If it is still in flight, cancel by hand: gh run cancel {i}.")
+    return lines
+
+
+# r1 fold (R1-M2), r2 fold (R2-L1), Phase 6 item 6: the post hook's worst case against its 75 s settings timeout (row
+# 19 sums what post_hook ACTUALLY passes, and reads the launcher's term from run-hook.sh): bounded_read.STDIN_WAIT
+# (2 s) + Home.of's three git calls (3 x POST_HOME_GIT_S = 9 s) + POST_DEADLINE_S (15 s, every other git and gh call,
+# ONE deadline) + two lock waits (2 x POST_LOCK_DEADLINE_S = 20 s: peek, then drop) + the launcher's git_clean alarm
+# (5 s) at each of its three call sites (15 s) = 61 s, 14 s under 75 s.
+POST_DEADLINE_S = 15
+POST_HOME_GIT_S = 3
+POST_LOCK_DEADLINE_S = 10
+_POST_EVENTS = ("PostToolUse", "PostToolUseFailure")
+
+
+def _post_not_run(why: str) -> str:
+    """An answer for input that names no event: a systemMessage is valid for every hook event."""
+    return json.dumps({"systemMessage": f"ci-capacity --post-hook: NOT RUN — {why}. A run a push replaces may be left "
+                                        "in flight; check with python3 scripts/ci-capacity.py --status."},
+                      ensure_ascii=False)
+
+
+def post_hook(text: str, run_of: Callable = lambda cwd: deadline_run(seconds=POST_DEADLINE_S, cwd=cwd),
+              now: Optional[float] = None, home: Optional[str] = None) -> str:
+    """`--post-hook` (Task 11): the PostToolUse or PostToolUseFailure JSON in; the hook's JSON answer out ("" when
+    there is nothing to say). Never raises; a failure is a NOT RUN line. Registered on EVERY Bash call (r1 fold
+    R1-H1), so a call with no record of its own returns at `_needs_post` after Home.of's git calls and one small read;
+    the wrapper starts it only when the launcher's common directory holds a pending file (Phase 6)."""
+    try:
+        d = json.loads(text)
+    except (ValueError, TypeError):
+        d = None
+    if not isinstance(d, dict):
+        return _post_not_run("the hook's input is not a JSON object")
+    event = d.get("hook_event_name") if d.get("hook_event_name") in _POST_EVENTS else "PostToolUse"
+    hits = []
+    try:
+        ok, command, cwd, tool_use_id, _ = _hook_input(text)
+        if not ok or tool_use_id is None:
+            return ""
+        if cwd is None or not os.path.isdir(cwd):                 # r1 fold (R1-L2)
+            raise CannotRun(f"the hook's input names no working directory that exists ({cwd!r})")
+        place = Home.of(home, git_timeout=POST_HOME_GIT_S)
+        at = cwd if place.holds(cwd) else place.top
+        run = run_of(at)
+        t = time.time() if now is None else now
+        common = place.common
+        if not _needs_post(Path(common) / "concurrency" / PENDING, tool_use_id, t):
+            return ""
+        try:
+            hits, lines = _locked(common, lambda dd: _peek_pending(dd / PENDING, tool_use_id, t),
+                                  deadline=POST_LOCK_DEADLINE_S)
+        except CannotRun as exc:                                  # r2 fold (R2-L2): say exactly what is true
+            lines = [f"ci-capacity --post-hook: this call's pending cancel was NOT read ({exc}; a pre hook holds the "
+                     "lock while it reads GitHub). Nothing was cancelled by this call; the record stays and is "
+                     f"dropped unread once {PENDING_TTL_S} s old. If the change landed, check with python3 "
+                     "scripts/ci-capacity.py --status and cancel the run it replaces by hand: gh run cancel <id>."]
+            hits = []
+        else:
+            for rec in hits:
+                lines += _cancel_after(rec, at, run, event)
+        if hits:
+            try:
+                lines += _locked(common, lambda dd: _drop_pending(dd / PENDING, tool_use_id),
+                                 deadline=POST_LOCK_DEADLINE_S)
+            except CannotRun as exc:                              # r2 fold (R2-L2): the outcomes above stand
+                lines.append(f"ci-capacity --post-hook: the pending-cancel record of this call was not removed "
+                             f"({exc}); the outcome above stands, and the record is dropped unread once "
+                             f"{PENDING_TTL_S} s old.")
+    except Exception as exc:                                     # noqa: BLE001 - never a traceback from a hook
+        left = f" Run(s) {', '.join(_named(r) for r in hits)} may be left in flight." if hits else \
+            " A run this push replaces may be left in flight."
+        lines = [f"ci-capacity --post-hook: NOT RUN — {_crash(exc) if not isinstance(exc, CannotRun) else exc}."
+                 f"{left} Check with python3 scripts/ci-capacity.py --status."]
+    if not lines:
+        return ""
+    return json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n".join(lines)}},
+                      ensure_ascii=False)
 
 
 # --- the probe's verdict (Task 10): do two heavy runs in ONE concurrency group run one at a time? ----------------
@@ -3038,7 +3373,7 @@ def overlap_report(path: str) -> list:
 # relayed is a FAILED case of its own (its later cases are NOT RUN). `--part all` runs every case in order in one
 # process, for a human; it relays nothing.
 MUTATION_EARLY_STOP = True
-SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e", "t5a", "t5b", "t6")
+SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e", "t5a", "t5b", "t6", "t11")
 SELF_TEST_PART_TIMEOUT_S = 900
 SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
 CASE_RELAY = "ci-capacity case "                                # a child's one line per case: this, then JSON
@@ -3167,6 +3502,9 @@ def _self_test_body(state, part=None) -> None:
     def st(kind="pr-create", counts=True):
         return Start(kind, "feat", None, counts, frozenset())
 
+    if part == "t11":                                               # Task 11's part
+        _task11_cases(case, part)
+        return None
     if part not in ("all", "t12"):                                  # a Task 3 or Task 4 part
         {"t3": _task3_cases, "t4": _task4_cases, "t5": _task5_cases, "t6": _task6_cases}[part[:2]](case, part)
         return None
@@ -3215,7 +3553,7 @@ def _self_test_body(state, part=None) -> None:
     strace_text = (WORKFLOWS / "strace-measure.yml").read_text()
     case("rows 9-10: the table agrees with the repository's ci.yml and strace-measure.yml",
          table_drift(table, ci_text, strace_text), [])
-    case("row 9: verify + ci.yml's shard list is 65, read from the workflow", ci_heavy_jobs(ci_text), 65)
+    case("row 9: verify + ci.yml's shard list is 67, read from the workflow", ci_heavy_jobs(ci_text), 67)
     case("row 9: verify + a two-shard list is 3",
          ci_heavy_jobs("jobs:\n  verify:\n    runs-on: x\n  mutation-sweep:\n    strategy:\n      matrix:\n"
                        "        shard: [1, 2]\n"), 3)
@@ -3246,18 +3584,18 @@ def _self_test_body(state, part=None) -> None:
          "0 `shard: [...]` lines" in err, True)
     err = scan_err(ci_heavy_jobs, ci_text.replace("\n  verify:\n", "\n  verify-renamed:\n", 1))
     case("row 9: a ci.yml with no verify job is CannotRun naming verify", "no job 'verify'" in err, True)
-    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 65)",
+    case("row 9: ci.yml's jobs are exactly verify, mutation-sweep, mutation-sweep-complete (a new job: re-check the 67)",
          ci_job_names(ci_text), ["verify", "mutation-sweep", "mutation-sweep-complete"])
     case("row 9: a job added to ci.yml is seen by the job-name scan",
          ci_job_names(ci_text.replace("\n  verify:\n", "\n  extra:\n    runs-on: x\n  verify:\n", 1)),
          ["extra", "verify", "mutation-sweep", "mutation-sweep-complete"])
     stale = json.loads(json.dumps(table))
-    stale["heavy_jobs_per_heavy_run"]["value"] = 66
-    case("row 9: a table whose 65 became 66 is drift against the real ci.yml",
-         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 66, workflow 65"])
-    case("row 9: a shard added to ci.yml's list is drift on the 65",
+    stale["heavy_jobs_per_heavy_run"]["value"] = 68
+    case("row 9: a table whose 67 became 68 is drift against the real ci.yml",
+         table_drift(stale, ci_text, strace_text), ["heavy_jobs_per_heavy_run: table 68, workflow 67"])
+    case("row 9: a shard added to ci.yml's list is drift on the 67",
          table_drift(table, ci_text.replace("shard: [1, 2,", "shard: [0, 1, 2,", 1), strace_text),
-         ["heavy_jobs_per_heavy_run: table 65, workflow 66"])
+         ["heavy_jobs_per_heavy_run: table 67, workflow 68"])
     case("row 10: a changed schedule max-parallel is drift on the 12",
          table_drift(table, ci_text.replace("'schedule' && 12 ||", "'schedule' && 13 ||", 1), strace_text),
          ["the nightly sweep: table 12, workflow 13"])
@@ -3529,6 +3867,7 @@ def _self_test_body(state, part=None) -> None:
         _task4_cases(case, part)
         _task5_cases(case, part)
         _task6_cases(case, part)
+        _task11_cases(case, part)
     return None
 
 
@@ -5832,10 +6171,39 @@ def _task5_cases(case, part: str = "all") -> None:
         fresh(w)
         fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
         old_deadline = g_["LOCK_DEADLINE_S"]
+
+        # Backlog #811, sweep-red issue #713: the lock is held by THIS process on a second descriptor, so an acquire
+        # that blocks (the mutant 'T4: LOCK_NB is dropped') never returns, and hung this part past the shard's bound
+        # (CANNOT RUN, not a catch). Each hook call is bounded by an alarm that raises a BaseException, which the
+        # hook's own `except Exception` (a crash becomes the NOT RUN deny) cannot turn into a plausible answer.
+        class Unbounded(BaseException):
+            pass
+
+        def bounded(cmd, secs=20.0):
+            """r1 fold (R1-L5): 20 s, generous over the 0.3 s lock deadline set below; an alarm timer already set
+            (a harness's own bound) is put back with its remaining time, never cleared."""
+            import threading
+            if threading.current_thread() is not threading.main_thread():
+                return kind(hk(cmd))
+
+            def ring(signum, frame):
+                raise Unbounded()
+            old = signal.signal(signal.SIGALRM, ring)
+            began = time.monotonic()
+            prev, _ = signal.setitimer(signal.ITIMER_REAL, secs)
+            try:
+                return kind(hk(cmd))
+            except Unbounded:
+                return ("unbounded wait", f"the hook did not return within {secs}s while the lock was held")
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, old)
+                if prev > 0:
+                    signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             g_["LOCK_DEADLINE_S"] = 0.3
-            held = (kind(hk("gh pr create")), kind(hk("ALLOW_CI_OVER_CAPACITY=1 gh pr create")))
+            held = (bounded("gh pr create"), bounded("ALLOW_CI_OVER_CAPACITY=1 gh pr create"))
         finally:
             g_["LOCK_DEADLINE_S"] = old_deadline
             os.close(fd)
@@ -5845,6 +6213,23 @@ def _task5_cases(case, part: str = "all") -> None:
              got26, [("admit", True, "[]")] * 3)
         case("T5 row 26 (control): the held lock without the override is the NOT RUN deny naming the lock",
              (held[0][0], str(lock) in str(held[0])), ("deny", True))
+        # r1 fold (R1-L5): the bound restores an alarm timer that was already set (a harness's own bound), with its
+        # remaining time, never clears it. The lock is free here, so the hook returns at once.
+        import threading
+        if threading.current_thread() is threading.main_thread():
+            prev_h = signal.signal(signal.SIGALRM, lambda *_: None)
+            signal.setitimer(signal.ITIMER_REAL, 1000.0)
+            try:
+                bounded("gh pr create")
+                left = signal.getitimer(signal.ITIMER_REAL)[0]
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, prev_h)
+        else:
+            left = 999.0
+        fresh(w)
+        case("T5 row 26 (outer timer): an alarm timer set before the bounded call is still armed after it, with its "
+             "remaining time (900-1000 s of 1000 s)", 900.0 < left <= 1000.0, True)
 
         # row 17: the deadlines fit the timeout
         tmo = [h.get("timeout") for h in pre]
@@ -7284,9 +7669,799 @@ def _task10_cases(case) -> None:
     shutil.rmtree(d, ignore_errors=True)
 
 
+def _task11_cases(case, part: str = "all") -> None:
+    """Task 11: push first, cancel after. Rows 1-12 of the plan, over real git fixtures (a local bare `origin`, so the
+    own-run push names the queried repository and row 3's push is REALLY rejected) with an injected `gh`."""
+    import shutil
+    import tempfile
+
+    T = Path(tempfile.mkdtemp())
+    AT = 1796346000.0
+    P = "pu" + "sh"
+    push = "git " + P
+    PENDING_FILE = "ci-pending-cancels.json"                         # the plan's name, written out (not the constant)
+
+    def g(cwd, *a, check=True):
+        r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a],
+                           cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        if check and r.returncode:
+            raise RuntimeError(f"fixture: git {' '.join(a)}: {r.stderr.strip()}")
+        return r if not check else r.stdout.strip()
+
+    def stamp(t):
+        return dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def row(rid, branch, status="in_progress", sha="c" * 40):
+        return {"databaseId": rid, "workflowName": "CI", "event": "pull_request", "headBranch": branch,
+                "headSha": sha, "status": status, "conclusion": "", "createdAt": stamp(AT - 1000)}
+
+    def safe(f, *a, **k):
+        try:
+            return f(*a, **k)
+        except Exception as exc:                                    # noqa: BLE001 - a case reports any raise
+            return ("raised", type(exc).__name__, str(exc))
+
+    origin, w, w3 = T / "origin.git", T / "w", T / "w3"
+    g(T, "init", "-q", "--bare", "-b", "master", str(origin))
+    g(T, "init", "-q", "-b", "master", str(w))
+    (w / "a.txt").write_text("one\n")
+    g(w, "add", "a.txt")
+    g(w, "commit", "-q", "-m", "A")
+    for b in ("feat", "zzz"):
+        g(w, "checkout", "-q", "-b", b, "master")
+        (w / f"{b}.txt").write_text(b + "\n")
+        g(w, "add", f"{b}.txt")
+        g(w, "commit", "-q", "-m", b)
+    g(w, "remote", "add", "origin", str(origin))
+    g(w, P, "-q", "origin", "master", "feat", "zzz")
+    g(w, "fetch", "-q", "origin")
+    g(w, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+    g(w, "checkout", "-q", "feat")
+    g(T, "clone", "-q", str(origin), str(w3))
+    ci = T / "ci.yml"
+    ci.write_text("name: CI\non:\n  pull_request:\n    branches: [master]\njobs:\n  t:\n    runs-on: ubuntu-latest\n")
+    # each pull request's head is the sha its runs carry (row's default); a row sets another head where it needs one
+    state = {"runs": [], "cancel_rc": 0, "cancel_raise": False, "seen": [], "heads": {"feat": "c" * 40, "zzz": "e" * 40}}
+
+    def prs_now():
+        return [{"number": 5, "headRefName": "feat", "headRefOid": state["heads"]["feat"], "baseRefName": "master"},
+                {"number": 9, "headRefName": "zzz", "headRefOid": state["heads"]["zzz"], "baseRefName": "master"}]
+    calls = []
+
+    def frun(argv):
+        calls.append(list(argv))
+        if argv[:1] == ["git"]:
+            r = subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            return r.returncode, r.stdout, r.stderr
+        if argv[:3] == ["gh", "run", "cancel"]:
+            state["seen"].append(pend_bytes())                     # r1 fold (R1-M2): the file while the cancel runs
+            if state["cancel_raise"]:
+                raise CannotRun(f"the 15s deadline passed before {argv[:3]}")
+            rc = state["cancel_rc"]
+            return rc, "", (f"cannot cancel a workflow run that is completed (run {argv[3]})" if rc else "")
+        if argv[:3] == ["gh", "pr", "list"]:
+            return 0, json.dumps(prs_now()), ""
+        k = argv[argv.index("--status") + 1] if "--status" in argv else None
+        return 0, json.dumps([r for r in state["runs"] if k is None or r["status"] == k]), ""
+
+    common = Path(g(w, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "concurrency"
+
+    def fresh():
+        shutil.rmtree(common, ignore_errors=True)
+        common.mkdir(parents=True)
+        (common / RESERVATIONS).write_text("[]")
+
+    def pending():
+        try:
+            return json.loads((common / PENDING_FILE).read_text())
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as exc:
+            return ("unreadable", str(exc))
+
+    def H(cmd, tuid, event="PreToolUse", cwd=None):
+        return json.dumps({"session_id": "s", "hook_event_name": event, "tool_name": "Bash",
+                           "cwd": str(w) if cwd is None else cwd, "tool_use_id": tuid, "tool_input": {"command": cmd}})
+
+    def hk(cmd, tuid, limit=1, now=AT):
+        return safe(hook, H(cmd, tuid), run_of=lambda c: frun, now=now, limit=limit, ci_yml=ci, home=str(w))
+
+    def post(cmd, tuid, now=AT + 5, event="PostToolUse", cwd=None):
+        f = globals().get("post_hook")
+        if f is None:
+            return ("raised", "NameError", "post_hook is not defined")
+        return safe(f, H(cmd, tuid, event, cwd), run_of=lambda c: frun, now=now, home=str(w))
+
+    def context(out):
+        """The post hook's additionalContext lines, or what was wrong with its output."""
+        if out == "":
+            return []
+        if not isinstance(out, str):
+            return out
+        try:
+            return json.loads(out)["hookSpecificOutput"]["additionalContext"].splitlines()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return ("unparsed", out)
+
+    def cancels():
+        return [c for c in calls if c[:3] == ["gh", "run", "cancel"]]
+
+    def commit(where, name):
+        (where / f"{name}.txt").write_text(name + "\n")
+        g(where, "add", f"{name}.txt")
+        g(where, "commit", "-q", "-m", name)
+        return g(where, "rev-parse", "HEAD")
+
+    def land():
+        return g(w, P, "-q", "origin", "feat", check=False).returncode
+
+    def pend_bytes():
+        f = common / PENDING_FILE
+        return f.read_bytes() if f.exists() else None
+
+    cmd = f"{push} origin feat"
+    saved_repo = os.environ.pop("GH_REPO", None)
+    try:
+        # row 1: an admitted push with its own run in flight records the run and the pushed sha
+        state.update(runs=[row(90, "feat")], cancel_rc=0)
+        fresh()
+        sha1 = commit(w, "r1")
+        out1 = hk(cmd, "t1")
+        case("T11 row 1: an admitted push to a pull request with its own run in flight writes ONE pending-cancel "
+             "record: that tool_use_id, the branch, the pushed sha, origin, the run's id, the time",
+             (out1 if not isinstance(out1, str) else "", pending()),
+             ("", [{"tool_use_id": "t1", "branch": "feat", "sha": sha1, "remote": "origin", "run_ids": [90],
+                    "at": AT}]))
+
+        # row 2: the push landed, so the post hook cancels the recorded run once and deletes the record
+        landed = land()
+        del calls[:]
+        out2 = post(cmd, "t1")
+        lines2 = context(out2)
+        case("T11 row 2: the push landed (origin's feat is the recorded sha): gh run cancel 90 ran ONCE, the record "
+             "is gone, and the line names run 90",
+             (landed, cancels(), pending(), isinstance(lines2, list) and any("run 90" in x for x in lines2)),
+             (0, [["gh", "run", "cancel", "90"]], [], True))
+
+        # row 3: a REAL push rejected as non-fast-forward: origin's head is not the recorded sha, nothing is cancelled
+        g(w3, "fetch", "-q", "origin")
+        g(w3, "checkout", "-q", "-B", "feat", "origin/feat")
+        commit(w3, "r3-elsewhere")
+        g(w3, P, "-q", "origin", "feat")                              # origin's feat moves past w's
+        fresh()
+        sha3 = commit(w, "r3")
+        hk(cmd, "t3")
+        recorded3 = [r.get("sha") for r in pending() if isinstance(r, dict)]
+        rejected = g(w, P, "origin", "feat", check=False)
+        del calls[:]
+        out3 = post(cmd, "t3", event="PostToolUseFailure")
+        lines3 = context(out3)
+        try:
+            event3 = json.loads(out3)["hookSpecificOutput"]["hookEventName"]
+        except (ValueError, KeyError, TypeError):
+            event3 = None
+        case("T11 row 3: a push really rejected as non-fast-forward: the record named its sha, no cancel argv, the "
+             "record is gone",
+             (recorded3, rejected.returncode != 0 and "rejected" in rejected.stderr, cancels(), pending(),
+              isinstance(out3, str)),
+             ([sha3], True, [], [], True))
+        case("T11 row 30 (r2 fold R2-L4): row 3's PostToolUseFailure payload through post_hook answers as "
+             "PostToolUseFailure and says the push did not land",
+             (event3, isinstance(lines3, list) and any("did not land" in x for x in lines3)),
+             ("PostToolUseFailure", True))
+        g(w, "fetch", "-q", "origin")
+        g(w, "reset", "-q", "--hard", "origin/feat")                 # w follows origin again
+
+        # row 4: ls-remote cannot answer (the remote removed): no cancel, a NOT RUN line naming the run left
+        fresh()
+        commit(w, "r4")
+        hk(cmd, "t4")
+        land()
+        moved = T / "origin-away.git"
+        os.rename(origin, moved)
+        del calls[:]
+        try:
+            out4 = post(cmd, "t4")
+        finally:
+            os.rename(moved, origin)
+        lines4 = context(out4)
+        case("T11 row 4: git ls-remote cannot answer (origin removed): no cancel argv, one line saying the cancel was "
+             "NOT RUN and naming run 90, the record is gone",
+             (cancels(), isinstance(lines4, list) and any("NOT RUN" in x and "90" in x for x in lines4), pending()),
+             ([], True, []))
+
+        # row 5: a different Bash call's post hook: the record is untouched and nothing is cancelled
+        fresh()
+        commit(w, "r5")
+        hk(cmd, "t5")
+        land()
+        before5 = pend_bytes()
+        del calls[:]
+        post(cmd, "t5-other")
+        case("T11 row 5: another tool_use_id's post hook (the push landed): the record file is byte-identical and "
+             "nothing is cancelled; the record exists (control)",
+             (before5 is not None and before5 == pend_bytes(), cancels(),
+              [r.get("tool_use_id") for r in pending() if isinstance(r, dict)]),
+             (True, [], ["t5"]))
+
+        # row 6: the cancel finds the run already finished: exit 0, one line naming the run, the record is gone
+        fresh()
+        commit(w, "r6")
+        hk(cmd, "t6")
+        land()
+        state["cancel_rc"] = 1
+        del calls[:]
+        lines6 = context(post(cmd, "t6"))
+        tried6, left6 = cancels(), pending()
+        fresh()
+        commit(w, "r6b")
+        hk(cmd, "t6b")
+        land()
+        saved_dir = os.environ.get("CLAUDE_PROJECT_DIR")
+        os.environ["CLAUDE_PROJECT_DIR"] = str(w)
+        try:
+            printed = []
+            rc6 = safe(main, ["--post-hook"], run=frun, stdin_text=H(cmd, "t6b", "PostToolUse"), now=AT + 5,
+                       out=printed.append)
+        finally:
+            if saved_dir is None:
+                os.environ.pop("CLAUDE_PROJECT_DIR", None)
+            else:
+                os.environ["CLAUDE_PROJECT_DIR"] = saved_dir
+        state["cancel_rc"] = 0
+        case("T11 row 6: gh run cancel exits non-zero (the run finished): the cancel was tried, ONE line naming run "
+             "90, the record is gone; through main --post-hook the exit is 0, a line is printed and that record is "
+             "gone too",
+             (tried6, isinstance(lines6, list) and len(lines6) == 1 and "run 90" in lines6[0], left6, rc6,
+              len(printed), pending()),
+             ([["gh", "run", "cancel", "90"]], True, [], 0, 1, []))
+
+        # row 7: a push with nothing to replace writes no record
+        state["runs"] = []
+        fresh()
+        commit(w, "r7")
+        out7 = hk(cmd, "t7")
+        case("T11 row 7: an admitted push with no run of its own in flight (replaces empty) writes no record",
+             (out7 if not isinstance(out7, str) else "", pending()), ("", []))
+        land()
+        state["runs"] = [row(90, "feat")]
+
+        # row 8: a stale record (now = at + 600) is deleted unread; at + 599 it is still read (control)
+        got8 = []
+        for age in (600, 599):
+            fresh()
+            commit(w, f"r8-{age}")
+            hk(cmd, "t8")
+            land()
+            del calls[:]
+            post(cmd, "t8", now=AT + age)
+            got8.append((age, cancels(), pending()))
+        case("T11 row 8: a record 600 s old is deleted and nothing is cancelled; 599 s old it is read and run 90 is "
+             "cancelled (control)", got8,
+             [(600, [], []), (599, [["gh", "run", "cancel", "90"]], [])])
+
+        # row 9: another pull request's run is also in flight: only the recorded run is cancelled
+        state["runs"] = [row(90, "feat"), row(80, "zzz")]
+        fresh()
+        commit(w, "r9")
+        hk(cmd, "t9", limit=3)
+        ids9 = [r.get("run_ids") for r in pending() if isinstance(r, dict)]
+        land()
+        del calls[:]
+        post(cmd, "t9")
+        case("T11 row 9: with PR #9's run 80 also in flight, the record names run 90 only and only run 90 is cancelled",
+             (ids9, cancels()), ([[90]], [["gh", "run", "cancel", "90"]]))
+        state["runs"] = [row(90, "feat")]
+
+        # row 12: two identical commands (same text, cwd, branch, remote), two records; only t1's is read
+        fresh()
+        commit(w, "r12")
+        hk(cmd, "t1", limit=5)
+        hk(cmd, "t2", limit=5)
+        two = pending()
+        t2_before = [json.dumps(r, sort_keys=True) for r in two if isinstance(r, dict) and r.get("tool_use_id") == "t2"]
+        land()
+        del calls[:]
+        post(cmd, "t1")
+        t2_after = [json.dumps(r, sort_keys=True) for r in pending() if isinstance(r, dict)]
+        case("T11 row 12: two records from the SAME command text, cwd, branch and remote (t1, t2); the post hook for "
+             "t1 reads and deletes t1's only, cancelling once; t2's record is byte-identical",
+             ([r.get("tool_use_id") for r in two if isinstance(r, dict)], len(t2_before), t2_after == t2_before,
+              cancels()),
+             (["t1", "t2"], 1, True, [["gh", "run", "cancel", "90"]]))
+
+        # row 13 (r1 fold R1-B1): the remote ALREADY has the pushed sha and run 77 is FOR that sha. The push is up to
+        # date, starts nothing, so run 77 is not a replacement: no record, and the real push's post hook cancels
+        # nothing. Run 78 is the PREVIOUS head's run (another headSha) and is the control: it is still recorded.
+        tip13 = g(w, "rev-parse", "HEAD")
+        prev13 = g(w, "rev-parse", "HEAD~1")
+        state["runs"] = [row(77, "feat", sha=tip13)]
+        state["heads"]["feat"] = tip13
+        fresh()
+        hk(cmd, "t13")
+        rec13 = pending()
+        real13 = g(w, P, "origin", "feat", check=False)
+        del calls[:]
+        post(cmd, "t13")
+        state["runs"] = [row(78, "feat", sha=tip13)]
+        fresh()
+        commit(w, "r13-control")
+        hk(cmd, "t13c")
+        ctl13 = [r.get("run_ids") for r in pending() if isinstance(r, dict)]
+        land()
+        state["heads"]["feat"] = "c" * 40
+        case("T11 row 13: an up-to-date push (origin's feat already is the pushed sha, run 77 is for that sha) writes "
+             "no record and cancels nothing; the next push's run of the head it replaces (78) is recorded (control)",
+             (rec13, real13.returncode, "up-to-date" in (real13.stdout + real13.stderr), cancels(), ctl13,
+              prev13 != tip13),
+             ([], 0, True, [], [[78]], True))
+
+        # row 14 (r1 fold R1-B1, Codex): a dry-run push changes nothing on the remote: no record, for -n and --dry-run
+        state["runs"] = [row(90, "feat")]
+        got14 = []
+        for flag in ("--dry-run", "-n"):
+            fresh()
+            commit(w, "r14" + flag)
+            hk(f"{push} {flag} origin feat", "t14")
+            got14.append((flag, pending()))
+            land()
+        case("T11 row 14: a dry-run (--dry-run, -n) with its run in flight writes no record",
+             got14, [("--dry-run", []), ("-n", [])])
+
+        # row 15 (r1 fold R1-H1): a spelling WITHOUT the word push (pu''sh: the shell joins pu and sh) is a push the pre
+        # hook READS and records, so every post registration must reach it: no `if` on either entry filters it out, and
+        # its record is consumed. (pu$'\x73'h is no example: the pre hook cannot read $'...' and records nothing.)
+        import fnmatch
+        spell = "git pu''sh origin feat"
+        state["runs"] = [row(90, "feat")]
+        fresh()
+        commit(w, "r15")
+        hk(spell, "t15")
+        rec15 = [r.get("run_ids") for r in pending() if isinstance(r, dict)]
+        land()
+        del calls[:]
+        post(spell, "t15")
+        live = json.loads((ROOT / ".claude" / "settings.json").read_text())
+        regs = [h.get("if") for ev in ("PostToolUse", "PostToolUseFailure") for grp in live["hooks"].get(ev, [])
+                if grp.get("matcher") == "Bash" for h in grp["hooks"] if "ci-capacity-post.sh" in h.get("command", "")]
+        missed = [f for f in regs if f is not None and not (f.startswith("Bash(") and f.endswith(")")
+                                                            and fnmatch.fnmatchcase(spell, f[5:-1]))]
+        case("T11 row 15: a push spelled without the word push (git pu''sh) is recorded, NO post registration's "
+             "`if` filters it out, and its post hook cancels run 90 and consumes the record",
+             (rec15, len(regs), missed, cancels(), pending()), ([[90]], 2, [], [["gh", "run", "cancel", "90"]], []))
+
+        # row 16 (r1 fold R1-M3): PostToolUse (the call SUCCEEDED) but origin does not have the sha yet (a backgrounded
+        # push still running): the outcome is UNKNOWN, never "did not land"; nothing cancelled, the run is named.
+        fresh()
+        commit(w, "r16")
+        hk(cmd, "t16")
+        del calls[:]
+        lines16 = context(post(cmd, "t16", event="PostToolUse"))
+        case("T11 row 16: a PostToolUse whose push has not reached origin (backgrounded): ONE line saying the outcome "
+             "is unknown and run 90 was NOT cancelled (never 'did not land'); no cancel; the record is gone",
+             (isinstance(lines16, list) and len(lines16) == 1 and "unknown" in lines16[0]
+              and "NOT cancelled" in lines16[0] and "90" in lines16[0] and "did not land" not in lines16[0],
+              cancels(), pending()), (True, [], []))
+        land()
+
+        # row 17 (r1 fold R1-M2): the cancel itself RAISES (the deadline passed): the line names run 90 and says to
+        # cancel it by hand; the record is gone (its outcome is known: not cancelled)
+        fresh()
+        commit(w, "r17")
+        hk(cmd, "t17")
+        land()
+        state["cancel_raise"] = True
+        try:
+            lines17 = context(post(cmd, "t17"))
+        finally:
+            state["cancel_raise"] = False
+        case("T11 row 17: gh run cancel RAISES (deadline): a line names run 90 and 'gh run cancel 90' to run by hand; "
+             "the record is gone",
+             (isinstance(lines17, list) and any("90" in x and "gh run cancel 90" in x for x in lines17), pending()),
+             (True, []))
+
+        # row 18 (r1 fold R1-M2): the record is removed only AFTER the cancel's outcome is known: while gh run cancel
+        # runs, the file still holds it; afterwards it is gone
+        fresh()
+        commit(w, "r18")
+        hk(cmd, "t18")
+        land()
+        state["seen"] = []
+        post(cmd, "t18")
+        during = [b is not None and b"t18" in b for b in state["seen"]]
+        case("T11 row 18: while gh run cancel 90 runs the record is still in the file; after the post hook it is gone",
+             (during, pending()), ([True], []))
+
+        # row 20 (r1 fold R1-L1): a malformed record is dropped with a line and never wedges either hook
+        other = {"tool_use_id": "t-o", "branch": "zzz", "sha": "f" * 40, "remote": "origin", "run_ids": [80], "at": AT}
+        fresh()
+        (common / PENDING_FILE).write_text(json.dumps([{"tool_use_id": "x"}, other]))
+        lines20 = context(post(cmd, "t20"))
+        left20 = pending()
+        fresh()
+        (common / PENDING_FILE).write_text("{not json")
+        commit(w, "r20")
+        out20 = hk(cmd, "t20b")
+        ids20 = [(r.get("tool_use_id"), r.get("run_ids")) for r in pending() if isinstance(r, dict)]
+        land()
+        case("T11 row 20: a malformed record is dropped with a line naming it, the well-formed one stays; an "
+             "unparseable file is dropped and the next push still writes its record",
+             (isinstance(lines20, list) and any("malformed" in x for x in lines20), left20,
+              "NOT written" in str(out20), ids20),
+             (True, [other], False, [("t20b", [90])]))
+
+        # row 21 (r1 fold R1-L2): a working directory that does not exist, or a stdin that is not the hook's JSON, is
+        # NOT RUN (never silence)
+        lines21 = context(post(cmd, "t21", cwd=str(T / "gone")))
+        printed21 = []
+        rc21 = safe(main, ["--post-hook"], run=frun, stdin_text="", now=AT + 5, out=printed21.append)
+        case("T11 row 21: a missing cwd prints a NOT RUN line; an empty (unreadable) stdin through main prints a NOT "
+             "RUN systemMessage and exits 0",
+             (isinstance(lines21, list) and any("NOT RUN" in x for x in lines21), rc21,
+              any("NOT RUN" in x and "systemMessage" in x for x in printed21)), (True, 0, True))
+
+        # row 22 (r1 fold R1-L3): THIS call's record is stale (700 s): dropped with a line naming run 90, no cancel
+        fresh()
+        commit(w, "r22")
+        hk(cmd, "t22")
+        land()
+        del calls[:]
+        lines22 = context(post(cmd, "t22", now=AT + 700))
+        case("T11 row 22: this call's record is 700 s old: a line names run 90 as dropped unread; no cancel; gone",
+             (isinstance(lines22, list) and any("90" in x and "dropped" in x for x in lines22), cancels(), pending()),
+             (True, [], []))
+
+        # row 23 (r1 fold R1-L4): the pushed head commit's message carries a skip-CI marker, so the push starts no run
+        # to replace run 90: no record, and a line says why
+        got23 = []
+        for marker in ("[skip ci]", "[ci skip]"):
+            fresh()
+            (w / "r23.txt").write_text(marker + "\n")
+            g(w, "add", "r23.txt")
+            g(w, "commit", "-q", "-m", f"r23 {marker}")
+            out23 = hk(cmd, "t23")
+            got23.append((marker, pending(), "skip" in str(out23).lower()))
+            land()
+        case("T11 row 23: a head commit whose message carries [skip ci] / [ci skip] writes no record, and says so",
+             got23, [("[skip ci]", [], True), ("[ci skip]", [], True)])
+
+        # row 25 (Phase 6, docs/reviews/architecture-review-2026-12-06-ci-capacity-post-hook.md "R3-M2"): the cancel set
+        # is Start.replaces minus the runs of the pushed sha. A run of an OLDER head of feat (91, sha f...) is
+        # superseded as much as the current head's (90) is: both are recorded and both cancelled. A run whose sha IS
+        # the pushed sha (92) is never recorded (R1-B1 stays).
+        fresh()
+        commit(w, "r25")
+        tip25 = g(w, "rev-parse", "HEAD")
+        state["runs"] = [row(90, "feat"), row(91, "feat", sha="f" * 40), row(92, "feat", sha=tip25)]
+        hk(cmd, "t25", limit=4)
+        ids25 = [r.get("run_ids") for r in pending() if isinstance(r, dict)]
+        land()
+        del calls[:]
+        post(cmd, "t25")
+        case("T11 row 25: runs 90 (the current head), 91 (an older head of feat) and 92 (the pushed sha) in flight: the "
+             "record names 90 and 91, both are cancelled, and 92 is neither recorded nor cancelled",
+             (ids25, cancels()),
+             ([[90, 91]], [["gh", "run", "cancel", "90"], ["gh", "run", "cancel", "91"]]))
+        state["runs"] = [row(90, "feat")]
+
+        # row 26 (r2 fold R2-M1, probe P10): GitHub's skip-checks trailer, both documented spellings, starts no run
+        got26 = []
+        for trailer in ("skip-checks: true", "skip-checks:true"):
+            fresh()
+            (w / "r26.txt").write_text(trailer + "\n")
+            g(w, "add", "r26.txt")
+            g(w, "commit", "-q", "-m", f"r26\n\n{trailer}")
+            out26 = hk(cmd, "t26")
+            got26.append((trailer, pending(), "skip" in str(out26).lower()))
+            land()
+        case("T11 row 26: a head commit ending in GitHub's skip-checks trailer (skip-checks: true, skip-checks:true) "
+             "writes no record, and says so",
+             got26, [("skip-checks: true", [], True), ("skip-checks:true", [], True)])
+
+        # row 27 (r2 fold R2-L4): a skip marker in another case ([Skip CI]) is still a skip marker
+        fresh()
+        (w / "r27.txt").write_text("27\n")
+        g(w, "add", "r27.txt")
+        g(w, "commit", "-q", "-m", "r27 [Skip CI]")
+        hk(cmd, "t27")
+        rec27 = pending()
+        land()
+        case("T11 row 27: a head commit whose subject carries [Skip CI] (mixed case) writes no record", rec27, [])
+
+        # row 28 (r2 fold R2-L4): a head commit message git cannot read records nothing, with a line; a readable one
+        # without a marker records (control)
+        s28 = Start("push", "feat", "a" * 40, True, frozenset({90}))
+        runs28 = [WorkflowRun(90, "CI", "pull_request", "feat", "c" * 40, "in_progress", "", 0.0)]
+        got28 = [safe(_pending_records, [s28], "t28", AT, runs28, skip_ci=lambda sha, v=v: v)
+                 for v in (None, False)]
+        case("T11 row 28: skip_ci answers None (the message could not be read): no record and a line saying so; "
+             "False: one record naming run 90 (control)",
+             [(len(x[0]), any("could not be read" in ln for ln in x[1])) if isinstance(x, tuple) and len(x) == 2
+              else x for x in got28], [(0, True), (1, False)])
+
+        # row 29 (r2 fold R2-L4): the lockless fast path answers True for ANOTHER call's expired record (it must be
+        # reaped with its line); 599 s old it answers False (control)
+        fresh()
+        other29 = {"tool_use_id": "t-o", "branch": "zzz", "sha": "f" * 40, "remote": "origin", "run_ids": [80],
+                   "at": AT}
+        (common / PENDING_FILE).write_text(json.dumps([other29]))
+        case("T11 row 29: _needs_post for call t29 over another call's record: True at 600 s old, False at 599 s",
+             (safe(_needs_post, common / PENDING_FILE, "t29", AT + 600),
+              safe(_needs_post, common / PENDING_FILE, "t29", AT + 599)), (True, False))
+
+        # row 31 (r2 fold R2-M2; Phase 6 item 5): the last record consumed DELETES the file, and the wrapper, handed
+        # the common directory by the launcher, starts no Python while no pending file exists there (a stub python3 on
+        # PATH says whether it ran); with the file present it does (control). With NO argument, or a RELATIVE one, it
+        # cannot rule a record out, so python3 starts. Through the REAL launcher, under an ambient GIT_DIR and
+        # GIT_COMMON_DIR naming another repository, a record in home is still read and consumed (Phase 6, the R3 bug).
+        # The wrapper's own mutants are killed HERE (Phase 6, the coordinator's answer B): `check-plan-code.py
+        # --mutate .` runs `python3 <file> --self-test` against a manifest's `.py` file, so no manifest row can edit a
+        # `.sh` file. As `check-run-hook.py` does for the launcher, each mutant is a text edit to a COPY of the
+        # wrapper; the copy runs the leg the mutant names, and a mutant whose leg stays green, or whose anchor is not
+        # found exactly once, is its own red case (backlog #856).
+        fresh()
+        commit(w, "r31")
+        hk(cmd, "t31")
+        land()
+        post(cmd, "t31")
+        file31 = pend_bytes()
+        stub = T / "stub31"
+        stub.mkdir(exist_ok=True)
+        marker = T / "python-ran"
+        (stub / "python3").write_text(f"#!/bin/sh\ncat >/dev/null\ntouch '{marker}'\nexit 0\n")
+        (stub / "python3").chmod(0o755)
+        env31 = dict(os.environ, PATH=f"{stub}{os.pathsep}{os.environ.get('PATH', '')}", CLAUDE_PROJECT_DIR=str(w))
+        hook31 = ROOT / ".claude" / "hooks" / "ci-capacity-post.sh"
+        home31 = str(common.parent)                                   # the directory the launcher hands down
+
+        def wrap31(*args, hook=hook31, env=None):
+            if marker.exists():
+                marker.unlink()
+            r = subprocess.run(["bash", str(hook), *args], input=H(cmd, "t31w", "PostToolUse"), env=env or env31,
+                               capture_output=True, text=True, timeout=30)
+            return r.returncode, r.stdout, marker.exists()
+        # the ambient leg: home's pending file is present, and GIT_DIR / GIT_COMMON_DIR name w3, another repository
+        env31a = dict(env31, GIT_DIR=str(w3 / ".git"), GIT_COMMON_DIR=str(w3 / ".git"))
+
+        def legs31(hook):
+            fresh()
+            absent = wrap31(home31, hook=hook)
+            (common / PENDING_FILE).write_text(json.dumps([other29]))
+            present = wrap31(home31, hook=hook)
+            ambient = wrap31(home31, hook=hook, env=env31a)
+            fresh()
+            return {"absent": absent, "present": present, "ambient": ambient, "noarg": wrap31(hook=hook),
+                    "relative": wrap31(os.path.relpath(home31, str(T)), hook=hook)}
+        absent31 = wrap31(home31)                       # straight after the consuming post hook: no file at all
+        real31 = legs31(hook31)
+        want31 = {"absent": (0, "", False), "present": (0, "", True), "ambient": (0, "", True),
+                  "noarg": (0, "", True), "relative": (0, "", True)}
+        line31 = 'case ${1:-} in /*) [ -e "$1/concurrency/ci-pending-cancels.json" ] || exit 0;; esac\n'
+        mutants31 = [   # (name, replacement for the wrapper's one test, the leg that must go red)
+            ("the test inverted", line31.replace("[ -e", "[ ! -e"), "absent"),
+            ("the test removed", "", "absent"),
+            ("the argument ignored in favour of a git call",
+             'common=$(git -C "${CLAUDE_PROJECT_DIR:-$REPO_ROOT}" rev-parse --path-format=absolute --git-common-dir '
+             '2>/dev/null) && [ -n "$common" ] && [ ! -e "$common/concurrency/ci-pending-cancels.json" ] && exit 0\n',
+             "ambient"),
+        ]
+        killed31 = []
+        wrapper31 = hook31.read_text() if hook31.exists() else ""
+        mhook = T / "m31" / ".claude" / "hooks" / "ci-capacity-post.sh"
+        mhook.parent.mkdir(parents=True, exist_ok=True)
+        for mname, mline, mleg in mutants31:
+            if wrapper31.count(line31) != 1:
+                killed31.append((mname, "UNBOUND (the test is not found exactly once)"))
+                continue
+            mhook.write_text(wrapper31.replace(line31, mline))
+            got = legs31(mhook)[mleg]
+            killed31.append((mname, f"killed in {mleg}: {got}" if got != want31[mleg] else f"SURVIVED in {mleg}"))
+        # the launcher leg: home `w` holds the wrapper (this checkout's text) and reaches the real script through a
+        # scripts symlink; a stub gh records the cancel; GIT_DIR and GIT_COMMON_DIR name w3, another repository
+        (w / ".claude" / "hooks").mkdir(parents=True, exist_ok=True)
+        (w / ".claude" / "hooks" / "ci-capacity-post.sh").write_text(hook31.read_text() if hook31.exists() else "")
+        (w / "scripts").symlink_to(ROOT / "scripts")
+        ghstub = T / "ghstub31"
+        ghstub.mkdir(exist_ok=True)
+        ghlog = T / "gh31.log"
+        (ghstub / "gh").write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{ghlog}'\nexit 0\n")
+        (ghstub / "gh").chmod(0o755)
+        try:
+            fresh()
+            commit(w, "r31g")
+            hk(cmd, "t31g", now=time.time())       # the real post hook reads the real clock
+            land()
+            envg = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            envg.update(PATH=f"{ghstub}{os.pathsep}{os.environ.get('PATH', '')}", CLAUDE_PROJECT_DIR=str(w),
+                        GIT_DIR=str(w3 / ".git"), GIT_COMMON_DIR=str(w3 / ".git"))
+            rg = subprocess.run(["bash", str(ROOT / ".claude" / "hooks" / "run-hook.sh"), "ci-capacity-post.sh"],
+                                input=H(cmd, "t31g", "PostToolUse"), env=envg, cwd=str(w), capture_output=True,
+                                text=True, timeout=60)
+            launched31 = (rg.returncode, [r.get("tool_use_id") for r in (pending() or []) if isinstance(r, dict)],
+                          ghlog.read_text() if ghlog.exists() else "")
+        finally:
+            shutil.rmtree(w / ".claude", ignore_errors=True)
+            (w / "scripts").unlink()
+        fresh()
+        case("T11 row 31: the post hook that consumes the last record leaves NO pending file; the wrapper handed the "
+             "common directory with no pending file there exits 0, prints nothing and starts no python3; with the file "
+             "it starts python3 (control), and still does under an ambient GIT_DIR naming another repository; with no "
+             "argument, or a relative one, it starts python3; through the "
+             "launcher under an ambient GIT_DIR and GIT_COMMON_DIR naming another repository, home's record is "
+             "consumed and run 90 cancelled",
+             (file31, absent31, real31, launched31),
+             (None, (0, "", False), want31, (0, [], "run cancel 90\n")))
+        for mname, verdict31 in killed31:
+            case(f"T11 row 31 mutant: {mname} — the wrapper copy goes red", verdict31.split(":")[0],
+                 f"killed in {next(m[2] for m in mutants31 if m[0] == mname)}")
+
+        # rows 32-33 (r2 fold R2-L2): a lock wait that fails AFTER a successful cancel, and one that fails BEFORE the
+        # record is read, each say what is true
+        g_ = globals()
+        orig_locked = g_["_locked"]
+
+        def failing_locked(which):
+            n = [0]
+
+            def lk(common_, body, **k):
+                n[0] += 1
+                if n[0] == which:
+                    raise CannotRun(f"the lock {common_}/concurrency/lock was not taken within 10s (another "
+                                    "ci-capacity call holds it)")
+                return orig_locked(common_, body, **k)
+            return lk
+        fresh()
+        commit(w, "r32")
+        hk(cmd, "t32")
+        land()
+        del calls[:]
+        g_["_locked"] = failing_locked(2)
+        try:
+            lines32 = context(post(cmd, "t32"))
+        finally:
+            g_["_locked"] = orig_locked
+        tried32 = cancels()
+        lines32b = context(post(cmd, "t32-later", now=AT + 700))
+        case("T11 row 32: run 90 was cancelled, then the lock to remove its record was not taken: a line still says run "
+             "90 was cancelled, a line says the record was not removed, none says it may be left in flight or that "
+             "nothing was cancelled; when the record is later reaped its line does not say nothing was cancelled",
+             (tried32, isinstance(lines32, list) and any("cancelled run 90" in x for x in lines32),
+              isinstance(lines32, list) and any("not removed" in x for x in lines32),
+              isinstance(lines32, list) and any("may be left in flight" in x or "nothing was cancelled" in x
+                                                for x in lines32),
+              isinstance(lines32b, list) and any("90" in x and "dropped" in x for x in lines32b),
+              isinstance(lines32b, list) and any("nothing was cancelled" in x for x in lines32b)),
+             ([["gh", "run", "cancel", "90"]], True, True, False, True, False))
+        fresh()
+        commit(w, "r33")
+        hk(cmd, "t33")
+        land()
+        del calls[:]
+        g_["_locked"] = failing_locked(1)
+        try:
+            lines33 = context(post(cmd, "t33"))
+        finally:
+            g_["_locked"] = orig_locked
+        case("T11 row 33: the lock to READ this call's record is not taken (a pre hook holds it while it reads GitHub): "
+             "no cancel; ONE line saying the record was NOT read, that it stays and is dropped unread at 600 s; the "
+             "record is still in the file",
+             (cancels(), isinstance(lines33, list) and len(lines33) == 1 and "NOT read" in lines33[0]
+              and "600" in lines33[0], [r.get("tool_use_id") for r in pending() if isinstance(r, dict)]),
+             ([], True, ["t33"]))
+        fresh()
+
+        # row 34 (r2 fold R2-L1): the post hook's lock wait is its own, shorter deadline: a lock held elsewhere gives
+        # CannotRun after ~POST_LOCK_DEADLINE_S, not LOCK_DEADLINE_S (0.3 s here)
+        d34 = T / "lk34"
+        (d34 / "concurrency").mkdir(parents=True, exist_ok=True)
+        fd34 = os.open(d34 / "concurrency" / "lock", os.O_RDWR | os.O_CREAT, 0o644)
+        fcntl.flock(fd34, fcntl.LOCK_EX)
+        t34 = time.monotonic()
+        try:
+            got34 = safe(_locked, str(d34), lambda dd: "taken", deadline=0.3)
+        finally:
+            os.close(fd34)
+        took34 = time.monotonic() - t34
+        case("T11 row 34: _locked(deadline=0.3) over a lock held elsewhere raises CannotRun naming 0.3s within 3 s",
+             (isinstance(got34, tuple) and got34[:2] == ("raised", "CannotRun") and "0.3s" in got34[2], took34 < 3),
+             (True, True))
+
+        # row 19 (r1 fold R1-M2; r2 fold R2-L1; Phase 6 item 6): the post hook's worst case, from what post_hook
+        # ACTUALLY passes: Home.of's git timeouts and the lock deadlines are recorded on a real landed push, then summed
+        # with the stdin wait, the post deadline and the LAUNCHER's term, READ from run-hook.sh: its git_clean alarm
+        # seconds times the number of git_clean call sites (each may run to its alarm before the hook starts)
+        home_t, lock_t = [], []
+        orig_home_git = g_["_home_git"]
+
+        def hg(top, *a, **k):
+            home_t.append(k.get("timeout", g_.get("HOME_GIT_TIMEOUT_S", 10)))
+            return orig_home_git(top, *a, **k)
+
+        def lk19(common_, body, **k):
+            lock_t.append(k.get("deadline") if k.get("deadline") is not None else LOCK_DEADLINE_S)
+            return orig_locked(common_, body, **k)
+        commit(w, "r19")
+        hk(cmd, "t19")
+        land()
+        g_["_home_git"], g_["_locked"] = hg, lk19
+        try:
+            post(cmd, "t19")
+        finally:
+            g_["_home_git"], g_["_locked"] = orig_home_git, orig_locked
+        import bounded_read
+        settings19 = json.loads((ROOT / ".claude" / "settings.json").read_text())
+        budget = [h.get("timeout") for ev in ("PostToolUse", "PostToolUseFailure")
+                  for grp in settings19["hooks"].get(ev, []) for h in grp["hooks"]
+                  if "ci-capacity-post.sh" in h.get("command", "")]
+        try:
+            launcher19 = (ROOT / ".claude" / "hooks" / "run-hook.sh").read_text()
+        except OSError:
+            launcher19 = ""
+        alarm19 = re.findall(r"alarm shift; exec @ARGV or exit 127' (\d+) git", launcher19)
+        sites19 = len(re.findall(r"\bgit_clean -C\b", launcher19))
+        launcher_t = int(alarm19[0]) * sites19 if len(alarm19) == 1 else None
+        worst = (bounded_read.STDIN_WAIT + sum(home_t) + g_.get("POST_DEADLINE_S", INVOCATION_DEADLINE_S)
+                 + sum(lock_t) + (launcher_t or 0))
+        case("T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the "
+             "launcher's git_clean alarms read from run-hook.sh is at least 10 s under every post entry's timeout "
+             "(three git calls, two lock waits and a 5 s alarm at three call sites were seen)",
+             (budget, len(home_t), len(lock_t), alarm19, sites19,
+              [b is not None and launcher_t is not None and worst + 10 <= b for b in budget]),
+             ([75, 75], 3, 2, ["5"], 3, [True, True]))
+    finally:
+        if saved_repo is not None:
+            os.environ["GH_REPO"] = saved_repo
+
+    # rows 10-11: the post hook is registered under PostToolUse AND PostToolUseFailure, on EVERY Bash call (r1 fold
+    # R1-H1: no `if`, so a push spelled without the word push still reaches it)
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text())
+
+    def entries(event, name):
+        return [(h.get("if"), h.get("timeout")) for grp in settings["hooks"].get(event, [])
+                if grp.get("matcher") == "Bash" for h in grp["hooks"]
+                if h.get("command") == f'bash "${{CLAUDE_PROJECT_DIR:-.}}"/.claude/hooks/run-hook.sh {name}']
+    case("T11 row 10: ONE PostToolUse Bash entry runs run-hook.sh ci-capacity-post.sh, with NO if",
+         entries("PostToolUse", "ci-capacity-post.sh"), [(None, 75)])
+    case("T11 row 11: the same wrapper is registered ONCE under PostToolUseFailure, with NO if, and the "
+         "ci-capacity-fail.sh entry is kept",
+         (entries("PostToolUseFailure", "ci-capacity-post.sh"), entries("PostToolUseFailure", "ci-capacity-fail.sh")),
+         ([(None, 75)], [(None, 60)]))
+    wrapper = ROOT / ".claude" / "hooks" / "ci-capacity-post.sh"
+    case("T11 row 10: the wrapper exists and passes stdin to --post-hook",
+         wrapper.exists() and "--post-hook" in wrapper.read_text(), True)
+
+    # row 24 (r1 fold R1-M1): a stdin pipe held OPEN: --post-hook still finishes within the bound and prints NOT RUN
+    t0 = time.monotonic()
+    proc = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--post-hook"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:                                                          # wait(), not communicate(): that CLOSES stdin
+        proc.wait(timeout=10)
+        secs, said = time.monotonic() - t0, proc.stdout.read().decode("utf-8", "replace")
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        secs, said = None, "killed after 10 s"
+    finally:
+        for f in (proc.stdin, proc.stdout, proc.stderr):
+            f.close()
+    case("T11 row 24: --post-hook with stdin held open exits within 8 s and prints a NOT RUN systemMessage",
+         (secs is not None and secs < 8, "NOT RUN" in said and "systemMessage" in said), (True, True))
+    shutil.rmtree(T, ignore_errors=True)
+
+
 def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Optional[float] = None,
          out=print) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--post-hook"]:
+        # r1 fold (R1-M1): bounded in bytes AND time; an unreadable stdin is a NOT RUN line, never a hang or silence
+        if stdin_text is None:
+            data, why = bounded_read.read_stream(sys.stdin)
+            stdin_text = None if data is None else data.decode("utf-8", "replace")
+        answer = _post_not_run(why) if stdin_text is None else \
+            post_hook(stdin_text, now=now, **({"run_of": lambda cwd: run} if run is not None else {}))
+        if answer:
+            out(answer)
+        return 0                                                 # a Post hook never blocks (Task 11)
     if argv[:1] in (["--hook"], ["--fail-hook"]):
         try:
             text = sys.stdin.read() if stdin_text is None else stdin_text
@@ -7334,7 +8509,7 @@ def main(argv=None, run: Run = None, stdin_text: Optional[str] = None, now: Opti
     if argv and argv[0] in ("--ask", "--release", "--bind", "--repair"):
         return _command(argv, os.getcwd(), run if run is not None else deadline_run(),
                         time.time() if now is None else now, os.environ.get(OVERRIDE) == "1", out)
-    print("usage: ci-capacity.py --status | --self-test | --hook | --fail-hook | --ask <kind> [--branch B] [--sha S] "
+    print("usage: ci-capacity.py --status | --self-test | --hook | --fail-hook | --post-hook | --ask <kind> [--branch B] [--sha S] "
           "[--holder H] [--run-id N] | --release <id> | --bind <id> --branch B --sha S | --repair | "
           "--overlap-verdict <log.jsonl>", file=sys.stderr)
     return 1                                                     # a usage error is "failed" (1), never CANNOT RUN (2)

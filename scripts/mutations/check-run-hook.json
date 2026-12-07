@@ -134,8 +134,8 @@
     "file": "scripts/check-run-hook.py",
     "edits": [
       [
-        "r.stderr, r.stdout)",
-        "r.stderr, \"\")"
+        "r.stderr, r.stdout, read(\".arg\"))",
+        "r.stderr, \"\", read(\".arg\"))"
       ]
     ],
     "expect": [

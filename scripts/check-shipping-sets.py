@@ -3021,6 +3021,11 @@ def _self_test_body() -> int:
         # = 389 / b4178ab9e8b90dc7. Gained: `check-stalled-work.py` -> `ci-capacity.py` (it loads the gate by path for
         # `gh_in_flight`, `heavy_in_flight` and the table's limit) ONLY — removing exactly that one pair from the live set
         # reproduces 388 / 291db4d3effb3c8a. Lost: 0.
+        # ⟳ 2026-12-06 backlog #811 S1b Task 11 (branch build-811-s1b-t11, PR #714, with its Phase 6 build): 389 + 3 =
+        # 392 / 7efa0f7fde86820b. Gained, diffed by hand against 1a16a92e's reader: `ci-capacity.py` ->
+        # `.claude/hooks/ci-capacity-post.sh` and -> `bounded_read.py` (the post hook's cases run the wrapper and the
+        # stdin read), and `ci-capacity.py` -> `.claude/hooks/run-hook.sh` (row 19 reads the launcher's alarm and its
+        # `git_clean` sites; row 31 runs it). Lost: 0.
         tracked_py =[f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -3032,7 +3037,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (389, "b4178ab9e8b90dc7", []))
+             (392, "7efa0f7fde86820b", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
