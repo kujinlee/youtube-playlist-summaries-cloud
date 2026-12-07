@@ -8350,10 +8350,87 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "                    side.write_text(fragment, encoding=\"utf-8\")",
-        "                    side.write_text(shell, encoding=\"utf-8\")"
+        "    _replace_into(side.with_name(side.name + \".fragment.html\"), fragment)\n",
+        "    _replace_into(side.with_name(side.name + \".fragment.html\"), shell)\n"
       ]
     ],
     "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes"
+  },
+  {
+    "name": "backlog #847 R1-H1: goal-tree's chrome check runs on the WHOLE fragment again (grows with the log)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    page_chrome.assert_wired(shell, \"goal-tree.py\")\n",
+        "    page_chrome.assert_wired(fragment, \"goal-tree.py\")\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-H1: goal-tree's chrome check (assert_wired) runs ONCE per build"
+  },
+  {
+    "name": "backlog #847 R1-M1: a build no longer writes the fragment beside the page (a stale one stays)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    side = out.with_suffix(\"\")\n    _replace_into(side",
+        "    side = out.with_suffix(\"\")\n    (lambda *_: None)(side"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-M1: on EVERY tray-less path"
+  },
+  {
+    "name": "backlog #847 R1-L2: the seam count accepts zero seams (`!= 1` -> `> 1`)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                if written.count(seam) != 1:\n",
+        "                if written.count(seam) > 1:\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L2: zero and two seams are each named as the seam count"
+  },
+  {
+    "name": "backlog #847 R1-L3: the served page is written in place, not renamed into place",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        os.replace(tmp, path)\n",
+        "        path.write_text(text, encoding=\"utf-8\")\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place"
+  },
+  {
+    "name": "backlog #847 R1-L3: the served page loses its mode (the temp file's 0600 kept)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        os.chmod(tmp, mode)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place"
+  },
+  {
+    "name": "backlog #847 R1-L3: brief-compose writes the SERVED path again, not a private one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(composed)]",
+        "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(out)]"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place"
+  },
+  {
+    "name": "backlog #847 R1-L3: the tray source scan no longer excludes the served goal-tree page (it re-lifts its own tray)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "find_source(None, exclude=out)",
+        "find_source(None, exclude=None)"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page"
   }
 ]
