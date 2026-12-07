@@ -5,3 +5,6 @@ The architecture review set a rule in advance: two behaviour defects in the rede
 - Apply round 5's lock-before-read fix with a test and a mutation, one more review half, then merge [recommended]
 - Merge as it is and file the race as a backlog row (it needs a reused process ID within 3 minutes plus a microsecond window)
 - Stop: park the branch and re-design how the hook learns that a watchdog is alive
+
+## Answer
+The owner chose the recommended option: apply round 5's lock-before-read fix with a test and a mutation, one more review half, then merge (selection card, 2026-12-07 07:13).
