@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-847-goal-tree-tray-r3-claude.md": "100644 d63f5001bb067a0bf9307cb39ff550f02215e253"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "9c468c863a1b0648c61e48f1279516f7ba5c0997",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-847-r3.txt",
+  "reason": "claude half filed: 9548 chars, names 9c468c863a1b",
+  "refused": false,
+  "review": "fix-847-goal-tree-tray-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-847-goal-tree-tray",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

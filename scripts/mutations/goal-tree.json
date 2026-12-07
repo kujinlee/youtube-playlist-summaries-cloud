@@ -4350,8 +4350,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    if why:\n        out.write_text(f\"<!doctype html><meta charset=utf-8>\"",
-        "    if True:\n        out.write_text(f\"<!doctype html><meta charset=utf-8>\""
+        "    if why:\n        # ⛔ backlog #847: SAID ON THE PAGE.",
+        "    if True:\n        # ⛔ backlog #847: SAID ON THE PAGE."
       ]
     ],
     "expect": [
@@ -8311,5 +8311,148 @@
       ]
     ],
     "expect": "⭐ R2-CX-M1: the running count's unit is the CHECKOUT — two listed items carrying ONE checkout are both listed and count once; two items on two checkouts count twice"
+  },
+  {
+    "name": "backlog #847: the timeline is NOT cut out of the compose input (the whole page composed)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    split = split_timeline(fragment)\n",
+        "    split = None\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847: the composer's input does NOT carry the timeline, so its size does not grow with the log (40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)"
+  },
+  {
+    "name": "backlog #847: the cut timeline is never spliced back into the composed page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "written.replace(seam, TIMELINE_BEGIN + cut + TIMELINE_END)",
+        "written"
+      ]
+    ],
+    "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), tray and every timeline entry included, the composer received NO timeline, and the fragment beside the page is this build's WHOLE one"
+  },
+  {
+    "name": "backlog #847: a tray-less page no longer says why on the page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{fragment[:body_at]}{say}{fragment[body_at:]}",
+        "{fragment}"
+      ]
+    ],
+    "expect": "⛔ backlog #847: a tray-less page says WHY on the page itself"
+  },
+  {
+    "name": "backlog #847: the fragment beside the page is left as the timeline-less shell",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    _replace_into(side.with_name(side.name + \".fragment.html\"), fragment)\n",
+        "    _replace_into(side.with_name(side.name + \".fragment.html\"), shell)\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), tray and every timeline entry included, the composer received NO timeline, and the fragment beside the page is this build's WHOLE one"
+  },
+  {
+    "name": "backlog #847 R1-H1: goal-tree's chrome check runs on the WHOLE fragment again (grows with the log)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    page_chrome.assert_wired(shell, \"goal-tree.py\")\n",
+        "    page_chrome.assert_wired(fragment, \"goal-tree.py\")\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-H1: goal-tree's chrome check (assert_wired) runs ONCE per build on an input that does NOT grow with the log (40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)"
+  },
+  {
+    "name": "backlog #847 R1-M1: a build no longer writes the fragment beside the page (a stale one stays)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    side = out.with_suffix(\"\")\n    _replace_into(side",
+        "    side = out.with_suffix(\"\")\n    (lambda *_: None)(side"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-M1: on EVERY tray-less path (rc 1, rc 0 with no tray, seam 0, seam 2, a timeout) the page says why, keeps the timeline, and the fragment beside it is THIS build's whole one, never a stale one"
+  },
+  {
+    "name": "backlog #847 R1-L2: the seam count accepts zero seams (`!= 1` -> `> 1`)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "                if written.count(seam) != 1:\n",
+        "                if written.count(seam) > 1:\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L2: zero and two seams are each named as the seam count"
+  },
+  {
+    "name": "backlog #847 R1-L3: the served page is written in place, not renamed into place",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        os.replace(tmp, path)\n",
+        "        path.write_text(text, encoding=\"utf-8\")\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it"
+  },
+  {
+    "name": "backlog #847 R1-L3: the served page loses its mode (the temp file's 0600 kept)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        os.chmod(tmp, mode)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it"
+  },
+  {
+    "name": "backlog #847 R1-L3: brief-compose writes the SERVED path again, not a private one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(composed), \"--exclude\"",
+        "\"--slug\", \"goal-tree\", \"--title\", PAGE_TITLE, \"--out\", str(out), \"--exclude\""
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it"
+  },
+  {
+    "name": "backlog #847 R1-L3 (Phase 6): brief-compose is run WITHOUT --exclude, so the served goal-tree page re-lifts its own tray",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"--out\", str(composed), \"--exclude\", str(out)]",
+        "\"--out\", str(composed)]"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree page being replaced; an empty served root is a tray-less page that says why, with this build's fragment"
+  },
+  {
+    "name": "backlog #847 R2-L1: a symlinked served page is replaced as the link itself (the link lost, its target stale)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    path = pathlib.Path(os.path.realpath(path))\n",
+        "    path = pathlib.Path(path)\n"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R2-L1: replacing a symlinked served page keeps the link and writes its target"
+  },
+  {
+    "name": "backlog #847 R3-M1 (Phase 6): a crashed brief-compose child's raw multi-line traceback becomes the page's reason",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "why = \"\" if r.returncode == 0 else _compose_reason(r.returncode, r.stderr, r.stdout)",
+        "why = \"\" if r.returncode == 0 else (r.stderr.strip() or r.stdout.strip())"
+      ]
+    ],
+    "expect": "⛔ backlog #847 R3-M1: a dangling or an unreadable candidate in the served root gives a tray-less page saying why in ONE line naming the error — never a raise, never no page"
   }
 ]
