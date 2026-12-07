@@ -2260,8 +2260,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "        if r.sha not in heads:  # row 5 (and row 7): not an open PR's head\n",
-        "        if False:  # row 5 (and row 7): not an open PR's head\n"
+        "            if not ours(p, r):  # row 5 (and row 7): not this open PR's head\n",
+        "            if False:  # row 5 (and row 7): not this open PR's head\n"
       ]
     ],
     "expect": [
@@ -2273,8 +2273,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "        if any(o.sha == r.sha and (o.created, o.id) > (r.created, r.id) for o in ci):  # row 6: a later run\n",
-        "        if False:  # row 6: a later run\n"
+        "            if any(ours(p, o) and (o.created, o.id) > (r.created, r.id) for o in ci):  # row 6: a later run for p\n",
+        "            if False:  # row 6: a later run for p\n"
       ]
     ],
     "expect": [
@@ -2312,8 +2312,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "    ci = [r for r in recent if r.workflow == cc.HEAVY_WORKFLOW]\n",
-        "    ci = list(recent)\n"
+        "if r.workflow == cc.HEAVY_WORKFLOW and r.event == \"pull_request\"]",
+        "if r.event == \"pull_request\"]"
       ]
     ],
     "expect": [
@@ -2383,6 +2383,45 @@
     ],
     "expect": [
       "811 T12 wiring: a recent query that cannot answer is ONE NOT RUN note naming why, never a silent clear"
+    ]
+  },
+  {
+    "name": "#811 T12 r1 F3: a later run of any event (a push) silences the line",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    ci = [r for r in recent if r.workflow == cc.HEAVY_WORKFLOW and r.event == \"pull_request\"]\n",
+        "    ci = [r for r in recent if r.workflow == cc.HEAVY_WORKFLOW]\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 r1 F3: a later PUSH run on the same sha does not silence it (it cannot supply the PR's check)"
+    ]
+  },
+  {
+    "name": "#811 T12 r1 F3: a run belongs to a PR by sha alone (another PR's run on that sha silences it)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "r.sha == p[\"headRefOid\"] and p[\"headRefName\"] in (r.branch, UNSAFE_REF)",
+        "r.sha == p[\"headRefOid\"]"
+      ]
+    ],
+    "expect": [
+      "811 T12 r1 F3: a later pull-request run of ANOTHER PR on the same sha does not silence it"
+    ]
+  },
+  {
+    "name": "#811 T12 r1 F3: a PR whose branch name was withheld is never matched",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "p[\"headRefName\"] in (r.branch, UNSAFE_REF)",
+        "p[\"headRefName\"] == r.branch"
+      ]
+    ],
+    "expect": [
+      "811 T12 row 4: a PR's branch name is shaped"
     ]
   }
 ]

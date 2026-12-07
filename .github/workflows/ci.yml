@@ -42,23 +42,31 @@ on:
   schedule:
     - cron: '30 8 * * *'
 
-# ⟳ backlog #811 S1b-2 (plan P9): every HEAVY run — a pull request's, or a `batch/**` push's — shares ONE group,
-# `ci-heavy`, so GitHub runs at most one of them and holds the next PENDING behind it. `cancel-in-progress` is FALSE:
-# in one shared group GitHub would cancel ANOTHER pull request's run. ⛔ THE GATE, NOT GITHUB, NOW CANCELS A REPLACED
-# PULL-REQUEST RUN (`scripts/ci-capacity.py --post-hook`, after the push that replaced it landed). The two conditions
-# are `is_heavy`'s in `scripts/ci-capacity.py`; its self-test (Task 12 rows 1-3) goes red if either side changes alone.
-# A pending heavy run is replaced by the next one in the group: a cancelled run on an open PR's head with nothing after
-# it is `check-stalled-work.py`'s OVER-CAPACITY re-run line.
-# ⛔ A PUSH TO MASTER IS NEVER CANCELLED (backlog #405 r1): cancelling it let a later docs-only merge (whose own sweep
-# is skipped) erase an earlier scripts merge's `verify` and full sweep with no signal, leaving that merge unmeasured.
-# It keeps today's key (the else-branch), outside the heavy group.
-# backlog #534: a `batch/**` push is a push too, so it is never cancelled either (cancel-in-progress is false).
+# ⟳ backlog #811 S1b-2 (plan P9): every HEAVY run from THIS repository — a same-repository pull request's, or a
+# `batch/**` push's — shares ONE group, `ci-heavy`, so GitHub RUNS at most one of them and holds the next PENDING behind
+# it. `cancel-in-progress` is FALSE: in one shared group GitHub would cancel ANOTHER pull request's RUNNING run. ⛔ THE
+# GATE, NOT GITHUB, NOW CANCELS A REPLACED PULL-REQUEST RUN (`scripts/ci-capacity.py --post-hook`, after the push that
+# replaced it landed). The conditions are `is_heavy`'s in `scripts/ci-capacity.py`; its self-test (Task 12 rows 1-3)
+# goes red if either side changes alone.
+# ⚠ RUNNING vs PENDING: `cancel-in-progress: false` spares only the RUNNING member. The group holds ONE pending run, and
+# the next run queued into it replaces (cancels) that pending one — a pending pull request's run or a pending
+# `batch/**` run alike. A cancelled run on an open PR's head with nothing after it is `check-stalled-work.py`'s
+# OVER-CAPACITY re-run line; a replaced `batch/**` run is `batch-ci.py status`'s NO VERDICT.
+# ⛔ A FORK'S PULL REQUEST IS NOT IN `ci-heavy` (#811 S1b Task 12 round 1 F1): in the shared group each of its queued
+# runs would replace the owner's PENDING run, so an outside contributor could keep cancelling them. The
+# `head.repo.full_name == github.repository` test sends a fork PR to the else-branch key, its own per-PR group, where
+# it replaces only its own pending run. The gate still COUNTS it as heavy (same runners; no head-repository field).
+# ⛔ A PUSH TO MASTER IS NEVER CANCELLED WHILE RUNNING (backlog #405 r1): cancelling it let a later docs-only merge (whose
+# own sweep is skipped) erase an earlier scripts merge's `verify` and full sweep with no signal, leaving that merge
+# unmeasured. It keeps today's key (the else-branch), outside the heavy group.
+# backlog #534: a `batch/**` push is a push too, so it is never cancelled while RUNNING either (cancel-in-progress is
+# false); a PENDING one is replaced as above.
 # ⟳ backlog #651: `github.event_name` IS IN THE ELSE-BRANCH'S KEY, as in `schema-gates.yml` — the schedule and a master
 # push share `github.ref`, and in one group the multi-hour nightly sweep would hold every master push PENDING
 # behind it, where a second push replaces (cancels) the first's pending run. Its own group, its own queue — and the
 # schedule is never in the heavy group, so it never holds a pull request's run either.
 concurrency:
-  group: ${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/batch/')) && 'ci-heavy' || format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
+  group: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || startsWith(github.ref, 'refs/heads/batch/')) && 'ci-heavy' || format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
   cancel-in-progress: false
 
 jobs:

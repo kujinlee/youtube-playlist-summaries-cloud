@@ -73,12 +73,20 @@ THE FIVE SIGNALS:
       the whole check; every other line is unchanged. ⚠ BOUND: a run whose status word is not among the five is
       not counted here (the gate still sees it in its recent 100).
       ⟳ #811 Task 12 (S1b-2): also an OVER-CAPACITY line per open PR whose head's newest `CI` pull-request run was
-      CANCELLED with no later `CI` run on that sha — nothing reports for that head, so the PR waits on a check that
-      will never come: re-run it (`gh run rerun`). Since S1b-2 the shared `ci-heavy` group never cancels, so such a
-      run was cancelled by hand or by the gate; the gate's own cancel (Task 11) moved the head and is silent. It is
-      read from ONE query of the newest `CI` runs (ci-capacity's `gh_recent`), with a share of the deadline of its
-      own (`RECENT_SHARE`); one that cannot answer is ONE NOTE `cancelled CI run check NOT RUN`, printed by the hook
-      even when nothing is stalled. ⚠ BOUND: a cancelled run older than the newest 100 `CI` runs is not seen.
+      CANCELLED with no later `CI` pull-request run FOR THAT PR (its head sha AND branch; round 1 F3 — a later
+      run of another event on that sha cannot supply the PR's check, and two PRs on one sha are two PRs) — nothing
+      reports for that head, so the PR waits on a check that will never come: re-run it (`gh run rerun`). The
+      shared `ci-heavy` group's `cancel-in-progress: false` spares only a RUNNING member: GitHub still REPLACES
+      (cancels) the group's one PENDING run when the next run is queued behind it, and a run may also be cancelled
+      by hand; the gate's own cancel (Task 11) moved the head and is silent. It is read from ONE query of the newest
+      `CI` runs (ci-capacity's `gh_recent`), with a share of the deadline of its own (`RECENT_SHARE`); one that
+      cannot answer is ONE NOTE `cancelled CI run check NOT RUN`, printed by the hook even when nothing is stalled.
+      ⚠ BOUND: a cancelled run older than the newest 100 `CI` runs is not seen.
+      ⚠ BOUND (round 1 F4): a FORK's pull request is not an own PR (`own_prs` drops cross-repository heads), so its
+      cancelled run gets no line. A fork's run is outside `ci-heavy` (ci.yml's same-repository guard): its own
+      per-PR group replaces only its own pending runs, never the owner's.
+      ⚠ BOUND (round 1 F7): a replaced `batch/**` run is not a PR's head, so it gets no line here —
+      `batch-ci.py status` reports it (NO VERDICT).
 
 ⛔ EVERY PRINTED STRING PASSES THROUGH `shape` (2026-10-30 r1, F1-F3). The repo is public: a branch
 name, a worktree path, a review file name and gh's error text can all be chosen by someone else, and
@@ -108,7 +116,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 287 cases
+    python3 scripts/check-stalled-work.py --self-test  # 290 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -801,21 +809,30 @@ def cancelled_facts(recent: list, prs_open: list) -> list[dict]:
     """PURE. The recent `CI` runs and the open PRs (`own_prs`) -> one `cancelled` fact per CI pull-request run that
     was CANCELLED on an open PR's head with no later CI run on that sha: nothing reports for that head now, and the
     PR waits on a check that will never come (#811 Task 12 rows 4-7). The gate's own cancel (Task 11) is not one: the
-    push that replaced the run moved the head. "Later" is the later (createdAt, id). Oldest first."""
+    push that replaced the run moved the head. "Later" is the later (createdAt, id). Oldest first.
+
+    ⟳ round 1 F3: a run belongs to a PR by its head (sha AND head branch), so two open PRs on one sha are two PRs,
+    and only a later `pull_request` CI run FOR THAT PR silences the line — a later push run on the same sha (or
+    another PR's run) cannot supply that PR's required check, so it never clears it. ⚠ BOUND: a PR whose branch name
+    `own_prs` withheld (not `[A-Za-z0-9_./-]{1,80}`) is matched by its head sha alone."""
     cc = ci_capacity()
-    heads = {p["headRefOid"]: p for p in prs_open if p.get("headRefOid")}
-    ci = [r for r in recent if r.workflow == cc.HEAVY_WORKFLOW]
+    ci = [r for r in recent if r.workflow == cc.HEAVY_WORKFLOW and r.event == "pull_request"]
+
+    def ours(p, r):  # the run is a pull-request run of PR p's head
+        return r.sha == p["headRefOid"] and p["headRefName"] in (r.branch, UNSAFE_REF)
     out = []
-    for r in ci:
-        if r.event != "pull_request" or r.status != "completed" or r.conclusion != "cancelled":
+    for p in prs_open:
+        if not p.get("headRefOid"):
             continue
-        if r.sha not in heads:  # row 5 (and row 7): not an open PR's head
-            continue
-        if any(o.sha == r.sha and (o.created, o.id) > (r.created, r.id) for o in ci):  # row 6: a later run
-            continue
-        pr = heads[r.sha]
-        out.append({"kind": "cancelled", "number": pr["number"], "branch": pr["headRefName"], "run": r.id,
-                    "sha": pr["headRefOid"], "created": r.created})
+        for r in ci:
+            if r.status != "completed" or r.conclusion != "cancelled":
+                continue
+            if not ours(p, r):  # row 5 (and row 7): not this open PR's head
+                continue
+            if any(ours(p, o) and (o.created, o.id) > (r.created, r.id) for o in ci):  # row 6: a later run for p
+                continue
+            out.append({"kind": "cancelled", "number": p["number"], "branch": p["headRefName"], "run": r.id,
+                        "sha": p["headRefOid"], "created": r.created})
     return sorted(out, key=lambda f: (f["created"], f["run"]))
 
 
@@ -2584,6 +2601,19 @@ def _self_test_body() -> int:
                        _cancelled([_cr(91), _cr(90, status="queued", conclusion="")])), ([], [T12_LINE]))
         check("811 T12 row 6: a later run of ANOTHER workflow on that sha does not silence it (it reports no CI)",
               lambda: _cancelled([_cr(91), _cr(92, workflow="Schema gates", conclusion="success", age=60)]), [T12_LINE])
+        # round 1 F3: only a later PULL-REQUEST run FOR THAT PR silences the line, and PRs are indexed by PR, not sha
+        check("811 T12 r1 F3: a later PUSH run on the same sha does not silence it (it cannot supply the PR's check)",
+              lambda: _cancelled([_cr(91), _cr(92, event="push", conclusion="success", age=60)]), [T12_LINE])
+        check("811 T12 r1 F3: two open PRs on ONE sha, each with its own cancelled run — two lines, one per PR",
+              lambda: [ln.split(":")[0] for ln in _cancelled(
+                  [_cr(91), _cr(95, branch="twin", age=300)],
+                  (CLEAN_ROW, dict(CLEAN_ROW, number=531, headRefName="twin")))],
+              ["OVER-CAPACITY ci       PR #530 other", "OVER-CAPACITY ci       PR #531 twin"])
+        check("811 T12 r1 F3: a later pull-request run of ANOTHER PR on the same sha does not silence it",
+              lambda: [ln.split(":")[0] for ln in _cancelled(
+                  [_cr(91), _cr(95, branch="twin", status="in_progress", conclusion="", age=60)],
+                  (CLEAN_ROW, dict(CLEAN_ROW, number=531, headRefName="twin")))],
+              ["OVER-CAPACITY ci       PR #530 other"])
         check("811 T12 row 7: the gate's own cancel — run cancelled on the old head, the push moved the head and its new "
               "run is in flight — is silent",
               lambda: _cancelled([_cr(91, sha=OLD_D, age=120), _cr(93, status="in_progress", conclusion="", age=60)]),

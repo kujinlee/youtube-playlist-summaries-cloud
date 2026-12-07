@@ -4761,8 +4761,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if GROUP_SHARED_NAME in c[\"group\"] and c[\"cancel-in-progress\"] == \"false\":\n",
-        "    if GROUP_SHARED_NAME in c[\"group\"]:\n"
+        "    if c[\"cancel-in-progress\"] != \"false\":\n        raise CannotRun(f\"ci.yml's concurrency block is neither",
+        "    if False:\n        raise CannotRun(f\"ci.yml's concurrency block is neither"
       ]
     ],
     "expect": [
@@ -4832,6 +4832,126 @@
     ],
     "expect": [
       "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
+  },
+  {
+    "name": "t12-r1-F1 the same-repository guard is not read (a fork PR joins ci-heavy)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "or (kind == \"same-repo-event\" and event == v and not fork)",
+        "or (kind == \"same-repo-event\" and event == v)"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)",
+      "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
+  },
+  {
+    "name": "t12-r1-F1 the same-repository guard is read inverted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "event == v and not fork)",
+        "event == v and fork)"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)",
+      "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
+  },
+  {
+    "name": "t12-r1-F1 the drift check drops the declared fork difference",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if in_group != (mine and not fork):\n",
+        "        if in_group != mine:\n"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)",
+      "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
+  },
+  {
+    "name": "t12-r1-F1 a run outside the group is given ci-heavy's key, not the per-ref else key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "else f\"ci-{HEAVY_WORKFLOW}-{event}-{ref}\"",
+        "else GROUP_SHARED_NAME.strip(\"'\")"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F1: a same-repository PR, a fork PR, a batch/ push, a master push and the schedule each map to their key"
+    ]
+  },
+  {
+    "name": "t12-r1-F2 a bare 'ci-heavy' group is accepted as shared",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if c[\"cancel-in-progress\"] != \"false\":\n",
+        "    if c[\"group\"] == GROUP_SHARED_NAME and c[\"cancel-in-progress\"] == \"false\":\n        return \"shared\"\n    if c[\"cancel-in-progress\"] != \"false\":\n"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F2: a bare 'ci-heavy' group (master and schedule join it) is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r1-F2 a condition naming an unmodeled event is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if (ev or same) and (ev or same).group(\"v\") not in _GROUP_EVENTS:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F2: an added pull_request_target condition (an event the grid does not model) is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r1-F2 the shared mode does not check the else-branch key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if other != GROUP_ELSE_KEY:\n        raise CannotRun(f\"ci.yml's group's else-branch is not today's key {GROUP_ELSE_KEY!r}: {other!r}\")\n    drift",
+        "    drift"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F2: an else-branch that is a constant (schedule and master share one key) is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r1-F2 a job-level concurrency block is ignored",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if nested:\n        raise CannotRun(f\"ci.yml has a job-level",
+        "    if False:\n        raise CannotRun(f\"ci.yml has a job-level"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F2: a job-level concurrency beside the shared workflow block is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r1-F5 the group's event condition is never in the group",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(kind == \"event\" and event == v)",
+        "(kind == \"event\" and False)"
+      ]
+    ],
+    "expect": [
+      "T12 row 2: a third condition in the group alone (every push) is drift"
     ]
   }
 ]
