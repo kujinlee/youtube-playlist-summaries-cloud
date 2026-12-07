@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 775 cases
+    python3 scripts/ci-capacity.py --self-test  # 800 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -830,6 +830,107 @@ def table_drift(table: dict, ci_text: str, strace_text: str) -> list:
         ("a strace-measure run", not_limited.get("a strace-measure run", {}).get("jobs"), strace_jobs(strace_text)),
     )
     return [f"{key}: table {want}, workflow {got}" for key, want, got in pairs if want != got]
+
+
+# THE GROUP SCAN (backlog #811 S1b Task 12, plan P9). Which `concurrency:` block ci.yml holds, read by a CLOSED line
+# scan like the trigger scans above: anything it does not model is CannotRun, never a guess. Like them its consumer is
+# this script's own self-test (Task 12 rows 1-3): it goes red on the pull request that edits the block or `is_heavy`
+# alone. `shared` is S1b's one heavy group behind the gate (the gate, not GitHub, cancels a replaced pull-request
+# run: Task 11's `--post-hook`); `per-pr` is the per-pull-request group it replaced.
+GROUP_SHARED_NAME = "'ci-heavy'"
+GROUP_PER_PR = "ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"
+GROUP_PER_PR_CANCEL = "${{ github.event_name == 'pull_request' }}"
+# Today's key for every run outside the heavy group (the schedule, a master push), as the expression's else-branch.
+GROUP_ELSE_KEY = "format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref)"
+_GROUP_EXPR = re.compile(r"^\$\{\{ \((?P<conds>[^()]*(?:\([^()]*\)[^()]*)*)\) && " + re.escape(GROUP_SHARED_NAME)
+                         + r" \|\| (?P<other>.+) \}\}$")
+_COND_EVENT = re.compile(r"^github\.event_name == '(?P<v>[a-z_]+)'$")
+_COND_REF = re.compile(r"^startsWith\(github\.ref, 'refs/heads/(?P<v>[A-Za-z0-9_./-]+)'\)$")
+
+
+def ci_concurrency(ci_text: str) -> dict:
+    """The workflow-level `concurrency:` block as {key: value text}: exactly one `concurrency:` line at column 0 with
+    no value, then exactly the keys `group` and `cancel-in-progress`, once each, at indent 2, each with a one-line
+    value. Anything else is CannotRun naming the line."""
+    found = [i for i, raw in enumerate(ci_text.splitlines()) if _code(raw).startswith("concurrency:")]
+    if len(found) != 1:
+        raise CannotRun(f"ci.yml has {len(found)} top-level `concurrency:` lines, not one")
+    lines = ci_text.splitlines()
+    if _code(lines[found[0]]) != "concurrency:":
+        raise CannotRun(f"ci.yml's concurrency line is not exactly `concurrency:`: {lines[found[0]].strip()!r}")
+    block = {}
+    for raw in lines[found[0] + 1:]:
+        code = _code(raw)
+        if not code.strip():
+            continue
+        if _indent(code) == 0:
+            break
+        m = re.match(r"^  (group|cancel-in-progress): (\S.*)$", code)
+        if not m or m.group(1) in block:
+            raise CannotRun(f"ci.yml's concurrency block holds a line the scan does not model: {code.strip()!r}")
+        block[m.group(1)] = m.group(2)
+    if set(block) != {"group", "cancel-in-progress"}:
+        raise CannotRun(f"ci.yml's concurrency block has the keys {sorted(block)}, not group and cancel-in-progress")
+    return block
+
+
+def ci_group_mode(ci_text: str) -> str:
+    """`shared` (S1b: the one heavy group, never cancelling), `per-pr` (the per-pull-request group before it), or
+    CannotRun for any other block."""
+    c = ci_concurrency(ci_text)
+    if GROUP_SHARED_NAME in c["group"] and c["cancel-in-progress"] == "false":
+        return "shared"
+    if c["group"] == GROUP_PER_PR and c["cancel-in-progress"] == GROUP_PER_PR_CANCEL:
+        return "per-pr"
+    raise CannotRun(f"ci.yml's concurrency block is neither the shared heavy group nor the per-pull-request one: "
+                    f"group {c['group']!r}, cancel-in-progress {c['cancel-in-progress']!r}")
+
+
+def _group_parts(ci_text: str) -> tuple:
+    """(conditions, else-branch) of the shared group's expression `${{ (A || B) && 'ci-heavy' || ELSE }}`. Each
+    condition is ("event", name) or ("branch-prefix", prefix); one the scan does not model is CannotRun."""
+    group = ci_concurrency(ci_text)["group"]
+    m = _GROUP_EXPR.match(group)
+    if not m:
+        raise CannotRun(f"ci.yml's group is not `${{{{ (conditions) && {GROUP_SHARED_NAME} || key }}}}`: {group!r}")
+    conds = []
+    for text in m.group("conds").split(" || "):
+        ev, ref = _COND_EVENT.match(text), _COND_REF.match(text)
+        if not (ev or ref):
+            raise CannotRun(f"ci.yml's group has a condition the scan does not model: {text!r}")
+        conds.append(("event", ev.group("v")) if ev else ("branch-prefix", ref.group("v")))
+    return conds, m.group("other")
+
+
+def ci_group_conditions(ci_text: str) -> list:
+    return _group_parts(ci_text)[0]
+
+
+def ci_group_else(ci_text: str) -> str:
+    return _group_parts(ci_text)[1]
+
+
+# The runs the agreement is asked about: every event ci.yml starts a run for, on the branch shapes `is_heavy` tells
+# apart (a schedule runs on the default branch only).
+_GROUP_GRID = tuple((ev, br) for ev in ("pull_request", "push") for br in ("feat", "master", "batch/x", "feat/batch/x")
+                    ) + (("schedule", "master"),)
+
+
+def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
+    """Each run of `_GROUP_GRID` that `heavy` (default `is_heavy`) and the group's conditions disagree on, as
+    `<event> <branch>: is_heavy X, group Y`. Empty means the gate's heavy definition and GitHub's heavy group are
+    one set; either side changing alone is drift (Task 12 row 2)."""
+    heavy = heavy or is_heavy
+    conds = ci_group_conditions(ci_text)
+    out = []
+    for event, branch in _GROUP_GRID:
+        ref = "refs/pull/1/merge" if event == "pull_request" else f"refs/heads/{branch}"
+        in_group = any((kind == "event" and event == v) or (kind == "branch-prefix" and ref.startswith(f"refs/heads/{v}"))
+                       for kind, v in conds)
+        mine = heavy(WorkflowRun(1, HEAVY_WORKFLOW, event, branch, "a" * 40, "in_progress", "", 0.0))
+        if mine != in_group:
+            out.append(f"{event} {branch}: is_heavy {mine}, group {in_group}")
+    return out
 
 
 # --- classify: which commands start a run (plan Task 3) ---------------------------------------------------
@@ -3862,6 +3963,7 @@ def _self_test_body(state, part=None) -> None:
 
     _task2_cases(case)
     _task10_cases(case)
+    _task12_cases(case)
     if part == "all":
         _task3_cases(case, part)
         _task4_cases(case, part)
@@ -7395,6 +7497,99 @@ def _task6_cases(case, part: str = "all") -> None:
          (pushes("1" * 40, "1" * 40), pushes("1" * 40, "2" * 40)), ((1, 2, True), (2, 4, True)))
 
     shutil.rmtree(T, ignore_errors=True)
+
+
+def _task12_cases(case) -> None:
+    """Task 12 rows 1-3 (S1b-2): the group scan against the repository's ci.yml and against edited copies of it. No
+    network; the real ci.yml is read from the checkout."""
+    ci_text = (WORKFLOWS / "ci.yml").read_text()
+
+    def attempt(fn, *args, **kw):
+        try:
+            return fn(*args, **kw)
+        except CannotRun as exc:
+            return f"CannotRun: {exc}"
+        except Exception as exc:                                    # a crash is red, named, never the suite's end
+            return f"NOT CannotRun: {type(exc).__name__}: {exc}"
+
+    shared = ("concurrency:\n  group: ${{ (github.event_name == 'pull_request' || startsWith(github.ref, "
+              "'refs/heads/batch/')) && 'ci-heavy' || " + GROUP_ELSE_KEY + " }}\n  cancel-in-progress: false\n")
+    per_pr = ("concurrency:\n  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}\n"
+              "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n")
+
+    def wf(block):
+        return "name: CI\non:\n  pull_request:\n# a comment\n" + block + "\njobs:\n  verify:\n    runs-on: x\n"
+
+    def cannot(text):
+        got = attempt(ci_group_mode, text)
+        return isinstance(got, str) and got.startswith("CannotRun: ")
+
+    # row 1: which group is installed
+    case("T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)", attempt(ci_group_mode, ci_text),
+         "shared")
+    case("T12 row 1: the shared block, alone in a workflow, is shared", attempt(ci_group_mode, wf(shared)), "shared")
+    case("T12 row 1: the per-pull-request block (before S1b-2) is per-pr", attempt(ci_group_mode, wf(per_pr)), "per-pr")
+    case("T12 row 1: the shared group with cancel-in-progress true is CannotRun (it would cancel another PR's run)",
+         cannot(wf(shared.replace("cancel-in-progress: false", "cancel-in-progress: true"))), True)
+    case("T12 row 1: the shared group with the per-pull-request cancel expression is CannotRun",
+         cannot(wf(shared.replace("cancel-in-progress: false", "cancel-in-progress: " + per_pr.split(": ", 2)[-1]
+                                  .strip()))), True)
+    case("T12 row 1: the per-pull-request group with cancel-in-progress false is CannotRun",
+         cannot(wf(per_pr.replace("${{ github.event_name == 'pull_request' }}", "false"))), True)
+    case("T12 row 1: no concurrency block is CannotRun", cannot(wf("")), True)
+    case("T12 row 1: two concurrency blocks are CannotRun", cannot(wf(shared + per_pr)), True)
+    case("T12 row 1: a third key in the block is CannotRun", cannot(wf(shared + "  queue: max\n")), True)
+    # the SAME valid group line twice: a scan that kept the last copy would still read per-pr, so only the
+    # duplicate check can refuse it (a second value like `x` would be refused by the mode check anyway)
+    case("T12 row 1: a group key given twice is CannotRun",
+         cannot(wf(per_pr.replace("  cancel", per_pr.splitlines()[1] + "\n  cancel"))), True)
+    case("T12 row 1: a block with no cancel-in-progress key is CannotRun",
+         cannot(wf(shared.replace("  cancel-in-progress: false\n", ""))), True)
+    case("T12 row 1: a `concurrency:` line with an inline value is CannotRun",
+         cannot(wf("concurrency: ci-heavy\n")), True)
+    case("T12 row 1: a group whose `'ci-heavy'` is only in a trailing comment is not shared (CannotRun)",
+         cannot(wf(per_pr.replace("github.ref }}\n", "github.ref }}  # 'ci-heavy'\n").replace(
+             "${{ github.event_name == 'pull_request' }}", "false"))), True)
+    case("T12 row 1: a job-level concurrency (indented) is not the workflow's: no block is CannotRun",
+         cannot(wf("").replace("    runs-on: x\n", "    runs-on: x\n    concurrency:\n      group: 'ci-heavy'\n")), True)
+
+    # row 2: the heavy definition and the group agree, at every run the grid asks about
+    case("T12 row 2: the repository's group conditions are pull_request and the batch/ ref",
+         attempt(ci_group_conditions, ci_text), [("event", "pull_request"), ("branch-prefix", "batch/")])
+    case("T12 row 2: is_heavy and the repository's group agree on every run of the grid",
+         attempt(heavy_group_drift, ci_text), [])
+    case("T12 row 2: the group's batch/ ref renamed alone (land/) is drift",
+         attempt(heavy_group_drift, ci_text.replace("'refs/heads/batch/'", "'refs/heads/land/'")),
+         ["push batch/x: is_heavy True, group False"])
+    case("T12 row 2: a third condition in the group alone (every push) is drift",
+         attempt(heavy_group_drift, ci_text.replace(
+             "github.event_name == 'pull_request' ||", "github.event_name == 'pull_request' || "
+             "github.event_name == 'push' ||")),
+         ["push feat: is_heavy False, group True", "push master: is_heavy False, group True",
+          "push feat/batch/x: is_heavy False, group True"])
+    case("T12 row 2: is_heavy changed alone (a schedule run counted heavy) is drift",
+         attempt(heavy_group_drift, ci_text, lambda r: is_heavy(r) or r.event == "schedule"),
+         ["schedule master: is_heavy True, group False"])
+    case("T12 row 2: is_heavy changed alone (a batch/ push no longer heavy) is drift",
+         attempt(heavy_group_drift, ci_text, lambda r: r.event == "pull_request" and r.workflow == HEAVY_WORKFLOW),
+         ["push batch/x: is_heavy False, group True"])
+    case("T12 row 2: a condition the scan does not model is CannotRun",
+         str(attempt(ci_group_conditions, ci_text.replace("startsWith(github.ref, 'refs/heads/batch/')",
+                                                      "contains(github.ref, 'batch')"))).startswith("CannotRun: "),
+         True)
+    case("T12 row 2: the per-pull-request group has no conditions to read: CannotRun",
+         str(attempt(ci_group_conditions, wf(per_pr))).startswith("CannotRun: "), True)
+
+    # row 3: the schedule and the master push keep today's keys
+    case("T12 row 3: the expression's else-branch is the format of workflow, event and ref",
+         attempt(ci_group_else, ci_text), GROUP_ELSE_KEY)
+    case("T12 row 3: an else-branch without the event (the schedule would share a master push's group) is seen",
+         attempt(ci_group_else, ci_text.replace("github.workflow, github.event_name, github.ref",
+                                                "github.workflow, github.ref")) == GROUP_ELSE_KEY, False)
+    case("T12 row 3: the else-branch's format IS the per-pull-request key, spelled as a format",
+         GROUP_ELSE_KEY.replace("format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref)",
+                                "ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"),
+         GROUP_PER_PR)
 
 
 def _task10_cases(case) -> None:

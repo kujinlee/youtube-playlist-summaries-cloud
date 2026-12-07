@@ -2725,6 +2725,7 @@ Plan `docs/superpowers/plans/2026-12-04-concurrency-capacity-gate.md`.
 
 - [x] **S1 — the capacity gate** (Tasks 1–9): `scripts/ci-capacity.py` + `.claude/hooks/ci-capacity.sh` refuse a heavy CI run past the limit; `check-stalled-work.py` reports OVER-CAPACITY; backlog #811's interim FRONT-PR rule replaced. Live check (Task 9 Step 7) is recorded in the S1 PR's merge note.
 - [ ] **S1b — GitHub's concurrency group behind the gate** (Tasks 10–12): Task 10 probe first.
+  - S1b-2 (Task 12) BUILT 2026-12-07 on branch `build-811-s1b-t12`, not yet merged: the shared `ci-heavy` group in `ci.yml` (`cancel-in-progress: false`) and the cancelled-run OVER-CAPACITY line. Task 13 still to come — S1b stays unticked.
 
 ## Sequence & status
 **M1 → M2 → M3**, Parking Lot after. Within M1: 1.2 + 1.3 can proceed in parallel with 1.1; 1.4 needs all

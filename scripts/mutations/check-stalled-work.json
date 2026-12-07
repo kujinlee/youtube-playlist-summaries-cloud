@@ -2254,5 +2254,135 @@
     "expect": [
       "811 T8 r1 L4: eight older DIRTY-NO-CI lines do not push OVER-CAPACITY past the hook's 8-line cap"
     ]
+  },
+  {
+    "name": "#811 T12 row 5: the cancelled-run test drops \"is the open pull request's head\"",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if r.sha not in heads:  # row 5 (and row 7): not an open PR's head\n",
+        "        if False:  # row 5 (and row 7): not an open PR's head\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 row 5: a cancelled run on a commit that is not the PR's head is silent"
+    ]
+  },
+  {
+    "name": "#811 T12 row 6: the cancelled-run test drops \"no later run on that sha\"",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if any(o.sha == r.sha and (o.created, o.id) > (r.created, r.id) for o in ci):  # row 6: a later run\n",
+        "        if False:  # row 6: a later run\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 row 6: a later run on the same head (in flight, or done) silences it"
+    ]
+  },
+  {
+    "name": "#811 T12 row 4: the cancelled-run line is not emitted",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        elif f[\"kind\"] == \"cancelled\":\n            out.append(cancelled_item(f, now))\n",
+        "        elif f[\"kind\"] == \"cancelled\":\n            pass\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 row 4: a cancelled CI pull-request run on an open PR's head, no later run on that sha — ONE line"
+    ]
+  },
+  {
+    "name": "#811 T12 row 4: any conclusion counts, not only cancelled",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        " or r.conclusion != \"cancelled\":\n",
+        ":\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 row 4: only a CANCELLED CI pull-request run counts — a failure, a push, another workflow, one still in flight are silent"
+    ]
+  },
+  {
+    "name": "#811 T12 row 6: a later run of any workflow silences it",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    ci = [r for r in recent if r.workflow == cc.HEAVY_WORKFLOW]\n",
+        "    ci = list(recent)\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 row 6: a later run of ANOTHER workflow on that sha does not silence it (it reports no CI)"
+    ]
+  },
+  {
+    "name": "#811 T12 row 6: later by createdAt only, no id tiebreak",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "(o.created, o.id) > (r.created, r.id)",
+        "o.created > r.created"
+      ]
+    ],
+    "expect": [
+      "811 T12 row 6: a later run is later by createdAt, then by id — same createdAt, a higher id silences"
+    ]
+  },
+  {
+    "name": "#811 T12 row 4: the cancelled line's age is not clamped at 0",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    return Item(\"OVER-CAPACITY\", \"ci\", max(0, int(now - f[\"created\"])),\n",
+        "    return Item(\"OVER-CAPACITY\", \"ci\", int(now - f[\"created\"]),\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 row 4: its age is since the run was created, and a future createdAt is 0"
+    ]
+  },
+  {
+    "name": "#811 T12 wiring: a recent read that cannot answer clears silently",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        return [], [f\"recent-unread:{exc}\"]\n",
+        "        return [], []\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 wiring: a recent query that cannot answer is ONE NOT RUN note naming why, never a silent clear"
+    ]
+  },
+  {
+    "name": "#811 T12 wiring: production never reads the recent runs",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    recent = gh_recent_runs if runs is gh_heavy_runs else _no_recent\n",
+        "    recent = _no_recent\n"
+      ]
+    ],
+    "expect": [
+      "811 T12 wiring: with NO recent=, main --hook asks gh ONE no-status run list and prints the line"
+    ]
+  },
+  {
+    "name": "#811 T12 wiring: a recent-unread note code is dropped by note_lines",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "c.startswith((\"agenda-unread:\", \"capacity-unread:\", \"recent-unread:\"))",
+        "c.startswith((\"agenda-unread:\", \"capacity-unread:\"))"
+      ]
+    ],
+    "expect": [
+      "811 T12 wiring: a recent query that cannot answer is ONE NOT RUN note naming why, never a silent clear"
+    ]
   }
 ]

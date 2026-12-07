@@ -4755,5 +4755,83 @@
     "expect": [
       "T11 row 34: _locked(deadline=0.3) over a lock held elsewhere raises CannotRun naming 0.3s within 3 s"
     ]
+  },
+  {
+    "name": "t12-row1 the scan accepts cancel-in-progress true as shared",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if GROUP_SHARED_NAME in c[\"group\"] and c[\"cancel-in-progress\"] == \"false\":\n",
+        "    if GROUP_SHARED_NAME in c[\"group\"]:\n"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the shared group with cancel-in-progress true is CannotRun (it would cancel another PR's run)"
+    ]
+  },
+  {
+    "name": "t12-row1 the per-pr mode ignores its cancel expression",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if c[\"group\"] == GROUP_PER_PR and c[\"cancel-in-progress\"] == GROUP_PER_PR_CANCEL:\n",
+        "    if c[\"group\"] == GROUP_PER_PR:\n"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the per-pull-request group with cancel-in-progress false is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-row1 two top-level concurrency lines read as one",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(found) != 1:\n        raise CannotRun(f\"ci.yml has {len(found)} top-level",
+        "    if len(found) < 1:\n        raise CannotRun(f\"ci.yml has {len(found)} top-level"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: two concurrency blocks are CannotRun"
+    ]
+  },
+  {
+    "name": "t12-row1 a block key given twice is kept, not refused",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not m or m.group(1) in block:\n",
+        "        if not m:\n"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: a group key given twice is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-row1 the block does not end at the next top-level line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if _indent(code) == 0:\n            break\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)"
+    ]
+  },
+  {
+    "name": "t12-row2 the group's branch-prefix condition is never in the group",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(kind == \"branch-prefix\" and ref.startswith(f\"refs/heads/{v}\"))",
+        "(kind == \"branch-prefix\" and False)"
+      ]
+    ],
+    "expect": [
+      "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
   }
 ]
