@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 147 cases
+    python3 scripts/agent-watchdog.py --self-test  # 155 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -27,7 +27,13 @@ answers "polling"; watches answers "watching what". No fact about a process is r
 (5 s) after it, with a window of at most QUIET_MIN, naming that worktree's realpath exactly, whose `<pid>.lock` a
 non-blocking SHARED probe finds held (`beat_held`). The kernel drops the lock when the holder dies, however it dies,
 so a crash leaves a heartbeat that covers nothing at once. The read is bounded (r2 H2): a capped scandir,
-non-blocking opens of regular files only, the hook's one deadline. Both files are removed on exit. A heartbeat that
+non-blocking opens of regular files only, the hook's one deadline. Both files are removed on exit; a watchdog
+killed by SIGKILL cannot, so (backlog #865) EVERY POLL a watchdog first sweeps the pairs whose lock it can TAKE and
+whose heartbeat no hook could still accept (`sweep_beats`, at most BEAT_SWEEP_MAX entries). In the watchdog, not the
+Stop hook: the hook stays a read-only probe inside its deadline, and a heartbeat only matters while some watchdog
+lives — and that one sweeps. At every poll, not only at start: a long-lived watchdog would otherwise let crashes
+pile up for its whole life. Bound: a pair is swept ~4 polls after its crash, so a live heartbeat can still be
+hidden by ~128 watchdogs crashing within those minutes. A heartbeat that
 cannot be written, or a lock that cannot be taken (no heartbeat is then written), is said once on stderr; the
 watchdog still watches, and takes the lock again at the next poll.
 Bounds: the threat is accident, not an adversary — a process of this user that deliberately holds a `<pid>.lock`
@@ -431,6 +437,14 @@ BEAT_MAX_FILES = 256      # directory ENTRIES scanned (r2 H2), not heartbeats: t
 # rewrites during that pass (at most LEDGER_BUDGET_S, 4 s) stamps up to 4 s later. 5 s covers that and nothing more;
 # a beat further ahead was written by a wrong clock or by hand, and refusing it can only block a stop once.
 BEAT_SKEW_S = 5.0
+# backlog #865: every poll, a watchdog SWEEPS the pairs crashed watchdogs left (`sweep_beats`). Each sweep scans at most
+# this many directory ENTRIES (a cost bound: one poll's sweep is at most this many lstat/open/flock calls); a
+# directory larger still is cleared over successive polls, since every pair removed leaves the scan.
+BEAT_SWEEP_MAX = 4 * BEAT_MAX_FILES
+# A dead pair is swept only once its heartbeat is so far outside the freshness window that NO Stop-hook read near
+# this moment could accept it (`sweep_beats` says why). 30 s is far above the hook's own lead (BEAT_SKEW_S) and a
+# sweep's length; it delays the removal of a just-crashed pair by at most BEAT_FRESH_S + 30 s, i.e. ~4 polls.
+BEAT_SWEEP_MARGIN_S = 30.0
 
 
 def beat_dir(main: str) -> str:
@@ -552,6 +566,86 @@ def _read_beat(directory: str, name: str) -> "object | None":
         return None
     finally:
         os.close(fd)
+
+
+def _beat_young(doc: "object", now: float) -> bool:
+    """backlog #865: could a Stop-hook read near `now` still accept this heartbeat's stamp? True for a JSON object
+    whose finite `updated_at` lies within the freshness window widened by BEAT_SWEEP_MARGIN_S on both sides; anything
+    else (unreadable, not an object, no finite stamp, long stale, far in the future) the hook rejects whatever it
+    holds, so it is not young."""
+    at = doc.get("updated_at") if isinstance(doc, dict) else None
+    return (isinstance(at, (int, float)) and math.isfinite(at)
+            and -BEAT_SKEW_S - BEAT_SWEEP_MARGIN_S <= now - at <= BEAT_FRESH_S + BEAT_SWEEP_MARGIN_S)
+
+
+def _unlink_entry(path: str) -> None:
+    """Remove `path` if it is a regular file or a symlink (never followed); anything else, or nothing, is left."""
+    try:
+        if stat.S_ISREG(os.lstat(path).st_mode) or stat.S_ISLNK(os.lstat(path).st_mode):
+            os.unlink(path)
+    except OSError:
+        pass
+
+
+def sweep_beats(directory: str, own_pid: int, wall_now: float, flock=fcntl.flock, between=None) -> int:
+    """backlog #865: remove the `<pid>.json` / `.<pid>.json.tmp` / `<pid>.lock` a CRASHED watchdog left; -> pairs
+    removed. Without it a watchdog killed by SIGKILL leaves both files for ever, and past ~128 of them a live
+    watchdog's heartbeat may fall outside the Stop hook's BEAT_MAX_FILES scan, so every stop blocks.
+    THE RULE — a pair is removed only by a process that HOLDS its lock: for each `<pid>.lock` entry (not this
+    watchdog's own pid), the regular file is opened (never through a link, never created) and an EXCLUSIVE
+    NON-BLOCKING flock taken on it. Refused (a live watchdog holds it, or a Stop hook is probing it) -> left. Taken ->
+    its holder is dead (the kernel drops a dead holder's lock), and while the sweeper holds it no watchdog can write
+    that `<pid>.json` (every write is made under the lock). Then, under the lock:
+      * the PATH must still name the inode locked (`os.path.samestat`): an exiting watchdog unlinks its lock and a
+        new one under the reused pid may create another — locking the orphaned inode proves nothing about the path;
+      * the heartbeat must NOT be young (`_beat_young`). Why: the Stop hook's SHARED probe reads the sweeper's
+        exclusive lock as HELD, so a fresh dead heartbeat read in that instant would be credited as a watcher. A
+        heartbeat the hook would reject anyway cannot be. A just-crashed pair is therefore left until a later poll.
+    Only then are the json, the temp file and the lock unlinked, in that order: the lock last, so every removal is
+    made while the path still names the lock the sweeper holds and no watchdog under that pid can write. Every
+    failure leaves the entry; nothing raises (a directory that cannot be listed sweeps nothing): it only tidies.
+    A watchdog starting under a dead pid in the instant the sweeper holds that lock fails to take it, says
+    `heartbeat NOT WRITTEN` once, and takes it at its next poll — a stop may block once, never pass falsely.
+    Bounds: at most BEAT_SWEEP_MAX directory entries scanned per call; a `<pid>.json` with NO `<pid>.lock` beside it
+    is not swept (no watchdog leaves one: the lock is taken before the first write and unlinked after the json)."""
+    between = (lambda _d, _p: None) if between is None else between
+    pids: "list[int]" = []
+    try:
+        with os.scandir(directory) as it:
+            for k, e in enumerate(it, 1):
+                stem, dot, ext = e.name.partition(".")
+                if ext == "lock" and dot and stem.isdigit() and stem.isascii() and int(stem) != own_pid:
+                    pids.append(int(stem))
+                if k >= BEAT_SWEEP_MAX:
+                    break
+    except OSError:
+        return 0
+    removed = 0
+    for pid in pids:
+        lock_path = os.path.join(directory, f"{pid}.lock")
+        fd = _open_regular(lock_path)
+        if fd is None:
+            continue
+        try:
+            between(directory, pid)
+            try:
+                flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                continue
+            try:
+                if not os.path.samestat(os.fstat(fd), os.lstat(lock_path)):
+                    continue
+            except OSError:
+                continue
+            if _beat_young(_read_beat(directory, f"{pid}.json"), wall_now):
+                continue
+            _unlink_entry(os.path.join(directory, f"{pid}.json"))
+            _unlink_entry(os.path.join(directory, f".{pid}.json.tmp"))
+            _unlink_entry(lock_path)
+            removed += 1
+        finally:
+            os.close(fd)
+    return removed
 
 
 def fresh_watches(directory: str, now: float, deadline: "float | None" = None, clock=time.monotonic,
@@ -716,6 +810,7 @@ def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep
             try:
                 d = beats if beats is not None else beat_dir(main_dir or _default_main())
                 lock_path = os.path.join(d, f"{pid}.lock")
+                sweep_beats(d, pid, wall())   # backlog #865: every poll, before this watchdog's own beat
                 if lock_fd is None or not _holds(lock_fd, lock_path):
                     if lock_fd is not None:
                         os.close(lock_fd)
@@ -2225,6 +2320,196 @@ def _self_test_body() -> int:
     rc, minutes, out, err = w.run("10", f"build-x={wa}")
     case("#848 a heartbeat that cannot be written is said ONCE on stderr; the watchdog still watches and reports",
          (rc, err.count("heartbeat NOT WRITTEN")), (1, 1))
+
+    # --- backlog #865: crashed watchdogs' pairs are SWEPT, so they cannot hide a live heartbeat from the scan --------
+    crash_src = ("import fcntl, json, os, sys, time\n"
+                 "d, base, n, at = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4])\n"
+                 "keep = []\n"
+                 "for p in range(base, base + n):\n"
+                 "    fd = os.open(os.path.join(d, f'{p}.lock'), os.O_RDWR | os.O_CREAT, 0o600)\n"
+                 "    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                 "    keep.append(fd)\n"
+                 "    with open(os.path.join(d, f'{p}.json'), 'w') as fh:\n"
+                 "        json.dump({'pid': p, 'quiet_min': 30, 'updated_at': at, 'watches': ['/w/dead']}, fh)\n"
+                 "print('ready', flush=True)\n"
+                 "time.sleep(120)\n")
+
+    def crash_watchdogs(d, base, n, at, per=75):
+        """`n` leftover pairs in `d`, each written by a REAL child holding its `<pid>.lock`, every child then killed
+        with SIGKILL. -> how many children said ready. `per` pairs a child (macOS's soft limit is 256 descriptors)."""
+        os.makedirs(d, exist_ok=True)
+        kids = [_sp.Popen([sys.executable, "-c", crash_src, d, str(b), str(min(per, base + n - b)), repr(at)],
+                          stdin=_sp.DEVNULL, stdout=_sp.PIPE, stderr=_sp.DEVNULL, text=True)
+                for b in range(base, base + n, per)]
+        try:
+            said = sum(k.stdout.readline().strip() == "ready" for k in kids)
+        finally:
+            for k in kids:
+                k.kill()
+                k.wait()
+                k.stdout.close()
+        return said
+
+    def last_order(own):
+        """The Stop hook's WORST directory order: os.scandir yields `own`'s entries after every other one."""
+        real = os.scandir
+
+        class _Last:
+            def __init__(self, d):
+                self.es = sorted(real(d), key=lambda e: e.name.startswith(f"{own}."))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def __iter__(self):
+                return iter(self.es)
+        return real, _Last
+
+    w = World()
+    wa, _ = w.wt("wa")
+    s865_ready = crash_watchdogs(w.beats, 500000, 300, w.t0 - 600)   # crashed ten minutes before this one starts
+    s865_seen: list = []
+
+    def s865_stop():
+        real, last = last_order(4242)
+        os.scandir = last
+        try:
+            s865_seen.append(refused(fresh_watches, w.beats, w.t))
+        finally:
+            os.scandir = real
+    w.on(1, s865_stop)
+    rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    case("⭐ #865 FAILS-IF: after 300 watchdogs crashed (SIGKILL, both files left), a LIVE watchdog's fresh heartbeat "
+         "still lets a stop through — even when the directory lists its entries LAST — and the leftovers are gone",
+         (s865_ready, rc, s865_seen, len(os.listdir(w.beats))), (4, 1, [{os.path.realpath(wa)}], 0))
+
+    old_at = 4_000_000_000.0 - 3600   # an hour stale: only the LOCK can keep these files
+    s2 = tempfile.mkdtemp(prefix="wd865-live-")
+    live = _sp.Popen([sys.executable, "-c",
+                      "import fcntl, os, sys, time\n"
+                      "fd = os.open(os.path.join(sys.argv[1], f'{os.getpid()}.lock'), os.O_RDWR | os.O_CREAT, 0o600)\n"
+                      "fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                      "print('ready', flush=True)\n"
+                      "time.sleep(120)\n", s2],
+                     stdin=_sp.DEVNULL, stdout=_sp.PIPE, stderr=_sp.DEVNULL, text=True)
+    try:
+        s2_ready = live.stdout.readline().strip()
+        Path(s2, f"{live.pid}.json").write_text(json.dumps({"pid": live.pid, "quiet_min": 30, "updated_at": old_at,
+                                                            "watches": ["/w/live"]}))
+        s2_alive = (refused(sweep_beats, s2, 1, 4_000_000_000.0), sorted(os.listdir(s2)))
+        live.kill()
+        live.wait()
+        s2_dead = (refused(sweep_beats, s2, 1, 4_000_000_000.0), sorted(os.listdir(s2)))
+    finally:
+        if live.poll() is None:
+            live.kill()
+            live.wait()
+        live.stdout.close()
+    case("⭐ #865 sweep: a LIVE watchdog's <pid>.lock and <pid>.json are never removed, however stale its heartbeat; "
+         "killed with SIGKILL, the same pair is (the control)",
+         (s2_ready, s2_alive, s2_dead),
+         ("ready", (0, sorted([f"{live.pid}.json", f"{live.pid}.lock"])), (1, [])))
+
+    def pair(d, p, at=old_at, lock=True, beat=True):
+        if lock:
+            Path(d, f"{p}.lock").write_text("")
+        if beat:
+            Path(d, f"{p}.json").write_text(json.dumps({"pid": p, "quiet_min": 30, "updated_at": at,
+                                                       "watches": [f"/w/{p}"]}))
+
+    s3 = tempfile.mkdtemp(prefix="wd865-race-")
+    pair(s3, 6001)
+    s3_fds: list = []
+
+    def s3_takes(d, p):
+        s3_fds.append(os.open(os.path.join(d, f"{p}.lock"), os.O_RDWR))
+        fcntl.flock(s3_fds[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    try:
+        s3_got = (refused(sweep_beats, s3, 1, 4_000_000_000.0, fcntl.flock, s3_takes), sorted(os.listdir(s3)))
+    finally:
+        for fd in s3_fds:
+            os.close(fd)
+    case("⭐ #865 sweep race: a lock TAKEN by another holder after the sweeper opened it and before it locks leaves "
+         "both files", s3_got, (0, ["6001.json", "6001.lock"]))
+    s4 = tempfile.mkdtemp(prefix="wd865-swap-")
+    pair(s4, 6002)
+    s4_fds: list = []
+
+    def s4_new_watchdog(d, p):
+        """The dead holder's lock was unlinked and a NEW watchdog under the reused pid made its own and wrote."""
+        os.unlink(os.path.join(d, f"{p}.lock"))
+        s4_fds.append(hold_beat(d, p))
+        pair(d, p, lock=False)
+
+    try:
+        s4_got = (refused(sweep_beats, s4, 1, 4_000_000_000.0, fcntl.flock, s4_new_watchdog), sorted(os.listdir(s4)),
+                  beat_held(s4, 6002))
+    finally:
+        for fd in s4_fds:
+            os.close(fd)
+    case("⭐ #865 sweep race: the sweeper TAKES the lock on an inode whose path a new watchdog under the reused pid has "
+         "since replaced — the new watchdog's lock and heartbeat are left",
+         s4_got, (0, ["6002.json", "6002.lock"], True))
+    now865 = 4_000_000_000.0
+    s5 = tempfile.mkdtemp(prefix="wd865-age-")
+    pair(s5, 6010, at=now865 - BEAT_FRESH_S)                              # young: a hook could still accept it
+    pair(s5, 6011, at=now865 + BEAT_SKEW_S)                               # young, ahead
+    pair(s5, 6012, at=now865 - BEAT_FRESH_S - BEAT_SWEEP_MARGIN_S - 1)    # stale past the margin
+    pair(s5, 6013, at=now865 + BEAT_SKEW_S + BEAT_SWEEP_MARGIN_S + 1)     # far in the future
+    pair(s5, 6014, beat=False)                                            # a lock alone
+    Path(s5, "6014.json.junk").write_text("")
+    pair(s5, 6015, lock=False)                                            # a heartbeat alone
+    pair(s5, 6016)                                                        # this sweeper's OWN pid
+    Path(s5, ".6012.json.tmp").write_text("{")
+    s5_n = refused(sweep_beats, s5, 6016, now865)
+    case("⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read "
+         "as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's "
+         "own pid stay",
+         (s5_n, sorted(os.listdir(s5))),
+         (3, sorted(["6010.json", "6010.lock", "6011.json", "6011.lock", "6014.json.junk", "6015.json", "6016.json",
+                     "6016.lock"])))
+    s6 = tempfile.mkdtemp(prefix="wd865-link-")
+    s6_real = tempfile.mkdtemp(prefix="wd865-linkreal-")
+    pair(s6_real, 6020)
+    os.symlink(os.path.join(s6_real, "6020.lock"), os.path.join(s6, "6020.lock"))
+    pair(s6, 6020, lock=False)
+    case("#865 sweep: a <pid>.lock that is a SYMLINK is never followed — it and its target are left",
+         (refused(sweep_beats, s6, 1, now865), sorted(os.listdir(s6)), sorted(os.listdir(s6_real))),
+         (0, ["6020.json", "6020.lock"], ["6020.json", "6020.lock"]))
+    s7 = tempfile.mkdtemp(prefix="wd865-many-")
+    for k in range(BEAT_SWEEP_MAX + 40):
+        Path(s7, f"junk{k}").write_text("x")
+    s7_pulled = {"n": 0}
+    real_scandir = os.scandir
+
+    class _Counted7:
+        def __init__(self, it):
+            self.it = it
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.it.close()
+
+        def __iter__(self):
+            for e in self.it:
+                s7_pulled["n"] += 1
+                yield e
+
+    os.scandir = lambda d: _Counted7(real_scandir(d))
+    try:
+        refused(sweep_beats, s7, 1, now865)
+    finally:
+        os.scandir = real_scandir
+    case("#865 sweep: one sweep scans at most BEAT_SWEEP_MAX directory entries (its cost bound)",
+         0 < s7_pulled["n"] <= BEAT_SWEEP_MAX, True)
+    case("#865 sweep: a heartbeat directory that does not exist sweeps nothing and raises nothing",
+         refused(sweep_beats, os.path.join(s7, "missing"), 1, now865), 0)
 
     if skipped:
         print(f"\n⚠ {skipped} case(s) SKIPPED — NOT RUN (the [SKIP] lines above); not counted as passed")

@@ -1787,5 +1787,110 @@
     "expect": [
       "#848 R5 fresh_watches: a heartbeat named by a non-ASCII digit (str.isdigit but not int) is no heartbeat, never a crash of the Stop hook's read"
     ]
+  },
+  {
+    "name": "#865: the watchdog never sweeps (the crashed watchdogs' pairs hide a live heartbeat)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "sweep_beats(d, pid, wall())   # backlog #865",
+        "None   # backlog #865"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 FAILS-IF: after 300 watchdogs crashed (SIGKILL, both files left), a LIVE watchdog's fresh heartbeat still lets a stop through — even when the directory lists its entries LAST — and the leftovers are gone"
+    ]
+  },
+  {
+    "name": "#865: the sweep removes a pair without taking its lock",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            except OSError:\n                continue",
+        "pass\n            except OSError:\n                continue"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a LIVE watchdog's <pid>.lock and <pid>.json are never removed, however stale its heartbeat; killed with SIGKILL, the same pair is (the control)",
+      "⭐ #865 sweep race: a lock TAKEN by another holder after the sweeper opened it and before it locks leaves both files"
+    ]
+  },
+  {
+    "name": "#865: the sweep trusts the lock it took on an inode the path no longer names",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if not os.path.samestat(os.fstat(fd), os.lstat(lock_path)):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep race: the sweeper TAKES the lock on an inode whose path a new watchdog under the reused pid has since replaced — the new watchdog's lock and heartbeat are left"
+    ]
+  },
+  {
+    "name": "#865: the sweep removes a dead pair whose heartbeat a hook could still accept",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if _beat_young(_read_beat(directory, f\"{pid}.json\"), wall_now):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's own pid stay"
+    ]
+  },
+  {
+    "name": "#865: the sweep's margin is negative (a heartbeat inside the freshness window is swept)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "BEAT_SWEEP_MARGIN_S = 30.0",
+        "BEAT_SWEEP_MARGIN_S = -1.0"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's own pid stay"
+    ]
+  },
+  {
+    "name": "#865: the sweep removes the sweeper's own pid",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        " and int(stem) != own_pid",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's own pid stay"
+    ]
+  },
+  {
+    "name": "#865: the dead temp file is left",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "_unlink_entry(os.path.join(directory, f\".{pid}.json.tmp\"))",
+        "None"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's own pid stay"
+    ]
+  },
+  {
+    "name": "#865: the sweep's scan is not capped",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if k >= BEAT_SWEEP_MAX:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "#865 sweep: one sweep scans at most BEAT_SWEEP_MAX directory entries (its cost bound)"
+    ]
   }
 ]
