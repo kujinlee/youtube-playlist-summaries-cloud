@@ -464,7 +464,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    if (root / \"node_modules\").is_dir():\n",
+        "    if not missing:\n",
         "    if True:\n"
       ]
     ],
@@ -524,6 +524,97 @@
     ],
     "expect": [
       "`main` hands NODE_SUITES to the audit (backlog #869)"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: the probe is the directory again (an empty node_modules reads the node suites red)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    missing = [p for p in packages if not (root / \"node_modules\" / p / \"package.json\").is_file()]\n",
+        "    missing = [] if (root / \"node_modules\").is_dir() else list(packages)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules EMPTY: the node suite is NOT RUN by name, naming each missing package (backlog #869 r1)"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: only typescript is probed (a partial npm ci reads the node suites red)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "NODE_PACKAGES = (\"typescript\", \"markdown-it\", \"jsdom\")\n",
+        "NODE_PACKAGES = (\"typescript\",)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules holding only typescript: the node suite is NOT RUN by name, naming each missing package (backlog #869 r1)"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: a name dropped from NODE_SUITES (the hand-kept list drifts)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    \"check-shipping-sets.py\",\n    \"transcript_browser.py\",\n})\n",
+        "    \"check-shipping-sets.py\",\n})\n"
+      ]
+    ],
+    "expect": [
+      "⭐ NODE_SUITES drift: the pinned suites the node marker finds, less NODE_BINARY_ONLY, EQUAL NODE_SUITES"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: the agreement line prints beside a red suite",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        if not problems:\n            print(f\"{agreed} suite(s)",
+        "        if True:\n            print(f\"{agreed} suite(s)"
+      ]
+    ],
+    "expect": [
+      "backlog #869: the agreement line — absent beside a red suite; 0 ran says so; 2 ran says 2"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: the agreement line claims agreement when nothing ran",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                  if agreed else \"no suite ran",
+        "                  if True else \"no suite ran"
+      ]
+    ],
+    "expect": [
+      "backlog #869: the agreement line — absent beside a red suite; 0 ran says so; 2 ran says 2"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: the agreement line goes to stdout, away from the NOT RUN list",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "nothing here agrees or disagrees:\", file=sys.stderr)\n",
+        "nothing here agrees or disagrees:\")\n"
+      ]
+    ],
+    "expect": [
+      "backlog #869: one suite TIMED OUT, one agreed — the line counts 1, on stderr with the NOT RUN list"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: a timed-out suite is counted as agreeing",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    agreed = sum(o is None for o in outcomes)\n",
+        "    agreed = len(outcomes)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #869: one suite TIMED OUT, one agreed — the line counts 1, on stderr with the NOT RUN list"
     ]
   }
 ]
