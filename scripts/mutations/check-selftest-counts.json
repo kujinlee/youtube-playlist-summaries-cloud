@@ -427,8 +427,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs)",
-        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only)"
+        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs,\n",
+        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only,\n"
       ]
     ],
     "expect": [
@@ -458,5 +458,189 @@
       ]
     ],
     "expect": "⭐ a suite that exits 4 is CANNOT RUN (exit 2), naming NOT RUN and its count (explain wave 1 Task 8)"
+  },
+  {
+    "name": "backlog #869: node suites run even without node_modules (the false-red accusation returns)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    if not missing:\n",
+        "    if True:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules ABSENT: the node suite is NOT RUN by name, never run and never red (backlog #869)"
+    ]
+  },
+  {
+    "name": "backlog #869: node suites are skipped even WITH node_modules (the node half never checked)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        return names, []\n",
+        "        return [n for n in names if n not in node_suites], []\n"
+      ]
+    ],
+    "expect": [
+      "node_modules PRESENT: the node suite runs and is judged like any other"
+    ]
+  },
+  {
+    "name": "backlog #869: the skipped node half is dropped, not reported (a silent pass)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    cannot.extend(not_run)\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules ABSENT: the node suite is NOT RUN by name, never run and never red (backlog #869)",
+      "…and the whole run still exits 2 (NOT RUN), never a pass"
+    ]
+  },
+  {
+    "name": "backlog #869: the Python half is skipped too (loses its verdict)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    return ([n for n in names if n not in node_suites],\n",
+        "    return ([],\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules ABSENT: the node suite is NOT RUN by name, never run and never red (backlog #869)",
+      "…and the Python half keeps its verdict: a drifting Python suite is still a problem, by name"
+    ]
+  },
+  {
+    "name": "backlog #869: main never hands NODE_SUITES to the audit",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                             node_suites=NODE_SUITES)\n",
+        "                             node_suites=frozenset())\n"
+      ]
+    ],
+    "expect": [
+      "`main` hands NODE_SUITES to the audit (backlog #869)"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: the probe is the directory again (an empty node_modules reads the node suites red)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    missing = [p for p in packages if not (root / \"node_modules\" / p / \"package.json\").is_file()]\n",
+        "    missing = [] if (root / \"node_modules\").is_dir() else list(packages)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules EMPTY: the node suite is NOT RUN by name, naming each missing package (backlog #869 r1)"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: only typescript is probed (a partial npm ci reads the node suites red)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "NODE_PACKAGES = (\"typescript\", \"markdown-it\", \"jsdom\")\n",
+        "NODE_PACKAGES = (\"typescript\",)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules holding only typescript: the node suite is NOT RUN by name, naming each missing package (backlog #869 r1)"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: a name dropped from NODE_SUITES (the hand-kept list drifts)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    \"check-shipping-sets.py\",\n    \"transcript_browser.py\",\n})\n",
+        "    \"check-shipping-sets.py\",\n})\n"
+      ]
+    ],
+    "expect": [
+      "⭐ NODE_SUITES drift: the pinned suites the node marker finds, less NODE_BINARY_ONLY, EQUAL NODE_SUITES"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: the agreement line prints beside a red suite",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        if not problems:\n            print(f\"{agreed} suite(s)",
+        "        if True:\n            print(f\"{agreed} suite(s)"
+      ]
+    ],
+    "expect": [
+      "backlog #869: the agreement line — absent beside a red suite; 0 ran says so; 2 ran says 2"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: the agreement line claims agreement when nothing ran",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                  if agreed else \"no suite ran",
+        "                  if True else \"no suite ran"
+      ]
+    ],
+    "expect": [
+      "backlog #869: the agreement line — absent beside a red suite; 0 ran says so; 2 ran says 2"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: the agreement line goes to stdout, away from the NOT RUN list",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "nothing here agrees or disagrees:\", file=sys.stderr)\n",
+        "nothing here agrees or disagrees:\")\n"
+      ]
+    ],
+    "expect": [
+      "backlog #869: one suite TIMED OUT, one agreed — the line counts 1, on stderr with the NOT RUN list"
+    ]
+  },
+  {
+    "name": "backlog #869 r1: a timed-out suite is counted as agreeing",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    agreed = sum(o is None for o in outcomes)\n",
+        "    agreed = len(outcomes)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #869: one suite TIMED OUT, one agreed — the line counts 1, on stderr with the NOT RUN list"
+    ]
+  },
+  {
+    "name": "backlog #869 r2: the drift case's STALE half is dropped (a NODE_BINARY_ONLY name that lost the marker passes)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    return (sorted(marked - set(binary_only)), sorted(set(binary_only) - marked),\n",
+        "    return (sorted(marked - set(binary_only)), [],\n"
+      ]
+    ],
+    "expect": [
+      "…and a NODE_BINARY_ONLY name whose source lost the marker is reported STALE, by name (backlog #869 r2)"
+    ]
+  },
+  {
+    "name": "backlog #869 r2: the probe accepts any path, so a package.json DIRECTORY reads as installed",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "p / \"package.json\").is_file()]\n",
+        "p / \"package.json\").exists()]\n"
+      ]
+    ],
+    "expect": [
+      "⭐ a `package.json` that is a DIRECTORY counts as MISSING: the node suite is NOT RUN (backlog #869 r2)"
+    ]
   }
 ]

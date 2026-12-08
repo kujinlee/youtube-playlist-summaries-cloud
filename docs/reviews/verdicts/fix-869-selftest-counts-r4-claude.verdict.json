@@ -1,0 +1,22 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-869-selftest-counts-r4-claude.md": "100644 4f0aa57a75cec0978117dcc1331dddd5aab8e6dc",
+    "docs/reviews/coordinator/fix-869-selftest-counts-r4-coordinator.md": "100644 037d2026e18ff3454c13c0e7bed6e2e5ef0994e6"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "18af075ea9218ea7042304d7b104d349a8c251a0",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 4529 chars, names 18af075ea921",
+  "refused": false,
+  "review": "fix-869-selftest-counts-r4-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-869-selftest-counts",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
