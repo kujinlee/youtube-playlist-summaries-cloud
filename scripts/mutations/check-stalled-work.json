@@ -1865,7 +1865,7 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "unread = [ln for ln in lines if ln.startswith(\"NOTE\") and any(u in ln for u in HOOK_UNREAD)]",
+        "unread = [ln for ln in lines if ln.startswith(\"NOTE\")]",
         "unread = []"
       ]
     ],
@@ -1874,24 +1874,6 @@
       "811 T8 r1 B1: the hook prints a heavy-run count that did NOT run — alone and beside the agenda note, for gh rc 1, bad JSON, a full 100-row list and the deadline",
       "⭐ r1, END TO END: nothing stalled and NO goal-tree log — the hook prints the NOT CHECKED note",
       "⭐ r1, END TO END: nothing stalled and a malformed last line — the hook prints the note naming why"
-    ]
-  },
-  {
-    "name": "backlog #647 r1: ANY note (a scratchpad one too) makes the hook print when nothing is stalled",
-    "file": "scripts/check-stalled-work.py",
-    "edits": [
-      [
-        "ln.startswith(\"NOTE\") and any(u in ln for u in HOOK_UNREAD)]",
-        "ln.startswith(\"NOTE\")]"
-      ]
-    ],
-    "expect": [
-      "r1: nothing stalled and only a scratchpad note — the hook still prints NOTHING",
-      "hook_block: nothing stalled adds NOTHING to context",
-      "545 P6: collect: UNKNOWN and truncated PRs are UNMEASURED CLI lines, never in the hook block; alone they are rc 0 and no block",
-      "main --hook: nothing stalled prints NOTHING",
-      "⭐ r1, END TO END: nothing stalled and NO goal-tree log — the hook prints the NOT CHECKED note",
-      "⭐ #647, END TO END: the agenda naming the merged PR prints NOTHING"
     ]
   },
   {
@@ -2116,8 +2098,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "and any(u in ln for u in HOOK_UNREAD)]",
-        "and AGENDA_UNREAD in ln]"
+        "unread = [ln for ln in lines if ln.startswith(\"NOTE\")]",
+        "unread = [ln for ln in lines if ln.startswith(\"NOTE\") and AGENDA_UNREAD in ln]"
       ]
     ],
     "expect": [
@@ -2523,8 +2505,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "    return facts, ledger_problem_notes(problems, ss.PROBLEMS_SHOWN, ss.LEDGER_REL) + notes\n",
-        "    return facts, [f\"builder-unread:the in-flight ledger: {p}\" for p in problems] + notes\n"
+        "(ledger_problem_notes(problems, ss.PROBLEMS_SHOWN, ss.LEDGER_REL)",
+        "([f\"builder-unread:the in-flight ledger: {p}\" for p in problems]"
       ]
     ],
     "expect": [
@@ -2568,6 +2550,59 @@
     ],
     "expect": [
       "⭐ #849 r2 R2-CL-L2: the absent-ledger note names the command that creates the ledger"
+    ]
+  },
+  {
+    "name": "backlog #849 r3 R3-CX-M1: a ledger entry whose worktree or id is not a string is skipped in silence",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "notes.append(f\"builder-unread:entry {repr(id_)[:80]}",
+        "(f\"builder-unread:entry {repr(id_)[:80]}"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r3 R3-CX-M1: a ledger entry whose worktree is not a path is a NOT READ note naming it — the hook prints it, never silence"
+    ]
+  },
+  {
+    "name": "backlog #849 r3 R3-CX-M2: with nothing stalled the hook keeps only HOOK_UNREAD notes — an unread scratchpad is dropped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "unread = [ln for ln in lines if ln.startswith(\"NOTE\")]",
+        "unread = [ln for ln in lines if ln.startswith(\"NOTE\") and any(u in ln for u in HOOK_UNREAD)]"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r3 R3-CX-M2: nothing stalled and only the scratchpad note — the hook prints it, never silence",
+      "⭐ #849 r3 R3-CX-M2: the scratchpad note beside a builder note — the hook prints BOTH"
+    ]
+  },
+  {
+    "name": "backlog #849 r3 R3-CX-M2: the clear-state summary names only the HOOK_UNREAD checks — the scratchpad check goes unnamed",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "names = [name for u, name in NOTE_NAMES.items()",
+        "names = [name for u, name in HOOK_UNREAD.items()"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r3 R3-CX-M2: nothing stalled and only the scratchpad note — the hook prints it, never silence"
+    ]
+  },
+  {
+    "name": "backlog #849 r3 R3-CX-L1: the builder pass gives one note PER unreadable builder — 1,000 notes on every prompt",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "+ builder_problem_notes(notes, ss.PROBLEMS_SHOWN))",
+        "+ notes)"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r3 R3-CX-L1: 1,000 builders whose worktree cannot be read are ONE note, in the hook and the CLI, and it carries the count"
     ]
   }
 ]
