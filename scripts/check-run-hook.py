@@ -48,7 +48,8 @@ against the hooks directory) is run too, so special-casing one real name is caug
 ⟳ backlog #513 r3 (Phase 6, `docs/reviews/architecture-review-2026-11-20-usage-hook-launcher.md`): GIT NAMES THE MAIN
 CHECKOUT. The r1/r2 hand-parsing of `.git` files and `commondir` (and its mutants u2–u7, c1a–c1g, r2a–r2g) is
 deleted; the launcher asks `git rev-parse` with every GIT_* unset and a 5 s alarm (clean_alarm_s; backlog #829's registry
-lookup has its own 1 s, registry_alarm_s, land-1208 r1 R1-CX-H1, case ALARM829, mutants n4f–n4h). Every r1–r3 input is still a case
+lookup has its own 1 s, registry_alarm_s, land-1208 r1 R1-CX-H1, case ALARM829, mutants n4f–n4j; r2 R2-CL-M1
+records the alarm perl ARMS, through PERL5OPT). Every r1–r3 input is still a case
 with git's answer: the r1/r2 broken layouts are NOT RUN with "git cannot read", NOCDOBJ, OTHER and r3's B2 now RUN
 the copy git names, and r3's C1 (wB), M1 (separate git dir, submodule at worktrees/x) and M3 (bare, submodule and
 separate-git-dir worktrees) are cases over real git layouts, with precondition rows read from git itself. Four
@@ -84,7 +85,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 239 cases
+    python3 scripts/check-run-hook.py --self-test  # 242 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -96,6 +97,7 @@ import argparse
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -691,18 +693,18 @@ def build_829_fold(x: Path, main: Path, w: World) -> None:
         subprocess.run([str(x / f"fakebin-{k}/git"), "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=120)
     p["gitlog"].unlink(missing_ok=True)
-    # land-1208 r1 fold R1-CX-H1: a perl that RECORDS the alarm git_alarmed hands it ($3) and the git arguments, then
-    # runs as perl, so a case reads each git call's alarm without timing anything (the machine has run at load ~230).
+    # land-1208 r1 fold R1-CX-H1, r2 fold R2-CL-M1: the REAL perl runs, and a module on PERL5OPT (the launcher unsets
+    # only GIT_*) records each alarm perl ARMS — never the argument it is handed — with the git arguments, so a case
+    # reads each git call's alarm without timing anything (the machine has run at load ~230). No perl, or a recorder
+    # that does not see perl's own `alarm`, is CANNOT RUN, never a pass.
     rperl = shutil.which("perl")
     if rperl is None:
-        raise CannotRun("no perl on PATH")
+        raise CannotRun("no perl on PATH, so the alarm each git call is ARMED with cannot be read")
     p["alarmlog"] = x / "alarm-calls.log"
-    put(x / "fakebin-alarm/perl", f'#!/bin/sh\nprintf "%s\\t%s\\n" "$3" "$*" >> {shlex.quote(str(p["alarmlog"]))}\n'
-                                  f'exec {shlex.quote(rperl)} "$@"\n')
-    p["fakebin-alarm"] = x / "fakebin-alarm"
-    subprocess.run([str(x / "fakebin-alarm/perl"), "-e", "1"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, timeout=120)
-    p["alarmlog"].unlink(missing_ok=True)
+    p["alarmenv"] = alarm_recorder(x / "perl-alarm", p["alarmlog"])
+    why = alarm_recorder_fault(rperl, p["alarmenv"])
+    if why is not None:
+        raise CannotRun(why)
     # r2 fold R2-CX-M1: the exported project (no .git) carries a usage hook, which must run without git.
     put(p["plainproj"] / ".claude/hooks" / USAGE, PROBE)
     # r2 fold R2-CX-H1: an UNREGISTERED repository, and a REGISTERED worktree whose path embeds
@@ -737,8 +739,46 @@ def git_main_worktree(cwd: Path) -> str | None:
 NOT_RAN = None
 
 
+ALARM_MODULE = "AlarmRecorder829"
+
+
+def alarm_recorder(libdir: Path, log: Path) -> dict[str, str]:
+    """The environment that makes perl record every alarm it ARMS to `log` (land-1208 r2 fold R2-CL-M1).
+
+    `CORE::GLOBAL::alarm` is replaced before the `-e` text compiles (PERL5OPT's -M runs first), so the launcher's
+    `alarm shift` calls the recorder, which appends `<seconds armed>\t<@ARGV>` and then arms the real alarm."""
+    put(libdir / f"{ALARM_MODULE}.pm",
+        f"package {ALARM_MODULE};\n"
+        "BEGIN {\n"
+        "  *CORE::GLOBAL::alarm = sub (;$) {\n"
+        "    my $s = @_ ? $_[0] : $_;\n"
+        "    if (open(my $fh, '>>', $ENV{ALARM829_LOG})) { print $fh \"$s\\t@ARGV\\n\"; close $fh; }\n"
+        "    return CORE::alarm($s);\n"
+        "  };\n"
+        "}\n1;\n")
+    return {"PERL5LIB": str(libdir), "PERL5OPT": f"-M{ALARM_MODULE}", "ALARM829_LOG": str(log)}
+
+
+def alarm_recorder_fault(rperl: str, env: dict[str, str]) -> str | None:
+    """None when perl, run as the launcher runs it, records the alarm it ARMS (3, not the 9 it is handed) to the
+    recorder's log (env ALARM829_LOG); else why."""
+    log = Path(env["ALARM829_LOG"])
+    log.unlink(missing_ok=True)
+    r = subprocess.run([rperl, "-e", "shift; alarm 3; alarm 0", "9", "git", "probe"], env={**base_env(), **env},
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+    try:
+        got = log.read_text()
+    except OSError:
+        got = None
+    log.unlink(missing_ok=True)
+    if r.returncode != 0 or got != "3\tgit probe\n0\tgit probe\n":
+        return (f"perl's alarm recorder did not record the alarm perl armed (rc {r.returncode}, log {got!r}, "
+                f"stderr {r.stderr.strip()[:200]!r}), so the alarm each git call is ARMED with cannot be read")
+    return None
+
+
 def alarms_called(log: Path) -> tuple:
-    """(alarm of each `worktree list` git call, sorted set of every other git call's alarm), from the perl shim's log."""
+    """(alarm of each `worktree list` git call, sorted set of every other git call's alarm), from the alarm recorder's log."""
     try:
         rows = [ln.split("\t", 1) for ln in log.read_text().splitlines()]
     except OSError:
@@ -763,7 +803,7 @@ class Case:
     stdin: str = PAYLOAD          # backlog #811 Task 5: the hook input (row 25 gives a PreToolUse JSON)
     want_err_lines: int | None = None   # backlog #811 Task 5 r1 fold: how many lines stderr holds, exactly
     no_call_log: Path | None = None     # backlog #829 r2 fold R2-CX-M1: a file a PATH shim writes on ANY call; must stay absent
-    alarm_log: Path | None = None       # land-1208 r1 R1-CX-H1: the perl shim's log; want_alarms is read off it
+    alarm_log: Path | None = None       # land-1208 r1 R1-CX-H1 / r2 R2-CL-M1: the alarm recorder's log; want_alarms is read off it
     want_alarms: tuple | None = None    # (alarms of the `worktree list` calls, the set of every other git call's alarms)
 
 
@@ -1011,7 +1051,7 @@ H1SLOW = ("backlog #829 r1 fold (R1-CX-H1): git never answers (the registry look
           "worktree: the WORKTREE's gate runs (2, as on master)")
 ALARM829 = ("⭐ land-1208 r1 fold (R1-CX-H1): a usage hook in a project worktree: the registry lookup is armed at "
             "registry_alarm_s (1 s), exactly once, and backlog #513's lookups keep clean_alarm_s (5 s) — read off the "
-            "alarm perl is handed, never a clock")
+            "alarm perl ARMS (R2-CL-M1), never the argument it is handed, never a clock")
 H2PROJ = ("⭐ backlog #829 r1 fold (R1-CX-H2): only the PROJECT's lookups fail, cwd in a project worktree: the "
           "WORKTREE's gate (2), never the project's (0)")
 H1USAGE = ("backlog #829 r1 fold (R1-CX-H1): the walk's lookups fail but git answers #513's question: a usage hook "
@@ -1061,7 +1101,7 @@ def foreign_cases(w: World) -> list[Case]:
         Case(H1SLOW, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
              want_err_lines=2, extra={"PATH": f"{p['fakebin-slow']}:{path}"}),
         Case(ALARM829, p["wtnew"] / "scripts", PROBE_RC, ran(m, USAGE), args=[USAGE],
-             extra={"PATH": f"{p['fakebin-alarm']}:{path}"}, alarm_log=p["alarmlog"], want_alarms=(["1"], ["5"])),
+             extra=p["alarmenv"], alarm_log=p["alarmlog"], want_alarms=(["1"], ["5"])),
         Case(H2PROJ, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
              want_err_lines=2, extra={"PATH": f"{p['fakebin-projfail']}:{path}"}),
         Case(H1USAGE, p["wtnew"] / "scripts", 2, ran(m, USAGE), args=[USAGE], want_err=WARN_ERR,
@@ -1300,6 +1340,13 @@ MUTANTS = [
     Mutant("n4h git_clean is armed at the registry's 1 s (backlog #513's lookups lose their 5 s)",
            'git_clean() { git_alarmed "$clean_alarm_s" "$@"; }', 'git_clean() { git_alarmed "$registry_alarm_s" "$@"; }',
            (ALARM829,)),
+    # land-1208 r2 fold R2-CL-M1: perl ignores the seconds it is handed, so the ARMED alarm differs from the argument.
+    Mutant("n4i perl arms 5 s whatever it is handed (R1-CX-H1 back: the registry lookup spends 5 s)",
+           "exec perl -e 'alarm shift; exec @ARGV or exit 127'",
+           "exec perl -e 'shift; alarm 5; exec @ARGV or exit 127'", (ALARM829,)),
+    Mutant("n4j perl arms 30 s whatever it is handed",
+           "exec perl -e 'alarm shift; exec @ARGV or exit 127'",
+           "exec perl -e 'shift; alarm 30; exec @ARGV or exit 127'", (ALARM829,)),
     Mutant("n4e a project dir that is not a checkout is asked git anyway (its failure keeps the cwd's copy)",
            '      if [ ! -e "$proj/.git" ]; then', "      if false; then", (F829PLAIN,)),
     # r2 fold R2-CX-H2: no usable project keeps master's behaviour (n5 and n6 tested the r1 NOT RUN, now the defect).
@@ -1584,6 +1631,17 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
         fast = launch(w.main, str(w.main), ["probe.sh"], {"PROBE_EXIT": "0"}, markers / "fast", 60).rc
     except subprocess.TimeoutExpired:
         slow = fast = "raised"
+    # land-1208 r2 fold R2-CL-M1: the recorder's own check at two inputs. The real recorder records what perl arms
+    # (None); a decoy module that loads but replaces nothing is a named fault, so the build is CANNOT RUN, never green.
+    rperl = shutil.which("perl") or "perl"
+    decoy = x / "perl-decoy"
+    put(decoy / f"{ALARM_MODULE}.pm", f"package {ALARM_MODULE};\n1;\n")
+    dlog = x / "decoy-alarm.log"
+    rows.append(("R2-CL-M1 the alarm recorder records the alarm perl ARMS; a module that replaces nothing is a fault",
+                 (alarm_recorder_fault(rperl, {**w.paths["alarmenv"], "ALARM829_LOG": str(x / "real-alarm.log")}),
+                  "did not record the alarm perl armed" in (alarm_recorder_fault(
+                      rperl, {**w.paths["alarmenv"], "PERL5LIB": str(decoy), "ALARM829_LOG": str(dlog)}) or "")),
+                 (None, True)))
     rows.append(("a launch past its budget is a named red world (TIMED_OUT), not a crash", slow, TIMED_OUT))
     rows.append(("...and inside its budget the same launch returns the hook's own code", fast, 0))
     # Backlog #688 r1 fold: the `vanish` flag itself, at both values. True makes, enters and deletes the cwd before

@@ -5033,5 +5033,31 @@
       "T12 r2 H1: an extra branch-prefix disjunct the grid never samples (batchx/z) is CannotRun",
       "T12 r2 H1: the batch/ arm given twice is CannotRun"
     ]
+  },
+  {
+    "name": "land-1208 r2 fold (R2-CL-L1): the routing else is the FIRST column-0 else after the routing if (the r1 cut)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    els, why = routing_else(text, ci_if) if ci_if >= 0 else (-1, None)\n",
+        "    els, why = (text.find(LAUNCHER_ELSE, ci_if), None) if ci_if >= 0 else (-1, None)\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19 (land-1208 r2 R2-CL-L1): a reachable git_clean -C after a nested UNINDENTED `else` in the ci-capacity arm is counted (4 sites, as its indented control), and an if that never closes FAILS the row, naming the routing if"
+    ]
+  },
+  {
+    "name": "land-1208 r2 fold (R2-CL-L1): a nested if is not counted (no nesting depth)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if w == \"if\":\n                depth += 1\n",
+        "            if w == \"if\":\n                depth = 1\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19 (land-1208 r2 R2-CL-L1): a reachable git_clean -C after a nested UNINDENTED `else` in the ci-capacity arm is counted (4 sites, as its indented control), and an if that never closes FAILS the row, naming the routing if"
+    ]
   }
 ]

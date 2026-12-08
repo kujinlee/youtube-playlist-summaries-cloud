@@ -25,7 +25,8 @@
 #     pruned worktree): the project's copy.
 #   - git cannot LIST the project's worktrees (an error, or its 1 s alarm; r1 fold R1-CX-H1/H2): nothing is proven
 #     either way, so the walked checkout keeps its behaviour from before backlog #829 (its own copy) with one stderr warning. A
-#     failed lookup never skips a gate that checkout would have run, and never runs another checkout's copy.
+#     failed lookup never skips a gate that checkout would have run, and never runs another checkout's copy. For a
+#     FOREIGN checkout that is master's behaviour, not backlog #829's: its own copy runs (land-1208 r2 R2-CL-L3).
 #   Cost: one sanitized git call, only when the cwd's checkout is not the project dir itself.
 #   NOT DONE here, by decision (backlog #867): a linked worktree of the project still runs ITS OWN copy, as the
 #   10-26 review decided (hooks derive their state from their own checkout; r1 lost the plan gate 2 -> 0).
@@ -107,7 +108,9 @@ exported=
 #                    non-ci-capacity hook can wait on. BOUND: the launcher adds at most 1 s before such a hook starts
 #                    (plus process start-up), so a hook's stated worst case + 1 s must fit its `timeout` in
 #                    .claude/settings.json (check-idle-stop.sh: 8 s + 1 s within 10 s). A lookup cut off by the alarm
-#                    keeps the walked checkout's own copy with one warning: a slow machine costs a warning, never a gate.
+#                    keeps the walked checkout's own copy with one warning. For the project's own worktrees that is the
+#                    right copy anyway. For a FOREIGN checkout (a scratch or vendored clone) it is master's behaviour,
+#                    so backlog #829's protection is LOST for that call: its own copy runs (land-1208 r2 R2-CL-L3).
 clean_alarm_s=5
 registry_alarm_s=1
 git_alarmed() (   # git_alarmed <seconds> <git args...>

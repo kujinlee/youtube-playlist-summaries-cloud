@@ -676,5 +676,31 @@
     "expect": [
       "mutant n4f the registry lookup is armed at 5 s (spends 5 s of check-idle-stop's 10 s before it starts) is killed"
     ]
+  },
+  {
+    "name": "land-1208 r2 fold (R2-CL-M1): ALARM829 runs without the alarm recorder (nothing records what perl arms)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "             extra=p[\"alarmenv\"], alarm_log=p[\"alarmlog\"], want_alarms=([\"1\"], [\"5\"])),",
+        "             extra={}, alarm_log=p[\"alarmlog\"], want_alarms=([\"1\"], [\"5\"])),"
+      ]
+    ],
+    "expect": [
+      "⭐ land-1208 r1 fold (R1-CX-H1): a usage hook in a project worktree: the registry lookup is armed at registry_alarm_s (1 s), exactly once, and backlog #513's lookups keep clean_alarm_s (5 s) — read off the alarm perl ARMS (R2-CL-M1), never the argument it is handed, never a clock"
+    ]
+  },
+  {
+    "name": "land-1208 r2 fold (R2-CL-M1): the recorder's own check never reports a recorder that records nothing",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    if r.returncode != 0 or got != \"3\\tgit probe\\n0\\tgit probe\\n\":\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "R2-CL-M1 the alarm recorder records the alarm perl ARMS; a module that replaces nothing is a fault"
+    ]
   }
 ]

@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 823 cases
+    python3 scripts/ci-capacity.py --self-test  # 824 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -3585,23 +3585,60 @@ LAUNCHER_CASE = "case ${exported:+exported-}$name in"
 LAUNCHER_GIT_CLEAN = 'git_clean() { git_alarmed "$clean_alarm_s" "$@"; }'
 
 
+_SH_STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'')
+_SH_COMMENT = re.compile(r"(?:^|(?<=\s))#.*")
+_SH_IF_WORD = re.compile(r"(?:^|(?<=[;&|({])|(?<=\bthen)|(?<=\bdo)|(?<=\belse))\s*\b(if|elif|else|fi)\b")
+
+
+def routing_else(text: str, ci_if: int) -> tuple:
+    """(offset of the routing `if`'s own `else` line, why it cannot be read): land-1208 r2 fold R2-CL-L1.
+
+    The `else` that pairs with the `if` at `ci_if` is found by matching if/fi from that line, counting nesting, never
+    as the first column-0 `else` (a nested block's UNINDENTED `else` inside the ci-capacity arm took that place). The
+    words are read at a command position only, after each line's quoted strings and comment are dropped. The pairing
+    `else` must be the marker line itself (LAUNCHER_ELSE); an `elif` there, or an `if` that never closes, is a failure
+    naming the routing `if`."""
+    start = text.rfind("\n", 0, ci_if) + 1
+    depth, pos, els = 0, start, None
+    for line in text[start:].splitlines(keepends=True):
+        bare = _SH_COMMENT.sub("", _SH_STRING.sub('""', line))
+        for m in _SH_IF_WORD.finditer(bare):
+            w = m.group(1)
+            if w == "if":
+                depth += 1
+            elif w == "fi":
+                depth -= 1
+                if depth == 0:
+                    if els is None:
+                        return None, f"the routing if {LAUNCHER_CI_IF!r} has no `else` of its own"
+                    return els, None
+            elif depth == 1:
+                if w == "elif" or els is not None:
+                    return None, f"the routing if {LAUNCHER_CI_IF!r} has an `{w}` arm the cut cannot read"
+                if line != LAUNCHER_ELSE[1:]:
+                    return None, f"the marker {LAUNCHER_ELSE!r} after the routing if is missing (its `else` is {line!r})"
+                els = pos - 1
+        pos += len(line)
+    return None, f"the routing if {LAUNCHER_CI_IF!r} never closes (no matching `fi`)"
+
+
 def launcher_git_term(text: str) -> tuple:
     """T11 row 19: (alarm seconds read, reachable call sites, the seconds they can spend, why it cannot be read).
 
-    A ci-capacity* hook can reach only the launcher text before the routing `if`'s `else` and from the shared
+    A ci-capacity* hook can reach only the launcher text before the routing `if`'s `else` (routing_else: matched
+    by if/fi nesting, land-1208 r2 fold R2-CL-L1) and from the shared
     `case ${exported:+exported-}$name in` block on; the `else` arm (the cwd walk, backlog #829's registry lookup) runs
     for every OTHER hook. land-1208 r1 fold R1-CX-L1: a marker missing or out of order is a FAILURE naming it, never a
     fall-back to the whole file (a renamed marker with one call removed counted green). The term is each reachable
     `git_clean -C` at `clean_alarm_s`, plus each reachable `git_alarmed "$<named value>" -C` at that value."""
     alarm = re.findall(r"^clean_alarm_s=(\d+)$", text, re.M)
     ci_if = text.find(LAUNCHER_CI_IF)
-    els = text.find(LAUNCHER_ELSE, ci_if) if ci_if >= 0 else -1
+    els, why = routing_else(text, ci_if) if ci_if >= 0 else (-1, None)
     cas = text.find(LAUNCHER_CASE)
-    why = None
     if ci_if < 0:
         why = f"the routing marker {LAUNCHER_CI_IF!r} is missing"
-    elif els < 0:
-        why = f"the marker {LAUNCHER_ELSE!r} after the routing if is missing"
+    elif why is not None:
+        pass
     elif cas < 0:
         why = f"the marker {LAUNCHER_CASE!r} is missing"
     elif not ci_if < els < cas:
@@ -8822,6 +8859,23 @@ def _task11_cases(case, part: str = "all") -> None:
              [(s, t_, w is not None and m in w) for (s, t_, w), m in
               zip(cuts19, (LAUNCHER_CASE, LAUNCHER_CASE, "after the routing if", "out of order"))],
              [(None, None, True)] * 4)
+        # land-1208 r2 fold R2-CL-L1: the routing `else` is found by matching if/fi, never as the FIRST column-0
+        # `else`. The reviewer's fixture: a nested block in the ci-capacity arm whose UNINDENTED `else` holds a
+        # reachable `git_clean -C`; it is counted (4 sites), where the first-`else` cut saw 3. Its control: the same
+        # block indented the usual way also counts 4. An `if` that never closes is a named failure.
+        nest = ('  if [ -n "$x" ]; then :\nelse\n  : "$(git_clean -C "$root" status)"\nfi\n')
+        ci_arm = launcher19.find(LAUNCHER_CI_IF)
+        at19 = launcher19.find("\n", ci_arm) + 1 if ci_arm >= 0 else 0
+        nested19 = launcher19[:at19] + nest + launcher19[at19:]
+        indented19 = launcher19[:at19] + nest.replace("\nelse\n", "\n  else\n").replace("\nfi\n", "\n  fi\n") \
+            + launcher19[at19:]
+        unclosed19 = launcher19[:at19] + '  if [ -n "$x" ]; then :\n' + launcher19[at19:]
+        r19 = [launcher_git_term(x)[1:] for x in (nested19, indented19, unclosed19)]
+        case("T11 row 19 (land-1208 r2 R2-CL-L1): a reachable git_clean -C after a nested UNINDENTED `else` in the "
+             "ci-capacity arm is counted (4 sites, as its indented control), and an if that never closes FAILS the "
+             "row, naming the routing if",
+             [r19[0], r19[1], (r19[2][0], r19[2][1], r19[2][2] is not None and "never closes" in r19[2][2])],
+             [(4, 20, None), (4, 20, None), (None, None, True)])
     finally:
         if saved_repo is not None:
             os.environ["GH_REPO"] = saved_repo

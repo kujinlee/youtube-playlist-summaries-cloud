@@ -62,3 +62,11 @@ earlier fold. If round 3's findings again come from round 2's fold in the same c
 
 **Loosening answers:** `b1d917b48070` and `a5a8bd115fd1` were found to be loosenings, and they are the lines that
 R2-CL-M1 and R2-CL-L1 fix. Round 3 re-answers every flagged id against the fold.
+
+## Fold deviation
+
+- **R2-CL-M1, "Add them to the manifest":** the two perl-line mutants (`alarm 5` and `alarm 30`) mutate
+  `.claude/hooks/run-hook.sh`, and a `scripts/mutations/*.json` entry can only mutate a `scripts/*.py` file. They went
+  into `check-run-hook.py`'s own launcher `MUTANTS` list as **n4i** and **n4j**, where r1's n4f–n4h already are. Both
+  SURVIVED the old PATH shim (239/241) and both die under the alarm recorder (242/242). The manifest instead gains two
+  entries on the Python side: ALARM829 run without the recorder, and the recorder's own check disabled.
