@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-865-watchdog-sweep-r3-claude.md": "100644 48b9f568e5f316c67c0ba33150a2840b3834baf2"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d0391162ed876897ebc0bc464f2e9545c18428fd",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-865-r1.txt",
+  "reason": "claude half filed: 13133 chars, names d0391162ed87",
+  "refused": false,
+  "review": "fix-865-watchdog-sweep-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-865-watchdog-sweep",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
