@@ -8,25 +8,17 @@ halves:
   claude: ran
   codex: ran
 findings:
-  - id: R1-CL-M1
-    severity: MEDIUM
-    disposition: fix
-  - id: R1-CX-M1
-    severity: MEDIUM
-    disposition: fix
-  - id: R1-CL-L1
-    severity: LOW
-    disposition: fix
-  - id: R1-CL-L2
-    severity: LOW
-    disposition: fix
-  - id: R1-CL-L3
-    severity: LOW
-    disposition: fix
-  - id: R1-CX-L1
-    severity: LOW
-    disposition: fix
+  - {id: R1-CL-M1, severity: Medium, aim: deliverable, fix_induced: false, component: branch_edges, disposition: fixed}
+  - {id: R1-CX-M1, severity: Medium, aim: deliverable, fix_induced: false, component: branch_edges, disposition: fixed}
+  - {id: R1-CL-L1, severity: Low, aim: deliverable, fix_induced: false, component: branch_edges, disposition: fixed}
+  - {id: R1-CL-L2, severity: Low, aim: instrument, fix_induced: false, component: branch_edges, disposition: fixed}
+  - {id: R1-CL-L3, severity: Low, aim: deliverable, fix_induced: false, component: renderer_note, disposition: fixed}
+  - {id: R1-CX-L1, severity: Low, aim: deliverable, fix_induced: false, component: branch_edges, disposition: fixed}
 ```
+
+Header note (aim, fix_induced and component added after the fact): what this branch SHIPS is the self-test's diagnosis
+(`branch_edges`, `renderer_note` in `scripts/check-shipping-sets.py`), so a finding in what that diagnosis says is
+`aim: deliverable`. CL-L2 asks only for cases and mutations at its two call sites, so it is `aim: instrument`.
 
 The subject is `866d136c`. The halves are `docs/reviews/claude/fix-868-shipping-sets-r1-claude.md` and
 `docs/reviews/codex/fix-868-shipping-sets-r1-codex.md`. Codex ran the full self-test, 216/216. Both halves killed

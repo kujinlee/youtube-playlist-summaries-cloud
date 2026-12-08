@@ -8,16 +8,14 @@ halves:
   claude: gap
   codex: ran
 findings:
-  - id: R4-CX-B1
-    severity: BLOCKER
-    disposition: fix
-  - id: R4-CX-M1
-    severity: MEDIUM
-    disposition: fix
-  - id: R4-CX-L1
-    severity: LOW
-    disposition: fix
+  - {id: R4-CX-B1, severity: Blocking, aim: deliverable, fix_induced: true, component: edges_at, disposition: fixed}
+  - {id: R4-CX-M1, severity: Medium, aim: deliverable, fix_induced: true, component: edges_at, disposition: fixed}
+  - {id: R4-CX-L1, severity: Low, aim: deliverable, fix_induced: true, component: edges_at, disposition: fixed}
 ```
+
+Header note (aim, fix_induced and component added after the fact): all three are in the Phase 6 rebuild of `edges_at`
+(`47f97d8f`), a fix written after round 3, so each is `fix_induced: true`. R4-CX-M1's unscrubbed `GIT_*` environment
+already existed in round 1's fold; it is still a fold's defect, not master's.
 
 REVIEW GAP: claude — alternation. The Codex half took round 4, the first round over the Phase 6 rebuild `47f97d8f`.
 

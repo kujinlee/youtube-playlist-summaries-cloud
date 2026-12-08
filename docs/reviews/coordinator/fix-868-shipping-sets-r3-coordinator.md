@@ -8,26 +8,10 @@ halves:
   claude: ran
   codex: gap
 findings:
-  - id: R3-CL-H1
-    severity: HIGH
-    disposition: fix
-    component: edges_at
-    fix_induced: true
-  - id: R3-CL-M1
-    severity: MEDIUM
-    disposition: fix
-    component: edges_at
-    fix_induced: true
-  - id: R3-CL-L1
-    severity: LOW
-    disposition: fix
-    component: edges_at
-    fix_induced: true
-  - id: R3-CL-L2
-    severity: LOW
-    disposition: fix
-    component: edges_at
-    fix_induced: true
+  - {id: R3-CL-H1, severity: High, aim: deliverable, fix_induced: true, component: edges_at, disposition: fixed}
+  - {id: R3-CL-M1, severity: Medium, aim: deliverable, fix_induced: true, component: edges_at, disposition: fixed}
+  - {id: R3-CL-L1, severity: Low, aim: deliverable, fix_induced: true, component: edges_at, disposition: fixed}
+  - {id: R3-CL-L2, severity: Low, aim: instrument, fix_induced: true, component: edges_at, disposition: fixed}
 ```
 
 REVIEW GAP: codex — alternation. The Claude half took round 3.

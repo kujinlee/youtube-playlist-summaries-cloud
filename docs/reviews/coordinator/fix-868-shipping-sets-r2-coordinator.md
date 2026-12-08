@@ -8,9 +8,7 @@ halves:
   claude: gap
   codex: ran
 findings:
-  - id: R2-CX-M1
-    severity: MEDIUM
-    disposition: fix
+  - {id: R2-CX-M1, severity: Medium, aim: deliverable, fix_induced: true, component: edges_at, disposition: fixed}
 ```
 
 REVIEW GAP: claude — alternation. The Claude half takes round 3.
