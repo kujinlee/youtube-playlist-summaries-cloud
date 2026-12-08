@@ -10254,7 +10254,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
         with contextlib.redirect_stdout(buf):
             rc_down = main(["--snapshot", "--page", "--out", str(out)], root=r, run=run, now="2026-10-28 09:10")
         case("⛔ main exits 2 when a source cannot run, logs nothing, and the page says why",
-             (rc_down, len(read_log(r / "main" / LOG_REL)), "could NOT run" in out.read_text()), (2, 1, True))
+             (rc_down, len(read_log(r / "main" / LOG_REL)),
+              out.is_file() and "could NOT run" in out.read_text()), (2, 1, True))
         case("⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's",
              ((r / "main" / LOG_REL).is_file(), (r / LOG_REL).exists()), (True, False))
         _write_world(r, good + "stray\n")
@@ -10284,7 +10285,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                                       "### beta\nfor: B.\n")
         with contextlib.redirect_stdout(io.StringIO()):
             _rc_ren = main(["--page", "--out", str(out)], root=r, run=run_ok, now="2026-10-28 09:45")
-        _ren_ids = re.findall(r'<section class="goal" id="goal-([\w-]+)"', out.read_text())
+        _ren_ids = re.findall(r'<section class="goal" id="goal-([\w-]+)"', out.read_text() if out.is_file() else "")
         case("⛔ history: the page draws a pre-rename log under the node's current slug",
              (_rc_ren, "alpha-renamed" in _ren_ids, "alpha-one" in _ren_ids), (0, True, False))
         # r1 Codex 2 / Claude F2: the APPEND path reads both snapshots through `was:` before comparing — a rename
