@@ -1,0 +1,22 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-868-shipping-sets-r5-claude.md": "100644 6981a6952fb495f9b5106347637b2758cc03cb5f",
+    "docs/reviews/coordinator/fix-868-shipping-sets-r5-coordinator.md": "100644 3bc1946c16a3da32149a762593591075a69c0dc2"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c4ffcb7b50c7a23f5d28c03ca7e311b7cd8eb8ed",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9993 chars, names c4ffcb7b50c7",
+  "refused": false,
+  "review": "fix-868-shipping-sets-r5-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-868-shipping-sets",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
