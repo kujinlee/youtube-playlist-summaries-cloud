@@ -2,7 +2,7 @@
 """The component map, checked for completeness against what is on disk (marketplace-inventory plan, Task 5;
 spec §3: "every supporting artifact maps to a component, to a package, or to a written exclusion").
 
-    python3 scripts/check-shipping-sets.py --self-test  # 216 cases
+    python3 scripts/check-shipping-sets.py --self-test  # 222 cases
     python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP]
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP] --subset NAME
@@ -265,25 +265,84 @@ def tracked(root: Path) -> list[str]:
     return [p for p in r.stdout.decode().split("\0") if p]
 
 
-def branch_edges(root: Path, pairs, base: str = "origin/master") -> list[str] | str:
-    """The pinned edge-set case's diagnosis (backlog #868): of `pairs` (`"src -> dst"`), the ones whose source or
-    target differs between `root`'s working tree and its merge-base with `base` — committed on the branch or not yet
-    committed. A pin that moved on a branch moved because of these files, so a red pin names them instead of leaving
-    the reader to call it "pre-existing on master" (backlog #868: it never was; the branch's own edges were). An edge
-    LOST is no longer in `pairs` and is not listed. A merge-base or diff git cannot give is a `NOT RUN:` string,
-    never an empty list."""
-    def git(*args):
-        r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60)
+def edge_pairs(root: Path, files) -> list[tuple[str, str]]:
+    """The edge SET the Phase 6 case pins: every `(source, target)` that `exec_edges` reads under `root` from the
+    `.py` files among `files`, sorted. Pairs stay tuples until they are printed or hashed (backlog #868 r1 CX-L1:
+    a `" -> "` inside a file name must not split one pair into the wrong two halves)."""
+    return sorted((f, e) for f in files if f.endswith(".py") for e in exec_edges(root, f))
+
+
+def edges_at(root: Path, rev: str) -> list[tuple[str, str]]:
+    """`edge_pairs` of commit `rev` of the repository at `root`, read by the SAME `exec_edges` (backlog #868 r1):
+    `rev`'s tracked paths are laid out in a temporary tree — each `.py` with its blob's bytes, every other path as an
+    empty file, since `exec_edges` reads only the source and asks only `is_file` of a target — so no second reader
+    of the edge rule exists. Bound: a target that is on disk but untracked counts in the live set and not here,
+    and a tracked symlink is laid out as a file. Any git failure raises CannotRun."""
+    def git(*args, stdin=None) -> bytes:
+        try:
+            r = subprocess.run(["git", "-C", str(root), *args], input=stdin, capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise CannotRun(f"git {' '.join(args)}: {e}") from e
         if r.returncode:
-            raise CannotRun(f"git {' '.join(args)} exited {r.returncode}: {r.stderr.strip()}")
+            raise CannotRun(f"git {' '.join(args)} exited {r.returncode}: {r.stderr.decode(errors='replace').strip()}")
         return r.stdout
+    entries = []                                            # `<mode> <type> <oid>\t<path>`, NUL-separated
+    for rec in git("ls-tree", "-r", "-z", rev).split(b"\0"):
+        if rec:
+            meta, path = rec.split(b"\t", 1)
+            entries.append((meta.split()[2].decode(), path.decode()))
+    pys = [(oid, path) for oid, path in entries if path.endswith(".py")]
+    out = git("cat-file", "--batch", stdin="".join(f"{oid}\n" for oid, _ in pys).encode())
+    with tempfile.TemporaryDirectory(prefix="edges-at-") as d:
+        tree = Path(d)
+        for _oid, path in entries:
+            (tree / path).parent.mkdir(parents=True, exist_ok=True)
+            (tree / path).write_bytes(b"")
+        pos = 0
+        for oid, path in pys:                               # `<oid> blob <size>\n<bytes>\n` per object, in order
+            head_end = out.index(b"\n", pos)
+            head = out[pos:head_end].split()
+            if len(head) != 3 or head[0].decode() != oid:
+                raise CannotRun(f"git cat-file --batch answered {out[pos:head_end]!r} for {path} ({oid})")
+            size = int(head[2])
+            (tree / path).write_bytes(out[head_end + 1:head_end + 1 + size])
+            pos = head_end + 1 + size + 1
+        return edge_pairs(tree, [path for _oid, path in pys])
+
+
+def branch_edges(root: Path, pairs, base: str = "origin/master") -> dict | str:
+    """The pinned edge-set case's diagnosis (backlog #868): the edges GAINED and LOST between the edge set of
+    `root`'s merge-base with `base` (`edges_at`) and `pairs`, the working tree's `(source, target)` tuples. A pin
+    that moved on a branch moved by exactly these, so a red pin names them instead of leaving the reader to call it
+    "pre-existing on master" (backlog #868: it never was; the branch's own edges were) — a lost edge included
+    (r1 CL-M1/CX-M1), and never an edge that merely touches a changed file (r1 CL-L1). No difference is said in
+    words: the pin is stale on base. A merge-base or a base edge set that cannot be computed is a `NOT RUN:` string,
+    never an empty list."""
     try:
-        mb = git("merge-base", "HEAD", base).strip()
-        changed = {p for p in git("diff", "--name-only", "-z", mb).split("\0") if p}
-        changed |= {p for p in git("ls-files", "--others", "--exclude-standard", "-z").split("\0") if p}
-    except (CannotRun, OSError, subprocess.TimeoutExpired) as e:
+        r = subprocess.run(["git", "-C", str(root), "merge-base", "HEAD", base], capture_output=True, text=True,
+                           timeout=60)
+        if r.returncode:
+            raise CannotRun(f"git merge-base HEAD {base} exited {r.returncode}: {r.stderr.strip()}")
+        mb = r.stdout.strip()
+        before = set(edges_at(root, mb))
+    except (CannotRun, OSError, subprocess.TimeoutExpired, ValueError, UnicodeDecodeError) as e:
         return f"NOT RUN: {e}"
-    return sorted(p for p in pairs if set(p.split(" -> ", 1)) & changed)
+    now = set(pairs)
+    gained, lost = sorted(now - before), sorted(before - now)
+    if not gained and not lost:
+        return f"no edge moved since the merge base: the pin is stale on base ({base}, merge base {mb[:12]})"
+    return {"gained": [f"{a} -> {b}" for a, b in gained], "lost": [f"{a} -> {b}" for a, b in lost]}
+
+
+def pin_verdict(root: Path, pairs, pinned, optional, base: str = "origin/master") -> tuple:
+    """The Phase 6 pinned case's `got`: `(count, hash, optional lines)` of the edge set `pairs`, hashed over the
+    sorted `"src -> dst"` lines as the pin was always measured — and, when `(count, hash)` is not `pinned`, a 4th
+    element naming the edges that moved (`branch_edges`, backlog #868), so a red pin carries its own cause."""
+    lines = sorted(f"{a} -> {b}" for a, b in pairs)
+    got = (len(lines), hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16], optional)
+    if got[:2] == tuple(pinned):
+        return got
+    return got + ({f"edges moved since the merge base with {base}": branch_edges(root, pairs, base)},)
 
 
 def renderer_note(root: Path) -> str | None:
@@ -297,6 +356,19 @@ def renderer_note(root: Path) -> str | None:
     return (f"NOTE: {root / rel} is absent, so every case that runs decision 5's quote check below is red with "
             "CANNOT RUN — an environment gap, not a defect of the change under test (backlog #869: link the main "
             "checkout's node_modules into this worktree). Treat those reds as NOT RUN.")
+
+
+def print_renderer_note(root: Path, note_fn=renderer_note) -> None:
+    """Print `renderer_note`'s line, if any, before case 1. A note that RAISES (a corpus builder that does not load,
+    a renamed `MARKDOWN_IT`) prints a named CANNOT RUN line instead and the suite still runs (backlog #868 r1
+    CL-L3): before the note existed that break was decision 5's named reds, never a traceback before case 1."""
+    try:
+        note = note_fn(root)
+    except Exception as e:      # any failure to read the renderer's path is said, never a crash of the suite
+        note = (f"CANNOT RUN: the renderer check could not run ({type(e).__name__}: {e}); decision 5's cases below "
+                "say what they can, and every other case still runs.")
+    if note is not None:
+        print(note)
 
 
 def _name_of(func) -> str:
@@ -1567,8 +1639,7 @@ def _raised(exc: BaseException) -> str:
 
 def _self_test_body() -> int:
     ok = fail = 0
-    if (note := renderer_note(REPO)) is not None:
-        print(note)
+    print_renderer_note(REPO)
 
     def case(name, got_fn, want):
         nonlocal ok, fail
@@ -1710,32 +1781,83 @@ def _self_test_body() -> int:
     case("a tree git cannot list is CANNOT RUN",
          lambda: refused(lambda: tracked(Path(tempfile.mkdtemp()))).startswith("CANNOT RUN: git ls-files in /"), True)
 
-    # backlog #868: what a moved pin is diagnosed with. A repo forks into `base` (which then changes e.py) and HEAD,
-    # which changes b.py in a commit and a.py only in the working tree, and adds an untracked d.py. Each edge is named
-    # once whichever side of it changed; an edge whose only change is base's (c.py -> e.py) is not; a base git cannot
-    # resolve is NOT RUN, never [].
-    def b868_repo():
-        r = world({"a.py": "a\n", "b.py": "b\n", "c.py": "c\n", "e.py": "e\n"})
+    # backlog #868: what a moved pin is diagnosed with — the edges GAINED and LOST since the merge base (r1 CL-M1,
+    # CX-M1, CL-L1). Each fixture forks `base` from the merge base and moves `base` on (e.py gains `import b`, an edge
+    # that is base's, not the branch's), then changes HEAD one way. The pairs are the working tree's own edge set.
+    def b868_repo(change, extra=None):
+        r = world({"a.py": "import b\n", "b.py": "x = 1\n", "c.py": "import b\n", "e.py": "x = 2\n", **(extra or {})})
         g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
                                        *a], check=True, capture_output=True)
         g("commit", "-qm", "base")
         g("branch", "base")
-        g("checkout", "-q", "base")             # base moves on past the merge-base: its e.py change is not the branch's
-        (r / "e.py").write_text("e2\n")
+        g("checkout", "-q", "base")
+        (r / "e.py").write_text("import b\n")
         g("commit", "-qam", "base moves")
         g("checkout", "-q", "-")
-        (r / "b.py").write_text("b2\n")
-        g("commit", "-qam", "branch")
-        (r / "a.py").write_text("a2\n")
-        (r / "d.py").write_text("d\n")
+        change(r, g)
         return r
-    b868_pairs = ["a.py -> c.py", "b.py -> c.py", "c.py -> e.py", "e.py -> b.py", "e.py -> d.py"]
-    case("backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), "
-         "uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN",
-         lambda: (lambda r: (branch_edges(r, b868_pairs, base="base"), branch_edges(r, b868_pairs, base="HEAD"),
-                             branch_edges(r, b868_pairs, base="no-such-ref").startswith("NOT RUN: git merge-base")))(
-             b868_repo()),
-         (["a.py -> c.py", "b.py -> c.py", "e.py -> b.py", "e.py -> d.py"], ["a.py -> c.py", "e.py -> d.py"], True))
+
+    def b868_diag(change, base="base"):
+        r = b868_repo(change)
+        return branch_edges(r, edge_pairs(r, tracked(r)), base=base)
+
+    def b868_gain(r, g):
+        (r / "a.py").write_text("import b\nimport e\n")
+        g("commit", "-qam", "a gains an edge")
+
+    def b868_rename(r, g):
+        g("mv", "b.py", "bb.py")
+        g("commit", "-qm", "the target is renamed; a.py and c.py still import b")
+
+    def b868_unimport(r, g):
+        (r / "c.py").write_text("x = 3\n")                  # uncommitted: the working tree is what is measured
+
+    case("backlog #868 branch_edges: an edge GAINED on the branch is named as gained, and base's own later edge "
+         "(e.py -> b.py) is in neither list",
+         lambda: b868_diag(b868_gain), {"gained": ["a.py -> e.py"], "lost": []})
+    case("backlog #868 branch_edges: an edge LOST through a renamed target is named as lost",
+         lambda: b868_diag(b868_rename), {"gained": [], "lost": ["a.py -> b.py", "c.py -> b.py"]})
+    case("backlog #868 branch_edges: an edge LOST through a removed import (uncommitted) is named as lost",
+         lambda: b868_diag(b868_unimport), {"gained": [], "lost": ["c.py -> b.py"]})
+    case("backlog #868 branch_edges: no edge moved is said in words (the pin is stale on base), and a base git "
+         "cannot resolve is NOT RUN, never an empty list",
+         lambda: (b868_diag(lambda r, g: None).startswith(
+                      "no edge moved since the merge base: the pin is stale on base"),
+                  b868_diag(lambda r, g: None, base="no-such-ref").startswith("NOT RUN: git merge-base")),
+         (True, True))
+    case("backlog #868 branch_edges: a ` -> ` inside a file name stays inside its pair (r1 CX-L1) — gained when the "
+         "branch adds that file, and in neither list when the merge base already had it",
+         lambda: (b868_diag(lambda r, g: ((r / "a -> b.py").write_text("import e\n"), g("add", "a -> b.py"),
+                                          g("commit", "-qm", "a delimiter in a name"))),
+                  (lambda r: branch_edges(r, edge_pairs(r, tracked(r)), base="base"))(
+                      b868_repo(b868_gain, {"a -> b.py": "import e\n"}))),
+         ({"gained": ["a -> b.py -> e.py"], "lost": []}, {"gained": ["a.py -> e.py"], "lost": []}))
+    # r1 CL-L2: the DIAGNOSTIC OUTPUT at both call sites. A wrong pin's `got` carries the diff as its 4th element
+    # and a right one carries none; `print_renderer_note` prints the NOTE, and a note that raises prints a named
+    # CANNOT RUN line instead of killing the suite before case 1 (r1 CL-L3).
+    case("backlog #868 pin_verdict: a moved pin's 4th element is branch_edges' diff; the pin that matches has none",
+         lambda: (lambda r: (lambda pairs: (pin_verdict(r, pairs, (0, "0"), [], base="base")[3],
+                                            len(pin_verdict(r, pairs, pin_verdict(r, pairs, (0, "0"), [])[:2], [],
+                                                            base="base"))))(edge_pairs(r, tracked(r))))(
+             b868_repo(b868_unimport)),
+         ({"edges moved since the merge base with base": {"gained": [], "lost": ["c.py -> b.py"]}}, 3))
+
+    def b868_printed(fn):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            fn()
+        return buf.getvalue()
+
+    def b868_raises(root):
+        raise SyntaxError("invalid syntax (build-shipped-corpus.py, line 1)")
+    case("backlog #868 print_renderer_note: a root without the renderer prints the NOTE; a note that raises prints "
+         "a named CANNOT RUN line and returns",
+         lambda: (lambda r: (b868_printed(lambda: print_renderer_note(r)).startswith(
+                                 f"NOTE: {r / _corpus_builder().MARKDOWN_IT} is absent"),
+                             b868_printed(lambda: print_renderer_note(r, b868_raises))))(
+             Path(tempfile.mkdtemp()).resolve()),
+         (True, "CANNOT RUN: the renderer check could not run (SyntaxError: invalid syntax (build-shipped-corpus.py, "
+                "line 1)); decision 5's cases below say what they can, and every other case still runs.\n"))
     case("backlog #868 renderer_note: a root without decision 5's renderer gets a NOTE naming it and backlog #869; "
          "the same root once the renderer file exists gets None",
          lambda: (lambda r: (lambda before: ((r / _corpus_builder().MARKDOWN_IT).parent.mkdir(parents=True),
@@ -3110,18 +3232,14 @@ def _self_test_body() -> int:
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
         # in neither side, 0 lost). A first pin of 353 was measured on the working tree mid-merge, where `git ls-files`
         # lists a conflicted file once per stage and counts its edges two or three times. Lost: 0.
-        live_set = lambda: sorted(f"{f} -> {e}" for f in tracked_py for e in exec_edges(REPO, f))  # noqa: E731
         pinned = (395, "846938e2da86df3b")
-
-        def pin_got():
-            # backlog #868: a moved pin carries, as a 4th element, the edges touching files this branch changed —
-            # the 2026-12-07 red was a branch's own two edges, read as "pre-existing on master" for want of them.
-            pairs = live_set()
-            got = (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16])
-            got += ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
-                                      root=REPO)[1] if "optional: " in ln],)
-            return got if got[:2] == pinned else got + ({"edges touching files changed since origin/master":
-                                                         branch_edges(REPO, pairs)},)
+        # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
+        # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
+        # "pre-existing on master" for want of them.
+        pin_got = lambda: pin_verdict(  # noqa: E731
+            REPO, edge_pairs(REPO, tracked_py), pinned,
+            [ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"), root=REPO)[1]
+             if "optional: " in ln])
         case("Phase 6: over every tracked `.py` the reader's edge SET is PINNED — the rewrite lost none and gained "
              "none — and `--closure` on the real declaration prints no `optional: ` line",
              pin_got, (*pinned, []))

@@ -2530,50 +2530,6 @@
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
   },
   {
-    "name": "backlog #868 branch_edges diffs against base itself, not the merge-base",
-    "file": "scripts/check-shipping-sets.py",
-    "edits": [
-      [
-        "        changed = {p for p in git(\"diff\", \"--name-only\", \"-z\", mb).split(\"\\0\") if p}\n",
-        "        changed = {p for p in git(\"diff\", \"--name-only\", \"-z\", base).split(\"\\0\") if p}\n"
-      ]
-    ],
-    "expect": "backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN"
-  },
-  {
-    "name": "backlog #868 branch_edges ignores untracked files",
-    "file": "scripts/check-shipping-sets.py",
-    "edits": [
-      [
-        "        changed |= {p for p in git(\"ls-files\", \"--others\", \"--exclude-standard\", \"-z\").split(\"\\0\") if p}\n",
-        ""
-      ]
-    ],
-    "expect": "backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN"
-  },
-  {
-    "name": "backlog #868 branch_edges matches only an edge's source",
-    "file": "scripts/check-shipping-sets.py",
-    "edits": [
-      [
-        "    return sorted(p for p in pairs if set(p.split(\" -> \", 1)) & changed)\n",
-        "    return sorted(p for p in pairs if p.split(\" -> \", 1)[0] in changed)\n"
-      ]
-    ],
-    "expect": "backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN"
-  },
-  {
-    "name": "backlog #868 branch_edges reads a git failure as no edges",
-    "file": "scripts/check-shipping-sets.py",
-    "edits": [
-      [
-        "        return f\"NOT RUN: {e}\"\n",
-        "        return []\n"
-      ]
-    ],
-    "expect": "backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN"
-  },
-  {
     "name": "backlog #868 renderer_note is silent when the renderer is absent",
     "file": "scripts/check-shipping-sets.py",
     "edits": [
@@ -2594,5 +2550,115 @@
       ]
     ],
     "expect": "backlog #868 renderer_note: a root without decision 5's renderer gets a NOTE naming it and backlog #869; the same root once the renderer file exists gets None"
+  },
+  {
+    "name": "backlog #868 branch_edges reads the base's tip, not the merge base",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        before = set(edges_at(root, mb))\n",
+        "        before = set(edges_at(root, base))\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: an edge GAINED on the branch is named as gained, and base's own later edge (e.py -> b.py) is in neither list"
+  },
+  {
+    "name": "backlog #868 branch_edges never reports a lost edge",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    gained, lost = sorted(now - before), sorted(before - now)\n",
+        "    gained, lost = sorted(now - before), []\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: an edge LOST through a renamed target is named as lost"
+  },
+  {
+    "name": "backlog #868 edges_at reads the working tree, not the merge base's blobs",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "            (tree / path).write_bytes(out[head_end + 1:head_end + 1 + size])\n",
+        "            (tree / path).write_bytes((root / path).read_bytes())\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: an edge LOST through a removed import (uncommitted) is named as lost"
+  },
+  {
+    "name": "backlog #868 branch_edges reads a git failure as no edges",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        return f\"NOT RUN: {e}\"\n",
+        "        return []\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: no edge moved is said in words (the pin is stale on base), and a base git cannot resolve is NOT RUN, never an empty list"
+  },
+  {
+    "name": "backlog #868 branch_edges returns an empty diff in silence",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    if not gained and not lost:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: no edge moved is said in words (the pin is stale on base), and a base git cannot resolve is NOT RUN, never an empty list"
+  },
+  {
+    "name": "backlog #868 branch_edges round-trips pairs through the printed string",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    now = set(pairs)\n",
+        "    now = {tuple(f\"{a} -> {b}\".split(\" -> \", 1)) for a, b in pairs}\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: a ` -> ` inside a file name stays inside its pair (r1 CX-L1) — gained when the branch adds that file, and in neither list when the merge base already had it"
+  },
+  {
+    "name": "backlog #868 pin_verdict drops the diagnosis from a moved pin",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    return got + ({f\"edges moved since the merge base with {base}\": branch_edges(root, pairs, base)},)\n",
+        "    return got + ({f\"edges moved since the merge base with {base}\": []},)\n"
+      ]
+    ],
+    "expect": "backlog #868 pin_verdict: a moved pin's 4th element is branch_edges' diff; the pin that matches has none"
+  },
+  {
+    "name": "backlog #868 pin_verdict diagnoses a pin that matches",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    if got[:2] == tuple(pinned):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "backlog #868 pin_verdict: a moved pin's 4th element is branch_edges' diff; the pin that matches has none"
+  },
+  {
+    "name": "backlog #868 print_renderer_note prints nothing",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    if note is not None:\n        print(note)\n",
+        "    if note is not None:\n        pass\n"
+      ]
+    ],
+    "expect": "backlog #868 print_renderer_note: a root without the renderer prints the NOTE; a note that raises prints a named CANNOT RUN line and returns"
+  },
+  {
+    "name": "backlog #868 print_renderer_note lets a raising note kill the suite",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    except Exception as e:      # any failure to read the renderer's path is said, never a crash of the suite\n",
+        "    except ZeroDivisionError as e:\n"
+      ]
+    ],
+    "expect": "backlog #868 print_renderer_note: a root without the renderer prints the NOTE; a note that raises prints a named CANNOT RUN line and returns"
   }
 ]
