@@ -1,0 +1,31 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1490 chars"
+  ],
+  "dirty": {
+    "docs/reviews/coordinator/fix-862-speed-r4-coordinator.md": "100644 867d2fe2ab2cc1d9db924df2a5e5a44505941ddb"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "7cf7941d4bed8a73ce29f260d323373ec399fe8a",
+  "intrusions": [],
+  "loosening_answers": {
+    "10a57f3abe28": "not a loosening",
+    "1bb11b791fba": "not a loosening",
+    "57baf0378b50": "not a loosening",
+    "6a89dc894a54": "not a loosening",
+    "82f5825eba24": "not a loosening",
+    "c53894591593": "not a loosening",
+    "c5c865e09236": "not a loosening",
+    "f2f342611f37": "not a loosening",
+    "f8831db405e3": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-862-speed-r5.txt",
+  "reason": "1490 chars",
+  "refused": false,
+  "review": "fix-862-speed-r5-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-862-asks-on-branches"
+}
