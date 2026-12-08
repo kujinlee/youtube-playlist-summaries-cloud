@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 605 cases
+    python3 scripts/check-plan-code.py --self-test          # 612 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -587,7 +587,8 @@ HARNESS_TREE = (
 #   5. outside every `HARNESS_TREE` root — it is never staged, so no suite can read it: nothing
 #   6. a target, or `scripts/mutations/<stem>.json` .................. that manifest
 #      (a manifest whose target does not exist ....................... the WHOLE manifest)
-#   7. every target whose source NAMES the path (full path, file name, import name, or the
+#   7. every target whose source NAMES the path in CODE — a comment or docstring never names (backlog #807,
+#      `_code_text`) — (full path, file name, import name, or the
 #      QUOTED stem a hyphenated sibling is loaded by — r1 X1), every target that IMPORTS one of
 #      those modules, transitively (r1 C5), and every target QUOTING a directory between the path
 #      and its staged root — the root itself included, unless it is in `IMPORT_ROOTS` (r1 C2), where
@@ -770,6 +771,45 @@ def _walks_dir(src: str, d: str) -> bool:
     return False
 
 
+@functools.lru_cache(maxsize=None)   # one tokenize per source, however many paths ask
+def _code_text(src: str) -> str:
+    """PURE. `src` with every COMMENT and every DOCSTRING blanked to spaces, layout kept (backlog #807).
+    Rule 7's NAMER test and its import closure read this, never the raw text: a path mentioned only in
+    prose cannot be opened by the module that mentions it. MEASURED 2026-12-08: 18 of the 22 modules
+    naming `check-fixture-variation.py` did so only in a comment or docstring, and their importers made it
+    "shared" (59 of 111) — a FULL sweep. Classified by `tokenize` and `ast`, never a regex. Every other
+    string — an f-string, a concatenated piece, a message — still names (toward MORE). Docstring = the
+    first statement of a module, class or def that is a bare string. ⚠ Source that does not tokenize or
+    parse is returned UNCHANGED: today's text match, which selects MORE, never fewer."""
+    try:
+        tree = ast.parse(src)
+        toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
+    except (SyntaxError, ValueError, tokenize.TokenError, IndentationError):
+        return src
+    lines = io.StringIO(src).readlines()          # split on "\n" only, as `tokenize` counts rows
+    def ch(row: int, byte_col: int) -> int:      # `ast` columns are UTF-8 BYTES; `tokenize`'s are characters
+        return len(lines[row - 1].encode("utf-8")[:byte_col].decode("utf-8", errors="ignore"))
+    spans = []                                   # ((row, col), (row, col)) to blank, 1-based rows
+    for n in ast.walk(tree):
+        body = getattr(n, "body", None)
+        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body
+                and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)):
+            d = body[0].value
+            spans.append(((d.lineno, ch(d.lineno, d.col_offset)), (d.end_lineno, ch(d.end_lineno, d.end_col_offset))))
+    spans += [(t.start, t.end) for t in toks if t.type == tokenize.COMMENT]
+    try:
+        for (r0, c0), (r1, c1) in spans:
+            for r in range(r0, r1 + 1):
+                ln = lines[r - 1]
+                a = c0 if r == r0 else 0
+                b = c1 if r == r1 else len(ln.rstrip("\r\n"))
+                lines[r - 1] = ln[:a] + " " * (b - a) + ln[b:]
+    except IndexError:                           # a row `ast` and the split disagree on: toward MORE
+        return src
+    return "".join(lines)
+
+
 def _names_of(path: str) -> set:
     """The spellings a reader of `path` would carry: the path, its file name, and — for a
     `scripts/` module — its import name, or its QUOTED stem when it is hyphenated (r1 X1: this
@@ -823,6 +863,9 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
         return None, [f"full: {why}"]
     readers = {t: s for t, s in sources.items() if t not in harness}
     mods = {**{m: s for m, s in (modules or {}).items() if m not in harness}, **readers}
+    # backlog #807: rule 7's NAMER test and import closure read CODE only — a comment or docstring
+    # that mentions a path does not open it (`_code_text`). The directory clauses below keep the raw text.
+    code = {m: _code_text(s) for m, s in mods.items()}
     picked: dict = {}
     outside = 0
     harness_hit: list = []
@@ -854,9 +897,9 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
                 return None, [f"full: {path} is a manifest with no target this tree loads"]
             hit.add(target)
         names = _names_of(path)
-        namers = {m for m, s in mods.items() if any(k in s for k in names)}
+        namers = {m for m, s in code.items() if any(k in s for k in names)}
         start = namers | ({path} if path in mods else set())
-        named = {t for t in namers | _importers({m for m in start if m.endswith(".py")}, mods)
+        named = {t for t in namers | _importers({m for m in start if m.endswith(".py")}, code)
                  if t in readers}
         if len(named) > len(readers) * SHARED_FULL_FRACTION:
             return None, [f"full: {path} is named by {len(named)} of {len(readers)} targets — "
@@ -9001,7 +9044,9 @@ def _self_test_body() -> int:
     _H = frozenset({"scripts/check-plan-code.py", "scripts/coverage_verdict.py",
                     ".github/workflows/ci.yml"})
     _SRC = {"scripts/check-a.py": "import fixture_lib\nCANON = '.agents/skills/shared/canon.md'\n",
-            "scripts/check-b.py": "R = ROOT / 'docs' / 'reviews'\n# cites check-a.py\n",
+            # backlog #807: the citation is a CODE string — a comment no longer names (`_code_text`);
+            # a message, not a quoted file name, so it names check-a without IMPORTING it (`_import_spellings`)
+            "scripts/check-b.py": "R = ROOT / 'docs' / 'reviews'\nCITES = 'see check-a.py'\n",
             "scripts/check-c.py": "x = 1\n",
             "scripts/check-d.py": "HOOKS = ROOT / '.claude/hooks'\n",
             "scripts/check-e.py": "LOG = 'docs/reviews/r1.md'\n",
@@ -9023,7 +9068,7 @@ def _self_test_body() -> int:
          _sel(["scripts/fixture_lib.py"]),
          frozenset({"scripts/fixture_lib.py", "scripts/check-a.py"}))
     case("...and a target that merely MENTIONS an importable stem is selected too — a deliberate over-approximation",
-         _sel(["scripts/fixture_lib.py"], src={"scripts/check-k.py": "# see fixture_lib.helper\n",
+         _sel(["scripts/fixture_lib.py"], src={"scripts/check-k.py": "HINT = 'see fixture_lib.helper'\n",  # a code string (backlog #807)
                                                "scripts/fixture_lib.py": ""}),
          frozenset({"scripts/fixture_lib.py", "scripts/check-k.py"}))
     case("⛔ a change to the harness itself -> the WHOLE manifest",
@@ -9301,6 +9346,44 @@ def _self_test_body() -> int:
          {"scripts/check-live-schema.py", "scripts/check-catalog-coverage.py"}
          <= (_rsel("scripts/m4_base_db.py")
              or {"scripts/check-live-schema.py", "scripts/check-catalog-coverage.py"}), True)
+    # ── backlog #807: a COMMENT or DOCSTRING never names a path (`_code_text`); every code string does ──
+    # Each fixture is its own world: `check-k` names the path in a code string, so the selection is never
+    # empty and the "no namer" fallback (quoters of the root) cannot answer for the prose-only targets.
+    # ⚠ No code string here QUOTES `docs` (`'docs/…`): rule 7's directory clause reads the raw text and
+    # would select that reader with or without a name, and the case would pass for an ambient reason.
+    _P807 = "docs/data-807.md"
+    _S807 = {"scripts/check-d.py": f'"""Reads `{_P807}` row by row."""\nX = 1\n',
+             "scripts/check-e.py": f"X = 1  # see {_P807}\n",
+             "scripts/check-j.py": f'def f():\n    """the {_P807} reader."""\n    return 1\n',
+             "scripts/check-k.py": "P = DOCS / 'data-807.md'\n",
+             "scripts/check-z.py": "X = 0\n"}
+    _r807 = select_manifests("pull_request", [_P807], "w", _S807, _H)[0]
+    _s807 = _r807 or frozenset(_S807)
+    case("⭐ backlog #807 (a): a path mentioned ONLY in a module or function docstring or a comment is not named",
+         sorted(t for t in ("scripts/check-d.py", "scripts/check-e.py", "scripts/check-j.py") if t in _s807), [])
+    case("⭐ backlog #807 (b): ...while a CODE string literal still names it",
+         _r807, frozenset({"scripts/check-k.py"}))
+    _F807 = {"scripts/check-m.py": f'P = f"{{ROOT}}/{_P807}"\n',
+             "scripts/check-n.py": 'P = DOCS + "/data-807.md"\n',
+             "scripts/check-x.py": "X = 0\n", "scripts/check-y.py": "X = 0\n", "scripts/check-z.py": "X = 0\n"}
+    case("⭐ backlog #807 (d): an f-string and a concatenation that BUILD the path still select",
+         select_manifests("pull_request", [_P807], "w", _F807, _H)[0],
+         frozenset({"scripts/check-m.py", "scripts/check-n.py"}))
+    _B807 = {"scripts/check-g.py": '"""see data-807.md"""\ndef (:\n',
+             "scripts/check-k.py": "P = DOCS / 'data-807.md'\n",
+             "scripts/check-x.py": "X = 0\n", "scripts/check-y.py": "X = 0\n", "scripts/check-z.py": "X = 0\n"}
+    case("⭐ backlog #807 (c): a module that does not PARSE keeps the raw text match — it is selected",
+         "scripts/check-g.py" in (select_manifests("pull_request", [_P807], "w", _B807, _H)[0]
+                                  or frozenset()), True)
+    case("...and its text is returned unchanged, so even its docstring names (toward MORE)",
+         _code_text(_B807["scripts/check-g.py"]) == _B807["scripts/check-g.py"], True)
+    case("backlog #807: blanking keeps every column — a non-ASCII docstring before code shifts nothing",
+         _code_text('"""⛔ é"""\nP = "x"  # ⛔ c\n'), '         \nP = "x"       \n')
+    case("...and a comment that SPELLS an import does not import (the closure reads code too)",
+         select_manifests("pull_request", ["scripts/m_base.py"], "w",
+                          {"scripts/check-t.py": "# import m_base\nX = 1\n", "scripts/check-y.py": "import m_base\n",
+                           "scripts/check-z.py": "X = 0\n"},
+                          _H, modules={"scripts/m_base.py": "X = 1\n"})[0], frozenset({"scripts/check-y.py"}))
     with tempfile.TemporaryDirectory() as _tdm:
         (pathlib.Path(_tdm) / "scripts").mkdir()
         (pathlib.Path(_tdm) / "scripts" / "m_a.py").write_text("import m_b\n")

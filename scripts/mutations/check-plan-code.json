@@ -2229,7 +2229,7 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        named = {t for t in namers | _importers({m for m in start if m.endswith(\".py\")}, mods)",
+        "        named = {t for t in namers | _importers({m for m in start if m.endswith(\".py\")}, code)",
         "        named = {t for t in namers"
       ]
     ],
