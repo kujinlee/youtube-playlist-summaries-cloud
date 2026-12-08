@@ -60,8 +60,10 @@ FAILS IF
     `node_modules`; backlog #869) -> the suites in `NODE_SUITES` are NOT RUN, by name, the reason naming
     each missing package, and exit 2; every other suite still runs and keeps its verdict, so a red Python
     suite is still printed. A node suite run without its packages reads RED, which accused healthy suites;
-  * a pinned suite's source carries the node marker and is in neither `NODE_SUITES` nor `NODE_BINARY_ONLY`
-    (the NODE_SUITES drift case, in the self-test).
+  * a pinned suite's source carries the node marker and is in neither `NODE_SUITES` nor `NODE_BINARY_ONLY`,
+    is in both, or is listed in `NODE_BINARY_ONLY` but no longer carries it (the NODE_SUITES drift case, in the
+    self-test). It checks the PARTITION only: a real node suite misfiled in `NODE_BINARY_ONLY` passes every case,
+    and reads RED (never green) on a checkout without `node_modules` — see the STATED BOUND at `NODE_SUITES`.
 
 SCOPED MODE — THE LOCAL GATE (backlog #402)
 --------------------------------------------
@@ -97,7 +99,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 74 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 76 cases
 """
 from __future__ import annotations
 
@@ -631,6 +633,19 @@ def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple
 # naming node is red too. It still CANNOT see node reached only THROUGH ANOTHER MODULE (a suite that imports a
 # helper which runs node, or builds the argv from a variable), and it cannot see a package beyond NODE_PACKAGES.
 # A missing `node` BINARY is not detected here.
+# ⚠ It proves a PARTITION, not a CLASSIFICATION (r2, R2-CL-M1): it checks that each marked suite sits in exactly ONE
+# of NODE_SUITES and NODE_BINARY_ONLY, and cannot say WHICH. A real node suite moved into NODE_BINARY_ONLY passes every
+# case (measured r2: three such moves, each 74/74). Each NODE_BINARY_ONLY entry is a MEASURED claim (a clean clone
+# with no `node_modules`, 2026-12-08: all 16 agree) that the self-test does NOT re-check. A wrong entry is LOUD, not
+# silent: without `node_modules` that suite runs and reads RED (the original #869 false accusation), never a false
+# pass. An automatic re-check of the 16 without `node_modules` (~2 min) is filed, not built here.
+# ⚠ The probe is PRESENCE, not integrity: an empty `package.json` counts as installed, so a package an interrupted
+# `npm ci` left half-extracted still runs its suites, which read RED. jsdom's own dependencies (check-plan-code
+# stages about 20) are not probed at all.
+# ⚠ The drift case reads EVERY pinned suite's source from the live tree, so a PR that only adds a `node_modules`
+# mention or a `"node"` string to some other pinned script turns THIS self-test red, until that script is
+# classified. That is the drift it exists to catch, and only CI shows it: the local `--changed` gate does not run
+# this self-test for an unrelated script's change.
 NODE_SUITES = frozenset({
     "build-shipped-corpus.py",
     "check-paid-caller-arrival.py",
@@ -674,6 +689,16 @@ def node_marked(sources: dict[str, str]) -> frozenset[str]:
     """The names whose source carries the node marker: a `"node"` string or `node_modules`. One marker, stated
     once — the NODE_SUITES drift case holds `node_marked(...) - NODE_BINARY_ONLY == NODE_SUITES`."""
     return frozenset(n for n, src in sources.items() if _NODE_MARK.search(src))
+
+
+def node_drift(sources: dict[str, str], node_suites: frozenset[str],
+               binary_only: dict[str, str]) -> tuple[list[str], list[str], list[str]]:
+    """(marked but not in NODE_BINARY_ONLY, listed in NODE_BINARY_ONLY but no longer marked, in BOTH lists). The
+    drift case holds the first EQUAL to NODE_SUITES and the other two empty. It proves a PARTITION of the marked
+    suites into the two lists, never which list a suite belongs in (see the STATED BOUND)."""
+    marked = node_marked(sources)
+    return (sorted(marked - set(binary_only)), sorted(set(binary_only) - marked),
+            sorted(node_suites & set(binary_only)))
 
 
 def node_half(root: Path, names: list[str], node_suites: frozenset[str],
@@ -1265,17 +1290,32 @@ def _self_test_body() -> int:
                                     node_suites=frozenset({"n.py"}))
         check("node_modules PRESENT: the node suite runs and is judged like any other",
               (sorted(ran), [p.split(":")[0] for p in problems], cannot), (["n.py", "p.py"], ["n.py"], []))
+        # backlog #869 r2 (R2-CL-L2): the probe is a FILE. A `package.json` that is a DIRECTORY is not an installed
+        # package, so `.exists()` in its place would run the node suites over it and read them RED.
+        half = root / "half"
+        for pkg in NODE_PACKAGES:
+            (half / "node_modules" / pkg).mkdir(parents=True)
+            target = half / "node_modules" / pkg / "package.json"
+            target.mkdir() if pkg == "jsdom" else target.write_text("{}")
+        runs, why = node_half(half, ["n.py", "p.py"], frozenset({"n.py"}))
+        check("⭐ a `package.json` that is a DIRECTORY counts as MISSING: the node suite is NOT RUN (backlog #869 r2)",
+              (runs, [w.split(":")[0] for w in why], "missing jsdom under" in "".join(why)), (["p.py"], ["n.py"], True))
     check("every NODE_SUITES name is pinned in POPULATION (a stale name would skip nothing, silently)",
           sorted(NODE_SUITES - POPULATION), [])
     # backlog #869 r1 (CX-M1 / CL-L2): NODE_SUITES is hand-kept, so it is held against the suites' own source.
     # The marker (`node_marked`) cannot tell a package import from a bare `node` call, a `"node"` list entry or a
     # `node_modules` exclusion, so those suites are pinned BY NAME, with a reason, in NODE_BINARY_ONLY — the
     # marker itself is not widened or narrowed to fit. Bound: node reached only through another module is unseen.
-    marked = node_marked({n: (SCRIPTS / n).read_text(encoding="utf-8") for n in sorted(POPULATION)})
     check("⭐ NODE_SUITES drift: the pinned suites the node marker finds, less NODE_BINARY_ONLY, EQUAL NODE_SUITES",
-          (sorted(marked - set(NODE_BINARY_ONLY)), sorted(set(NODE_BINARY_ONLY) - marked),
-           sorted(NODE_SUITES & set(NODE_BINARY_ONLY))),
+          node_drift({n: (SCRIPTS / n).read_text(encoding="utf-8") for n in sorted(POPULATION)},
+                     NODE_SUITES, NODE_BINARY_ONLY),
           (sorted(NODE_SUITES), [], []))
+    # backlog #869 r2 (R2-CL-L1): the STALE half — a NODE_BINARY_ONLY name whose source no longer carries the marker
+    # (renamed, or it stopped naming node) — is empty on the live tree, so it is driven over a fixture here.
+    check("…and a NODE_BINARY_ONLY name whose source lost the marker is reported STALE, by name (backlog #869 r2)",
+          node_drift({"real.py": 'run(["node", x])', "gone.py": "print(1)"}, frozenset({"real.py"}),
+                     {"gone.py": "why"}),
+          (["real.py"], ["gone.py"], []))
     check("…and the marker is the stated one: a `\"node\"` argv or a `node_modules` path, nothing else",
           sorted(node_marked({"a": 'run(["node", x])', "b": "p / 'node_modules' / 'jsdom'",
                               "c": "nodes = 1  # node", "d": 'run(["deno", x])'})), ["a", "b"])
