@@ -1793,12 +1793,12 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "sweep_beats(d, pid, wall())   # backlog #865",
+        "sweep_beats(d, pid, wall(), cursor=sweep_at)   # backlog #865",
         "None   # backlog #865"
       ]
     ],
     "expect": [
-      "⭐ #865 FAILS-IF: after 300 watchdogs crashed (SIGKILL, both files left), a LIVE watchdog's fresh heartbeat still lets a stop through — even when the directory lists its entries LAST — and the leftovers are gone"
+      "⭐ #865 FAILS-IF: after 300 crashed watchdogs' pairs are left (4 SIGKILLed children holding 75 synthetic-pid pairs each, both files of every pair left), a LIVE watchdog's fresh heartbeat still lets a stop through — even when the directory lists its entries LAST — and the leftovers are gone"
     ]
   },
   {
@@ -1829,16 +1829,16 @@
     ]
   },
   {
-    "name": "#865: the sweep removes a dead pair whose heartbeat a hook could still accept",
+    "name": "#865: the sweep LOCKS a dead pair whose heartbeat a hook could still accept (no unlocked pre-read)",
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "if _beat_young(_read_beat(directory, f\"{pid}.json\"), wall_now):",
-        "if False:"
+        "if _beat_young(_read_beat(directory, f\"{pid}.json\"), wall_now):\n            continue   # r1 B1",
+        "if False:\n            continue   # r1 B1"
       ]
     ],
     "expect": [
-      "⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's own pid stay"
+      "⭐ #865 r1 B1: while a sweep runs, a Stop-hook read never counts a just-crashed (YOUNG) watchdog's pair — the sweeper never locks it (a stale dead pair beside it is locked, read as nothing, and removed)"
     ]
   },
   {
@@ -1885,12 +1885,65 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "if k >= BEAT_SWEEP_MAX:",
+        "if seen >= BEAT_SWEEP_MAX:",
         "if False:"
       ]
     ],
     "expect": [
       "#865 sweep: one sweep scans at most BEAT_SWEEP_MAX directory entries (its cost bound)"
+    ]
+  },
+  {
+    "name": "#865: the sweep does not re-check youth under the lock",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if _beat_young(_read_beat(directory, f\"{pid}.json\"), wall_now):\n                continue   # rewritten",
+        "if False:\n                continue   # rewritten"
+      ]
+    ],
+    "expect": [
+      "#865 r1 B1: a heartbeat rewritten YOUNG after the unlocked pre-read is re-checked under the lock — the pair is left"
+    ]
+  },
+  {
+    "name": "#865: the sweep never stores its cursor (every poll restarts at the head)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "cursor[:] = [0 if ended else max(0, skip + seen - unlinked)]",
+        "pass"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r1 M1: more than BEAT_SWEEP_MAX retained entries listed FIRST and one crashed pair listed last — the pair is removed at the 2nd sweep (the cursor carries the scan past the retained ones)",
+      "⭐ #865 r1 M1: a WATCHDOG keeps its sweep cursor across polls — retained entries listed first do not keep a crashed pair listed last from being removed during its run"
+    ]
+  },
+  {
+    "name": "#865: the watchdog does not keep the sweep cursor across polls",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "sweep_beats(d, pid, wall(), cursor=sweep_at)",
+        "sweep_beats(d, pid, wall())"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r1 M1: a WATCHDOG keeps its sweep cursor across polls — retained entries listed first do not keep a crashed pair listed last from being removed during its run"
+    ]
+  },
+  {
+    "name": "#865: an unjudgeable heartbeat stamp raises out of the sweep",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    except (OverflowError, ValueError, TypeError):\n        return True",
+        "    except ZeroDivisionError:\n        return True"
+      ]
+    ],
+    "expect": [
+      "#865 r1 L1: a dead heartbeat whose integer updated_at is too large for a float raises nothing out of the sweep — the pair is left and never locked"
     ]
   }
 ]
