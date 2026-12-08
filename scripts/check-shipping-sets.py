@@ -3530,6 +3530,10 @@ def _self_test_body() -> int:
         # 389 + 1 = 390 / aa4bf5fb4f355cff before master's 392 was merged in; after it, 392 + 1 = 393 / dea317dc9f22be59. Gained: `goal-tree.py` -> `suite_stop.py` (its import) ONLY — removing
         # exactly that one pair from the live set reproduces 389 / b4178ab9e8b90dc7. Lost: 0.
         # ⟳ 2026-12-07 merge of master (backlog #848's 394) into fix-862: 392 + 2 + 1 = 395 / 846938e2da86df3b, the union (master measured 394 from its own `git archive`; the branch adds only `goal-tree.py` -> `suite_stop.py`). Lost: 0.
+        # ⟳ 2026-12-08 backlog #849 (branch fix-849-stalled-dirty, check-stalled-work reports STRANDED builders): 395 + 2
+        # = 397 / c8d15be86cd06996. Gained, diffed against the merge base b8e2c825's own `git archive` (395 /
+        # 846938e2da86df3b): `check-stalled-work.py` -> `agent-watchdog.py` and -> `session-state.py` (it loads both by
+        # stem for the ledger read and `git_dirty`) ONLY. Lost: 0.
         tracked_py =[f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -3538,7 +3542,12 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-08 land-1208 (merge of fix-868-shipping-sets): 395 + 1 = 396 / 3f4d0f8f85c945aa. Gained, named by
         # this case's own diagnostic against the merge base with origin/master: `ci-capacity.py` -> `check-run-hook.py`
         # ONLY (T11 row 19 loads check-run-hook as a module to observe the launcher; land-1208's Phase 6 rebuild). Lost: 0.
-        pinned = (396, "3f4d0f8f85c945aa")
+        # ⟳ 2026-12-08 land-1208 (merge of fix-849-stalled-dirty): 396 + 2 = 398 / 488edc497754139b, the union. Gained,
+        # named by this case's diagnostic against the merge base with origin/master: fix-849's `check-stalled-work.py` ->
+        # `agent-watchdog.py` and -> `session-state.py` (its 397 above, measured on its own base), beside land-1208's
+        # `ci-capacity.py` -> `check-run-hook.py`. Lost: 0. Measured with every conflict staged (a UU file is listed
+        # once per stage: the unstaged tree read 418).
+        pinned = (398, "488edc497754139b")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

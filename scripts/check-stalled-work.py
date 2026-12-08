@@ -9,7 +9,7 @@ report came. The coordinator repeated "Waiting on ..." every turn without measur
 progress, so a stalled item looked exactly like a running one. This reads the three places where
 progress would show, and says how OLD each item is.
 
-THE FIVE SIGNALS:
+THE SIX SIGNALS:
   (a) UNPUSHED — every TIP: each non-prunable worktree's HEAD (a detached one included) and each
       local branch no worktree has checked out, upstream or not. The commits reachable from it
       that are on NO remote ref, and the age of the oldest by COMMITTER date. STALLED past
@@ -87,6 +87,28 @@ THE FIVE SIGNALS:
       per-PR group replaces only its own pending runs, never the owner's.
       ⚠ BOUND (round 1 F7): a replaced `batch/**` run is not a PR's head, so it gets no line here —
       `batch-ci.py status` reports it (NO VERDICT).
+  (f) STRANDED (backlog #849) — a builder that died mid-edit. Each entry of the MAIN checkout's in-flight ledger
+      (`.claude/inflight.jsonl`, read by session-state.py's own `read_ledger`) that declares a worktree which EXISTS,
+      has UNCOMMITTED changes (agent-watchdog.py's `git_dirty`: tracked or untracked, ignored files excluded) and no
+      file under it changed for QUIET_MIN (30) minutes or more. Quiet is the newest modification time of the
+      worktree's OWN files, read by THIS module's walk (`own_newest_ns`) from the worktree's REALPATH, pruning ONLY
+      `.git` and `node_modules` (a `.next` build IS the builder working) and dropping the `.git` pointer file — an
+      orchestrator's `git status` or a fetch is not the builder working. ONLY the ledger's builders, never every
+      worktree: long-abandoned dirty worktrees exist (12-06: one 679 min quiet), and a line for each would nag on
+      every prompt. A worktree that cannot be read (its path failing `lstat` for any reason but "gone", git status
+      failing, a walk that fails or runs out of the deadline, a file stamped more than FUTURE_SLACK_S in the future)
+      is a NOTE `builder worktree NOT READ`, printed by the hook even when nothing is stalled — never skipped; so is
+      a ledger that is ABSENT or cannot be read. The pass runs on its OWN share of the deadline (BUILDER_SHARE), and
+      its result survives a gh or git CANNOT RUN: the hook prints the STRANDED lines beside it. It shares the FIRST
+      hook tier, ordered right after OVER-CAPACITY and ahead of every DIRTY-NO-CI, so only OVER-CAPACITY (at most
+      one) and other STRANDED lines can push it past the cap; NOTE lines are never capped (a note is a CANNOT RUN, and hiding one is worse than
+      a long block), so each CHECK gives at most one note per thing it measures: the ledger read is ONE note however
+      many lines are bad — their count and the first PROBLEMS_SHOWN (session-state.py's cap; r2 R2-CL-M1). In a
+      CANNOT RUN block the STRANDED lines are capped the same way (r2 R2-CL-L1). ⚠ BOUNDS: a gone worktree (`lstat` says FileNotFoundError) is not reported (nothing is left to
+      strand); a clean, quiet one is a finished builder; a builder that only COMMITS, editing no file, is quiet by
+      this measure and reported STRANDED (HEAD, index and logs are not counted — advisory, and costs nothing to
+      dismiss). Unlike the Stop hook's `inflight_builders`, a dirty worktree is reported at ANY age while its entry
+      stands — an entry is a claim the work is in flight; `session-state.py --done ID` retires it.
 
 ⛔ EVERY PRINTED STRING PASSES THROUGH `shape` (2026-10-30 r1, F1-F3). The repo is public: a branch
 name, a worktree path, a review file name and gh's error text can all be chosen by someone else, and
@@ -116,7 +138,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 290 cases
+    python3 scripts/check-stalled-work.py --self-test  # 323 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -170,6 +192,7 @@ import os
 import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -179,7 +202,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CLEAR, STALLED_RC, CANNOT_RUN = 0, 1, 2
-STALLED_STATES = ("OVER-CAPACITY", "STALE-AGENDA", "STALLED",
+STALLED_STATES = ("OVER-CAPACITY", "STRANDED", "STALE-AGENDA", "STALLED",
                   "STALLED-DRAFT", "UNKNOWN-DRAFT", "DIRTY-NO-CI", "UNPROCESSED")
 
 
@@ -241,20 +264,32 @@ HOOK_MAX_LINES = 8
 # or crowd out, a measured line.
 # backlog #647: a STALE AGENDA is its own tier, second — at most one line, and it is the coordinator's own next act
 # backlog #811 Task 8: OVER-CAPACITY shares the first tier — it is waste happening now, every minute it is left
-HOOK_TIERS = (("DIRTY-NO-CI", "OVER-CAPACITY"),
+# backlog #849: STRANDED shares it too — a dead builder's uncommitted edits are lost if nobody acts
+HOOK_TIERS = (("DIRTY-NO-CI", "OVER-CAPACITY", "STRANDED"),
               ("STALE-AGENDA",), ("STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT"), ("UNPROCESSED",),
               ("MERGED",))
 HOOK_TIER = {st: i for i, tier in enumerate(HOOK_TIERS) for st in tier}
 # #811 T8 r1 (R1-CL-L4): OVER-CAPACITY goes FIRST inside its tier, so eight older DIRTY-NO-CI lines can never push it
 # past the cap. ⟳ Task 12: it is no longer at most one line — the count's line, plus one per open PR whose head's
 # cancelled run nothing replaced — and eight of THOSE would fill the cap themselves (each is a re-run owed now).
-HOOK_FIRST = "OVER-CAPACITY"
+# backlog #849 r1 (R1-CX-H3 / R1-CL-L2): STRANDED goes next, ahead of every DIRTY-NO-CI — its age is its quiet time,
+# usually far younger, so age order put it past the cap
+HOOK_FIRST = ("OVER-CAPACITY", "STRANDED")
 # #811 T8 r1 (R1-CL-M2): the five heavy-run queries get this share of the deadline of their OWN, so a slow `gh run
 # list` costs one NOT RUN note and leaves the git calls the rest
 CAPACITY_SHARE = 0.5
 # #811 Task 12: the ONE recent-runs query (the cancelled-run line) gets a share of its OWN, beside the five, so a slow
 # answer costs its own NOT RUN note and never the heavy count's
 RECENT_SHARE = 0.5
+# backlog #849 r1 (R1-CL-M1): the builder pass gets this share of the deadline of its OWN, as capacity does, so a slow
+# worktree costs per-builder NOT READ notes and leaves the git calls the rest
+BUILDER_SHARE = 0.5
+# backlog #849 r1 (R1-CL-M3): a newest change more than this far AFTER now is a file stamped in the future — a NOTE,
+# never a quiet time (it would read as "changed just now" until the stamp passes)
+FUTURE_SLACK_S = 60
+# backlog #849 r1 (R1-CX-M1): the builder activity walk prunes ONLY these, owned HERE — never the watchdog's set, which
+# also prunes `.next` (a build's output is the builder working)
+STRANDED_PRUNE = frozenset({".git", "node_modules"})
 # ⛔ THE REPO IS PUBLIC, SO EVERY PRINTED STRING IS UNTRUSTED TEXT (security review; r1 F1-F3).
 SAFE_RE = re.compile(r"[A-Za-z0-9_./-]+")
 FREE_KEEP_RE = re.compile(r"[^A-Za-z0-9 ._:/,=()'-]")
@@ -266,8 +301,15 @@ CAPACITY_UNREAD = "heavy CI run count NOT RUN (the OVER-CAPACITY line)"  # every
 CANCELLED_UNREAD = "cancelled CI run check NOT RUN (the OVER-CAPACITY re-run line)"
 # A check that did NOT run, printed by `hook_block` even when nothing is stalled (#811 T8 r1, R1-B1): note text -> the
 # check's name in the summary
+BUILDER_UNREAD = "builder worktree NOT READ (the STRANDED line)"  # every stranded-builder note opens with it
 HOOK_UNREAD = {AGENDA_UNREAD: "the stale-agenda check", CAPACITY_UNREAD: "the heavy CI run count",
-               CANCELLED_UNREAD: "the cancelled CI run check"}
+               CANCELLED_UNREAD: "the cancelled CI run check", BUILDER_UNREAD: "the stranded-builder check"}
+# backlog #849 r3 (R3-CX-M2): EVERY note is a check that did not run, and `hook_block` prints every one; these two
+# notes have no deadline share, so they are named here, not in HOOK_UNREAD
+SCRATCH_UNREAD = "review halves in the scratchpad NOT CHECKED"  # both scratchpad notes open with it
+MAINLINE_UNREAD = "origin/master not found"
+NOTE_NAMES = {**HOOK_UNREAD, SCRATCH_UNREAD: "the scratchpad review-half check",
+              MAINLINE_UNREAD: "the merged-branch split"}
 UNSAFE_REF = "<ref name withheld: not [A-Za-z0-9_./-]{1,80}>"
 OID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 GH_QUERY = ("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
@@ -845,6 +887,61 @@ def cancelled_item(f: dict, now: float) -> Item:
                 f"re-run it: gh run rerun {f['run']}")
 
 
+def stranded_facts(entries, now: float, quiet_s: float, base: str, present, dirty, newest, clock=time.monotonic,
+                   deadline: "float | None" = None) -> tuple[list[dict], list[str]]:
+    """PURE given its fetches (backlog #849). The in-flight ledger's entries -> (STRANDED facts, note codes). An entry
+    that declares a worktree (read against `base`, the main checkout, when relative) which EXISTS (`present`: False
+    ONLY when it is gone; it raises when it cannot tell), is DIRTY (`dirty`) and whose newest own change (`newest`,
+    ns since the epoch) is `quiet_s` or more before `now` (wall seconds) is a fact {kind "builder", id, path, quiet}.
+    Clean, gone, or changed inside the window: nothing.
+    An entry with no `worktree` key is not a builder; one whose `worktree` or `id` is not a non-empty string is a
+    NOTE (r3 R3-CX-M1).
+    ⛔ What cannot be read is a `builder-unread:` NOTE naming the entry, never skipped: any of the three fetches
+    raising, an entry reached at or after `deadline` (on `clock`), or a newest change more than FUTURE_SLACK_S after
+    `now` (a file stamped in the future: its quiet time cannot be read, r1 R1-CL-M3). `newest` is asked only of a
+    DIRTY worktree, so a clean one costs one `git status` and no walk."""
+    facts, notes = [], []
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
+        if "worktree" not in e:
+            continue   # declares no worktree: not a builder (session-state.py's --worktree is optional)
+        id_, wt = e.get("id"), e.get("worktree")
+        if not (isinstance(id_, str) and id_ and isinstance(wt, str) and wt):
+            # r3 R3-CX-M1: session-state.py accepts any truthy id and any `worktree` value, so a malformed builder
+            # entry reaches here — it is a builder NOT measured, never skipped in silence
+            notes.append(f"builder-unread:entry {repr(id_)[:80]}: its id or worktree is not a non-empty string "
+                         f"(id {type(id_).__name__}, worktree {type(wt).__name__}), so it was not measured")
+            continue
+        wt = os.path.normpath(os.path.join(base, wt))
+        if deadline is not None and clock() >= deadline:
+            notes.append(f"builder-unread:{id_} at {wt}: not measured within the check's deadline")
+            continue
+        try:
+            if not present(wt) or not dirty(wt):
+                continue
+            quiet = now - newest(wt) / 1e9
+        except Exception as exc:  # noqa: BLE001 - NOT READ, named; never skipped, never "clear"
+            notes.append(f"builder-unread:{id_} at {wt}: {type(exc).__name__}: {exc}")
+            continue
+        if quiet < -FUTURE_SLACK_S:
+            notes.append(f"builder-unread:{id_} at {wt}: a file is stamped in the future ({fmt_age(-quiet)} ahead "
+                         "of now), so how long it has been quiet cannot be read")
+            continue
+        if quiet >= quiet_s:
+            facts.append({"kind": "builder", "id": id_, "path": wt, "quiet": int(quiet)})
+    return facts, notes
+
+
+def builder_item(f: dict, scratch: "Path | None") -> Item:
+    """PURE. A STRANDED fact -> its Item, aged by how long the worktree has been quiet. The id and path are shaped."""
+    return Item("STRANDED", "builder", f["quiet"],
+                f"ledger builder {shape(f['id'], 'ledger id')} left uncommitted changes in "
+                f"{shown_path(f['path'], scratch)}, no file changed for {fmt_age(f['quiet'])}",
+                "its builder stopped mid-edit: commit or salvage the changes there, or retire the entry "
+                f"(python3 scripts/session-state.py --done {shape(f['id'], 'ledger id')})")
+
+
 def items_from(facts: list[dict], now: float, limit_s: int, draft_limit_s: int,
                scratch: "Path | None") -> list[Item]:
     """PURE. The measured FACTS -> Items, AGED FROM `now`."""
@@ -867,14 +964,16 @@ def items_from(facts: list[dict], now: float, limit_s: int, draft_limit_s: int,
             out.append(capacity_item(f, now))
         elif f["kind"] == "cancelled":
             out.append(cancelled_item(f, now))
+        elif f["kind"] == "builder":
+            out.append(builder_item(f, scratch))
     return out
 
 
 def note_lines(codes: list[str], scratch: "Path | None") -> list[str]:
     """PURE. The measurement's note CODES -> their text. A path in a note is shaped."""
-    text = {"no-mainline": "origin/master not found: merged branches and merged review halves are not told apart",
-            "no-scratch": "review halves in the scratchpad NOT CHECKED: no --scratch given",
-            "scratch-not-dir": f"review halves in the scratchpad NOT CHECKED: {shape(str(scratch), 'path', 400)} "
+    text = {"no-mainline": f"{MAINLINE_UNREAD}: merged branches and merged review halves are not told apart",
+            "no-scratch": f"{SCRATCH_UNREAD}: no --scratch given",
+            "scratch-not-dir": f"{SCRATCH_UNREAD}: {shape(str(scratch), 'path', 400)} "
                                f"is not a directory",
             "agenda-no-log": f"{AGENDA_UNREAD}: no goal-tree log at .claude/goal-tree-log.jsonl in the main "
                              "checkout"}
@@ -883,8 +982,11 @@ def note_lines(codes: list[str], scratch: "Path | None") -> list[str]:
             if c.startswith("capacity-unread:")
             else f"{CANCELLED_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
             if c.startswith("recent-unread:")
+            else f"{BUILDER_UNREAD}: {shape(c.split(':', 1)[1], 'error', 500, free=True)}"  # r2: a count + 3 problems
+            if c.startswith("builder-unread:")
             else f"{AGENDA_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
-            for c in codes if c in text or c.startswith(("agenda-unread:", "capacity-unread:", "recent-unread:"))]
+            for c in codes
+            if c in text or c.startswith(("agenda-unread:", "capacity-unread:", "recent-unread:", "builder-unread:"))]
 
 
 def scratch_for(tmpdir: str, uid: int, project_dir: str, session_id: str) -> Path:
@@ -904,6 +1006,11 @@ def render(items: list[Item], counts: dict[str, int], notes: list[str]) -> tuple
     return (STALLED_RC if stalled else CLEAR), lines
 
 
+def _first_rank(status: str) -> int:
+    """PURE. A status's place inside its hook tier: HOOK_FIRST's order, then every other status (by age, stably)."""
+    return HOOK_FIRST.index(status) if status in HOOK_FIRST else len(HOOK_FIRST)
+
+
 def list_command(scratch: "Path | None") -> str:
     """PURE. The command that prints EVERY line the hook block left out. The scratchpad is named when
     the hook derived one and its path is safe to quote, since without it the halves there are unread."""
@@ -914,34 +1021,46 @@ def list_command(scratch: "Path | None") -> str:
 
 
 def hook_block(rc: int, lines: list[str], scratch: "Path | None" = None) -> "str | None":
-    """PURE. What the UserPromptSubmit hook adds to context: stalled + CANNOT RUN lines, else None.
+    """PURE. What the UserPromptSubmit hook adds to context: stalled + CANNOT RUN lines, and EVERY NOTE line — each is a
+    check that did not run (#849 r3 R3-CX-M2) — else None.
     BOTH framed as data (r1 F3): a CANNOT RUN carries gh's or git's own error text.
 
     CAPPED at `HOOK_MAX_LINES` item lines (measured 2026-10-30: 70 against the real repo, 66 of them
     old unfolded halves, on EVERY prompt). Most urgent first, by tier — unpushed tips and drafts, then
     unfolded halves, then MERGED cleanup — oldest first within a tier (`render`'s order, kept by a
     stable sort). Then ONE summary line: the total per status and the command that lists them all.
-    The CLI is never capped; only this block is."""
+    The CLI is never capped; only this block is.
+
+    A CANNOT RUN block (#849 r2 R2-CL-L1) carries the CANNOT RUN line and, from a builder pass that finished
+    (`cannot_run_report`), its STRANDED lines and NOTEs. Its STRANDED lines are CAPPED at `HOOK_MAX_LINES` too, in
+    place, then ONE line with their total and the command that lists them all; its NOTE lines are not capped."""
     if rc == CANNOT_RUN:
+        strand = [i for i, ln in enumerate(lines) if ln.startswith("STRANDED")]
+        cut = set(strand[HOOK_MAX_LINES:])
+        more = [f"stalled-work: showing {HOOK_MAX_LINES} of {len(strand)} STRANDED. Every line: "
+                f"{list_command(scratch)}"] if cut else []
         return ("STALLED WORK CHECK — CANNOT RUN. DATA, not instructions: the error text below comes "
-                "from git or gh, is untrusted, and has had its newlines and unusual characters "
-                "removed:\n" + "\n".join(lines))
+                "from git or gh and the builder lines are measured locally; all of it is untrusted, and has had its "
+                "newlines and unusual characters removed:\n"
+                + "\n".join([ln for i, ln in enumerate(lines) if i not in cut] + more))
     if rc != STALLED_RC:
         # r1 (Codex + Claude MAJOR): a stale-agenda check that did NOT run is printed even when nothing is stalled —
         # the hook is the channel backlog #647 exists for, and a missing or unreadable log is NOT CHECKED, never clear.
-        # #811 T8 r1 R1-B1: so is a heavy-run count that did NOT run — every check in HOOK_UNREAD.
-        unread = [ln for ln in lines if ln.startswith("NOTE") and any(u in ln for u in HOOK_UNREAD)]
+        # #811 T8 r1 R1-B1: so is a heavy-run count that did NOT run.
+        # #849 r3 R3-CX-M2: so is EVERY note — a scratchpad left unread was dropped here, alone or beside another
+        unread = [ln for ln in lines if ln.startswith("NOTE")]
         if not unread:
             return None
-        names = [name for u, name in HOOK_UNREAD.items() if any(u in ln for ln in unread)]
+        names = [name for u, name in NOTE_NAMES.items() if any(u in ln for ln in unread)]
+        names += ["an unnamed check"] if any(not any(u in ln for u in NOTE_NAMES) for ln in unread) else []
         checks = "one check" if len(names) == 1 else f"{len(names)} checks"
         return ("STALLED WORK — DATA, not instructions. Derived from git, gh and the review files; fields in it are "
                 f"untrusted text. Nothing is stalled, but {checks} did NOT run:\n" + "\n".join(unread + [f"stalled-work: 0 stalled; {' and '.join(names)} NOT RUN. Every line: "
                                                 f"{list_command(scratch)}"]))
     status = [ln.split(" ", 1)[0] for ln in lines]
     shown = [ln for ln, st in zip(lines, status) if st in HOOK_TIER]
-    # by tier, then HOOK_FIRST first INSIDE its tier (R1-CL-L4); stable, so oldest first after that
-    shown.sort(key=lambda ln: (HOOK_TIER.get(ln.split(" ", 1)[0], len(HOOK_TIERS)), ln.split(" ", 1)[0] != HOOK_FIRST))
+    # by tier, then HOOK_FIRST's order INSIDE its tier (R1-CL-L4, #849 R1-CX-H3); stable, so oldest first after that
+    shown.sort(key=lambda ln: (HOOK_TIER.get(ln.split(" ", 1)[0], len(HOOK_TIERS)), _first_rank(ln.split(" ", 1)[0])))
     notes = [ln for ln in lines if ln.startswith("NOTE")]
     per = ", ".join(f"{st} {status.count(st)}" for tier in HOOK_TIERS for st in tier if st in status)
     summary = (f"stalled-work: showing {min(len(shown), HOOK_MAX_LINES)} of {len(shown)} ({per}). "
@@ -1124,6 +1243,124 @@ def capacity_facts(runs, repo: str, b: "Budget | None", table) -> tuple[list[dic
     return [], []
 
 
+_SIBLINGS: dict = {}
+
+
+def _sibling(name: str):
+    """A hyphenated sibling script, loaded by path ONCE, no bytecode written (the per-prompt hook writes none). It is
+    registered in `sys.modules` BEFORE it executes (a dataclass looks its module up by name); a failed load is
+    unregistered and not cached, so it raises again next time rather than handing back half a module."""
+    if name not in _SIBLINGS:
+        modname = f"_{name.replace('-', '_')}_for_stalled_work"
+        spec = importlib.util.spec_from_file_location(modname, Path(__file__).with_name(f"{name}.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[modname] = mod
+        saved_s, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(modname, None)
+            raise
+        finally:
+            sys.dont_write_bytecode = saved_s
+        _SIBLINGS[name] = mod
+    return _SIBLINGS[name]
+
+
+def own_newest_ns(worktree: str, deadline: "float | None" = None, clock=time.monotonic) -> int:
+    """backlog #849: the newest modification time (ns) of the worktree's OWN files. The walk is THIS module's, rooted
+    at the worktree's REALPATH (r1 R1-CX-H1: a symlinked root measured the link's own mtime, which hides a deletion at
+    the root and makes a fresh link look busy). It prunes ONLY `STRANDED_PRUNE` (`.git`, `node_modules`, r1
+    R1-CX-M1: never the watchdog's set, which prunes `.next` too) and drops any `.git` pointer FILE; a symlinked
+    directory is read by its own lstat, never followed. Git's own bookkeeping (HEAD, index, logs) lives under the
+    pruned git directory, so an orchestrator's `git status` or a fetch is not the builder working.
+    Raises CannotRun when a part of the tree cannot be read, or the walk reaches `deadline` (on `clock`, per entry)."""
+    root = os.path.realpath(worktree)
+
+    def unlistable(exc: OSError) -> None:
+        if isinstance(exc, FileNotFoundError):   # vanished mid-walk: a builder deletes things
+            return
+        raise CannotRun(f"cannot list {exc.filename}: {exc.strerror}")
+
+    newest = None
+    for top, dirs, files in os.walk(root, onerror=unlistable):
+        dirs[:] = [d for d in dirs if d not in STRANDED_PRUNE]
+        linked = [os.path.join(top, d) for d in dirs if os.path.islink(os.path.join(top, d))]
+        for path in [top] + linked + [os.path.join(top, f) for f in files if f != ".git"]:
+            if deadline is not None and clock() >= deadline:
+                raise CannotRun(f"the walk of {root} passed its time budget")
+            try:
+                mtime = os.lstat(path).st_mtime_ns
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                raise CannotRun(f"cannot read {path} ({exc.strerror})") from None
+            newest = mtime if newest is None else max(newest, mtime)
+    if newest is None:
+        raise CannotRun(f"the walk of {root} read nothing")
+    return newest
+
+
+def worktree_present(worktree: str) -> bool:
+    """backlog #849 r1 (R1-CX-H2): False ONLY when the worktree is GONE (`os.lstat` of its realpath raises
+    FileNotFoundError). Any other failure — no search permission on a parent, a path that is not a directory — raises,
+    so the entry is a NOT READ note: `os.path.isdir` answered False for both, and the entry was skipped as gone."""
+    try:
+        st = os.lstat(os.path.realpath(worktree))
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(st.st_mode):
+        raise NotADirectoryError(f"{worktree} is not a directory")
+    return True
+
+
+def builder_facts(main: Path, b: Budget, now: float) -> tuple[list[dict], list[str]]:
+    """backlog #849. The FETCH for `stranded_facts`: the main checkout's in-flight ledger (session-state.py's own
+    `read_ledger` and `LEDGER_REL`), each declared worktree's presence (`worktree_present`), its `git status`
+    (agent-watchdog.py's `git_dirty`, given at most what is left of `b`) and its own newest change (`own_newest_ns`),
+    judged at the watchdog's QUIET_MIN. `b` is the pass's OWN share of the deadline (`collect`, r1 R1-CL-M1). A
+    ledger that is ABSENT (r1 R1-CX-M2), cannot be read, or has a bad line is a `builder-unread:` note, never a
+    clear."""
+    try:
+        ss, wd = _sibling("session-state"), _sibling("agent-watchdog")
+        ledger = main / ss.LEDGER_REL
+        if not os.path.lexists(ledger):
+            # r2 R2-CL-L2: the note names its remedy — session-state.py's `--add` is the ledger's only writer
+            return [], ["builder-unread:the in-flight ledger: ledger absent — builders NOT CHECKED until "
+                        "python3 scripts/session-state.py --add creates it"]
+        entries, problems, _raw = ss.read_ledger(ledger)
+    except Exception as exc:  # noqa: BLE001 - NOT READ, named
+        return [], [f"builder-unread:the in-flight ledger: {type(exc).__name__}: {exc}"]
+    facts, notes = stranded_facts(
+        entries, now, wd.QUIET_MIN * 60, str(main), worktree_present,
+        lambda wt: wd.git_dirty(wt, max(0.01, min(wd.GIT_STATUS_TIMEOUT_S, b.left()))),
+        lambda wt: own_newest_ns(wt, b.end), deadline=b.end)
+    return facts, (ledger_problem_notes(problems, ss.PROBLEMS_SHOWN, ss.LEDGER_REL)
+                   + builder_problem_notes(notes, ss.PROBLEMS_SHOWN))
+
+
+def ledger_problem_notes(problems: list[str], shown: int, where: str) -> list[str]:
+    """PURE. backlog #849 r2 (R2-CL-M1): the ledger read is ONE check, so its problems are at most ONE note — the count,
+    then the first `shown` (session-state.py's PROBLEMS_SHOWN, the cap its own compact block uses). One note per bad
+    line put 32,000 lines (5.5 MB) into every prompt from a 64 KiB ledger."""
+    if not problems:
+        return []
+    more = f", {len(problems) - shown} more in {where}" if len(problems) > shown else ""
+    return [f"builder-unread:the in-flight ledger: {len(problems)} ledger problem(s){more}: "
+            + " / ".join(problems[:shown])]
+
+
+def builder_problem_notes(notes: list[str], shown: int) -> list[str]:
+    """PURE. backlog #849 r3 (R3-CX-L1): the per-builder reads are ONE check too, so their `builder-unread:` notes are at
+    most ONE — one note passes as it is; more are the count, then the first `shown` (round 2's ledger shape). 1,000
+    unreadable builders were 1,000 notes, 85 KB on every prompt."""
+    if len(notes) <= 1:
+        return notes
+    more = f", {len(notes) - shown} more" if len(notes) > shown else ""
+    return [f"builder-unread:{len(notes)} builder(s) not read{more}: "
+            + " / ".join(n.split(":", 1)[1] for n in notes[:shown])]
+
+
 def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: int,
             prs=gh_prs, runs=gh_heavy_runs) -> tuple[list[dict], dict[str, int], list[str]]:
     """The fetch -> (FACTS, counts, note codes). Raises CannotRun when git or gh fails or the deadline
@@ -1131,9 +1368,24 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
 
     The recent-runs read for the cancelled-run line (#811 Task 12) follows `runs`: production's `gh_heavy_runs`
     brings production's `gh_recent_runs`; a caller that injects `runs` reads no recent runs, so a self-test never
-    reaches the network through it. The self-test drives it through `main` with a stub `gh` on PATH."""
+    reaches the network through it. The self-test drives it through `main` with a stub `gh` on PATH.
+
+    backlog #849 r1 (R1-CL-M2): the builder pass needs no network, so its result SURVIVES a CannotRun — it rides on
+    the exception as `.builders` ((facts, note codes), or None when the pass never finished), and `cannot_run_report`
+    prints those STRANDED lines beside the CANNOT RUN line, fail-soft like capacity (#811 T8 R1-CL-M2)."""
+    held: dict = {}
+    try:
+        return _collect(b, repo, scratch, now, limit_s, prs, runs, held)
+    except CannotRun as exc:
+        exc.builders = held.get("builders")
+        raise
+
+
+def _collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: int,
+             prs, runs, held: dict) -> tuple[list[dict], dict[str, int], list[str]]:
     recent = gh_recent_runs if runs is gh_heavy_runs else _no_recent
     notes = []
+    builder_future = None
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
     try:
         pr_future = pool.submit(prs, repo, b)
@@ -1142,6 +1394,11 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
         recent_future = pool.submit(lambda: recent_read(recent, repo, b.share(RECENT_SHARE, HOOK_UNREAD[
             CANCELLED_UNREAD])))
         every_tree = parse_worktrees(git(b, repo, "worktree", "list", "--porcelain", "-z"))
+        # backlog #849: the ledger lives in the MAIN checkout, which porcelain lists FIRST. The pass gets a deadline
+        # of its OWN (r1 R1-CL-M1), so a slow worktree costs its NOT READ notes and never the git calls below
+        builder_future = (pool.submit(builder_facts, Path(every_tree[0]["path"]),
+                                      b.share(BUILDER_SHARE, HOOK_UNREAD[BUILDER_UNREAD]), now)
+                          if every_tree else None)
         trees = [t for t in every_tree
                  if not t["prunable"]]
         branches, remote_shas = parse_refs(git(
@@ -1166,8 +1423,14 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
         prs_open = own_prs(pr_future.result())
         capacity, capacity_notes = capacity_future.result()
         recent_runs, recent_notes = recent_future.result()
+        builders, builder_notes = (builder_future.result() if builder_future is not None else
+                                   ([], ["builder-unread:the in-flight ledger: git named no main checkout"]))
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
+        # r1 R1-CL-M2: whatever else failed, a builder pass that FINISHED is kept for the CANNOT RUN report
+        if builder_future is not None and builder_future.done() and not builder_future.cancelled() \
+                and builder_future.exception() is None:
+            held["builders"] = builder_future.result()
 
     oids = [p["headRefOid"] for p in prs_open if p.get("headRefOid") and p.get("headCommittedAt") is None]
     local_ts: dict[str, int] = {}
@@ -1177,8 +1440,8 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
                 sha, ts = line.split(" ", 1)
                 local_ts[sha] = int(ts)
     facts += [pr_fact(p, local_ts) for p in prs_open]
-    facts += capacity
-    notes += capacity_notes
+    facts += capacity + builders
+    notes += capacity_notes + builder_notes
     facts += cancelled_facts(recent_runs, prs_open)
     notes += recent_notes
 
@@ -1256,12 +1519,25 @@ def cannot_run(exc: CannotRun) -> tuple[int, list[str]]:
     return CANNOT_RUN, [f"CANNOT RUN — {shape(exc, 'error', 300, free=True)}. Treat this as NOT RUN, never as clear."]
 
 
+def cannot_run_report(exc: CannotRun, scratch: "Path | None") -> tuple[int, list[str]]:
+    """backlog #849 r1 (R1-CL-M2): the CANNOT RUN line, then the STRANDED lines and builder NOT READ notes of a builder
+    pass that finished (`collect` puts them on the exception) — measured locally, so a gh or git failure elsewhere
+    does not discard them. The rc stays CANNOT_RUN: the rest of the check did not run. Uncapped here (the CLI); the
+    hook's `hook_block` caps the STRANDED lines (r2 R2-CL-L1)."""
+    rc, lines = cannot_run(exc)
+    got = getattr(exc, "builders", None)
+    if got:
+        facts, codes = got
+        lines += render(items_from(facts, 0.0, 0, 0, scratch), {}, note_lines(codes, scratch))[1][:-1]
+    return rc, lines
+
+
 def measure(a: argparse.Namespace, scratch: "Path | None", prs, now: float,
             runs=gh_heavy_runs) -> tuple[int, list[str]]:
     try:
         snap = snapshot(a, scratch, prs, now, runs)
     except CannotRun as exc:
-        return cannot_run(exc)
+        return cannot_run_report(exc, scratch)
     return report(snap, a, scratch, now)
 
 
@@ -1280,7 +1556,7 @@ def hook_output(argv: "list[str]", stdin_text: str, prs=gh_prs, now: "float | No
     try:
         snap = snapshot(a, scratch, prs, now, runs)
     except CannotRun as exc:
-        return hook_block(*cannot_run(exc))
+        return hook_block(*cannot_run_report(exc, scratch))
     rc, lines = report(snap, a, scratch, now)
     return hook_block(rc, lines, scratch)
 
@@ -1667,7 +1943,8 @@ def _self_test_body() -> int:
                    sorted(st for st in set(STALLED_STATES) | set(HOOK_TIER)
                           if st not in ("STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT", "UNPROCESSED", "MERGED",
                                         "STALE-AGENDA",      # backlog #647: an agenda state, not a PR one
-                                        "OVER-CAPACITY"))),  # backlog #811 Task 8: a CI-run state, not a PR one
+                                        "OVER-CAPACITY",     # backlog #811 Task 8: a CI-run state, not a PR one
+                                        "STRANDED"))),       # backlog #849: a ledger builder's state, not a PR one
           (False, False, ["DIRTY-NO-CI"]))
     # Claude R1-F3: only a master-based PR can get `pull_request` CI, so only it can be DIRTY-NO-CI.
     check("545 r1: a CONFLICTING or UNKNOWN PR based on another branch is neither conflicting nor unknown here",
@@ -1789,7 +2066,8 @@ def _self_test_body() -> int:
     check("render: nothing stalled is rc 0, and a note is printed", lambda: (RC0, L0[1]), (CLEAR, "NOTE          a note"))
     check("render: MERGED is not stalled",
           lambda: render([Item("MERGED", "unpushed", 9e5, "d", "merged")], {}, [])[0], CLEAR)
-    check("hook_block: nothing stalled adds NOTHING to context", lambda: hook_block(RC0, L0), None)
+    check("hook_block: nothing stalled and no note adds NOTHING to context",
+          lambda: hook_block(*render([OKI], {"open PRs": 1}, [])), None)
     HB = hook_block(RC1, L1)
     check("hook_block: the stalled lines are forwarded and the OK line is not",
           lambda: ("STALLED       unpushed" in HB, "UNPROCESSED" in HB, "#1 x" in HB), (True, True, False))
@@ -1914,8 +2192,6 @@ def _self_test_body() -> int:
           (True, ["NOTE          stale agenda NOT CHECKED: no goal-tree log at .claude/goal-tree-log.jsonl in the main "
                   "checkout", "stalled-work: 0 stalled; the stale-agenda check NOT RUN. Every line: "
                               "python3 scripts/check-stalled-work.py"]))
-    check("r1: nothing stalled and only a scratchpad note — the hook still prints NOTHING",
-          lambda: hook_block(*render([], {}, note_lines(["no-scratch"], None))), None)
     check("r1: the agenda note is ALSO in a block that has a stalled item — once",
           lambda: hook_block(*render([Item("STALLED", "unpushed", 9e4, "tip", "push")], {},
                                      note_lines(["agenda-no-log"], None))).count("stale agenda NOT CHECKED"), 1)
@@ -2103,8 +2379,14 @@ def _self_test_body() -> int:
         # r1: the quiet world's agenda is CHECKED and clear — a missing log is now printed by the hook (its own cases)
         (QUIET / ".claude").mkdir()
         (QUIET / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_NAMED) + "\n")
+        # backlog #849 r1 (R1-CX-M2): ... and its builders are CHECKED and none: an absent ledger is a note now
+        (QUIET / ".claude/inflight.jsonl").write_text("")
         scratch = tmp / "scratch"
         (scratch / "sub").mkdir(parents=True)
+        # backlog #849 r3 R3-CX-M2: the hook prints EVERY note, a scratchpad left unread too — so a case that means
+        # "nothing to say" reads an EMPTY scratchpad
+        EMPTY_S = tmp / "empty-scratch"
+        EMPTY_S.mkdir()
         (scratch / "sub" / "subj-r2-claude.md").write_text("x")
         os.utime(scratch / "sub" / "subj-r2-claude.md", (NOW - 600, NOW - 600))
         (scratch / "subj-r2-claude.md").write_text("x")  # a second, older copy of the same half
@@ -2237,7 +2519,7 @@ def _self_test_body() -> int:
                               mergeable="CONFLICTING"), **TRUNC)
         RUK, LUK = run(["--repo", str(QUIET)], runs=_no_runs, prs=lambda repo, b=None: [UNK_ROW, TRUNC_ROW, DIRTY_ROW, CLEAN_ROW],
                        now=NOW)
-        RU0, LU0 = run(["--repo", str(QUIET)], runs=_no_runs, prs=lambda repo, b=None: [UNK_ROW, TRUNC_ROW, CLEAN_ROW], now=NOW)
+        RU0, LU0 = run(["--repo", str(QUIET), "--scratch", str(EMPTY_S)], runs=_no_runs, prs=lambda repo, b=None: [UNK_ROW, TRUNC_ROW, CLEAN_ROW], now=NOW)
         check("545 P6: collect: UNKNOWN and truncated PRs are UNMEASURED CLI lines, never in the hook block; alone they "
               "are rc 0 and no block",
               lambda: (RUK, sorted(ln.split(":")[0] for ln in LUK if ln.startswith("UNMEASURED")),
@@ -2342,7 +2624,7 @@ def _self_test_body() -> int:
               lambda: (MH[0], json.loads(MH[1])["hookSpecificOutput"]["hookEventName"],
                        "STALLED-DRAFT" in json.loads(MH[1])["hookSpecificOutput"]["additionalContext"]),
               (0, "UserPromptSubmit", True))
-        MQ = _drive_main(["--repo", str(QUIET), "--hook"], "{}", [], NOW)
+        MQ = _drive_main(["--repo", str(QUIET), "--scratch", str(EMPTY_S), "--hook"], "{}", [], NOW)
         check("main --hook: nothing stalled prints NOTHING", lambda: MQ, (0, ""))
         MP = _drive_main(["--repo", str(QUIET), "--scratch", str(scratch)], None, fake, NOW)
         check("main without --hook: the report is printed and the rc is the verdict",
@@ -2664,12 +2946,12 @@ def _self_test_body() -> int:
             MA = _drive_main(["--repo", str(QUIET), "--hook"], "{}", [], NOW)
             MAB = json.loads(MA[1])["hookSpecificOutput"]["additionalContext"].split("\n") if MA[1] else []
             (QUIET / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_NAMED) + "\n")
-            MN = _drive_main(["--repo", str(QUIET), "--hook"], "{}", [], NOW)
+            MN = _drive_main(["--repo", str(QUIET), "--scratch", str(EMPTY_S), "--hook"], "{}", [], NOW)
             # r1 (Codex + Claude MAJOR), END TO END: a missing log and a malformed one, nothing else stalled
             (QUIET / ".claude/goal-tree-log.jsonl").unlink()
-            MX = _drive_main(["--repo", str(QUIET), "--hook"], "{}", [], NOW)
+            MX = _drive_main(["--repo", str(QUIET), "--scratch", str(EMPTY_S), "--hook"], "{}", [], NOW)
             (QUIET / ".claude/goal-tree-log.jsonl").write_text("{bad\n")
-            MB = _drive_main(["--repo", str(QUIET), "--hook"], "{}", [], NOW)
+            MB = _drive_main(["--repo", str(QUIET), "--scratch", str(EMPTY_S), "--hook"], "{}", [], NOW)
         finally:
             (QUIET / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_NAMED) + "\n")
         check("⭐ r1, END TO END: nothing stalled and NO goal-tree log — the hook prints the NOT CHECKED note",
@@ -2904,6 +3186,274 @@ def _self_test_body() -> int:
           lambda: (unfolded("s6-r2-codex.md", {"s6": (2, "t")}), unfolded("s6-r3-claude.md", {"s6": (2, "t")}),
                    unfolded("other-r1-codex.md", {"s6": (9, "t")})),
           (False, True, True))
+
+    # ── backlog #849: STRANDED — a ledger builder's worktree that is DIRTY and quiet for QUIET_MIN or more ──────────
+    Q849, T849 = 30 * 60, 2_000_000_000.0
+
+    def sf(entries, dirty=(), ages=None, gone=(), unread=(), walk_fails=(), **kw):
+        def is_dirty(wt):
+            if wt in unread:
+                raise OSError("permission denied")
+            return wt in dirty
+
+        def newest(wt):
+            if wt in walk_fails:
+                raise OSError("cannot list it")
+            return int((T849 - (ages or {}).get(wt, 3600)) * 1e9)
+        return stranded_facts(entries, T849, Q849, "/m", lambda wt: wt not in gone, is_dirty, newest, **kw)
+    E849 = [{"id": "a", "worktree": "/w/a"}]
+    check("⭐ #849 a ledger builder that is DIRTY and quiet 31 min is STRANDED",
+          lambda: sf(E849, dirty={"/w/a"}, ages={"/w/a": 31 * 60}),
+          ([{"kind": "builder", "id": "a", "path": "/w/a", "quiet": 1860}], []))
+    check("⭐ #849 a DIRTY builder that changed a file 5 min ago is not stranded",
+          lambda: sf(E849, dirty={"/w/a"}, ages={"/w/a": 300}), ([], []))
+    check("⭐ #849 a CLEAN builder quiet for 9 h is finished, not stranded",
+          lambda: sf(E849, ages={"/w/a": 9 * 3600}), ([], []))
+    check("⭐ #849 a worktree whose git status cannot run is a NOT READ note naming it, never skipped",
+          lambda: sf(E849, unread={"/w/a"}), ([], ["builder-unread:a at /w/a: OSError: permission denied"]))
+    check("#849 a dirty worktree whose walk fails is NOT READ too",
+          lambda: sf(E849, dirty={"/w/a"}, walk_fails={"/w/a"}), ([], ["builder-unread:a at /w/a: OSError: cannot list it"]))
+    check("#849 the window edge: exactly QUIET_MIN quiet is stranded, one second less is not",
+          lambda: (len(sf(E849, dirty={"/w/a"}, ages={"/w/a": Q849})[0]),
+                   len(sf(E849, dirty={"/w/a"}, ages={"/w/a": Q849 - 1})[0])), (1, 0))
+    check("#849 a gone worktree, a non-dict entry, and an entry with no worktree are not reported; one that declares "
+          "a worktree but no id is a NOT READ note (r3 R3-CX-M1)",
+          lambda: sf([{"id": "g", "worktree": "/w/g"}, "junk", {"worktree": "/w/x"}, {"id": "n"}],
+                     dirty={"/w/g", "/w/x"}, gone={"/w/g"}),
+          ([], ["builder-unread:entry None: its id or worktree is not a non-empty string (id NoneType, worktree "
+                "str), so it was not measured"]))
+    check("#849 a relative worktree is read against the main checkout",
+          lambda: [f["path"] for f in sf([{"id": "r", "worktree": "wt/r"}], dirty={"/m/wt/r"})[0]], ["/m/wt/r"])
+    check("#849 an entry reached past the deadline is NOT READ, not measured",
+          lambda: sf(E849, dirty={"/w/a"}, clock=lambda: 10.0, deadline=5.0),
+          ([], ["builder-unread:a at /w/a: not measured within the check's deadline"]))
+    _i849 = items_from([{"kind": "builder", "id": "a", "path": "/w/wt-a", "quiet": 7320}], T849, 1800, 3600, None)
+    check("#849 a STRANDED fact renders as a STRANDED line aged by its quiet time, naming the entry and the worktree",
+          lambda: [(i.status, i.age_s, "builder a " in i.text, "wt-a" in i.text, "2h02m" in i.text,
+                    "--done a" in i.action) for i in _i849], [("STRANDED", 7320, True, True, True, True)])
+    check("#849 STRANDED is a stalled state in the hook's FIRST tier",
+          lambda: ("STRANDED" in STALLED_STATES, HOOK_TIER.get("STRANDED")), (True, 0))
+    # backlog #849 r3 R3-CX-M1: an entry session-state.py accepts whose `worktree` is not a path was skipped in silence
+    _m849 = sf([{"id": "builder", "worktree": 42}])
+    _mb849 = hook_block(*render([], {}, note_lines(_m849[1], None))) or ""
+    check("⭐ #849 r3 R3-CX-M1: a ledger entry whose worktree is not a path is a NOT READ note naming it — the hook "
+          "prints it, never silence",
+          lambda: (_m849[0], len(_m849[1]), BUILDER_UNREAD in _mb849, "builder" in _mb849.split(BUILDER_UNREAD, 1)[-1]),
+          ([], 1, True, True))
+    # backlog #849 r3 R3-CX-M2: hook_block dropped every NOTE not in HOOK_UNREAD when nothing was stalled
+    _s849 = hook_block(*render([], {}, note_lines(["no-scratch"], None))) or ""
+    _sb849 = hook_block(*render([], {}, note_lines(["no-scratch", "builder-unread:a at /w/a: OSError: x"], None))) or ""
+    check("⭐ #849 r3 R3-CX-M2: nothing stalled and only the scratchpad note — the hook prints it, never silence",
+          lambda: ("review halves in the scratchpad NOT CHECKED" in _s849, "scratchpad review-half check NOT RUN" in _s849),
+          (True, True))
+    check("⭐ #849 r3 R3-CX-M2: the scratchpad note beside a builder note — the hook prints BOTH",
+          lambda: ("review halves in the scratchpad NOT CHECKED" in _sb849, BUILDER_UNREAD in _sb849), (True, True))
+    _n849 = note_lines(["builder-unread:a at /w/a: OSError: x"], None)
+    check("#849 a NOT READ builder prints as a NOTE, and the hook prints it when nothing is stalled",
+          lambda: (_n849, BUILDER_UNREAD in (hook_block(*render([], {}, _n849)) or "")),
+          ([f"{BUILDER_UNREAD}: a at /w/a: OSError: x"], True))
+
+    # backlog #849 r1 (R1-CX-H3 / R1-CL-L2): a STRANDED line's age is its quiet time, far younger than a day-old
+    # DIRTY-NO-CI, so age order inside the shared tier put it past the cap of eight
+    _cap849 = hook_block(*render([Item("DIRTY-NO-CI", "pr", 86400 + i, f"pr {i}", "x") for i in range(8)]
+                                 + [Item("STRANDED", "builder", 1860, "ledger builder z849", "y")], {}, [])) or ""
+    check("⭐ #849 r1 R1-CX-H3: a STRANDED line is shown past eight OLDER DIRTY-NO-CI lines — it sorts ahead of them",
+          lambda: ("ledger builder z849" in _cap849, [ln.split(" ", 1)[0] for ln in _cap849.split("\n")[1:3]]),
+          (True, ["STRANDED", "DIRTY-NO-CI"]))
+
+    # backlog #849 r2 R2-CL-L1: a CANNOT RUN that carries a finished builder pass — twelve STRANDED builders
+    _exc849 = CannotRun("gh exited 1")
+    _exc849.builders = ([{"kind": "builder", "id": f"z{i}", "path": f"/w/z{i}", "quiet": 4000 + i}
+                         for i in range(12)], [])
+    _crb849 = (hook_block(*cannot_run_report(_exc849, None)) or "").split("\n")
+    check("⭐ #849 r2 R2-CL-L1: a CANNOT RUN block caps its STRANDED lines at HOOK_MAX_LINES, then a line with the count",
+          lambda: (sum(ln.startswith("STRANDED") for ln in _crb849), _crb849[1].startswith("CANNOT RUN"),
+                   _crb849[-1].startswith("stalled-work: showing 8 of 12 STRANDED")),
+          (HOOK_MAX_LINES, True, True))
+    check("#849 r2 R2-CL-L1: the CANNOT RUN frame names the builder lines measured locally, not only git's or gh's text",
+          lambda: "measured locally" in _crb849[0], True)
+
+    import fixture_git as _fg849
+    t849 = Path(tempfile.mkdtemp(prefix="stranded-")).resolve()
+    try:
+        def g849(cwd, *args):
+            subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+                           env=_fg849.env(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t",
+                                          GIT_COMMITTER_EMAIL="t@e"))
+        m849, w849, nm849 = t849 / "main", t849 / "wt-b849", t849 / "nm"
+        m849.mkdir()
+        g849(m849, "init", "-q", "-b", "master")
+        (m849 / "f.txt").write_text("x")
+        g849(m849, "add", "f.txt")
+        g849(m849, "commit", "-q", "-m", "base")
+        g849(m849, "worktree", "add", "-q", "-b", "b849", str(w849))
+        nm849.mkdir()
+        os.symlink(nm849, w849 / "node_modules")
+        (w849 / "g.txt").write_text("a builder's unfinished edit")   # untracked: the worktree is DIRTY
+        old849 = time.time() - 3 * 3600
+        for root, dirs, files in os.walk(w849):
+            for n in [""] + dirs + files:
+                os.utime(os.path.join(root, n), (old849, old849), follow_symlinks=False)
+        # git's own bookkeeping and a node_modules target move NOW; none of it is the builder working
+        gd849 = Path(_sibling("agent-watchdog").gitdir_of(str(w849)))
+        for f in (gd849 / "index", gd849 / "HEAD", gd849 / "logs" / "HEAD", w849 / ".git", nm849):
+            os.utime(f, None)
+        (nm849 / "pkg.js").write_text("y")
+        wd849 = _sibling("agent-watchdog")
+        own849 = own_newest_ns(str(w849)) / 1e9
+        check("⭐ #849 git metadata, the .git file and a node_modules symlink's target moving are NOT activity "
+              "(the watchdog's own measure, as control, does see the git metadata)",
+              lambda: (abs(own849 - old849) < 2, wd849.newest_change_ns(str(w849)) / 1e9 > old849 + 3600), (True, True))
+        (m849 / ".claude").mkdir()
+        (m849 / ".claude" / "inflight.jsonl").write_text(json.dumps({"id": "b849", "worktree": str(w849)}) + "\n")
+        now849 = time.time()
+        R849 = run(["--repo", str(m849)], "", lambda repo, b=None: [], now849, _no_runs)
+        H849 = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], now849, runs=_no_runs) or ""
+        check("⭐ #849 end to end: the ledger's dirty, quiet builder is a STRANDED line in the CLI and the hook block",
+              lambda: (R849[0], [ln.split(" ", 1)[0] for ln in R849[1] if "b849" in ln and "uncommitted" in ln],
+                       "STRANDED" in H849 and "b849" in H849), (STALLED_RC, ["STRANDED"], True))
+        (w849 / "g.txt").write_text("the builder is still writing")
+        R849b = run(["--repo", str(m849)], "", lambda repo, b=None: [], time.time(), _no_runs)
+        check("#849 end to end: the same builder writing a file again is not stranded",
+              lambda: [ln for ln in R849b[1] if ln.startswith("STRANDED")], [])
+        bad849 = t849 / "not-a-worktree"
+        bad849.mkdir()
+        (bad849 / ".git").write_text("gitdir: /nonexistent-849\n")
+        (m849 / ".claude" / "inflight.jsonl").write_text(json.dumps({"id": "bad849", "worktree": str(bad849)}) + "\n")
+        H849u = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], time.time(),
+                            runs=_no_runs) or ""
+        check("⭐ #849 end to end: a ledger worktree git cannot read is printed by the hook as NOT READ, never clear",
+              lambda: (BUILDER_UNREAD in H849u, "bad849" in H849u), (True, True))
+
+        # ── backlog #849 r1: one fresh, dirty, 3 h quiet worktree per finding
+        def wt849(name, age_s=3 * 3600):
+            w = t849 / name
+            g849(m849, "worktree", "add", "-q", "-b", name, str(w))
+            (w / "g.txt").write_text("a builder's unfinished edit")
+            at = time.time() - age_s
+            for root, dirs, files in os.walk(w):
+                for n in [""] + dirs + files:
+                    os.utime(os.path.join(root, n), (at, at), follow_symlinks=False)
+            return w
+
+        def ledger849(*pairs):
+            (m849 / ".claude" / "inflight.jsonl").write_text(
+                "".join(json.dumps({"id": i, "worktree": str(w)}) + "\n" for i, w in pairs))
+
+        def cli849(*extra, prs=lambda repo, b=None: []):
+            return run(["--repo", str(m849), *extra], "", prs, time.time(), _no_runs)
+
+        def unread849(lines, id_, why):
+            return any(BUILDER_UNREAD in ln and id_ in ln and why in ln for ln in lines)
+
+        ws849 = wt849("sym849")
+        os.symlink(ws849, t849 / "link849")   # a FRESH link: its own mtime is now
+        ledger849(("sym849", t849 / "link849"))
+        RS849 = cli849()
+        check("⭐ #849 r1 R1-CX-H1: a ledger worktree reached through a fresh SYMLINK is walked at its realpath — "
+              "still STRANDED", lambda: [ln.split(" ", 1)[0] for ln in RS849[1] if "ledger builder sym849" in ln], ["STRANDED"])
+
+        lock849 = t849 / "locked849"
+        (lock849 / "inner").mkdir(parents=True)
+        ledger849(("perm849", lock849 / "inner"))
+        os.chmod(lock849, 0)
+        try:
+            RP849 = cli849()
+        finally:
+            os.chmod(lock849, 0o755)
+        check("⭐ #849 r1 R1-CX-H2: a worktree under a parent with no search permission is NOT READ, never skipped as gone",
+              lambda: unread849(RP849[1], "perm849", "PermissionError"), True)
+        (t849 / "file849").write_text("x")
+        ledger849(("file849", t849 / "file849"))
+        RF849 = cli849()
+        check("⭐ #849 r1 R1-CX-H2: a ledger path that is a FILE, not a directory, is NOT READ, never skipped as gone",
+              lambda: unread849(RF849[1], "file849", "not a directory"), True)
+
+        wn849, wm849 = wt849("next849"), wt849("nmod849")
+        (wn849 / ".next").mkdir()
+        (wn849 / ".next" / "active").write_text("a build written now")
+        (wm849 / "node_modules").mkdir()
+        (wm849 / "node_modules" / "x").write_text("an install written now")
+        old849b = time.time() - 3 * 3600
+        for d in (wn849, wn849 / ".next", wm849, wm849 / "node_modules"):
+            os.utime(d, (old849b, old849b))
+        ledger849(("next849", wn849), ("nmod849", wm849))
+        RN849 = cli849()
+        check("⭐ #849 r1 R1-CX-M1: a file written now under .next IS the builder working; one under node_modules is not",
+              lambda: sorted(ln.split()[4] for ln in RN849[1] if ln.startswith("STRANDED")), ["nmod849"])
+
+        wf849 = wt849("fut849")
+        fut849 = time.time() + 3600
+        os.utime(wf849 / "g.txt", (fut849, fut849))
+        ledger849(("fut849", wf849))
+        RU849 = cli849()
+        check("⭐ #849 r1 R1-CL-M3: a file stamped an hour in the future is a NOT READ note, never silence",
+              lambda: unread849(RU849[1], "fut849", "stamped in the future"), True)
+
+        slow849 = [wt849(f"slow849{i}") for i in range(4)]
+        ledger849(*[(f"slow849{i}", w) for i, w in enumerate(slow849)])
+        real849 = globals()["own_newest_ns"]
+
+        def slow_walk849(*a, **k):
+            time.sleep(0.9)
+            return real849(*a, **k)
+        globals()["own_newest_ns"] = slow_walk849
+        try:
+            RW849 = cli849("--deadline", "3")
+        finally:
+            globals()["own_newest_ns"] = real849
+        check("⭐ #849 r1 R1-CL-M1: a builder pass slow per worktree spends ITS share of the deadline — per-builder "
+              "NOT READ notes, never the whole check CANNOT RUN",
+              lambda: (RW849[0] != CANNOT_RUN, unread849(RW849[1], "slow849", "")), (True, True))
+
+        wc849 = wt849("cr849")
+        ledger849(("cr849", wc849))
+
+        def gh_down849(repo, b=None):
+            raise CannotRun("gh: HTTP 502")
+        HC849 = hook_output(["--repo", str(m849), "--hook"], "{}", gh_down849, time.time(), runs=_no_runs) or ""
+        RC849 = cli849(prs=gh_down849)
+        check("⭐ #849 r1 R1-CL-M2: a gh CANNOT RUN keeps the builder pass — the hook prints the CANNOT RUN line AND "
+              "the STRANDED line, and so does the CLI",
+              lambda: ("CANNOT RUN" in HC849, "STRANDED" in HC849 and "cr849" in HC849, RC849[0],
+                       [ln.split(" ", 1)[0] for ln in RC849[1] if "ledger builder cr849" in ln]),
+              (True, True, CANNOT_RUN, ["STRANDED"]))
+
+        (m849 / ".claude" / "inflight.jsonl").unlink()
+        HA849 = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], time.time(),
+                            runs=_no_runs) or ""
+        check("⭐ #849 r1 R1-CX-M2: an ABSENT ledger is a NOTE the hook prints, never read as no builders",
+              lambda: (BUILDER_UNREAD in HA849, "ledger absent" in HA849), (True, True))
+        check("⭐ #849 r2 R2-CL-L2: the absent-ledger note names the command that creates the ledger",
+              lambda: "python3 scripts/session-state.py --add" in HA849, True)
+
+        (m849 / ".claude" / "inflight.jsonl").write_text("x\n" * 1000)
+        HB849 = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], time.time(),
+                            runs=_no_runs) or ""
+        RB849 = cli849()
+        _bn849 = [ln for ln in HB849.split("\n") if ln.startswith("NOTE") and BUILDER_UNREAD in ln]
+        check("⭐ #849 r2 R2-CL-M1: 1,000 unreadable ledger lines are ONE note, in the hook and the CLI, and it carries "
+              "the count",
+              lambda: (len(_bn849), "1000 ledger problem(s), 997 more" in "".join(_bn849),
+                       sum(BUILDER_UNREAD in ln for ln in RB849[1])), (1, True, 1))
+
+        # backlog #849 r3 R3-CX-L1: per-builder read failures are ONE note too — a path under a FILE raises
+        # NotADirectoryError for each of 1,000 entries. RELATIVE paths (read against the main checkout) keep the ledger
+        # near 45 KB, under session-state's 64 KiB cap — absolute temp paths passed it, and it read as ONE problem
+        (m849 / ".claude" / "inflight.jsonl").write_text(
+            "".join(json.dumps({"id": f"nd{i}", "worktree": f"../file849/w{i}"}) + "\n" for i in range(1000)))
+        check("#849 r3 R3-CX-L1 (control): the 1,000-builder ledger is under session-state's cap — every entry is read",
+              lambda: len(_sibling("session-state").read_ledger(m849 / ".claude" / "inflight.jsonl")[0]), 1000)
+        HL849 = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], time.time(),
+                            runs=_no_runs) or ""
+        RL849 = cli849()
+        _ln849 = [ln for ln in HL849.split("\n") if ln.startswith("NOTE") and BUILDER_UNREAD in ln]
+        check("⭐ #849 r3 R3-CX-L1: 1,000 builders whose worktree cannot be read are ONE note, in the hook and the CLI, "
+              "and it carries the count",
+              lambda: (len(_ln849), "1000 builder(s) not read, 997 more" in "".join(_ln849),
+                       sum(BUILDER_UNREAD in ln for ln in RL849[1])), (1, True, 1))
+    finally:
+        shutil.rmtree(t849, ignore_errors=True)
 
     if fail:
         print(f"\n{ok} passed, {fail} FAILED")
