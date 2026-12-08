@@ -1,4 +1,4 @@
-Reviewed head: 9c6f2a02 9c6f2a02c7c6546de2929f29d6151ae6816771c9
+Reviewed head: 9c6f2a02c7c6546de2929f29d6151ae6816771c9
 
 # backlog #849 — round 1, Claude half
 
