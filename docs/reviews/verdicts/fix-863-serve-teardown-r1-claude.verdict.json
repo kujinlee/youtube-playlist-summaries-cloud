@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-863-serve-teardown-r1-claude.md": "100644 0474c237442f5f5089f681ba70a837d9c10e1a99",
+    "docs/reviews/codex/fix-863-serve-teardown-r1-codex.md": "100644 80826b1400dc6169b3c34ef39f8c7dfddb105042",
+    "docs/reviews/verdicts/fix-863-serve-teardown-r1-codex.verdict.json": "100644 d5ea4a5a82fda751051f2694603b66b66a921aca"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "46a8ba01d57d745bf6af805acecebaaff39886b0",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-863-r1.txt",
+  "reason": "claude half filed: 9255 chars, names 46a8ba01d57d",
+  "refused": false,
+  "review": "fix-863-serve-teardown-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-863-serve-teardown",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

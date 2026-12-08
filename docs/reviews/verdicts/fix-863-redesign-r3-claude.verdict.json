@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-863-redesign-r3-claude.md": "100644 9aab4ccb32ff32c5983dd47219a38bd7cbf26d17"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b7485eb95b5332917a65c9b705bfac6ef72ee1c7",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 2865 chars, names b7485eb95b53",
+  "refused": false,
+  "review": "fix-863-redesign-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-863-r3",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
