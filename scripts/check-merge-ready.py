@@ -320,8 +320,15 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
             "without a base ref"),
     # ⟳ 2026-11-02, backlog #405 r1: a concurrency SETTING keyed on the event — a pull request's
     # older run is cancelled, a push to master's never is. It gates no step.
-    ("ci.yml", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"):
-        (1, "which runs a newer push CANCELS (pull requests only) — gates no step"),
+    # ⟳ 2026-12-07, backlog #811 S1b-2 (Task 12): that line is gone — `cancel-in-progress` is now plain `false` (the
+    # gate, not GitHub, cancels a replaced pull-request run), and the event moved into the GROUP: a pull request's
+    # run (and a `batch/**` push's) shares the one `ci-heavy` group. Still a concurrency SETTING: it gates no step.
+    # ⟳ Task 12 round 1 F1: only a SAME-REPOSITORY pull request joins it (a fork's falls to its own per-PR key).
+    ("ci.yml", "group: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == "
+               "github.repository) || startsWith(github.ref, 'refs/heads/batch/')) && 'ci-heavy' || "
+               "format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}"):
+        (1, "which runs share the one heavy concurrency group (same-repository pull requests and batch/ pushes) — "
+            "gates no step"),
     # ⟳ 2026-11-06, backlog #506: the sweep shard's TIMEOUT is keyed on the event — 60 min on the schedule,
     # which runs every suite under two hash seeds, 30 otherwise (40 since 2026-11-28). A job SETTING, not a condition: it gates no
     # step, and the shard runs on a pull request exactly as before.

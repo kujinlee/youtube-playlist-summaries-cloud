@@ -72,6 +72,21 @@ THE FIVE SIGNALS:
       queries get HALF the deadline (`CAPACITY_SHARE`) of their own, so a slow `gh run list` costs that note, not
       the whole check; every other line is unchanged. ⚠ BOUND: a run whose status word is not among the five is
       not counted here (the gate still sees it in its recent 100).
+      ⟳ #811 Task 12 (S1b-2): also an OVER-CAPACITY line per open PR whose head's newest `CI` pull-request run was
+      CANCELLED with no later `CI` pull-request run FOR THAT PR (its head sha AND branch; round 1 F3 — a later
+      run of another event on that sha cannot supply the PR's check, and two PRs on one sha are two PRs) — nothing
+      reports for that head, so the PR waits on a check that will never come: re-run it (`gh run rerun`). The
+      shared `ci-heavy` group's `cancel-in-progress: false` spares only a RUNNING member: GitHub still REPLACES
+      (cancels) the group's one PENDING run when the next run is queued behind it, and a run may also be cancelled
+      by hand; the gate's own cancel (Task 11) moved the head and is silent. It is read from ONE query of the newest
+      `CI` runs (ci-capacity's `gh_recent`), with a share of the deadline of its own (`RECENT_SHARE`); one that
+      cannot answer is ONE NOTE `cancelled CI run check NOT RUN`, printed by the hook even when nothing is stalled.
+      ⚠ BOUND: a cancelled run older than the newest 100 `CI` runs is not seen.
+      ⚠ BOUND (round 1 F4): a FORK's pull request is not an own PR (`own_prs` drops cross-repository heads), so its
+      cancelled run gets no line. A fork's run is outside `ci-heavy` (ci.yml's same-repository guard): its own
+      per-PR group replaces only its own pending runs, never the owner's.
+      ⚠ BOUND (round 1 F7): a replaced `batch/**` run is not a PR's head, so it gets no line here —
+      `batch-ci.py status` reports it (NO VERDICT).
 
 ⛔ EVERY PRINTED STRING PASSES THROUGH `shape` (2026-10-30 r1, F1-F3). The repo is public: a branch
 name, a worktree path, a review file name and gh's error text can all be chosen by someone else, and
@@ -101,7 +116,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 272 cases
+    python3 scripts/check-stalled-work.py --self-test  # 290 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -230,12 +245,16 @@ HOOK_TIERS = (("DIRTY-NO-CI", "OVER-CAPACITY"),
               ("STALE-AGENDA",), ("STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT"), ("UNPROCESSED",),
               ("MERGED",))
 HOOK_TIER = {st: i for i, tier in enumerate(HOOK_TIERS) for st in tier}
-# #811 T8 r1 (R1-CL-L4): OVER-CAPACITY is at most ONE line and goes FIRST inside its tier, so eight older DIRTY-NO-CI
-# lines can never push it past the cap
+# #811 T8 r1 (R1-CL-L4): OVER-CAPACITY goes FIRST inside its tier, so eight older DIRTY-NO-CI lines can never push it
+# past the cap. ⟳ Task 12: it is no longer at most one line — the count's line, plus one per open PR whose head's
+# cancelled run nothing replaced — and eight of THOSE would fill the cap themselves (each is a re-run owed now).
 HOOK_FIRST = "OVER-CAPACITY"
 # #811 T8 r1 (R1-CL-M2): the five heavy-run queries get this share of the deadline of their OWN, so a slow `gh run
 # list` costs one NOT RUN note and leaves the git calls the rest
 CAPACITY_SHARE = 0.5
+# #811 Task 12: the ONE recent-runs query (the cancelled-run line) gets a share of its OWN, beside the five, so a slow
+# answer costs its own NOT RUN note and never the heavy count's
+RECENT_SHARE = 0.5
 # ⛔ THE REPO IS PUBLIC, SO EVERY PRINTED STRING IS UNTRUSTED TEXT (security review; r1 F1-F3).
 SAFE_RE = re.compile(r"[A-Za-z0-9_./-]+")
 FREE_KEEP_RE = re.compile(r"[^A-Za-z0-9 ._:/,=()'-]")
@@ -243,9 +262,12 @@ FREE_KEEP_RE = re.compile(r"[^A-Za-z0-9 ._:/,=()'-]")
 AGENDA_KEEP_RE = re.compile(r"[^A-Za-z0-9 ._:/,=()'#-]")
 AGENDA_UNREAD = "stale agenda NOT CHECKED"  # every agenda note opens with it
 CAPACITY_UNREAD = "heavy CI run count NOT RUN (the OVER-CAPACITY line)"  # every capacity note opens with it
+# #811 Task 12: every note of the recent-runs read (the cancelled-run OVER-CAPACITY line) opens with it
+CANCELLED_UNREAD = "cancelled CI run check NOT RUN (the OVER-CAPACITY re-run line)"
 # A check that did NOT run, printed by `hook_block` even when nothing is stalled (#811 T8 r1, R1-B1): note text -> the
 # check's name in the summary
-HOOK_UNREAD = {AGENDA_UNREAD: "the stale-agenda check", CAPACITY_UNREAD: "the heavy CI run count"}
+HOOK_UNREAD = {AGENDA_UNREAD: "the stale-agenda check", CAPACITY_UNREAD: "the heavy CI run count",
+               CANCELLED_UNREAD: "the cancelled CI run check"}
 UNSAFE_REF = "<ref name withheld: not [A-Za-z0-9_./-]{1,80}>"
 OID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 GH_QUERY = ("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
@@ -783,6 +805,46 @@ def capacity_item(f: dict, now: float) -> Item:
                 f"cancel down to the limit, keeping {keep} (running first, then oldest): {cancel}")
 
 
+def cancelled_facts(recent: list, prs_open: list) -> list[dict]:
+    """PURE. The recent `CI` runs and the open PRs (`own_prs`) -> one `cancelled` fact per CI pull-request run that
+    was CANCELLED on an open PR's head with no later CI run on that sha: nothing reports for that head now, and the
+    PR waits on a check that will never come (#811 Task 12 rows 4-7). The gate's own cancel (Task 11) is not one: the
+    push that replaced the run moved the head. "Later" is the later (createdAt, id). Oldest first.
+
+    ⟳ round 1 F3: a run belongs to a PR by its head (sha AND head branch), so two open PRs on one sha are two PRs,
+    and only a later `pull_request` CI run FOR THAT PR silences the line — a later push run on the same sha (or
+    another PR's run) cannot supply that PR's required check, so it never clears it. ⚠ BOUND: a PR whose branch name
+    `own_prs` withheld (not `[A-Za-z0-9_./-]{1,80}`) is matched by its head sha alone."""
+    cc = ci_capacity()
+    ci = [r for r in recent if r.workflow == cc.HEAVY_WORKFLOW and r.event == "pull_request"]
+
+    def ours(p, r):  # the run is a pull-request run of PR p's head
+        return r.sha == p["headRefOid"] and p["headRefName"] in (r.branch, UNSAFE_REF)
+    out = []
+    for p in prs_open:
+        if not p.get("headRefOid"):
+            continue
+        for r in ci:
+            if r.status != "completed" or r.conclusion != "cancelled":
+                continue
+            if not ours(p, r):  # row 5 (and row 7): not this open PR's head
+                continue
+            if any(ours(p, o) and (o.created, o.id) > (r.created, r.id) for o in ci):  # row 6: a later run for p
+                continue
+            out.append({"kind": "cancelled", "number": p["number"], "branch": p["headRefName"], "run": r.id,
+                        "sha": p["headRefOid"], "created": r.created})
+    return sorted(out, key=lambda f: (f["created"], f["run"]))
+
+
+def cancelled_item(f: dict, now: float) -> Item:
+    """PURE. A `cancelled` fact -> its OVER-CAPACITY Item: re-run it. Aged from the run's createdAt (its fields carry
+    no completion time), never below 0. The branch name passes through `shape`."""
+    return Item("OVER-CAPACITY", "ci", max(0, int(now - f["created"])),
+                f"PR #{f['number']} {shape(f['branch'], 'branch name')}: CI run {f['run']} on its head "
+                f"{f['sha'][:12]} was cancelled, and nothing reports for this head",
+                f"re-run it: gh run rerun {f['run']}")
+
+
 def items_from(facts: list[dict], now: float, limit_s: int, draft_limit_s: int,
                scratch: "Path | None") -> list[Item]:
     """PURE. The measured FACTS -> Items, AGED FROM `now`."""
@@ -803,6 +865,8 @@ def items_from(facts: list[dict], now: float, limit_s: int, draft_limit_s: int,
             out.append(agenda_item(f))
         elif f["kind"] == "capacity":
             out.append(capacity_item(f, now))
+        elif f["kind"] == "cancelled":
+            out.append(cancelled_item(f, now))
     return out
 
 
@@ -817,8 +881,10 @@ def note_lines(codes: list[str], scratch: "Path | None") -> list[str]:
     return [text[c] if c in text
             else f"{CAPACITY_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
             if c.startswith("capacity-unread:")
+            else f"{CANCELLED_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
+            if c.startswith("recent-unread:")
             else f"{AGENDA_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
-            for c in codes if c in text or c.startswith(("agenda-unread:", "capacity-unread:"))]
+            for c in codes if c in text or c.startswith(("agenda-unread:", "capacity-unread:", "recent-unread:"))]
 
 
 def scratch_for(tmpdir: str, uid: int, project_dir: str, session_id: str) -> Path:
@@ -1017,6 +1083,25 @@ def gh_heavy_runs(repo: str, b: Budget) -> list:
     return ci_capacity().gh_in_flight(lambda argv: b.call("gh run list", argv, cwd=repo))
 
 
+def gh_recent_runs(repo: str, b: Budget) -> list:
+    """The newest `CI` runs, completed or not: ci-capacity's `gh_recent` (ONE query, no `--status`) through THIS
+    measurement's `Budget`. It feeds the cancelled-run line only, never the heavy count (Task 8: that is the five)."""
+    return ci_capacity().gh_recent(lambda argv: b.call("gh run list", argv, cwd=repo))
+
+
+def _no_recent(repo, b=None) -> list:
+    return []
+
+
+def recent_read(recent, repo: str, b: Budget) -> tuple[list, list[str]]:
+    """-> (runs, note codes). A read that cannot answer — this check's CannotRun (its share of the deadline) or
+    ci-capacity's (gh failed, bad JSON) — is ONE `recent-unread:` NOT RUN note and no runs, never a silent clear."""
+    try:
+        return recent(repo, b), []
+    except (CannotRun, ci_capacity().CannotRun) as exc:
+        return [], [f"recent-unread:{exc}"]
+
+
 def capacity_facts(runs, repo: str, b: "Budget | None", table) -> tuple[list[dict], list[str]]:
     """-> (facts, note codes). ONE `capacity` fact when more heavy runs are in flight than `table`'s limit; none at
     or under it. The count is ci-capacity's `heavy_in_flight` (one rule, one place). Either `CannotRun` — this
@@ -1042,13 +1127,20 @@ def capacity_facts(runs, repo: str, b: "Budget | None", table) -> tuple[list[dic
 def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: int,
             prs=gh_prs, runs=gh_heavy_runs) -> tuple[list[dict], dict[str, int], list[str]]:
     """The fetch -> (FACTS, counts, note codes). Raises CannotRun when git or gh fails or the deadline
-    passes. gh runs beside the git calls. A tip past the limit is merge-checked."""
+    passes. gh runs beside the git calls. A tip past the limit is merge-checked.
+
+    The recent-runs read for the cancelled-run line (#811 Task 12) follows `runs`: production's `gh_heavy_runs`
+    brings production's `gh_recent_runs`; a caller that injects `runs` reads no recent runs, so a self-test never
+    reaches the network through it. The self-test drives it through `main` with a stub `gh` on PATH."""
+    recent = gh_recent_runs if runs is gh_heavy_runs else _no_recent
     notes = []
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
     try:
         pr_future = pool.submit(prs, repo, b)
         capacity_future = pool.submit(lambda: capacity_facts(runs, repo, b.share(CAPACITY_SHARE, HOOK_UNREAD[
             CAPACITY_UNREAD]), ci_capacity().TABLE))
+        recent_future = pool.submit(lambda: recent_read(recent, repo, b.share(RECENT_SHARE, HOOK_UNREAD[
+            CANCELLED_UNREAD])))
         every_tree = parse_worktrees(git(b, repo, "worktree", "list", "--porcelain", "-z"))
         trees = [t for t in every_tree
                  if not t["prunable"]]
@@ -1073,6 +1165,7 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
                 facts.append(f)
         prs_open = own_prs(pr_future.result())
         capacity, capacity_notes = capacity_future.result()
+        recent_runs, recent_notes = recent_future.result()
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
 
@@ -1086,6 +1179,8 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
     facts += [pr_fact(p, local_ts) for p in prs_open]
     facts += capacity
     notes += capacity_notes
+    facts += cancelled_facts(recent_runs, prs_open)
+    notes += recent_notes
 
     on_master = (git(b, repo, "ls-tree", "-r", "--name-only", MAINLINE, "--", "docs/reviews/claude",
                      "docs/reviews/codex", "docs/reviews/coordinator").split("\n") if has_mainline else [])
@@ -2430,6 +2525,7 @@ def _self_test_body() -> int:
         wbin.mkdir()
         (wbin / "gh").write_text('#!/bin/sh\nd="$(dirname "$0")"\necho "$*" >> "$d/log"\ns=""; p=""\n'
                                  'for a in "$@"; do [ "$p" = "--status" ] && s="$a"; p="$a"; done\n'
+                                 'if [ -f "$d/fail-$s" ]; then cat "$d/fail-$s" >&2; exit 1; fi\n'
                                  'if [ -f "$d/runs-$s" ]; then cat "$d/runs-$s"; else echo "[]"; fi\n')
         (wbin / "gh").chmod(0o755)
         (wbin / "runs-in_progress").write_text(json.dumps([
@@ -2459,6 +2555,109 @@ def _self_test_body() -> int:
             return got
         check("811 T8 r1 M1: with NO runs=, main --hook, main, run and hook_output each reach the stub gh on PATH and "
               "print the OVER-CAPACITY line", _r1_wiring, [(True, True)] * 4)
+
+        # ── backlog #811 Task 12 (S1b-2): a cancelled CI pull-request run on an open PR's head, with no later run on
+        # that sha, is an OVER-CAPACITY line (re-run it). Rows 4-7 of the plan; the recent runs are injected.
+        HEAD_E, OLD_D = "e" * 40, "d" * 40
+
+        def _cr(i, sha=HEAD_E, status="completed", conclusion="cancelled", age=600, event="pull_request",
+                workflow="CI", branch="other"):
+            return ci_capacity().WorkflowRun(i, workflow, event, branch, sha, status, conclusion, NOW - age)
+
+        def _cancelled(recent, rows=(CLEAN_ROW,)):
+            """The OVER-CAPACITY lines `render` prints for the recent runs `recent` and the open PR nodes `rows`."""
+            facts = cancelled_facts(list(recent), own_prs(list(rows)))
+            lines = render(items_from(facts, NOW, 1800, 3 * 3600, None), {}, [])[1]
+            return [ln for ln in lines if ln.startswith("OVER-CAPACITY")]
+        T12_LINE = ("OVER-CAPACITY ci       PR #530 other: CI run 91 on its head eeeeeeeeeeee was cancelled, and nothing "
+                    "reports for this head — re-run it: gh run rerun 91")
+        check("811 T12 row 4: a cancelled CI pull-request run on an open PR's head, no later run on that sha — ONE line",
+              lambda: _cancelled([_cr(91)]), [T12_LINE])
+        check("811 T12 row 4: an EARLIER run on that sha does not silence it (only a later one does)",
+              lambda: _cancelled([_cr(90, status="completed", conclusion="success", age=900), _cr(91)]), [T12_LINE])
+        check("811 T12 row 4: its age is since the run was created, and a future createdAt is 0",
+              lambda: [i.age_s for c in (_cr(91, age=700), _cr(91, age=-50))
+                       for i in items_from(cancelled_facts([c], own_prs([CLEAN_ROW])), NOW, 1800, 3 * 3600, None)],
+              [700, 0])
+        check("811 T12 row 4: only a CANCELLED CI pull-request run counts — a failure, a push, another workflow, one "
+              "still in flight are silent",
+              lambda: [_cancelled([r]) for r in (_cr(91, conclusion="failure"), _cr(91, event="push"),
+                                                 _cr(91, workflow="Schema gates"),
+                                                 _cr(91, status="in_progress", conclusion=""))], [[], [], [], []])
+        check("811 T12 row 4: two open PRs, each head with its own cancelled run — two lines, one per PR",
+              lambda: [ln.split(":")[0] for ln in _cancelled(
+                  [_cr(91), _cr(95, sha="f" * 40, branch="fix/held", age=300)], (CLEAN_ROW, HELD_ROW))],
+              ["OVER-CAPACITY ci       PR #530 other", "OVER-CAPACITY ci       PR #392 fix/held"])
+        check("811 T12 row 4: a PR's branch name is shaped", lambda: (lambda ln: ("withheld" in ln, "`" in ln))(
+            "".join(_cancelled([_cr(91)], (dict(CLEAN_ROW, headRefName="x`y"),)))), (True, False))
+        check("811 T12 row 5: a cancelled run on a commit that is not the PR's head is silent",
+              lambda: _cancelled([_cr(91, sha=OLD_D)]), [])
+        check("811 T12 row 5: a cancelled run with no open PR at all is silent", lambda: _cancelled([_cr(91)], ()), [])
+        check("811 T12 row 6: a later run on the same head (in flight, or done) silences it",
+              lambda: (_cancelled([_cr(91), _cr(92, status="in_progress", conclusion="", age=60)]),
+                       _cancelled([_cr(91), _cr(92, conclusion="success", age=60)])), ([], []))
+        check("811 T12 row 6: a later run is later by createdAt, then by id — same createdAt, a higher id silences",
+              lambda: (_cancelled([_cr(91), _cr(92, status="queued", conclusion="")]),
+                       _cancelled([_cr(91), _cr(90, status="queued", conclusion="")])), ([], [T12_LINE]))
+        check("811 T12 row 6: a later run of ANOTHER workflow on that sha does not silence it (it reports no CI)",
+              lambda: _cancelled([_cr(91), _cr(92, workflow="Schema gates", conclusion="success", age=60)]), [T12_LINE])
+        # round 1 F3: only a later PULL-REQUEST run FOR THAT PR silences the line, and PRs are indexed by PR, not sha
+        check("811 T12 r1 F3: a later PUSH run on the same sha does not silence it (it cannot supply the PR's check)",
+              lambda: _cancelled([_cr(91), _cr(92, event="push", conclusion="success", age=60)]), [T12_LINE])
+        check("811 T12 r1 F3: two open PRs on ONE sha, each with its own cancelled run — two lines, one per PR",
+              lambda: [ln.split(":")[0] for ln in _cancelled(
+                  [_cr(91), _cr(95, branch="twin", age=300)],
+                  (CLEAN_ROW, dict(CLEAN_ROW, number=531, headRefName="twin")))],
+              ["OVER-CAPACITY ci       PR #530 other", "OVER-CAPACITY ci       PR #531 twin"])
+        check("811 T12 r1 F3: a later pull-request run of ANOTHER PR on the same sha does not silence it",
+              lambda: [ln.split(":")[0] for ln in _cancelled(
+                  [_cr(91), _cr(95, branch="twin", status="in_progress", conclusion="", age=60)],
+                  (CLEAN_ROW, dict(CLEAN_ROW, number=531, headRefName="twin")))],
+              ["OVER-CAPACITY ci       PR #530 other"])
+        check("811 T12 row 7: the gate's own cancel — run cancelled on the old head, the push moved the head and its new "
+              "run is in flight — is silent",
+              lambda: _cancelled([_cr(91, sha=OLD_D, age=120), _cr(93, status="in_progress", conclusion="", age=60)]),
+              [])
+
+        # the wiring is driven through main (the suite never calls collect itself): the stub gh on PATH answers
+        # the ONE no-`--status` query from `runs-`, or fails it when `fail-` exists
+        def _t12_down():
+            """The no-status query fails: main prints ONE NOT RUN note naming why, never a silent clear."""
+            (wbin / "fail-").write_text("fake gh: no network\n")
+            path0 = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{wbin}{os.pathsep}{path0}"
+            try:
+                text = _drive_main(["--repo", str(QUIET)], None, [CLEAN_ROW], NOW, runs=None)[1]
+            finally:
+                os.environ["PATH"] = path0
+                (wbin / "fail-").unlink()
+            return [ln for ln in text.splitlines() if CANCELLED_UNREAD in ln]
+        check("811 T12 wiring: a recent query that cannot answer is ONE NOT RUN note naming why, never a silent clear",
+              _t12_down,
+              [f"NOTE          {CANCELLED_UNREAD}: gh exited 1 reading the recent CI runs: fake gh: no network"])
+        check("811 T12 wiring: the hook prints that note even when nothing is stalled, naming the check",
+              lambda: (lambda blk: (CANCELLED_UNREAD in blk, "the cancelled CI run check NOT RUN" in blk))(
+                  hook_block(*render([], {}, note_lines(["recent-unread:gh exited 1"], None))) or ""), (True, True))
+
+        def _t12_production():
+            """With NO recent= (production), the stub gh's no-`--status` answer is read: main --hook prints the line."""
+            (wbin / "runs-").write_text(json.dumps([
+                {"databaseId": 91, "workflowName": "CI", "event": "pull_request", "headBranch": "other",
+                 "headSha": HEAD_E, "status": "completed", "conclusion": "cancelled",
+                 "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 600))}]))
+            path0 = os.environ.get("PATH", "")
+            os.environ["PATH"] = f"{wbin}{os.pathsep}{path0}"
+            try:
+                (wbin / "log").write_text("")
+                text = _drive_main(["--repo", str(QUIET), "--hook"], "{}", [CLEAN_ROW], NOW, runs=None)[1]
+                calls = (wbin / "log").read_text().splitlines()
+            finally:
+                os.environ["PATH"] = path0
+                (wbin / "runs-").unlink()
+            return ("CI run 91 on its head eeeeeeeeeeee was cancelled" in text,
+                    sum(1 for c in calls if c.startswith("run list") and "--status" not in c))
+        check("811 T12 wiring: with NO recent=, main --hook asks gh ONE no-status run list and prints the line",
+              _t12_production, (True, 1))
         # backlog #647, END TO END: the hook over a checkout whose newest goal-tree snapshot has a stale agenda
         (QUIET / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_SNAP) + "\n")
         try:
