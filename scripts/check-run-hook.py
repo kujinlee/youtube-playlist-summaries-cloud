@@ -58,6 +58,21 @@ and two fake gits on PATH (one line; never answers) kill the answer-shape and al
 unset) speak a usage hook's NOT RUN on its own channel too. Reached through the registered command: a deleted cwd, and
 an exported tree (the launcher and hooks, no `.git`) entered at its root. Cases PREROOT, mutants pr688a–pr688d; a non-usage hook stays exit 1.
 
+⟳ backlog #829: the walked checkout runs its own copy only when it IS CLAUDE_PROJECT_DIR or git proves it one of the
+project's worktrees; any other repository runs the PROJECT's copy (foreign_cases: a scratch repository holding its own
+hooks — the row's FAILS-IF, red on the pre-#829 launcher — a non-checkout project dir, a stray `.git` inside the
+project, an unreadable worktree, an unset or relative project; W8/W9/W14 changed with it). The #513 layout cases name
+THEIR OWN checkout as the project, so they still reach git's main-checkout answer. Mutants m10 (re-anchored), n1–n7.
+⟳ r1 fold: the proof is the PROJECT's worktree registry (`git worktree list`): six impostor `.git` shapes, an empty
+`.git` file in the project and a prefix of a registered path run the project's copy (R1-CL-M1/L1), a registered but
+unreadable worktree its own; a git that cannot list keeps master's behaviour with one warning, never a skipped gate
+(R1-CX-H1/H2: three fake gits). Mutants n2–n4e replaced the string-compare ones.
+⟳ r2 fold: a registered path holding `\001worktree <rogue>\001` no longer forges a field (R2-CX-H1: fields read
+NUL-delimited and compared whole); an unset or relative project runs the walked checkout's own copy with a warning,
+as master did, never NOT RUN (R2-CX-H2: a registered worktree whose gate exits 2); an exported project's usage hook
+runs its copy without git ever being called (R2-CX-M1: a PATH shim that records every call). Mutants n8–n10; n5/n6
+replaced (an unset project now keeps master's behaviour by design).
+
 WHAT WOULD MAKE THIS FAIL (its falsifier): a world whose exit code, hook file or output streams differ
 from the review's table, or a mutant whose named world stays green.
 
@@ -68,7 +83,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 193 cases
+    python3 scripts/check-run-hook.py --self-test  # 234 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -370,11 +385,10 @@ def build(x: Path, launcher: Path) -> World:
     segs = [SEG] * 12                                       # W12: > 1024 characters, built in parts
     mkdir_parts(p["wt"] / "scripts", segs)
     p["long"] = p["wt"].joinpath("scripts", *segs)
-    for nm in ("nl", "nl\n"):                               # W13: `nl\n` beside a sibling `nl`
-        r = x / nm
-        put(r / ".claude/hooks/probe.sh", PROBE)
-        (r / "sub").mkdir()
-        git(x, "init", "-q", str(r))
+    # W13: `nl\n` beside a sibling `nl`. ⟳ Backlog #829: both are WORKTREES of main, so each is proven the project's
+    # and runs its own copy; as separate repositories they would now run the project's, and test nothing of the path.
+    for i, nm in enumerate(("nl", "nl\n")):
+        git(main, "worktree", "add", "-q", "-b", f"nlb{i}", str(x / nm), "main")
     p["nl"], p["nlnl"] = x / "nl", x / "nl\n"
     # U1–U6 (backlog #513). A worktree whose `.git` names its git dir RELATIVELY (git's `worktree.useRelativePaths`).
     p["wtrel"] = x / "wtrel"
@@ -423,10 +437,35 @@ def build(x: Path, launcher: Path) -> World:
     (p["wtci"] / LAUNCHER_REL).symlink_to(main / LAUNCHER_REL)
     p["cirogue"] = x / "cirogue"
     put(p["cirogue"] / ".claude/hooks" / CI_PROBE, PROBE)
+    # Backlog #829 (FAILS-IF): it holds a routed hook of every kind, each a probe that writes the marker.
+    put(p["cirogue"] / ".claude/hooks/probe.sh", PROBE)
+    put(p["cirogue"] / ".claude/hooks" / USAGE, PROBE)
     (p["cirogue"] / "sub").mkdir()
     # with CLAUDE_PROJECT_DIR unset the registered command finds the launcher through `./` (as p["export"] does)
     (p["cirogue"] / LAUNCHER_REL).symlink_to(main / LAUNCHER_REL)
     git(x, "init", "-q", str(p["cirogue"]))
+    # Backlog #829: a CLAUDE_PROJECT_DIR that is NOT a checkout (an exported copy) still decides: its copy runs.
+    p["plainproj"] = x / "plainproj"
+    put(p["plainproj"] / ".claude/hooks/probe.sh", PROBE)
+    (p["plainproj"] / LAUNCHER_REL).symlink_to(main / LAUNCHER_REL)
+    # Backlog #829: the stray `.git` inside main (p["junk"]) carries its own probe; git proves junk is NOT a checkout.
+    put(p["junk"] / ".claude/hooks/probe.sh", PROBE)
+    build_829_fold(x, main, w)
+    # Backlog #829: a #513 layout case names ITS OWN checkout as the project, and the registered command reaches the
+    # launcher through the project dir. A symlink to main's (replacing any committed copy), so a mutant written there is
+    # the one that case runs.
+    for k in ("vend", "wtnl", "symwt", "mK", "supx", "vendwt", "mKwt", "wtbare", "wtB2", "wtnocdobj", "wtother",
+              "w3d", "w3g", "wtgone", "wtdang", *(f"wtfake-{part}" for part in FAKE_PARTS),
+              # r1 fold R1-CL-L1: a checkout git cannot read is now decided by the project's registry, so these
+              # fail-closed layouts name THEMSELVES as the project to keep reaching the #513 main-checkout lookup.
+              "wtbare", "wtjunk", "wtjunkgd", "wtunread", "wtlockgit", "wtnlcd",
+              # ...and so do two impostor-shaped #513 cases (r1 fold R1-CL-M1 sends them to the project's copy).
+              "wB", "junk"):
+        t = p[k] / LAUNCHER_REL
+        if t.exists() or t.is_symlink():
+            t.unlink()
+        t.parent.mkdir(parents=True, exist_ok=True)
+        t.symlink_to(main / LAUNCHER_REL)
     return w
 
 
@@ -588,6 +627,92 @@ def build_r3(x: Path, main: Path, w: World) -> None:
                        stderr=subprocess.DEVNULL, timeout=120)
 
 
+# r1 fold R1-CL-M1: six directories whose `.git` merely POINTS at main's repository (the review's exp1.sh shapes).
+IMPOSTORS = ("gitdir-abs", "gitdir-rel", "commondir-abs", "commondir-rel", "symlink", "gitdir-worktree")
+GATE = "gate829.sh"  # r1 fold R1-CX-H1/H2: a gate that blocks (exit 2) in the worktree and allows (exit 0) in main
+
+
+def build_829_fold(x: Path, main: Path, w: World) -> None:
+    """Backlog #829 r1 fold: impostor `.git` shapes, broken `.git`s, a gate, and gits that fail on one lookup."""
+    import shutil
+    p = w.paths
+    admin = main / ".git/worktrees/wtnew"
+    if not (admin / "gitdir").is_file():
+        raise CannotRun(f"git named wtnew's admin directory otherwise than {admin}")
+    for shape in IMPOSTORS:
+        d = p[f"imp-{shape}"] = x / f"imp-{shape}"
+        put(d / ".claude/hooks/probe.sh", PROBE)
+        (d / "sub").mkdir()
+        if shape == "gitdir-abs":
+            (d / ".git").write_text(f"gitdir: {main / '.git'}\n")
+        elif shape == "gitdir-rel":
+            (d / ".git").write_text(f"gitdir: ../{main.name}/.git\n")
+        elif shape == "gitdir-worktree":
+            (d / ".git").write_text(f"gitdir: {admin}\n")
+        elif shape == "symlink":
+            (d / ".git").symlink_to(main / ".git")
+        else:
+            (d / ".git").mkdir()
+            (d / ".git/HEAD").write_text("ref: refs/heads/main\n")
+            (d / ".git/commondir").write_text((f"{main / '.git'}" if shape == "commondir-abs"
+                                               else f"../../{main.name}/.git") + "\n")
+    # A repository whose path is a PREFIX of a registered worktree's (wtnew): a match must be the whole field.
+    p["wtne"] = x / "wtne"
+    put(p["wtne"] / ".claude/hooks/probe.sh", PROBE)
+    git(x, "init", "-q", str(p["wtne"]))
+    # R1-CL-L1: an EMPTY `.git` file inside main (unregistered: the project's copy) and a REGISTERED worktree whose
+    # `.git` file is garbage (the project's own worktree: its copy, never NOT RUN — R1-CX-H1).
+    p["junkf"] = main / "junkf"
+    put(p["junkf"] / ".claude/hooks/probe.sh", PROBE)
+    (p["junkf"] / ".git").write_text("")
+    p["wtbroke"] = x / "wtbroke"
+    git(main, "worktree", "add", "-q", "-b", "wtbroke", str(p["wtbroke"]), "main")
+    (p["wtbroke"] / ".git").write_text("not a gitdir line\n")
+    # The gate: the worktree's copy blocks, main's allows, so running the wrong copy (or none) changes the exit code.
+    put(p["wtnew"] / ".claude/hooks" / GATE, PROBE.replace('exit "${PROBE_EXIT:-7}"', "exit 2"))
+    put(main / ".claude/hooks" / GATE, PROBE.replace('exit "${PROBE_EXIT:-7}"', "exit 0"))
+    real = shutil.which("git")
+    if real is None:
+        raise CannotRun("no git on PATH")
+    q, mq = shlex.quote(real), shlex.quote(str(main))
+    # every git call fails (R1-CX-H1, an error); only the project's lookups fail (R1-CX-H2: `-C <project>`, and any
+    # `worktree` listing); the walk's lookups fail but #513's three-line question answers (the usage-pace variant).
+    put(x / "fakebin-fail/git", "#!/bin/sh\nexit 128\n")
+    put(x / "fakebin-projfail/git", f'#!/bin/sh\nfor a in "$@"; do case $a in worktree|{mq}) exit 128;; esac; done\n'
+                                     f'exec {q} "$@"\n')
+    put(x / "fakebin-walkfail/git", '#!/bin/sh\ncase " $* " in *" worktree "*) exit 128;; *" --git-dir "*) ;;\n'
+                                     f'  *" --show-toplevel "*) exit 128;; esac\nexec {q} "$@"\n')
+    # r2 fold R2-CX-M1: a git that RECORDS every call (then answers as git), so a case can assert git was never asked.
+    p["gitlog"] = x / "git-calls.log"
+    put(x / "fakebin-record/git", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(p["gitlog"]))}\nexec {q} "$@"\n')
+    for k in ("fail", "projfail", "walkfail", "record"):
+        p[f"fakebin-{k}"] = x / f"fakebin-{k}"
+        subprocess.run([str(x / f"fakebin-{k}/git"), "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=120)
+    p["gitlog"].unlink(missing_ok=True)
+    # r2 fold R2-CX-M1: the exported project (no .git) carries a usage hook, which must run without git.
+    put(p["plainproj"] / ".claude/hooks" / USAGE, PROBE)
+    # r2 fold R2-CX-H1: an UNREGISTERED repository, and a REGISTERED worktree whose path embeds
+    # `\001worktree <that repository>\001`: translated to \001, the registry seemed to hold a whole `worktree <rogue>`.
+    p["forgee"] = x / "forgee"
+    put(p["forgee"] / ".claude/hooks/probe.sh", PROBE)
+    git(x, "init", "-q", str(p["forgee"]))
+    forged = Path(f"{x}/wf\001worktree {p['forgee']}\001suffix")
+    forged.parent.mkdir(parents=True, exist_ok=True)
+    git(main, "worktree", "add", "-q", "-b", "wforged", str(forged), "main")
+    p["forged"] = forged
+    # r2 fold R2-CX-H2: a REGISTERED worktree whose gate blocks (main's allows), reached by the registered command with
+    # CLAUDE_PROJECT_DIR unset or `.` — so its launcher is main's (a mutant written there is the one that runs).
+    p["wtgate"] = x / "wtgate"
+    git(main, "worktree", "add", "-q", "-b", "wtgate", str(p["wtgate"]), "main")
+    put(p["wtgate"] / ".claude/hooks" / GATE, PROBE.replace('exit "${PROBE_EXIT:-7}"', "exit 2"))
+    t = p["wtgate"] / LAUNCHER_REL
+    if t.exists() or t.is_symlink():
+        t.unlink()
+    t.parent.mkdir(parents=True, exist_ok=True)
+    t.symlink_to(main / LAUNCHER_REL)
+
+
 def git_main_worktree(cwd: Path) -> str | None:
     """The main worktree as git itself names it: the first `worktree` line of `git worktree list --porcelain`."""
     r = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=cwd, env=base_env(), capture_output=True,
@@ -613,6 +738,7 @@ class Case:
     vanish: bool = False          # backlog #688: the cwd is deleted before the launch (see launch())
     stdin: str = PAYLOAD          # backlog #811 Task 5: the hook input (row 25 gives a PreToolUse JSON)
     want_err_lines: int | None = None   # backlog #811 Task 5 r1 fold: how many lines stderr holds, exactly
+    no_call_log: Path | None = None     # backlog #829 r2 fold R2-CX-M1: a file a PATH shim writes on ANY call; must stay absent
 
 
 def cases(w: World) -> list[Case]:
@@ -641,9 +767,12 @@ def cases(w: World) -> list[Case]:
              ran(p["wt"]), extra={"GIT_DIR": str(m / ".git"), "GIT_WORK_TREE": str(m)}),
         Case("W7 PWD naming main does not steer it", p["wt"] / "scripts", PROBE_RC, ran(p["wt"]),
              extra={"PWD": str(m)}),
-        Case("W8 submodule, at its root: the SUBMODULE's hook", p["vend"], PROBE_RC, ran(p["vend"])),
-        Case("W8 submodule, a subdirectory: the SUBMODULE's hook", p["vend"] / "scripts", PROBE_RC, ran(p["vend"])),
-        Case("W9 nested repo with no hooks: NOT RUN, and main's copy is NOT run", p["nohooks"] / "sub", 1, NOT_RAN),
+        # ⟳ Backlog #829: a submodule or a nested repository is ANOTHER repository, never proven the project's, so the
+        # project's copy runs (the 10-26 review's W8/W9 ran the cwd's repository: that is the defect).
+        Case(W8ROOT, p["vend"], PROBE_RC, ran(m)),
+        Case("W8 submodule, a subdirectory: the PROJECT's hook, never the submodule's (backlog #829)",
+             p["vend"] / "scripts", PROBE_RC, ran(m)),
+        Case("W9 nested repo with no hooks: the PROJECT's hook (backlog #829)", p["nohooks"] / "sub", PROBE_RC, ran(m)),
         Case(W10, p["outside"], PROBE_RC, ran(m)),
         # Backlog #688 X2: outside every checkout with CLAUDE_PROJECT_DIR unset there is no root at all. A usage hook's
         # NOT RUN still speaks on its own channel (exit 0, the fixed JSON line); every other hook stays exit 1.
@@ -667,10 +796,11 @@ def cases(w: World) -> list[Case]:
         Case("W13 a checkout whose path ends in a newline: ITS hook, not the sibling's", p["nlnl"] / "sub",
              PROBE_RC, ran(p["nlnl"])),
         Case("W13 ...and the sibling without the newline: its own hook", p["nl"] / "sub", PROBE_RC, ran(p["nl"])),
-        Case("W14 CLAUDE_PROJECT_DIR unset, at main's root: main's hook (as today)", m, PROBE_RC, ran(m),
-             project=None),
-        Case("W14 CLAUDE_PROJECT_DIR empty, at main's root: main's hook (as today)", m, PROBE_RC, ran(m),
-             project=""),
+        # ⟳ Backlog #829 r2 fold (R2-CX-H2): with no CLAUDE_PROJECT_DIR nothing can be proven either way, so the walked
+        # checkout keeps master's behaviour (its own copy), with one warning line (the probe adds its own: two in all).
+        Case(W14UNSET, m, PROBE_RC, ran(m), project=None, want_err=WARN_NOPROJ, want_err_lines=2),
+        Case("W14 CLAUDE_PROJECT_DIR empty, at main's root: main's own copy with one warning (r2 fold R2-CX-H2)", m,
+             PROBE_RC, ran(m), project="", want_err=WARN_NOPROJ, want_err_lines=2),
         Case("W14 CLAUDE_PROJECT_DIR unset, below main's root: 127 and nothing runs (no worse than today)",
              m / "scripts", 127, NOT_RAN, project=None),
         # Backlog #513: a usage-pace hook never follows the branch being edited.
@@ -682,26 +812,40 @@ def cases(w: World) -> list[Case]:
         Case("U1 a usage hook in the main checkout: main's copy (as before)", m / "scripts", PROBE_RC,
              ran(m, USAGE), args=[USAGE]),
         Case(U2, p["wtrel"] / "scripts", PROBE_RC, ran(m, USAGE), args=[USAGE]),
-        Case(U3, p["vend"] / "scripts", PROBE_RC, ran(p["vend"], USAGE), args=[USAGE]),
-        Case(U4, p["wtbare"] / "sub", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(GONE, p["wtgone"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(U5, p["wtjunk"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(DANG, p["wtdang"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
+        # The #513 layout cases below name THEIR OWN checkout as the project, so they still reach git's main-checkout
+        # answer (backlog #829 sends any other project's session to that project's copy: the cases after r3_cases).
+        Case(U3, p["vend"] / "scripts", PROBE_RC, ran(p["vend"], USAGE), args=[USAGE], project=str(p["vend"])),
+        Case(U4, p["wtbare"] / "sub", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             project=str(p["wtbare"])),
+        Case(GONE, p["wtgone"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             project=str(p["wtgone"])),
+        Case(U5, p["wtjunk"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             project=str(p["wtjunk"])),
+        Case(DANG, p["wtdang"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             project=str(p["wtdang"])),
         Case(NOCD, p["wtnocd"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(NOCDOBJ, p["wtnocdobj"] / "scripts", PROBE_RC, ran(p["wtnocdobj"], USAGE), args=[USAGE]),
+        Case(NOCDOBJ, p["wtnocdobj"] / "scripts", PROBE_RC, ran(p["wtnocdobj"], USAGE), args=[USAGE],
+             project=str(p["wtnocdobj"])),
         Case(DECOY, p["wtdecoy"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(OTHER, p["wtother"] / "scripts", PROBE_RC, ran(p["other"], USAGE), args=[USAGE]),
-        *(Case(fake_case(part), p[f"wtfake-{part}"], PROBE_RC, ran(w.x / f"fake-{part}", USAGE), args=[USAGE])
+        Case(OTHER, p["wtother"] / "scripts", PROBE_RC, ran(p["other"], USAGE), args=[USAGE], project=str(p["wtother"])),
+        *(Case(fake_case(part), p[f"wtfake-{part}"], PROBE_RC, ran(w.x / f"fake-{part}", USAGE), args=[USAGE],
+               project=str(p[f"wtfake-{part}"]))
           if part == "HEAD" else
           Case(fake_case(part), p[f"wtfake-{part}"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR,
-               want_out=SYSTEM_JSON) for part in FAKE_PARTS),
-        Case(JUNKGD, p["wtjunkgd"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(UNREAD, p["wtunread"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(LOCKGIT, p["wtlockgit"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(NL, p["wtnl"], 0, NOT_RAN, args=[USAGE], want_err=NL_ERR, want_out=SYSTEM_JSON),
-        Case(NLCD, p["wtnlcd"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON),
-        Case(SYM, p["symwt"], 0, NOT_RAN, args=[USAGE], want_err="has no .claude/hooks/", want_out=SYSTEM_JSON),
+               want_out=SYSTEM_JSON, project=str(p[f"wtfake-{part}"])) for part in FAKE_PARTS),
+        Case(JUNKGD, p["wtjunkgd"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             project=str(p["wtjunkgd"])),
+        Case(UNREAD, p["wtunread"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             project=str(p["wtunread"])),
+        Case(LOCKGIT, p["wtlockgit"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             project=str(p["wtlockgit"])),
+        Case(NL, p["wtnl"], 0, NOT_RAN, args=[USAGE], want_err=NL_ERR, want_out=SYSTEM_JSON, project=str(p["wtnl"])),
+        Case(NLCD, p["wtnlcd"], 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             project=str(p["wtnlcd"])),
+        Case(SYM, p["symwt"], 0, NOT_RAN, args=[USAGE], want_err="has no .claude/hooks/", want_out=SYSTEM_JSON,
+             project=str(p["symwt"])),
         *r3_cases(w),
+        *foreign_cases(w),
         *real_name_cases(w),
         *ci_capacity_cases(w),
         Case("U6 a NON-usage hook in the same worktree still runs the WORKTREE's copy", p["wtrel"] / "scripts", PROBE_RC,
@@ -758,14 +902,21 @@ def r3_cases(w: World) -> list[Case]:
     m, p, ran = w.main, w.paths, w.hook
     path = os.environ.get("PATH", "/usr/bin:/bin")
     return [
-        Case(C1WB, p["wB"], PROBE_RC, ran(m, USAGE), args=[USAGE]),
-        Case(B2, p["wtB2"], PROBE_RC, ran(p["wtB2"], USAGE), args=[USAGE]),
-        Case(M1SEP, p["mK"], PROBE_RC, ran(p["mK"], USAGE), args=[USAGE]),
-        Case(M1SUB, p["supx"] / "scripts", PROBE_RC, ran(p["supx"], USAGE), args=[USAGE]),
-        Case(BARE, p["w3d"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=BARE_ERR, want_out=SYSTEM_JSON),
-        Case(BAREGIT, p["w3g"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=BARE_ERR, want_out=SYSTEM_JSON),
-        Case(SUBWT, p["vendwt"] / "scripts", PROBE_RC, ran(p["vend"], USAGE), args=[USAGE]),
-        Case(SEPWT, p["mKwt"], 0, NOT_RAN, args=[USAGE], want_err=NOOWNER_ERR, want_out=SYSTEM_JSON),
+        Case(C1WB, p["wB"], PROBE_RC, ran(m, USAGE), args=[USAGE], project=str(p["wB"])),
+        Case(B2, p["wtB2"], PROBE_RC, ran(p["wtB2"], USAGE), args=[USAGE],
+             project=str(p["wtB2"])),
+        Case(M1SEP, p["mK"], PROBE_RC, ran(p["mK"], USAGE), args=[USAGE],
+             project=str(p["mK"])),
+        Case(M1SUB, p["supx"] / "scripts", PROBE_RC, ran(p["supx"], USAGE), args=[USAGE],
+             project=str(p["supx"])),
+        Case(BARE, p["w3d"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=BARE_ERR, want_out=SYSTEM_JSON,
+             project=str(p["w3d"])),
+        Case(BAREGIT, p["w3g"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=BARE_ERR, want_out=SYSTEM_JSON,
+             project=str(p["w3g"])),
+        Case(SUBWT, p["vendwt"] / "scripts", PROBE_RC, ran(p["vend"], USAGE), args=[USAGE],
+             project=str(p["vendwt"])),
+        Case(SEPWT, p["mKwt"], 0, NOT_RAN, args=[USAGE], want_err=NOOWNER_ERR, want_out=SYSTEM_JSON,
+             project=str(p["mKwt"])),
         Case(GITDIR_CWD, m / ".git", PROBE_RC, ran(m, USAGE), args=[USAGE]),
         Case(JUNK, p["junk"], PROBE_RC, ran(m, USAGE), args=[USAGE]),
         Case(STEER_DIR, p["wtnew"] / "scripts", PROBE_RC, ran(m, USAGE), args=[USAGE],
@@ -774,7 +925,8 @@ def r3_cases(w: World) -> list[Case]:
              extra={"GIT_COMMON_DIR": str(p["steer"] / ".git")}),
         Case(STEER_CONFIG, m / "scripts", PROBE_RC, ran(m, USAGE), args=[USAGE],
              extra={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bare", "GIT_CONFIG_VALUE_0": "true"}),
-        Case(STEER_CEIL, p["junk"], PROBE_RC, ran(m, USAGE), args=[USAGE], extra={"GIT_CEILING_DIRECTORIES": str(m)}),
+        Case(STEER_CEIL, p["junk"], PROBE_RC, ran(m, USAGE), args=[USAGE], extra={"GIT_CEILING_DIRECTORIES": str(m)},
+             project=str(p["junk"])),
         Case(FAKE_ONE, m / "scripts", 0, NOT_RAN, args=[USAGE], want_err=NL_ERR, want_out=SYSTEM_JSON,
              extra={"PATH": f"{p['fakebin-one']}:{path}"}),
         Case(SLOW, m / "scripts", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
@@ -788,8 +940,105 @@ def real_name_cases(w: World) -> list[Case]:
     for n in REAL_USAGE:
         out.append(Case(real_ran(n), w.paths["wtnew"] / "scripts", PROBE_RC, w.hook(w.main, n), args=[n]))
         out.append(Case(real_not_run(n), w.paths["wtgone"], 0, NOT_RAN, args=[n], want_err=GITFAIL_ERR,
-                        want_out=not_run_json(n)))
+                        want_out=not_run_json(n), project=str(w.paths["wtgone"])))
     return out
+
+
+W8ROOT = "W8 submodule, at its root: the PROJECT's hook, never the submodule's (backlog #829)"
+W14UNSET = ("W14 CLAUDE_PROJECT_DIR unset, at main's root: main's own copy, as before backlog #829, with one warning "
+            "(r2 fold R2-CX-H2)")
+NOPROJ_ERR = "CLAUDE_PROJECT_DIR is unset"
+WARN_NOPROJ = "is not an absolute path, so"
+F829 = ("⭐ backlog #829 FAILS-IF: cwd in a scratch repository holding its own probe.sh, CLAUDE_PROJECT_DIR = the "
+        "project: the PROJECT's copy runs, the scratch copy never")
+F829U = "backlog #829: the same cwd, a usage hook: the PROJECT's main checkout's copy, never the scratch one"
+F829REL = ("backlog #829 r2 fold (R2-CX-H2): cwd at the scratch repository's root, CLAUDE_PROJECT_DIR=. (relative): "
+           "no usable project, so master's behaviour — the scratch copy — with one warning")
+F829RELU = ("backlog #829 r2 fold (R2-CX-H2): the same, a usage hook: master's behaviour, the scratch repository's main "
+            "checkout's copy, with the warning")
+F829UNSET = ("backlog #829 r2 fold (R2-CX-H2): cwd in the scratch repository, CLAUDE_PROJECT_DIR unset: master's "
+             "behaviour, the scratch copy, with one warning")
+H2UNSET = ("⭐ backlog #829 r2 fold (R2-CX-H2): CLAUDE_PROJECT_DIR unset, cwd at a registered worktree whose gate exits "
+           "2: the gate RUNS (2, as on master), one warning — never NOT RUN")
+H2REL = ("backlog #829 r2 fold (R2-CX-H2): CLAUDE_PROJECT_DIR=. at a registered worktree whose gate exits 2: the gate "
+         "RUNS (2, as on master), one warning — never NOT RUN")
+H1FORGE = ("⭐ backlog #829 r2 fold (R2-CX-H1): a REGISTERED path holding \\001worktree <rogue>\\001 does not forge a "
+           "field: cwd in the unregistered rogue runs the PROJECT's copy, never the rogue's")
+M1PLAIN = ("backlog #829 r2 fold (R2-CX-M1): a usage hook, cwd in a scratch repository, CLAUDE_PROJECT_DIR an exported "
+           "copy (no .git): the EXPORTED copy runs and git is never called")
+M1PLAINOUT = ("backlog #829 r2 fold (R2-CX-M1): a usage hook, cwd outside any checkout, CLAUDE_PROJECT_DIR an exported "
+              "copy (no .git): the EXPORTED copy runs and git is never called")
+F829PLAIN = ("backlog #829: CLAUDE_PROJECT_DIR is a directory that is NOT a checkout: ITS copy runs, never the cwd "
+             "repository's")
+F829JUNK = ("backlog #829: a stray .git directory inside the project (git proves it is not a checkout): the PROJECT's "
+            "copy, never the stray directory's")
+F829GIT = ("backlog #829 r1 fold (R1-CL-L1): git cannot read the walked checkout and the project has not registered "
+           "it (a pruned worktree): the PROJECT's copy")
+F829JUNKF = ("backlog #829 r1 fold (R1-CL-L1): an EMPTY .git file inside the project (unregistered): the PROJECT's copy, "
+             "never NOT RUN")
+F829BROKE = ("backlog #829 r1 fold (R1-CL-L1/R1-CX-H1): a REGISTERED worktree whose .git git cannot read: ITS OWN copy, "
+             "never NOT RUN and never the project's")
+F829PREFIX = "backlog #829 r1 fold: a repository whose path is a PREFIX of a registered worktree's: the PROJECT's copy"
+H1ERR = ("⭐ backlog #829 r1 fold (R1-CX-H1): every git call fails, cwd in a project worktree whose gate exits 2: the "
+         "WORKTREE's gate runs (2, as on master), one warning")
+H1SLOW = ("backlog #829 r1 fold (R1-CX-H1): git never answers (the 5 s alarm), cwd in a project worktree: the "
+          "WORKTREE's gate runs (2, as on master)")
+H2PROJ = ("⭐ backlog #829 r1 fold (R1-CX-H2): only the PROJECT's lookups fail, cwd in a project worktree: the "
+          "WORKTREE's gate (2), never the project's (0)")
+H1USAGE = ("backlog #829 r1 fold (R1-CX-H1): the walk's lookups fail but git answers #513's question: a usage hook "
+           "still resolves the main checkout's copy (as on master)")
+H1USAGEALL = ("backlog #829 r1 fold: every git call fails, a usage hook in a project worktree: NOT RUN on its own "
+              "channel at #513's lookup (as on master)")
+WARN_ERR = "git could not list the project's worktrees"
+
+
+def impostor_case(shape: str) -> str:
+    return (f"backlog #829 r1 fold (R1-CL-M1): a directory whose .git only POINTS at the project's repository "
+            f"({shape}): the PROJECT's copy, never its own")
+NOTABS_ERR = "is not an absolute path"
+
+
+def foreign_cases(w: World) -> list[Case]:
+    """Backlog #829: the walk only PROPOSES a checkout; CLAUDE_PROJECT_DIR decides whether the cwd's copy is trusted."""
+    m, p, ran = w.main, w.paths, w.hook
+    rogue = p["cirogue"]
+    path = os.environ.get("PATH", "/usr/bin:/bin")
+    return [
+        Case(F829, rogue / "sub", PROBE_RC, ran(m)),
+        Case(F829U, rogue / "sub", PROBE_RC, ran(m, USAGE), args=[USAGE]),
+        Case(F829REL, rogue, PROBE_RC, ran(rogue), project=".", want_err=WARN_NOPROJ, want_err_lines=2),
+        Case(F829RELU, rogue, PROBE_RC, ran(rogue, USAGE), args=[USAGE], project=".", want_err=WARN_NOPROJ),
+        Case(F829UNSET, rogue, PROBE_RC, ran(rogue), project=None, want_err=WARN_NOPROJ, want_err_lines=2),
+        Case(H2UNSET, p["wtgate"], 2, ran(p["wtgate"], GATE), args=[GATE], project=None, want_err=WARN_NOPROJ,
+             want_err_lines=2),
+        Case(H2REL, p["wtgate"], 2, ran(p["wtgate"], GATE), args=[GATE], project=".", want_err=WARN_NOPROJ,
+             want_err_lines=2),
+        Case(H1FORGE, p["forgee"], PROBE_RC, ran(m)),
+        Case(M1PLAIN, rogue / "sub", PROBE_RC, ran(p["plainproj"], USAGE), args=[USAGE], project=str(p["plainproj"]),
+             extra={"PATH": f"{p['fakebin-record']}:{path}"}, no_call_log=p["gitlog"]),
+        Case(M1PLAINOUT, p["export"], PROBE_RC, ran(p["plainproj"], USAGE), args=[USAGE],
+             project=str(p["plainproj"]), extra={"PATH": f"{p['fakebin-record']}:{path}"}, no_call_log=p["gitlog"]),
+        Case(F829PLAIN, rogue / "sub", PROBE_RC, ran(p["plainproj"]), project=str(p["plainproj"])),
+        Case(F829JUNK, p["junk"], PROBE_RC, ran(m)),
+        Case(F829GIT, p["wtgone"], PROBE_RC, ran(m)),
+        Case(F829JUNKF, p["junkf"], PROBE_RC, ran(m)),
+        Case(F829BROKE, p["wtbroke"] / "scripts", PROBE_RC, ran(p["wtbroke"])),
+        Case(F829PREFIX, p["wtne"], PROBE_RC, ran(m)),
+        *(Case(impostor_case(shape), p[f"imp-{shape}"] / "sub", PROBE_RC, ran(m)) for shape in IMPOSTORS),
+        # R1-CX-H1/H2: when git cannot answer, the walked checkout behaves as on master (its own copy) with ONE warning
+        # line (the probe adds its own stderr line: two in all).
+        Case(H1ERR, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
+             want_err_lines=2, extra={"PATH": f"{p['fakebin-fail']}:{path}"}),
+        Case(H1SLOW, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
+             want_err_lines=2, extra={"PATH": f"{p['fakebin-slow']}:{path}"}),
+        Case(H2PROJ, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
+             want_err_lines=2, extra={"PATH": f"{p['fakebin-projfail']}:{path}"}),
+        Case(H1USAGE, p["wtnew"] / "scripts", 2, ran(m, USAGE), args=[USAGE], want_err=WARN_ERR,
+             extra={"PATH": f"{p['fakebin-walkfail']}:{path}", "PROBE_EXIT": "2"}),
+        Case(H1USAGEALL, p["wtnew"] / "scripts", 0, NOT_RAN, args=[USAGE], want_err=GITFAIL_ERR, want_out=SYSTEM_JSON,
+             extra={"PATH": f"{p['fakebin-fail']}:{path}"}),
+        # The 10-26 review's design stands for the project's OWN worktrees: proven, so the worktree's copy runs (W2–W5).
+    ]
 
 
 def real_ran(n: str) -> str:
@@ -899,8 +1148,12 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
             out.append((c.name, (f"NOT RUN — no base without a .git ancestor among "
                                  f"{[str(b) for b in outside_candidates()]}",), (c.want_rc, c.want_ran)))
             continue
+        if c.no_call_log is not None:
+            c.no_call_log.unlink(missing_ok=True)
         r = launch(c.cwd, project, c.args, c.extra, markers / f"m{i}", vanish=c.vanish, stdin=c.stdin)
         got, want = (r.rc, r.ran), (c.want_rc, c.want_ran)
+        if c.no_call_log is not None:
+            got, want = got + (c.no_call_log.exists(),), want + (False,)
         if c.want_err is not None:
             got, want = got + (c.want_err in r.err,), want + (True,)
         if c.want_out is not None:
@@ -933,7 +1186,7 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
         out.append((MSG_CASE, ("NOT RUN probe.sh" in r.err, "no other checkout's copy is used" in r.err),
                     (True, True)))
     if only is None or USAGE_MSG_CASE in only:
-        r = launch(w.paths["wtbare"], str(w.main), [USAGE], {}, markers / "umsg")
+        r = launch(w.paths["wtbare"], str(w.paths["wtbare"]), [USAGE], {}, markers / "umsg")
         out.append((USAGE_MSG_CASE, (r.rc, f"NOT RUN {USAGE}" in r.err, "backlog #513" in r.err), (0, True, True)))
     return out
 
@@ -961,16 +1214,13 @@ MUTANTS = [
            ("W6 hook missing in the cwd's worktree: NOT RUN, and main's copy is NOT run",)),
     Mutant("m3b the hook file is the walk's marker (r2)",
            'if [ -e "$dir/.git" ]; then', 'if [ -e "$dir/.git" ] && [ -f "$dir/.claude/hooks/$name" ]; then',
-           ("W6 hook missing in the cwd's worktree: NOT RUN, and main's copy is NOT run",
-            "W9 nested repo with no hooks: NOT RUN, and main's copy is NOT run")),
+           ("W6 hook missing in the cwd's worktree: NOT RUN, and main's copy is NOT run",)),
     Mutant("m4 the OUTERMOST .git, not the nearest",
            "then root=$dir; break; fi", "then root=$dir; fi",
-           ("W5 pre-launcher worktree nested under main, at its root: its OWN hook",
-            "W8 submodule, at its root: the SUBMODULE's hook")),
+           ("W5 pre-launcher worktree nested under main, at its root: its OWN hook",)),
     Mutant("m5 .git must be a directory",
            '[ -e "$dir/.git" ]', '[ -d "$dir/.git" ]',
-           ("W2 post-launcher worktree, at its root: the WORKTREE's hook",
-            "W8 submodule, at its root: the SUBMODULE's hook")),
+           ("W2 post-launcher worktree, at its root: the WORKTREE's hook",)),
     Mutant("m6 the logical pwd, not pwd -P",
            "dir=$(pwd -P && echo .)", "dir=$(pwd && echo .)",
            ("W11 symlink inside main pointing into a worktree: the PHYSICAL checkout's hook",)),
@@ -984,8 +1234,50 @@ MUTANTS = [
            "  root=\n  while :; do", '  root=$(git rev-parse --show-toplevel 2>/dev/null)\n  while [ -z "$root" ]; do',
            ("W7 GIT_DIR and GIT_WORK_TREE naming main do not steer it",)),
     Mutant("m10 the no-.git fallback is removed",
-           'if [ -z "$root" ]; then root=${CLAUDE_PROJECT_DIR:-}; fi\n', "",
+           '    root=$proj\n    [ -z "$projabs" ]', '    not_run "m10"\n    [ -z "$projabs" ]',
            (W10,)),
+    # Backlog #829: the walk only PROPOSES a checkout; CLAUDE_PROJECT_DIR decides.
+    Mutant("n1 the walk is trusted unqualified (backlog #829's defect)",
+           '    if [ "$root" != "$projp" ]; then\n', "    if false; then\n", (F829, F829U, F829JUNK, W8ROOT)),
+    # r1 fold: the proof is the project's worktree REGISTRY; a git that cannot answer keeps master's behaviour.
+    Mutant("n2 any listing proves the walked checkout (the registry is not consulted: R1-CL-M1)",
+           '[ "$f" = "worktree $root" ] && listed=1', "listed=1",
+           (impostor_case("symlink"), impostor_case("gitdir-rel"), impostor_case("gitdir-worktree"), F829JUNKF,
+            F829GIT, F829)),
+    Mutant("n3 a registered path's PREFIX proves the walked checkout (the field is not matched whole)",
+           '[ "$f" = "worktree $root" ]', '[ "${f#"worktree $root"}" != "$f" ]', (F829PREFIX,)),
+    Mutant("n4 a git that cannot list runs the PROJECT's copy (R1-CX-H2: the 10-26 review's r1 fallback)",
+           '          echo "run-hook: WARNING $name — git could not list',
+           '          root=$proj; echo "run-hook: WARNING $name — git could not list', (H1ERR, H1SLOW, H2PROJ)),
+    Mutant("n4b a git that cannot list is NOT RUN (R1-CX-H1: skips the worktree's gate)",
+           '          echo "run-hook: WARNING $name — git could not list',
+           '          not_run "n4b"; echo "run-hook: WARNING $name — git could not list', (H1ERR, H1SLOW, H2PROJ, H1USAGE)),
+    Mutant("n4c a failed listing reads as an EMPTY one (git's exit status is not carried to the reader)",
+           "printf 'rc=%s\\0' \"$?\")", "printf 'rc=0\\0')", (H1ERR, H1SLOW, H2PROJ)),
+    Mutant("n4d the fallback is silent (no warning line)",
+           '          echo "run-hook: WARNING $name — git could not list',
+           '          : "run-hook: WARNING $name — git could not list', (H1ERR, H1SLOW, H2PROJ)),
+    Mutant("n4e a project dir that is not a checkout is asked git anyway (its failure keeps the cwd's copy)",
+           '      if [ ! -e "$proj/.git" ]; then', "      if false; then", (F829PLAIN,)),
+    # r2 fold R2-CX-H2: no usable project keeps master's behaviour (n5 and n6 tested the r1 NOT RUN, now the defect).
+    Mutant("n5 an unset or relative CLAUDE_PROJECT_DIR is NOT RUN (R2-CX-H2: skips a gate master ran)",
+           '    echo "run-hook: WARNING $name — CLAUDE_PROJECT_DIR',
+           '    not_run "n5"; echo "run-hook: WARNING $name — CLAUDE_PROJECT_DIR',
+           (H2UNSET, H2REL, W14UNSET, F829UNSET, F829REL, F829RELU)),
+    Mutant("n6 a relative CLAUDE_PROJECT_DIR is taken as the project (read against the cwd, no warning)",
+           "  case $proj in /*) projabs=1;;", "  case $proj in ?*) projabs=1;;", (F829REL, H2REL)),
+    Mutant("n7 an unproven checkout is NOT RUN instead of the project's copy (blocks every foreign cwd)",
+           'elif [ -z "$listed" ]; then root=$proj', 'elif [ -z "$listed" ]; then not_run "n7"',
+           (F829, W8ROOT, impostor_case("symlink"))),
+    # r2 fold R2-CX-H1: fields are read NUL-delimited and compared whole.
+    Mutant("n8 a \\001 inside a path is read as a field boundary (46bb1ba6's NUL-to-\\001 translation: a forged field)",
+           "-z 2>/dev/null; printf", "-z 2>/dev/null | tr '\\001' '\\0'; printf", (H1FORGE,)),
+    Mutant("n9 the no-project warning is silent (R2-CX-H2)",
+           '    echo "run-hook: WARNING $name — CLAUDE_PROJECT_DIR',
+           '    : "run-hook: WARNING $name — CLAUDE_PROJECT_DIR', (H2UNSET, H2REL, W14UNSET)),
+    # r2 fold R2-CX-M1: an exported project's usage hook never asks git.
+    Mutant("n10 an exported project's usage hook still asks git (R2-CX-M1)",
+           "case ${exported:+exported-}$name in", "case $name in", (M1PLAIN, M1PLAINOUT)),
     Mutant("m11 the empty-name refusal is removed",
            "  '') echo \"run-hook: refused an empty hook name\" >&2; exit 2;;\n", "",
            ("refused name `` (empty; exit 2, nothing runs)",)),
@@ -1049,8 +1341,8 @@ MUTANTS = [
            '    if [ "${common##*/}" = .git ]; then\n      main=${common%/*}',
            '    if [ "$gd" = "$common" ]; then\n      main=$top\n    elif [ "${common##*/}" = .git ]; then\n'
            '      main=${common%/*}', (C1WB,)),
-    Mutant("g11 git runs in the physical cwd, not at the checkout root", 'git_clean -C "$root" rev-parse',
-           "git_clean rev-parse", (GITDIR_CWD,)),
+    Mutant("g11 git runs in the physical cwd, not at the checkout root", 'out=$(git_clean -C "$root" rev-parse',
+           "out=$(git_clean rev-parse", (GITDIR_CWD,)),
     Mutant("g12 the session's toplevel is run, not the main checkout", "    root=$main;;", "    root=$top;;", (U1,)),
     Mutant("c2 a usage hook missing in git's main checkout runs the worktree's copy",
            'case $name in usage-pace-*|ci-capacity*) usage_not_run "$root has no',
@@ -1064,7 +1356,10 @@ MUTANTS = [
            tuple(CI25 + c for c in CI25_CMDS)),
     # Backlog #811 Task 5 r1 fold (CX-B1): a ci-capacity* hook starts from CLAUDE_PROJECT_DIR, and its NOT RUN is one line.
     Mutant("M26 a ci-capacity* hook starts from the cwd's checkout (the walk), not CLAUDE_PROJECT_DIR",
-           'if [ "${name#ci-capacity}" != "$name" ]; then', "if false; then", (CI26, CI27)),
+           'if [ "${name#ci-capacity}" != "$name" ]; then', "if false; then",
+           # ⟳ backlog #829: CI26 no longer kills it — the walk's checkout must now be proven the project's, so the
+           # scratch repository's copy is refused by that rule too; the unset project (CI27) still tells them apart.
+           (CI27,)),
     Mutant("M28 a relative CLAUDE_PROJECT_DIR is accepted (resolved against the cwd; r2 fold R2-CX-B1)",
            '  case $root in /*) ;; *) usage_not_run', '  case $root in *) ;; /*) usage_not_run', (CI28,)),
     Mutant("M27 a ci-capacity* NOT RUN also prints run-hook's own line (two stderr lines)",
@@ -1243,7 +1538,7 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
     (w.main / ".claude/hooks/slow.sh").write_text("sleep 2\n")
     try:
         slow = launch(w.main / "scripts", str(w.main), ["slow.sh"], {}, markers / "slow", 0.5).rc
-        fast = launch(w.main, None, ["probe.sh"], {"PROBE_EXIT": "0"}, markers / "fast", 60).rc
+        fast = launch(w.main, str(w.main), ["probe.sh"], {"PROBE_EXIT": "0"}, markers / "fast", 60).rc
     except subprocess.TimeoutExpired:
         slow = fast = "raised"
     rows.append(("a launch past its budget is a named red world (TIMED_OUT), not a crash", slow, TIMED_OUT))
