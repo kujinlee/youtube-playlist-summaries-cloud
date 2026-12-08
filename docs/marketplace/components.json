@@ -682,6 +682,9 @@
       "package": "ci-layer",
       "files": [
         "scripts/suite_stop.py"
+      ],
+      "shared_with": [
+        "comprehensibility"
       ]
     },
     {

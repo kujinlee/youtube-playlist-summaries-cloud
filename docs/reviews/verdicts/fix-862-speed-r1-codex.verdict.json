@@ -1,0 +1,29 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2461 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "52dac4a7221ca5353438d0f95192bb1237324d71",
+  "intrusions": [],
+  "loosening_answers": {
+    "10a57f3abe28": "not a loosening",
+    "1bb11b791fba": "not a loosening",
+    "57baf0378b50": "not a loosening",
+    "6a89dc894a54": "not a loosening",
+    "82f5825eba24": "not a loosening",
+    "c53894591593": "not a loosening",
+    "c5c865e09236": "not a loosening",
+    "f2f342611f37": "not a loosening",
+    "f8831db405e3": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-862-speed-codex.txt",
+  "reason": "2461 chars",
+  "refused": false,
+  "review": "fix-862-speed-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-862-speed-cx"
+}
