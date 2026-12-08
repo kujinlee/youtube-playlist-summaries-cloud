@@ -1,0 +1,27 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1636 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b43a263c24d8fee5956886377fc1deeeba26b51b",
+  "intrusions": [
+    "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/r6cx/log.txt: OVERWRITTEN during the run (writer unattributed)"
+  ],
+  "loosening_answers": {
+    "4f14a5ac3450": "not a loosening",
+    "5e4c8a266deb": "not a loosening",
+    "6b5c616d7ea7": "not a loosening",
+    "6d0eae42ae48": "not a loosening",
+    "ad6a7ed48ae7": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-863-r6-codex.txt",
+  "reason": "1636 chars",
+  "refused": false,
+  "review": "fix-863-redesign-r6-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-863-serve-teardown"
+}

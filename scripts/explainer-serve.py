@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 476 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 499 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1696,12 +1696,286 @@ def stop_by_record(root: pathlib.Path, port: int) -> str:
     ident = read_identity(root, port)
     if ident is None:
         return "no record"
+    return stop_identity(root, port, ident)
+
+
+def stop_identity(root: pathlib.Path, port: int, ident: dict) -> str:
+    """The signed `/__stop` for the server `ident` ({pid, token}) names on `root`/`port`, and a bounded wait for the
+    port to free: "stopped" or "refused". Never a signal — only the server that token names can take it."""
     if request_stop(HOST, port, ident, root) != "acked":
         return "refused"
     deadline = time.monotonic() + 2.0
     while port_busy(HOST, port) and time.monotonic() < deadline:
         time.sleep(0.05)
     return "stopped"
+
+
+# ── backlog #863: every server the self-test starts is stopped, whatever the case did ───────────────────────────
+# MEASURED 2026-12-07: 75 `explainer-serve.py` servers alive on one Mac, 1 to 6 days old, still LISTENING, their
+# roots gone. Every cleanup site stopped its server ONLY through the signed `/__stop` and discarded the answer.
+# So a start goes through `suite_servers()`, and what it tracks is ONE immutable value per start, `Server`
+# {pid, token, stamp, root, port}, taken from the CLAIM the start's parent writes the instant `os.fork()` returns
+# (r2 G1/G2: never a record, a port listener or a command line). The parent stamps the child there, while it still
+# holds it (R3-3), and a stamp it cannot take FAILS the start — so no tracked server is ever unstamped.
+# Phase 6 (architecture-review-2026-12-07-863-serve-teardown.md, section c): `observe` is the ONLY reader of `ps`
+# for a tracked server; `await_gone` and `end_group` return their last observation; ONE `end_server(server, ask)`
+# serves both the block exit and the last check; the verdict `leak_reason` is PURE over the first observation of
+# each server (R3-1: no verdict re-reads). The signed stop is an injected `ask` (R3-2: a test refuses it at the
+# decision, never by rewriting a record). Each process checks ITS OWN servers last; a shard reports its verdict in
+# its summary line (`shard_leak_reason`). BOUNDS (section d):
+#  B1 a start whose parent dies between `os.fork()` and the claim write leaves a child nothing claims.
+#  B2 a shard that ends without unwinding (SIGKILL, a crash, the watchdog's hard exit after SHARD_WATCHDOG_GRACE)
+#     leaves its servers alive and unreaped; the suite is then not green (`merge_shards`: no summary is CANNOT RUN).
+#  B3 a launch that runs the CLI without `claim_env()` starts a server nothing tracks, and it reads exactly like a
+#     refused start.
+#  B4 a runner the server started through `run_in_group` has its own session: neither the signed stop nor the group
+#     end reaches it; it ends at its own timeout.
+#  B5 `ps` failing persistently is a red last check (r2 G3), and such a server is never signalled.
+#  B6 a stamp is the start time to the second plus the command line: a reused pid with both equal is not told apart.
+#  B7 (Codex r1 H2) between the "alive" observation and `os.killpg` there is no atomic check-and-signal on macOS
+#     (no pidfd): a server that exits, is reaped, and whose pid is taken by a NEW process that makes itself a group
+#     leader, all inside that interval, would receive the signal. A server this process forked itself cannot: it is
+#     an unreaped child, so its pid stays held until this process waits on it. A CLI child's server is reaped by
+#     launchd, so for it the window is open (microseconds; not reproduced, only interleaved by a mock). Nor is every
+#     in-process start unreaped (Codex r2): a claimed start that FAILS is reaped by `after_fork`, leaving its claim.
+#     Its pid is then free, and only the stamp compare in `observe` keeps a reuse from reading "alive" — bound B6.
+CLAIM_ENV = "EXPLAINER_SERVE_CLAIM"
+CLAIMS_ROOT_ENV = "EXPLAINER_SERVE_CLAIMS_ROOT"     # Codex r1 H1: where every shard's `suite_servers()` claims
+_CLAIM_TLS = threading.local()     # .path: the claim file an IN-PROCESS start on this thread writes (suite_servers)
+_SUITE_SERVERS: list = []     # every `Server` a start in this process made
+SUITE_STOP_WAIT = 5.0         # seconds a server gets to end itself after its signed stop, before its group is ended
+LEAK_CASE = ("#863 no server this self-test started is still alive at its end — every start is stopped on a pass, "
+             "a failure or a raise")
+
+
+class Server(NamedTuple):
+    """One server a start made, as its parent claimed it at the fork: immutable, never re-read from a record."""
+    pid: int
+    token: str
+    stamp: str
+    root: str
+    port: int
+
+
+def process_stamp(pid: int) -> str:
+    """`ps`'s start time and argv for `pid`, or "" when it cannot say. A pid with the SAME stamp is the same process;
+    a reused pid has another start time."""
+    try:
+        r = subprocess.run(["ps", "-o", "lstart=,args=", "-p", str(int(pid))], capture_output=True, text=True,
+                           timeout=5)
+    except Exception:  # noqa: BLE001 — "" is "cannot say", and nothing is ever signalled on it
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def observe(server: Server) -> str:
+    """ONE observation of `server` — the only reader of `ps` for a tracked server: "alive" — still that same process;
+    "gone" — its pid is free, or `ps` stamps it as ANOTHER process (a reused pid); "unknown" — the pid is taken and
+    `ps` cannot stamp it now (r2 G3: never "gone", never signalled)."""
+    if not pid_alive(server.pid):
+        return "gone"
+    stamp = process_stamp(server.pid)
+    if not stamp:     # `ps` said nothing: gone only if the pid has since been freed, else it cannot be checked
+        return "gone" if not pid_alive(server.pid) else "unknown"
+    return "alive" if stamp == server.stamp else "gone"
+
+
+def await_gone(server: Server, seconds: float) -> str:
+    """Observe `server` until it is "gone" or `seconds` have passed; return the LAST observation (one at least)."""
+    deadline = time.monotonic() + seconds
+    while True:
+        last = observe(server)
+        if last == "gone" or time.monotonic() >= deadline:
+            return last
+        time.sleep(0.05)
+
+
+def end_group(server: Server) -> str:
+    """End `server`'s process group: SIGTERM, then SIGKILL, each sent only directly after an observation that said
+    "alive" — never to a pid that is now another process, or one `ps` cannot check. Returns the last observation.
+    It is a session leader (`setsid`), so its group is its own; BOUND B4: a runner it started through `run_in_group`
+    has its OWN session (`start_new_session=True`), so the group end does not reach it — it ends at its timeout.
+    BOUND B7: the observation and the signal are two calls, not one (Codex r1 H2)."""
+    last = observe(server)
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if last != "alive":
+            return last
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(server.pid, sig)
+        last = await_gone(server, 3.0)
+    return last
+
+
+def end_server(server: Server, ask) -> "tuple[str, str]":
+    """End `server` if it is not gone: `(found, left)` — the first observation and the last. When `ask` is given
+    (the signed stop, or a test's stand-in for it) it goes first, and a server that took it gets SUITE_STOP_WAIT to
+    end itself; whatever is still not gone then has its group ended (`end_group`)."""
+    found = observe(server)
+    if found == "gone":
+        return found, found
+    if ask is not None:
+        answer = ask(server)
+        if await_gone(server, SUITE_STOP_WAIT if answer == "stopped" else 0) == "gone":
+            return found, "gone"
+    return found, end_group(server)
+
+
+def signed_stop(server: Server) -> str:
+    """The default `ask`: the signed stop under the token the SPAWN captured (r2 G1 — never a re-read record)."""
+    return stop_identity(pathlib.Path(server.root), server.port, {"pid": server.pid, "token": server.token})
+
+
+def leak_reason(results: list) -> "str | None":
+    """PURE. The verdict over `(pid, found, left)` triples from the last check: None only when every server was
+    "gone" when the check arrived; else why not. Judged on `found` alone — the check ended what it found, so `left`
+    is reported, never trusted (R3-1)."""
+    bad = [r for r in results if r[1] != "gone"]
+    if not bad:
+        return None
+    said = {"alive": "alive", "unknown": "alive and ps cannot check it (never signalled)"}
+    return ("got " + "; ".join(f"pid {p} {said.get(f, f)} on arrival, {l} after the check" for p, f, l in bad)
+            + " want every server gone")
+
+
+def last_check(servers: list) -> "str | None":
+    """The last check of ONE process: end every server it started that is not gone (`end_server`, no signed stop),
+    then the verdict over what it found (`leak_reason`)."""
+    return leak_reason([(s.pid, *end_server(s, None)) for s in servers])
+
+
+def claim_path() -> "str | None":
+    """The claim file a start writes right after its fork (backlog #863 r2 G1), or None: this thread's
+    `_CLAIM_TLS.path` (an in-process start under `suite_servers()`), else `CLAIM_ENV`."""
+    return getattr(_CLAIM_TLS, "path", None) or os.environ.get(CLAIM_ENV) or None
+
+
+def claim_env() -> dict:
+    """The environment entry that hands THIS thread's claim path to a start command run as a subprocess: {} outside a
+    `suite_servers()` start. Every self-test launch that runs the CLI adds it to the child's environment (B3)."""
+    path = getattr(_CLAIM_TLS, "path", None)
+    return {CLAIM_ENV: path} if path else {}
+
+
+def write_claim(path: str, pid: int, token: str, stamp: str) -> "str | None":
+    """Write the claim {pid, token, stamp} — one JSON line — to `path`, which must not exist yet (O_EXCL, mode 0600).
+    None when written, else why not — the caller then reaps the child it cannot hand over."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(json.dumps({"pid": int(pid), "token": token, "stamp": stamp}) + "\n")
+    except OSError as e:
+        return str(e)
+    return None
+
+
+def claim_child(claim: str, pid: int, token: str) -> "str | None":
+    """The start's parent, right after its fork: stamp the child and write its claim. None when claimed; else why
+    not, and the child is already reaped. Codex r1 H3: ANY exit that wrote no claim — a KeyboardInterrupt in the
+    stamp included — reaps the child first, so no forked server is ever left unclaimed and running."""
+    claimed = False
+    try:
+        stamp = process_stamp(pid)
+        why = write_claim(claim, pid, token, stamp) if stamp else "ps could not stamp it"
+        claimed = why is None
+        return why
+    finally:
+        if not claimed:
+            reap_child(pid)
+
+
+def fork_claimed(claim: "str | None", token: str) -> "tuple[int, str | None]":
+    """`os.fork()`, and in the parent claim the child (`claim_child`) before an interrupt can land: on the main
+    thread SIGINT is BLOCKED from before the fork until the claim is written or the child reaped (Codex r2), so a
+    Ctrl-C there is delivered after, never between. Returns (0, None) in the child (its mask restored), else
+    (pid, why) — `why` None when claimed or when there is no claim to write."""
+    held = bool(claim) and threading.current_thread() is threading.main_thread()
+    old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT}) if held else None
+    try:
+        pid = os.fork()
+        if pid == 0:
+            return 0, None
+        return pid, (claim_child(claim, pid, token) if claim else None)
+    finally:
+        if held:
+            signal.pthread_sigmask(signal.SIG_SETMASK, old)
+
+
+def sweep_claims(root: "str | pathlib.Path") -> list:
+    """Codex r1 H1: what a KILLED shard left. Every claim still under `root` (a shard's `suite_servers()` removes its
+    own claims when its block unwinds, so only a shard that never unwound leaves one) is ended without a signed stop:
+    `[(pid, found, left)]` per claim, `leak_reason`'s input. A claim that cannot be read is `(0, "unreadable", why)`
+    — reported, never signalled."""
+    out = []
+    for path in sorted(pathlib.Path(root).glob("*/claim-*")):
+        try:
+            got = read_claim(path)
+        except RuntimeError as e:
+            out.append((0, "unreadable", str(e)))
+            continue
+        if got is not None:
+            out.append((got[0], *end_server(Server(got[0], got[1], got[2], "", 0), None)))
+    return out
+
+
+def read_claim(path: "str | pathlib.Path") -> "tuple[int, str, str] | None":
+    """PURE but for the read. The (pid, token, stamp) a start's parent claimed in `path`, or None when there is no
+    claim (a start that forked nothing: refused, already serving). A claim that is there but malformed — an empty
+    token or stamp included — RAISES: it can only be a start that died mid-write."""
+    try:
+        text = pathlib.Path(path).read_text()
+    except FileNotFoundError:
+        return None
+    try:
+        c = json.loads(text)
+    except ValueError:
+        c = None
+    if not (isinstance(c, dict) and _is_count(c.get("pid")) and c["pid"] > 0
+            and all(isinstance(c.get(k), str) and c[k] for k in ("token", "stamp"))):
+        raise RuntimeError(f"backlog #863: the claim {path} is {text[:120]!r}, want {{pid, token, stamp}}")
+    return c["pid"], c["token"], c["stamp"]
+
+
+@contextlib.contextmanager
+def suite_servers(ask=signed_stop, registry=None):
+    """THE ONE WAY the self-test starts a real server (backlog #863). Yields `start(launch, root, port)`: it names a
+    claim file unique to that call (this thread's `_CLAIM_TLS`, handed to a CLI child by `claim_env()`), calls
+    `launch()` and returns what it returns — and, even when `launch` raised, tracks the `Server` that start's parent
+    CLAIMED, appending it to `registry` (the process's `_SUITE_SERVERS` by default, which the last check reads). On
+    EVERY exit from the block — a pass, a failure, a raise — each is ended (`end_server(s, ask)`)."""
+    registry = _SUITE_SERVERS if registry is None else registry
+    started: list = []
+    lock = threading.Lock()
+    claims = pathlib.Path(tempfile.mkdtemp(prefix="serve-claims-", dir=os.environ.get(CLAIMS_ROOT_ENV) or None))
+    issued = [0]
+
+    def start(launch, root, port):
+        with lock:
+            issued[0] += 1
+            claim = claims / f"claim-{issued[0]}"
+        prev = getattr(_CLAIM_TLS, "path", None)
+        _CLAIM_TLS.path = str(claim)
+        try:
+            return launch()
+        finally:
+            _CLAIM_TLS.path = prev
+            got = read_claim(claim)
+            if got is not None:
+                server = Server(got[0], got[1], got[2], str(root), int(port))
+                with lock:
+                    started.append(server)
+                    registry.append(server)
+    try:
+        yield start
+    finally:
+        ended = False
+        try:
+            for server in started:
+                end_server(server, ask)
+            ended = True
+        finally:
+            if ended:     # Codex r2: an interrupted end keeps its claims, so the orchestrator's sweep still finds them
+                import shutil
+                shutil.rmtree(claims, ignore_errors=True)
 
 
 def listener_identity(host: str, port: int, timeout: float = 1.5, nonce: str = "") -> object:
@@ -3312,8 +3586,19 @@ def start() -> int:
         print(f"  one-click:  http://{HOST}:{PORT}/latest")
         return 0
     SERVE_TOKEN = secrets.token_hex(16)      # BEFORE the fork: the child inherits it, answers with it and records it
-    pid = os.fork()
+    claim = claim_path()     # backlog #863 r2 G1: named only by the self-test's `suite_servers()`
+    pid, why = fork_claimed(claim, SERVE_TOKEN)
     if pid > 0:
+        # backlog #863 r2 G1/G2: the claim is the FIRST thing the parent does — what this start created is the pid
+        # and token it holds right now, never what a record says later. Phase 6 (R3-3): it is stamped HERE, while the
+        # parent still holds its unreaped child, so the stamp names that child. A stamp `ps` cannot give, or a claim
+        # that cannot be written: reap the child — no claimed server is ever unstamped.
+        if claim:
+            if why:
+                left = forget_own(ROOT, PORT, pid, SERVE_TOKEN)
+                print(f"FAIL: forked pid {pid} but could not claim it in {claim} ({why}); reaped it. NOT RUNNING."
+                      + (f" ⚠ Its record was NOT removed: {left}." if left else ""))
+                return 1
         return after_fork(pid, SERVE_TOKEN)
     os.setsid()
     detach_streams()
@@ -3389,19 +3674,34 @@ def after_fork(pid: int, token: str) -> int:
 
 
 def reap_child(pid: int) -> None:
-    """SIGTERM our own child and wait for it (bounded), SIGKILL if it will not go. Never raises."""
+    """SIGTERM our own child and wait for it (bounded), SIGKILL if it will not go. Raises nothing of its own; an
+    interrupt during the wait (Codex r2 on backlog #863) still ends the child — SIGKILL and a blocking wait — before
+    it propagates. Safe to signal there: the pid is our UNREAPED child, so no other process can hold it."""
     try:
-        os.kill(pid, signal.SIGTERM)
-    except OSError:
-        pass
-    for _ in range(40):
         try:
-            done, _st = os.waitpid(pid, os.WNOHANG)
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        for _ in range(40):
+            try:
+                done, _st = os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                return
+            if done:
+                return
+            time.sleep(0.05)
+    except BaseException:
+        # r3: the interrupt may land after `waitpid` reaped the child but before `return` — then the pid is free and
+        # may be reused. Ask first: 0 = still our unreaped child (safe to signal); the pid or ECHILD = already reaped.
+        try:
+            unreaped = os.waitpid(pid, os.WNOHANG)[0] == 0
         except ChildProcessError:
-            return
-        if done:
-            return
-        time.sleep(0.05)
+            unreaped = False
+        if unreaped:
+            with contextlib.suppress(OSError, ChildProcessError):
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+        raise
     try:
         os.kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
@@ -3526,9 +3826,9 @@ def _copy_guard_cases(case) -> None:
 
             def run(*a):
                 return subprocess.run([sys.executable, str(sc / SCRIPT_FILE.name), *a], capture_output=True,
-                                      text=True, timeout=60, env=env, cwd=t).returncode
-            started = run()
-            try:
+                                      text=True, timeout=60, env={**env, **claim_env()}, cwd=t).returncode
+            with suite_servers() as start:     # backlog #863: stopped on every exit, a raise included
+                started = start(run, served, port)
                 status, body = None, ""
                 for _ in range(50):
                     try:
@@ -3542,10 +3842,6 @@ def _copy_guard_cases(case) -> None:
                     except (urllib.error.URLError, OSError, http.client.HTTPException):
                         time.sleep(0.1)
                 return (started, (sc / "regen-pages.py").exists(), status, "2026-01-01-topic-seed.html" in body)
-            finally:
-                # #748 r1 XH1/CM1: the signed stop only. A pid saved before `--stop` may belong to ANOTHER process
-                # once the stop worked, so it is never signalled.
-                stop_by_record(served, port)
     case("⭐ plan Task 2 behaviour 2: a tree with NO regen-pages.py answers GET / with 200, listing its page — the "
          "server no longer loads the runner to serve a page",
          lambda: _no_runner_get_root() == (0, False, 200, True))
@@ -4966,7 +5262,7 @@ def _registration_cases(case) -> None:
 
     def _cli(t, port, *a):
         env = {**os.environ, "EXPLAINER_SERVE_PORT": str(port), "EXPLAINER_SERVE_ROOT": str(t / "explainers"),
-               "EXPLAINER_SERVE_COPY": str(t / "copy" / "master"), "HOME": str(t / "home")}
+               "EXPLAINER_SERVE_COPY": str(t / "copy" / "master"), "HOME": str(t / "home"), **claim_env()}
         r = subprocess.run([sys.executable, str(t / "scripts" / SCRIPT_FILE.name), *a], capture_output=True,
                            text=True, timeout=60, env=env, cwd=t)
         return r.returncode, r.stdout + r.stderr
@@ -4977,12 +5273,9 @@ def _registration_cases(case) -> None:
         with _tf.TemporaryDirectory() as td:
             t, port = pathlib.Path(td), _port()
             _tree(t, **kw)
-            rc, out = _cli(t, port)
-            try:
+            with suite_servers() as start:     # backlog #863: the start INSIDE the block, stopped on every exit
+                rc, out = start(lambda: _cli(t, port), t / "explainers", port)
                 yield t, port, rc, out
-            finally:
-                _cli(t, port, "--stop")
-                stop_by_record(t / "explainers", port)     # #748 M: the signed request again, never a signal
 
     def _post(port, page):
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
@@ -5608,7 +5901,8 @@ def _run_partition_cases() -> "tuple[int, int]":
             else:
                 print(f"  [FAIL] {name}")
         except Exception as exc:  # noqa: BLE001
-            print(f"  [FAIL] {name}: got {type(exc).__name__}: {str(exc)[:200]!r} want no exception")
+            import fixture_git      # backlog #798: `raised` breaks a `": got "` inside the message
+            print(f"  [FAIL] {name}: got {fixture_git.raised(exc)!r} want no exception")
     return ok, len(pre)
 
 
@@ -5627,12 +5921,16 @@ def _run_shards() -> int:
         return 1
     k = SELF_TEST_SHARDS
     files, procs = [], []
+    claims_root = tempfile.mkdtemp(prefix="serve-claims-root-")     # Codex r1 H1: every shard claims under it
+    shard_env = {**os.environ, CLAIMS_ROOT_ENV: claims_root}
+    swept: list = []
     try:
         for i in range(k):
             fo, fe = tempfile.TemporaryFile("w+"), tempfile.TemporaryFile("w+")
             files.append((fo, fe))
             procs.append(subprocess.Popen([sys.executable, str(pathlib.Path(__file__).resolve()), SHARD_FLAG,
-                                           f"{i}/{k}@{os.getpid()}"], stdin=subprocess.DEVNULL, stdout=fo, stderr=fe))
+                                           f"{i}/{k}@{os.getpid()}"], stdin=subprocess.DEVNULL, stdout=fo, stderr=fe,
+                                          env=shard_env))
         results = []
         for p, (fo, fe) in zip(procs, files):
             rc = p.wait()
@@ -5640,15 +5938,32 @@ def _run_shards() -> int:
             fe.seek(0)
             results.append((rc, fo.read(), fe.read()))
     finally:
-        for p in procs:
-            if p.poll() is None:
-                p.kill()
-                p.wait()
-        for fo, fe in files:
-            fo.close()
-            fe.close()
+        try:
+            end_shards(procs, SHARD_WATCHDOG_GRACE)     # backlog #863 P6-1: an interrupted suite lets its shards unwind
+        finally:
+            try:
+                swept = sweep_claims(claims_root)      # Codex r1 H1: end what a KILLED shard's servers left running
+            finally:
+                import shutil
+                shutil.rmtree(claims_root, ignore_errors=True)
+                for fo, fe in files:
+                    fo.close()
+                    fe.close()
     so, se, passed, ran, not_run, problem, rc = merge_shards(results)
-    passed, ran = passed + pre_ok, ran + pre_ran
+    leak = shard_leak_reason(results)     # backlog #863: each shard checked its own servers last
+    if leak is None and leak_reason(swept) is not None:
+        leak = "a killed or interrupted shard left claimed servers: " + leak_reason(swept)
+    if leak is not None:
+        # A leak reason reads "got pid 9 …" (`leak_reason`): through `raised` (backlog #798), or the parser's LAST
+        # `": got "` falls inside it and cuts LEAK_CASE's name short — PR #720's sweep could not attribute its kills.
+        import fixture_git
+        print(f"  [FAIL] {LEAK_CASE}: got {fixture_git.raised(RuntimeError(leak), 'LEAK', None)!r} "
+              f"want no server left alive")
+    post_ok, post_ran = (leak is None) * 1, 1
+    passed, ran = passed + pre_ok + post_ok, ran + pre_ran + post_ran
+    if problem is None:      # the suite's rc over the counts the leak check joined (a problem's rc is never 0)
+        import fixture_git
+        rc = fixture_git.suite_rc(passed, ran, not_run)
     if so:
         print(so)
     if se:
@@ -5661,6 +5976,51 @@ def _run_shards() -> int:
         return rc
     print(f"self-test: {passed}/{ran} passed")
     return rc
+
+
+def end_shards(procs: list, grace: float) -> None:
+    """Backlog #863 P6-1: end every shard in `procs` that is still running — SIGINT first, so its main thread raises
+    KeyboardInterrupt and each `suite_servers()` block unwinds and ends its servers; then, past `grace` seconds,
+    SIGKILL (BOUND B2: a killed shard's servers are left; its missing summary makes the suite CANNOT RUN)."""
+    live = [p for p in procs if p.poll() is None]
+    for p in live:
+        with contextlib.suppress(ProcessLookupError):
+            p.send_signal(signal.SIGINT)
+    deadline = time.monotonic() + grace
+    for p in live:
+        try:
+            p.wait(max(deadline - time.monotonic(), 0))
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+
+
+def shard_leak_reason(results: list) -> "str | None":
+    """PURE. The suite's last case over the shards (`results`: (rc, stdout, stderr) per shard): None only when every
+    shard's summary line carries "leak": null — its own last check passed. A shard with no summary, a summary
+    without the field, or a field that is not null (a reason) fails it, named."""
+    for n, (_rc, so, _se) in enumerate(results):
+        lines = so.splitlines()
+        tail = lines[-1] if lines else ""
+        if not tail.startswith(SHARD_SUMMARY):
+            return f"shard {n} gave no summary, so no leak verdict"
+        try:
+            summary = json.loads(tail[len(SHARD_SUMMARY):])
+        except ValueError:
+            summary = None
+        if not (isinstance(summary, dict) and "leak" in summary):
+            return f"shard {n} gave no leak verdict in its summary"
+        if summary["leak"] is not None:
+            return f"shard {n}: {summary['leak']}"
+    return None
+
+
+def _final_leak_case() -> bool:
+    """The last case in ONE process (SELF_TEST_SHARDS 1, or no shards): `last_check` over this process's servers."""
+    reason = last_check(_SUITE_SERVERS)
+    if reason is not None:
+        print(f"    {reason}")
+    return reason is None
 
 
 def _shard_watchdog(parent: int) -> None:
@@ -7918,9 +8278,14 @@ def _self_test_body(shard: "str | None" = None) -> int:
         _SELF = str(SCRIPT_FILE)
 
         def _cli(port, root, *args):
-            env = {**os.environ, "EXPLAINER_SERVE_PORT": str(port), "EXPLAINER_SERVE_ROOT": str(root)}
+            env = {**os.environ, "EXPLAINER_SERVE_PORT": str(port), "EXPLAINER_SERVE_ROOT": str(root), **claim_env()}
             r = subprocess.run([sys.executable, _SELF, *args], capture_output=True, text=True, timeout=60, env=env)
             return r.returncode, r.stdout + r.stderr
+
+        def _start(start, port, root):
+            """Backlog #863: a START through `suite_servers()`'s `start`, so whatever it leaves running is stopped when
+            that block exits — a pass, a failure or a raise."""
+            return start(lambda: _cli(port, root), root, port)
 
         # A stand-in SERVER in its own process, so the OS reports IT as the listener: it answers every GET with
         # `body` (404 when empty — what a server from before `/__whoami` does), and carries `argv` as extra
@@ -7939,11 +8304,20 @@ def _self_test_body(shard: "str | None" = None) -> int:
                   "print('up', flush=True)\n"
                   "s.serve_forever()\n")
 
-        def _stand_in(port, body="", argv=(), cwd=None):
-            p = subprocess.Popen([sys.executable, "-c", _STAND, body, str(port), *argv], cwd=cwd,
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            p.stdout.readline()
+        def _popen_ready(argv, cwd=None, **kw):
+            """Backlog #863 r1 (F5): start `argv` and wait for its first stdout line ("up"). The handle reaches the
+            caller only after that read, so a read that RAISES must end the child here, before re-raising."""
+            p = subprocess.Popen(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, **kw)
+            try:
+                p.stdout.readline()
+            except BaseException:
+                p.kill()
+                p.wait(10)
+                raise
             return p
+
+        def _stand_in(port, body="", argv=(), cwd=None):
+            return _popen_ready([sys.executable, "-c", _STAND, body, str(port), *argv], cwd=cwd)
 
         def _kill(p):
             if p.poll() is None:
@@ -7964,10 +8338,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
             prog = pathlib.Path(prog)
             prog.parent.mkdir(parents=True, exist_ok=True)
             prog.write_text(_STAND)
-            p = subprocess.Popen([sys.executable, str(run_as or prog), body, str(port), *argv], cwd=cwd,
-                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            p.stdout.readline()
-            return p
+            return _popen_ready([sys.executable, str(run_as or prog), body, str(port), *argv], cwd=cwd)
 
         def _as_script(script, root, port, *cmds):
             """Run start/status/stop IN-PROCESS with `script` as SCRIPT_FILE. ⟳ Phase 6: nothing in identity reads
@@ -7994,8 +8365,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _start_on_foreign(ln):
             try:
-                with tempfile.TemporaryDirectory() as t:
-                    rc, out = _cli(ln.port, t)
+                with tempfile.TemporaryDirectory() as t, suite_servers() as start:
+                    rc, out = _start(start, ln.port, t)
                     return rc, "NOT this server" in out, f"EXPLAINER_SERVE_PORT=" in out, ln.alive(), \
                         pidfile_for(pathlib.Path(t), ln.port).exists()
             finally:
@@ -8074,10 +8445,11 @@ def _self_test_body(shard: "str | None" = None) -> int:
                             write_identity(tr, ln.port, victim.pid, token_on_disk)
                         else:
                             pidfile_for(tr, ln.port).write_text(str(victim.pid))
-                        rc_start, _o = _cli(ln.port, t)
-                        rc_stop, _o = _cli(ln.port, t, "--stop")
-                        time.sleep(0.2)
-                        return rc_start, rc_stop, victim.poll() is None
+                        with suite_servers() as start:
+                            rc_start, _o = _start(start, ln.port, t)
+                            rc_stop, _o = _cli(ln.port, t, "--stop")
+                            time.sleep(0.2)
+                            return rc_start, rc_stop, victim.poll() is None
                     finally:
                         ln.close()
             finally:
@@ -8110,7 +8482,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                    run_as=f"scripts/{SCRIPT_FILE.name}" if relative else None)
                 try:
                     (pathlib.Path(t) / (pidname or pidfile_for(pathlib.Path(t), port).name)).write_text(str(p.pid))
-                    (rc1, o1), (rc2, o2), (rc3, o3) = _as_script(script, t, port, "start", "status", "stop")
+                    with suite_servers() as start:     # backlog #863: an in-process `start` forks THIS file
+                        (rc1, o1), (rc2, o2), (rc3, o3) = start(
+                            lambda: _as_script(script, t, port, "start", "status", "stop"), t, port)
                     time.sleep(0.2)
                     named = all(f"pid {p.pid}" in o and f"kill {p.pid}" in o for o in (o1, o2))
                     third = (f"pid {p.pid}" in o3 and f"kill {p.pid}" in o3) if rc3 else "not running" in o3
@@ -8150,22 +8524,20 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
                 def run(script, *a):
                     r = subprocess.run([sys.executable, str(script), *a], capture_output=True, text=True,
-                                       timeout=60, env=env)
+                                       timeout=60, env={**env, **claim_env()})
                     return r.returncode, r.stdout + r.stderr
                 out, pids = [], []
-                try:
+                with suite_servers() as start:     # backlog #863: both starts stopped on every exit
                     for starter, other in ((sib / SCRIPT_FILE.name, SCRIPT_FILE), (SCRIPT_FILE, sib / SCRIPT_FILE.name)):
-                        rc1, _o = run(starter)
+                        rc1, _o = start(lambda starter=starter: run(starter), t, port)
                         pid = read_pid(pidfile_for(pathlib.Path(t), port))
                         pids.append(pid)
-                        rc2, o2 = run(other)
+                        rc2, o2 = start(lambda other=other: run(other), t, port)
                         rc3, _o = run(other, "--status")
                         rc4, o4 = run(other, "--stop")
                         _wait_until(lambda: not pid_alive(pid))
                         out.append((rc1, rc2, "already serving" in o2, rc3, rc4, f"stopped pid {pid}" in o4,
                                     pid_alive(pid)))
-                finally:
-                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
                 return out
         case("#631 Phase 6 Z1 a CURRENT server started from a SIBLING checkout's copy, same root and port, is ours by "
              "its token: already serving, status 0, stopped — in both directions",
@@ -8192,11 +8564,12 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 p = start_proc(port, t)
                 try:
                     pidfile_for(pathlib.Path(t), port).write_text(str(p.pid))
-                    rc1, _o = _cli(port, t)
-                    rc2, _o = _cli(port, t, "--status")
-                    rc3, _o = _cli(port, t, "--stop")
-                    time.sleep(0.2)
-                    return rc1, rc2, rc3, p.poll() is None
+                    with suite_servers() as start:
+                        rc1, _o = _start(start, port, t)
+                        rc2, _o = _cli(port, t, "--status")
+                        rc3, _o = _cli(port, t, "--stop")
+                        time.sleep(0.2)
+                        return rc1, rc2, rc3, p.poll() is None
                 finally:
                     _kill(p)
         case("#631 r1 X2 a listener whose argv only MENTIONS the file, or runs another copy, is not ours: start 3, stop 3, alive",
@@ -8359,21 +8732,595 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _own_server_cycle():
             port = _free_port()
-            with tempfile.TemporaryDirectory() as t:
-                pid = None
-                try:
-                    rc1, _o1 = _cli(port, t)
-                    pid = read_pid(pidfile_for(pathlib.Path(t), port))
-                    rc2, o2 = _cli(port, t)
-                    rc3, _o3 = _cli(port, t, "--status")
-                    rc4, o4 = _cli(port, t, "--stop")
-                    _wait_until(lambda: not pid_alive(pid))
-                    return (rc1, rc2, "already serving" in o2 and f"pid {pid}" in o2, rc3, rc4,
-                            f"stopped pid {pid}" in o4, pid_alive(pid))
-                finally:
-                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
+            with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863
+                rc1, _o1 = _start(start, port, t)
+                pid = read_pid(pidfile_for(pathlib.Path(t), port))
+                rc2, o2 = _start(start, port, t)
+                rc3, _o3 = _cli(port, t, "--status")
+                rc4, o4 = _cli(port, t, "--stop")
+                _wait_until(lambda: not pid_alive(pid))
+                return (rc1, rc2, "already serving" in o2 and f"pid {pid}" in o2, rc3, rc4,
+                        f"stopped pid {pid}" in o4, pid_alive(pid))
         case("#631 control: OUR server is recognised — start rc 0, again 'already serving' rc 0, status 0, stop kills it",
              lambda: _own_server_cycle() == (0, 0, True, 0, 0, True, False))
+
+        # ── backlog #863 Phase 6 (I6): a server whose signed stop is REFUSED still ends when its `suite_servers()` block
+        # exits. The refusal is made AT THE DECISION — an injected `ask` that answers "refused" — never by rewriting a
+        # record (R3-2): what is asserted is that the block asked exactly once and then ended the server's group.
+        def _refused_stop_still_ends():
+            port, answers, reg = _free_port(), [], []
+            with tempfile.TemporaryDirectory() as t:
+                try:
+                    with suite_servers(ask=lambda s: answers.append("refused") or "refused", registry=reg) as start:
+                        rc, _o = _start(start, port, t)
+                    _wait_until(lambda: not any(pid_alive(s.pid) for s in reg))
+                    return rc, answers, len(reg), [observe(s) for s in reg]
+                finally:
+                    _cli(port, t, "--stop")     # the red path: its signed stop
+        case("#863 a server whose signed stop is REFUSED still ends when its suite_servers() block exits: the block asked "
+             "once, then ended its group",
+             lambda: _equal_or_say(_refused_stop_still_ends(), (0, ["refused"], 1, ["gone"])))
+
+        # ── backlog #863 (I4): `end_group` signals only the process its stamp names, and then its whole GROUP. A session
+        # leader this case starts (`sleep`, its own Popen handle — reaped by that handle on every path) with a child
+        # in its group: a server stamped as another process leaves both alive; its true stamp ends both.
+        def _end_group_spares():
+            p = subprocess.Popen(["/bin/sh", "-c", "sleep 60 & wait"], start_new_session=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                _wait_until(lambda: bool(subprocess.run(["pgrep", "-g", str(p.pid)], capture_output=True,
+                                                        text=True).stdout.split()[1:]))
+                kids = [int(x) for x in subprocess.run(["pgrep", "-g", str(p.pid)], capture_output=True,
+                                                       text=True).stdout.split() if int(x) != p.pid]
+                stamp = process_stamp(p.pid)
+                distinct = bool(kids) and process_stamp(kids[0]) not in ("", stamp)     # a stamp names ONE process
+                other = end_group(Server(p.pid, "tok", stamp + " (another process)", "/nonexistent", 0))
+                spared = p.poll() is None and all(pid_alive(k) for k in kids)
+                own = end_group(Server(p.pid, "tok", stamp, "/nonexistent", 0))
+                p.wait(5)
+                _wait_until(lambda: not any(pid_alive(k) for k in kids))
+                return distinct, other, spared, own, p.poll() is not None, any(pid_alive(k) for k in kids)
+            finally:
+                p.kill()
+                p.wait()
+        case("#863 end_group leaves a process stamped as ANOTHER alive, and ends the stamped one's whole group; "
+             "process_stamp tells the leader from its child",
+             lambda: _equal_or_say(_end_group_spares(), (True, "gone", True, "gone", True, False)))
+
+        # ── backlog #863 r1 (F1, BLOCKER): a start tracks ONLY what it created. A FOREIGN session leader this case
+        # starts — its own Popen handle, reaped on every path — runs a file whose path CONTAINS the script's path
+        # (`explainer-serve.py.foreign`), listens on the case's port, and (first variant) is named by the root's
+        # record under a token no start of this case wrote. A start that is REFUSED (rc 3: it is not this server),
+        # and a launch that starts nothing, must track nothing and signal nothing. ⟳ r2 G1: neither forks, so neither
+        # writes a claim — and the claim is the only thing `suite_servers()` tracks.
+        def _foreign_not_claimed(with_record):
+            port, reg = _free_port(), []
+            with tempfile.TemporaryDirectory() as t:
+                tr = pathlib.Path(t)
+                prog = tr / "scripts" / (SCRIPT_FILE.name + ".foreign")
+                prog.parent.mkdir()
+                prog.write_text(_STAND)
+                p = _popen_ready([sys.executable, str(prog), "", str(port)], start_new_session=True)
+                try:
+                    if with_record:
+                        write_identity(tr, port, p.pid, "a-token-no-start-of-this-case-wrote")
+                    with suite_servers(registry=reg) as start:
+                        rc = start(lambda: _cli(port, t)[0] if with_record else None, t, port)
+                    time.sleep(0.2)
+                    return rc, [s.pid for s in reg], p.poll() is None
+                finally:
+                    _kill(p)
+        case("#863 r1 F1 a start tracks only what it created: a foreign session leader on the port, in the record, "
+             "running a path that contains the script's, is neither tracked nor signalled — refused start or none",
+             lambda: (_foreign_not_claimed(True), _foreign_not_claimed(False)) == ((3, [], True), (None, [], True)))
+
+        # ── backlog #863 Phase 6 (I2): the stamp is taken by the start's PARENT at the fork. A launch that starts a
+        # server AND stops it before the block reads the claim still tracks a stamped server — a stamp read when the
+        # claim is read would be "" here, the server being gone.
+        def _stamp_at_fork():
+            port, reg = _free_port(), []
+            with tempfile.TemporaryDirectory() as t:
+                def launch():
+                    rc, _o = _cli(port, t)
+                    pid = read_pid(pidfile_for(pathlib.Path(t), port))
+                    _cli(port, t, "--stop")
+                    _wait_until(lambda: not pid_alive(pid))
+                    return rc
+                try:
+                    with suite_servers(registry=reg) as start:
+                        rc = start(launch, t, port)
+                    return rc, len(reg), all(s.stamp for s in reg), [observe(s) for s in reg]
+                finally:
+                    _cli(port, t, "--stop")
+        case("#863 P6 I2 a launch that starts AND stops its server still tracks it stamped: the stamp is taken at the fork",
+             lambda: _equal_or_say(_stamp_at_fork(), (0, 1, True, ["gone"])))
+
+        # ── backlog #863 Phase 6 (I2): a CLAIMED start whose `ps` cannot stamp its child FAILS — rc 1, its child reaped,
+        # nothing tracked, nothing listening. An in-process start, so `process_stamp` answering "" reaches its parent.
+        def _unstampable_start_fails():
+            port, reg = _free_port(), []
+            with tempfile.TemporaryDirectory() as t:
+                g = globals()
+                real = g["process_stamp"]
+                try:
+                    g["process_stamp"] = lambda _pid: ""
+                    try:
+                        with suite_servers(registry=reg) as start:
+                            (rc, out), = start(lambda: _as_script(SCRIPT_FILE, t, port, "start"), t, port)
+                    except RuntimeError as e:      # Codex r2 M: an UNSTAMPED claim was written — say so, not raise
+                        return "a claim was written without a stamp", str(e)[:120]
+                    finally:
+                        g["process_stamp"] = real
+                    with socket.socket() as so:
+                        so.settimeout(1)
+                        listening = so.connect_ex(("127.0.0.1", port)) == 0
+                    return rc, "ps could not stamp it" in out, reg, listening, read_identity(pathlib.Path(t), port)
+                finally:
+                    _cli(port, t, "--stop")
+        case("#863 P6 I2 a claimed start whose ps cannot stamp its child fails rc 1: reaped, untracked, not listening",
+             lambda: _equal_or_say(_unstampable_start_fails(), (1, True, [], False, None)))
+
+        # ── backlog #863 Phase 6 (I3): the verdict is PURE over the first observation of each server — `found` — and is
+        # None only when every one was "gone". `left` is reported, never trusted: a check that ended a live server
+        # still FAILS.
+        case("#863 P6 I3 leak_reason is None only when every server was gone on arrival, over all 9 found/left pairs",
+             lambda: _equal_or_say(
+                 [(f, l, leak_reason([(7, f, l)]) is None) for f in ("alive", "gone", "unknown")
+                  for l in ("alive", "gone", "unknown")] + [("none", "none", leak_reason([]) is None),
+                                                             ("mixed", "mixed", leak_reason([(7, "gone", "gone"),
+                                                                                             (8, "alive", "gone")]))],
+                 [(f, l, f == "gone") for f in ("alive", "gone", "unknown") for l in ("alive", "gone", "unknown")]
+                 + [("none", "none", True),
+                    ("mixed", "mixed", "got pid 8 alive on arrival, gone after the check want every server gone")]))
+
+        # ── backlog #863 r1 (F4): the last check ENDS what it finds alive, and still fails. A session leader this case
+        # starts (its own Popen handle) is the one server: the verdict is red and the process is gone after it.
+        def _last_check_reaps():
+            q = subprocess.Popen(["sleep", "60"], start_new_session=True)
+            try:
+                reason = last_check([Server(q.pid, "tok", process_stamp(q.pid), "/nonexistent", 0)])
+                _wait_until(lambda: q.poll() is not None)
+                return reason is not None and f"pid {q.pid} alive" in reason, q.poll() is not None
+            finally:
+                q.kill()
+                q.wait()
+        case("#863 r1 F4 the last check ends a server it finds alive, and still fails",
+             lambda: _equal_or_say(_last_check_reaps(), (True, True)))
+
+        # ── backlog #863 r1 (F5): a stand-in whose first read RAISES is ended before the raise leaves the helper. Its
+        # first line is not UTF-8, so the text-mode read raises; it wrote its pid to a file first.
+        def _ready_read_raises():
+            with tempfile.TemporaryDirectory() as t:
+                pidf = pathlib.Path(t) / "pid"
+                code = ("import os, sys, time\n"
+                        f"open({str(pidf)!r}, 'w').write(str(os.getpid()))\n"
+                        "sys.stdout.buffer.write(b'\\xff\\xfe\\n'); sys.stdout.flush()\n"
+                        "time.sleep(60)\n")
+                try:
+                    _popen_ready([sys.executable, "-c", code])
+                    raised = None
+                except Exception as e:  # noqa: BLE001 — WHICH error is asserted below
+                    raised = type(e).__name__
+                pid = int(pidf.read_text()) if pidf.is_file() else None
+                alive = pid is not None and pid_alive(pid)
+                if alive:     # the red path: the child is ours (its pid file is in our temp dir), end it
+                    with contextlib.suppress(OSError):
+                        os.kill(pid, signal.SIGKILL)
+                return raised, pid is not None, alive
+        case("#863 r1 F5 a stand-in whose first read raises is ended by the helper before the raise reaches the caller",
+             lambda: _ready_read_raises() == ("UnicodeDecodeError", True, False))
+
+        # ── backlog #863 r2 (G1, BLOCKER): what a start CREATED comes from its SPAWN — the claim its parent writes the
+        # instant `os.fork()` returns — never from the root's record. Between the launch and the claim a "concurrent
+        # writer" replaces the record with the identity of a session leader THIS case started (`sleep`, its own Popen
+        # handle, reaped on every path) under a fresh token. It must be neither tracked nor signalled; the real server
+        # must be tracked and ended by ITS signed stop, under the token its spawn captured. The group end is swapped
+        # for a recorder, so a stop that needed it (a re-read token is refused) shows, and nothing is signalled.
+        def _record_replaced_not_claimed():
+            port, reg = _free_port(), []
+            with tempfile.TemporaryDirectory() as t:
+                tr, g = pathlib.Path(t), globals()
+                q = subprocess.Popen(["sleep", "60"], start_new_session=True)
+                real_end, ended, server = g["end_group"], [], {}
+
+                def launch():
+                    rc, _o = _cli(port, t)
+                    server.update(read_identity(tr, port) or {})
+                    write_identity(tr, port, q.pid, "a-token-a-concurrent-writer-wrote")
+                    return rc
+                try:
+                    g["end_group"] = lambda s: ended.append(s.pid) or observe(s)
+                    try:
+                        with suite_servers(registry=reg) as start:
+                            rc = start(launch, t, port)
+                    finally:
+                        g["end_group"] = real_end
+                    pid = server.get("pid")
+                    _wait_until(lambda: not pid_alive(pid))
+                    return rc, pid is not None and [s.pid for s in reg] == [pid], ended, q.poll() is None, pid_alive(pid)
+                finally:
+                    q.kill()
+                    q.wait()
+                    if server and pid_alive(server["pid"]):     # the red path: its own record back, its signed stop
+                        write_identity(tr, port, server["pid"], server["token"])
+                        _cli(port, t, "--stop")
+        case("#863 r2 G1 a record REPLACED between the launch and the claim is not claimed: the foreign session leader it "
+             "names is neither tracked nor signalled, and the server the spawn claimed ends by its captured token",
+             lambda: _equal_or_say(_record_replaced_not_claimed(), (0, True, [], True, False)))
+
+        # ── backlog #863 r2 (G2): a launch that RAISES after its fork still leaves its child tracked, and stopped. An
+        # in-process start whose `after_fork` raises at once; its child (a fork of this case) writes its record late,
+        # so nothing on disk names it when the launch raises — only the claim does.
+        def _launch_raises_after_fork():
+            port, reg = _free_port(), []
+            with tempfile.TemporaryDirectory() as t:
+                tr, g = pathlib.Path(t), globals()
+                real, forked, raised = (g["after_fork"], g["write_identity"]), [], None
+
+                def raising_after_fork(pid, _token):
+                    forked.append(pid)
+                    raise RuntimeError("the launch raised after its fork")
+
+                def late_write(*a):     # the CHILD's record write, late
+                    time.sleep(1.0)
+                    return real[1](*a)
+                try:
+                    try:
+                        g["after_fork"], g["write_identity"] = raising_after_fork, late_write
+                        with suite_servers(registry=reg) as start:
+                            start(lambda: _as_script(SCRIPT_FILE, t, port, "start"), t, port)
+                    except RuntimeError as e:
+                        raised = str(e)
+                    finally:
+                        g["after_fork"], g["write_identity"] = real
+                    pid = forked[0] if forked else None
+                    _wait_until(lambda: pid is None or child_exited(pid))     # our child: reaped here, never signalled
+                    return raised, pid is not None and [s.pid for s in reg] == [pid], pid_alive(pid)
+                finally:
+                    if forked and pid_alive(forked[0]):     # the red path: OUR forked child, untracked — its signed stop
+                        _wait_until(lambda: read_identity(tr, port) is not None, 5)
+                        _cli(port, t, "--stop")
+                        _wait_until(lambda: child_exited(forked[0]))
+        case("#863 r2 G2 a launch that raises after its fork still leaves its child tracked, and stopped on the block's exit",
+             lambda: _equal_or_say(_launch_raises_after_fork(), ("the launch raised after its fork", True, False)))
+
+        # ── backlog #863 r2 (G3): a server stamped at its start whose LATER `ps` fails is "unknown" — a FAILURE of the
+        # last check, never "gone", and never signalled. A session leader this case starts (its own Popen handle).
+        def _later_ps_failure():
+            q = subprocess.Popen(["sleep", "60"], start_new_session=True)
+            g = globals()
+            real = g["process_stamp"]
+            try:
+                server = Server(q.pid, "tok", process_stamp(q.pid), "/nonexistent", 0)
+                g["process_stamp"] = lambda _pid: ""
+                try:
+                    reason = last_check([server])
+                finally:
+                    g["process_stamp"] = real
+                return bool(server.stamp), reason is not None and "ps cannot check" in reason, q.poll() is None
+            finally:
+                q.kill()
+                q.wait()
+        case("#863 r2 G3 a server whose later ps fails is UNKNOWN: the last check fails, and it is never signalled",
+             lambda: _equal_or_say(_later_ps_failure(), (True, True, True)))
+
+        # ── backlog #863 Phase 6 (I3, R3-1): `ps` failing on the FIRST read only. The last check found the server
+        # "unknown", ended it once `ps` answered again — and is still RED: the verdict is the first observation, never
+        # a re-read. A session leader this case starts (its own Popen handle).
+        def _first_read_fails_only():
+            q = subprocess.Popen(["sleep", "60"], start_new_session=True)
+            g = globals()
+            real, calls = g["process_stamp"], [0]
+
+            def once(pid):
+                calls[0] += 1
+                return "" if calls[0] == 1 else real(pid)
+            try:
+                server = Server(q.pid, "tok", process_stamp(q.pid), "/nonexistent", 0)
+                g["process_stamp"] = once
+                try:
+                    reason = last_check([server])
+                finally:
+                    g["process_stamp"] = real
+                _wait_until(lambda: q.poll() is not None)
+                return reason is not None and "ps cannot check" in reason, q.poll() is not None
+            finally:
+                q.kill()
+                q.wait()
+        case("#863 P6 I3 ps failing on the first read only: the last check ends the server and is still red",
+             lambda: _equal_or_say(_first_read_fails_only(), (True, True)))
+
+        # ── backlog #863 Phase 6 (I8): the suite's last case over the shards — each shard's OWN verdict, from the
+        # "leak" field of its summary line. Only every field null passes; a missing summary, a summary without the
+        # field, an undecodable summary and a reason each fail, naming the shard.
+        def _shard(leak=..., raw=None):
+            body = raw if raw is not None else json.dumps({} if leak is ... else {"leak": leak})
+            return (0, "x\n" + SHARD_SUMMARY + body, "")
+        case("#863 P6 I8 shard_leak_reason passes only when every shard's summary carries leak: null",
+             lambda: _equal_or_say(
+                 (shard_leak_reason([_shard(None), _shard(None)]), shard_leak_reason([_shard(None), _shard()]),
+                  shard_leak_reason([_shard(None), (0, "no summary", "")]),
+                  shard_leak_reason([_shard(raw="{not json")]), shard_leak_reason([_shard(None), _shard("pid 9 alive")])),
+                 (None, "shard 1 gave no leak verdict in its summary", "shard 1 gave no summary, so no leak verdict",
+                  "shard 0 gave no leak verdict in its summary", "shard 1: pid 9 alive")))
+
+        # ── backlog #863 Phase 6 (P6-1): an interrupted suite ends its shards with SIGINT first, so each unwinds its
+        # `suite_servers()` blocks; one that will not exit within the grace is killed. Two children this case starts
+        # (their own Popen handles): one exits on SIGINT after writing a mark, one ignores SIGINT.
+        def _end_shards_interrupts():
+            with tempfile.TemporaryDirectory() as t:
+                mark = pathlib.Path(t) / "unwound"
+                soft = _popen_ready([sys.executable, "-c",
+                                     "import sys, time\nprint('up', flush=True)\ntry:\n    time.sleep(60)\n"
+                                     "except KeyboardInterrupt:\n    open(sys.argv[1], 'w').write('x')\n", str(mark)])
+                hard = _popen_ready([sys.executable, "-c",
+                                     "import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+                                     "print('up', flush=True)\ntime.sleep(60)\n"])
+                try:
+                    t0 = time.monotonic()
+                    end_shards([soft, hard], 1.0)
+                    took = time.monotonic() - t0
+                    return mark.exists(), soft.returncode is not None, hard.returncode == -signal.SIGKILL, took < 10
+                finally:
+                    _kill(soft)
+                    _kill(hard)
+        case("#863 P6-1 end_shards interrupts a shard so it unwinds, and kills one that ignores the interrupt",
+             lambda: _equal_or_say(_end_shards_interrupts(), (True, True, True, True)))
+
+        # ── backlog #863 Phase 6: the claim is ONE JSON line {pid, token, stamp}; a missing claim is None, and one that
+        # is there but malformed (an empty token or stamp included) RAISES. Written O_EXCL: a second write is refused.
+        def _claim_round_trip():
+            with tempfile.TemporaryDirectory() as t:
+                path = pathlib.Path(t) / "claim"
+                first, second = write_claim(str(path), 12, "tk", "st"), write_claim(str(path), 13, "tk2", "st2")
+                nodir = write_claim(str(pathlib.Path(t) / "no-such-dir" / "claim"), 14, "tk3", "st3")
+                got, missing = read_claim(path), read_claim(pathlib.Path(t) / "none")
+                bad = []
+                for text in ("12 tk\n", json.dumps({"pid": 12, "token": "", "stamp": "st"}),
+                             json.dumps({"pid": 12, "token": "tk", "stamp": ""}), json.dumps({"pid": 0, "token": "tk",
+                                                                                              "stamp": "st"})):
+                    path.write_text(text)
+                    try:
+                        read_claim(path)
+                        bad.append("read")
+                    except RuntimeError:
+                        bad.append("raised")
+                return first, second is not None, isinstance(nodir, str) and bool(nodir), got, missing, bad
+        case("#863 P6 the claim round-trips as {pid, token, stamp}; missing is None, malformed raises, a rewrite is refused, "
+             "and a claim path in a missing directory is refused with its reason",
+             lambda: _equal_or_say(_claim_round_trip(), (None, True, True, (12, "tk", "st"), None, ["raised"] * 4)))
+
+        # ── Codex r1 H3: the parent's claim after the fork reaps its child on ANY exit that wrote no claim — an
+        # interrupt in the stamp, and ps giving no stamp — and a claimed child is left running. Real children.
+        def _claim_child_paths():
+            real = globals()["process_stamp"]
+            got = []
+            with tempfile.TemporaryDirectory() as t:
+                kept = subprocess.Popen(["sleep", "30"])
+                try:
+                    claimed = claim_child(os.path.join(t, "kept"), kept.pid, "tk-kept")
+                    got.append((claimed, pid_alive(kept.pid), read_claim(os.path.join(t, "kept"))[:2]
+                                == (kept.pid, "tk-kept")))
+                finally:
+                    with contextlib.suppress(Exception):
+                        kept.kill()
+                        kept.wait(5)
+                for n, stamp_fn in enumerate((lambda pid: "", None)):
+                    child = subprocess.Popen(["sleep", "30"])
+                    if stamp_fn is None:
+                        def stamp_fn(pid):
+                            raise KeyboardInterrupt
+                    globals()["process_stamp"] = stamp_fn
+                    try:
+                        try:
+                            why = claim_child(str(pathlib.Path(t) / f"claim-{n}"), child.pid, "tk")
+                        except KeyboardInterrupt:
+                            why = "interrupted"
+                    finally:
+                        globals()["process_stamp"] = real
+                    got.append((why if why in (None, "interrupted") else "refused", pid_alive(child.pid)))
+                    with contextlib.suppress(Exception):
+                        child.kill()
+                        child.wait(5)
+                # Codex r2: the fallback reap itself interrupted (in its wait, on a child that ignores SIGTERM) —
+                # the child still ends
+                child = subprocess.Popen(["sh", "-c", 'trap "" TERM; exec sleep 30'])
+                time.sleep(0.3)      # let the shell install its ignore before the reap's SIGTERM
+
+                class _SleepInterrupted:
+                    def __getattr__(self, name):
+                        return getattr(_real_time, name)
+
+                    def sleep(self, secs):
+                        raise KeyboardInterrupt
+                _real_time = globals()["time"]
+                globals()["process_stamp"], globals()["time"] = (lambda pid: ""), _SleepInterrupted()
+                try:
+                    try:
+                        claim_child(str(pathlib.Path(t) / "claim-reap"), child.pid, "tk")
+                        why = "returned"
+                    except KeyboardInterrupt:
+                        why = "interrupted"
+                finally:
+                    globals()["process_stamp"], globals()["time"] = real, _real_time
+                got.append((why, pid_alive(child.pid)))
+                with contextlib.suppress(Exception):
+                    child.kill()
+                    child.wait(5)
+            return got
+        case("#863 r1 H3 claim_child: a claimed child runs on; a refused or interrupted claim reaps its child",
+             lambda: _equal_or_say(_claim_child_paths(), [(None, True, True), ("refused", False), ("interrupted", False),
+                                                            ("interrupted", False)]))
+
+        # ── r3: an interrupt that lands AFTER `waitpid` reaped the child (before `return`) signals nothing — the pid
+        # is free then. `os` is replaced by a recorder for the call, so no real pid can be signalled.
+        def _reap_interrupted_after_reap():
+            child = subprocess.Popen(["true"])
+            _wait_until(lambda: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
+            real_os, kills, reaped = globals()["os"], [], []
+
+            class _OsReapsThenRaises:
+                def __getattr__(self, name):
+                    return getattr(real_os, name)
+
+                def kill(self, pid, sig):      # recorded, never sent; only what comes AFTER the reap is the defect
+                    if reaped:
+                        kills.append(sig)
+
+                def waitpid(self, pid, flags):
+                    got = real_os.waitpid(pid, flags)
+                    if got[0] and not reaped:
+                        reaped.append(pid)
+                        raise KeyboardInterrupt
+                    return got
+            globals()["os"] = _OsReapsThenRaises()
+            try:
+                try:
+                    reap_child(child.pid)
+                    how = "returned"
+                except KeyboardInterrupt:
+                    how = "interrupted"
+            finally:
+                globals()["os"] = real_os
+            plain = subprocess.Popen(["true"])      # the control: uninterrupted, it reaps an exited child
+            reap_child(plain.pid)
+            try:
+                os.waitpid(plain.pid, os.WNOHANG)
+                plain_reaped = False
+            except ChildProcessError:
+                plain_reaped = True
+            return how, kills, plain_reaped
+        case("#863 r3 reap_child interrupted just after it reaped the child sends no SIGKILL to the freed pid",
+             lambda: _equal_or_say(_reap_interrupted_after_reap(), ("interrupted", [], True)))
+
+        # ── Codex r2: a SIGINT that arrives between the fork and the claim is held until the claim is written, so
+        # the child is claimed and runs on, and the interrupt still arrives. In a CHILD PROCESS (its main thread
+        # takes the signal; this shard's own is never touched).
+        _FORK_CLAIMED_PROBE = ("import json, os, signal, sys, time, importlib.util\n"
+                               "spec = importlib.util.spec_from_file_location('es_fork_probe', sys.argv[1])\n"
+                               "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+                               "real = m.process_stamp\n"
+                               "def stamp(pid):\n"
+                               "    os.kill(os.getpid(), signal.SIGINT)\n"
+                               "    time.sleep(0.2)\n"
+                               "    return real(pid)\n"
+                               "m.process_stamp = stamp\n"
+                               "try:\n"
+                               "    pid, why = m.fork_claimed(sys.argv[2], 'tk-probe')\n"
+                               "    if pid == 0:\n"
+                               "        time.sleep(30)\n"
+                               "        os._exit(0)\n"
+                               "    interrupted = False\n"
+                               "except KeyboardInterrupt:\n"
+                               "    interrupted = True\n"
+                               "got = m.read_claim(sys.argv[2])\n"
+                               "alive = bool(got) and m.pid_alive(got[0])\n"
+                               "if got:\n"
+                               "    os.kill(got[0], signal.SIGKILL)\n"
+                               "    os.waitpid(got[0], 0)\n"
+                               "print(json.dumps([interrupted, bool(got) and got[1] == 'tk-probe', alive]))\n")
+
+        def _fork_claimed_under_sigint():
+            with tempfile.TemporaryDirectory() as t:
+                r = subprocess.run([sys.executable, "-c", _FORK_CLAIMED_PROBE, str(pathlib.Path(__file__).resolve()),
+                                    str(pathlib.Path(t) / "claim")], capture_output=True, text=True, timeout=60)
+                return json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else r.stderr[-300:]
+        case("#863 r2 fork_claimed holds a SIGINT between the fork and the claim: the child is claimed, alive, and "
+             "the interrupt still arrives", lambda: _equal_or_say(_fork_claimed_under_sigint(), [True, True, True]))
+
+        # ── Codex r2: suite_servers() whose end is INTERRUPTED keeps its claims, so the orchestrator's sweep ends
+        # the server anyway; one whose end completes leaves no claim behind.
+        def _interrupted_end_keeps_claims():
+            out = []
+            for interrupt in (True, False):
+                with tempfile.TemporaryDirectory() as t:
+                    child = subprocess.Popen(["sleep", "30"], start_new_session=True)
+                    real_end = globals()["end_server"]
+
+                    def end_raises(server, ask):
+                        raise KeyboardInterrupt
+                    prev = os.environ.get(CLAIMS_ROOT_ENV)
+                    os.environ[CLAIMS_ROOT_ENV] = t
+                    if interrupt:
+                        globals()["end_server"] = end_raises
+                    try:
+                        try:
+                            with suite_servers(ask=lambda server: False, registry=[]) as start:
+                                start(lambda: write_claim(_CLAIM_TLS.path, child.pid, "tk",
+                                                          process_stamp(child.pid)), "/r", 1)
+                        except KeyboardInterrupt:
+                            pass
+                    finally:
+                        globals()["end_server"] = real_end
+                        if prev is None:
+                            os.environ.pop(CLAIMS_ROOT_ENV, None)
+                        else:
+                            os.environ[CLAIMS_ROOT_ENV] = prev
+                    swept = sweep_claims(t)
+                    child.wait(10)
+                    out.append([r[1:] for r in swept])
+            return out
+        case("#863 r2 an interrupted suite_servers() end keeps its claim and the sweep ends the server; a completed "
+             "end leaves none", lambda: _equal_or_say(_interrupted_end_keeps_claims(), [[("alive", "gone")], []]))
+
+        # ── Codex r1 H1: suite_servers() claims UNDER the shard's claims root when one is set, so the orchestrator's
+        # sweep can find a killed shard's claims; with none set it claims in the system temp dir.
+        def _claims_under(root):
+            seen = []
+            prev = os.environ.pop(CLAIMS_ROOT_ENV, None)
+            try:
+                if root:
+                    os.environ[CLAIMS_ROOT_ENV] = root
+                with suite_servers(registry=[]) as start:
+                    start(lambda: seen.append(_CLAIM_TLS.path), "/r", 1)
+            finally:
+                os.environ.pop(CLAIMS_ROOT_ENV, None)
+                if prev is not None:
+                    os.environ[CLAIMS_ROOT_ENV] = prev
+            return seen[0]
+
+        def _claims_two_roots():
+            with tempfile.TemporaryDirectory() as t:
+                return (_claims_under(t).startswith(t + os.sep), _claims_under(None).startswith(t + os.sep))
+        case("#863 r1 H1 suite_servers claims under the claims root when one is set, and not under it otherwise",
+             lambda: _equal_or_say(_claims_two_roots(), (True, False)))
+
+        # ── Codex r1 H1: sweep_claims ends what a killed shard left — every claim under the root, a live server
+        # ended (group), a malformed claim reported and never signalled, a dead pid gone. One root, three claims.
+        def _sweep_three():
+            with tempfile.TemporaryDirectory() as t:
+                live = subprocess.Popen(["sleep", "30"], start_new_session=True)
+                dead = subprocess.Popen(["true"])
+                dead.wait()
+                try:
+                    for d, body in (("a", {"pid": live.pid, "token": "tk", "stamp": process_stamp(live.pid)}),
+                                    ("b", "not json"), ("c", {"pid": dead.pid, "token": "tk", "stamp": "st"})):
+                        (pathlib.Path(t) / d).mkdir()
+                        (pathlib.Path(t) / d / "claim-1").write_text(body if isinstance(body, str)
+                                                                    else json.dumps(body) + "\n")
+                    got = sweep_claims(t)
+                    live.wait(5)
+                    return [(r[0] == live.pid, r[1], r[2]) if i == 0 else (r[1], r[2] if r[1] != "unreadable"
+                                                                         else "why") for i, r in enumerate(got)]
+                finally:
+                    with contextlib.suppress(Exception):
+                        live.kill()
+                        live.wait(5)
+        case("#863 r1 H1 sweep_claims ends a killed shard's live server, reports a malformed claim, and finds a dead one gone",
+             lambda: _equal_or_say(_sweep_three(), [(True, "alive", "gone"), ("unreadable", "why"), ("gone", "gone")]))
+
+        # ── backlog #863: observe reads ONE server — this process with its own stamp is "alive", the same pid under
+        # another stamp is "gone" (a reused pid), and a freed pid is "gone". Three distinct servers, one call each.
+        def _observe_three():
+            me = os.getpid()
+            freed = subprocess.Popen(["true"])
+            freed.wait()
+            mine = Server(me, "tk", process_stamp(me), "/r", 1)
+            other = Server(me, "tk", "not-a-stamp", "/r", 1)
+            dead = Server(freed.pid, "tk", "st", "/r", 1)
+            return bool(mine.stamp), observe(mine), observe(other), observe(dead)
+        case("#863 observe: this process with its own stamp is alive; another stamp on that pid, or a freed pid, is gone",
+             lambda: _equal_or_say(_observe_three(), (True, "alive", "gone", "gone")))
 
         # ── backlog #861 r1 (R1-1): OUR server, descheduled past ONE whoami try, is still ours. SIGSTOP stands in for a
         # starved runner. ONE thread stops it, then resumes it 2.5 s on (a try is 1.5 s), with nothing between that can
@@ -8388,27 +9335,24 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _stalled_own_server():
             port = _free_port()
-            with tempfile.TemporaryDirectory() as t:
+            with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863
                 out = []
-                try:
-                    rc1, _o1 = _cli(port, t)
-                    pid = read_pid(pidfile_for(pathlib.Path(t), port))
-                    if not (rc1 == 0 and pid):
-                        return ("start failed", rc1)
-                    for args in ((), ("--status",)):
-                        stopped = threading.Event()
-                        th = threading.Thread(target=_stall, args=(pid, 2.5, stopped), daemon=True)
-                        th.start()
-                        try:
-                            if not stopped.wait(10):
-                                return ("never stopped", args)
-                            rc, o = _cli(port, t, *args)
-                        finally:
-                            th.join(15)
-                        out.append((rc, ("already serving" if not args else "yes (ours)") in o))
-                    return out
-                finally:
-                    stop_by_record(pathlib.Path(t), port)     # #748 M: the signed request, never a signal
+                rc1, _o1 = _start(start, port, t)
+                pid = read_pid(pidfile_for(pathlib.Path(t), port))
+                if not (rc1 == 0 and pid):
+                    return ("start failed", rc1)
+                for args in ((), ("--status",)):
+                    stopped = threading.Event()
+                    th = threading.Thread(target=_stall, args=(pid, 2.5, stopped), daemon=True)
+                    th.start()
+                    try:
+                        if not stopped.wait(10):
+                            return ("never stopped", args)
+                        rc, o = _start(start, port, t) if not args else _cli(port, t, *args)
+                    finally:
+                        th.join(15)
+                    out.append((rc, ("already serving" if not args else "yes (ours)") in o))
+                return out
         case("#861 r1 (R1-1) OUR server stalled 2.5 s (SIGSTOP) past one 1.5 s whoami try is still ours — a second start "
              "'already serving' rc 0, and --status 'yes (ours)' rc 0",
              lambda: _equal_or_say(_stalled_own_server(), [(0, True), (0, True)]))
@@ -8488,27 +9432,24 @@ def _self_test_body(shard: "str | None" = None) -> int:
         def _replay_to_a_later_server():
             """Capture the request that stops server A, then replay it to server B — same root, same port."""
             port = _free_port()
-            with tempfile.TemporaryDirectory() as t:
+            with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863: A and B both
                 tr = pathlib.Path(t)
-                try:
-                    rc_a, _o = _cli(port, t)
-                    ia = read_identity(tr, port)
-                    captured = _signed(ia["token"], _N, ia["pid"], port, t)
-                    code_a, _b = _post_stop(port, captured)
-                    _wait_until(lambda: not port_busy(HOST, port))     # backlog #861 r1 (R1-2): was a 3 s count
-                    a_gone, a_record = not port_busy(HOST, port), read_identity(tr, port)
-                    rc_b, _o = _cli(port, t)
-                    ib = read_identity(tr, port)
-                    code_b, _b = _post_stop(port, captured)
-                    time.sleep(0.2)
-                    b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
-                    foreign, _b = _post_stop(port, _signed(ib["token"], _N2, ib["pid"], port, t),
-                                             {"Origin": "https://evil.example"})
-                    rc_stop, o_stop = _cli(port, t, "--stop")
-                    return (rc_a, code_a, a_gone, a_record, rc_b, ib["token"] != ia["token"], code_b, b_up, foreign,
-                            rc_stop, f"stopped pid {ib['pid']}" in o_stop, port_busy(HOST, port))
-                finally:
-                    stop_by_record(tr, port)
+                rc_a, _o = _start(start, port, t)
+                ia = read_identity(tr, port)
+                captured = _signed(ia["token"], _N, ia["pid"], port, t)
+                code_a, _b = _post_stop(port, captured)
+                _wait_until(lambda: not port_busy(HOST, port))     # backlog #861 r1 (R1-2): was a 3 s count
+                a_gone, a_record = not port_busy(HOST, port), read_identity(tr, port)
+                rc_b, _o = _start(start, port, t)
+                ib = read_identity(tr, port)
+                code_b, _b = _post_stop(port, captured)
+                time.sleep(0.2)
+                b_up = port_busy(HOST, port) and read_identity(tr, port) == ib
+                foreign, _b = _post_stop(port, _signed(ib["token"], _N2, ib["pid"], port, t),
+                                         {"Origin": "https://evil.example"})
+                rc_stop, o_stop = _cli(port, t, "--stop")
+                return (rc_a, code_a, a_gone, a_record, rc_b, ib["token"] != ia["token"], code_b, b_up, foreign,
+                        rc_stop, f"stopped pid {ib['pid']}" in o_stop, port_busy(HOST, port))
         case("#748 a captured signed stop stops ITS server (which removes its own record), and REPLAYED to a later "
              "server on the same root and port is refused 403 and that server keeps running; a cross-site POST is "
              "refused; --stop then stops it",
@@ -8770,7 +9711,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # ── #748 r1 XH1/CM1: no cleanup signals a pid it cannot prove is still the process it started ───────────
         # A `finally` block is cleanup. A bare pid saved before a stop (or read from an exited CLI's output) may be
         # ANOTHER process by the time it runs, so `os.kill`/`os.killpg` never appear there; cleanup ends a server
-        # through its signed `/__stop` (`stop_by_record`) or a handle it owns (a Popen's `.kill()`).
+        # through its signed `/__stop` (`stop_by_record`) or a handle it owns (a Popen's `.kill()`). Backlog #863:
+        # a server whose signed stop did not end it is ended by `end_group`, which signals only directly after an
+        # observation that the pid's stamp, taken by its parent at the fork, still names that process.
         def _finally_signals(src):
             hits = []
             for n in ast.walk(ast.parse(src)):
@@ -8796,18 +9739,16 @@ def _self_test_body(shard: "str | None" = None) -> int:
             with tempfile.TemporaryDirectory() as t:
                 tr = pathlib.Path(t)
                 (tokenfile_for if which == "token" else pidfile_for)(tr, port).mkdir()
-                try:
-                    rc, out = _cli(port, t)
+                # #748 r1 XH1/CM1: the pid `after_fork` names is NEVER signalled — it has reaped it, so that pid alive
+                # now can only be ANOTHER process; a surviving child is the case's red `gone`. Backlog #863: what
+                # `suite_servers()` ends is only the server a start CLAIMED (r2 G1); this one's claim is dropped on reaping.
+                with suite_servers() as start:
+                    rc, out = _start(start, port, t)
                     time.sleep(0.3)
                     m = re.search(r"forked pid (\d+)", out)
                     gone = m is not None and not pid_alive(int(m.group(1)))
                     return rc, out.startswith("FAIL"), gone, port_busy(HOST, port), \
                         tokenfile_for(tr, port).is_file(), read_identity(tr, port), str(tr / SERVE_LOG) in out
-                finally:
-                    # #748 r1 XH1/CM1: NO signal here. The start's own `after_fork` has already reaped the child it
-                    # names, so that pid alive now can only be ANOTHER process; a surviving child is the case's red
-                    # `gone`, never something cleanup kills.
-                    stop_by_record(tr, port)
         case("#631 r2 Y3 a record write that FAILS is rc 1 FAIL with no child left running and no record, and the FAIL line names .serve.log (r3 Z3), token or pidfile path",
              lambda: (_record_write_fails("token"), _record_write_fails("pid"))
              == ((1, True, True, False, False, None, True),) * 2)
@@ -8823,8 +9764,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
             with tempfile.TemporaryDirectory() as t:
                 tr = pathlib.Path(t)
                 res = []
-                try:
-                    ths = [threading.Thread(target=lambda: res.append(_cli(port, t))) for _ in range(2)]
+                with suite_servers() as start:     # backlog #863: whichever start won, it is stopped
+                    ths = [threading.Thread(target=lambda: res.append(_start(start, port, t))) for _ in range(2)]
                     for th in ths:
                         th.start()
                     for th in ths:
@@ -8840,8 +9781,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     rc_sp, _o = _cli(port, t, "--stop")
                     _wait_until(lambda: not port_busy(HOST, port))
                     return (sorted(r[0] for r in res)[0], matches, rc_st, rc_sp, port_busy(HOST, port))
-                finally:
-                    stop_by_record(tr, port)     # #748 M: the signed request, never lsof + SIGKILL
         case("#631 r2 Y4 two concurrent starts on one port: one server, its records match its /__whoami, status and stop manage it, twice",
              lambda: (_concurrent_starts(), _concurrent_starts()) == ((0, True, 0, 0, False),) * 2)
 
@@ -8850,9 +9789,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
             pa, pb = _free_port(), _free_port()
             with tempfile.TemporaryDirectory() as t:
                 pids = []
-                try:
-                    rca, _ = _cli(pa, t)
-                    rcb, _ = _cli(pb, t)
+                with suite_servers() as start:     # backlog #863: both ports' servers stopped on every exit
+                    rca, _ = _start(start, pa, t)
+                    rcb, _ = _start(start, pb, t)
                     pids = [read_pid(pidfile_for(pathlib.Path(t), p)) for p in (pa, pb)]
                     rc_sa, _ = _cli(pa, t, "--stop")
                     _wait_until(lambda: not pid_alive(pids[0]))
@@ -8861,9 +9800,6 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     rc_sb, _ = _cli(pb, t, "--stop")
                     _wait_until(lambda: not pid_alive(pids[1]))
                     return rca, rcb, pids[0] != pids[1], rc_sa, a_dead, b_alive, rc_stb, rc_sb, pid_alive(pids[1])
-                finally:
-                    for p_ in (pa, pb):
-                        stop_by_record(pathlib.Path(t), p_)     # #748 M: the signed request, never a signal
         case("#631 r1 X6 one root on two ports: stop one, the other is still ours and stops through its own record",
              lambda: _two_ports_one_root() == (0, 0, True, 0, True, True, 0, 0, False))
 
@@ -9017,6 +9953,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
         _shard_cases(case)        # backlog #822: the suite's shards
         if shard is None:         # backlog #822 r1 (CL-H2): with shards, the PARENT runs these (`_run_partition_cases`)
             _shard_partition_cases(case)
+        if shard is None:         # backlog #863: LAST. A shard reports `last_check` in its summary instead
+            case(LEAK_CASE, _final_leak_case)
 
         registered = [n for n, _f in cases]
         # backlog #822: this shard's cases, in registration order, each carrying its registered INDEX (R2-CX-B1)
@@ -9041,14 +9979,16 @@ def _self_test_body(shard: "str | None" = None) -> int:
             except Exception as exc:  # noqa: BLE001
                 # `: got ... want ...`, the shape `check-plan-code.parse_fail_names` cuts at — a
                 # ` — {exc}` suffix made a RAISING case's name unattributable (PR #668's sweep).
-                print(f"  [FAIL] {name}: got {type(exc).__name__}: {str(exc)[:200]!r} want no exception")
+                import fixture_git      # backlog #798: `raised` breaks a `": got "` inside the message
+                print(f"  [FAIL] {name}: got {fixture_git.raised(exc)!r} want no exception")
 
     import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
     if shard is not None:   # backlog #822: a shard's counts go to `_run_shards`, which prints the suite's summary
         not_run = len(fixture_git.not_run_names())
         print(SHARD_SUMMARY + json.dumps({"shard": shard.partition("@")[0], "total": len(registered),
                                           "ran": len(cases), "passed": ok, "not_run": not_run,
-                                          "names": registered, "executed": executed}))
+                                          "names": registered, "executed": executed,
+                                          "leak": last_check(_SUITE_SERVERS)}))     # backlog #863: LAST
         return fixture_git.suite_rc(ok, len(cases), not_run)
     not_run = fixture_git.report_not_run()
     print(f"self-test: {ok}/{len(cases)} passed")

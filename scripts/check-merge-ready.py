@@ -332,7 +332,8 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
     # once one slow mutant's tail is priced per seed. --fit reads this same line: a limit change edits BOTH files.
     # ⟳ 2026-12-04, backlog #811 S1 (PR #698): the schedule 125 -> 130, the next round limit past the 126 `--fit` named.
     # ⟳ 2026-12-04, side job transcript-page (PR #699): every other event 65 -> 70, the next round limit past the 66 `--fit` named.
-    ("ci.yml", "timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 130 || 70 }}"):
+    # ⟳ 2026-12-07, backlog #863 (PR #720): the schedule 130 -> 135, the next round limit past the 132 `--fit` named.
+    ("ci.yml", "timeout-minutes: &sweep-limit ${{ github.event_name == 'schedule' && 135 || 70 }}"):
         (1, "the sweep shard's timeout, longer on the two-seed scheduled sweep — gates no step"),
     # ⟳ 2026-11-25, dashboard-retire S2 Task 12: the ask store's PUSH-mode step (A1 + L1 on master and
     # batch/**). It never runs on a pull request, so it is no gate a READY verdict could miss; the PR's
