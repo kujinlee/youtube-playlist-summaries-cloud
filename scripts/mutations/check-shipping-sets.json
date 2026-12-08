@@ -2556,8 +2556,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "        before = set(edges_at(root, mb))\n",
-        "        before = set(edges_at(root, base))\n"
+        "        before = set(edges_at(root, mb, notes))\n",
+        "        before = set(edges_at(root, base, notes))\n"
       ]
     ],
     "expect": "backlog #868 branch_edges: an edge GAINED on the branch is named as gained, and base's own later edge (e.py -> b.py) is in neither list"
@@ -2578,7 +2578,7 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "            (tree / path).write_bytes(out[head_end + 1:head_end + 1 + size])\n",
+        "            (tree / path).write_bytes(blobs[path])\n",
         "            (tree / path).write_bytes((root / path).read_bytes())\n"
       ]
     ],
@@ -2660,5 +2660,27 @@
       ]
     ],
     "expect": "backlog #868 print_renderer_note: a root without the renderer prints the NOTE; a note that raises prints a named CANNOT RUN line and returns"
+  },
+  {
+    "name": "backlog #868 r2 edges_at lays a symlink out as a regular file holding its target's name",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "            os.symlink(blobs[path].decode(errors=\"surrogateescape\"), tree / path)\n",
+        "            (tree / path).write_bytes(blobs[path])\n"
+      ]
+    ],
+    "expect": "backlog #868 r2 CX-M1 edges_at: a tracked symlink is laid out as a symlink, so `b.py -> real.py` reads real.py's import and an unchanged tree is stale on base, with no edge gained"
+  },
+  {
+    "name": "backlog #868 r2 edges_at lays a gitlink out as an empty file",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "                (tree / path).mkdir()\n",
+        "                (tree / path).write_bytes(b\"\")\n"
+      ]
+    ],
+    "expect": "backlog #868 r2 CX-M1 edges_at: a gitlink is laid out as a DIRECTORY, so a script path naming a submodule is no edge at the merge base either"
   }
 ]

@@ -2806,7 +2806,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-01 S5 Task 6 review r1 fold: 227 + 2 = 229 — the subset run dropping its unresolved lines and tally
     # (Codex H1 = Claude L1), and a subset with no skill walked over its scripts alone (Codex M3); the rc-1-at-zero
     # entry re-bound (its print line gained `closure_notes`).
-    "scripts/check-shipping-sets.py": 230,  # 229 -> 230 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
+    "scripts/check-shipping-sets.py": 244,  # 230 -> 244 (backlog #868 r1 + r2 folds: 12 mutations of the moved-pin diagnosis (branch_edges, edges_at, pin_verdict, print_renderer_note), the r1 pin left unbumped; r2 CX-M1: a symlink laid out as a regular file, a gitlink laid out as a file; each killed by its named case); 229 -> 230 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case)
     # ⟳ 2026-11-30 backlog #762 (explain wave 1, Task 1 Part B): pinned in the commit that creates it (4) — the
     # ratchet dropped, a required NOT RUN read as MET, the 404 rule accepting a 400, the first line read as "contains".
     # ⟳ 2026-11-30 Task 1 review r1 fold: 4 + 6 = 10 — the suite tally (Codex C1), the page list and its seed (Codex

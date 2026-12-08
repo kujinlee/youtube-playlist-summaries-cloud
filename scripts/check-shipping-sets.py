@@ -2,7 +2,7 @@
 """The component map, checked for completeness against what is on disk (marketplace-inventory plan, Task 5;
 spec §3: "every supporting artifact maps to a component, to a package, or to a written exclusion").
 
-    python3 scripts/check-shipping-sets.py --self-test  # 222 cases
+    python3 scripts/check-shipping-sets.py --self-test  # 225 cases
     python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP]
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP] --subset NAME
@@ -272,12 +272,18 @@ def edge_pairs(root: Path, files) -> list[tuple[str, str]]:
     return sorted((f, e) for f in files if f.endswith(".py") for e in exec_edges(root, f))
 
 
-def edges_at(root: Path, rev: str) -> list[tuple[str, str]]:
+def edges_at(root: Path, rev: str, notes: list | None = None) -> list[tuple[str, str]]:
     """`edge_pairs` of commit `rev` of the repository at `root`, read by the SAME `exec_edges` (backlog #868 r1):
-    `rev`'s tracked paths are laid out in a temporary tree — each `.py` with its blob's bytes, every other path as an
-    empty file, since `exec_edges` reads only the source and asks only `is_file` of a target — so no second reader
-    of the edge rule exists. Bound: a target that is on disk but untracked counts in the live set and not here,
-    and a tracked symlink is laid out as a file. Any git failure raises CannotRun."""
+    `rev`'s tracked paths are laid out in a temporary tree, each with what its MODE means on disk (r2 CX-M1) — a
+    regular `.py` with its blob's bytes, every other regular file empty, a symlink (`120000`) as a symlink to its
+    blob's text, a gitlink (`160000`) as an empty DIRECTORY — so no second reader of the edge rule exists. A symlink
+    whose target is absolute or resolves outside the temporary tree is laid out as an empty file instead, and a
+    `NOTE:` naming it is appended to `notes`.
+    BOUND: the base set equals the live reader's set only for what `exec_edges` reads — tracked `.py` sources (a
+    symlinked one through its target), plus the EXISTENCE as a file of every other tracked path. Not reproduced: a
+    target that is on disk but untracked (it counts live and not here), the contents of a checked-out submodule
+    (live it is a directory with files in it; here an empty one), and a refused symlink (an empty file, not what it
+    names). Any git failure raises CannotRun."""
     def git(*args, stdin=None) -> bytes:
         try:
             r = subprocess.run(["git", "-C", str(root), *args], input=stdin, capture_output=True, timeout=60)
@@ -290,24 +296,47 @@ def edges_at(root: Path, rev: str) -> list[tuple[str, str]]:
     for rec in git("ls-tree", "-r", "-z", rev).split(b"\0"):
         if rec:
             meta, path = rec.split(b"\t", 1)
-            entries.append((meta.split()[2].decode(), path.decode()))
-    pys = [(oid, path) for oid, path in entries if path.endswith(".py")]
-    out = git("cat-file", "--batch", stdin="".join(f"{oid}\n" for oid, _ in pys).encode())
+            mode, _type, oid = meta.decode().split()
+            entries.append((mode, oid, path.decode()))
+    pys = [(oid, path) for mode, oid, path in entries if mode in ("100644", "100755") and path.endswith(".py")]
+    links = [(oid, path) for mode, oid, path in entries if mode == "120000"]
+    out = git("cat-file", "--batch", stdin="".join(f"{oid}\n" for oid, _ in pys + links).encode())
+    blobs, pos = {}, 0
+    for oid, path in pys + links:                           # `<oid> blob <size>\n<bytes>\n` per object, in order
+        head_end = out.index(b"\n", pos)
+        head = out[pos:head_end].split()
+        if len(head) != 3 or head[0].decode() != oid:
+            raise CannotRun(f"git cat-file --batch answered {out[pos:head_end]!r} for {path} ({oid})")
+        size = int(head[2])
+        blobs[path] = out[head_end + 1:head_end + 1 + size]
+        pos = head_end + 1 + size + 1
     with tempfile.TemporaryDirectory(prefix="edges-at-") as d:
-        tree = Path(d)
-        for _oid, path in entries:
+        tree = Path(d).resolve()
+        for mode, _oid, path in entries:
             (tree / path).parent.mkdir(parents=True, exist_ok=True)
-            (tree / path).write_bytes(b"")
-        pos = 0
-        for oid, path in pys:                               # `<oid> blob <size>\n<bytes>\n` per object, in order
-            head_end = out.index(b"\n", pos)
-            head = out[pos:head_end].split()
-            if len(head) != 3 or head[0].decode() != oid:
-                raise CannotRun(f"git cat-file --batch answered {out[pos:head_end]!r} for {path} ({oid})")
-            size = int(head[2])
-            (tree / path).write_bytes(out[head_end + 1:head_end + 1 + size])
-            pos = head_end + 1 + size + 1
-        return edge_pairs(tree, [path for _oid, path in pys])
+            if mode == "160000":
+                (tree / path).mkdir()
+            elif mode != "120000":
+                (tree / path).write_bytes(b"")
+        for _oid, path in pys:
+            (tree / path).write_bytes(blobs[path])
+        for _oid, path in links:                            # last, so no write above goes through a link
+            os.symlink(blobs[path].decode(errors="surrogateescape"), tree / path)
+        refused = True
+        while refused:              # a link replaced by a file can change how another resolves: until none escapes
+            refused = False
+            for _oid, path in links:
+                target = blobs[path].decode(errors="replace")
+                if (tree / path).is_symlink() and (os.path.isabs(target) or not os.path.realpath(tree / path)
+                                                   .startswith(str(tree) + os.sep)):
+                    (tree / path).unlink()
+                    (tree / path).write_bytes(b"")
+                    refused = True
+                    if notes is not None:
+                        notes.append(f"NOTE: {path} is a symlink to {target!r}, which is absolute or resolves "
+                                     f"outside the tree; it was read as an empty file at the merge base")
+        return edge_pairs(tree, [path for mode, _oid, path in entries
+                                 if path.endswith(".py") and mode in ("100644", "100755", "120000")])
 
 
 def branch_edges(root: Path, pairs, base: str = "origin/master") -> dict | str:
@@ -317,21 +346,25 @@ def branch_edges(root: Path, pairs, base: str = "origin/master") -> dict | str:
     "pre-existing on master" (backlog #868: it never was; the branch's own edges were) — a lost edge included
     (r1 CL-M1/CX-M1), and never an edge that merely touches a changed file (r1 CL-L1). No difference is said in
     words: the pin is stale on base. A merge-base or a base edge set that cannot be computed is a `NOT RUN:` string,
-    never an empty list."""
+    never an empty list. A symlink `edges_at` refused to follow (r2 CX-M1) rides along as its `NOTE:` — a `notes`
+    list in the dict, or appended to the stale-on-base sentence."""
     try:
         r = subprocess.run(["git", "-C", str(root), "merge-base", "HEAD", base], capture_output=True, text=True,
                            timeout=60)
         if r.returncode:
             raise CannotRun(f"git merge-base HEAD {base} exited {r.returncode}: {r.stderr.strip()}")
         mb = r.stdout.strip()
-        before = set(edges_at(root, mb))
+        notes: list[str] = []
+        before = set(edges_at(root, mb, notes))
     except (CannotRun, OSError, subprocess.TimeoutExpired, ValueError, UnicodeDecodeError) as e:
         return f"NOT RUN: {e}"
     now = set(pairs)
     gained, lost = sorted(now - before), sorted(before - now)
     if not gained and not lost:
-        return f"no edge moved since the merge base: the pin is stale on base ({base}, merge base {mb[:12]})"
-    return {"gained": [f"{a} -> {b}" for a, b in gained], "lost": [f"{a} -> {b}" for a, b in lost]}
+        return (f"no edge moved since the merge base: the pin is stale on base ({base}, merge base {mb[:12]})"
+                + "".join(f"; {n}" for n in notes))
+    return {"gained": [f"{a} -> {b}" for a, b in gained], "lost": [f"{a} -> {b}" for a, b in lost],
+            **({"notes": notes} if notes else {})}
 
 
 def pin_verdict(root: Path, pairs, pinned, optional, base: str = "origin/master") -> tuple:
@@ -1832,6 +1865,46 @@ def _self_test_body() -> int:
                   (lambda r: branch_edges(r, edge_pairs(r, tracked(r)), base="base"))(
                       b868_repo(b868_gain, {"a -> b.py": "import e\n"}))),
          ({"gained": ["a -> b.py -> e.py"], "lost": []}, {"gained": ["a.py -> e.py"], "lost": []}))
+
+    # r2 CX-M1: the merge base is laid out with each tree entry's MODE meaning what it means on disk. Each fixture
+    # commits `files` plus what `link` adds to the index, branches `base` there and changes nothing, so the right
+    # diagnosis is always "stale on base" — any edge named is the layout disagreeing with the working tree.
+    def b868_layout(files, link, live=lambda r: tracked(r)):
+        r = world(files)
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True)
+        link(r, g)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        return branch_edges(r, edge_pairs(r, live(r)), base="base")
+
+    def b868_symlink(target):
+        def link(r, g):
+            os.symlink(target, r / "b.py")
+            g("add", "b.py")
+        return link
+
+    def b868_gitlink(r, g):
+        (r / "vendor").mkdir()                              # an uninitialised submodule is an empty directory
+        g("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},vendor")
+
+    b868_linked = {"a.py": "import b\n", "real.py": "import c\n", "c.py": "x = 1\n"}
+    b868_stale = lambda d: d.startswith("no edge moved since the merge base: the pin is stale on base") \
+        if isinstance(d, str) else d                    # noqa: E731 — a dict prints itself in the [FAIL] line
+    case("backlog #868 r2 CX-M1 edges_at: a tracked symlink is laid out as a symlink, so `b.py -> real.py` reads "
+         "real.py's import and an unchanged tree is stale on base, with no edge gained",
+         lambda: b868_stale(b868_layout(b868_linked, b868_symlink("real.py"))), True)
+    case("backlog #868 r2 CX-M1 edges_at: a gitlink is laid out as a DIRECTORY, so a script path naming a submodule "
+         "is no edge at the merge base either",
+         lambda: b868_stale(b868_layout({"a.py": 'import subprocess\nsubprocess.run(["bash", "vendor"])\n'},
+                                        b868_gitlink)), True)
+    case("backlog #868 r2 CX-M1 edges_at: a symlink that is absolute or resolves outside the laid-out tree is an "
+         "empty file, and the diagnosis carries a NOTE naming it",
+         lambda: tuple("NOTE: b.py is a symlink" in str(b868_layout(b868_linked, b868_symlink(t),
+                                                                    lambda r: set(tracked(r)) - {"b.py"}))
+                       for t in ("/etc/hosts", "../outside.py")),
+         (True, True))
+
     # r1 CL-L2: the DIAGNOSTIC OUTPUT at both call sites. A wrong pin's `got` carries the diff as its 4th element
     # and a right one carries none; `print_renderer_note` prints the NOTE, and a note that raises prints a named
     # CANNOT RUN line instead of killing the suite before case 1 (r1 CL-L3).
