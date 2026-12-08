@@ -2,7 +2,7 @@
 """The component map, checked for completeness against what is on disk (marketplace-inventory plan, Task 5;
 spec §3: "every supporting artifact maps to a component, to a package, or to a written exclusion").
 
-    python3 scripts/check-shipping-sets.py --self-test  # 214 cases
+    python3 scripts/check-shipping-sets.py --self-test  # 240 cases
     python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP]
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP] --subset NAME
@@ -263,6 +263,149 @@ def tracked(root: Path) -> list[str]:
     if r.returncode != 0:
         raise CannotRun(f"git ls-files in {root} exited {r.returncode}: {r.stderr.decode(errors='replace').strip()}")
     return [p for p in r.stdout.decode().split("\0") if p]
+
+
+def edge_pairs(root: Path, files) -> list[tuple[str, str]]:
+    """The edge SET the Phase 6 case pins: every `(source, target)` that `exec_edges` reads under `root` from the
+    `.py` files among `files`, sorted. Pairs stay tuples until they are printed or hashed (backlog #868 r1 CX-L1:
+    a `" -> "` inside a file name must not split one pair into the wrong two halves)."""
+    return sorted((f, e) for f in files if f.endswith(".py") for e in exec_edges(root, f))
+
+
+def _scrubbed_env(**extra: str) -> dict:
+    """The environment of every git call the merge-base reader makes (backlog #868 R4-CX-M1): the caller's with EVERY
+    `GIT_*` removed — an inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or `GIT_OBJECT_DIRECTORY` would read
+    another repository or index than `root`'s — then only `extra`."""
+    return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **extra}
+
+
+def _git(argv: list, args: tuple, env: dict, cwd=None) -> bytes:
+    """Run `argv + args`; its stdout. A git that cannot start, times out or exits non-zero is CannotRun, named by
+    `args` alone."""
+    try:
+        r = subprocess.run([*argv, *args], capture_output=True, timeout=120, env=env, cwd=cwd)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CannotRun(f"git {' '.join(args)}: {e}") from e
+    if r.returncode:
+        raise CannotRun(f"git {' '.join(args)} exited {r.returncode}: {r.stderr.decode(errors='replace').strip()}")
+    return r.stdout
+
+
+def edges_at(root: Path, rev: str, notes: list | None = None) -> list[tuple[str, str]]:
+    """`edge_pairs` of commit `rev` of the repository at `root`, read by the SAME `exec_edges` (backlog #868 r1) from a
+    tree GIT ITSELF checks out (Phase 6, docs/reviews/architecture-review-2026-12-08-868-layout.md): `git read-tree`
+    into a temporary index, then `git checkout-index -a` into a temporary work tree beside it. Git's own rules lay
+    it out, so no second implementation of checkout exists here: a symlink is a symlink, a gitlink an empty
+    directory, and a path git refuses (`..`, `.git`, a case-fold collision) makes it exit non-zero, which is
+    CannotRun — never `[]` and never a partial tree.
+    ISOLATION (R4-CX-B1, R4-CX-M1): `rev` and the object directory are resolved in `root` (`-C root`); the plumbing
+    then runs against a THROWAWAY bare git directory in the temporary directory, which reaches `root`'s objects
+    through `objects/info/alternates` (and, as git follows alternates, `root`'s own alternates too). Every git call
+    gets an environment with every inherited `GIT_*` removed; the throwaway's also gets `GIT_CONFIG_NOSYSTEM=1`,
+    `GIT_CONFIG_GLOBAL` at the null device and `core.hooksPath` / `core.attributesFile` at the null device; its index
+    is its own (`<throwaway>/index`), never `root`'s. So no config, hook, `info/attributes` or filter definition of
+    the repository, the user or the system applies, no filter (smudge, LFS) runs, and the repository's index, HEAD,
+    worktree list and files are not touched.
+    BOUND: (1) the base set is read from the RAW blobs — no smudge filter and no config-driven eol conversion
+    (`core.autocrlf`, `core.eol`); a file the working tree holds through a filter is the difference. Attributes
+    COMMITTED in the tree (`eol`, `ident`, `working-tree-encoding`) are data and apply as git applies them, and a
+    committed `filter=` names no definition here, so its blob is copied as is. (2) A RELATIVE symlink whose target
+    leaves the tree — the checkout sits in another directory, so it names something else there than in the working
+    tree; each is a `NOTE:` appended to `notes`, advisory only (the layout is not changed). They are enumerated from
+    the temporary index BEFORE the checkout (R4-CX-L1), so a later failure keeps them, and classified LEXICALLY from
+    the link's own target (a target that escapes only through ANOTHER link is not noted; that link is). (3) A target
+    that is on disk but untracked (it counts live and not here). (4) The contents of a checked-out submodule (here an
+    empty directory). An absolute link is followed as the live reader follows it. A blob absent locally (a partial
+    clone) is CannotRun: the throwaway has no promisor, so nothing is fetched. Any git failure raises CannotRun."""
+    real = ["git", "-C", str(root)]
+    renv = _scrubbed_env()
+    sha = _git(real, ("rev-parse", "--verify", "--end-of-options", f"{rev}^{{commit}}"), renv).decode().strip()
+    objects = _git(real, ("rev-parse", "--path-format=absolute", "--git-path", "objects"), renv).decode().strip()
+    fmt = _git(real, ("rev-parse", "--show-object-format"), renv).decode().strip()
+    with tempfile.TemporaryDirectory(prefix="edges-at-") as d:
+        d = Path(d).resolve()
+        tree, gd = d / "tree", d / "git"        # the tree is a SUBDIRECTORY: the index and git dir are not read
+        tree.mkdir()
+        env = _scrubbed_env(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)     # its index is `gd/index`
+        _git(["git"], ("init", "-q", "--bare", "--template=", f"--object-format={fmt}", str(gd)), env, cwd=d)
+        (gd / "objects" / "info").mkdir(parents=True, exist_ok=True)
+        (gd / "objects" / "info" / "alternates").write_text(objects + "\n")
+        git = functools.partial(_git, ["git", f"--git-dir={gd}", "-c", f"core.hooksPath={os.devnull}",
+                                       "-c", f"core.attributesFile={os.devnull}"], env=env, cwd=d)
+        git(("read-tree", sha))
+        entries = [(meta.split(b" ")[0].decode(), meta.split(b" ")[1].decode(), path.decode())
+                   for meta, path in (rec.split(b"\t", 1) for rec in git(("ls-files", "-s", "-z")).split(b"\0") if rec)]
+        for mode, oid, path in entries:                 # `<mode> <oid> <stage>\t<path>`; links BEFORE the checkout
+            if mode == "120000" and notes is not None:
+                target = os.fsdecode(git(("cat-file", "blob", oid)))
+                lexical = os.path.normpath(os.path.join(os.path.dirname(path), target))   # absolute: starts at /
+                if lexical.split(os.sep)[0] == "..":
+                    notes.append(f"NOTE: {path} is a relative symlink to {target!r}, which leaves the tree; at the "
+                                 f"merge base it names something else than in the working tree")
+        git((f"--work-tree={tree}", "checkout-index", "-a"))
+        return edge_pairs(tree, [path for mode, _, path in entries if path.endswith(".py") and mode != "160000"])
+
+
+def branch_edges(root: Path, pairs, base: str = "origin/master") -> dict | str:
+    """The pinned edge-set case's diagnosis (backlog #868): the edges GAINED and LOST between the edge set of
+    `root`'s merge-base with `base` (`edges_at`) and `pairs`, the working tree's `(source, target)` tuples. A pin
+    that moved on a branch moved by exactly these, so a red pin names them instead of leaving the reader to call it
+    "pre-existing on master" (backlog #868: it never was; the branch's own edges were) — a lost edge included
+    (r1 CL-M1/CX-M1), and never an edge that merely touches a changed file (r1 CL-L1). No difference is said in
+    words: the pin is stale on base. A merge-base or a base edge set that cannot be computed is a `NOT RUN:` string,
+    never an empty list. A relative symlink that leaves the tree (`edges_at`'s bound) rides along as its `NOTE:` — a
+    `notes` list in the dict, or appended to the stale-on-base sentence or to the `NOT RUN:` string (Phase 6: a relative
+    `.py` link out of the tree dangles at the merge base, and the note says why)."""
+    notes: list[str] = []
+    try:
+        mb = _git(["git", "-C", str(root)], ("merge-base", "HEAD", base), _scrubbed_env()).decode().strip()
+        before = set(edges_at(root, mb, notes))
+    except (CannotRun, OSError, subprocess.TimeoutExpired, ValueError, UnicodeDecodeError) as e:
+        return f"NOT RUN: {e}" + "".join(f"; {n}" for n in notes)
+    now = set(pairs)
+    gained, lost = sorted(now - before), sorted(before - now)
+    if not gained and not lost:
+        return (f"no edge moved since the merge base: the pin is stale on base ({base}, merge base {mb[:12]})"
+                + "".join(f"; {n}" for n in notes))
+    return {"gained": [f"{a} -> {b}" for a, b in gained], "lost": [f"{a} -> {b}" for a, b in lost],
+            **({"notes": notes} if notes else {})}
+
+
+def pin_verdict(root: Path, pairs, pinned, optional, base: str = "origin/master") -> tuple:
+    """The Phase 6 pinned case's `got`: `(count, hash, optional lines)` of the edge set `pairs`, hashed over the
+    sorted `"src -> dst"` lines as the pin was always measured — and, when `(count, hash)` is not `pinned`, a 4th
+    element naming the edges that moved (`branch_edges`, backlog #868), so a red pin carries its own cause."""
+    lines = sorted(f"{a} -> {b}" for a, b in pairs)
+    got = (len(lines), hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16], optional)
+    if got[:2] == tuple(pinned):
+        return got
+    return got + ({f"edges moved since the merge base with {base}": branch_edges(root, pairs, base)},)
+
+
+def renderer_note(root: Path) -> str | None:
+    """A line the self-test prints FIRST when `root` lacks decision 5's renderer (backlog #868). Without
+    `node_modules`, every case that runs the corpus builder's quote check is red with `CANNOT RUN` — 41 of 214 in a
+    fresh `git worktree` (measured 2026-12-07) — and a reader of that wall took it for a defect on master. The reds
+    stay red (cannot run is never a pass); this line says what they are. None when the renderer is present."""
+    rel = _corpus_builder().MARKDOWN_IT
+    if (root / rel).is_file():
+        return None
+    return (f"NOTE: {root / rel} is absent, so every case that runs decision 5's quote check below is red with "
+            "CANNOT RUN — an environment gap, not a defect of the change under test (backlog #869: link the main "
+            "checkout's node_modules into this worktree). Treat those reds as NOT RUN.")
+
+
+def print_renderer_note(root: Path, note_fn=renderer_note) -> None:
+    """Print `renderer_note`'s line, if any, before case 1. A note that RAISES (a corpus builder that does not load,
+    a renamed `MARKDOWN_IT`) prints a named CANNOT RUN line instead and the suite still runs (backlog #868 r1
+    CL-L3): before the note existed that break was decision 5's named reds, never a traceback before case 1."""
+    try:
+        note = note_fn(root)
+    except Exception as e:      # any failure to read the renderer's path is said, never a crash of the suite
+        note = (f"CANNOT RUN: the renderer check could not run ({type(e).__name__}: {e}); decision 5's cases below "
+                "say what they can, and every other case still runs.")
+    if note is not None:
+        print(note)
 
 
 def _name_of(func) -> str:
@@ -1533,6 +1676,7 @@ def _raised(exc: BaseException) -> str:
 
 def _self_test_body() -> int:
     ok = fail = 0
+    print_renderer_note(REPO)
 
     def case(name, got_fn, want):
         nonlocal ok, fail
@@ -1673,6 +1817,358 @@ def _self_test_body() -> int:
          lambda: sorted(reach(w, ["scripts/b.py", "scripts/nope.py"])), ["scripts/b.py"])
     case("a tree git cannot list is CANNOT RUN",
          lambda: refused(lambda: tracked(Path(tempfile.mkdtemp()))).startswith("CANNOT RUN: git ls-files in /"), True)
+
+    # backlog #868: what a moved pin is diagnosed with — the edges GAINED and LOST since the merge base (r1 CL-M1,
+    # CX-M1, CL-L1). Each fixture forks `base` from the merge base and moves `base` on (e.py gains `import b`, an edge
+    # that is base's, not the branch's), then changes HEAD one way. The pairs are the working tree's own edge set.
+    def b868_repo(change, extra=None):
+        r = world({"a.py": "import b\n", "b.py": "x = 1\n", "c.py": "import b\n", "e.py": "x = 2\n", **(extra or {})})
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        g("checkout", "-q", "base")
+        (r / "e.py").write_text("import b\n")
+        g("commit", "-qam", "base moves")
+        g("checkout", "-q", "-")
+        change(r, g)
+        return r
+
+    def b868_diag(change, base="base"):
+        r = b868_repo(change)
+        return branch_edges(r, edge_pairs(r, tracked(r)), base=base)
+
+    def b868_gain(r, g):
+        (r / "a.py").write_text("import b\nimport e\n")
+        g("commit", "-qam", "a gains an edge")
+
+    def b868_rename(r, g):
+        g("mv", "b.py", "bb.py")
+        g("commit", "-qm", "the target is renamed; a.py and c.py still import b")
+
+    def b868_unimport(r, g):
+        (r / "c.py").write_text("x = 3\n")                  # uncommitted: the working tree is what is measured
+
+    case("backlog #868 branch_edges: an edge GAINED on the branch is named as gained, and base's own later edge "
+         "(e.py -> b.py) is in neither list",
+         lambda: b868_diag(b868_gain), {"gained": ["a.py -> e.py"], "lost": []})
+    case("backlog #868 branch_edges: an edge LOST through a renamed target is named as lost",
+         lambda: b868_diag(b868_rename), {"gained": [], "lost": ["a.py -> b.py", "c.py -> b.py"]})
+    case("backlog #868 branch_edges: an edge LOST through a removed import (uncommitted) is named as lost",
+         lambda: b868_diag(b868_unimport), {"gained": [], "lost": ["c.py -> b.py"]})
+    case("backlog #868 branch_edges: no edge moved is said in words (the pin is stale on base), and a base git "
+         "cannot resolve is NOT RUN, never an empty list",
+         lambda: (b868_diag(lambda r, g: None).startswith(
+                      "no edge moved since the merge base: the pin is stale on base"),
+                  b868_diag(lambda r, g: None, base="no-such-ref").startswith("NOT RUN: git merge-base")),
+         (True, True))
+    case("backlog #868 branch_edges: a ` -> ` inside a file name stays inside its pair (r1 CX-L1) — gained when the "
+         "branch adds that file, and in neither list when the merge base already had it",
+         lambda: (b868_diag(lambda r, g: ((r / "a -> b.py").write_text("import e\n"), g("add", "a -> b.py"),
+                                          g("commit", "-qm", "a delimiter in a name"))),
+                  (lambda r: branch_edges(r, edge_pairs(r, tracked(r)), base="base"))(
+                      b868_repo(b868_gain, {"a -> b.py": "import e\n"}))),
+         ({"gained": ["a -> b.py -> e.py"], "lost": []}, {"gained": ["a.py -> e.py"], "lost": []}))
+
+    # r2 CX-M1: the merge base is laid out with each tree entry's MODE meaning what it means on disk. Each fixture
+    # commits `files` plus what `link` adds to the index, branches `base` there and changes nothing, so the right
+    # diagnosis is always "stale on base" — any edge named is the layout disagreeing with the working tree.
+    def b868_layout(files, link, live=lambda r: tracked(r)):
+        r = world(files)
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True)
+        link(r, g)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        return branch_edges(r, edge_pairs(r, live(r)), base="base")
+
+    def b868_symlink(target):
+        def link(r, g):
+            os.symlink(target, r / "b.py")
+            g("add", "b.py")
+        return link
+
+    def b868_gitlink(r, g):
+        (r / "vendor").mkdir()                              # an uninitialised submodule is an empty directory
+        g("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},vendor")
+
+    b868_linked = {"a.py": "import b\n", "real.py": "import c\n", "c.py": "x = 1\n"}
+    b868_stale = lambda d: d.startswith("no edge moved since the merge base: the pin is stale on base") \
+        if isinstance(d, str) else d                    # noqa: E731 — a dict prints itself in the [FAIL] line
+    case("backlog #868 r2 CX-M1 edges_at: a tracked symlink is laid out as a symlink, so `b.py -> real.py` reads "
+         "real.py's import and an unchanged tree is stale on base, with no edge gained",
+         lambda: b868_stale(b868_layout(b868_linked, b868_symlink("real.py"))), True)
+    case("backlog #868 r2 CX-M1 edges_at: a gitlink is laid out as a DIRECTORY, so a script path naming a submodule "
+         "is no edge at the merge base either",
+         lambda: b868_stale(b868_layout({"a.py": 'import subprocess\nsubprocess.run(["bash", "vendor"])\n'},
+                                        b868_gitlink)), True)
+    # Phase 6 (docs/reviews/architecture-review-2026-12-08-868-layout.md): the merge base is checked out BY GIT —
+    # `read-tree` into a temporary index, `checkout-index -a` into a temporary work tree — so git's own rules lay
+    # it out. Each fixture below is one the hand layout of rounds 1-3 got wrong, or one git's rules decide.
+    def b868_links(**links):
+        def link(r, g):
+            for name, target in links.items():
+                (r / name).parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(target, r / name)
+                g("add", name)
+        return link
+
+    def b868_outside(r, name):
+        """A directory BESIDE the fixture, unique to it, so a relative `../` link names something no other case owns."""
+        out = r.parent / f"{r.name}-{name}"
+        out.mkdir()
+        return out
+
+    b868_no_note = lambda d: (b868_stale(d), "NOTE" in str(d))  # noqa: E731
+    case("backlog #868 Phase 6 edges_at: a `.py` link to a target that is not `.py` (`tool.py -> bin/tool`) reads "
+         "its target, so an unchanged tree is stale on base (R3-CL-M1)",
+         lambda: b868_stale(b868_layout({"a.py": "x = 1\n", "bin/tool": "import c\n", "c.py": "y = 1\n"},
+                                        b868_links(**{"tool.py": "bin/tool"}))), True)
+    case("backlog #868 Phase 6 edges_at: a link to the tree root (`self -> .`) is laid out as git lays it out — stale "
+         "on base, and no NOTE (R3-CL-L1)",
+         lambda: b868_no_note(b868_layout({"a.py": 'import subprocess\nsubprocess.run(["bash", "self/t.sh"])\n',
+                                           "t.sh": ""}, b868_links(self="."))), (True, False))
+
+    def b868_abs_outside(r, g):
+        out = b868_outside(r, "abs")
+        (out / "outside.py").write_text("import secret_outside\n")
+        b868_links(**{"b.py": str(out / "outside.py")})(r, g)
+    case("backlog #868 Phase 6 edges_at: an ABSOLUTE link to a file outside the tree is followed as the live reader "
+         "follows it — stale on base, and no NOTE",
+         lambda: b868_no_note(b868_layout({"a.py": "import b\n", "secret_outside.py": ""}, b868_abs_outside)),
+         (True, False))
+
+    def b868_rel_dir(r, g):
+        out = b868_outside(r, "outdir")
+        (out / "t.sh").write_text("")
+        b868_links(bin=f"../{out.name}")(r, g)
+    case("backlog #868 Phase 6 edges_at: a RELATIVE link to a directory outside the tree names something else at "
+         "the merge base, and the diagnosis carries the NOTE naming it (the bound)",
+         lambda: (lambda d: (d.get("gained"), [n.startswith("NOTE: bin is a relative symlink to '../")
+                                               and "leaves the tree" in n for n in d.get("notes", [])])
+                  if isinstance(d, dict) else d)(
+             b868_layout({"a.py": 'import subprocess\nsubprocess.run(["bash", "bin/t.sh"])\n'}, b868_rel_dir)),
+         (["a.py -> bin/t.sh"], [True]))
+
+    def b868_rel_py(r, g):
+        out = b868_outside(r, "outpy")
+        (out / "outside.py").write_text("import secret_outside\n")
+        b868_links(**{"b.py": f"../{out.name}/outside.py"})(r, g)
+    case("backlog #868 Phase 6 branch_edges: a RELATIVE `.py` link out of the tree dangles at the merge base — NOT "
+         "RUN, and the string still carries the NOTE naming it",
+         lambda: (lambda d: (d.startswith("NOT RUN: "), "; NOTE: b.py is a relative symlink" in d)
+                  if isinstance(d, str) else d)(
+             b868_layout({"a.py": "import b\n", "secret_outside.py": ""}, b868_rel_py)), (True, True))
+
+    def b868_gitlink_py(r, g):
+        (r / "vendor.py").mkdir()                           # a submodule whose NAME ends `.py`
+        g("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},vendor.py")
+    case("backlog #868 Phase 6 edges_at: a gitlink NAMED `vendor.py` is a directory, not a `.py` source to read",
+         lambda: b868_stale(b868_layout({"a.py": "import b\n", "b.py": ""}, b868_gitlink_py,
+                                        lambda r: set(tracked(r)) - {"vendor.py"})), True)
+
+    # Trees git refuses to check out. The temporary directory is pointed at the fixture, so a sentinel BESIDE the
+    # layout's own directory shows whether anything was written outside it (R3-CL-H1: a `..` entry was).
+    def b868_evil(tree_of):
+        r = world({})
+        g = lambda *a, inp=None: subprocess.run(  # noqa: E731
+            ["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t", *a], input=inp, capture_output=True,
+            check=True).stdout.decode().strip()
+        blob = g("hash-object", "-w", "--stdin", inp=b"print('attacker content')\n")
+        c = g("commit-tree", tree_of(g, blob), "-m", "evil")
+        g("update-ref", "HEAD", c)
+        g("branch", "base", c)
+        tmp = b868_outside(r, "tmp")
+        (tmp / "TRUNCATED.txt").write_text("precious data\n")
+        saved, tempfile.tempdir = tempfile.tempdir, str(tmp)
+        try:
+            d = branch_edges(r, [], base="base")
+        finally:
+            tempfile.tempdir = saved
+        return (d if not isinstance(d, str) else d.split(":")[0],
+                "invalid path" in str(d) or "cannot create" in str(d),
+                (tmp / "TRUNCATED.txt").read_text(), (tmp / "ESCAPED.py").exists())
+
+    def b868_dotdot(g, blob):
+        inner = g("mktree", inp=f"100644 blob {blob}\tESCAPED.py\n100644 blob {blob}\tTRUNCATED.txt\n".encode())
+        return g("mktree", inp=f"040000 tree {inner}\t..\n100644 blob {blob}\ta.py\n".encode())
+
+    def b868_dotgit(g, blob):
+        hooks = g("mktree", inp=f"100755 blob {blob}\tpost-checkout\n".encode())
+        dg = g("mktree", inp=f"040000 tree {hooks}\thooks\n".encode())
+        return g("mktree", inp=f"040000 tree {dg}\t.git\n100644 blob {blob}\ta.py\n".encode())
+    case("backlog #868 Phase 6 edges_at: a tree entry named `..` is refused by git — NOT RUN naming it, the file "
+         "beside the temporary directory keeps its bytes, and nothing is written there (R3-CL-H1)",
+         lambda: b868_evil(b868_dotdot), ("NOT RUN", True, "precious data\n", False))
+    case("backlog #868 Phase 6 edges_at: a tree entry named `.git` is refused by git too — NOT RUN",
+         lambda: b868_evil(b868_dotgit)[:2], ("NOT RUN", True))
+
+    # The repository is left as it was: the REAL index keeps its bytes and mtime, the status and the worktree list
+    # are unchanged, and no hook runs. The fixture stages one change and deletes one tracked file unstaged, so a
+    # layout written over the live tree, or into the real index, shows.
+    def b868_repo_state(r):
+        st = lambda *a: subprocess.run(["git", "-C", str(r), *a], capture_output=True, check=True).stdout  # noqa: E731
+        return st("status", "--porcelain"), st("worktree", "list", "--porcelain")
+
+    def b868_untouched():
+        r = world({"a.py": "import b\n", "b.py": "x = 1\n", "notes.txt": "n\n"})
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        (r / "a.py").write_text("import b\n# staged\n")
+        g("add", "a.py")
+        (r / "notes.txt").unlink()
+        state = b868_repo_state(r)                          # `status` may refresh the index; read it after
+        index = r / ".git" / "index"
+        before = (index.read_bytes(), index.stat().st_mtime_ns)
+        d = branch_edges(r, edge_pairs(r, tracked(r)), base="base")
+        return (b868_stale(d), (index.read_bytes(), index.stat().st_mtime_ns) == before,
+                b868_repo_state(r) == state)
+    case("backlog #868 Phase 6 edges_at: the REAL index is untouched (bytes and mtime), and the status and the "
+         "worktree list are the same after a call",
+         b868_untouched, (True, True, True))
+
+    def b868_no_hook():
+        hooks = Path(tempfile.mkdtemp(prefix="b868-hooks-"))
+        marker = hooks / "FIRED"
+        (hooks / "post-index-change").write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        (hooks / "post-index-change").chmod(0o755)
+        r = world({"a.py": "import b\n", "b.py": "x = 1\n"})
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        g("config", "core.hooksPath", str(hooks))
+        d = branch_edges(r, edge_pairs(r, tracked(r)), base="base")
+        return b868_stale(d), marker.exists()
+    case("backlog #868 Phase 6 edges_at: no hook runs — a `post-index-change` hook the repository configures "
+         "leaves no marker",
+         b868_no_hook, (True, False))
+
+    # Round 4 (R4-CX-B1, M1, L1): the plumbing runs against a THROWAWAY git directory with every `GIT_*` scrubbed and
+    # no system or global config, so no filter, hook or config of the repository or the user applies. Each world
+    # commits `*.py filter=evil`; the filter, wherever it is defined, would leave a marker IN THE SOURCE WORKTREE.
+    def b868_env(**changes):
+        """`os.environ` with `changes` applied (a None value unsets), restored by the caller from the returned copy."""
+        saved = dict(os.environ)
+        for k, v in changes.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        return saved
+
+    def b868_filtered(where):
+        r = world({"a.py": "import b\n", "b.py": "x = 1\n", ".gitattributes": "*.py filter=evil\n"})
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        marker, home = r / "FILTER-RAN", Path(tempfile.mkdtemp(prefix="b868-home-"))
+        smudge = f"[filter \"evil\"]\n\tsmudge = touch '{marker}'; cat\n"
+        pairs, before = edge_pairs(r, tracked(r)), sorted(p.name for p in r.iterdir())
+        changes = {}
+        if where == "repo":                             # the repository's own `.git/config`
+            g("config", "filter.evil.smudge", f"touch '{marker}'; cat")
+        elif where == "GIT_CONFIG_GLOBAL":              # a global config file the caller's environment names
+            (home / "global").write_text(smudge)
+            changes = {"GIT_CONFIG_GLOBAL": str(home / "global")}
+        else:                                           # the user's `~/.gitconfig`, no GIT_* naming it
+            (home / ".gitconfig").write_text(smudge)
+            changes = {"HOME": str(home), "XDG_CONFIG_HOME": None, "GIT_CONFIG_GLOBAL": None}
+        saved = b868_env(**changes)
+        try:
+            d = branch_edges(r, pairs, base="base")
+        finally:
+            b868_env(**{k: saved.get(k) for k in set(saved) | set(os.environ)})
+        return b868_stale(d), marker.exists(), sorted(p.name for p in r.iterdir()) == before
+    for b868_where in ("repo", "GIT_CONFIG_GLOBAL", "HOME"):
+        case(f"backlog #868 R4-CX-B1 edges_at: a smudge filter defined in {b868_where} config never runs — stale on "
+             f"base, no marker, and the source worktree holds the same files",
+             lambda w=b868_where: b868_filtered(w), (True, False, True))
+
+    def b868_other_repo():
+        r = world({"a.py": "import b\n", "b.py": "x = 1\n"})
+        o = world({"x.py": "import y\n", "y.py": "x = 1\n"})
+        for repo in (r, o):
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "b"],
+                           check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "branch", "base"], check=True, capture_output=True)
+        pairs = edge_pairs(r, tracked(r))
+        saved = b868_env(GIT_DIR=str(o / ".git"), GIT_WORK_TREE=str(o))
+        try:
+            d = branch_edges(r, pairs, base="base")
+        finally:
+            b868_env(**{k: saved.get(k) for k in set(saved) | set(os.environ)})
+        return b868_stale(d)
+    case("backlog #868 R4-CX-M1 branch_edges: an inherited GIT_DIR / GIT_WORK_TREE naming a SECOND repository does "
+         "not change the result — the supplied root is read, stale on base",
+         b868_other_repo, True)
+
+    def b868_link_then_missing():
+        r = world({"a.py": 'import subprocess\nsubprocess.run(["bash", "bin/t.sh"])\n', "b.py": "x = 'b868-L1'\n"})
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True).stdout.decode().strip()
+        b868_rel_dir(r, g)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        blob = g("rev-parse", "base:b.py")
+        (r / ".git" / "objects" / blob[:2] / blob[2:]).unlink()     # the checkout cannot read b.py's blob
+        d = branch_edges(r, edge_pairs(r, tracked(r)), base="base")
+        return ((d.startswith("NOT RUN: git"), "checkout-index" in d, "; NOTE: bin is a relative symlink to '../" in d)
+                if isinstance(d, str) else d)
+    case("backlog #868 R4-CX-L1 branch_edges: an escaping relative link plus a missing blob is NOT RUN from the "
+         "checkout, and the string still carries the link's NOTE",
+         b868_link_then_missing, (True, True, True))
+
+    def b868_alternates():
+        r = world({"a.py": "import b\n", "b.py": "x = 1\n"})
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        shared, linked = r.parent / f"{r.name}-shared", r.parent / f"{r.name}-linked"
+        subprocess.run(["git", "clone", "-q", "--shared", str(r), str(shared)], check=True, capture_output=True)
+        g("worktree", "add", "-q", str(linked), "base")
+        return (b868_stale(branch_edges(shared, edge_pairs(shared, tracked(shared)), base="origin/base")),
+                b868_stale(branch_edges(linked, edge_pairs(linked, tracked(linked)), base="base")),
+                (shared / ".git" / "objects" / "info" / "alternates").is_file(), (linked / ".git").is_file())
+    case("backlog #868 R4 edges_at: the throwaway reaches the objects of a `clone --shared` (the repository's OWN "
+         "alternates) and of a linked worktree (the common dir) — both stale on base",
+         b868_alternates, (True, True, True, True))
+
+    # r1 CL-L2: the DIAGNOSTIC OUTPUT at both call sites. A wrong pin's `got` carries the diff as its 4th element
+    # and a right one carries none; `print_renderer_note` prints the NOTE, and a note that raises prints a named
+    # CANNOT RUN line instead of killing the suite before case 1 (r1 CL-L3).
+    case("backlog #868 pin_verdict: a moved pin's 4th element is branch_edges' diff; the pin that matches has none",
+         lambda: (lambda r: (lambda pairs: (pin_verdict(r, pairs, (0, "0"), [], base="base")[3],
+                                            len(pin_verdict(r, pairs, pin_verdict(r, pairs, (0, "0"), [])[:2], [],
+                                                            base="base"))))(edge_pairs(r, tracked(r))))(
+             b868_repo(b868_unimport)),
+         ({"edges moved since the merge base with base": {"gained": [], "lost": ["c.py -> b.py"]}}, 3))
+
+    def b868_printed(fn):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            fn()
+        return buf.getvalue()
+
+    def b868_raises(root):
+        raise SyntaxError("invalid syntax (build-shipped-corpus.py, line 1)")
+    case("backlog #868 print_renderer_note: a root without the renderer prints the NOTE; a note that raises prints "
+         "a named CANNOT RUN line and returns",
+         lambda: (lambda r: (b868_printed(lambda: print_renderer_note(r)).startswith(
+                                 f"NOTE: {r / _corpus_builder().MARKDOWN_IT} is absent"),
+                             b868_printed(lambda: print_renderer_note(r, b868_raises))))(
+             Path(tempfile.mkdtemp()).resolve()),
+         (True, "CANNOT RUN: the renderer check could not run (SyntaxError: invalid syntax (build-shipped-corpus.py, "
+                "line 1)); decision 5's cases below say what they can, and every other case still runs.\n"))
+    case("backlog #868 renderer_note: a root without decision 5's renderer gets a NOTE naming it and backlog #869; "
+         "the same root once the renderer file exists gets None",
+         lambda: (lambda r: (lambda before: ((r / _corpus_builder().MARKDOWN_IT).parent.mkdir(parents=True),
+                                             (r / _corpus_builder().MARKDOWN_IT).write_text("x"),
+                                             (before.startswith(f"NOTE: {r / _corpus_builder().MARKDOWN_IT} is absent")
+                                              and "backlog #869" in before, renderer_note(r)))[-1])(
+             renderer_note(r)))(Path(tempfile.mkdtemp()).resolve()),
+         (True, None))
     case("a settings.json that does not parse is CANNOT RUN",
          lambda: refused(lambda: registered_hooks(world({".claude/settings.json": "{"}))).startswith("CANNOT RUN: cannot read .claude/settings.json:"),
          True)
@@ -3039,13 +3535,20 @@ def _self_test_body() -> int:
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
         # in neither side, 0 lost). A first pin of 353 was measured on the working tree mid-merge, where `git ls-files`
         # lists a conflicted file once per stage and counts its edges two or three times. Lost: 0.
-        live_set = lambda: sorted(f"{f} -> {e}" for f in tracked_py for e in exec_edges(REPO, f))  # noqa: E731
+        # ⟳ 2026-12-08 land-1208 (merge of fix-868-shipping-sets): 395 + 1 = 396 / 3f4d0f8f85c945aa. Gained, named by
+        # this case's own diagnostic against the merge base with origin/master: `ci-capacity.py` -> `check-run-hook.py`
+        # ONLY (T11 row 19 loads check-run-hook as a module to observe the launcher; land-1208's Phase 6 rebuild). Lost: 0.
+        pinned = (396, "3f4d0f8f85c945aa")
+        # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
+        # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
+        # "pre-existing on master" for want of them.
+        pin_got = lambda: pin_verdict(  # noqa: E731
+            REPO, edge_pairs(REPO, tracked_py), pinned,
+            [ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"), root=REPO)[1]
+             if "optional: " in ln])
         case("Phase 6: over every tracked `.py` the reader's edge SET is PINNED — the rewrite lost none and gained "
              "none — and `--closure` on the real declaration prints no `optional: ` line",
-             lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
-                 live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
-                                                  root=REPO)[1] if "optional: " in ln],),
-             (395, "846938e2da86df3b", []))
+             pin_got, (*pinned, []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
