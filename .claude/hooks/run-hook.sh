@@ -8,13 +8,18 @@
 # that checkout belongs to the project, $CLAUDE_PROJECT_DIR (backlog #829). When NO ancestor has `.git`, it uses
 # $CLAUDE_PROJECT_DIR.
 # BACKLOG #829: the walk only PROPOSES a checkout. It is used only when it IS the project dir, or when the PROJECT's
-# worktree registry (`git -C $CLAUDE_PROJECT_DIR worktree list`) lists it (one of the project's linked worktrees; r1
+# worktree registry (`git -C $CLAUDE_PROJECT_DIR worktree list -z`, each NUL-delimited field compared whole) lists it (one of the project's linked worktrees; r1
 # fold R1-CL-M1: a `.git` that merely POINTS at the project's repository is not listed). Any other repository (a
 # scratch clone, a submodule, a nested repo, a stray or broken `.git`) is never trusted: the PROJECT's copy runs.
-# Decided for the edges, each NEVER an unproven cwd's copy and never a block:
-#   - CLAUDE_PROJECT_DIR unset, empty, or relative (it would be read against the cwd): NOT RUN, exit 1, one stderr
-#     line (a usage-pace hook: its fixed JSON, exit 0), the same non-blocking NOT RUN as a missing hook (L5).
-#   - CLAUDE_PROJECT_DIR set but not a checkout (no `.git`, an exported copy): it is still the project; its copy runs.
+# THE CONTRACT (r2 fold): never NOT RUN where master (before backlog #829) runs a hook; a FOREIGN (unregistered)
+# checkout runs the PROJECT's copy by design — that is backlog #829's purpose, and it can run a different gate than
+# master ran there. Wherever nothing can be proven, the walked checkout keeps master's behaviour (its own copy).
+# Decided for the edges:
+#   - CLAUDE_PROJECT_DIR unset, empty, or relative (it would be read against the cwd; r2 fold R2-CX-H2): there is no
+#     usable project, so master's behaviour — the walked checkout's own copy — with one stderr warning. With no
+#     checkout around the cwd either, master's behaviour too (unset: NOT RUN; relative: read against the cwd).
+#   - CLAUDE_PROJECT_DIR absolute but not a checkout (no `.git`, an exported copy): it is still the project; its copy
+#     runs, and git is never asked — a usage-pace hook included (r2 fold R2-CX-M1: there is no main checkout to name).
 #   - a checkout git cannot read: decided by the registry like any other (r1 fold R1-CL-L1). Registered: its own
 #     copy (it is the project's worktree, as the 10-26 review decided). Not registered (a broken stray `.git`, a
 #     pruned worktree): the project's copy.
@@ -92,6 +97,8 @@ not_run() {
   echo "run-hook: NOT RUN $name — $1" >&2
   exit 1
 }
+# r2 fold R2-CX-M1: set when the hook's copy is an exported project's (no `.git`); never inherited from the environment.
+exported=
 # git, with no GIT_* variable from the session and a 5 s alarm (macOS has no `timeout`; SIGALRM survives the exec).
 git_clean() (
   for v in $(compgen -e); do case $v in GIT_*) unset "$v";; esac; done
@@ -127,29 +134,42 @@ else
   fi
   # Backlog #829: the walk only PROPOSES a checkout; the project ($CLAUDE_PROJECT_DIR) decides whether it is trusted.
   proj=${CLAUDE_PROJECT_DIR:-}
-  [ -n "$proj" ] || not_run "the cwd is in the checkout $root, but CLAUDE_PROJECT_DIR is unset, so that checkout is not proven to be the project's (backlog #829); the cwd's copy is never run unproven"
-  case $proj in /*) ;; *) not_run "CLAUDE_PROJECT_DIR ($proj) is not an absolute path, so it would be read against the cwd (backlog #829); the cwd's copy is never run unproven";; esac
+  case $proj in /*) projabs=1;; *) projabs=;; esac
   if [ -z "$root" ]; then
+    # No checkout contains the cwd: the project dir, exactly as before backlog #829.
     root=$proj
+    [ -z "$projabs" ] || [ -e "$proj/.git" ] || exported=1
+  elif [ -z "$projabs" ]; then
+    # r2 fold R2-CX-H2: no usable project (unset, empty, or relative, which would be read against the cwd), so nothing
+    # can be proven either way: master's behaviour, the walked checkout's own copy, with one warning — never NOT RUN.
+    echo "run-hook: WARNING $name — CLAUDE_PROJECT_DIR (${proj:-unset}) is not an absolute path, so $root is not proven the project's (backlog #829); its own copy runs, as before backlog #829" >&2
   else
     projp=$(cd "$proj" 2>/dev/null && pwd -P && echo .) || projp=
     projp=${projp%.}; projp=${projp%$'\n'}
     if [ "$root" != "$projp" ]; then
       if [ ! -e "$proj/.git" ]; then
         # The project is not a checkout (an exported copy): nothing can be its worktree, so its copy runs.
-        root=$proj
-      # Proven = the PROJECT's own worktree registry lists the walked checkout (r1 fold R1-CL-M1). A directory whose
-      # `.git` merely points at the project's repository (a gitdir file, a commondir, a symlink, a gitdir naming
-      # worktrees/W) is not in it: git writes the registry, a stray `.git` cannot. Matched as a whole NUL-separated
-      # field (as \001, since bash drops NUL), so nothing is parsed and a path with a newline still compares.
-      elif wl=$(set -o pipefail; git_clean -C "$proj" worktree list --porcelain -z 2>/dev/null | tr '\0' '\001' && echo .)
-      then
-        case $'\001'"${wl%.}" in *$'\001'"worktree $root"$'\001'*) ;; *) root=$proj;; esac
+        root=$proj; exported=1
       else
-        # r1 fold R1-CX-H1/H2: git could not answer (an error or the 5 s alarm), so nothing is proven either way. The
-        # walked checkout keeps the behaviour it had before backlog #829 (its own copy), with one warning: a failed
-        # lookup must never skip a gate that checkout would have run, nor run a different checkout's copy.
-        echo "run-hook: WARNING $name — git could not list the project's worktrees ($proj), so $root is not proven the project's; its own copy runs, as before backlog #829" >&2
+        # Proven = the PROJECT's own worktree registry lists the walked checkout (r1 fold R1-CL-M1). A directory whose
+        # `.git` merely points at the project's repository (a gitdir file, a commondir, a symlink, a gitdir naming
+        # worktrees/W) is not in it: git writes the registry, a stray `.git` cannot. r2 fold R2-CX-H1: each
+        # NUL-delimited field is read as itself and compared WHOLE — never translated to a byte a path may hold (a
+        # registered path containing `\001worktree /x\001` forged the field `worktree /x`). git's exit status is the
+        # LAST field (`rc=N`), since a process substitution hides it; a listing cut short (the 5 s alarm) cannot end
+        # in `rc=0`, because a partial field and the marker run together.
+        listed= last=
+        while IFS= read -r -d '' f; do
+          [ "$f" = "worktree $root" ] && listed=1
+          last=$f
+        done < <(git_clean -C "$proj" worktree list --porcelain -z 2>/dev/null; printf 'rc=%s\0' "$?")
+        if [ "$last" != rc=0 ]; then
+          # r1 fold R1-CX-H1/H2: git could not answer (an error or the 5 s alarm), so nothing is proven either way. The
+          # walked checkout keeps the behaviour it had before backlog #829 (its own copy), with one warning: a failed
+          # lookup must never skip a gate that checkout would have run, nor run a different checkout's copy.
+          echo "run-hook: WARNING $name — git could not list the project's worktrees ($proj), so $root is not proven the project's; its own copy runs, as before backlog #829" >&2
+        elif [ -z "$listed" ]; then root=$proj
+        fi
       fi
     fi
   fi
@@ -174,7 +194,9 @@ fi
 # ⚠ BOUNDS, stated (r3 M2): a layout git reads as a STANDALONE repository (a worktree's gitdir hand-given its own
 # objects/, r3 B2) runs that checkout's own copy, because that is git's answer; a symlinked or misnamed `.git` makes
 # its parent "main" exactly as git does (r1 C2); git's per-user config (~/.gitconfig) is still read.
-case $name in
+# r2 fold R2-CX-M1: an EXPORTED project (an absolute CLAUDE_PROJECT_DIR with no `.git`, chosen above) has no main
+# checkout to name, so git is never asked: the prefix makes no arm below match, and the project's copy runs.
+case ${exported:+exported-}$name in
   usage-pace-*|ci-capacity*)
     out=$(git_clean -C "$root" rev-parse --path-format=absolute --git-dir --git-common-dir --show-toplevel 2>/dev/null) \
       || usage_not_run "git cannot read the repository at $root (backlog #513)"
