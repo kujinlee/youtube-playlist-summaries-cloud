@@ -636,9 +636,11 @@ def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple
 # ⚠ It proves a PARTITION, not a CLASSIFICATION (r2, R2-CL-M1): it checks that each marked suite sits in exactly ONE
 # of NODE_SUITES and NODE_BINARY_ONLY, and cannot say WHICH. A real node suite moved into NODE_BINARY_ONLY passes every
 # case (measured r2: three such moves, each 74/74). Each NODE_BINARY_ONLY entry is a MEASURED claim (a clean clone
-# with no `node_modules`, 2026-12-08: all 16 agree) that the self-test does NOT re-check. A wrong entry is LOUD, not
-# silent: without `node_modules` that suite runs and reads RED (the original #869 false accusation), never a false
-# pass. An automatic re-check of the 16 without `node_modules` (~2 min) is filed, not built here.
+# with no `node_modules`, 2026-12-08: all 16 agree) that the self-test does NOT re-check. A wrong entry whose suite
+# reaches node on EVERY run is loud: without `node_modules` it runs and reads RED (the original #869 false
+# accusation). One that reaches node only on SOME path (an env var, a flag, a branch its self-test skips) can read
+# GREEN, a false pass (r3, R3-CX-L1: a suite needing jsdom only under an env var printed its declared count, rc 0).
+# An automatic re-check of the 16 without `node_modules` (~2 min) is filed, not built here; it shares that limit.
 # ⚠ The probe is PRESENCE, not integrity: an empty `package.json` counts as installed, so a package an interrupted
 # `npm ci` left half-extracted still runs its suites, which read RED. jsdom's own dependencies (check-plan-code
 # stages about 20) are not probed at all.
