@@ -427,8 +427,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs)",
-        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only)"
+        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs,\n",
+        "audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only,\n"
       ]
     ],
     "expect": [
@@ -458,5 +458,72 @@
       ]
     ],
     "expect": "⭐ a suite that exits 4 is CANNOT RUN (exit 2), naming NOT RUN and its count (explain wave 1 Task 8)"
+  },
+  {
+    "name": "backlog #869: node suites run even without node_modules (the false-red accusation returns)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    if (root / \"node_modules\").is_dir():\n",
+        "    if True:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules ABSENT: the node suite is NOT RUN by name, never run and never red (backlog #869)"
+    ]
+  },
+  {
+    "name": "backlog #869: node suites are skipped even WITH node_modules (the node half never checked)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        return names, []\n",
+        "        return [n for n in names if n not in node_suites], []\n"
+      ]
+    ],
+    "expect": [
+      "node_modules PRESENT: the node suite runs and is judged like any other"
+    ]
+  },
+  {
+    "name": "backlog #869: the skipped node half is dropped, not reported (a silent pass)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    cannot.extend(not_run)\n",
+        "    pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules ABSENT: the node suite is NOT RUN by name, never run and never red (backlog #869)",
+      "…and the whole run still exits 2 (NOT RUN), never a pass"
+    ]
+  },
+  {
+    "name": "backlog #869: the Python half is skipped too (loses its verdict)",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    return ([n for n in names if n not in node_suites],\n",
+        "    return ([],\n"
+      ]
+    ],
+    "expect": [
+      "⭐ node_modules ABSENT: the node suite is NOT RUN by name, never run and never red (backlog #869)",
+      "…and the Python half keeps its verdict: a drifting Python suite is still a problem, by name"
+    ]
+  },
+  {
+    "name": "backlog #869: main never hands NODE_SUITES to the audit",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                             node_suites=NODE_SUITES)\n",
+        "                             node_suites=frozenset())\n"
+      ]
+    ],
+    "expect": [
+      "`main` hands NODE_SUITES to the audit (backlog #869)"
+    ]
   }
 ]

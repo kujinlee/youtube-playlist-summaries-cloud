@@ -55,7 +55,10 @@ FAILS IF
   * a child prints no parseable `N/M … passed` line  -> exit 2, CANNOT RUN, never a pass;
   * a child times out (its whole process group is killed), is killed by a signal even after
     printing a passing count, or the check of one crashes inside the pool -> exit 2, CANNOT RUN;
-    the red suites are still printed alongside.
+    the red suites are still printed alongside;
+  * `node_modules` is absent (a fresh worktree, backlog #869) -> the suites in `NODE_SUITES` are NOT RUN,
+    by name, and exit 2; every other suite still runs and keeps its verdict, so a red Python suite is
+    still printed. A node suite run without `node_modules` reads RED, which accused healthy suites.
 
 SCOPED MODE — THE LOCAL GATE (backlog #402)
 --------------------------------------------
@@ -91,7 +94,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 62 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 68 cases
 """
 from __future__ import annotations
 
@@ -609,8 +612,37 @@ def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple
     return ("problem", f"{name}: {why}") if why else None
 
 
+# ── the node half (backlog #869) ────────────────────────────────────────────────────────────────
+# The pinned suites whose `--self-test` needs this checkout's `node_modules` (typescript, markdown-it, jsdom).
+# MEASURED 2026-12-08 on a clean clone with no `node_modules`: these five went RED (exit 1) — read as "its own
+# cases are red", a false accusation — and all four that could finish went green once the main checkout's
+# `node_modules` was linked in. A fresh worktree has none, so without this set every branch-local full run
+# accused five healthy suites.
+# ⚠ STATED BOUND: a NEW suite that needs node and is not listed here is still run when `node_modules` is absent,
+# and reads RED — loud, never a pass; add it here. A missing `node` BINARY is not detected here.
+NODE_SUITES = frozenset({
+    "build-shipped-corpus.py",
+    "check-paid-caller-arrival.py",
+    "check-plan-code.py",
+    "check-shipping-sets.py",
+    "transcript_browser.py",
+})
+
+
+def node_half(root: Path, names: list[str], node_suites: frozenset[str]) -> tuple[list[str], list[str]]:
+    """(names to run, CANNOT RUN reasons). With `root/node_modules` present every name runs; absent, the
+    node suites are NOT RUN, by name, and only the rest run — so the Python half keeps its verdict."""
+    if (root / "node_modules").is_dir():
+        return names, []
+    skipped = [n for n in names if n in node_suites]
+    return ([n for n in names if n not in node_suites],
+            [f"{n}: needs `node_modules`, absent at {root / 'node_modules'} — the node half is NOT RUN "
+             f"(run `npm ci`, or link the main checkout's). NOT CHECKED." for n in skipped])
+
+
 def audit(root: Path, pinned: frozenset[str], count_drift, child_env,
-          only: frozenset[str] | None = None, jobs: int = 1, run=None) -> tuple[list[str], list[str]]:
+          only: frozenset[str] | None = None, jobs: int = 1, run=None,
+          node_suites: frozenset[str] = frozenset()) -> tuple[list[str], list[str]]:
     """(problems, cannot_run). Kept separate so a cannot-run is never reported as a pass.
 
     `only` scopes which suites RUN; the population ratchet always covers every script. `jobs`
@@ -633,6 +665,8 @@ def audit(root: Path, pinned: frozenset[str], count_drift, child_env,
             return check_one(root / "scripts" / name, child_env(Path(td)), count_drift, run)
 
     names = sorted(pinned & found if only is None else pinned & found & only)
+    names, not_run = node_half(root, names, node_suites)
+    cannot.extend(not_run)
     for outcome in run_suites(names, job, jobs):
         if outcome is not None:
             (problems if outcome[0] == "problem" else cannot).append(outcome[1])
@@ -755,6 +789,8 @@ def report(problems: list[str], cannot: list[str]) -> int:
         for p in problems:
             print(f"  ✗ {p}")
     if cannot:
+        if not problems:
+            print("every suite that ran agrees with its declared count — but not every suite ran:", flush=True)
         print("CANNOT RUN — a declared count could not be read. Treat these as NOT CHECKED:\n",
               file=sys.stderr)
         for c in cannot:
@@ -796,7 +832,8 @@ def main(argv: list[str] | None = None) -> int:
     scope = ("" if only is None else
              " (scope: --only)" if args.only else f" (scope: --changed against {args.base})")
 
-    problems, cannot = audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs)
+    problems, cannot = audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs,
+                             node_suites=NODE_SUITES)
 
     rc = report(problems, cannot)
     if rc:
@@ -1103,6 +1140,45 @@ def _self_test_body() -> int:
         check("a suite that cannot START is CANNOT RUN, never a pass",
               any(c.startswith("h2.py: the check itself crashed") for c in cannot), True)
 
+    # ── backlog #869: the node half is NOT RUN without `node_modules`; the Python half keeps its verdict ──
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "scripts").mkdir()
+        decl = '"""x\n\n    --self-test  # 1 cases\n"""\n'
+        for n in ("n.py", "p.py"):
+            (root / "scripts" / n).write_text(decl)
+        pinned, ran = frozenset({"n.py", "p.py"}), []
+
+        def node_run(printed: str):
+            def fake(script: Path, env):
+                ran.append(script.name)
+                # The node suite, run without node, is RED — what a fresh worktree saw (measured).
+                return (1, "0/1 passed") if script.name == "n.py" else (0, printed)
+            return fake
+        problems, cannot = audit(root, pinned, cd, pc.child_env, run=node_run("1/1 passed"),
+                                 node_suites=frozenset({"n.py"}))
+        check("⭐ node_modules ABSENT: the node suite is NOT RUN by name, never run and never red (backlog #869)",
+              (problems, [c.split(":")[0] for c in cannot], "NOT RUN" in "".join(cannot), sorted(ran)),
+              ([], ["n.py"], True, ["p.py"]))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            absent_rc = report(problems, cannot)
+        check("…and the whole run still exits 2 (NOT RUN), never a pass", absent_rc, 2)
+        ran.clear()
+        problems, cannot = audit(root, pinned, cd, pc.child_env, run=node_run("2/2 passed"),
+                                 node_suites=frozenset({"n.py"}))
+        check("…and the Python half keeps its verdict: a drifting Python suite is still a problem, by name",
+              ([p.split(":")[0] for p in problems], [c.split(":")[0] for c in cannot]), (["p.py"], ["n.py"]))
+        (root / "node_modules").mkdir()
+        ran.clear()
+        problems, cannot = audit(root, pinned, cd, pc.child_env, run=node_run("1/1 passed"),
+                                 node_suites=frozenset({"n.py"}))
+        check("node_modules PRESENT: the node suite runs and is judged like any other",
+              (sorted(ran), [p.split(":")[0] for p in problems], cannot), (["n.py", "p.py"], ["n.py"], []))
+    check("every NODE_SUITES name is pinned in POPULATION (a stale name would skip nothing, silently)",
+          sorted(NODE_SUITES - POPULATION), [])
+
     # ── PR #487 r1: a run that could not complete, and what `main` reports ──
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -1185,8 +1261,11 @@ def _self_test_body() -> int:
     # `main`'s own wiring: the audit and the plan-code import are replaced, the core count fixed.
     seen_jobs: list[int] = []
 
-    def fake_audit(root, pinned, count_drift, child_env, only=None, jobs=1, run=None):
+    seen_node: list[frozenset[str]] = []
+
+    def fake_audit(root, pinned, count_drift, child_env, only=None, jobs=1, run=None, node_suites=frozenset()):
         seen_jobs.append(jobs)
+        seen_node.append(node_suites)
         return [], []
     import types
     saved = (globals()["audit"], globals()["_load_plan_code"], os.cpu_count)
@@ -1198,6 +1277,7 @@ def _self_test_body() -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             rc = main(["--jobs", "3"])
         check("`main` passes --jobs through to the pool", (rc, seen_jobs), (0, [3]))
+        check("`main` hands NODE_SUITES to the audit (backlog #869)", seen_node, [NODE_SUITES])
         seen_jobs.clear()
         code = None
         with contextlib.redirect_stderr(io.StringIO()):
