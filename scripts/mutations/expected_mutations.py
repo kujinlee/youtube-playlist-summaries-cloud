@@ -1365,7 +1365,10 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-08, backlog #870, 109 -> 117: append-only logs count only the branch's own lines
     #   (+8: the `logs` clear in `round_tail`, both subset arms, both master sides, the path filter,
     #   the overlay read, the base passed through the gatherer).
-    "scripts/check-review-recorded.py": 117,
+    # ⟳ 2026-12-08, backlog #870 r1 fold, 117 -> 119: the log becomes a MULTISET against ONE master
+    #   side (the merge base). -1 (the base side is gone); the three subset arms re-anchored; +3:
+    #   the set-for-multiset read, the mode check, the unreadable merge base.
+    "scripts/check-review-recorded.py": 119,
     # ⟳ 2026-09-14, r11: this file JOINS the manifest — R4 widened-debt 8 -> 7, removed from
     # `WIDENED_MANIFEST_DEBT` in this same commit, which that rule requires as an identity and not
     # a ceiling. It is the producer half of the mechanism the file above consumes, and it had gone
