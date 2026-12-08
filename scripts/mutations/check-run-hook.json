@@ -665,11 +665,11 @@
     ]
   },
   {
-    "name": "land-1208 r1 fold (R1-CX-H1): the alarm each git call is handed is never compared (ALARM829 reads nothing)",
+    "name": "land-1208 Phase 6 (R1-CX-H1): the corpus-wide invariant is never compared (no call is held to its bound)",
     "file": "scripts/check-run-hook.py",
     "edits": [
       [
-        "        if c.alarm_log is not None:\n            got, want = got + (alarms_called(c.alarm_log),), want + (c.want_alarms,)\n",
+        "        if timed:\n            got, want = got + (call_faults(calls),), want + ([],)\n",
         "        if False:\n            pass\n"
       ]
     ],
@@ -678,29 +678,42 @@
     ]
   },
   {
-    "name": "land-1208 r2 fold (R2-CL-M1): ALARM829 runs without the alarm recorder (nothing records what perl arms)",
+    "name": "land-1208 Phase 6: the `worktree list` call is held to CLEAN_S (5 s), not REGISTRY_S (1 s)",
     "file": "scripts/check-run-hook.py",
     "edits": [
       [
-        "             extra=p[\"alarmenv\"], alarm_log=p[\"alarmlog\"], want_alarms=([\"1\"], [\"5\"])),",
-        "             extra={}, alarm_log=p[\"alarmlog\"], want_alarms=([\"1\"], [\"5\"])),"
+        "            if not 1 <= secs <= (REGISTRY_S if call_kind(argv) == \"registry\" else CLEAN_S)]",
+        "            if not 1 <= secs <= CLEAN_S]"
       ]
     ],
     "expect": [
-      "⭐ land-1208 r1 fold (R1-CX-H1): a usage hook in a project worktree: the registry lookup is armed at registry_alarm_s (1 s), exactly once, and backlog #513's lookups keep clean_alarm_s (5 s) — read off the alarm perl ARMS (R2-CL-M1), never the argument it is handed, never a clock"
+      "mutant n4g the registry lookup goes through git_clean (the 5 s alarm) is killed"
     ]
   },
   {
-    "name": "land-1208 r2 fold (R2-CL-M1): the recorder's own check never reports a recorder that records nothing",
+    "name": "land-1208 Phase 6: the timer fake's own check never reports a fake that logs nothing (every world would read no call)",
     "file": "scripts/check-run-hook.py",
     "edits": [
       [
-        "    if r.returncode != 0 or got != \"3\\tgit probe\\n0\\tgit probe\\n\":\n",
+        "    if got != [[(3, \"--version\")], [(0, \"--version\")]]:\n",
         "    if False:\n"
       ]
     ],
     "expect": [
-      "R2-CL-M1 the alarm recorder records the alarm perl ARMS; a module that replaces nothing is a fault"
+      "Phase 6: the timer fake logs the alarm perl ARMED (3 s, 0 when ignored); a fake that never logs is a named fault"
+    ]
+  },
+  {
+    "name": "land-1208 Phase 6: a git call owed and never logged is counted as observed (CANNOT RUN becomes a short pass)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    return (calls if len(calls) >= owed else None), tries, res\n",
+        "    return calls, tries, res\n"
+      ]
+    ],
+    "expect": [
+      "Phase 6: a git call owed and never logged re-runs 3 times, then is CANNOT RUN (None); logged, it is read once; a 30 s reading is not re-run and is a fault"
     ]
   }
 ]

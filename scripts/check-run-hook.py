@@ -48,8 +48,7 @@ against the hooks directory) is run too, so special-casing one real name is caug
 ⟳ backlog #513 r3 (Phase 6, `docs/reviews/architecture-review-2026-11-20-usage-hook-launcher.md`): GIT NAMES THE MAIN
 CHECKOUT. The r1/r2 hand-parsing of `.git` files and `commondir` (and its mutants u2–u7, c1a–c1g, r2a–r2g) is
 deleted; the launcher asks `git rev-parse` with every GIT_* unset and a 5 s alarm (clean_alarm_s; backlog #829's registry
-lookup has its own 1 s, registry_alarm_s, land-1208 r1 R1-CX-H1, case ALARM829, mutants n4f–n4j; r2 R2-CL-M1
-records the alarm perl ARMS, through PERL5OPT). Every r1–r3 input is still a case
+lookup has its own 1 s, registry_alarm_s, land-1208 r1 R1-CX-H1, mutants n4f–n4j). Every r1–r3 input is still a case
 with git's answer: the r1/r2 broken layouts are NOT RUN with "git cannot read", NOCDOBJ, OTHER and r3's B2 now RUN
 the copy git names, and r3's C1 (wB), M1 (separate git dir, submodule at worktrees/x) and M3 (bare, submodule and
 separate-git-dir worktrees) are cases over real git layouts, with precondition rows read from git itself. Four
@@ -75,6 +74,24 @@ as master did, never NOT RUN (R2-CX-H2: a registered worktree whose gate exits 2
 runs its copy without git ever being called (R2-CX-M1: a PATH shim that records every call). Mutants n8–n10; n5/n6
 replaced (an unset project now keeps master's behaviour by design).
 
+⟳ land-1208 Phase 6 (`docs/reviews/architecture-review-2026-12-08-land-1208-launcher-checks.md`): WHAT THE LAUNCHER
+DOES, never what its text says. A fake git first on PATH (TIMER_FAKE: perl's own alarm(0), re-armed at once; an
+ignored or blocked SIGALRM reads 0) logs the seconds each call was started with, then execs the real git. Every world
+that names no PATH of its own runs with it, and every call it logs is held to its bound, corpus-wide: `worktree list`
+1 ≤ read ≤ 1, every other call 1 ≤ read ≤ 5 (call_faults). Worlds that owe calls count them (want_calls): ALARM829
+(usage route from a project worktree: registry, clean, clean), ALARM829REG (a gate there: registry), CI3 (a
+--separate-git-dir project, the ci route's worst layout: 3) and CI2 (an ordinary checkout: 2). T11 row 19 in
+ci-capacity.py takes its launcher term from the same observation (ci_route_calls, call_charge). The PERL5OPT recorder,
+and the text reads it replaced, are deleted; the r1–r3 fixtures that fooled them are launcher mutants p6a–p6h.
+  ⚠ BOUNDS of the observation, stated: (1) a path no world drives is not observed; (2) the fake STANDS IN for git, so
+  what is read is the timer git would inherit, not how long git runs; (3) time the launcher spends outside git is not
+  measured; (4) a kill that is not a timer (a watchdog, a wrapper's own sleep-and-kill) reads as 0, an unarmed call;
+  (5) an ignored SIGALRM reads 0, so it is red, though perl's alarm then kills nothing; (6) FLAKES: a call owed and not
+  logged re-runs, up to OBSERVE_TRIES (3), then is CANNOT RUN (exit 2), never a pass; a reading ABOVE its bound is red
+  at once, never re-run — a bound is never widened to fix a flake; no perl is CANNOT RUN. (7) CLEAN_FLOOR (2): load
+  only LOWERS a reading, so in a world that owes calls a 5 s call read below 2 re-runs, and low in every run is red
+  (n4h: a 5 s call armed at 1 s, which the 1 ≤ read ≤ 5 bound alone cannot see); the corpus-wide bound stays 1–5.
+
 WHAT WOULD MAKE THIS FAIL (its falsifier): a world whose exit code, hook file or output streams differ
 from the review's table, or a mutant whose named world stays green.
 
@@ -85,7 +102,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 242 cases
+    python3 scripts/check-run-hook.py --self-test  # 256 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -588,6 +605,7 @@ def build_r3(x: Path, main: Path, w: World) -> None:
     # r3 M1: a main checkout whose SEPARATE git dir sits at a …/worktrees/<name> path, and a submodule at worktrees/x.
     p["mK"] = x / "mK"
     put(p["mK"] / ".claude/hooks" / USAGE, PROBE)
+    put(p["mK"] / ".claude/hooks" / CI_PROBE, PROBE)   # land-1208 Phase 6: case CI3, the ci route's three-call layout
     (x / "gitdirs/worktrees").mkdir(parents=True)
     git(x, "init", "-q", f"--separate-git-dir={x / 'gitdirs/worktrees/proj'}", str(p["mK"]))
     git(p["mK"], "add", "-A")
@@ -685,24 +703,18 @@ def build_829_fold(x: Path, main: Path, w: World) -> None:
                                      f'exec {q} "$@"\n')
     put(x / "fakebin-walkfail/git", '#!/bin/sh\ncase " $* " in *" worktree "*) exit 128;; *" --git-dir "*) ;;\n'
                                      f'  *" --show-toplevel "*) exit 128;; esac\nexec {q} "$@"\n')
-    # r2 fold R2-CX-M1: a git that RECORDS every call (then answers as git), so a case can assert git was never asked.
-    p["gitlog"] = x / "git-calls.log"
-    put(x / "fakebin-record/git", f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(p["gitlog"]))}\nexec {q} "$@"\n')
-    for k in ("fail", "projfail", "walkfail", "record"):
+    for k in ("fail", "projfail", "walkfail"):
         p[f"fakebin-{k}"] = x / f"fakebin-{k}"
         subprocess.run([str(x / f"fakebin-{k}/git"), "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=120)
-    p["gitlog"].unlink(missing_ok=True)
-    # land-1208 r1 fold R1-CX-H1, r2 fold R2-CL-M1: the REAL perl runs, and a module on PERL5OPT (the launcher unsets
-    # only GIT_*) records each alarm perl ARMS — never the argument it is handed — with the git arguments, so a case
-    # reads each git call's alarm without timing anything (the machine has run at load ~230). No perl, or a recorder
-    # that does not see perl's own `alarm`, is CANNOT RUN, never a pass.
-    rperl = shutil.which("perl")
-    if rperl is None:
-        raise CannotRun("no perl on PATH, so the alarm each git call is ARMED with cannot be read")
-    p["alarmlog"] = x / "alarm-calls.log"
-    p["alarmenv"] = alarm_recorder(x / "perl-alarm", p["alarmlog"])
-    why = alarm_recorder_fault(rperl, p["alarmenv"])
+    # land-1208 Phase 6: the timer fake (TIMER_FAKE), first on PATH in every world that names no PATH of its own. It
+    # logs each call's armed seconds to `gitlog`, so a case also asserts git was never asked (r2 fold R2-CX-M1: the log
+    # stays absent). No perl, or a fake that cannot read the timer perl armed, is CANNOT RUN, never a pass.
+    rperl = find_perl()
+    p["gitlog"] = x / "git-calls.log"
+    p["fakebin-timer"] = x / "fakebin-timer"
+    timer_fake(p["fakebin-timer"] / "git", p["gitlog"], real, rperl)
+    why = timer_fake_fault(rperl, p["fakebin-timer"] / "git", p["gitlog"])
     if why is not None:
         raise CannotRun(why)
     # r2 fold R2-CX-M1: the exported project (no .git) carries a usage hook, which must run without git.
@@ -739,53 +751,137 @@ def git_main_worktree(cwd: Path) -> str | None:
 NOT_RAN = None
 
 
-ALARM_MODULE = "AlarmRecorder829"
+# land-1208 Phase 6 (docs/reviews/architecture-review-2026-12-08-land-1208-launcher-checks.md): the launcher is judged by
+# what it DOES. A fake `git`, first on PATH, reads the timer the launcher's perl left armed on it (a pending alarm
+# survives exec) with perl's BUILTIN alarm(0), re-arms it, logs `<seconds>\t<argv>` and then answers as the real git.
+# An ignored or blocked SIGALRM is logged as 0: such an alarm bounds nothing. Its settings are written INTO the file,
+# because launch() keeps only ENV_ALLOW and the launcher unsets every GIT_* name. No Time::HiRes (not in perl-base).
+TIMER_FAKE = """#!{perl}
+use POSIX qw(sigprocmask SIG_BLOCK SIGALRM);
+my $left = alarm(0); alarm($left) if $left;
+my $old = POSIX::SigSet->new; sigprocmask(SIG_BLOCK, POSIX::SigSet->new, $old);
+$left = 0 if ($SIG{{ALRM}} // '') eq 'IGNORE' or $old->ismember(SIGALRM);
+open(my $fh, '>>', {log}) or exit 99; print $fh "$left\\t@ARGV\\n"; close $fh;
+exec {{{real}}} {real}, @ARGV;
+"""
+# INDEPENDENT literals (never read from run-hook.sh): the seconds each kind of launcher git call may be armed with.
+REGISTRY_S, CLEAN_S = 1, 5
+# A 5 s call read below this was armed lower (n4h). Load only LOWERS a reading, by the delay between perl's alarm and
+# the fake's read (measured worst 0.95 s, a first exec at load 85), so a low reading RE-RUNS like a missing one; only
+# a reading low in every run is red.
+CLEAN_FLOOR = 2
+OBSERVE_TRIES = 3
 
 
-def alarm_recorder(libdir: Path, log: Path) -> dict[str, str]:
-    """The environment that makes perl record every alarm it ARMS to `log` (land-1208 r2 fold R2-CL-M1).
-
-    `CORE::GLOBAL::alarm` is replaced before the `-e` text compiles (PERL5OPT's -M runs first), so the launcher's
-    `alarm shift` calls the recorder, which appends `<seconds armed>\t<@ARGV>` and then arms the real alarm."""
-    put(libdir / f"{ALARM_MODULE}.pm",
-        f"package {ALARM_MODULE};\n"
-        "BEGIN {\n"
-        "  *CORE::GLOBAL::alarm = sub (;$) {\n"
-        "    my $s = @_ ? $_[0] : $_;\n"
-        "    if (open(my $fh, '>>', $ENV{ALARM829_LOG})) { print $fh \"$s\\t@ARGV\\n\"; close $fh; }\n"
-        "    return CORE::alarm($s);\n"
-        "  };\n"
-        "}\n1;\n")
-    return {"PERL5LIB": str(libdir), "PERL5OPT": f"-M{ALARM_MODULE}", "ALARM829_LOG": str(log)}
+def _perl_str(s: str) -> str:
+    return "'" + s.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
-def alarm_recorder_fault(rperl: str, env: dict[str, str]) -> str | None:
-    """None when perl, run as the launcher runs it, records the alarm it ARMS (3, not the 9 it is handed) to the
-    recorder's log (env ALARM829_LOG); else why."""
-    log = Path(env["ALARM829_LOG"])
+def find_perl(path: str | None = None) -> str:
+    """perl on PATH, or CannotRun: without perl the timer a git call is armed with cannot be read."""
+    perl = shutil.which("perl", path=path)
+    if perl is None:
+        raise CannotRun("no perl on PATH, so the timer each launcher git call is armed with cannot be read")
+    return perl
+
+
+def timer_fake(fake: Path, log: Path, real_git: str, perl: str) -> None:
+    """Write the timer-reading fake git to `fake` (its log and the real git baked in), and run it once: macOS checks
+    a new executable on its first exec (measured 0.4–0.9 s), longer than the registry lookup's 1 s alarm under load."""
+    put(fake, TIMER_FAKE.format(perl=perl, log=_perl_str(str(log)), real=_perl_str(real_git)))
+    subprocess.run([str(fake), "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=120)
     log.unlink(missing_ok=True)
-    r = subprocess.run([rperl, "-e", "shift; alarm 3; alarm 0", "9", "git", "probe"], env={**base_env(), **env},
-                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+
+
+def read_calls(log: Path) -> list[tuple[int, str]]:
+    """[(seconds the call was armed with, its arguments)] from a timer fake's log; no log is no calls."""
     try:
-        got = log.read_text()
+        text = log.read_text()
     except OSError:
-        got = None
+        return []
+    out = []
+    for ln in text.splitlines():
+        secs, _, argv = ln.partition("\t")
+        out.append((int(secs) if secs.isdigit() else -1, argv))
+    return out
+
+
+def call_kind(argv: str) -> str:
+    return "registry" if " worktree list " in f" {argv} " else "clean"
+
+
+def call_faults(calls: list[tuple[int, str]]) -> list[str]:
+    """Every call outside its bound: `worktree list` 1 ≤ read ≤ REGISTRY_S, every other 1 ≤ read ≤ CLEAN_S. 0 is an
+    unarmed call (no alarm, a fork, a bare git, an ignored SIGALRM); above the bound it was armed higher."""
+    return [f"{secs} s: git {argv}" for secs, argv in calls
+            if not 1 <= secs <= (REGISTRY_S if call_kind(argv) == "registry" else CLEAN_S)]
+
+
+def call_charge(calls: list[tuple[int, str]]) -> int:
+    """The seconds these calls can spend before the hook starts: each charged its kind's bound. A reading is never
+    above what perl armed and only loses time to load (5 s can read 4), so the bound, held by call_faults, is the
+    charge: summing readings would let load lower the worst case."""
+    return sum(REGISTRY_S if call_kind(a) == "registry" else CLEAN_S for _, a in calls)
+
+
+def low_reads(calls: list[tuple[int, str]]) -> list[str]:
+    return [f"{secs} s: git {argv}" for secs, argv in calls if call_kind(argv) == "clean" and secs < CLEAN_FLOOR]
+
+
+def observe_calls(run, log: Path, owed: int, tries: int = OBSERVE_TRIES):
+    """(calls, runs, the last run's result). A run that logs fewer than `owed` calls, or a 5 s call read under
+    CLEAN_FLOOR, runs again, up to `tries` times. Still short: calls is None — CANNOT RUN, never a pass and never a
+    count of zero. Still low: the calls, and the low reading is red. A reading ABOVE its bound is never re-run."""
+    calls: list[tuple[int, str]] = []
+    res = None
+    for n in range(1, tries + 1):
+        log.unlink(missing_ok=True)
+        res = run()
+        calls = read_calls(log)
+        if len(calls) >= owed and not low_reads(calls):
+            return calls, n, res
+    return (calls if len(calls) >= owed else None), tries, res
+
+
+def timer_fake_fault(perl: str, fake: Path, log: Path) -> str | None:
+    """None when the fake, exec'd by perl as the launcher execs git, logs the 3 s perl ARMED and 0 under an ignored
+    SIGALRM; else why (CANNOT RUN: a fake that cannot read the timer would make every world read 0)."""
+    got = []
+    for setup in ("", "$SIG{ALRM} = 'IGNORE'; "):
+        log.unlink(missing_ok=True)
+        subprocess.run([perl, "-e", setup + "alarm shift; exec @ARGV or exit 127", "3", str(fake), "--version"],
+                       env=base_env(), stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        got.append(read_calls(log))
     log.unlink(missing_ok=True)
-    if r.returncode != 0 or got != "3\tgit probe\n0\tgit probe\n":
-        return (f"perl's alarm recorder did not record the alarm perl armed (rc {r.returncode}, log {got!r}, "
-                f"stderr {r.stderr.strip()[:200]!r}), so the alarm each git call is ARMED with cannot be read")
+    if got != [[(3, "--version")], [(0, "--version")]]:
+        return (f"the timer fake git did not log the alarm perl armed (3 s, then 0 with SIGALRM ignored): it logged "
+                f"{got!r}, so the timer each launcher git call is armed with cannot be read")
     return None
 
 
-def alarms_called(log: Path) -> tuple:
-    """(alarm of each `worktree list` git call, sorted set of every other git call's alarm), from the alarm recorder's log."""
-    try:
-        rows = [ln.split("\t", 1) for ln in log.read_text().splitlines()]
-    except OSError:
-        return ("no alarm log",)
-    reg = [a for a, argv in rows if " worktree list " in f" {argv} "]
-    other = sorted({a for a, argv in rows if " worktree list " not in f" {argv} "})
-    return reg, other
+CI_ROUTE_HOOK = "ci-capacity-post.sh"
+
+
+def ci_route_calls(scratch: Path, launcher: Path, separate: bool = True):
+    """(calls, runs) the launcher's ci-capacity route makes for CI_ROUTE_HOOK, observed through the timer fake in a
+    project built here: with `separate`, a `--separate-git-dir` project (its common dir is not named .git, so the route
+    asks git for the owner too: 3 calls, the worst layout); else an ordinary checkout (2). calls None = CANNOT RUN."""
+    real_git = shutil.which("git")
+    if real_git is None:
+        raise CannotRun("no git on PATH")
+    perl = find_perl()
+    proj = scratch / "ci-route-proj"
+    put(proj / ".claude/hooks" / CI_ROUTE_HOOK, "#!/bin/bash\ncat >/dev/null\nexit 0\n")
+    sep = [f"--separate-git-dir={scratch / 'ci-route-gitdir'}"] if separate else []
+    git(scratch, "init", "-q", *sep, str(proj))
+    (proj / LAUNCHER_REL).write_text(launcher.read_text())
+    log = scratch / "ci-route-calls.log"
+    timer_fake(scratch / "ci-route-bin/git", log, real_git, perl)
+    path = f"{scratch / 'ci-route-bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+    calls, runs, _ = observe_calls(
+        lambda: launch(proj, str(proj), [CI_ROUTE_HOOK], {"PATH": path}, scratch / "ci-route-out"), log, 3 if separate else 2)
+    return calls, runs
 
 
 @dataclass
@@ -803,8 +899,10 @@ class Case:
     stdin: str = PAYLOAD          # backlog #811 Task 5: the hook input (row 25 gives a PreToolUse JSON)
     want_err_lines: int | None = None   # backlog #811 Task 5 r1 fold: how many lines stderr holds, exactly
     no_call_log: Path | None = None     # backlog #829 r2 fold R2-CX-M1: a file a PATH shim writes on ANY call; must stay absent
-    alarm_log: Path | None = None       # land-1208 r1 R1-CX-H1 / r2 R2-CL-M1: the alarm recorder's log; want_alarms is read off it
-    want_alarms: tuple | None = None    # (alarms of the `worktree list` calls, the set of every other git call's alarms)
+    # land-1208 Phase 6: the launcher git calls this route OWES, in order, each "registry" (`worktree list`) or "clean";
+    # observed through the timer fake (observe_calls: a short log re-runs, then CANNOT RUN). None: not counted, though
+    # every call it makes is still held to its bound (call_faults), in every world that names no PATH of its own.
+    want_calls: tuple[str, ...] | None = None
 
 
 def cases(w: World) -> list[Case]:
@@ -937,6 +1035,10 @@ CI27 = ("P17 r1 fold CX-B1 (backlog #811): the same cwd with CLAUDE_PROJECT_DIR 
         "stdout empty, the scratch copy not run")
 CI28 = ("P17 r2 fold R2-CX-B1 (backlog #811): cwd at that scratch repository's root with CLAUDE_PROJECT_DIR=. (relative): "
         "exit 1, ONE stderr line, NOT RUN, stdout empty, the scratch copy not run")
+CI3 = ("⭐ land-1208 Phase 6 (row 19's world): a ci-capacity hook in a --separate-git-dir project (its common dir is not "
+       "named .git) makes THREE git calls, each read at 2–5 s: the route's worst layout")
+CI2 = ("land-1208 Phase 6: a ci-capacity hook in an ordinary checkout makes TWO git calls, each read at 2–5 s, so the "
+       "three-call layout is the larger one")
 
 
 def ci_hook_json(command: str) -> str:
@@ -960,7 +1062,11 @@ def ci_capacity_cases(w: World) -> list[Case]:
                  want_out="", want_err_lines=1, stdin=ci_hook_json("gh pr create")),
             Case(CI28, w.paths["cirogue"], 1, NOT_RAN, args=[CI_PROBE], project=".",
                  want_err="ci-capacity: NOT RUN — the hook could not be started (CLAUDE_PROJECT_DIR (.) is not an absolute",
-                 want_out="", want_err_lines=1, stdin=ci_hook_json("gh pr create"))]
+                 want_out="", want_err_lines=1, stdin=ci_hook_json("gh pr create")),
+            Case(CI3, w.paths["mK"], 0, w.hook(w.paths["mK"], CI_PROBE), args=[CI_PROBE], extra={"PROBE_EXIT": "0"},
+                 project=str(w.paths["mK"]), want_calls=("clean",) * 3),
+            Case(CI2, w.main / "scripts", 0, w.hook(w.main, CI_PROBE), args=[CI_PROBE], extra={"PROBE_EXIT": "0"},
+                 want_calls=("clean",) * 2)]
 
 
 def r3_cases(w: World) -> list[Case]:
@@ -1049,9 +1155,11 @@ H1ERR = ("⭐ backlog #829 r1 fold (R1-CX-H1): every git call fails, cwd in a pr
          "WORKTREE's gate runs (2, as on master), one warning")
 H1SLOW = ("backlog #829 r1 fold (R1-CX-H1): git never answers (the registry lookup's 1 s alarm), cwd in a project "
           "worktree: the WORKTREE's gate runs (2, as on master)")
-ALARM829 = ("⭐ land-1208 r1 fold (R1-CX-H1): a usage hook in a project worktree: the registry lookup is armed at "
-            "registry_alarm_s (1 s), exactly once, and backlog #513's lookups keep clean_alarm_s (5 s) — read off the "
-            "alarm perl ARMS (R2-CL-M1), never the argument it is handed, never a clock")
+ALARM829 = ("⭐ land-1208 r1 fold (R1-CX-H1), Phase 6: a usage hook in a project worktree makes three git calls: the "
+            "registry lookup read at 1 s, backlog #513's two at 2–5 s — the timer the fake git was started with, "
+            "never the launcher's text")
+ALARM829REG = ("⭐ land-1208 Phase 6: an ordinary gate in a project worktree makes ONE git call, the registry lookup, "
+               "read at 1 s (the launcher adds at most 1 s before such a hook starts)")
 H2PROJ = ("⭐ backlog #829 r1 fold (R1-CX-H2): only the PROJECT's lookups fail, cwd in a project worktree: the "
           "WORKTREE's gate (2), never the project's (0)")
 H1USAGE = ("backlog #829 r1 fold (R1-CX-H1): the walk's lookups fail but git answers #513's question: a usage hook "
@@ -1084,9 +1192,9 @@ def foreign_cases(w: World) -> list[Case]:
              want_err_lines=2),
         Case(H1FORGE, p["forgee"], PROBE_RC, ran(m)),
         Case(M1PLAIN, rogue / "sub", PROBE_RC, ran(p["plainproj"], USAGE), args=[USAGE], project=str(p["plainproj"]),
-             extra={"PATH": f"{p['fakebin-record']}:{path}"}, no_call_log=p["gitlog"]),
+             no_call_log=p["gitlog"]),
         Case(M1PLAINOUT, p["export"], PROBE_RC, ran(p["plainproj"], USAGE), args=[USAGE],
-             project=str(p["plainproj"]), extra={"PATH": f"{p['fakebin-record']}:{path}"}, no_call_log=p["gitlog"]),
+             project=str(p["plainproj"]), no_call_log=p["gitlog"]),
         Case(F829PLAIN, rogue / "sub", PROBE_RC, ran(p["plainproj"]), project=str(p["plainproj"])),
         Case(F829JUNK, p["junk"], PROBE_RC, ran(m)),
         Case(F829GIT, p["wtgone"], PROBE_RC, ran(m)),
@@ -1101,7 +1209,8 @@ def foreign_cases(w: World) -> list[Case]:
         Case(H1SLOW, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
              want_err_lines=2, extra={"PATH": f"{p['fakebin-slow']}:{path}"}),
         Case(ALARM829, p["wtnew"] / "scripts", PROBE_RC, ran(m, USAGE), args=[USAGE],
-             extra=p["alarmenv"], alarm_log=p["alarmlog"], want_alarms=(["1"], ["5"])),
+             want_calls=("registry", "clean", "clean")),
+        Case(ALARM829REG, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_calls=("registry",)),
         Case(H2PROJ, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
              want_err_lines=2, extra={"PATH": f"{p['fakebin-projfail']}:{path}"}),
         Case(H1USAGE, p["wtnew"] / "scripts", 2, ran(m, USAGE), args=[USAGE], want_err=WARN_ERR,
@@ -1211,6 +1320,7 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
     """(name, got, want) for every world — or only the ones named — plus the I/O contract and the
     NOT RUN message, each read off one ordinary run."""
     out = []
+    timer_path = f"{w.paths['fakebin-timer']}:{os.environ.get('PATH', '/usr/bin:/bin')}"
     for i, c in enumerate(cases(w)):
         if only is not None and c.name not in only:
             continue
@@ -1219,16 +1329,34 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
             out.append((c.name, (f"NOT RUN — no base without a .git ancestor among "
                                  f"{[str(b) for b in outside_candidates()]}",), (c.want_rc, c.want_ran)))
             continue
+        # land-1208 Phase 6: the timer fake is first on PATH unless the world names its own git, so EVERY launcher
+        # git call the corpus makes is held to its bound (call_faults), and a world that owes calls counts them.
+        timed = "PATH" not in c.extra
+        extra = c.extra if not timed else {**c.extra, "PATH": timer_path}
+        log = w.paths["gitlog"]
         if c.no_call_log is not None:
             c.no_call_log.unlink(missing_ok=True)
-        if c.alarm_log is not None:
-            c.alarm_log.unlink(missing_ok=True)
-        r = launch(c.cwd, project, c.args, c.extra, markers / f"m{i}", vanish=c.vanish, stdin=c.stdin)
+
+        def run(c=c, i=i, extra=extra, project=project) -> Result:
+            return launch(c.cwd, project, c.args, extra, markers / f"m{i}", vanish=c.vanish, stdin=c.stdin)
+        if timed and c.want_calls is not None:
+            calls, runs, r = observe_calls(run, log, len(c.want_calls))
+            if calls is None:
+                out.append((c.name, (f"{CANNOT_RUN_MARK} the route owes {len(c.want_calls)} git call(s) and "
+                                     f"{OBSERVE_TRIES} runs logged fewer",), (c.want_rc, c.want_ran)))
+                continue
+        else:
+            log.unlink(missing_ok=True)
+            r = run()
+            calls = read_calls(log) if timed else []
         got, want = (r.rc, r.ran), (c.want_rc, c.want_ran)
         if c.no_call_log is not None:
             got, want = got + (c.no_call_log.exists(),), want + (False,)
-        if c.alarm_log is not None:
-            got, want = got + (alarms_called(c.alarm_log),), want + (c.want_alarms,)
+        if timed:
+            got, want = got + (call_faults(calls),), want + ([],)
+        if timed and c.want_calls is not None:
+            got = got + (tuple(call_kind(a) for _, a in calls), low_reads(calls))
+            want = want + (c.want_calls, [])
         if c.want_err is not None:
             got, want = got + (c.want_err in r.err,), want + (True,)
         if c.want_out is not None:
@@ -1347,6 +1475,34 @@ MUTANTS = [
     Mutant("n4j perl arms 30 s whatever it is handed",
            "exec perl -e 'alarm shift; exec @ARGV or exit 127'",
            "exec perl -e 'shift; alarm 30; exec @ARGV or exit 127'", (ALARM829,)),
+    # land-1208 Phase 6: the r1–r3 review fixtures that fooled a TEXT reading, now judged by the timer each git call
+    # reads (ALARM829*, call_faults) and by the calls the ci route makes (CI3, CI2). Each was red-checked against the
+    # old ALARM829 recorder and row 19's text scan: core30, fork, heredoc, alarmed30, baregit and trap survived both.
+    Mutant("p6a perl overrides its own alarm with CORE::alarm(30) (R3-CX-M1: the recorder saw 1 s and 5 s)",
+           "exec perl -e 'alarm shift; exec @ARGV or exit 127'",
+           "exec perl -e 'alarm shift; CORE::alarm(30); exec @ARGV or exit 127'", (ALARM829, ALARM829REG, CI3)),
+    Mutant("p6b perl arms nothing (every git call can hang the hook's whole budget)",
+           "exec perl -e 'alarm shift; exec @ARGV or exit 127'",
+           "exec perl -e 'shift; exec @ARGV or exit 127'", (ALARM829, ALARM829REG, CI3)),
+    Mutant("p6c perl runs git as a CHILD (system), so the alarm kills perl and git lives on",
+           "exec perl -e 'alarm shift; exec @ARGV or exit 127'",
+           "exec perl -e 'alarm shift; exit(system(@ARGV) >> 8)'", (ALARM829, ALARM829REG, CI3)),
+    Mutant("p6d a here-document holding `else` and `fi` before a git_clean in the ci arm (R3-CX-L1: row 19 cut early)",
+           "else\n  dir=$(pwd -P && echo .)",
+           "  cat <<'END' >/dev/null\nelse\nfi\nEND\n  : \"$(git_clean -C \"$root\" status)\"\n"
+           "else\n  dir=$(pwd -P && echo .)", (CI3, CI2)),
+    Mutant("p6e a nested if whose UNINDENTED else holds a git_clean in the ci arm (R2-CL-L1: the first-else cut)",
+           "else\n  dir=$(pwd -P && echo .)",
+           '  if [ -n "$x" ]; then :\nelse\n  : "$(git_clean -C "$root" status)"\nfi\n'
+           "else\n  dir=$(pwd -P && echo .)", (CI3, CI2)),
+    Mutant("p6f a ci-route call armed 30 s through git_alarmed with a literal (R2-CL-L2: calls counted, not their cost)",
+           '    bare=$(git_clean -C "$root" config --bool core.bare 2>/dev/null)\n',
+           '    : "$(git_clean -C "$root" status)"\n'
+           '    bare=$(git_alarmed 30 -C "$root" config --bool core.bare 2>/dev/null)\n', (CI3, ALARM829)),
+    Mutant("p6g a bare git call, no alarm at all, in the ci route",
+           "    root=$main;;\n", '    : "$(git -C "$root" status)"\n    root=$main;;\n', (CI3, ALARM829)),
+    Mutant("p6h SIGALRM ignored for the whole launcher (perl's alarm then kills nothing)",
+           "clean_alarm_s=5\n", "trap '' ALRM\nclean_alarm_s=5\n", (ALARM829, ALARM829REG, CI3)),
     Mutant("n4e a project dir that is not a checkout is asked git anyway (its failure keeps the cwd's copy)",
            '      if [ ! -e "$proj/.git" ]; then', "      if false; then", (F829PLAIN,)),
     # r2 fold R2-CX-H2: no usable project keeps master's behaviour (n5 and n6 tested the r1 NOT RUN, now the defect).
@@ -1488,8 +1644,16 @@ def apply_mutant(text: str, m: Mutant) -> str | None:
     return text.replace(m.old, m.new)
 
 
+CANNOT_RUN_MARK = "CANNOT RUN —"
+
+
+def cannot_run_names(results: list[tuple[str, tuple, tuple]]) -> set[str]:
+    """Worlds whose observation was lost (observe_calls ran out of runs): NOT RUN, so never red and never green."""
+    return {n for n, got, _ in results if got and isinstance(got[0], str) and got[0].startswith(CANNOT_RUN_MARK)}
+
+
 def red_names(results: list[tuple[str, tuple, tuple]]) -> set[str]:
-    return {n for n, got, want in results if not verdict(got, want)}
+    return {n for n, got, want in results if not verdict(got, want)} - cannot_run_names(results)
 
 
 def kill_report(w: World, markers: Path, real: str, mutants: list[Mutant]) -> list[tuple[str, object, object]]:
@@ -1509,10 +1673,12 @@ def kill_report(w: World, markers: Path, real: str, mutants: list[Mutant]) -> li
             target.write_text(mutated)
             # Only the NAMED worlds run: the no-op case below runs them all, so the kill check
             # stays falsifiable, and seventeen full rounds would cost about a minute.
-            red = red_names(run_worlds(w, markers, frozenset(m.killers)))
+            results = run_worlds(w, markers, frozenset(m.killers))
+            red, lost = red_names(results), cannot_run_names(results)
             missing = [k for k in m.killers if k not in red]
-            out.append((f"mutant {m.name} is killed", "killed" if not missing else f"SURVIVED in {missing}",
-                        "killed"))
+            verdict_ = ("killed" if not missing else
+                        f"CANNOT RUN in {sorted(lost)} (not killed)" if lost else f"SURVIVED in {missing}")
+            out.append((f"mutant {m.name} is killed", verdict_, "killed"))
     finally:
         target.write_text(real)
     return out
@@ -1532,6 +1698,9 @@ def check(launcher: Path, scratch: Path) -> tuple[int, list[tuple[str, tuple, tu
         results = run_worlds(w, markers)
     finally:
         discard(w)
+    lost = cannot_run_names(results)
+    if lost:
+        return 2, [("CANNOT RUN", (f"a git call was not observed in {sorted(lost)}",), ("observed",))]
     return (1 if red_names(results) else 0), results
 
 
@@ -1603,6 +1772,9 @@ def _self_test_body(launcher: Path = REPO_ROOT / LAUNCHER_REL) -> int:
             return 2
         try:
             _suite_over_world(rows, w, x, launcher)
+        except CannotRun as exc:
+            print(f"CANNOT RUN — {exc}. Treat this as NOT RUN.", file=sys.stderr)
+            return 2
         finally:
             discard(w)
 
@@ -1621,6 +1793,10 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
     markers = x / "markers"
     markers.mkdir()
     results = run_worlds(w, markers)
+    lost = cannot_run_names(results)
+    if lost:
+        raise CannotRun(f"the timer fake logged fewer git calls than the route owes, {OBSERVE_TRIES} runs each, in "
+                        f"{sorted(lost)}")
     rows.extend(results)
     # Backlog #388: a hook that outlives the budget. `sleep 2` against 0.5 s; the orphaned sleep keeps
     # the pipes open, so this case costs about 2 s. The second launch is its control: inside the budget
@@ -1631,17 +1807,48 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
         fast = launch(w.main, str(w.main), ["probe.sh"], {"PROBE_EXIT": "0"}, markers / "fast", 60).rc
     except subprocess.TimeoutExpired:
         slow = fast = "raised"
-    # land-1208 r2 fold R2-CL-M1: the recorder's own check at two inputs. The real recorder records what perl arms
-    # (None); a decoy module that loads but replaces nothing is a named fault, so the build is CANNOT RUN, never green.
-    rperl = shutil.which("perl") or "perl"
-    decoy = x / "perl-decoy"
-    put(decoy / f"{ALARM_MODULE}.pm", f"package {ALARM_MODULE};\n1;\n")
-    dlog = x / "decoy-alarm.log"
-    rows.append(("R2-CL-M1 the alarm recorder records the alarm perl ARMS; a module that replaces nothing is a fault",
-                 (alarm_recorder_fault(rperl, {**w.paths["alarmenv"], "ALARM829_LOG": str(x / "real-alarm.log")}),
-                  "did not record the alarm perl armed" in (alarm_recorder_fault(
-                      rperl, {**w.paths["alarmenv"], "PERL5LIB": str(decoy), "ALARM829_LOG": str(dlog)}) or "")),
+    # land-1208 Phase 6: the timer fake's own check at two inputs. The real fake logs the 3 s perl armed and 0 under
+    # an ignored SIGALRM (None); a fake that execs git without logging is a named fault, so the build is CANNOT RUN.
+    rperl = find_perl()
+    silent = x / "silent-bin/git"
+    put(silent, f"#!/bin/sh\nexec {shutil.which('git')} \"$@\"\n")
+    rows.append(("Phase 6: the timer fake logs the alarm perl ARMED (3 s, 0 when ignored); a fake that never logs is a "
+                 "named fault",
+                 (timer_fake_fault(rperl, w.paths["fakebin-timer"] / "git", w.paths["gitlog"]),
+                  "did not log the alarm perl armed" in (timer_fake_fault(rperl, silent, x / "tf-silent.log") or "")),
                  (None, True)))
+    # A missing perl is CANNOT RUN (find_perl at an empty PATH), and its control: perl on the real PATH is found.
+    (x / "no-perl").mkdir(exist_ok=True)
+    try:
+        find_perl(str(x / "no-perl"))
+        noperl = "found"
+    except CannotRun as exc:
+        noperl = "no perl on PATH" in str(exc)
+    rows.append(("Phase 6: no perl on PATH is CANNOT RUN (the timer cannot be read), and perl on PATH is found",
+                 (noperl, find_perl() == rperl), (True, True)))
+    # A missing call re-runs up to OBSERVE_TRIES, then is CANNOT RUN (None), never a count of zero; its control: a
+    # route that logs every call it owes is returned after ONE run. A reading ABOVE its bound is never re-run.
+    counter = x / "observe-runs"
+    counter.write_text("")
+
+    def no_log() -> None:
+        counter.write_text(counter.read_text() + "x")
+    olog = x / "observe.log"
+    short = observe_calls(no_log, olog, 1)
+    full = observe_calls(lambda: olog.write_text("5\tstatus\n"), olog, 1)
+    high = observe_calls(lambda: olog.write_text("30\tstatus\n"), olog, 1)
+    rows.append(("Phase 6: a git call owed and never logged re-runs 3 times, then is CANNOT RUN (None); logged, it is "
+                 "read once; a 30 s reading is not re-run and is a fault",
+                 (short[:2], len(counter.read_text()), full[:2], high[1], call_faults(high[0])),
+                 ((None, 3), 3, ([(5, "status")], 1), 1, ["30 s: git status"])))
+    # Row 19's world (ci-capacity imports ci_route_calls): a --separate-git-dir project owes 3 calls at 5 s (15 s),
+    # an ordinary checkout 2 (10 s) — the two layouts at distinct inputs, so a constant count cannot pass both.
+    sep, _ = ci_route_calls(x / "ci-sep", launcher)
+    plain, _ = ci_route_calls(x / "ci-plain", launcher, separate=False)
+    rows.append(("Phase 6: the ci route in a --separate-git-dir project logs 3 calls armed 15 s in all; in an ordinary "
+                 "checkout 2 calls, 10 s",
+                 [None if c is None else (len(c), call_charge(c), call_faults(c)) for c in (sep, plain)],
+                 [(3, 15, []), (2, 10, [])]))
     rows.append(("a launch past its budget is a named red world (TIMED_OUT), not a crash", slow, TIMED_OUT))
     rows.append(("...and inside its budget the same launch returns the hook's own code", fast, 0))
     # Backlog #688 r1 fold: the `vanish` flag itself, at both values. True makes, enters and deletes the cwd before

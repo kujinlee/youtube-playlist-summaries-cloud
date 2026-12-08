@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 824 cases
+    python3 scripts/ci-capacity.py --self-test  # 822 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -109,6 +109,24 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.append(str(Path(__file__).resolve().parent))
 import bounded_read  # noqa: E402 - r1 fold (R1-M1): the post hook's stdin is read under its byte AND time bound
 import suite_stop  # noqa: E402
+
+
+def _load_check_run_hook():
+    """scripts/check-run-hook.py as a module (its hyphen forbids an import): T11 row 19 observes the launcher's ci
+    route through its timer fake (land-1208 Phase 6). Registered before exec: its dataclasses look their module up."""
+    import importlib.util
+    name = "check_run_hook_row19"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / "check-run-hook.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return mod
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "scripts" / "ci-capacity.json"
@@ -3254,10 +3272,10 @@ def _cancel_after(rec: dict, at: str, run: Run, event: str = "PostToolUseFailure
 
 
 # r1 fold (R1-M2), r2 fold (R2-L1), Phase 6 item 6: the post hook's worst case against its 75 s settings timeout (row
-# 19 sums what post_hook ACTUALLY passes, and reads the launcher's term from run-hook.sh): bounded_read.STDIN_WAIT
+# 19 sums what post_hook ACTUALLY passes, and OBSERVES the launcher's term, land-1208 Phase 6): bounded_read.STDIN_WAIT
 # (2 s) + Home.of's three git calls (3 x POST_HOME_GIT_S = 9 s) + POST_DEADLINE_S (15 s, every other git and gh call,
-# ONE deadline) + two lock waits (2 x POST_LOCK_DEADLINE_S = 20 s: peek, then drop) + the launcher's git_clean alarm
-# (5 s) at each of its three call sites (15 s) = 61 s, 14 s under 75 s.
+# ONE deadline) + two lock waits (2 x POST_LOCK_DEADLINE_S = 20 s: peek, then drop) + the launcher's three git calls
+# on the ci route in its worst layout, each armed 5 s (15 s) = 61 s, 14 s under 75 s.
 POST_DEADLINE_S = 15
 POST_HOME_GIT_S = 3
 POST_LOCK_DEADLINE_S = 10
@@ -3577,87 +3595,6 @@ def _alarm_bounded(fn: Callable, secs: float) -> tuple:
         signal.signal(signal.SIGALRM, old)
         if prev > 0:
             signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
-
-
-LAUNCHER_CI_IF = 'if [ "${name#ci-capacity}" != "$name" ]; then'
-LAUNCHER_ELSE = "\nelse\n"
-LAUNCHER_CASE = "case ${exported:+exported-}$name in"
-LAUNCHER_GIT_CLEAN = 'git_clean() { git_alarmed "$clean_alarm_s" "$@"; }'
-
-
-_SH_STRING = re.compile(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'')
-_SH_COMMENT = re.compile(r"(?:^|(?<=\s))#.*")
-_SH_IF_WORD = re.compile(r"(?:^|(?<=[;&|({])|(?<=\bthen)|(?<=\bdo)|(?<=\belse))\s*\b(if|elif|else|fi)\b")
-
-
-def routing_else(text: str, ci_if: int) -> tuple:
-    """(offset of the routing `if`'s own `else` line, why it cannot be read): land-1208 r2 fold R2-CL-L1.
-
-    The `else` that pairs with the `if` at `ci_if` is found by matching if/fi from that line, counting nesting, never
-    as the first column-0 `else` (a nested block's UNINDENTED `else` inside the ci-capacity arm took that place). The
-    words are read at a command position only, after each line's quoted strings and comment are dropped. The pairing
-    `else` must be the marker line itself (LAUNCHER_ELSE); an `elif` there, or an `if` that never closes, is a failure
-    naming the routing `if`."""
-    start = text.rfind("\n", 0, ci_if) + 1
-    depth, pos, els = 0, start, None
-    for line in text[start:].splitlines(keepends=True):
-        bare = _SH_COMMENT.sub("", _SH_STRING.sub('""', line))
-        for m in _SH_IF_WORD.finditer(bare):
-            w = m.group(1)
-            if w == "if":
-                depth += 1
-            elif w == "fi":
-                depth -= 1
-                if depth == 0:
-                    if els is None:
-                        return None, f"the routing if {LAUNCHER_CI_IF!r} has no `else` of its own"
-                    return els, None
-            elif depth == 1:
-                if w == "elif" or els is not None:
-                    return None, f"the routing if {LAUNCHER_CI_IF!r} has an `{w}` arm the cut cannot read"
-                if line != LAUNCHER_ELSE[1:]:
-                    return None, f"the marker {LAUNCHER_ELSE!r} after the routing if is missing (its `else` is {line!r})"
-                els = pos - 1
-        pos += len(line)
-    return None, f"the routing if {LAUNCHER_CI_IF!r} never closes (no matching `fi`)"
-
-
-def launcher_git_term(text: str) -> tuple:
-    """T11 row 19: (alarm seconds read, reachable call sites, the seconds they can spend, why it cannot be read).
-
-    A ci-capacity* hook can reach only the launcher text before the routing `if`'s `else` (routing_else: matched
-    by if/fi nesting, land-1208 r2 fold R2-CL-L1) and from the shared
-    `case ${exported:+exported-}$name in` block on; the `else` arm (the cwd walk, backlog #829's registry lookup) runs
-    for every OTHER hook. land-1208 r1 fold R1-CX-L1: a marker missing or out of order is a FAILURE naming it, never a
-    fall-back to the whole file (a renamed marker with one call removed counted green). The term is each reachable
-    `git_clean -C` at `clean_alarm_s`, plus each reachable `git_alarmed "$<named value>" -C` at that value."""
-    alarm = re.findall(r"^clean_alarm_s=(\d+)$", text, re.M)
-    ci_if = text.find(LAUNCHER_CI_IF)
-    els, why = routing_else(text, ci_if) if ci_if >= 0 else (-1, None)
-    cas = text.find(LAUNCHER_CASE)
-    if ci_if < 0:
-        why = f"the routing marker {LAUNCHER_CI_IF!r} is missing"
-    elif why is not None:
-        pass
-    elif cas < 0:
-        why = f"the marker {LAUNCHER_CASE!r} is missing"
-    elif not ci_if < els < cas:
-        why = f"the marker {LAUNCHER_CASE!r} is not after {LAUNCHER_ELSE!r} (out of order)"
-    elif text.count(LAUNCHER_GIT_CLEAN) != 1:
-        why = f"git_clean is not defined exactly once as {LAUNCHER_GIT_CLEAN!r}"
-    elif len(alarm) != 1:
-        why = f"clean_alarm_s is not assigned exactly once ({alarm})"
-    if why is not None:
-        return alarm, None, None, why
-    reach = text[:els] + text[cas:]
-    sites = len(re.findall(r"\bgit_clean -C\b", reach))
-    named = re.findall(r'\bgit_alarmed "\$(\w+)" -C\b', reach)
-    values = {k: re.findall(rf"^{k}=(\d+)$", text, re.M) for k in set(named)}
-    bad = sorted(k for k, v in values.items() if len(v) != 1)
-    if bad:
-        return alarm, None, None, f"the alarm values {bad} are not each assigned exactly once"
-    seconds = int(alarm[0]) * sites + sum(int(values[k][0]) for k in named)
-    return alarm, sites + len(named), seconds, None
 
 
 SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e", "t5a", "t5b", "t6", "t11")
@@ -8806,8 +8743,8 @@ def _task11_cases(case, part: str = "all") -> None:
 
         # row 19 (r1 fold R1-M2; r2 fold R2-L1; Phase 6 item 6): the post hook's worst case, from what post_hook
         # ACTUALLY passes: Home.of's git timeouts and the lock deadlines are recorded on a real landed push, then summed
-        # with the stdin wait, the post deadline and the LAUNCHER's term, READ from run-hook.sh: its git_clean alarm
-        # seconds times the number of git_clean call sites (each may run to its alarm before the hook starts)
+        # with the stdin wait, the post deadline and the LAUNCHER's term, OBSERVED below (each git call the ci route
+        # makes may run to its alarm before the hook starts)
         home_t, lock_t = [], []
         orig_home_git = g_["_home_git"]
 
@@ -8831,51 +8768,28 @@ def _task11_cases(case, part: str = "all") -> None:
         budget = [h.get("timeout") for ev in ("PostToolUse", "PostToolUseFailure")
                   for grp in settings19["hooks"].get(ev, []) for h in grp["hooks"]
                   if "ci-capacity-post.sh" in h.get("command", "")]
+        # land-1208 Phase 6 (closes R2-CL-L2): the launcher's term is OBSERVED, never read off its text. The ci route is
+        # run, by check-run-hook's ci_route_calls, in a --separate-git-dir project (its worst layout: 3 git calls) with
+        # a timer-reading fake git first on PATH, and each call is charged its kind's bound (call_charge), held by
+        # call_faults: a call armed above its bound, or not armed at all, fails this row whatever the launcher says.
+        launcher_t, calls19, faults19 = None, None, ["CANNOT RUN — the ci route was not observed"]
         try:
-            launcher19 = (ROOT / ".claude" / "hooks" / "run-hook.sh").read_text()
-        except OSError:
-            launcher19 = ""
-        # Count only the call sites a ci-capacity* hook can REACH (launcher_git_term): a marker missing or out of
-        # order FAILS this row, naming the marker (land-1208 r1 fold R1-CX-L1) — never the whole file counted.
-        alarm19, sites19, launcher_t, cut19 = launcher_git_term(launcher19)
+            rh19 = _load_check_run_hook()
+            calls19, _ = rh19.ci_route_calls(T / "r19-route", ROOT / ".claude" / "hooks" / "run-hook.sh")
+            if calls19 is None:
+                faults19 = [f"CANNOT RUN — the ci route logged fewer than 3 git calls in {rh19.OBSERVE_TRIES} runs"]
+            else:
+                launcher_t, faults19 = rh19.call_charge(calls19), rh19.call_faults(calls19)
+        except Exception as exc:  # CANNOT RUN (no perl, no git, the module will not load): a failing row, named
+            faults19 = [f"CANNOT RUN — {type(exc).__name__}: {exc}"]
         worst = (bounded_read.STDIN_WAIT + sum(home_t) + g_.get("POST_DEADLINE_S", INVOCATION_DEADLINE_S)
                  + sum(lock_t) + (launcher_t or 0))
         case("T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the "
-             "launcher's git_clean alarms read from run-hook.sh is at least 10 s under every post entry's timeout "
-             "(three git calls, two lock waits and a 5 s alarm at three call sites were seen)",
-             (budget, len(home_t), len(lock_t), alarm19, sites19, cut19,
+             "launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout "
+             "(three git calls, two lock waits and three launcher calls at 5 s were seen)",
+             (budget, len(home_t), len(lock_t), None if calls19 is None else len(calls19), launcher_t, faults19,
               [b is not None and launcher_t is not None and worst + 10 <= b for b in budget]),
-             ([75, 75], 3, 2, ["5"], 3, None, [True, True]))
-        # R1-CX-L1: the cut over fixtures. Codex's: the `case` marker renamed and the unreachable registry call removed
-        # (the old fall-back counted the whole file, 3 sites, green). Each missing or out-of-order marker is named.
-        ren19 = launcher19.replace(LAUNCHER_CASE, "case ${exported:+exp-}$name in")
-        gone19 = re.sub(r"git_alarmed \"\$registry_alarm_s\" -C[^\n]*", ":", ren19)
-        noelse19 = launcher19.replace(LAUNCHER_ELSE, "\nelse  \n", 1) if LAUNCHER_ELSE in launcher19 else launcher19
-        swap19 = f"# {LAUNCHER_CASE}\n" + launcher19.replace(LAUNCHER_CASE, "case ${exported:+exp-}$name in")
-        cuts19 = [launcher_git_term(x)[1:] for x in (ren19, gone19, noelse19, swap19)]
-        case("T11 row 19 (land-1208 r1 R1-CX-L1): a renamed `case` marker (also with the registry call removed), a "
-             "missing `else` and a `case` marker before the routing `if` each FAIL the row with a message naming the marker, "
-             "never a whole-file count",
-             [(s, t_, w is not None and m in w) for (s, t_, w), m in
-              zip(cuts19, (LAUNCHER_CASE, LAUNCHER_CASE, "after the routing if", "out of order"))],
-             [(None, None, True)] * 4)
-        # land-1208 r2 fold R2-CL-L1: the routing `else` is found by matching if/fi, never as the FIRST column-0
-        # `else`. The reviewer's fixture: a nested block in the ci-capacity arm whose UNINDENTED `else` holds a
-        # reachable `git_clean -C`; it is counted (4 sites), where the first-`else` cut saw 3. Its control: the same
-        # block indented the usual way also counts 4. An `if` that never closes is a named failure.
-        nest = ('  if [ -n "$x" ]; then :\nelse\n  : "$(git_clean -C "$root" status)"\nfi\n')
-        ci_arm = launcher19.find(LAUNCHER_CI_IF)
-        at19 = launcher19.find("\n", ci_arm) + 1 if ci_arm >= 0 else 0
-        nested19 = launcher19[:at19] + nest + launcher19[at19:]
-        indented19 = launcher19[:at19] + nest.replace("\nelse\n", "\n  else\n").replace("\nfi\n", "\n  fi\n") \
-            + launcher19[at19:]
-        unclosed19 = launcher19[:at19] + '  if [ -n "$x" ]; then :\n' + launcher19[at19:]
-        r19 = [launcher_git_term(x)[1:] for x in (nested19, indented19, unclosed19)]
-        case("T11 row 19 (land-1208 r2 R2-CL-L1): a reachable git_clean -C after a nested UNINDENTED `else` in the "
-             "ci-capacity arm is counted (4 sites, as its indented control), and an if that never closes FAILS the "
-             "row, naming the routing if",
-             [r19[0], r19[1], (r19[2][0], r19[2][1], r19[2][2] is not None and "never closes" in r19[2][2])],
-             [(4, 20, None), (4, 20, None), (None, None, True)])
+             ([75, 75], 3, 2, 3, 15, [], [True, True]))
     finally:
         if saved_repo is not None:
             os.environ["GH_REPO"] = saved_repo
