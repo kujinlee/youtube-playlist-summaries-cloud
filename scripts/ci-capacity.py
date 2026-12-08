@@ -3373,6 +3373,39 @@ def overlap_report(path: str) -> list:
 # relayed is a FAILED case of its own (its later cases are NOT RUN). `--part all` runs every case in order in one
 # process, for a human; it relays nothing.
 MUTATION_EARLY_STOP = True
+class _Unbounded(BaseException):
+    """Rung by `_alarm_bounded`'s alarm. A BaseException, so a hook's own `except Exception` (a crash becomes the NOT
+    RUN deny) cannot turn an unbounded wait into a plausible answer."""
+
+
+def _alarm_bounded(fn: Callable, secs: float) -> tuple:
+    """Run fn() under a SIGALRM bound: (True, its result), or (False, None) when `secs` ran out first.
+
+    Sweep-red issues #713 and #721 (backlog #811): a case that holds the lock on a second descriptor in THIS process
+    and then asks for it in-process never returns under the mutant 'T4: LOCK_NB is dropped' (a blocking flock), and
+    the part runs past the shard's bound: CANNOT RUN, not a catch. Every such case goes through this one bound.
+    An alarm timer already set (a harness's own bound) is put back with its remaining time, never cleared. Off the
+    main thread no alarm can be set, so fn() runs unbounded there."""
+    import threading
+    if threading.current_thread() is not threading.main_thread():
+        return True, fn()
+
+    def ring(signum, frame):
+        raise _Unbounded()
+    old = signal.signal(signal.SIGALRM, ring)
+    began = time.monotonic()
+    prev, _ = signal.setitimer(signal.ITIMER_REAL, secs)
+    try:
+        return True, fn()
+    except _Unbounded:
+        return False, None
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+        if prev > 0:
+            signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
+
+
 SELF_TEST_PARTS = ("t12", "t3a", "t3b", "t3c", "t3d", "t3e", "t4a", "t4b", "t4c", "t4d", "t4e", "t5a", "t5b", "t6", "t11")
 SELF_TEST_PART_TIMEOUT_S = 900
 SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
@@ -6173,33 +6206,11 @@ def _task5_cases(case, part: str = "all") -> None:
         old_deadline = g_["LOCK_DEADLINE_S"]
 
         # Backlog #811, sweep-red issue #713: the lock is held by THIS process on a second descriptor, so an acquire
-        # that blocks (the mutant 'T4: LOCK_NB is dropped') never returns, and hung this part past the shard's bound
-        # (CANNOT RUN, not a catch). Each hook call is bounded by an alarm that raises a BaseException, which the
-        # hook's own `except Exception` (a crash becomes the NOT RUN deny) cannot turn into a plausible answer.
-        class Unbounded(BaseException):
-            pass
-
+        # that blocks (the mutant 'T4: LOCK_NB is dropped') never returns. Each hook call goes through `_alarm_bounded`.
         def bounded(cmd, secs=20.0):
-            """r1 fold (R1-L5): 20 s, generous over the 0.3 s lock deadline set below; an alarm timer already set
-            (a harness's own bound) is put back with its remaining time, never cleared."""
-            import threading
-            if threading.current_thread() is not threading.main_thread():
-                return kind(hk(cmd))
-
-            def ring(signum, frame):
-                raise Unbounded()
-            old = signal.signal(signal.SIGALRM, ring)
-            began = time.monotonic()
-            prev, _ = signal.setitimer(signal.ITIMER_REAL, secs)
-            try:
-                return kind(hk(cmd))
-            except Unbounded:
-                return ("unbounded wait", f"the hook did not return within {secs}s while the lock was held")
-            finally:
-                signal.setitimer(signal.ITIMER_REAL, 0)
-                signal.signal(signal.SIGALRM, old)
-                if prev > 0:
-                    signal.setitimer(signal.ITIMER_REAL, max(prev - (time.monotonic() - began), 0.001))
+            """r1 fold (R1-L5): 20 s, generous over the 0.3 s lock deadline set below."""
+            done, out = _alarm_bounded(lambda: kind(hk(cmd)), secs)
+            return out if done else ("unbounded wait", f"the hook did not return within {secs}s while the lock was held")
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             g_["LOCK_DEADLINE_S"] = 0.3
@@ -8358,7 +8369,9 @@ def _task11_cases(case, part: str = "all") -> None:
         fcntl.flock(fd34, fcntl.LOCK_EX)
         t34 = time.monotonic()
         try:
-            got34 = safe(_locked, str(d34), lambda dd: "taken", deadline=0.3)
+            # sweep-red issue #721: held in THIS process, so a blocking acquire (the LOCK_NB mutant) never returns
+            done34, got34 = _alarm_bounded(lambda: safe(_locked, str(d34), lambda dd: "taken", deadline=0.3), 10.0)
+            got34 = got34 if done34 else ("unbounded wait", "_locked did not return within 10 s")
         finally:
             os.close(fd34)
         took34 = time.monotonic() - t34
