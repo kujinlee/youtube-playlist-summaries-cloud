@@ -5001,7 +5001,12 @@ def _cases_672(case) -> None:
             out = root / f"{name}.html"
             with contextlib.redirect_stderr(io.StringIO()):
                 write_page(out, [snap5], minute(t0 + 5 * 60), composer=[sys.executable, "-c", "pass"], judge=judge)
-            return "quiet 31 min" in out.read_text(encoding="utf-8").split("<h3>Owed", 1)[1]
+            # backlog #871: a page write_page did not write is a red case, never a suite abort — and red ON ITS OWN
+            # (R1-CX-M1): None is neither expected value, where False would be wp-a's
+            if not out.is_file():
+                return None
+            page = out.read_text(encoding="utf-8")
+            return "<h3>Owed" in page and "quiet 31 min" in page.split("<h3>Owed", 1)[1]
         case("PR #606 (fixture variation): write_page hands `judge` to the page it writes — the same build, two judges",
              (_wp("wp-a", stamp(t0 + 5 * 60)), _wp("wp-b", stamp(t0 + 31 * 60))), (False, True))
         case("PR #606 (fixture variation): owed_reason counts idle days to `now`, from the item's OWN `since` — one item, "
@@ -7113,6 +7118,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
         with tempfile.TemporaryDirectory() as d:
             out = pathlib.Path(d) / "q.html"
             write_page(out, [_sh1], "2026-11-28 10:05", composer=[sys.executable, "-c", "pass"], nodes=nodes)
+            # backlog #871: a missing page is red ON ITS OWN — never None, which `_wq(None)` expects
+            if not out.is_file():
+                return "NO PAGE WRITTEN"
             page = out.read_text()
         if '<p class="quiet">' not in page:
             return None
@@ -8698,10 +8706,16 @@ def _self_test_cases(st, *, outside: dict) -> None:
                      and _bc.has_tray(t)), None)
     case("CANNOT RUN guard: a tracked explainer with a marked Ask tray exists to lift from",
          tray_src is not None, True)
+    # ⛔ backlog #871: every page a DIRECT write_page call wrote is read through `_rt`, so a mutant that makes
+    # write_page write nothing turns these cases red instead of ending the suite body at a FileNotFoundError (the
+    # shard-63 shape PR #718 fixed for `main`-written pages). Where "" (or the False/None a read of it gives) could
+    # equal what an element expects, the same case holds an element only an EXISTING file satisfies (R1-CX-M1/M2),
+    # so a missing page is red on its own.
+    _rt = lambda p: p.read_text() if p.is_file() else ""
     with tempfile.TemporaryDirectory() as d:
         out = pathlib.Path(d) / "p.html"
         why = write_page(out, log2, "2026-10-28 07:00", tray_source=tray_src and str(tray_src))
-        built = out.read_text()
+        built = _rt(out)
         (pathlib.Path(d) / "a.json").write_text(json.dumps({"answers": [
             {"key": "goal:long-gone", "asked": "10-01 09:00", "q": "where did it go?", "a": "kept"}]}))
         (pathlib.Path(d) / "b.json").write_text("{")
@@ -8710,7 +8724,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         with contextlib.redirect_stderr(io.StringIO()) as _err:
             write_page(pathlib.Path(d) / "pb.html", log2, "2026-10-28 07:00", tray_source=tray_src and str(tray_src),
                        answers_path=pathlib.Path(d) / "b.json")
-        _pa, _pb = ((pathlib.Path(d) / n).read_text() for n in ("pa.html", "pb.html"))
+        _pa, _pb = (_rt(pathlib.Path(d) / n) for n in ("pa.html", "pb.html"))
         case("⛔ write_page reads the answers file it is GIVEN: an orphan lands under Older questions on the written "
              "page; an unreadable one is said on the page AND on stderr",
              ("💬 Older questions (1)" in _pa, "where did it go?" in _pa,
@@ -8731,14 +8745,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
         notray.write_text("<title>x</title><style>body{}</style><p>no tray here</p>", encoding="utf-8")
         out_no = pathlib.Path(d) / "no.html"
         why_no = write_page(out_no, log2, "2026-10-28 07:00", tray_source=str(notray))
-        plain = out_no.read_text()
+        plain = _rt(out_no)
         case("⛔ a source with no tray: the page is STILL written, chrome-wired, without a tray, and the reason returned",
              (bool(why_no), "no Ask tray" in why_no, _bc.has_tray(plain), page_chrome.missing_palettes(plain),
               'data-page="goal-tree"' in plain, plain.lower().startswith("<!doctype html>")),
              (True, True, False, [], True, True))
         rep = page_report(out_no, "headline\nthe actionable line")
         case("⛔ --page says the tray is missing, with EVERY line of the reason",
-             (rep[1].startswith("⚠  WITHOUT the Ask tray"), "   the actionable line" in rep,
+             (len(rep) > 1 and rep[1].startswith("⚠  WITHOUT the Ask tray"), "   the actionable line" in rep,
               page_report(out, "") == [f"goal tree page -> {out}  (Ask tray lifted)"]), (True, True, True))
         # ⛔ r1 B: the tray is asked of the FILE — a compose that exits 0 and writes no tray is a reason, not success
         shim = pathlib.Path(d) / "compose-shim.py"
@@ -8749,7 +8763,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         why_shim = write_page(out_shim, log2, "2026-10-28 07:00", composer=[sys.executable, str(shim)])
         case("⛔ r1 B: brief-compose exiting 0 with NO tray on disk is reported, and the page is still written",
              (why_shim.startswith("brief-compose exited 0 but"), "carries no Ask tray" in why_shim,
-              out_shim.read_text().lower().startswith("<!doctype html>")), (True, True, True))
+              _rt(out_shim).lower().startswith("<!doctype html>")), (True, True, True))
         # ⛔ r1 A, end to end: a malformed answers file never stops the page being written
         (pathlib.Path(d) / "n.json").write_text(json.dumps({"answers": None}))
         out_n = pathlib.Path(d) / "n.html"
@@ -8763,8 +8777,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
         write_page(out_down, [snap], "2026-10-28 08:30", derive(goals, gh_down, "2026-10-28 08:30"),
                    tray_source=tray_src and str(tray_src))
         case("write_page creates its directory and carries the failed live read",
-             ("could NOT run" in out_down.read_text(), "<time>2026-10-28 08:30</time>" in
-              out_down.read_text()), (True, True))
+             ("could NOT run" in _rt(out_down), "<time>2026-10-28 08:30</time>" in
+              _rt(out_down)), (True, True))
         # ⛔ backlog #847: at 27 MB the compose took 83 s against COMPOSE_TIMEOUT 30, so the tray was dropped and the
         # reason went only to the Refresh's log. The compose's INPUT must not grow with the timeline — asked of what
         # the composer RECEIVES, at two log sizes, through a recording composer. (The composer writes into a private
@@ -8787,17 +8801,18 @@ def _self_test_cases(st, *, outside: dict) -> None:
             for _n, _lg in (("s.html", _small), ("b.html", _big)):
                 _checked.append([])
                 write_page(_D / _n, _lg, "2026-10-28 07:00", composer=[sys.executable, str(rec)])
-                _seen.append((_D / (_n + ".seen")).read_text())
+                _seen.append((_D / (_n + ".seen")).read_text() if (_D / (_n + ".seen")).is_file() else None)
         finally:
             page_chrome.assert_wired = _aw
         case("⛔ backlog #847: the composer's input does NOT carry the timeline, so its size does not grow with the log "
              "(40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)",
-             (abs(len(_seen[1]) - len(_seen[0])) < 64, '<details class="snap">' in _seen[1]), (True, False))
+             (None not in _seen and abs(len(_seen[1]) - len(_seen[0])) < 64,
+              None not in _seen and '<details class="snap">' in _seen[1]), (True, False))
         # ⛔ R1-H1: goal-tree's OWN chrome check ran on the whole 26.5 MB fragment (24-26 s of a 38.9 s build, ~10 HTML
         # parses). It must check an input that does not grow with the timeline either — asked of what it RECEIVES.
         case("⛔ backlog #847 R1-H1: goal-tree's chrome check (assert_wired) runs ONCE per build on an input that does "
              "NOT grow with the log (40 more snapshots change it by under 64 bytes, and no timeline entry reaches it)",
-             ([len(c) for c in _checked], abs(_checked[1][0][0] - _checked[0][0][0]) < 64,
+             ([len(c) for c in _checked], all(_checked) and abs(_checked[1][0][0] - _checked[0][0][0]) < 64,
               any(s for c in _checked for _, s in c)), ([1, 1], True, False))
         # ...and the page the reader gets is the page a WHOLE compose gives: the same bytes, the timeline included.
         # ⛔ R1-L1: the reference is an INDEPENDENT whole compose of the page's input (`page_fragment`), not of the
@@ -8830,14 +8845,16 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⛔ backlog #847: the split compose writes the SAME page a whole compose writes (time stamp aside), "
              "tray and every timeline entry included, the composer received NO timeline, and the fragment beside "
              "the page is this build's WHOLE one",
-             (_why_split, _norm(_split_out) == _norm(_full_out), _bc.has_tray(_split_out.read_text()),
-              _split_out.read_text().count('<details class="snap">'), '<details class="snap">' in
-              (_D / "wrap.seen").read_text(), _side.is_file() and _side.read_text() == _ref_frag.read_text()),
-             ("", True, True, len(_small), False, True))
+             (_why_split, _norm(_split_out) == _norm(_full_out), _bc.has_tray(_rt(_split_out)),
+              _rt(_split_out).count('<details class="snap">'),
+              # backlog #871 R1-CX-M2: asked positively, so a composer that never ran (no wrap.seen) is red
+              (_D / "wrap.seen").is_file() and '<details class="snap">' not in _rt(_D / "wrap.seen"),
+              _side.is_file() and _side.read_text() == _ref_frag.read_text()),
+             ("", True, True, len(_small), True, True))
         case("⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose "
              "finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it",
-             ((_D / "served-during").read_text(), _split_out.stat().st_ino != _ino,
-              _split_out.stat().st_mode & 0o777 == _mode,
+             (_rt(_D / "served-during"), _split_out.is_file() and _split_out.stat().st_ino != _ino,
+              _split_out.is_file() and _split_out.stat().st_mode & 0o777 == _mode,
               sorted(p.name for p in _D.iterdir() if p.name.startswith("split") or ".partial" in p.name)),
              ("OLD PAGE", True, True, ["split.fragment.html", "split.html"]))
         # ⛔ backlog #847, the class: a tray-less page must SAY so ON THE PAGE, not only in the Refresh's log.
@@ -8870,9 +8887,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 (_D / f"tl-{_k}.fragment.html").write_text("STALE", encoding="utf-8")
                 _w = write_page(_o, log2, "2026-10-28 07:00", answers_path=_ap,
                                 composer=[sys.executable, str(_D / f"tl-{_k}.py")])
-                _pg = _o.read_text()
+                _pg = _rt(_o)
                 _trayless[_k] = (bool(_w), 'id="tray-missing"' in _pg, _pg.count('<details class="snap">'),
-                                 (_D / f"tl-{_k}.fragment.html").read_text() == _want_side)
+                                 _rt(_D / f"tl-{_k}.fragment.html") == _want_side)
         finally:
             globals()["COMPOSE_TIMEOUT"] = _ct
         case("⛔ backlog #847 R1-M1: on EVERY tray-less path (rc 1, rc 0 with no tray, seam 0, seam 2, a timeout) the "
@@ -8880,8 +8897,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
              _trayless, {k: (True, True, len(log2), True) for k in _shims})
         # the seam branch's own reasons, so a seam failure is never reported as some other failure
         case("⛔ backlog #847 R1-L2: zero and two seams are each named as the seam count",
-             tuple("holds the timeline seam" in (_D / f"tl-{k}.html").read_text() and f" {n} times" in
-                   (_D / f"tl-{k}.html").read_text() for k, n in (("seam0", 0), ("seam2", 2))), (True, True))
+             tuple("holds the timeline seam" in _rt(_D / f"tl-{k}.html") and f" {n} times" in
+                   _rt(_D / f"tl-{k}.html") for k, n in (("seam0", 0), ("seam2", 2))), (True, True))
         # ⛔ R1-L3's own risk: brief-compose writes into a private directory, so its `--out` is not the served page.
         # write_page names the served page with `--exclude` (Phase 6), and this case proves the skip crosses the
         # process boundary — or the served goal-tree page (newest, with a tray) would re-lift its own tray for good.
@@ -8906,11 +8923,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 os.environ.pop("EXPLAINER_SERVE_ROOT", None)
             else:
                 os.environ["EXPLAINER_SERVE_ROOT"] = _env
-        _gtp, _nonep = _gt.read_text(), (_empty / "goal-tree.html").read_text()
+        _gtp, _nonep = _rt(_gt), _rt(_empty / "goal-tree.html")
         case("⛔ backlog #847 R1-L3: with no --source the tray is lifted from ANOTHER served page, never the goal-tree "
              "page being replaced; an empty served root is a tray-less page that says why, with this build's fragment",
              (_why_self, _bc.has_tray(_gtp), "SELF-LIFT" in _gtp, "no page in" in _why_none,
-              'id="tray-missing"' in _nonep, (_empty / "goal-tree.fragment.html").read_text() == _want_side),
+              'id="tray-missing"' in _nonep, _rt(_empty / "goal-tree.fragment.html") == _want_side),
              ("", True, False, True, True, True))
         # ⛔ backlog #847 R3-M1 (Phase 6, candidate (c)): the tray search runs in the brief-compose CHILD, so a candidate
         # it cannot stat or read is that child's crash — a tray-less page that says why, never a raise from write_page
