@@ -140,7 +140,8 @@ def row19_launcher_term(scratch: Path, launcher: Path):
     exactly (call_faults); the charge is the WORST layout's. ⚠ BOUNDS (r4 fold R4-CL-M1/L1): a call on a layout no world
     here builds is not seen, and an ADDED git that bypasses PATH (`command -p git`, `/usr/bin/git`) is never read —
     only a call that REPLACES an armed one shows (the count drops); on Linux a sub-second over-arm reads as its bound
-    (alarm() rounds to the nearest second, R4-CL-L3). A layout that logs fewer calls than it owes is CANNOT RUN."""
+    (alarm() rounds to the nearest second, R4-CL-L3). The registry-failure branch is not on the ci route, so a call
+    added there is not seen here (r4 `failpath`, filed; master's `git_clean -C` count accepted it too). A layout that logs fewer calls than it owes is CANNOT RUN."""
     rh19 = _load_check_run_hook()
     counts: dict[str, int] = {}
     charges: list[int] = []

@@ -94,7 +94,9 @@ and the text reads it replaced, are deleted; the r1–r3 fixtures that fooled th
   red at once, never re-run — a bound is never widened to fix a flake; no perl is CANNOT RUN. (7) a git that does not
   go through PATH (`command -p git`, `/usr/bin/git`) never runs the fake, so it is not read: only a call that REPLACES an
   armed one is seen (the count drops); one ADDED beside the armed calls leaves the count at its owed value and is
-  invisible (r4 R4-CL-M1, filed). (8) Linux's alarm() rounds the remainder to the NEAREST second (macOS rounds up), so
+  invisible (r4 R4-CL-M1, filed); so is ANY call only the registry-FAILURE branch makes (r4 `failpath`, filed): that
+  branch runs only in worlds that name their own PATH, which are untimed, and it is not on the ci route. Master's
+  row 19 site count was blind to `failpath` too (3 `git_clean -C` sites with it and without). (8) Linux's alarm() rounds the remainder to the NEAREST second (macOS rounds up), so
   an over-arm under 0.5 s per call (Time::HiRes, 5.4 s reads 5) passes there; it is killed only on macOS (R4-CL-L3, filed).
 
 WHAT WOULD MAKE THIS FAIL (its falsifier): a world whose exit code, hook file or output streams differ
