@@ -641,13 +641,19 @@ thing, evaluated in §5.5.
 The hook cannot see every start, and no amount of interception makes it complete (§5.1). GitHub's
 `concurrency:` group can: it acts on the run, however the run was started.
 
-- **What it is.** The pull-request runs and the `batch/**` runs of `ci.yml` share ONE group, with
-  `cancel-in-progress` off. The schedule and the master push keep today's keys, so the nightly sweep
-  neither waits behind a pull request nor cancels one.
+- **What it is.** The SAME-REPOSITORY pull-request runs and the `batch/**` runs of `ci.yml` share ONE
+  group, with `cancel-in-progress` off. The schedule and the master push keep today's keys, so the nightly
+  sweep neither waits behind a pull request nor cancels one. ⟳ (#811 S1b Task 12 round 1 F1) A FORK's
+  pull request keeps today's per-pull-request key too: in the shared group each run it queued would
+  replace the owner's PENDING run, so an outside contributor could keep cancelling them. The gate still
+  counts a fork's run as heavy (it uses the same runners) — a stated difference between "heavy" and "in
+  the group", which the gate's own self-test declares.
 - **What it closes.** Two heavy runs at once, from any route: a script, an alias, the web page, another
   clone. That is exactly the gate's stated bound, for heavy runs.
-- **What it does not close.** Light runs and scheduled runs are outside the group. It limits to one
-  RUNNING run; it does not choose the front pull request, and it refuses nothing.
+- **What it does not close.** Light runs, scheduled runs and a fork's pull-request runs are outside the
+  group. It limits to one RUNNING run; it does not choose the front pull request, and it refuses nothing.
+  `cancel-in-progress` off spares only the RUNNING member: the group's one PENDING run is still replaced
+  (cancelled) by the next run queued behind it.
 - **What it costs, and why it is behind the gate and not in its place.** (1) Today's per-pull-request
   group is what cancels a stale run when its pull request is pushed again. With one shared group that
   cancel is gone, so the gate does it, and it PUSHES FIRST AND CANCELS AFTER (C3-M2): before an allowed
@@ -659,7 +665,9 @@ The hook cannot see every start, and no amount of interception makes it complete
   hook) cancels nothing, so the pull request keeps its run. A push the gate does not see leaves the stale
   run to finish. (2) A group holds one waiting run; a second waiting run cancels the first, silently (§5.3).
   With the gate in front that happens only when two starts got past the gate, and layer 4's "more runs
-  than the limit" line is extended to name a cancelled run on an open pull request's head.
+  than the limit" line is extended to name a cancelled run on an open pull request's head with no later
+  pull-request run for that pull request. A replaced `batch/**` run is not a pull request's head: `batch-ci.py
+  status` reports it (NO VERDICT).
 - **What is NOT MEASURED.** Everything above about GitHub's behaviour is RECORDED from its documentation
   and this repository's comments (§5.3). So it ships as its own slice AFTER the gate (S1b, §8), and only
   after a probe on this account: two heavy runs started within a minute, one of them from the web page.

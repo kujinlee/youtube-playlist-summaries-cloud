@@ -135,7 +135,7 @@ Each is a fork the spec leaves open. Marked where it is used.
 | P6 | `gh pr ready` is refused at the limit but writes no reservation | §5.1 says "gated anyway" and that it starts nothing today; a reservation for no run would block others for ten minutes |
 | P7 | The layer-4 line is counted by importing `ci-capacity.py`'s functions, with its own `gh` call inside the hook's existing deadline | §6.1 says "the same `gh` query", but that query lists pull requests, not runs; importing keeps one rule |
 | P8 | `batch-ci.py` asks through its injectable `run` (`python3 scripts/ci-capacity.py --ask …`) and reads the exit code only | the script's cause is its rc, never its text; a contract case binds the argv to the real parser |
-| P9 | The S1b group key is `ci-heavy` for a `pull_request` event or a `batch/` ref, and today's key otherwise; `cancel-in-progress: false` | §5.5: one group for the two heavy kinds, today's keys for the schedule and the master push |
+| P9 | The S1b group key is `ci-heavy` for a SAME-REPOSITORY `pull_request` event or a `batch/` ref, and today's key otherwise (a fork's pull request included); `cancel-in-progress: false` | §5.5: one group for the two heavy kinds, today's keys for the schedule and the master push |
 | P10 | The S1b probe runs on two throwaway pull requests whose branches carry the group change. It is NOT timed against the nightly schedule: a `schedule` run always uses master's `ci.yml`, so the probe branches cannot put it in their group, and the schedule clause is owed to Task 13 (round-1 H5) | a `pull_request` run uses the workflow file of its own merge commit, so the group can be measured before `ci.yml` changes on master |
 | P11 | Lines beside an ADMIT travel as the hook's PreToolUse `additionalContext`, measured first (Task 5 Step 1). If that measurement FAILS, S1 STOPS at Task 5 Step 1 and returns to the owner: no fallback channel is built in this plan (round-2 F5). Never `systemMessage`: `scripts/check-usage-pace.py` records that it reaches the OWNER, not the model (round-1 M3, X4) | the admit lines are advice to the coordinator model, and the spec (§5.2) requires them beside an ADMIT; a fallback needs its own per-call correlation, which is a design the owner should choose, not a branch this plan carries unbuilt |
 | P17 | `run-hook.sh` runs a `ci-capacity*` hook from the session's MAIN checkout, as it runs a `usage-pace-*` hook (backlog #513). When that checkout lacks the hook, the launcher keeps the ordinary NOT RUN exit 1 for EVERY input: it never denies (Phase 6 withdrew round 2's fixed deny, the cause of round-3 C1) | a capacity gate governs a resource every worktree shares, so it must not change with the branch being edited; an older linked worktree without the hook would otherwise bypass the gate silently (round-2 F2, still closed by the routing). The owner's 2026-10-27 rule (a missing hook is non-blocking) now holds for this hook too. The cost is a stated bound: a main checkout without the hook is not gated, and says so on stderr |
@@ -1838,11 +1838,14 @@ manifest row can target a shell file (backlog #856).
 `scripts/check-stalled-work.py`, both manifests.
 
 The block that replaces today's `concurrency:` block (P9). Its comment keeps the existing warnings about the
-master push and the schedule, and adds that the gate, not GitHub, now cancels a replaced pull-request run:
+master push and the schedule, and adds that the gate, not GitHub, now cancels a replaced pull-request run; that
+`cancel-in-progress: false` spares only the RUNNING member (the group's one PENDING run is still replaced by the
+next one queued); and that a fork's pull request is kept out of the group (⟳ round 1 F1: in it, an outside
+contributor's runs would replace the owner's pending ones), while the gate still counts it as heavy:
 
 ```yaml
 concurrency:
-  group: ${{ (github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/batch/')) && 'ci-heavy' || format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
+  group: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || startsWith(github.ref, 'refs/heads/batch/')) && 'ci-heavy' || format('ci-{0}-{1}-{2}', github.workflow, github.event_name, github.ref) }}
   cancel-in-progress: false
 ```
 
@@ -1850,12 +1853,12 @@ concurrency:
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | The gate knows which group is installed | a line scan of `ci.yml`'s `concurrency:` block | `shared` when the group text contains `'ci-heavy'` and `cancel-in-progress` is `false`; `per-pr` for today's text; anything else is `CannotRun` |
-| 2 | The heavy definition and the group agree | the two conditions in the group expression | they are `pull_request` and the `batch/` ref, the same two `is_heavy` tests; the case fails when either side changes alone |
-| 3 | The schedule and the master push keep today's keys | the expression's else-branch | it is the `format` of workflow, event and ref |
-| 4 | A cancelled run on an open pull request's head produces a line | `check-stalled-work.py` with a `CI` pull-request run, conclusion `cancelled`, whose sha is an open pull request's head, and no later run on that sha | one `OVER-CAPACITY` line: the run was cancelled, nothing reports for this head, re-run it |
+| 1 | The gate knows which group is installed | a line scan of `ci.yml`'s `concurrency:` block | `shared` only for the COMPLETE modeled expression: every condition one the scan models (a same-repository `pull_request`, a `push` or `schedule` event, a `refs/heads/` prefix), the else-branch today's key, `cancel-in-progress` `false`, and no drift (row 2); `per-pr` for today's text; anything else — a bare `'ci-heavy'`, an unmodeled event, a constant else-branch, a job-level `concurrency:` — is `CannotRun` (⟳ round 1 F2) |
+| 2 | The heavy definition and the group agree | every run of a modeled grid (each event × branches including the `batch`/`batchx/` boundaries, a pull request from this repository and from a fork) | each run is in the group exactly when `is_heavy` says heavy, with ONE declared difference: a fork's pull request is heavy and NOT in the group (⟳ round 1 F1/F5); the case fails when either side changes alone |
+| 3 | The schedule, the master push and a fork's pull request keep today's keys | the expression's else-branch | it is the `format` of workflow, event and ref (a fork's pull request maps to `ci-CI-pull_request-refs/pull/N/merge`) |
+| 4 | A cancelled run on an open pull request's head produces a line | `check-stalled-work.py` with a `CI` pull-request run, conclusion `cancelled`, whose sha and branch are an open pull request's head, and no later `CI` pull-request run for that pull request (⟳ round 1 F3: a later push run on the sha does not count, and two pull requests on one sha get a line each) | one `OVER-CAPACITY` line: the run was cancelled, nothing reports for this head, re-run it |
 | 5 | A cancelled run on an old commit is silent | the run's sha is not the pull request's head | no line |
-| 6 | A cancelled run followed by a newer run on the same head is silent | a later run on that sha exists | no line |
+| 6 | A cancelled run followed by a newer run for the same pull request is silent | a later `CI` pull-request run on that sha and branch exists | no line |
 | 7 | The gate's own cancel is not reported | Task 11 cancelled the run and the push moved the head | no line (the sha is no longer the head) |
 
 - [ ] **Step 1: Write rows 1–7 as failing cases** (rows 1–3 in `ci-capacity.py`, rows 4–7 in

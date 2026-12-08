@@ -4755,5 +4755,257 @@
     "expect": [
       "T11 row 34: _locked(deadline=0.3) over a lock held elsewhere raises CannotRun naming 0.3s within 3 s"
     ]
+  },
+  {
+    "name": "t12-row1 the scan accepts cancel-in-progress true as shared",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if c[\"cancel-in-progress\"] != \"false\":\n        raise CannotRun(f\"ci.yml's concurrency block is neither",
+        "    if False:\n        raise CannotRun(f\"ci.yml's concurrency block is neither"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the shared group with cancel-in-progress true is CannotRun (it would cancel another PR's run)"
+    ]
+  },
+  {
+    "name": "t12-row1 the per-pr mode ignores its cancel expression",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if c[\"group\"] == GROUP_PER_PR and c[\"cancel-in-progress\"] == GROUP_PER_PR_CANCEL:\n",
+        "    if c[\"group\"] == GROUP_PER_PR:\n"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the per-pull-request group with cancel-in-progress false is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-row1 two top-level concurrency lines read as one",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(found) != 1:\n        raise CannotRun(f\"ci.yml has {len(found)} top-level",
+        "    if len(found) < 1:\n        raise CannotRun(f\"ci.yml has {len(found)} top-level"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: two concurrency blocks are CannotRun"
+    ]
+  },
+  {
+    "name": "t12-row1 a block key given twice is kept, not refused",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not m or m.group(1) in block:\n",
+        "        if not m:\n"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: a group key given twice is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-row1 the block does not end at the next top-level line",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if _indent(code) == 0:\n            break\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)"
+    ]
+  },
+  {
+    "name": "t12-row2 the group's branch-prefix condition is never in the group",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(kind == \"branch-prefix\" and ref.startswith(f\"refs/heads/{v}\"))",
+        "(kind == \"branch-prefix\" and False)"
+      ]
+    ],
+    "expect": [
+      "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
+  },
+  {
+    "name": "t12-r1-F1 the same-repository guard is not read (a fork PR joins ci-heavy)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "or (kind == \"same-repo-event\" and event == v and not fork)",
+        "or (kind == \"same-repo-event\" and event == v)"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)",
+      "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
+  },
+  {
+    "name": "t12-r1-F1 the same-repository guard is read inverted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "event == v and not fork)",
+        "event == v and fork)"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)",
+      "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
+  },
+  {
+    "name": "t12-r1-F1 the drift check drops the declared fork difference",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if in_group != (mine and not fork):\n",
+        "        if in_group != mine:\n"
+      ]
+    ],
+    "expect": [
+      "T12 row 1: the repository's ci.yml holds the SHARED heavy group (S1b-2)",
+      "T12 row 2: is_heavy and the repository's group agree on every run of the grid"
+    ]
+  },
+  {
+    "name": "t12-r1-F1 a run outside the group is given ci-heavy's key, not the per-ref else key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "else f\"ci-{HEAVY_WORKFLOW}-{event}-{ref}\"",
+        "else GROUP_SHARED_NAME.strip(\"'\")"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F1: a same-repository PR, a fork PR, a batch/ push, a master push and the schedule each map to their key"
+    ]
+  },
+  {
+    "name": "t12-r1-F2 a bare 'ci-heavy' group is accepted as shared",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if c[\"cancel-in-progress\"] != \"false\":\n",
+        "    if c[\"group\"] == GROUP_SHARED_NAME and c[\"cancel-in-progress\"] == \"false\":\n        return \"shared\"\n    if c[\"cancel-in-progress\"] != \"false\":\n"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F2: a bare 'ci-heavy' group (master and schedule join it) is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r1-F2 the unmodeled-event refusal in the condition parser is removed (only its message changes; the modeled-set check still refuses)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if (ev or same) and (ev or same).group(\"v\") not in _GROUP_EVENTS:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: the parse itself refuses a condition naming an unmodeled event (pull_request_target)"
+    ]
+  },
+  {
+    "name": "t12-r1-F2 the shared mode does not check the else-branch key",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if other != GROUP_ELSE_KEY:\n        raise CannotRun(f\"ci.yml's group's else-branch is not today's key {GROUP_ELSE_KEY!r}: {other!r}\")\n    _require_modeled_conditions(conds)\n",
+        "    _require_modeled_conditions(conds)\n"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F2: an else-branch that is a constant (schedule and master share one key) is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r1-F2 a job-level concurrency block is ignored",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if nested:\n        raise CannotRun(f\"ci.yml has a job-level",
+        "    if False:\n        raise CannotRun(f\"ci.yml has a job-level"
+      ]
+    ],
+    "expect": [
+      "T12 r1 F2: a job-level concurrency beside the shared workflow block is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r1-F5 the group's event condition is never in the group",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(kind == \"event\" and event == v)",
+        "(kind == \"event\" and False)"
+      ]
+    ],
+    "expect": [
+      "T12 row 2: a third condition in the group alone (every push) is drift"
+    ]
+  },
+  {
+    "name": "t12-r2-H1 the cardinality check removed (a duplicated arm is shared)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(conds) != len(set(conds)):\n        raise",
+        "    if False:\n        raise"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: the batch/ arm given twice is CannotRun",
+      "T12 r2 H1: the same-repository pull_request arm given twice is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r2-H1 the extra-disjunct refusal removed (batchx/z is shared)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if extra:\n        raise",
+        "    if False:\n        raise"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: an extra branch-prefix disjunct the grid never samples (batchx/z) is CannotRun"
+    ]
+  },
+  {
+    "name": "t12-r2-H1 the missing-arm refusal removed",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if missing:\n        raise",
+        "    if False:\n        raise"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: the structural check alone refuses a set missing an arm"
+    ]
+  },
+  {
+    "name": "t12-r2-H1 the structural check skipped (only the grid decides shared)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    _require_modeled_conditions(conds)\n    drift = heavy_group_drift(ci_text)\n",
+        "    drift = heavy_group_drift(ci_text)\n"
+      ]
+    ],
+    "expect": [
+      "T12 r2 H1: an extra branch-prefix disjunct the grid never samples (batchx/z) is CannotRun",
+      "T12 r2 H1: the batch/ arm given twice is CannotRun"
+    ]
   }
 ]
