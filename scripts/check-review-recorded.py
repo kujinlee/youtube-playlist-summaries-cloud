@@ -2,7 +2,7 @@
 """A branch that changes CODE records a review round, or says in writing why it did not.
 
     python3 scripts/check-review-recorded.py --base origin/master --pr-body-file /tmp/pr-body.md
-    python3 scripts/check-review-recorded.py --self-test  # 316 cases
+    python3 scripts/check-review-recorded.py --self-test  # 320 cases
 
 WHY THIS EXISTS
 ---------------
@@ -964,10 +964,13 @@ def log_lines_explained(seen: "collections.Counter[str] | None",
     `check-sweep-growth.py` `allowance()`, counts every copy of a row as one more row.
 
     Cleared only if ALL hold:
-    1. `now - onto` is within `seen` — every copy the branch adds is one the round saw. A duplicate
-       of a seen row, or a copy of a master row, is an EXTRA copy and charges (r1 Claude B1, Codex H1,
-       H2). Once the branch has merged master, master's rows are in `onto`; a row copied from
-       master's tip WITHOUT a merge is not, so it is the branch's.
+    1. For every line `x` HEAD holds more copies of than the merge base (`now[x] > onto[x]`), the
+       round saw at least HEAD's count (`seen[x] >= now[x]`). A duplicate of a seen row, or a copy
+       of a master row, is an EXTRA copy and charges (r1 Claude B1, Codex H1, H2). ⛔ NOT
+       `now - onto` within `seen` (r2 Codex B1): that let a copy the merge base explains stand in
+       for the branch's extra one, so base `A`, round `A`, HEAD `AA` cleared with one copy unseen.
+       Once the branch has merged master, master's rows are in `onto`; a row copied from master's
+       tip WITHOUT a merge is not, so it is the branch's.
     2. `onto` is within `now` — no master row was deleted (r1 Claude M1).
     3. `seen` is within `now` — no line the round saw was dropped: an append-only log has no honest
        way to lose one, so that is an edit, not an append.
@@ -981,7 +984,8 @@ def log_lines_explained(seen: "collections.Counter[str] | None",
     """
     if seen is None or now is None or onto is None:
         return False
-    return not (now - onto) - seen and not onto - now and not seen - now
+    added_seen = all(seen[x] >= n for x, n in now.items() if n > onto[x])
+    return added_seen and not onto - now and not seen - now
 
 
 def master_explains(p: str, master: "MasterSide", now: str) -> bool:
@@ -1314,12 +1318,14 @@ def _master_side(head: str, onto: "str | None", paths: list[str],
 def _blob_lines(git, oid: str) -> "collections.Counter[str] | None":
     """The lines of blob `oid` (`<oid>` or `<commit>:<path>`) as a MULTISET; `None` if unread.
 
-    `splitlines()`, as `check-sweep-growth.py` reads the log; a blank line is kept and counted.
+    Lines KEEP their endings (r2 Codex L1): `A\\n`, `A\\r\\n` and a final `A` with no newline are
+    three different rows, so a byte change to a guarded log is never read as no change — even
+    though `check-sweep-growth.py` (`splitlines()`) counts them alike. A blank line is counted.
     """
     blob = git("cat-file", "blob", oid)
     if blob.returncode != 0:
         return None
-    return collections.Counter(blob.stdout.splitlines())
+    return collections.Counter(blob.stdout.splitlines(keepends=True))
 
 
 def _entry_at(git, rev: str, p: str) -> "str | None":
@@ -2473,6 +2479,8 @@ def _self_test_body() -> int:
          log_lines_explained(_ms("AB"), _ms("ABD"), _ms("ACD")), False)
     case("#870 r1 CL-L2: a blank line is a line, so inserting one is charged",
          log_lines_explained(_ms("AB"), _ms(["A", "B", "", "C", "D"]), _ms("ACD")), False)
+    case("#870 r2 CX-B1: a second copy of a row the merge base AND the round hold is charged",
+         log_lines_explained(_ms("A"), _ms("AA"), _ms("A")), False)
     case("#870: an unreadable round log charges",
          log_lines_explained(None, _ms("A"), _ms("A")), False)
     case("#870: an unreadable HEAD log charges",
@@ -2776,6 +2784,14 @@ def _self_test_body() -> int:
              _after8("drop C", "A", "B", "D"), _both)
         case("#870 r1 CL-L2 F7, real git: a blank line inserted after the round is charged",
              _after8("blank", raw='{"row": "A"}\n{"row": "B"}\n\n{"row": "C"}\n{"row": "D"}\n'),
+             _both)
+        case("#870 r2 CX-B1, real git: a second copy of a row the merge base and the round hold is charged",
+             _after8("dup A", "A", "B", "C", "D", "A"), _both)
+        case("#870 r2 CX-L1, real git: an LF -> CRLF edit of a seen row is charged",
+             _after8("crlf", raw='{"row": "A"}\n{"row": "B"}\r\n{"row": "C"}\n{"row": "D"}\n'),
+             _both)
+        case("#870 r2 CX-L1, real git: dropping the final newline is charged",
+             _after8("no eol", raw='{"row": "A"}\n{"row": "B"}\n{"row": "C"}\n{"row": "D"}'),
              _both)
         case("#870 r1 CL-L2 / CX-H1 reorder, real git: a pure reorder clears (the STATED BOUND)",
              _after8("reorder", "D", "C", "B", "A"), ["scripts/rows.jsonl"])

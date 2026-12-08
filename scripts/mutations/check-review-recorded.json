@@ -1265,8 +1265,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "not (now - onto) - seen and ",
-        ""
+        "return added_seen and not onto - now",
+        "return not onto - now"
       ]
     ],
     "expect": "#870 r1 B1: a second copy of the round's own row is an extra copy, charged"
@@ -1309,8 +1309,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "collections.Counter(blob.stdout.splitlines())",
-        "collections.Counter(set(blob.stdout.splitlines()))"
+        "collections.Counter(blob.stdout.splitlines(keepends=True))",
+        "collections.Counter(set(blob.stdout.splitlines(keepends=True)))"
       ]
     ],
     "expect": "#870 r1 B1 F1, real git: a second copy of the round's own row is charged"
@@ -1347,5 +1347,27 @@
       ]
     ],
     "expect": "#870 through the gatherer: head, reviewed, onto and guarded paths are passed"
+  },
+  {
+    "name": "backlog #870 r2: an extra copy is compared against ALL copies the round saw, the merge base's included",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "added_seen = all(seen[x] >= n for x, n in now.items() if n > onto[x])",
+        "added_seen = not (now - onto) - seen"
+      ]
+    ],
+    "expect": "#870 r2 CX-B1: a second copy of a row the merge base AND the round hold is charged"
+  },
+  {
+    "name": "backlog #870 r2: `_blob_lines` drops line endings, so an LF -> CRLF edit reads as no change",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "blob.stdout.splitlines(keepends=True)",
+        "blob.stdout.splitlines()"
+      ]
+    ],
+    "expect": "#870 r2 CX-L1, real git: an LF -> CRLF edit of a seen row is charged"
   }
 ]
