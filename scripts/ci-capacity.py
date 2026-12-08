@@ -8411,7 +8411,15 @@ def _task11_cases(case, part: str = "all") -> None:
         except OSError:
             launcher19 = ""
         alarm19 = re.findall(r"alarm shift; exec @ARGV or exit 127' (\d+) git", launcher19)
-        sites19 = len(re.findall(r"\bgit_clean -C\b", launcher19))
+        # Count only the call sites a ci-capacity* hook can REACH. Its arm of the routing `if` has no git call; the
+        # `else` arm (the cwd walk, with backlog #829's `worktree list`) runs for every OTHER hook, never this one, so
+        # it is cut from the text, up to the shared `case ${exported:+exported-}$name in` block. If either marker is
+        # missing, the whole file is counted: an over-count goes red, never green.
+        ci_if19 = launcher19.find('if [ "${name#ci-capacity}" != "$name" ]; then')
+        else19 = launcher19.find("\nelse\n", ci_if19) if ci_if19 >= 0 else -1
+        case19 = launcher19.find("case ${exported:+exported-}$name in")
+        reach19 = (launcher19[:else19] + launcher19[case19:]) if 0 <= ci_if19 < else19 < case19 else launcher19
+        sites19 = len(re.findall(r"\bgit_clean -C\b", reach19))
         launcher_t = int(alarm19[0]) * sites19 if len(alarm19) == 1 else None
         worst = (bounded_read.STDIN_WAIT + sum(home_t) + g_.get("POST_DEADLINE_S", INVOCATION_DEADLINE_S)
                  + sum(lock_t) + (launcher_t or 0))

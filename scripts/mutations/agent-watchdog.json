@@ -2000,5 +2000,31 @@
     "expect": [
       "⭐ #865 r2 L1: 128 dead pairs whose updated_at has 401 digits are SWEPT (a stamp no reader accepts is not young) — nothing raises, nothing is left"
     ]
+  },
+  {
+    "name": "12-08 landing: `fresh_watches` ignores the `pid_alive` it is given (always the real probe)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "_pid_alive if pid_alive is None else pid_alive",
+        "_pid_alive"
+      ]
+    ],
+    "expect": [
+      "#865 r2 H1: `fresh_watches(pid_alive=…)` is the probe used — the same held, fresh heartbeat covers nothing when the given probe says dead, and covers when it says alive, asked once with the file's pid"
+    ]
+  },
+  {
+    "name": "12-08 landing: `main` drops its `sweep_rng` (every poll's sweep draws from the module's random)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "rng=sweep_rng)",
+        "rng=None)"
+      ]
+    ],
+    "expect": [
+      "#865 r2 M1: `main(sweep_rng=…)` reaches the sweep — every poll after the first (the first finds no heartbeat directory) draws its start from the GIVEN rng, over that poll's 2 entries (own lock + beat)"
+    ]
   }
 ]
