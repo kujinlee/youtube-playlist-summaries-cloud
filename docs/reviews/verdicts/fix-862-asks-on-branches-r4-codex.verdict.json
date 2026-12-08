@@ -1,0 +1,19 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1386 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2a1c7c661ce09d317153eb0a028026a93661d5b7",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-862-r4.txt",
+  "reason": "1386 chars",
+  "refused": false,
+  "review": "fix-862-asks-on-branches-r4-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-862-r4cx"
+}

@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-848-stop-needs-agent-watch-r5-claude.md": "100644 518f88910a6849b7c944fe5edf07bbef89efedf3"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e5117626cc34ded03bed39fa5060d24121f372bc",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-848-r5.txt",
+  "reason": "claude half filed: 6669 chars, names e5117626cc34",
+  "refused": false,
+  "review": "fix-848-stop-needs-agent-watch-r5-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-848-stop-needs-agent-watch",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

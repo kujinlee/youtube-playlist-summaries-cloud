@@ -1,0 +1,22 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-862-speed-r2-claude.md": "100644 a43f2d8c1b26bfffd5bc3b514cf716a90d2f6de4",
+    "docs/reviews/coordinator/fix-862-speed-r2-coordinator.md": "100644 42cc2fa298ded9a46eb3311026d8de325f86af9c"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "80ee715ae7539f9d004f58f388d1685b95e51861",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-862-speed-r2-claude.txt",
+  "reason": "claude half filed: 3717 chars, names 80ee715ae753",
+  "refused": false,
+  "review": "fix-862-speed-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-862-asks-on-branches",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

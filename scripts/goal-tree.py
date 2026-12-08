@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 696 cases
+    python3 scripts/goal-tree.py --self-test                 # 735 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -118,6 +118,7 @@ SCRIPTS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
+import suite_stop  # noqa: E402
 
 ROOT = SCRIPTS.parent
 THREADS_REL = "docs/goal-threads.md"
@@ -831,8 +832,10 @@ def measure_worktrees(ledger: list, measure=None, base=None, budget_s=None, reso
 
 
 def _worktree_records(text: str) -> list:
-    """PURE (backlog #815). Every record of `git worktree list --porcelain -z` as {"path", "branch", "bare"}, in git's
-    order. A detached head has branch None. ⛔ r2 R2-CX-B2: the listing is NUL-delimited — each line ends in NUL and a
+    """PURE (backlog #815). Every record of `git worktree list --porcelain -z` as {"path", "branch", "bare", "head"}, in
+    git's order. A detached head has branch None; `head` is its HEAD commit (backlog #862 R2-2), None when not named
+    or when git names its all-zero id — an unborn worktree, which has no commit (backlog #862 Phase 6, R3-1). ⛔ r2
+    R2-CX-B2: the listing is NUL-delimited — each line ends in NUL and a
     record in one more — because a path may hold a newline, which the line-based form splits into a path that reads
     gone."""
     out = []
@@ -842,7 +845,7 @@ def _worktree_records(text: str) -> list:
             continue
         b = rec.get("branch")
         out.append({"path": rec["worktree"], "branch": b.removeprefix("refs/heads/") if b else None,
-                    "bare": "bare" in rec})
+                    "bare": "bare" in rec, "head": rec.get("HEAD") if (rec.get("HEAD") or "").strip("0") else None})
     return out
 
 
@@ -1736,16 +1739,369 @@ def needs_from_asks(directory: pathlib.Path) -> tuple[list[dict], list[str]]:
     — it is louder, never quieter. A problem the reader names makes the source NOT READ (the caller's job)."""
     gate = _sibling("check-ask-store")
     asks, problems = gate.read_asks(directory)
-    items = []
-    for a in asks:
-        whole = f"{a['question']}\n{a['body']}"
-        warn = gate.decision_errors(a["body"], "needs-you")
-        it = _item("decision", "asks", a["stem"], None, _SS.clean(a["question"], 160), identity(whole), whole)
-        it["options"] = [o["text"] + (f" {gate.REC}" if o["recommended"] else "")
-                         for d in gate.decisions(a["body"]) for o in d["options"]]
-        it["decision_warning"] = "; ".join(warn) if warn else None
-        items.append(it)
-    return items, problems
+    return [_ask_item(gate, a) for a in asks], problems
+
+
+def _ask_item(gate, a: dict) -> dict:
+    """One OPEN ask (`read_asks`' shape) as a NEEDS YOU item — the one builder, for the checkout's own asks and for a
+    copy read from another branch or worktree (backlog #862)."""
+    whole = f"{a['question']}\n{a['body']}"
+    warn = gate.decision_errors(a["body"], "needs-you")
+    it = _item("decision", "asks", a["stem"], None, _SS.clean(a["question"], 160), identity(whole), whole)
+    it["options"] = [o["text"] + (f" {gate.REC}" if o["recommended"] else "")
+                     for d in gate.decisions(a["body"]) for o in d["options"]]
+    it["decision_warning"] = "; ".join(warn) if warn else None
+    return it
+
+
+# backlog #862: an ask written on a branch that has not merged is still an ask. ⟳ round 1 (coordinator, the fold): the
+# reader reads CURRENT STATE, never history — each ref's TIP tree and each worktree's files that differ from its own
+# HEAD — so a deleted ask is simply absent (R1-CX-6, R1-CL-4) and no ancestor can outvote its descendant (R1-CX-3).
+# Where a copy lives orders the OPEN copies for the label alone: master, then a branch, this checkout, a worktree.
+ASK_MASTER, ASK_BRANCH, ASK_HERE, ASK_WORKTREE = 0, 1, 2, 3
+ASK_SKIP_REFS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+# R1-CL-1: the page's ONE fetch brings origin's branch heads, not master alone — an ask pushed from another clone
+ASK_FETCH_REFSPEC = "+refs/heads/*:refs/remotes/origin/*"
+# R1-CL-3, as Phase 6 restates R1-CX-5 (architecture-review-2026-12-07-asks-reader): ONE deadline over the ask
+# discovery pass alone (git and the worktrees' files, and this checkout's own read), started when the pass starts — the
+# page's fetch is NOT under it (the real pass: 770 refs, 50 worktrees, ~2 s, 12-07)
+ASKS_BUDGET_S = 30
+
+
+def _git_batch(cmd: list, cwd, data: bytes, timeout: float) -> tuple[int, bytes]:
+    """(exit status, stdout as BYTES — or stderr on failure) of `cmd` fed `data` on stdin: `git cat-file --batch`,
+    whose blobs reach the ask validator exactly as git holds them, never decoded (R1-CX-4). Its own process group,
+    killed at `timeout`, like session-state's `_run`."""
+    import subprocess
+    try:
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True)
+    except OSError as exc:
+        return 127, str(exc).encode()
+    try:
+        out, err = p.communicate(data, timeout=max(timeout, 0.01))
+    except subprocess.TimeoutExpired:
+        _SS.kill_group(p.pid)
+        with contextlib.suppress(Exception):
+            p.communicate(timeout=1)
+        return 124, b"timed out after %.3g s" % timeout
+    return p.returncode, (out if p.returncode == 0 else err)
+
+
+def _batch_objects(out: bytes, asked: int) -> list:
+    """PURE. `git cat-file --batch` output as [(kind, bytes)], one per line asked, in order — kind is the object's
+    type, or "missing". ValueError when it is not `asked` well-formed records."""
+    got, i = [], 0
+    while i < len(out):
+        j = out.index(b"\n", i)
+        head = out[i:j].split(b" ")
+        if len(head) == 2 and head[1] in (b"missing", b"ambiguous"):
+            got.append(("missing", b""))
+            i = j + 1
+            continue
+        if len(head) != 3 or not head[2].isdigit():
+            raise ValueError(f"an unreadable record {_SS.clean(out[i:j], 80)!r}")
+        end = j + 1 + int(head[2])
+        if out[end:end + 1] != b"\n":
+            raise ValueError("a truncated record")
+        got.append((head[1].decode("ascii", "replace"), out[j + 1:end]))
+        i = end + 1
+    if len(got) != asked:
+        raise ValueError(f"{len(got)} records for {asked} asked")
+    return got
+
+
+def _tree_entries(data: bytes, rawlen: int) -> list:
+    """PURE. A git tree object's bytes as [(mode, name, object id)]; `rawlen` is the id's width in bytes (20 for sha1,
+    32 for sha256). A mode is six digits (`040000` for a directory)."""
+    out, i = [], 0
+    while i < len(data):
+        sp = data.index(b" ", i)
+        nul = data.index(b"\0", sp)
+        out.append((data[i:sp].decode("ascii", "replace").zfill(6), data[sp + 1:nul].decode("utf-8", "replace"),
+                    data[nul + 1:nul + 1 + rawlen].hex()))
+        i = nul + 1 + rawlen
+    return out
+
+
+def _status_paths(text: str) -> set:
+    """PURE. The paths `git status --porcelain -z --no-renames` names (uncommitted or untracked)."""
+    return {rec[3:] for rec in text.split("\0") if len(rec) > 3}
+
+
+# What the ask pass decides (backlog #862 Phase 6, architecture-review-2026-12-07-asks-reader, its items 1, 3, 4 and 5;
+# item 2 is above the pass in `collect`) — written here because a later reader finds this first:
+# 1. WHAT THE 30 s MEANS: the pass adds at most ASKS_BUDGET_S to a run. Its clock starts when the pass starts, and it
+#    never caps a call another section owns — the page's fetch (the merged section's too) keeps its own 60 s. This
+#    REVERSES R1-CX-5's reading, "one deadline over the fetch too". The Refresh button's 60 s is NOT guaranteed by
+#    the ask pass, and was not before it (fetch 60 s, then the `gh` calls 30 s each).
+# 3. A MERGED COMMIT IS NOT A SOURCE: a worktree HEAD or a branch already contained in origin/master is not read;
+#    master's tip is the authority for what it holds.
+# 4. AN ANSWER IN ANY COPY IS PERMANENT (see `asks_with_copies`), including one on an abandoned branch nobody will
+#    ever land.
+# 5. AN UNBORN WORKTREE IS NOT A PROBLEM (it has no commit, so it is no source); a worktree whose directory or HEAD
+#    commit is gone IS, and is named — by its own `git status` line, never by blinding the other worktrees' HEADs.
+def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, run, deadline=None, batch=None,
+               fetch_why=None) -> tuple[dict, list[str]]:
+    """backlog #862. ({name: [copy]}, problems): every READABLE copy of every ask — origin/master's TIP, each
+    unmerged branch's TIP (local and origin/*; a merged one's tip is an ancestor of master's), this checkout's files,
+    and each other worktree's files that differ from that worktree's own HEAD — read from git and the files alone
+    (never `gh`). A copy is {"where", "order", "here", "ask"}: `ask` is the gate's OPEN ask, or None when that copy
+    is ANSWERED. A copy the gate cannot read is a problem naming where it lives, never a copy.
+
+    ⛔ A SOURCE THAT CANNOT BE READ IS A PROBLEM NAMING IT, never a silent skip: a ref git cannot parse, a ref whose
+    commit is missing, a worktree whose directory is gone, origin's branches not refreshed (`fetch_why`), and anything
+    not read by `deadline` (R1-CL-3: ONE instant over the whole pass, never the page's fetch; every git call is given
+    what is left of it, and every filesystem call on a worktree runs in a daemon thread joined to it, as backlog #815
+    did). Blobs are
+    read as BYTES in ONE `git cat-file --batch` (`batch`, injectable). A dotfile in another worktree's `docs/asks/`
+    (`.DS_Store`, an editor's swap file) is not an ask and is ignored (R1-CL-5); any other name stays a problem."""
+    gate = _sibling("check-ask-store")
+    batch = batch or _git_batch
+    deadline = time.monotonic() + ASKS_BUDGET_S if deadline is None else deadline
+    copies: dict[str, list[dict]] = {}
+    problems: list[str] = []
+
+    def left() -> float:
+        return deadline - time.monotonic()
+
+    def late(what: str) -> str:
+        return (f"{what} NOT READ (not read within {ASKS_BUDGET_S:g} s, the ask discovery pass's time budget, "
+                f"backlog #862)")
+
+    def judge(name: str, got: tuple, where: str, order: tuple, here: bool = False, report: bool = True) -> None:
+        if name == gate.ASK_KEEP:
+            return
+        asks, probs = gate._judge_asks([name], lambda _n: got)
+        if probs:
+            if report:
+                problems.extend(f"{p} ({where})" for p in probs)
+            return
+        copies.setdefault(name, []).append({"where": where, "order": order, "here": here,
+                                            "ask": asks[0] if asks else None})
+
+    if fetch_why:
+        problems.append(f"the asks on origin's branches NOT READ (origin branches not refreshed: {fetch_why})")
+
+    # ── the worktrees: every filesystem call in ONE daemon thread, joined to the deadline (backlog #815 R2-CX-B1)
+    plan = [(str(root), True, False)]
+    if checkouts is None:
+        problems.append(f"the worktrees' asks NOT READ ({checkouts_why or 'git named no checkouts'})")
+    else:
+        # R2-1: a review worktree is read like any other — its uncommitted files can be unique
+        plan += [(c["path"], False, bool(c.get("main")))
+                 for c in [{"path": str(cwd), "main": True}] + list(checkouts)]
+    done: dict = {}
+    lock, stop = threading.Lock(), threading.Event()
+
+    def read_checkout(p: str, here: bool, main: bool) -> dict:
+        where = "in this checkout" if here else "in the main checkout" if main else f"in worktree {os.path.basename(p)}"
+        if not os.path.isdir(p):
+            return {"problems": [f"worktree {p} NOT READ (its directory is gone)"]}
+        rc, out = run(["git", "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all",
+                       "--no-renames", "--", f"{ASKS_REL}/"], pathlib.Path(p), max(left(), 0.01))
+        if rc != 0:
+            return {"problems": [f"{where}: {ASKS_REL}/ NOT READ (git status exited {rc}: {_SS.clean(out, 160)})"]}
+        changed = {q[len(ASKS_REL) + 1:] for q in _status_paths(out) if q.startswith(ASKS_REL + "/")}
+        d = pathlib.Path(p) / ASKS_REL
+        if here:
+            try:
+                names = sorted(os.listdir(d))
+            except OSError:
+                names = []                 # this checkout's own read (`needs_from_asks`) already names it
+        else:
+            names = sorted(n for n in changed if not os.path.basename(n).startswith("."))
+        files = []
+        for name in names:
+            got = gate._read_ask_bytes(d / name)
+            if got[2] == "missing on disk":
+                continue                   # deleted in this worktree: a deleted ask is absent
+            files.append((name, got, name in changed))
+        return {"where": where, "files": files, "problems": []}
+
+    def walk() -> None:
+        me = os.path.realpath(root)
+        seen: set = set()
+        for i, (p, here, main) in enumerate(plan):
+            if stop.is_set():
+                return
+            try:
+                real = os.path.realpath(p)
+                if not here and (real == me or real in seen):
+                    got = {"skip": True}
+                else:
+                    seen.add(real)
+                    got = read_checkout(p, here, main)
+            except Exception as exc:   # noqa: BLE001 - NOT READ, named (this thread cannot raise to us)
+                got = {"problems": [f"worktree {p} NOT READ ({_SS.clean(f'{type(exc).__name__}: {exc}', 160)})"]}
+            with lock:
+                done[i] = got
+    worker = threading.Thread(target=walk, name="ask-worktrees", daemon=True)
+    worker.start()
+
+    # ── the refs: their TIP trees, then every blob in ONE batch
+    sources: list[tuple[str, str, tuple]] = []      # (commit, where, order)
+    rc, out = run(["git", "refs", "verify"], cwd, max(left(), 0.01))
+    if rc != 0:
+        problems.append(f"a ref git cannot parse is NOT READ (git refs verify exited {rc}: {_SS.clean(out, 200)})")
+    master = None
+    if left() <= 0:
+        problems.append(late("the branches' asks"))
+    else:
+        rc, out = run(["git", "rev-parse", "--verify", "--quiet", "origin/master^{commit}"], cwd, max(left(), 0.01))
+        if rc != 0 or not out.strip():
+            problems.append(f"origin/master's asks NOT READ (git rev-parse exited {rc}: {_SS.clean(out, 160)})")
+        else:
+            master = out.strip()
+            sources.append((master, "on master", (ASK_MASTER, "")))
+        rc, out = run(["git", "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes/origin"],
+                      cwd, max(left(), 0.01))
+        refs: dict[str, list[str]] = {}
+        if rc != 0:
+            problems.append(f"the branches' asks NOT READ (git for-each-ref exited {rc}: {_SS.clean(out, 160)})")
+        else:
+            for ln in out.splitlines():
+                sha, _, ref = ln.strip().partition(" ")
+                if sha and ref and ref not in ASK_SKIP_REFS:
+                    refs.setdefault(sha, []).append(ref)
+        listed = set(refs) | {master}      # R2-2: every tip listed, merged or not — a worktree HEAD at one is that ref
+        if refs:
+            rc, out = run(["git", "rev-list", "--no-walk", "--ignore-missing", *sorted(refs)], cwd, max(left(), 0.01))
+            if rc != 0:
+                problems.append(f"the branches' asks NOT READ (git rev-list exited {rc}: {_SS.clean(out, 160)})")
+                refs = {}
+            else:
+                present = set(out.split()) & set(refs)
+                for sha in sorted(set(refs) - present):
+                    problems.append(f"{', '.join(refs[sha])} NOT READ (its commit {sha[:12]} is missing)")
+                refs = {s: refs[s] for s in present}
+        if refs and master:                # a ref merged into origin/master: its tip is an ancestor of master's
+            rc, out = run(["git", "for-each-ref", "--no-merged=origin/master", "--format=%(objectname)",
+                           "refs/heads", "refs/remotes/origin"], cwd, max(left(), 0.01))
+            if rc != 0:
+                problems.append(f"the branches' asks NOT READ (git for-each-ref exited {rc}: {_SS.clean(out, 160)})")
+                refs = {}
+            else:
+                refs = {s: refs[s] for s in set(out.split()) & set(refs)}
+        for sha, names in refs.items():
+            names = sorted(names, key=lambda r: (not r.startswith("refs/heads/"), r))
+            label = names[0].removeprefix("refs/heads/").removeprefix("refs/remotes/")
+            sources.append((sha, f"on branch {label}", (ASK_BRANCH, label)))
+        # R2-2: each worktree's HEAD commit is a tree source — a detached HEAD whose branch was deleted holds asks no
+        # ref does. Deduplicated by commit id against every ref tip listed; a HEAD merged into origin/master is not
+        # read, as a merged branch is not (master's tip is the authority for what it merged).
+        heads: dict[str, list[str]] = {}
+        rc, out = run(["git", "worktree", "list", "--porcelain", "-z"], cwd, max(left(), 0.01))
+        if rc != 0:
+            problems.append(f"the worktrees' HEAD commits NOT READ (git worktree list exited {rc}: "
+                            f"{_SS.clean(out, 160)})")
+        else:
+            # Phase 6 R3-2: THIS checkout's HEAD is no source — its files are read in full above, and they, not its HEAD,
+            # are its copy. It is recognised by git's own spelling of its path (the one `git worktree list` prints),
+            # never by the caller's path string, which a symlink changes; unanswered, the caller's string stands.
+            rc, top = run(["git", "rev-parse", "--path-format=absolute", "--show-toplevel"], root, max(left(), 0.01))
+            here_path = top.strip() if rc == 0 and top.strip() else str(root)
+            for r in _worktree_records(out):
+                if not r["bare"] and r["head"] and r["head"] not in listed and r["path"] != here_path:
+                    heads.setdefault(r["head"], []).append(r["path"])
+        if heads and master:               # R3-1: a missing commit is left out, never blinding the others
+            rc, out = run(["git", "rev-list", "--ignore-missing", *sorted(heads), "--not", master], cwd,
+                          max(left(), 0.01))
+            if rc != 0:
+                problems.append(f"the worktrees' HEAD commits NOT READ (git rev-list exited {rc}: "
+                                f"{_SS.clean(out, 160)})")
+                heads = {}
+            else:
+                heads = {h: heads[h] for h in set(out.split()) & set(heads)}
+        for sha, paths in heads.items():
+            p = sorted(paths)[0]
+            where = "in the main checkout" if p == str(cwd) else f"in worktree {os.path.basename(p)}"
+            sources.append((sha, where, (ASK_WORKTREE, p)))
+    if sources and left() <= 0:
+        problems.append(late("the branches' asks"))
+        sources = []
+    if sources:
+        rc, raw = batch(["git", "cat-file", "--batch"], cwd,
+                        b"".join(f"{sha}:{ASKS_REL}\n".encode() for sha, _w, _o in sources), max(left(), 0.01))
+        entries: list[tuple[str, tuple, str, str, str]] = []     # (where, order, name, mode, blob)
+        try:
+            if rc != 0:
+                raise ValueError(f"exited {rc}: {_SS.clean(raw.decode('utf-8', 'replace'), 160)}")
+            for (sha, where, order), (kind, data) in zip(sources, _batch_objects(raw, len(sources))):
+                if kind == "missing":
+                    continue               # a tip from before the store: it holds no ask
+                if kind != "tree":
+                    problems.append(f"{ASKS_REL} NOT READ (a {kind}, not a directory) ({where})")
+                    continue
+                entries += [(where, order, name, mode, oid)
+                            for mode, name, oid in _tree_entries(data, len(sha) // 2)]
+        except ValueError as exc:
+            problems.append(f"the branches' asks NOT READ (git cat-file: {_SS.clean(exc, 160)})")
+            entries = []
+        blobs = sorted({oid for _w, _o, _n, mode, oid in entries if mode.startswith("100")})
+        held: dict[str, bytes] = {}
+        if blobs and left() <= 0:
+            problems.append(late("the branches' asks"))
+            entries = []
+        elif blobs:
+            rc, raw = batch(["git", "cat-file", "--batch"], cwd, b"".join(f"{b}\n".encode() for b in blobs),
+                            max(left(), 0.01))
+            try:
+                if rc != 0:
+                    raise ValueError(f"exited {rc}: {_SS.clean(raw.decode('utf-8', 'replace'), 160)}")
+                held = {b: data for b, (kind, data) in zip(blobs, _batch_objects(raw, len(blobs))) if kind == "blob"}
+            except ValueError as exc:
+                problems.append(f"the branches' asks NOT READ (git cat-file: {_SS.clean(exc, 160)})")
+                entries = []
+        for where, order, name, mode, oid in entries:
+            if mode == "120000":
+                got = (None, 0, "is a symlink, not a regular file")
+            elif not mode.startswith("100"):
+                got = (None, 0, "not a regular file")
+            elif oid not in held:
+                got = (None, 0, f"could not be read from git (blob {oid[:12]} is missing)")
+            else:
+                got = (held[oid], len(held[oid]), None)
+            judge(name, got, where, order)
+
+    worker.join(max(0.0, left()))
+    stop.set()
+    with lock:
+        done = dict(done)
+    unread = [p for i, (p, _h, _m) in enumerate(plan) if i not in done]
+    if unread:
+        problems.append(late(f"the asks in {', '.join(unread)}"))
+    for i, got in sorted(done.items()):
+        p, here, _m = plan[i]
+        problems += got.get("problems", [])
+        for name, read, changed in got.get("files", []):
+            where = f"uncommitted, {got['where']}" if changed else got["where"]
+            judge(name, read, where, (ASK_HERE if here else ASK_WORKTREE, p), here=here, report=not here)
+    return copies, problems
+
+
+def asks_with_copies(root_items: list[dict], copies: dict) -> list[dict]:
+    """backlog #862. The NEEDS YOU asks, ONCE each. ⛔ AN ANSWER IS PERMANENT (R1-CL-2, the ask store's own rule: an ask
+    only grows): an ask any copy answers is answered, whatever time any copy carries; otherwise it is open, and the
+    FIRST open copy in a fixed order — master, a branch, this checkout, another worktree — says `where` it lives (the
+    order picks the label, never the state). This checkout's own item is used when its copy labels; another copy is
+    built from the gate's own read. An ask no copy was read for keeps this checkout's own item."""
+    gate = _sibling("check-ask-store")
+    mine = {it["ref"]: it for it in root_items}
+    out: list[dict] = []
+    decided: set[str] = set()
+    for name in sorted(copies):
+        stem = name[:-len(".md")] if name.endswith(".md") else name
+        decided.add(stem)
+        if any(c["ask"] is None for c in copies[name]):
+            continue
+        lab = min(copies[name], key=lambda c: c["order"])
+        if lab["here"] and stem in mine:
+            out.append(dict(mine[stem], where=lab["where"]))
+        else:
+            out.append(dict(_ask_item(gate, lab["ask"]), where=lab["where"]))
+    out += [it for it in root_items if it["ref"] not in decided]
+    return out
 
 
 def needs_from_ledger(entries: list[dict]) -> list[dict]:
@@ -1815,7 +2171,7 @@ def consolidate(items: list[dict]) -> list[dict]:
         if target is not None:
             target["also"].append({k: it[k] for k in ("source", "ref", "href", "text", "multi")}
                                   # r1 Claude M1 (spec §2.4): an ask's options and warning ride along, never dropped
-                                  | {k: it[k] for k in ("options", "decision_warning") if it.get(k)})
+                                  | {k: it[k] for k in ("options", "decision_warning", "where") if it.get(k)})
             continue
         out.append(it)
     return out
@@ -1929,9 +2285,12 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
            "all_merged_at": {}, "all_closed_at": {},
            "ledger": [], "ledger_problems": [], "needs": [], "head": None, "repo": None,
            "main": root, "errors": errors}
-    rc, out = run(["git", "fetch", "--quiet", "origin", "master"], root, 60)
+    # backlog #862 R1-CL-1: the ONE fetch brings origin's branch heads (master among them). It is the merged section's
+    # call too, so it keeps its own 60 s: the ask pass never caps it (Phase 6, see the comment above `ask_copies`).
+    rc, out = run(["git", "fetch", "--quiet", "origin", ASK_FETCH_REFSPEC], root, 60)
+    fetch_why = None if rc == 0 else f"git fetch origin exited {rc}: {_SS.clean(out, 160)}"
     if rc != 0:
-        errors["merged"] = f"git fetch origin master exited {rc}: {_SS.clean(out, 160)}"
+        errors["merged"] = fetch_why
     else:
         # backlog #497: the committer date, in the owner's LOCAL zone — a squash merge's committer date is its merge.
         rc, out = run(["git", "log", "origin/master", f"-n{MERGED_DEPTH}", f"--date=format-local:{MINUTE_FMT}",
@@ -2019,14 +2378,53 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             errors[key] = "; ".join(problems) + " — NOT READ"
     # The ask files are a DIRECTORY source, so they are read here and not in the loop above. Same contract: an
     # exception or a problem is NOT READ, never "none". (⟳ dashboard-retire S2: the old store's row left the loop.)
+    # backlog #862: the asks on unmerged branches and in other worktrees, once each; an answer in any copy is
+    # permanent. Every one of them is NOT READ (and the source with it) when the main checkout is not named.
+    # ⛔ THIS CHECKOUT IS READ TWICE, ON PURPOSE (Phase 6, architecture-review-2026-12-07-asks-reader, item 2): by
+    # `needs_from_asks` for its items and problems (the cap, a missing directory, malformed files), and by
+    # `ask_copies`' walk for its answered copies and the uncommitted flag. Its HEAD commit is NOT a third read — its
+    # files, not its HEAD, are its copy. THE PASS OWNS ITS CLOCK: `asks_deadline` starts HERE, after the fetch, the
+    # `gh` calls and the measuring pass, and covers only `ask_copies` and this checkout's own read (a daemon thread
+    # joined to it below), so the pass adds at most ASKS_BUDGET_S to a run and caps no other section's call.
+    asks_deadline = time.monotonic() + ASKS_BUDGET_S
+    own_asks: dict = {}
+
+    def read_own_asks() -> None:
+        try:
+            own_asks["got"] = needs_from_asks(root / ASKS_REL)
+        except Exception as exc:                  # noqa: BLE001 - NOT READ, named (this thread cannot raise to us)
+            own_asks["exc"] = exc
+    own_reader = threading.Thread(target=read_own_asks, name="ask-own", daemon=True)
+    own_reader.start()
     try:
-        items, problems = needs_from_asks(root / ASKS_REL)
+        if main_why:
+            raise ValueError(f"the main checkout could not be named ({main_why})")
+        copies, more = ask_copies(main, root, src.get("checkouts"), src.get("checkouts_error"), run,
+                                  deadline=asks_deadline, fetch_why=fetch_why)
     except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "none"
-        errors["asks"] = f"{ASKS_REL}/ NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"
+        copies, more = {}, [f"the asks on other branches and worktrees NOT READ "
+                            f"({type(exc).__name__}: {_SS.clean(exc, 120)})"]
+    own_reader.join(max(0.0, asks_deadline - time.monotonic()))
+    own = dict(own_asks)
+    # R3-4: ONE path after this checkout's own read, raised or not — the copies read elsewhere are shown either way.
+    # Its exception is a problem line worded once: the joined line below says NOT READ for it.
+    if "exc" in own:
+        items, problems = [], [f"{ASKS_REL}/ in this checkout raised {type(own['exc']).__name__}: "
+                               f"{_SS.clean(own['exc'], 120)}"]
     else:
-        needs += items
-        if problems:
-            errors["asks"] = "; ".join(problems) + " — NOT READ"
+        # this checkout's own read not done by the deadline is the named NOT READ; the copies still count
+        items, problems = own.get("got") or ([], [f"{ASKS_REL}/ in this checkout NOT READ (not read within "
+                                                  f"{ASKS_BUDGET_S:g} s, the ask discovery pass's time budget, "
+                                                  f"backlog #862)"])
+    try:
+        items = asks_with_copies(items, copies)
+    except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "none"
+        more = list(more) + [f"the asks on other branches and worktrees NOT READ "
+                             f"({type(exc).__name__}: {_SS.clean(exc, 120)})"]
+    problems = list(problems) + list(more)
+    needs += items
+    if problems:
+        errors["asks"] = "; ".join(problems) + " — NOT READ"
     needs += needs_from_ledger(src["ledger"])
     # goal node tree Task 14: a `proposed:` node is a name awaiting the owner's pick; `nodes` also lets `derive` read
     # a ledger goal written before a rename. None (a caller that read no tree) adds nothing.
@@ -3160,7 +3558,7 @@ def needs_state(snap: dict) -> str:
 
 
 def _item_line(n: dict) -> str:
-    bits = [f'[{n["source"]}] {n["ref"]} · {n["text"]}']
+    bits = [f'[{n["source"]}] {n["ref"]}' + (f' ({n["where"]})' if n.get("where") else "") + f' · {n["text"]}']
     if n.get("multi") is not None:
         bits.append(f'stands for {n["multi"]} open answers')
     if n.get("flag"):
@@ -3168,7 +3566,8 @@ def _item_line(n: dict) -> str:
     if n.get("conflict"):
         bits.append(f'⚠ {n["conflict"]}')
     for a in n.get("also") or []:
-        bits.append(f'also recorded in {a["source"]} {a["ref"]}: {a["text"]}'
+        bits.append(f'also recorded in {a["source"]} {a["ref"]}' + (f' ({a["where"]})' if a.get("where") else "")
+                    + f': {a["text"]}'
                     + (f' (stands for {a["multi"]} open answers)' if a.get("multi") is not None else ""))
     if counts_conflict(n):
         bits.append("⚠ the sources state different counts")
@@ -3275,11 +3674,12 @@ def needs_lines(snap: dict) -> list[str]:
     return out
 
 
-def _ref_html(source: str, ref: str, href: str | None) -> str:
+def _ref_html(source: str, ref: str, href: str | None, where: str | None = None) -> str:
     if href:
         return f'<a href="{html.escape(href, quote=True)}">{html.escape(ref)}</a>'
-    if source == "asks":
-        return f'<code>{html.escape(ref)}</code> <span class="src">(docs/asks/)</span>'
+    if source == "asks":   # backlog #862: an ask on a branch or in a worktree says where it lives
+        return (f'<code>{html.escape(ref)}</code> <span class="src">(docs/asks/'
+                + (f', {html.escape(where)}' if where else "") + ')</span>')
     return f'<code>{html.escape(ref)}</code> <span class="src">(.claude/inflight.jsonl)</span>'
 
 
@@ -3325,14 +3725,14 @@ def needs_html(snap: dict) -> str:
                 extra += f' · <span class="warn">⚠ {html.escape(n["conflict"])}</span>'
             for a in n.get("also") or []:
                 extra += (f' · also recorded in <span class="src">{html.escape(a["source"])}</span> '
-                          + _ref_html(a["source"], a["ref"], a.get("href")) + ": " + html.escape(a["text"])
+                          + _ref_html(a["source"], a["ref"], a.get("href"), a.get("where")) + ": " + html.escape(a["text"])
                           + (f' (stands for {html.escape(str(a["multi"]))} open answers)'
                              if a.get("multi") is not None else ""))
             if counts_conflict(n):
                 extra += ' · <span class="warn">⚠ the sources state different counts</span>'
 
             parts.append(f'<li><span class="src">{html.escape(n["source"])}</span> '
-                         f'{_ref_html(n["source"], n["ref"], n.get("href"))} · '
+                         f'{_ref_html(n["source"], n["ref"], n.get("href"), n.get("where"))} · '
                          f'{html.escape(n["text"])}{extra}{_details_html(n)}</li>')
         parts.append("</ul>")
     parts += [f'<p class="warn">⚠ NOT READ — {html.escape(w)}</p>'
@@ -4143,9 +4543,12 @@ def main(argv: list[str] | None = None, *, root: pathlib.Path = ROOT, run=None,
                     help="print the Owed items with no reason or a finished blocker, from the newest LOGGED snapshot "
                          "(no network; the SessionStart hook's mode, backlog #650)")
     ap.add_argument("--self-test", action="store_true")
-    a = ap.parse_args(sys.argv[1:] if argv is None else argv)
+    ap.add_argument("--suite-stop", metavar="JSON",
+                    help="with --self-test only: the mutation harness's early stop (backlog #481, `suite_stop.py`)")
+    raw = sys.argv[1:] if argv is None else argv
+    a = ap.parse_args(raw)
     if a.self_test:
-        return _self_test()
+        return _self_test(suite_stop.stop_arg(raw))
     fixed = now
 
     def read_clock() -> tuple:
@@ -4617,10 +5020,15 @@ def _cases_672(case) -> None:
         (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
 
         def run_(cmd, cwd, timeout):
+            if cmd[:3] == ["git", "rev-parse", "--verify"]:   # backlog #862: origin/master's tip (no ask store)
+                return 0, "0" * 40 + "\n"
             if cmd[:2] == ["git", "rev-parse"]:
                 return 0, str(m / ".git") + "\n"
-            if cmd[:2] in (["git", "fetch"], ):
-                return 0, ""
+            if cmd[:2] in (["git", "fetch"], ["git", "refs"], ["git", "for-each-ref"], ["git", "rev-list"],
+                           ["git", "--no-optional-locks"]):   # backlog #862: no branches, no changed file, R2-2:
+                return 0, ""                                  # every worktree HEAD merged
+            if cmd[:2] == ["git", "worktree"]:          # backlog #862: the main checkout alone
+                return 0, f"worktree {m}\0HEAD 0123abcd\0branch refs/heads/master\0\0"
             if cmd[:2] == ["git", "log"]:
                 return 0, "abc1234\t2026-11-03 19:09\tone (#20)\n"
             if cmd[:3] == ["gh", "pr", "list"]:
@@ -4644,8 +5052,13 @@ def _cases_672(case) -> None:
         def clock():
             events.append("clock")
             return _dt.datetime.fromtimestamp(t0 + 60 * next(ticks))
-        with contextlib.redirect_stdout(io.StringIO()):
-            _rc = main(["--snapshot"], root=m, run=run_ev, clock=clock)
+        _saved_batch = _git_batch                        # backlog #862: not a repository — every object `missing`
+        globals()["_git_batch"] = _missing_batch
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                _rc = main(["--snapshot"], root=m, run=run_ev, clock=clock)
+        finally:
+            globals()["_git_batch"] = _saved_batch
         _logged = read_log(m / LOG_REL)
         case("⭐ r1 Codex MAJOR 2 / Claude F5: --snapshot reads its clock AFTER collect's network calls and measure, and "
              "stamps the snapshot with THAT reading",
@@ -4655,6 +5068,11 @@ def _cases_672(case) -> None:
         shutil.rmtree(root, ignore_errors=True)
         if saved_env is not None:
             os.environ[_SS.MAIN_CHECKOUT_ENV] = saved_env
+
+
+def _missing_batch(cmd, cwd, data: bytes, timeout) -> tuple[int, bytes]:
+    """A fake `_git_batch` for a world that is not a repository: every object asked is `missing` (backlog #862)."""
+    return 0, b"".join(ln + b" missing\n" for ln in data.splitlines())
 
 
 def _cases_815(case) -> None:
@@ -5434,20 +5852,822 @@ def _write_world(root: pathlib.Path, threads_text: str) -> None:
     (root / FEATURES_REL).write_text("# Feature map\n## PRODUCT\n" + "".join(f"### {s}\nfor: {s}.\n" for s in slugs))
 
 
-def _self_test() -> int:
+def _cases_862(case) -> None:
+    """backlog #862: NEEDS YOU reads the asks on unmerged branches and in other worktrees. A REAL git repository, since
+    the reader is `git log`, `for-each-ref`, `rev-list` and `git worktree list`; the suite runs inside
+    `fixture_git.isolated()`, so no caller GIT_* reaches it. Every commit is stamped by a clock that only moves forward,
+    so "newer" below is a fact of the fixture, not of the machine's speed."""
+    import subprocess as sp
+    import tempfile
+    opened = "# {q}\n\n**Decide:** which?\n- a [recommended]\n- b\n"
+    answered = opened + "\n## Answer\n\na\n"
+    with tempfile.TemporaryDirectory() as dx:
+        base = pathlib.Path(dx).resolve()
+        m = base / "main"
+        m.mkdir()
+        clock = iter(range(1_700_000_000, 1_800_000_000, 100))
+
+        def git(*args, cwd=m):
+            t = next(clock)
+            env = dict(os.environ, GIT_COMMITTER_DATE=f"@{t} +0000", GIT_AUTHOR_DATE=f"@{t} +0000")
+            p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                        "-C", str(cwd), *args], capture_output=True, text=True, timeout=60, env=env)
+            assert p.returncode == 0, (args, p.stderr)
+            return p.stdout.strip()
+
+        def put(name, text, cwd=m):
+            (cwd / ASKS_REL).mkdir(parents=True, exist_ok=True)
+            (cwd / ASKS_REL / name).write_text(text.format(q=name), encoding="utf-8")
+
+        def commit(msg, *on):
+            if on:
+                git("checkout", "-q", *on)
+            git("add", "-A")
+            git("commit", "-q", "-m", msg)
+
+        git("init", "-q", "-b", "master")
+        put(".gitkeep", "")
+        for n in ("2026-12-01-stale", "2026-12-01-answer-on-branch", "2026-12-01-reopened"):
+            put(n + ".md", opened)
+        (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        commit("base")
+        for b in ("stale", "answers", "only-branch", "merged", "squashed", "reopen"):
+            git("branch", b)
+        put("2026-12-01-stale.md", opened.replace("which?", "which, still?"))
+        commit("the stale branch edits its copy, still open", "stale")
+        git("checkout", "-q", "only-branch")
+        put("2026-12-02-b-only.md", opened)
+        commit("an ask only this branch has")
+        git("checkout", "-q", "answers")
+        put("2026-12-01-answer-on-branch.md", answered)
+        commit("the branch answers the master's open ask")
+        git("checkout", "-q", "merged")
+        put("2026-12-02-merged.md", opened)
+        commit("merged later")
+        git("checkout", "-q", "squashed")
+        put("2026-12-02-squashed.md", opened)
+        commit("squash-merged later")
+        git("checkout", "-q", "master")
+        git("merge", "-q", "--no-ff", "merged", "-m", "merge")
+        put("2026-12-02-squashed.md", opened)                       # the squash: the same bytes, master's own commit
+        put("2026-12-01-stale.md", answered)
+        put("2026-12-01-reopened.md", answered)
+        commit("master answers two asks and squashes a branch")
+        git("checkout", "-q", "reopen")
+        put("2026-12-01-reopened.md", opened.replace("which?", "which, again?"))
+        commit("the branch re-opens it AFTER master answered")
+        git("checkout", "-q", "master")
+        git("update-ref", "refs/remotes/origin/master", "master")
+        git("update-ref", "refs/remotes/origin/only-branch", "only-branch")   # the same commit under a second name
+        wt = base / "wt"
+        git("worktree", "add", "-q", str(wt), "-b", "wt-branch")
+        put("2026-12-02-wt-only.md", opened, cwd=wt)                  # uncommitted, in another worktree
+        review = m / ".claude" / "worktrees" / "review-x"
+        git("worktree", "add", "-q", "--detach", str(review), "only-branch")
+        put("2026-12-02-review-only.md", opened, cwd=review)          # R2-1: a review worktree's file can be unique
+        (m / ".claude" / "inflight.jsonl").write_text("")
+
+        def read():
+            cos, cwhy = list_checkouts(m, _SS._run)
+            items, probs = needs_from_asks(m / ASKS_REL)
+            copies, more = ask_copies(m, m, cos, cwhy, _SS._run)
+            got = asks_with_copies(items, copies)
+            return sorted((it["ref"], it.get("where")) for it in got), list(probs) + more
+        shown, problems = read()
+        where = dict(shown)
+        case("⭐ backlog #862: an ask only on a branch is shown ONCE, marked with its branch — a local head and its "
+             "origin/* name at one commit are one ask, named by the local head",
+             ([r for r, _ in shown].count("2026-12-02-b-only"), where.get("2026-12-02-b-only")),
+             (1, "on branch only-branch"))
+        case("⭐ backlog #862: an answer in ANY copy is permanent — answered on master beside a branch's open edit is "
+             "answered; open on master and answered on a branch is answered",
+             ("2026-12-01-stale" in where, "2026-12-01-answer-on-branch" in where), (False, False))
+        case("⭐ backlog #862 R1-CL-2: an open copy on a branch AFTER master answered it is ANSWERED — an ask only grows, "
+             "so a later open copy is a stale one, never a re-opening",
+             "2026-12-01-reopened" in where, False)
+        case("⭐ backlog #862: a merged branch and a squash-merged one are each shown ONCE, on master",
+             ([r for r, _ in shown].count("2026-12-02-merged"), where.get("2026-12-02-merged"),
+              [r for r, _ in shown].count("2026-12-02-squashed"), where.get("2026-12-02-squashed")),
+             (1, "on master", 1, "on master"))
+        case("⭐ backlog #862: a worktree's UNCOMMITTED ask is shown, in that worktree — a review worktree's too (R2-1)",
+             (where.get("2026-12-02-wt-only"), where.get("2026-12-02-review-only")),
+             ("uncommitted, in worktree wt", "uncommitted, in worktree review-x"))
+        case("backlog #862: every source read, nothing else shown — and no problem (the control for the NOT READ "
+             "cases below)", (len(shown), problems), (5, []))
+        calls = []
+
+        def counted(cmd, cwd, data, timeout):
+            calls.append(cmd[:2])
+            return _git_batch(cmd, cwd, data, timeout)
+        w_items, _ = needs_from_asks(wt / ASKS_REL)
+        ran = []
+
+        def logged(cmd, cwd, timeout):
+            ran.append(cmd[:2])
+            return _SS._run(cmd, cwd, timeout)
+        w_copies, w_more = ask_copies(wt, wt, None, "no listing", logged, deadline=time.monotonic() + 60,
+                                      batch=counted, fetch_why="fixture: offline")
+        w_got, w_probs = asks_with_copies(w_items, w_copies), []
+        case("backlog #862: read FROM a worktree, its own uncommitted ask is its own read, a branch's copy is read from "
+             "git, and with no worktree listing the other worktrees are NOT READ, named",
+             (dict((it["ref"], it.get("where")) for it in w_got).get("2026-12-02-wt-only"),
+              dict((it["ref"], it.get("where")) for it in w_got).get("2026-12-02-b-only"),
+              w_probs + w_more, ["git", "cat-file"] in calls, ["git", "for-each-ref"] in ran),
+             ("uncommitted, in this checkout", "on branch only-branch",
+              ["the asks on origin's branches NOT READ (origin branches not refreshed: fixture: offline)",
+               "the worktrees' asks NOT READ (no listing)"], True, True))
+
+        def run_(cmd, cwd, timeout):                              # real git; no network and no GitHub
+            if cmd[:2] == ["git", "fetch"]:
+                return 0, ""
+            if cmd[:3] == ["gh", "pr", "list"]:
+                return 0, "[]"
+            if cmd[:2] == ["gh", "repo"]:
+                return 0, '{"nameWithOwner": "o/r"}'
+            if cmd[:1] == ["gh"]:
+                return 1, "unexpected"
+            return _SS._run(cmd, cwd, timeout)
+        for f in (m / ASKS_REL).iterdir():                       # no open ask in the checkout: only the branches'
+            if f.name != ".gitkeep":
+                f.unlink()
+
+        def state():
+            s = collect(m, run_, read_plans=lambda d: ([], []))
+            return needs_state(derive([], dict(s, needs=[]), "t")), s["errors"].get("asks", "")
+        control = state()
+        (m / ".git" / "refs" / "heads" / "ghost").write_text("1234567890" * 4 + "\n")
+        ghost = state()
+        (m / ".git" / "refs" / "heads" / "ghost").unlink()
+        (m / ".git" / "refs" / "heads" / "garbled").write_text("not a commit id\n")
+        garbled = state()
+        case("⭐ backlog #862: a ref whose commit is missing is NOT READ, naming it — never 'nothing waits on you' "
+             "(control: with every ref readable and no open ask, the section says nothing waits)",
+             (control, ghost[0], "refs/heads/ghost NOT READ" in ghost[1]), (("none", ""), "not-read", True))
+        case("⭐ backlog #862: a ref git cannot parse is NOT READ, naming it — never 'nothing waits on you'",
+             (garbled[0], "NOT READ" in garbled[1], "garbled" in garbled[1]), ("not-read", True, True))
+    _c = consolidate([dict(_item("decision", "backlog", "backlog #5", None, "pick", (5, "decision")), row=5),
+                      dict(_item("decision", "asks", "2026-12-07-y", None, "decision: backlog #5 pick?", (5, "decision")),
+                           where="on branch fix-848")])
+    case("backlog #862: an ask merged into another item keeps WHERE it lives on its `also` line",
+         (len(_c), "(on branch fix-848)" in "\n".join(_item_line(x) for x in _c)), (1, True))
+    _n = dict(_item("decision", "asks", "2026-12-07-x", None, "Q?"), where="on branch fix-848")
+    _a = dict(_item("decision", "ledger", "led", None, "Q?"), also=[dict(_n)])
+    case("⭐ backlog #862: the text and the page both say WHERE an ask lives — its own line and an `also` line",
+         ("[asks] 2026-12-07-x (on branch fix-848) · Q?" in _item_line(_n),
+          "(on branch fix-848)" in _item_line(dict(_a, also=[dict(_n, source="asks")])),
+          "(docs/asks/, on branch fix-848)" in needs_html({"needs": [_n], "needs_not_read": []})),
+         (True, True, True))
+
+
+def _cases_862_r1(case) -> None:
+    """backlog #862 round 1 (the fold): each reviewer's construction, on a REAL git repository (and a bare origin for
+    R1-CL-1), driven through `collect` alone — the reader reads each ref's TIP and each worktree's changed files, an
+    answer in any copy is permanent, blobs are bytes, and ONE deadline bounds the pass (the pass's own, never the
+    page's fetch: Phase 6)."""
+    import subprocess as sp
+    import tempfile
+    opened = "# {q}\n\n**Decide:** which?\n- a [recommended]\n- b\n"
+    answered = opened + "\n## Answer\n\na\n"
+    clock = iter(range(1_700_000_000, 1_800_000_000, 100))
+
+    def git(*args, cwd, at=None):
+        t = next(clock) if at is None else at
+        env = dict(os.environ, GIT_COMMITTER_DATE=f"@{t} +0000", GIT_AUTHOR_DATE=f"@{t} +0000")
+        p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                    "-C", str(cwd), *args], capture_output=True, text=True, timeout=60, env=env)
+        assert p.returncode == 0, (args, p.stderr)
+        return p.stdout.strip()
+
+    def put(cwd, name, text):
+        (cwd / ASKS_REL).mkdir(parents=True, exist_ok=True)
+        data = text if isinstance(text, bytes) else text.format(q=name).encode("utf-8")
+        (cwd / ASKS_REL / name).write_bytes(data)
+
+    def commit(cwd, msg, at=None):
+        git("add", "-A", cwd=cwd)
+        git("commit", "-q", "-m", msg, cwd=cwd, at=at)
+
+    def fake_net(fetch=(0, "")):
+        def run_(cmd, cwd, timeout):                   # real git; the network and GitHub are faked
+            if cmd[:2] == ["git", "fetch"]:
+                return fetch(cmd, cwd, timeout) if callable(fetch) else fetch
+            if cmd[:3] == ["gh", "pr", "list"]:
+                return 0, "[]"
+            if cmd[:2] == ["gh", "repo"]:
+                return 0, '{"nameWithOwner": "o/r"}'
+            if cmd[:1] == ["gh"]:
+                return 1, "unexpected"
+            return _SS._run(cmd, cwd, timeout)
+        return run_
+
+    def read(m, run_):
+        s = collect(m, run_, read_plans=lambda d: ([], []))
+        shown = {}
+        for it in s["needs"]:
+            for x in [it] + list(it.get("also") or []):
+                if x.get("source") == "asks":
+                    shown[x["ref"]] = x.get("where")
+        return shown, s["errors"].get("asks", "")
+
+    def world(base, name="main"):
+        m = base / name
+        m.mkdir()
+        git("init", "-q", "-b", "master", cwd=m)
+        put(m, ".gitkeep", "")
+        (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        (m / ".claude").mkdir()
+        (m / ".claude" / "inflight.jsonl").write_text("")
+        (m / ".gitignore").write_text(".claude/\n")
+        return m
+
+    with tempfile.TemporaryDirectory() as dx:
+        base = pathlib.Path(dx).resolve()
+        m = world(base)
+        for n in ("2026-12-03-skew", "2026-12-03-rebased", "2026-12-03-flip"):
+            put(m, n + ".md", opened)
+        commit(m, "base")
+        for b in ("rebased", "feature", "bad-utf8", "flip"):
+            git("branch", b, cwd=m)
+        # R1-CL-2: the branch edits its copy (still open) BEFORE master answers; then it is rebased, so its commit is
+        # newer than the answer — a stale copy, never a re-opening
+        git("checkout", "-q", "rebased", cwd=m)
+        put(m, "2026-12-03-rebased.md", opened.replace("which?", "which, still?"))
+        commit(m, "the branch edits its copy")
+        # R1-CX-6: an ask added on a branch, then deleted there — on no ref's tip
+        git("checkout", "-q", "feature", cwd=m)
+        put(m, "2026-12-03-deleted.md", opened)
+        commit(m, "add")
+        git("rm", "-q", f"{ASKS_REL}/2026-12-03-deleted.md", cwd=m)
+        commit(m, "delete")
+        # R1-CX-4: invalid UTF-8 beside an `## Answer` line
+        git("checkout", "-q", "bad-utf8", cwd=m)
+        put(m, "2026-12-03-badutf.md", opened.format(q="x").encode() + b"\xff\xfe\n\n## Answer\n\na\n")
+        commit(m, "not UTF-8")
+        # R1-CX-2 (the root cause: a worktree file that DIFFERS from its HEAD was skipped because its bytes match an
+        # old blob): branch `flip` answers, then reverts to open; its worktree holds the answer again, uncommitted
+        git("checkout", "-q", "flip", cwd=m)
+        put(m, "2026-12-03-flip.md", answered)
+        commit(m, "answer")
+        put(m, "2026-12-03-flip.md", opened)
+        commit(m, "revert to open")
+        git("checkout", "-q", "master", cwd=m)
+        # R1-CX-3: master answers with a committer time EARLIER than its open commit (clock skew)
+        put(m, "2026-12-03-skew.md", answered)
+        commit(m, "answer, on a skewed clock", at=1_600_000_000)
+        put(m, "2026-12-03-rebased.md", answered)
+        commit(m, "master answers")
+        git("checkout", "-q", "rebased", cwd=m)
+        git("rebase", "-q", "--force-rebase", "HEAD~1", cwd=m)
+        git("checkout", "-q", "master", cwd=m)
+        # R1-CL-4: an ask added on master, then deleted there (after every branch forked)
+        put(m, "2026-12-03-gone.md", opened)
+        commit(m, "add on master")
+        git("rm", "-q", f"{ASKS_REL}/2026-12-03-gone.md", cwd=m)
+        commit(m, "delete on master")
+        # R1-CL-4, a merged branch: its ask merged into master, then deleted there — the branch's old tip still holds it
+        git("checkout", "-q", "-b", "landed", cwd=m)
+        put(m, "2026-12-03-landed.md", opened)
+        commit(m, "add on a branch")
+        git("checkout", "-q", "master", cwd=m)
+        git("merge", "-q", "--ff-only", "landed", cwd=m)
+        git("rm", "-q", f"{ASKS_REL}/2026-12-03-landed.md", cwd=m)
+        commit(m, "delete on master after the merge")
+        git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
+        wt = base / "wt"
+        git("worktree", "add", "-q", str(wt), "flip", cwd=m)
+        put(wt, "2026-12-03-flip.md", answered)
+        # R1-CL-5: Finder metadata and a stray note in another worktree's store
+        wt3 = base / "wt3"
+        git("worktree", "add", "-q", str(wt3), "-b", "wt3", cwd=m)
+        put(wt3, ".DS_Store", b"\x00\x01Bud1")
+        put(wt3, "notes.txt", "scratch")
+        shown, err = read(m, fake_net())
+        case("⭐ backlog #862 R1-CX-3: an ask answered on master is ANSWERED although its answer's committer time is "
+             "OLDER than its open commit — the tip is read, never a clock",
+             "2026-12-03-skew" in shown, False)
+        case("⭐ backlog #862 R1-CL-2: a branch rebased AFTER master answered (its open copy now the newer commit) is "
+             "ANSWERED — an answer in any copy is permanent",
+             "2026-12-03-rebased" in shown, False)
+        case("⭐ backlog #862 R1-CX-6: an ask added on a branch and deleted there is on no ref's tip — not shown",
+             "2026-12-03-deleted" in shown, False)
+        case("⭐ backlog #862 R1-CL-4: an ask deleted on master is not a problem — it is simply not on master",
+             ("2026-12-03-gone" in shown, "2026-12-03-gone" in err), (False, False))
+        case("⭐ backlog #862 R1-CL-4: an ask deleted on master after its branch MERGED is not shown — a merged branch's "
+             "tip is an ancestor of master's, never a source",
+             "2026-12-03-landed" in shown, False)
+        case("⭐ backlog #862 R1-CX-4: a branch's ask that is not UTF-8 is NOT READ, named with its branch — never "
+             "read as answered through a lossy decode",
+             (f"{ASKS_REL}/2026-12-03-badutf.md: not UTF-8 text (on branch bad-utf8)" in err,
+              "2026-12-03-badutf" in shown), (True, False))
+        case("⭐ backlog #862 R1-CX-2: a worktree's UNCOMMITTED copy is read although its bytes match an old blob — here "
+             "its answer answers the ask its branch's tip still holds open",
+             "2026-12-03-flip" in shown, False)
+        case("⭐ backlog #862 R1-CL-5: a dotfile in another worktree's store is ignored; any other stray name there is "
+             "still NOT READ, named",
+             (".DS_Store" in err, f"{ASKS_REL}/notes.txt: the name is not" in err and "in worktree wt3" in err),
+             (False, True))
+        git("update-ref", "-d", "refs/remotes/origin/master", cwd=m)
+        _shown, err = read(m, fake_net())
+        case("backlog #862: with no origin/master to read, its asks are NOT READ, named — never 'nothing waits on you'",
+             "origin/master's asks NOT READ" in err, True)
+
+    # R1-CL-1: a branch pushed to origin from ANOTHER clone is read once the page's ONE fetch brings origin's heads;
+    # a failed fetch is NOT READ, never the stale refs read as current
+    with tempfile.TemporaryDirectory() as dx:
+        base = pathlib.Path(dx).resolve()
+        origin = base / "origin.git"
+        git("init", "-q", "--bare", "-b", "master", str(origin), cwd=base)
+        a = world(base, "a")
+        commit(a, "base")
+        git("remote", "add", "origin", str(origin), cwd=a)
+        git("push", "-q", "origin", "master", cwd=a)
+        git("fetch", "-q", "origin", "master", cwd=a)
+        b = base / "b"
+        git("clone", "-q", str(origin), str(b), cwd=base)
+        git("checkout", "-q", "-b", "fix-remote", cwd=b)
+        put(b, "2026-12-07-remote.md", opened)
+        commit(b, "an ask only on origin")
+        git("push", "-q", "origin", "fix-remote", cwd=b)
+        shown, err = read(a, fake_net(fetch=lambda cmd, cwd, t: _SS._run(cmd, cwd, t)))
+        case("⭐ backlog #862 R1-CL-1: an ask on a branch pushed to origin from another clone is shown, on that branch — "
+             "the page's fetch brings origin's branch heads",
+             (shown.get("2026-12-07-remote"), err), ("on branch origin/fix-remote", ""))
+        git("push", "-q", "origin", "--delete", "fix-remote", cwd=b)
+        shown, err = read(a, fake_net(fetch=(1, "fatal: unable to access origin")))
+        case("⭐ backlog #862 R1-CL-1: a FAILED fetch is NOT READ 'origin branches not refreshed' — never the refs this "
+             "clone holds read as current",
+             "origin branches not refreshed" in err, True)
+
+    # R1-CX-5: every blob in ONE `git cat-file --batch` — 20 branches with distinct asks are not 20 processes
+    with tempfile.TemporaryDirectory() as dx:
+        base = pathlib.Path(dx).resolve()
+        m = world(base)
+        commit(m, "base")
+        # the 20 branches (each master + one ask) in ONE `git fast-import` — 60 git processes cost ~2.5 s of a mutant
+        stream, tip = [], git("rev-parse", "master", cwd=m)
+        for i in range(20):
+            msg, body = f"ask {i}".encode(), opened.format(q=f"2026-12-03-many-{i}.md").encode("utf-8")
+            stream += [f"commit refs/heads/b{i}\ncommitter t <t@t> {next(clock)} +0000\n".encode(),
+                       b"data %d\n%s\n" % (len(msg), msg), f"from {tip}\n".encode(),
+                       f"M 100644 inline {ASKS_REL}/2026-12-03-many-{i}.md\n".encode(),
+                       b"data %d\n%s\n" % (len(body), body)]
+        p = sp.run(["git", "-C", str(m), "fast-import", "--quiet"], input=b"".join(stream), capture_output=True,
+                   timeout=60)
+        assert p.returncode == 0, p.stderr
+        assert [git("rev-parse", f"b{i}^", cwd=m) for i in (0, 19)] == [tip] * 2, "every branch is master + one ask"
+        git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
+        spawned = []
+        real_batch = globals().get("_git_batch")
+        inner = fake_net()
+
+        def counting(cmd, cwd, timeout):
+            if "cat-file" in cmd:
+                spawned.append(cmd)
+            return inner(cmd, cwd, timeout)
+        try:
+            if real_batch is not None:
+                globals()["_git_batch"] = lambda cmd, cwd, data, timeout: (spawned.append(cmd),
+                                                                           real_batch(cmd, cwd, data, timeout))[1]
+            shown, err = read(m, counting)
+        finally:
+            if real_batch is not None:
+                globals()["_git_batch"] = real_batch
+        case("⭐ backlog #862 R1-CX-5: 20 branches' asks are read in at most TWO `git cat-file` processes (the trees, "
+             "then every blob), all 20 shown",
+             (len(spawned) <= 2, sum(1 for k in shown if k.startswith("2026-12-03-many-")), err), (True, 20, ""))
+
+        # R1-CX-5, R1-CL-3: ONE deadline over the whole pass — every git call and every worktree's filesystem read hangs
+        # past it; the page is still built on time, and what was not read is NOT READ, named
+        hang = base / "hangwt"
+        git("worktree", "add", "-q", str(hang), "-b", "hang", cwd=m)
+        put(hang, "2026-12-03-hang.md", opened)            # its read is the filesystem call that hangs
+        gate = _sibling("check-ask-store")
+        real_read = gate._read_ask_bytes
+
+        def slow(cmd, cwd, timeout):
+            if cmd[:2] in (["git", "refs"], ["git", "for-each-ref"], ["git", "rev-list"], ["git", "cat-file"]) or \
+                    cmd[:3] == ["git", "rev-parse", "--verify"] or cmd[:3] == ["git", "log", "--no-abbrev"]:
+                time.sleep(min(timeout, 3))
+                return (124, "timed out") if timeout < 3 else inner(cmd, cwd, timeout)
+            return inner(cmd, cwd, timeout)
+
+        def stuck_read(p, *a, **k):
+            if "hangwt" in str(p):
+                time.sleep(3)
+            return real_read(p, *a, **k)
+        saved = {k: globals().get(k) for k in ("ASKS_BUDGET_S", "MEASURE_BUDGET_S", "_git_batch")}
+        try:
+            # budget 0.5 s (was 1.0): every hang is 3 s, so a pass that waited on any one would take >= 3 s — 1.0 s
+            # past the case's bound of 0.5 + 1.5 s
+            globals()["ASKS_BUDGET_S"], globals()["MEASURE_BUDGET_S"] = 0.5, 0.25
+            if real_batch is not None:
+                globals()["_git_batch"] = lambda cmd, cwd, data, timeout: (
+                    time.sleep(min(timeout, 3)), (124, b"timed out"))[1]
+            gate._read_ask_bytes = stuck_read
+            t0 = time.monotonic()
+            _shown, err = read(m, slow)
+            took = time.monotonic() - t0
+        finally:
+            gate._read_ask_bytes = real_read
+            for k, v in saved.items():
+                if v is None:
+                    globals().pop(k, None)
+                else:
+                    globals()[k] = v
+        case("⭐ backlog #862 R1-CX-5/R1-CL-3: with every git call and a worktree's filesystem hanging, the page is built "
+             "within the pass's ONE deadline (+1.5 s) and the unread sources are NOT READ, named",
+             (took < 0.5 + 1.5, "the branches' asks NOT READ (not read within 0.5 s" in err,
+              f"the asks in {hang} NOT READ (not read within 0.5 s" in err), (True, True, True))
+
+        # R1-CX-5: the deadline passes while the refs are listed — the blobs are then NOT read at all (no `git cat-file`
+        # started past the deadline), and the branches' asks are NOT READ, named
+        spawned.clear()
+        listed: list = []                               # the delayed listing was REACHED (fix-862-speed r1 MEDIUM)
+
+        def late_listing(cmd, cwd, timeout):
+            if cmd[:2] == ["git", "for-each-ref"] and "--no-merged=origin/master" in cmd:
+                listed.append(cmd)
+                time.sleep(0.6)                         # 0.2 s past the 0.4 s deadline (was 1.2 on 1.0)
+            return inner(cmd, cwd, timeout)
+        saved = {k: globals().get(k) for k in ("ASKS_BUDGET_S", "_git_batch")}
+        try:
+            globals()["ASKS_BUDGET_S"] = 0.4
+            if real_batch is not None:
+                globals()["_git_batch"] = lambda cmd, cwd, data, timeout: (spawned.append(cmd),
+                                                                           real_batch(cmd, cwd, data, 30))[1]
+            _shown, err = read(m, late_listing)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    globals().pop(k, None)
+                else:
+                    globals()[k] = v
+        case("⭐ backlog #862 R1-CX-5: a pass past its deadline once the refs are listed starts no `git cat-file` — the "
+             "branches' asks are NOT READ, named",
+             (len(listed), len(spawned), "the branches' asks NOT READ (not read within 0.4 s" in err), (1, 0, True))
+
+        # Phase 6 (architecture-review-2026-12-07-asks-reader) REVERSES R1-CX-5's "the ONE deadline covers the fetch
+        # too": the fetch is the merged section's call as well, so it keeps its own 60 s, and the ask pass's clock starts
+        # when the pass does. A fetch slower than the whole ask budget succeeds, and the asks are still read.
+        given: list = []
+
+        def slow_fetch(cmd, cwd, timeout):
+            given.append(timeout)
+            time.sleep(min(timeout, 1.2))
+            return (124, "timed out") if timeout < 1.2 else (0, "")
+        saved = globals().get("ASKS_BUDGET_S")
+        try:
+            globals()["ASKS_BUDGET_S"] = 1.0
+            s = collect(m, fake_net(fetch=slow_fetch), read_plans=lambda d: ([], []))
+        finally:
+            globals()["ASKS_BUDGET_S"] = saved
+        err = s["errors"].get("asks", "")
+        many = sum(1 for it in s["needs"] for x in [it] + list(it.get("also") or [])
+                   if x.get("source") == "asks" and x["ref"].startswith("2026-12-03-many-"))
+        case("⭐ backlog #862 Phase 6: a fetch slower than the whole ask budget is given its own 60 s and succeeds — the "
+             "merged section is not failed and the branches' asks are read (R1-CX-5's 'one deadline over the fetch' "
+             "reversed by architecture-review-2026-12-07-asks-reader)",
+             (given, s["errors"].get("merged"), "NOT READ (not read within" in err, many), ([60], None, False, 20))
+
+
+def _cases_862_r2(case) -> None:
+    """backlog #862 round 2 (the fold): Codex's three constructions, each on a REAL git repository — a review
+    worktree's uncommitted ask (R2-1), a detached worktree's committed ask whose branch is deleted (R2-2), and the
+    bound of the ask pass over a slow fetch and a slow read of this checkout (R2-3, as Phase 6 restates it: the pass
+    adds at most its budget after the fetch)."""
+    import subprocess as sp
+    import tempfile
+    opened = "# {q}\n\n**Decide:** which?\n- a [recommended]\n- b\n"
+
+    def git(*args, cwd):
+        p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                    "-C", str(cwd), *args], capture_output=True, text=True, timeout=60)
+        assert p.returncode == 0, (args, p.stderr)
+        return p.stdout.strip()
+
+    def put(cwd, name, text=opened):
+        (cwd / ASKS_REL).mkdir(parents=True, exist_ok=True)
+        (cwd / ASKS_REL / name).write_text(text.format(q=name), encoding="utf-8")
+
+    def commit(cwd, msg):
+        git("add", "-A", cwd=cwd)
+        git("commit", "-q", "-m", msg, cwd=cwd)
+
+    def run_(cmd, cwd, timeout):                       # real git; the network and GitHub are faked
+        if cmd[:2] == ["git", "fetch"]:
+            return 0, ""
+        if cmd[:3] == ["gh", "pr", "list"]:
+            return 0, "[]"
+        if cmd[:2] == ["gh", "repo"]:
+            return 0, '{"nameWithOwner": "o/r"}'
+        if cmd[:1] == ["gh"]:
+            return 1, "unexpected"
+        return _SS._run(cmd, cwd, timeout)
+
+    def read(m, run=run_):
+        s = collect(m, run, read_plans=lambda d: ([], []))
+        shown = {}
+        for it in s["needs"]:
+            for x in [it] + list(it.get("also") or []):
+                if x.get("source") == "asks":
+                    shown[x["ref"]] = x.get("where")
+        return shown, s["errors"].get("asks", "")
+
+    def direct(m, run=_SS._run):
+        cos, cwhy = list_checkouts(m, _SS._run)
+        return ask_copies(m, m, cos, cwhy, run)
+
+    with tempfile.TemporaryDirectory() as dx:
+        base = pathlib.Path(dx).resolve()
+        m = base / "main"
+        m.mkdir()
+        git("init", "-q", "-b", "master", cwd=m)
+        put(m, ".gitkeep", "")
+        (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        (m / ".claude").mkdir()
+        (m / ".claude" / "inflight.jsonl").write_text("")
+        (m / ".gitignore").write_text(".claude/\n")
+        commit(m, "base")
+        # R2-2 (merged): a detached worktree at a master commit holding an ask that master later deleted
+        put(m, "2026-12-08-gone.md")
+        commit(m, "an ask master later deletes")
+        git("worktree", "add", "-q", "--detach", str(base / "old"), "master", cwd=m)
+        git("rm", "-q", f"{ASKS_REL}/2026-12-08-gone.md", cwd=m)
+        commit(m, "master deletes it")
+        git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
+        # R2-1: a review worktree (detached at master) with an UNTRACKED open ask
+        review = m / ".claude" / "worktrees" / "review-r2"
+        git("worktree", "add", "-q", "--detach", str(review), "master", cwd=m)
+        put(review, "2026-12-08-review-new.md")
+        # R2-2: an ask committed on a branch, a detached worktree at that commit, then the branch deleted
+        git("branch", "tmp", cwd=m)
+        git("worktree", "add", "-q", str(base / "tmpwt"), "tmp", cwd=m)
+        put(base / "tmpwt", "2026-12-08-detached.md")
+        commit(base / "tmpwt", "an ask only this branch has")
+        git("worktree", "add", "-q", "--detach", str(base / "det"), "tmp", cwd=m)
+        git("worktree", "remove", str(base / "tmpwt"), cwd=m)
+        git("branch", "-D", "-q", "tmp", cwd=m)
+        # R2-2 (dedup): a worktree ON a branch with a committed ask — its HEAD is that branch's tip, read once
+        git("worktree", "add", "-q", str(base / "wtb"), "-b", "wtb", "master", cwd=m)
+        put(base / "wtb", "2026-12-08-on-wtb.md")
+        commit(base / "wtb", "an ask on a worktree's branch")
+
+        shown, err = read(m)
+        case("⭐ backlog #862 R2-1: a REVIEW worktree's uncommitted ask is shown, in that worktree — never skipped as a "
+             "copy (Codex: a detached `.claude/worktrees/review-*` with an untracked open ask was neither shown nor "
+             "NOT READ)",
+             (shown.get("2026-12-08-review-new"), err), ("uncommitted, in worktree review-r2", ""))
+        case("⭐ backlog #862 R2-2: a DETACHED worktree's committed ask is shown after its branch is deleted — the "
+             "worktree's HEAD commit is a tree source (Codex: the reader returned ([], []))",
+             (shown.get("2026-12-08-detached"), err), ("in worktree det", ""))
+        case("⭐ backlog #862 R2-2: a worktree HEAD merged into origin/master is not a source — an ask master deleted "
+             "after that commit stays absent, as a merged branch's does (the stated bound)",
+             ("2026-12-08-gone" in shown, err), (False, ""))
+        copies, probs = direct(m)
+        case("⭐ backlog #862 R2-2: a worktree HEAD at a listed branch tip is read ONCE — deduplicated by commit id "
+             "against the refs, so the copy is the branch's",
+             ([c["where"] for c in copies.get("2026-12-08-on-wtb.md", [])], probs), (["on branch wtb"], []))
+
+        def failing(what):
+            def run(cmd, cwd, timeout):
+                if cmd[:len(what) - 1] == what[:-1] and what[-1] in cmd:
+                    return 1, "fatal: fixture"
+                return _SS._run(cmd, cwd, timeout)
+            return run
+        copies, probs = direct(m, failing(["git", "worktree", "list", "--porcelain"]))
+        case("⭐ backlog #862 R2-2: a worktree listing that fails leaves the HEAD commits NOT READ, named — and the "
+             "detached worktree's ask is not shown",
+             (any(p.startswith("the worktrees' HEAD commits NOT READ (git worktree list exited 1") for p in probs),
+              "2026-12-08-detached.md" in copies), (True, False))
+        copies, probs = direct(m, failing(["git", "rev-list", "--not"]))
+        case("⭐ backlog #862 R2-2: a merged-test of the HEAD commits that fails leaves them NOT READ, named — never "
+             "read unfiltered",
+             (any(p.startswith("the worktrees' HEAD commits NOT READ (git rev-list exited 1") for p in probs),
+              "2026-12-08-detached.md" in copies, "2026-12-08-gone.md" in copies), (True, False, False))
+
+        # R2-3, as Phase 6 restates it (architecture-review-2026-12-07-asks-reader): the ask pass adds at most its
+        # budget to a run. A fetch slower than that budget and a read of this checkout's asks that takes 2 s, on a 0.3 s
+        # budget: the fetch is not cut, the time `collect` spends AFTER the fetch returns is within the budget plus a
+        # margin (the measuring pass, 0.3 s here, included), and NEEDS YOU names what was not read
+        put(m, "2026-12-08-here.md")
+        gate = _sibling("check-ask-store")
+        real_read = gate._read_ask_bytes
+        here = str(m / ASKS_REL)
+        given, fetched = [], []
+
+        def slow_fetch(cmd, cwd, timeout):
+            if cmd[:2] == ["git", "fetch"]:
+                given.append(timeout)
+                time.sleep(min(timeout, 0.5))
+                fetched.append(time.monotonic())
+                return (124, "timed out") if timeout < 0.5 else (0, "")
+            return run_(cmd, cwd, timeout)
+
+        def stuck_read(p, *a, **k):
+            if str(p).startswith(here):
+                time.sleep(2)
+            return real_read(p, *a, **k)
+        saved = {k: globals().get(k) for k in ("ASKS_BUDGET_S", "MEASURE_BUDGET_S")}
+        try:
+            globals()["ASKS_BUDGET_S"], globals()["MEASURE_BUDGET_S"] = 0.3, 0.3
+            gate._read_ask_bytes = stuck_read
+            _shown, err = read(m, slow_fetch)
+            after = time.monotonic() - fetched[0]
+        finally:
+            gate._read_ask_bytes = real_read
+            for k, v in saved.items():
+                globals()[k] = v
+        case("⭐ backlog #862 Phase 6: with a 0.3 s ask budget, a 0.5 s fetch and a 2 s read of this checkout, the fetch "
+             "is not cut, `collect` spends at most the budget (+0.9 s) after the fetch returns, and this checkout's asks "
+             "are NOT READ, named",
+             (given, after < 0.3 + 0.9, f"{ASKS_REL}/ in this checkout NOT READ (not read within 0.3 s" in err),
+             ([60], True, True))
+
+
+def _cases_862_p6(case) -> None:
+    """backlog #862 Phase 6 (architecture-review-2026-12-07-asks-reader): the ask pass owns its clock (two slow `gh`
+    calls before it spend none of it), the worktree-HEAD source's three inputs (no commit, a missing commit, the source
+    is this checkout) and one path after this checkout's own read. Each case drives its producer at two inputs."""
+    import subprocess as sp
+    import tempfile
+    opened = "# {q}\n\n**Decide:** which?\n- a [recommended]\n- b\n"
+
+    def git(*args, cwd):
+        p = sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                    "-C", str(cwd), *args], capture_output=True, text=True, timeout=60)
+        assert p.returncode == 0, (args, p.stderr)
+        return p.stdout.strip()
+
+    def put(cwd, name, text=opened):
+        (cwd / ASKS_REL).mkdir(parents=True, exist_ok=True)
+        (cwd / ASKS_REL / name).write_text(text.format(q=name), encoding="utf-8")
+
+    def commit(cwd, msg):
+        git("add", "-A", cwd=cwd)
+        git("commit", "-q", "-m", msg, cwd=cwd)
+
+    def net(gh_s=0.0):
+        def run_(cmd, cwd, timeout):                   # real git; the network and GitHub are faked
+            if cmd[:2] == ["git", "fetch"]:
+                return 0, ""
+            if cmd[:3] == ["gh", "pr", "list"]:
+                time.sleep(gh_s)
+                return 0, "[]"
+            if cmd[:2] == ["gh", "repo"]:
+                return 0, '{"nameWithOwner": "o/r"}'
+            if cmd[:1] == ["gh"]:
+                return 1, "unexpected"
+            return _SS._run(cmd, cwd, timeout)
+        return run_
+
+    def read(root, run_=None):
+        s = collect(root, run_ or net(), read_plans=lambda d: ([], []))
+        shown = {}
+        for it in s["needs"]:
+            for x in [it] + list(it.get("also") or []):
+                if x.get("source") == "asks":
+                    shown[x["ref"]] = (x.get("where"), x.get("text"))
+        return shown, s["errors"].get("asks", "")
+
+    def direct(m):
+        cos, cwhy = list_checkouts(m, _SS._run)
+        copies, probs = ask_copies(m, m, cos, cwhy, _SS._run)
+        return {n: [c["where"] for c in cs] for n, cs in copies.items()}, probs
+
+    # R3-1, the pure half: git's all-zero object id is an unborn worktree's HEAD — no commit, never a source
+    two = ("worktree /u\0HEAD " + "0" * 40 + "\0branch refs/heads/unborn\0\0"
+           "worktree /d\0HEAD " + "ab" * 20 + "\0detached\0\0")
+    case("⭐ backlog #862 Phase 6 R3-1: git's all-zero object id is NO commit (an unborn worktree), a real id is its "
+         "HEAD commit",
+         [r["head"] for r in _worktree_records(two)], [None, "ab" * 20])
+
+    with tempfile.TemporaryDirectory() as dx:
+        base = pathlib.Path(dx).resolve()
+        m = base / "main"
+        m.mkdir()
+        git("init", "-q", "-b", "master", cwd=m)
+        put(m, ".gitkeep", "")
+        (m / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
+        (m / ".claude").mkdir()
+        (m / ".claude" / "inflight.jsonl").write_text("")
+        (m / ".gitignore").write_text(".claude/\n")
+        commit(m, "base")
+        git("update-ref", "refs/remotes/origin/master", "master", cwd=m)
+        # a detached worktree whose branch was deleted: its committed ask lives only in its HEAD commit
+        git("branch", "tmp", cwd=m)
+        git("worktree", "add", "-q", str(base / "tmpwt"), "tmp", cwd=m)
+        put(base / "tmpwt", "2026-12-10-det.md")
+        commit(base / "tmpwt", "an ask only this HEAD has")
+        git("worktree", "add", "-q", "--detach", str(base / "det"), "tmp", cwd=m)
+        git("worktree", "remove", str(base / "tmpwt"), cwd=m)
+        git("branch", "-D", "-q", "tmp", cwd=m)
+        # an unmerged branch holding an ask
+        git("branch", "w", cwd=m)
+        git("worktree", "add", "-q", str(base / "wwt"), "w", cwd=m)
+        put(base / "wwt", "2026-12-10-w.md")
+        commit(base / "wwt", "an ask on branch w")
+        git("worktree", "remove", str(base / "wwt"), cwd=m)
+
+        def at(r):
+            return r[0].get("2026-12-10-det", ("",))[0], r[0].get("2026-12-10-w", ("",))[0], r[1]
+
+        # the ask pass owns its clock: two slow `gh` calls BEFORE the pass leave its budget whole
+        saved = globals().get("ASKS_BUDGET_S")
+        try:
+            globals()["ASKS_BUDGET_S"] = 1.0
+            quick, slow = read(m, net(0.0)), read(m, net(0.6))
+        finally:
+            globals()["ASKS_BUDGET_S"] = saved
+        case("⭐ backlog #862 Phase 6: the ask pass's clock starts when the pass does — with two `gh` calls of 0.6 s on a "
+             "1 s budget the asks are read exactly as with instant ones, never NOT READ for a pass that never started",
+             (at(quick), at(slow)), (("in worktree det", "on branch w", ""),) * 2)
+
+        # R3-4: this checkout's own read raising — the branch copies are still shown, the read named ONCE
+        def raising(_d):
+            raise RuntimeError("fixture")
+        real = globals()["needs_from_asks"]
+        try:
+            ok = read(m)
+            globals()["needs_from_asks"] = raising
+            bad = read(m)
+        finally:
+            globals()["needs_from_asks"] = real
+        case("⭐ backlog #862 Phase 6 R3-4: this checkout's own read RAISING still shows the asks read elsewhere (a "
+             "branch's, a detached worktree's), and names this checkout's read with 'NOT READ' said once",
+             (at(ok), at(bad)[:2], "RuntimeError: fixture" in bad[1], bad[1].count("NOT READ")),
+             (("in worktree det", "on branch w", ""), ("in worktree det", "on branch w"), True, 1))
+
+        # R3-1: an UNBORN worktree beside a detached worktree that holds an ask — the ask is shown either way
+        before = direct(m)
+        git("worktree", "add", "-q", "--detach", str(base / "unborn"), "master", cwd=m)
+        git("symbolic-ref", "HEAD", "refs/heads/unborn-x", cwd=base / "unborn")      # git lists its HEAD as 0000…
+        case("⭐ backlog #862 Phase 6 R3-1: an unborn worktree is no source and no problem — the detached worktree's ask "
+             "is shown beside it as without it (at the round-3 tree: every worktree HEAD NOT READ, 'bad object 0000…')",
+             (before, direct(m)), (({"2026-12-10-det.md": ["in worktree det"], "2026-12-10-w.md": ["on branch w"]},
+                                    []),) * 2)
+
+        # a worktree whose HEAD commit is MISSING beside a readable one — the readable one's ask is still shown, and the
+        # broken worktree is named by its own `git status` line (the unborn worktree removed first: one input at a time)
+        git("worktree", "remove", "--force", str(base / "unborn"), cwd=m)
+        git("worktree", "add", "-q", "--detach", str(base / "broke"), "master", cwd=m)
+        intact = direct(m)
+        gitdir = pathlib.Path(git("rev-parse", "--absolute-git-dir", cwd=base / "broke"))
+        (gitdir / "HEAD").write_text("de" * 20 + "\n")
+        cut = direct(m)
+        (gitdir / "HEAD").write_text(git("rev-parse", "master", cwd=m) + "\n")
+        case("⭐ backlog #862 Phase 6: a worktree whose HEAD commit is missing blinds no other — the detached worktree's "
+             "ask is shown with it intact and with it missing, and the broken one is named NOT READ by its own line",
+             (intact[0], intact[1], cut[0], [p.split(":")[0] for p in cut[1]]),
+             ({"2026-12-10-det.md": ["in worktree det"], "2026-12-10-w.md": ["on branch w"]}, [],
+              {"2026-12-10-det.md": ["in worktree det"], "2026-12-10-w.md": ["on branch w"]}, ["in worktree broke"]))
+
+        # R3-2: the page run FROM a detached worktree at an unmerged commit, with one ask edited and uncommitted and one
+        # malformed ask committed — directly and through a symlink to it
+        git("branch", "tmp2", cwd=m)
+        git("worktree", "add", "-q", str(base / "tmp2wt"), "tmp2", cwd=m)
+        put(base / "tmp2wt", "2026-12-10-mine.md")
+        put(base / "tmp2wt", "2026-12-10-bad.md", "no heading\n")
+        commit(base / "tmp2wt", "an ask and a malformed one")
+        here = base / "here"
+        git("worktree", "add", "-q", "--detach", str(here), "tmp2", cwd=m)
+        git("worktree", "remove", "--force", str(base / "tmp2wt"), cwd=m)
+        git("branch", "-D", "-q", "tmp2", cwd=m)
+        put(here, "2026-12-10-mine.md", "# edited here\n\n**Decide:** which?\n- a [recommended]\n- b\n")
+        (base / "link").symlink_to(here)
+
+        def mine(r):
+            return r[0].get("2026-12-10-mine"), r[1].count("2026-12-10-bad.md")
+        case("⭐ backlog #862 Phase 6 R3-2: this checkout's HEAD is no tree source — run from a detached worktree, directly "
+             "and through a symlink, its uncommitted edit is shown as such with the edit's text, and a malformed ask is "
+             "named once",
+             (mine(read(here)), mine(read(base / "link"))),
+             ((("uncommitted, in this checkout", "edited here"), 1),) * 2)
+
+
+# The mutation harness re-runs this suite for EVERY mutant (956 rows), and the cases that build real git repositories
+# sit at its END. So the suite opts into the harness's early stop (backlog #481): every case reports through ONE
+# reporter (`suite_stop.State.record`), and a mutant run handed `--suite-stop` ends once the cases its manifest entry
+# names have failed, instead of paying the whole suite (PR #718's CI shard ran out of its time budget without it).
+MUTATION_EARLY_STOP = True
+SELF_TEST_SUMMARY = "\n{passed}/{ran} self-test cases passed"
+
+
+def _self_test(stop=None) -> int:
     """No git and no gh: every source is a fixture, injected through `run`. Wrapped anyway, so that a
     later case that does reach git cannot inherit the caller's GIT_* (backlog #373). The body runs in ONE
-    `_sibling_sweep()` (backlog #406); what a caller OUTSIDE a sweep sees is observed first, before it starts."""
+    `_sibling_sweep()` (backlog #406); what a caller OUTSIDE a sweep sees is observed first, before it starts.
+    Run through `suite_stop.run` (backlog #481): `stop` is the harness's `--suite-stop` text, None for a full run."""
     import fixture_git
     with fixture_git.isolated():
-        return _self_test_body()
+        # a CALL inside the lambda (as ci-capacity.py does): check-fixture-variation follows only calls into `_` helpers
+        return suite_stop.run(lambda st: _self_test_body(st), SELF_TEST_SUMMARY, stop=stop)
 
 
-def _self_test_body() -> int:
+def _self_test_body(st) -> None:
     """backlog #406: observe a caller outside any sweep, THEN run every case inside one sweep."""
     outside = _sibling_outside_probe()
     with _sibling_sweep():
-        return _self_test_cases(outside=outside)
+        _self_test_cases(st, outside=outside)
 
 
 def _rewrite_same_stamp(f: pathlib.Path, text: str) -> None:
@@ -5496,18 +6716,15 @@ def _sibling_outside_probe() -> dict:
     return got
 
 
-def _self_test_cases(*, outside: dict) -> int:
+def _self_test_cases(st, *, outside: dict) -> None:
     import contextlib
     import io
     import tempfile
-    cases = failures = 0
 
     def case(name, got, want):
-        nonlocal cases, failures
-        cases += 1
-        if got != want:
-            failures += 1
-            print(f"  [FAIL] {name}\n    got:  {got!r}\n    want: {want!r}")
+        """The ONE reporter of every case (`suite_stop.State.record`, backlog #481)."""
+        passed = bool(got == want)
+        st.record(name, passed, None if passed else f"got {got!r}, want {want!r}")
 
     def malformed(text):
         try:
@@ -7737,6 +8954,11 @@ def _self_test_cases(*, outside: dict) -> int:
               sorted(p.name for p in _D.iterdir() if ".partial" in p.name)), (True, "NEW", "NEW", []))
 
     # ── collect, through a fake `run` (no git, no gh) ───────────────────────────────────────
+    # backlog #862: this fake world is not a git repository, so `git cat-file --batch` is faked too: every object
+    # asked is `missing` (restored after the world, below)
+    _saved_batch = _git_batch
+    globals()["_git_batch"] = _missing_batch
+
     def fake(answers):
         calls = []
 
@@ -7759,6 +8981,12 @@ def _self_test_cases(*, outside: dict) -> int:
         (r / ASKS_REL).mkdir()   # dashboard-retire S1: the ask store, empty and READ
         (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE)
         ok = [(["git", "fetch"], (0, "")),
+              # backlog #862: the asks on other branches and worktrees — none, every source read: origin/master's tip
+              # holds no ask store (the fake `_git_batch` below answers `missing`), no branch, no changed file
+              (["git", "refs"], (0, "")), (["git", "for-each-ref"], (0, "")),
+              (["git", "rev-parse", "--verify"], (0, "0" * 40 + "\n")), (["git", "--no-optional-locks"], (0, "")),
+              (["git", "worktree"], (0, f"worktree {r / 'main'}\0HEAD 0123abcd\0branch refs/heads/master\0\0")),
+              (["git", "rev-list"], (0, "")),     # backlog #862 R2-2: every worktree HEAD is merged into master
               (["git", "log"], (0, "abc1234\t2026-11-03 19:09\tone (backlog #10) (#20)\nabc0000\t2026-11-02 10:00\tno pr here\n")),
               (["gh", "pr", "list", "--state", "open"], (0, '[{"number": 21, "title": "t"}]')),
               (["gh", "pr", "list", "--state", "all"], (0, '[{"number": 22, "state": "CLOSED"}]')),
@@ -9026,7 +10254,8 @@ def _self_test_cases(*, outside: dict) -> int:
         with contextlib.redirect_stdout(buf):
             rc_down = main(["--snapshot", "--page", "--out", str(out)], root=r, run=run, now="2026-10-28 09:10")
         case("⛔ main exits 2 when a source cannot run, logs nothing, and the page says why",
-             (rc_down, len(read_log(r / "main" / LOG_REL)), "could NOT run" in out.read_text()), (2, 1, True))
+             (rc_down, len(read_log(r / "main" / LOG_REL)),
+              out.is_file() and "could NOT run" in out.read_text()), (2, 1, True))
         case("⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's",
              ((r / "main" / LOG_REL).is_file(), (r / LOG_REL).exists()), (True, False))
         _write_world(r, good + "stray\n")
@@ -9056,7 +10285,7 @@ def _self_test_cases(*, outside: dict) -> int:
                                       "### beta\nfor: B.\n")
         with contextlib.redirect_stdout(io.StringIO()):
             _rc_ren = main(["--page", "--out", str(out)], root=r, run=run_ok, now="2026-10-28 09:45")
-        _ren_ids = re.findall(r'<section class="goal" id="goal-([\w-]+)"', out.read_text())
+        _ren_ids = re.findall(r'<section class="goal" id="goal-([\w-]+)"', out.read_text() if out.is_file() else "")
         case("⛔ history: the page draws a pre-rename log under the node's current slug",
              (_rc_ren, "alpha-renamed" in _ren_ids, "alpha-one" in _ren_ids), (0, True, False))
         # r1 Codex 2 / Claude F2: the APPEND path reads both snapshots through `was:` before comparing — a rename
@@ -9128,6 +10357,8 @@ def _self_test_cases(*, outside: dict) -> int:
             if _saved_env is not None:
                 os.environ[_SS.MAIN_CHECKOUT_ENV] = _saved_env
 
+    globals()["_git_batch"] = _saved_batch
+
     # ── r1 X3 (Codex's arrangement): a REAL git worktree whose plans exist while the MAIN checkout has
     # no `.claude/plans/` at all. Real git, because `plan_dirs` reads `git worktree list`; the suite runs
     # inside `fixture_git.isolated()`, so no caller GIT_* reaches it.
@@ -9172,8 +10403,10 @@ def _self_test_cases(*, outside: dict) -> int:
     _cases_672(case)
     _cases_815(case)
     _self_test_cases_768(case)
-    print(f"\n{cases - failures}/{cases} self-test cases passed")
-    return 1 if failures else 0
+    _cases_862(case)
+    _cases_862_r1(case)
+    _cases_862_r2(case)
+    _cases_862_p6(case)
 
 
 if __name__ == "__main__":

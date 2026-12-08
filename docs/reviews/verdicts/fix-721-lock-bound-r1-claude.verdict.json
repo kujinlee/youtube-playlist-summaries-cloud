@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-721-lock-bound-r1-claude.md": "100644 eff6ee948ebc8d91c2a197f50b475f84f296d1c0",
+    "docs/reviews/codex/fix-721-lock-bound-r1-codex.md": "100644 027b6a6484874255a2f0b0baac9e3a6080df1d65",
+    "docs/reviews/verdicts/fix-721-lock-bound-r1-codex.verdict.json": "100644 83fdc3c7d5235265c451b3bf18f5baed077e0332"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6329aec9ef0a0541781888ddfe6e74437c1b1dd2",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-721-r1.txt",
+  "reason": "claude half filed: 5820 chars, names 6329aec9ef0a",
+  "refused": false,
+  "review": "fix-721-lock-bound-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-721-lock-bound",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

@@ -200,6 +200,7 @@
     "scripts/page_markup.py",
     "scripts/regen-pages.py",
     "scripts/session-state.py",
+    "scripts/suite_stop.py",
     "scripts/transcript_browser.py",
     "scripts/vendor/marked.min.js",
     "skills/explain-topic/SKILL.md",
@@ -386,6 +387,12 @@
       "skills/explain-topic/seed-page.html"
      ],
      "expected_count": 2
+    },
+    "suite-stop": {
+     "files": [
+      "scripts/suite_stop.py"
+     ],
+     "expected_count": 1
     },
     "transcript-browser": {
      "files": [
