@@ -1793,7 +1793,7 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "sweep_beats(d, pid, wall(), cursor=sweep_at)   # backlog #865",
+        "sweep_beats(d, pid, wall(), rng=sweep_rng)   # backlog #865",
         "None   # backlog #865"
       ]
     ],
@@ -1885,12 +1885,12 @@
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "if seen >= BEAT_SWEEP_MAX:",
-        "if False:"
+        "for k in range(min(len(names), BEAT_SWEEP_MAX)):",
+        "for k in range(len(names)):"
       ]
     ],
     "expect": [
-      "#865 sweep: one sweep scans at most BEAT_SWEEP_MAX directory entries (its cost bound)"
+      "#865 sweep: one sweep EXAMINES at most BEAT_SWEEP_MAX directory entries (its cost bound) — of BEAT_SWEEP_MAX + 40 lone dead locks it locks and removes exactly BEAT_SWEEP_MAX, and 40 are left"
     ]
   },
   {
@@ -1907,43 +1907,98 @@
     ]
   },
   {
-    "name": "#865: the sweep never stores its cursor (every poll restarts at the head)",
+    "name": "#865 r2 H1: the Stop hook does not require the heartbeat's pid alive (a sweeper-held lock on a dead pid covers)",
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "cursor[:] = [0 if ended else max(0, skip + seen - unlinked)]",
-        "pass"
+        "if not pid_alive(stem):\n            continue   # r2 H1",
+        "if False:\n            continue   # r2 H1"
       ]
     ],
     "expect": [
-      "⭐ #865 r1 M1: more than BEAT_SWEEP_MAX retained entries listed FIRST and one crashed pair listed last — the pair is removed at the 2nd sweep (the cursor carries the scan past the retained ones)",
-      "⭐ #865 r1 M1: a WATCHDOG keeps its sweep cursor across polls — retained entries listed first do not keep a crashed pair listed last from being removed during its run"
+      "⭐ #865 r2 H1 FAILS-IF: a watchdog that writes a FRESH heartbeat and dies after the sweeper's pre-read and before its lock is NOT credited by a Stop-hook read made while the sweeper holds that lock (the probe reads the sweeper's lock as held; the dead pid refuses it) — and the young pair is left"
     ]
   },
   {
-    "name": "#865: the watchdog does not keep the sweep cursor across polls",
+    "name": "#865 r2 H1: the Stop hook's default liveness probe is never consulted",
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "sweep_beats(d, pid, wall(), cursor=sweep_at)",
-        "sweep_beats(d, pid, wall())"
+        "pid_alive = _pid_alive if pid_alive is None else pid_alive",
+        "pid_alive = (lambda _p: True) if pid_alive is None else pid_alive"
       ]
     ],
     "expect": [
-      "⭐ #865 r1 M1: a WATCHDOG keeps its sweep cursor across polls — retained entries listed first do not keep a crashed pair listed last from being removed during its run"
+      "⭐ #865 r2 H1 FAILS-IF: a watchdog that writes a FRESH heartbeat and dies after the sweeper's pre-read and before its lock is NOT credited by a Stop-hook read made while the sweeper holds that lock (the probe reads the sweeper's lock as held; the dead pid refuses it) — and the young pair is left"
     ]
   },
   {
-    "name": "#865: an unjudgeable heartbeat stamp raises out of the sweep",
+    "name": "#865 r2 H1: ESRCH reads as alive",
     "file": "scripts/agent-watchdog.py",
     "edits": [
       [
-        "    except (OverflowError, ValueError, TypeError):\n        return True",
-        "    except ZeroDivisionError:\n        return True"
+        "    except (OSError, OverflowError, ValueError):\n        return False\n    return True",
+        "    except (OSError, OverflowError, ValueError):\n        return True\n    return True"
       ]
     ],
     "expect": [
-      "#865 r1 L1: a dead heartbeat whose integer updated_at is too large for a float raises nothing out of the sweep — the pair is left and never locked"
+      "#865 r2 H1: `_pid_alive` — this process is alive; a child that exited and was reaped is not; pid 0, -1 (process GROUPS to `kill`) and a pid too large for the call are not",
+      "⭐ #865 r2 H1 FAILS-IF: a watchdog that writes a FRESH heartbeat and dies after the sweeper's pre-read and before its lock is NOT credited by a Stop-hook read made while the sweeper holds that lock (the probe reads the sweeper's lock as held; the dead pid refuses it) — and the young pair is left"
+    ]
+  },
+  {
+    "name": "#865 r2 H1: pid 0 (a process GROUP to kill) reads as alive",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    if pid <= 0:\n        return False",
+        "    if False:\n        return False"
+      ]
+    ],
+    "expect": [
+      "#865 r2 H1: `_pid_alive` — this process is alive; a child that exited and was reaped is not; pid 0, -1 (process GROUPS to `kill`) and a pid too large for the call are not"
+    ]
+  },
+  {
+    "name": "#865 r2 M1: every sweep starts at the head of the listing",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "start = (random if rng is None else rng).randrange(len(names)) if names else 0",
+        "start = 0"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r2 M1: entries CREATED and REMOVED ahead of a crashed pair between polls (net +BEAT_SWEEP_MAX each time, more than BEAT_SWEEP_MAX retained files listed first) do not starve it — with a seeded start the pair is removed within 8 polls (each poll examines it with probability >= BEAT_SWEEP_MAX / entries)",
+      "⭐ #865 r1 M1: a WATCHDOG's sweeps reach past retained entries listed first — a crashed pair listed last is removed during its run"
+    ]
+  },
+  {
+    "name": "#865 r2 L1: an oversized stamp raises out of the conversion",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    except (OverflowError, ValueError):\n        return None",
+        "    except ZeroDivisionError:\n        return None"
+      ]
+    ],
+    "expect": [
+      "#865 r2 L1: the Stop hook's read raises nothing on a 401-digit updated_at or quiet_min — neither covers",
+      "⭐ #865 r2 L1: 128 dead pairs whose updated_at has 401 digits are SWEPT (a stamp no reader accepts is not young) — nothing raises, nothing is left",
+      "#865 r2 L1: `_finite` converts a finite int or float, and nothing else — a string, a 401-digit int, NaN, an infinity and None are all None"
+    ]
+  },
+  {
+    "name": "#865 r2 L1: a stamp no reader accepts is kept as young (r1's rule)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "return at is not None and -BEAT_SKEW_S",
+        "return at is None or -BEAT_SKEW_S"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r2 L1: 128 dead pairs whose updated_at has 401 digits are SWEPT (a stamp no reader accepts is not young) — nothing raises, nothing is left"
     ]
   }
 ]
