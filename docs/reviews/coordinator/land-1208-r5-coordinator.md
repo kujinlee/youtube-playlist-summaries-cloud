@@ -10,16 +10,14 @@ halves:
   claude: gap
   codex: ran
 findings:
-  - id: R5-CX-B1
-    severity: BLOCKER
-    disposition: refuted
-  - id: R5-CX-B2
-    severity: BLOCKER
-    disposition: refuted
-  - id: R5-CX-M1
-    severity: MEDIUM
-    disposition: filed
+  - {id: R5-CX-B1, severity: Blocking, aim: instrument, fix_induced: false, component: launcher-checks, disposition: refuted}
+  - {id: R5-CX-B2, severity: Blocking, aim: deliverable, fix_induced: false, component: run-hook-launcher, disposition: refuted}
+  - {id: R5-CX-M1, severity: Medium, aim: instrument, fix_induced: true, component: launcher-checks, disposition: filed}
 ```
+
+Header note (per-finding fields added after the fact): R5-CX-B1 and R5-CX-B2 are refuted, so neither records a defect
+a fold introduced (`fix_induced: false`). R5-CX-B2 is `aim: deliverable` and `component: run-hook-launcher` because it
+is about where the launcher routes a usage hook (backlog #829's change), not about a check that measures it.
 
 REVIEW GAP: claude — alternation. Claude took round 4; the Codex half reviews the round-4 fold `1ebb23b9`.
 

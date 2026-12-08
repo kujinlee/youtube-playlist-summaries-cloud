@@ -10,19 +10,16 @@ halves:
   claude: ran
   codex: gap
 findings:
-  - id: R4-CL-M1
-    severity: MEDIUM
-    disposition: file
-  - id: R4-CL-L1
-    severity: BLOCKER
-    disposition: fix
-  - id: R4-CL-L2
-    severity: BLOCKER
-    disposition: fix
-  - id: R4-CL-L3
-    severity: LOW
-    disposition: file
+  - {id: R4-CL-M1, severity: Medium, aim: instrument, fix_induced: false, component: launcher-checks, disposition: filed}
+  - {id: R4-CL-L1, severity: Blocking, aim: instrument, fix_induced: true, component: launcher-checks, disposition: fixed}
+  - {id: R4-CL-L2, severity: Blocking, aim: instrument, fix_induced: true, component: launcher-checks, disposition: fixed}
+  - {id: R4-CL-L3, severity: Low, aim: instrument, fix_induced: false, component: launcher-checks, disposition: filed}
 ```
+
+Header note (per-finding aim and fix_induced added after the fact): the round-level `fix_induced: true` is about
+R4-CL-L1 and R4-CL-L2, the two the prose below says come from the Phase 6 rebuild. R4-CL-M1 and R4-CL-L3 were blind on
+master too, so each is `fix_induced: false`. All four sit in the launcher checks (a self-test that MEASURES
+`run-hook.sh`), so each is `aim: instrument`.
 
 REVIEW GAP: codex — alternation. Codex took round 3; the Claude half reviews the Phase 6 rebuild `39887303`.
 

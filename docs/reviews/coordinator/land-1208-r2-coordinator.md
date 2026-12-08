@@ -8,22 +8,16 @@ halves:
   claude: ran
   codex: gap
 findings:
-  - id: R2-CL-M1
-    severity: MEDIUM
-    disposition: fix
-  - id: R2-CL-L1
-    severity: LOW
-    disposition: fix
-  - id: R2-CL-L2
-    severity: LOW
-    disposition: file
-  - id: R2-CL-L3
-    severity: LOW
-    disposition: fix
-  - id: R2-CL-L4
-    severity: LOW
-    disposition: file
+  - {id: R2-CL-M1, severity: Medium, aim: instrument, fix_induced: true, component: alarm-check, disposition: fixed}
+  - {id: R2-CL-L1, severity: Low, aim: instrument, fix_induced: true, component: row-19, disposition: fixed}
+  - {id: R2-CL-L2, severity: Low, aim: instrument, fix_induced: false, component: row-19, disposition: filed}
+  - {id: R2-CL-L3, severity: Low, aim: deliverable, fix_induced: true, component: run-hook-launcher, disposition: fixed}
+  - {id: R2-CL-L4, severity: Low, aim: deliverable, fix_induced: false, component: hook-timeouts, disposition: filed}
 ```
+
+Header note (aim and fix_induced added after the fact): R2-CL-L3 is marked `fix_induced: true` because the comment it
+corrects, the 1 s bound's "a slow machine costs a warning, never a gate", was written by round 1's fold `3d96e3c9`; its
+component, the launcher, is not one of the two components the thrashing answer below names.
 
 REVIEW GAP: codex — alternation. The Codex half takes round 3.
 

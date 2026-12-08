@@ -8,16 +8,8 @@ halves:
   claude: gap
   codex: ran
 findings:
-  - id: R3-CX-M1
-    severity: MEDIUM
-    disposition: fix
-    component: alarm-check
-    fix_induced: true
-  - id: R3-CX-L1
-    severity: LOW
-    disposition: fix
-    component: row-19
-    fix_induced: true
+  - {id: R3-CX-M1, severity: Medium, aim: instrument, fix_induced: true, component: alarm-check, disposition: fixed}
+  - {id: R3-CX-L1, severity: Low, aim: instrument, fix_induced: true, component: row-19, disposition: fixed}
 ```
 
 REVIEW GAP: claude — alternation. The Codex half took round 3.

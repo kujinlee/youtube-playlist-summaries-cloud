@@ -8,12 +8,8 @@ halves:
   claude: gap
   codex: ran
 findings:
-  - id: R1-CX-H1
-    severity: HIGH
-    disposition: fix
-  - id: R1-CX-L1
-    severity: LOW
-    disposition: fix
+  - {id: R1-CX-H1, severity: High, aim: deliverable, fix_induced: false, component: run-hook-launcher, disposition: fixed}
+  - {id: R1-CX-L1, severity: Low, aim: instrument, fix_induced: false, component: row-19, disposition: fixed}
 ```
 
 REVIEW GAP: claude — this round reviews only how five already-converged fixes COMPOSE on one tree, plus three landing
