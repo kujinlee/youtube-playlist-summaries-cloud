@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-829-hook-root-r1-claude.md": "100644 c447bd6f2312da00984db0c5752db8b67b1c8ba4",
+    "docs/reviews/codex/fix-829-hook-root-r1-codex.md": "100644 00ad4c6605d8d26864ed51f946f478e00384c51b",
+    "docs/reviews/verdicts/fix-829-hook-root-r1-codex.verdict.json": "100644 c1a430d4e308f5f05f0601cc825c3dd41eff9746"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3cad163a61e88441422a72e71342ea0f190cee77",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-829-r1.txt",
+  "reason": "claude half filed: 8115 chars, names 3cad163a61e8",
+  "refused": false,
+  "review": "fix-829-hook-root-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-829-hook-root",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
