@@ -2,7 +2,7 @@
 """A branch that changes CODE records a review round, or says in writing why it did not.
 
     python3 scripts/check-review-recorded.py --base origin/master --pr-body-file /tmp/pr-body.md
-    python3 scripts/check-review-recorded.py --self-test  # 285 cases
+    python3 scripts/check-review-recorded.py --self-test  # 320 cases
 
 WHY THIS EXISTS
 ---------------
@@ -118,6 +118,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import collections
 import contextlib
 import importlib.util
 import io
@@ -145,6 +146,14 @@ ABSENT_ENTRY = "000000 " + "0" * 40
 # `(entries, conflicted)` of `merge-tree(<round's commit>, merge-base(base, HEAD))`, or `None` when
 # that merge could not be built — see `master_explains` (backlog #426).
 MasterSide = "tuple[dict[str, str], frozenset[str]] | None"
+# ⛔ APPEND-ONLY LOGS — backlog #870. A guarded file that every PR appends one line to. When master
+# and the branch both append, the synthetic merge in `master_explains` CONFLICTS at end of file, so
+# a merge of master that carried in only master's rows charged the round (PR #714: a forced
+# `NO-REVIEW:` and a CI re-run). For these paths the log is compared as a MULTISET of lines against
+# ONE master side, `merge-base(base, HEAD)` — see `log_lines_explained`. The decision
+# log (`docs/reviews/decision-scheme/decision-log.jsonl`) is NOT listed: it is under `docs/`, so
+# `is_prose` already keeps it out of every question this file asks.
+APPEND_ONLY_LOGS = ("scripts/sweep-growth.jsonl",)
 
 
 def is_absent(entry: "str | None") -> bool:
@@ -910,7 +919,8 @@ def second_question(changed: list[str], waiver: "str | None") -> "tuple[bool, st
 
 
 def round_tail(after: list[str], reviewed: dict[str, str], final: dict[str, str],
-               master: "MasterSide" = None) -> list[str]:
+               master: "MasterSide" = None,
+               logs: "frozenset[str]" = frozenset()) -> list[str]:
     """PURE. The guarded paths one round cannot have seen.
 
     `after`    — paths changed between that round's commit and HEAD
@@ -918,6 +928,8 @@ def round_tail(after: list[str], reviewed: dict[str, str], final: dict[str, str]
     `final`    — path -> `"<mode> <object-id>"` in the tree that will merge
     `master`   — the round's commit merged with master, for `master_explains` (backlog #426);
                  `None` (no merge built) leaves the strict rule
+    `logs`     — append-only logs whose branch-authored lines the round saw, from `_log_side`
+                 (backlog #870); a path here is cleared whatever the merge did to its line order
 
     ⛔ THE COMPARISON IS THE TREE ENTRY, and it took two rounds to get there. r1: subtracting dirty
     PATHS let "review `lib/x.py` at v2, then edit it to v3 and commit" pass, because the name still
@@ -929,6 +941,8 @@ def round_tail(after: list[str], reviewed: dict[str, str], final: dict[str, str]
     git-reading gatherer, and deleting the call left the suite at 45/45.
     """
     def same(p: str) -> bool:
+        if p in logs:
+            return True
         seen, now = reviewed.get(p), final.get(p, ABSENT_ENTRY)
         if not seen:
             return master_explains(p, master, now)
@@ -936,6 +950,42 @@ def round_tail(after: list[str], reviewed: dict[str, str], final: dict[str, str]
 
     missed = [p for p in guarded_changes(after) if not same(p)]
     return sorted(set(missed))
+
+
+def log_lines_explained(seen: "collections.Counter[str] | None",
+                        now: "collections.Counter[str] | None",
+                        onto: "collections.Counter[str] | None") -> bool:
+    """PURE. Did the round see every line the BRANCH wrote into an append-only log? (backlog #870)
+
+    `seen` — the log's lines as the round saw them (its dirty overlay, else its commit)
+    `now`  — the log's lines in HEAD
+    `onto` — the log's lines at `merge-base(base, HEAD)`, the ONE master side
+    Each is a MULTISET (`collections.Counter`), because the log's only consumer,
+    `check-sweep-growth.py` `allowance()`, counts every copy of a row as one more row.
+
+    Cleared only if ALL hold:
+    1. For every line `x` HEAD holds more copies of than the merge base (`now[x] > onto[x]`), the
+       round saw at least HEAD's count (`seen[x] >= now[x]`). A duplicate of a seen row, or a copy
+       of a master row, is an EXTRA copy and charges (r1 Claude B1, Codex H1, H2). ⛔ NOT
+       `now - onto` within `seen` (r2 Codex B1): that let a copy the merge base explains stand in
+       for the branch's extra one, so base `A`, round `A`, HEAD `AA` cleared with one copy unseen.
+       Once the branch has merged master, master's rows are in `onto`; a row copied from master's
+       tip WITHOUT a merge is not, so it is the branch's.
+    2. `onto` is within `now` — no master row was deleted (r1 Claude M1).
+    3. `seen` is within `now` — no line the round saw was dropped: an append-only log has no honest
+       way to lose one, so that is an edit, not an append.
+
+    ⛔ EVERY UNKNOWN CHARGES (r1 Codex M1). A side that could not be read (`None`) — the round's,
+    HEAD's or the merge base's — is never read as no lines. A log the merge base lacks therefore
+    charges: the branch that creates the log has no master side to compare against.
+    ⚠ STATED BOUND (r1 Claude L2, accepted): line ORDER is ignored — a pure reorder after the round
+    clears, because a merge of two appends interleaves them and `allowance()` ignores order. A blank
+    line is a line like any other, so inserting one is an extra copy and charges.
+    """
+    if seen is None or now is None or onto is None:
+        return False
+    added_seen = all(seen[x] >= n for x, n in now.items() if n > onto[x])
+    return added_seen and not onto - now and not seen - now
 
 
 def master_explains(p: str, master: "MasterSide", now: str) -> bool:
@@ -1265,6 +1315,54 @@ def _master_side(head: str, onto: "str | None", paths: list[str],
         return select_entries(parse_ls_tree(ls.stdout), paths), conflicted
 
 
+def _blob_lines(git, oid: str) -> "collections.Counter[str] | None":
+    """The lines of blob `oid` (`<oid>` or `<commit>:<path>`) as a MULTISET; `None` if unread.
+
+    Lines KEEP their endings (r2 Codex L1): `A\\n`, `A\\r\\n` and a final `A` with no newline are
+    three different rows, so a byte change to a guarded log is never read as no change — even
+    though `check-sweep-growth.py` (`splitlines()`) counts them alike. A blank line is counted.
+    """
+    blob = git("cat-file", "blob", oid)
+    if blob.returncode != 0:
+        return None
+    return collections.Counter(blob.stdout.splitlines(keepends=True))
+
+
+def _entry_at(git, rev: str, p: str) -> "str | None":
+    """`"<mode> <object-id>"` of `p` in `rev`'s tree, or `None` if it is absent or unread."""
+    listing = git(*ls_tree_argv(rev))
+    if listing.returncode != 0:
+        return None
+    return parse_ls_tree(listing.stdout).get(p)
+
+
+def _log_side(head: str, reviewed: dict[str, str], onto: "str | None",
+              paths: list[str], git=None) -> "frozenset[str]":
+    """The append-only logs among `paths` whose branch lines the round saw (backlog #870). I/O only.
+
+    The rule is `log_lines_explained`. The round's entry is its dirty overlay's when it was handed
+    one, else the log's entry at its commit. ⛔ THE MODE MUST MATCH (r1 Claude L1): a cleared log
+    skips `round_tail`'s tree-entry comparison, so HEAD's entry MODE must equal the round's, or an
+    executable-bit flip after the round is cleared. A deleted overlay (`000000`) never matches.
+    Every failed read — either entry, any of the three blobs — leaves the log charged.
+    """
+    git = git or _git
+    cleared = set()
+    for p in paths:
+        if p not in APPEND_ONLY_LOGS:
+            continue
+        seen_entry = reviewed.get(p) or _entry_at(git, head, p)
+        now_entry = _entry_at(git, "HEAD", p)
+        if not seen_entry or not now_entry or seen_entry.split()[0] != now_entry.split()[0]:
+            continue
+        seen = _blob_lines(git, seen_entry.split()[-1])
+        now = _blob_lines(git, now_entry.split()[-1])
+        mb = _blob_lines(git, f"{onto}:{p}") if onto else None
+        if log_lines_explained(seen, now, mb):
+            cleared.add(p)
+    return frozenset(cleared)
+
+
 def _load_verdict(rel: str) -> "object | None":
     """Read one verdict record. `None` if the file is gone; RAISES if it is there and unreadable."""
     p = ROOT / rel
@@ -1298,7 +1396,7 @@ def _changed_since(head: str) -> list[str]:
 def round_tails(verdict_files: list[str], branch_delta: list[str], *,
                 load=None, is_ancestor=None, changed_since=None,
                 final_entries=None, onto: "str | None" = None,
-                master_side=None) -> tuple[dict[str, list[str]], int]:
+                master_side=None, log_side=None) -> tuple[dict[str, list[str]], int]:
     """`(tails, unusable)` for `tail_verdict`. **I/O ONLY** — every decision here is a pure rule.
 
     ⚠ NO MERGE-BASE SKIP — r1 High. The first version also skipped a verdict whose head is an
@@ -1320,13 +1418,15 @@ def round_tails(verdict_files: list[str], branch_delta: list[str], *,
     so scoping the candidate set costs no extra git call. `onto` is `merge-base(base, HEAD)` — the
     master commit HEAD already contains — and `master_side` builds what the round's commit becomes
     when merged with it (backlog #426); `onto=None` means it could not be resolved, so no round is
-    cleared by it.
+    cleared by it. `log_side` reads the append-only logs against that same `onto`
+    (`_log_side`, backlog #870).
     """
     load = load or _load_verdict
     is_ancestor = is_ancestor or _is_ancestor
     changed_since = changed_since or _changed_since
     final_entries = final_entries or _final_entries
     master_side = master_side or _master_side
+    log_side = log_side or _log_side
     tails: dict[str, list[str]] = {}
     unusable = 0
     for rel in verdict_files:
@@ -1344,7 +1444,8 @@ def round_tails(verdict_files: list[str], branch_delta: list[str], *,
         cands = tail_candidates(changed_since(head), reviewed, branch_delta)
         guarded = guarded_changes(cands)
         tails[pathlib.PurePosixPath(rel).name] = round_tail(
-            cands, reviewed, final_entries(guarded), master_side(head, onto, guarded))
+            cands, reviewed, final_entries(guarded), master_side(head, onto, guarded),
+            log_side(head, reviewed, onto, guarded))
     return tails, unusable
 
 
@@ -2360,6 +2461,89 @@ def _self_test_body() -> int:
     case("#426 trap 3 through the gatherer: no merge base -> the round is charged",
          _t10["a.verdict.json"], ["lib/x.ts"])
 
+    # ── backlog #870: an append-only log's lines, as MULTISETS against the merge base ──
+    _ms = collections.Counter
+    case("#870: master's rows carried in by a merge are not the branch's",
+         log_lines_explained(_ms("AB"), _ms("ABCD"), _ms("ACD")), True)
+    case("#870: a row the branch added AFTER the round is the branch's, unseen",
+         log_lines_explained(_ms("AB"), _ms("ABCDE"), _ms("ACD")), False)
+    case("#870: a row the round saw and HEAD dropped is an edit, charged",
+         log_lines_explained(_ms("AB"), _ms("ACD"), _ms("ACD")), False)
+    case("#870 r1 B1: a second copy of the round's own row is an extra copy, charged",
+         log_lines_explained(_ms("AB"), _ms("ABBCD"), _ms("ACD")), False)
+    case("#870 r1 B1: a second copy of a merged master row is an extra copy, charged",
+         log_lines_explained(_ms("AB"), _ms("ABCCD"), _ms("ACD")), False)
+    case("#870 r1 CX-H2: a row only master's TIP holds is the branch's, charged",
+         log_lines_explained(_ms("AB"), _ms("ABE"), _ms("A")), False)
+    case("#870 r1 CL-M1: a merged master row deleted after the round is charged",
+         log_lines_explained(_ms("AB"), _ms("ABD"), _ms("ACD")), False)
+    case("#870 r1 CL-L2: a blank line is a line, so inserting one is charged",
+         log_lines_explained(_ms("AB"), _ms(["A", "B", "", "C", "D"]), _ms("ACD")), False)
+    case("#870 r2 CX-B1: a second copy of a row the merge base AND the round hold is charged",
+         log_lines_explained(_ms("A"), _ms("AA"), _ms("A")), False)
+    case("#870: an unreadable round log charges",
+         log_lines_explained(None, _ms("A"), _ms("A")), False)
+    case("#870: an unreadable HEAD log charges",
+         log_lines_explained(_ms("A"), None, _ms("A")), False)
+    case("#870 r1 CX-M1: an unreadable merge base charges, even when HEAD is what the round saw",
+         log_lines_explained(_ms("AB"), _ms("AB"), None), False)
+    case("#870: round_tail clears a log `_log_side` cleared, even with a conflicted merge",
+         round_tail(["scripts/sweep-growth.jsonl"], {}, {"scripts/sweep-growth.jsonl": _B},
+                    ({}, frozenset({"scripts/sweep-growth.jsonl"})),
+                    frozenset({"scripts/sweep-growth.jsonl"})), [])
+    case("#870: ...and charges it when `_log_side` did not",
+         round_tail(["scripts/sweep-growth.jsonl"], {}, {"scripts/sweep-growth.jsonl": _B},
+                    ({}, frozenset({"scripts/sweep-growth.jsonl"}))),
+         ["scripts/sweep-growth.jsonl"])
+    _log_seen: list = []
+    _t11, _ = round_tails(_V, ["scripts/sweep-growth.jsonl"], load=lambda r: _CLEAN,
+                          is_ancestor=lambda h: True,
+                          changed_since=lambda h: ["scripts/sweep-growth.jsonl"],
+                          final_entries=lambda p: {"scripts/sweep-growth.jsonl": _B}, onto="m1",
+                          master_side=lambda h, o, p: None,
+                          log_side=lambda h, r, o, p: (_log_seen.append((h, r, o, p)) or
+                                                       frozenset(p)))
+    case("#870 through the gatherer: a log `_log_side` clears clears the round",
+         _t11["a.verdict.json"], [])
+    case("#870 through the gatherer: head, reviewed, onto and guarded paths are passed",
+         _log_seen, [("h1", {}, "m1", ["scripts/sweep-growth.jsonl"])])
+    # a `git` that answers `ls-tree ... <rev>` from `trees` ({rev: {path: "<mode> <oid>"}}) and
+    # `cat-file blob <oid>` from `blobs`; rc 128 for anything it does not hold
+    def _logs_git(trees: dict, blobs: dict) -> object:
+        def g(*a: str) -> subprocess.CompletedProcess:
+            rev = a[-1]
+            if "ls-tree" in a:
+                if rev not in trees:
+                    return subprocess.CompletedProcess(["git", *a], 128, "", "")
+                out = "".join(f"{m.split()[0]} blob {m.split()[1]}\t{n}\0"
+                              for n, m in trees[rev].items())
+                return subprocess.CompletedProcess(["git", *a], 0, out, "")
+            return subprocess.CompletedProcess(["git", *a], 0 if rev in blobs else 128,
+                                               blobs.get(rev, ""), "")
+        return g
+    _X = "scripts/x.jsonl"
+    case("#870: `_log_side` never clears a path that is not an append-only log",
+         _log_side("h", {}, "m", [_X],
+                   git=_logs_git({"h": {_X: "100644 o1"}, "HEAD": {_X: "100644 o1"}},
+                                 {"o1": "A\n", "m:" + _X: "A\n"})),
+         frozenset())
+    _SG = "scripts/sweep-growth.jsonl"
+    _trees = {"h": {_SG: "100644 o1"}, "HEAD": {_SG: "100644 o2"}}
+    _blob = {"o1": "A\n", "oidX": "A\nB\n", "o2": "A\nB\nC\n", "m:" + _SG: "A\nC\n"}
+    _ov = _logs_git(_trees, _blob)
+    case("#870: a round handed the branch's row UNCOMMITTED saw it (the overlay is read)",
+         _log_side("h", {_SG: "100644 oidX"}, "m", [_SG], git=_ov), frozenset({_SG}))
+    case("#870: ...and the same round with no overlay did not",
+         _log_side("h", {}, "m", [_SG], git=_ov), frozenset())
+    case("#870 r1 CL-L1: an overlay whose MODE differs from HEAD's is charged",
+         _log_side("h", {_SG: "100755 oidX"}, "m", [_SG], git=_ov), frozenset())
+    case("#870: a DELETED overlay is charged (its mode is never HEAD's)",
+         _log_side("h", {_SG: ABSENT_ENTRY}, "m", [_SG], git=_ov), frozenset())
+    case("#870 r1 CX-M1: `_log_side` charges when the merge base's log cannot be read",
+         _log_side("h", {_SG: "100644 oidX"}, "m", [_SG],
+                   git=_logs_git(_trees, {k: v for k, v in _blob.items() if k != "m:" + _SG})),
+         frozenset())
+
     # ── #426 over a REAL repository: PR #487's shape, a conflict resolution, an evil merge ──
     _tmp = tempfile.mkdtemp(prefix="crr426-")
 
@@ -2400,7 +2584,8 @@ def _self_test_body() -> int:
             is_ancestor=lambda h: git("merge-base", "--is-ancestor", h, "HEAD").returncode == 0,
             changed_since=lambda h: _nul(git(*diff_argv(h)).stdout),
             final_entries=lambda p: _final_entries(p, git=git),
-            onto=onto, master_side=lambda h, o, p: _master_side(h, o, p, git=git))
+            onto=onto, master_side=lambda h, o, p: _master_side(h, o, p, git=git),
+            log_side=lambda h, r, o, p: _log_side(h, r, o, p, git=git))
         return t.get("r.verdict.json", ["<no usable round>"])
 
     # a `git` that answers exactly ONE call itself, so a case can inject a failure into a real repo
@@ -2533,6 +2718,109 @@ def _self_test_body() -> int:
     finally:
         os.environ["PATH"] = _saved_path
         shutil.rmtree(_bin, ignore_errors=True)
+
+    # ── backlog #870 over a REAL repository: PR #714's shape. Both sides append to an append-only
+    # log, so the synthetic merge CONFLICTS at end of file and `master_explains` cannot clear it.
+    # `scripts/rows.jsonl` gets the same history and is NOT an append-only log: it stays charged.
+    _t870 = tempfile.mkdtemp(prefix="crr870-")
+
+    def _g8(*a: str) -> subprocess.CompletedProcess:
+        p = subprocess.run(["git", "-C", _t870, "-c", "user.name=t", "-c",
+                            "user.email=t@example.com", "-c", "commit.gpgsign=false", *a],
+                           capture_output=True)
+        return subprocess.CompletedProcess(p.args, p.returncode,
+                                           p.stdout.decode("utf-8", "surrogateescape"),
+                                           p.stderr.decode("utf-8", "surrogateescape"))
+
+    def _rows8(*rows: str) -> None:
+        for rel in ("scripts/sweep-growth.jsonl", "scripts/rows.jsonl"):
+            f = pathlib.Path(_t870, rel)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("".join(f'{{"row": "{r}"}}\n' for r in rows), encoding="utf-8")
+
+    def _commit8(msg: str) -> str:
+        _g8("add", "--", ".")
+        _g8("commit", "-q", "-m", msg)
+        return _g8("rev-parse", "HEAD").stdout.strip()
+
+    try:
+        _g8("init", "-q", "-b", "master")
+        _rows8("A")
+        _commit8("base")
+        _g8("checkout", "-q", "-b", "br")
+        _rows8("A", "B")
+        _r870 = _commit8("the branch's own row, then the final review round")
+        _g8("checkout", "-q", "master")
+        _rows8("A", "C", "D")
+        _commit8("master appends its rows")
+        _g8("checkout", "-q", "br")
+        _g8("merge", "-q", "--no-edit", "master")      # conflicts at end of file; resolve as union
+        _rows8("A", "B", "C", "D")
+        _m870 = _commit8("merge master, keeping both sides' rows")
+        case("#870 FAILS IF, real git: a merge that carried in only master's log rows is not charged",
+             _tails_at(_r870, git=_g8), ["scripts/rows.jsonl"])
+        _rows8("A", "B", "C", "D", "E")
+        _commit8("a row the branch added after the round")
+        case("#870, real git: a row the branch added after the round IS charged",
+             _tails_at(_r870, git=_g8), ["scripts/rows.jsonl", "scripts/sweep-growth.jsonl"])
+        # backlog #870 r1: each fixture is ONE commit after the union merge, then reset to it.
+        # `scripts/rows.jsonl` is charged throughout (the merge changed it); the log is the question.
+        _both = ["scripts/rows.jsonl", "scripts/sweep-growth.jsonl"]
+        _sg8 = pathlib.Path(_t870, "scripts/sweep-growth.jsonl")
+
+        def _after8(msg: str, *rows: str, raw: "str | None" = None) -> list[str]:
+            _g8("reset", "-q", "--hard", _m870)
+            if raw is None:
+                _rows8(*rows)
+            else:
+                _sg8.write_text(raw, encoding="utf-8")
+            _commit8(msg)
+            return _tails_at(_r870, git=_g8)
+        case("#870 r1 B1 F1, real git: a second copy of the round's own row is charged",
+             _after8("dup B", "A", "B", "C", "D", "B"), _both)
+        case("#870 r1 B1 F2 / CX-H1 dup, real git: a second copy of a merged master row is charged",
+             _after8("dup C", "A", "B", "C", "D", "C"), _both)
+        case("#870 r1 CL-M1 F3, real git: a merged master row deleted after the round is charged",
+             _after8("drop C", "A", "B", "D"), _both)
+        case("#870 r1 CL-L2 F7, real git: a blank line inserted after the round is charged",
+             _after8("blank", raw='{"row": "A"}\n{"row": "B"}\n\n{"row": "C"}\n{"row": "D"}\n'),
+             _both)
+        case("#870 r2 CX-B1, real git: a second copy of a row the merge base and the round hold is charged",
+             _after8("dup A", "A", "B", "C", "D", "A"), _both)
+        case("#870 r2 CX-L1, real git: an LF -> CRLF edit of a seen row is charged",
+             _after8("crlf", raw='{"row": "A"}\n{"row": "B"}\r\n{"row": "C"}\n{"row": "D"}\n'),
+             _both)
+        case("#870 r2 CX-L1, real git: dropping the final newline is charged",
+             _after8("no eol", raw='{"row": "A"}\n{"row": "B"}\n{"row": "C"}\n{"row": "D"}'),
+             _both)
+        case("#870 r1 CL-L2 / CX-H1 reorder, real git: a pure reorder clears (the STATED BOUND)",
+             _after8("reorder", "D", "C", "B", "A"), ["scripts/rows.jsonl"])
+        _g8("reset", "-q", "--hard", _m870)
+        _sg8.chmod(0o755)
+        _commit8("chmod +x the log")
+        case("#870 r1 CL-L1 F6 / CX-H1 mode, real git: an executable-bit flip after the round is charged",
+             _tails_at(_r870, git=_g8), _both)
+        _g8("reset", "-q", "--hard", _m870)
+        _onto8 = merge_onto("master", git=_g8)
+
+        # fails every read of the MERGE BASE's log — the blob, or the tree it is listed in
+        def _no_onto8(*a: str) -> subprocess.CompletedProcess:
+            if ("cat-file" in a or "ls-tree" in a) and (a[-1] == _onto8 or
+                                                        a[-1].startswith(f"{_onto8}:")):
+                return subprocess.CompletedProcess(["git", *a], 128, "", "fatal: injected")
+            return _g8(*a)
+        case("#870 r1 CX-M1, real git: an unreadable merge-base log charges the PR #714 shape",
+             _tails_at(_r870, git=_no_onto8), _both)
+        _g8("checkout", "-q", "master")
+        _rows8("A", "C", "D", "E")
+        _commit8("master appends E after the branch merged")
+        _g8("checkout", "-q", "br")
+        _rows8("A", "B", "C", "D", "E")
+        _commit8("the branch copies E without merging master")
+        case("#870 r1 B1 F10 / CX-H2, real git: a row copied from master's tip, unmerged, is charged",
+             _tails_at(_r870, git=_g8), _both)
+    finally:
+        shutil.rmtree(_t870, ignore_errors=True)
 
     # merge-delta r1 Codex H1 — master DELETES a file; the branch re-adds it after the round
     _g("reset", "-q", "--hard", _review)

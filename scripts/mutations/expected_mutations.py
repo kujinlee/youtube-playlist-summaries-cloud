@@ -1362,7 +1362,16 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-03, r4 fold, 102 -> 109: every git read captured as BYTES (+6: the shared reader,
     #   `_git`, the isolated runner, both branch-level diffs, `git_text`'s error handler), and the
     #   absent == absent arm of `master_explains` restored (+1).
-    "scripts/check-review-recorded.py": 109,
+    # ⟳ 2026-12-08, backlog #870, 109 -> 117: append-only logs count only the branch's own lines
+    #   (+8: the `logs` clear in `round_tail`, both subset arms, both master sides, the path filter,
+    #   the overlay read, the base passed through the gatherer).
+    # ⟳ 2026-12-08, backlog #870 r1 fold, 117 -> 119: the log becomes a MULTISET against ONE master
+    #   side (the merge base). -1 (the base side is gone); the three subset arms re-anchored; +3:
+    #   the set-for-multiset read, the mode check, the unreadable merge base.
+    # ⟳ 2026-12-08, backlog #870 r2 fold, 119 -> 121: +2 (the extra copy compared against ALL copies
+    #   the round saw; `_blob_lines` dropping line endings). The fold added both entries and left this
+    #   pin at 119; the land-1208 merge sets it, in the merge commit.
+    "scripts/check-review-recorded.py": 121,
     # ⟳ 2026-09-14, r11: this file JOINS the manifest — R4 widened-debt 8 -> 7, removed from
     # `WIDENED_MANIFEST_DEBT` in this same commit, which that rule requires as an identity and not
     # a ceiling. It is the producer half of the mechanism the file above consumes, and it had gone

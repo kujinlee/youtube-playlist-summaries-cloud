@@ -869,8 +869,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "final_entries(guarded), master_side(head, onto, guarded))",
-        "final_entries(guarded), None)"
+        "final_entries(guarded), master_side(head, onto, guarded),\n",
+        "final_entries(guarded), None,\n"
       ]
     ],
     "expect": "#426 through the gatherer: a master-only change clears the round"
@@ -880,8 +880,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "master_side(head, onto, guarded))",
-        "master_side(head, head, guarded))"
+        "master_side(head, onto, guarded),\n",
+        "master_side(head, head, guarded),\n"
       ]
     ],
     "expect": "#426 through the gatherer: the round's head, `onto` and the guarded paths are passed"
@@ -1237,5 +1237,137 @@
       ]
     ],
     "expect": "merge-delta r4: absent in HEAD AND in the merge is charged (only a lying lookup gives it)"
+  },
+  {
+    "name": "backlog #870: round_tail ignores the logs `_log_side` cleared",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "        if p in logs:\n            return True\n",
+        "        if False:\n            return True\n"
+      ]
+    ],
+    "expect": "#870 FAILS IF, real git: a merge that carried in only master's log rows is not charged"
+  },
+  {
+    "name": "backlog #870: `_log_side` reads every guarded path as an append-only log",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "        if p not in APPEND_ONLY_LOGS:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": "#870: `_log_side` never clears a path that is not an append-only log"
+  },
+  {
+    "name": "backlog #870: a copy the branch added is not checked against what the round saw",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "return added_seen and not onto - now",
+        "return not onto - now"
+      ]
+    ],
+    "expect": "#870 r1 B1: a second copy of the round's own row is an extra copy, charged"
+  },
+  {
+    "name": "backlog #870: a merged master row the branch deleted is not checked",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        " and not onto - now",
+        ""
+      ]
+    ],
+    "expect": "#870 r1 CL-M1: a merged master row deleted after the round is charged"
+  },
+  {
+    "name": "backlog #870: a row the round saw and HEAD dropped is not checked",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        " and not seen - now",
+        ""
+      ]
+    ],
+    "expect": "#870: a row the round saw and HEAD dropped is an edit, charged"
+  },
+  {
+    "name": "backlog #870: an unreadable merge-base log is read as no lines",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "    if seen is None or now is None or onto is None:\n        return False\n",
+        "    onto = onto or collections.Counter()\n    if seen is None or now is None:\n        return False\n"
+      ]
+    ],
+    "expect": "#870 r1 CX-M1: an unreadable merge base charges, even when HEAD is what the round saw"
+  },
+  {
+    "name": "backlog #870: the log is read as a SET, so an extra copy of a row vanishes",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "collections.Counter(blob.stdout.splitlines(keepends=True))",
+        "collections.Counter(set(blob.stdout.splitlines(keepends=True)))"
+      ]
+    ],
+    "expect": "#870 r1 B1 F1, real git: a second copy of the round's own row is charged"
+  },
+  {
+    "name": "backlog #870: `_log_side` ignores a mode change between the round and HEAD",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        " or seen_entry.split()[0] != now_entry.split()[0]",
+        ""
+      ]
+    ],
+    "expect": "#870 r1 CL-L1 F6 / CX-H1 mode, real git: an executable-bit flip after the round is charged"
+  },
+  {
+    "name": "backlog #870: `_log_side` ignores the round's uncommitted overlay",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "reviewed.get(p) or _entry_at(git, head, p)",
+        "_entry_at(git, head, p)"
+      ]
+    ],
+    "expect": "#870: a round handed the branch's row UNCOMMITTED saw it (the overlay is read)"
+  },
+  {
+    "name": "backlog #870: the gatherer does not pass the merge base to `_log_side`",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "log_side(head, reviewed, onto, guarded))",
+        "log_side(head, reviewed, None, guarded))"
+      ]
+    ],
+    "expect": "#870 through the gatherer: head, reviewed, onto and guarded paths are passed"
+  },
+  {
+    "name": "backlog #870 r2: an extra copy is compared against ALL copies the round saw, the merge base's included",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "added_seen = all(seen[x] >= n for x, n in now.items() if n > onto[x])",
+        "added_seen = not (now - onto) - seen"
+      ]
+    ],
+    "expect": "#870 r2 CX-B1: a second copy of a row the merge base AND the round hold is charged"
+  },
+  {
+    "name": "backlog #870 r2: `_blob_lines` drops line endings, so an LF -> CRLF edit reads as no change",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "blob.stdout.splitlines(keepends=True)",
+        "blob.stdout.splitlines()"
+      ]
+    ],
+    "expect": "#870 r2 CX-L1, real git: an LF -> CRLF edit of a seen row is charged"
   }
 ]
