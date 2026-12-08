@@ -2914,7 +2914,7 @@ EXPECTED_MUTATIONS = {
     # backlog #848 r5 fold R5-BLOCKER1 (2026-12-07): 133 -> 135 (+2; four re-bound). The reader reading the heartbeat
     # BEFORE probing the lock; a non-ASCII digit stem scanned (int() would raise). Re-bound to the probe-first loop:
     # a dead pid's heartbeat covers, the pid/name match dropped, held never asked, probed under a fixed name.
-    "scripts/agent-watchdog.py": 135,
+    "scripts/agent-watchdog.py": 151,  # backlog #865 (2026-12-08): 135 -> 143 (+8 sweep), -> 147 (+4 r1 fold), -> 151 (r2 fold: -3 cursor/r1-L1, +7)
     # The publishability scan (marketplace-inventory plan Tasks 8-12, spec §5). Pinned in the commit that creates it
     # (Task 8, 2026-11-17): 17 — the file set (emptied, substituted member, count, symlinks, undeclared, coordinates,
     # absent file, outside the repository), the CANNOT RUN entry's shape, measured_at, and the CLI's exits.

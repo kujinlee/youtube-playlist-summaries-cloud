@@ -1268,7 +1268,9 @@ def _self_test_body() -> int:
             while held_fds:
                 os.close(held_fds.pop())
 
-        def beat(at=NOW, quiet_min=30, watches=None, pid=4848, d=None, lock="held"):
+        # backlog #865 r2 H1: the hook also requires the heartbeat's pid ALIVE, so the default pid is THIS process
+        # (alive, and the holder of the lock it takes), never a synthetic one no process bears.
+        def beat(at=NOW, quiet_min=30, watches=None, pid=os.getpid(), d=None, lock="held"):
             """One heartbeat file as a watchdog writes it — fresh at NOW, watching the REALPATH of wt848 (on macOS tmp
             is /var → /private/var, so the ledger's spelling is NOT the realpath) — and its <pid>.lock: "held" (by
             `hold_beat`, as a live watchdog holds it), "file" (present, nobody holds it: a dead watchdog's) or None.

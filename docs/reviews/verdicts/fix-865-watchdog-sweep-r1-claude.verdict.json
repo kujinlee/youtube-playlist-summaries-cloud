@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-865-watchdog-sweep-r1-claude.md": "100644 995f0747c44f85dffe49d4eca9bea59fc7a9a8d7",
+    "docs/reviews/codex/fix-865-watchdog-sweep-r1-codex.md": "100644 b8730b99419118236bab04fab053cc772d8a9ba2",
+    "docs/reviews/verdicts/fix-865-watchdog-sweep-r1-codex.verdict.json": "100644 a8cf21b61dc5a70de578bb0bc26c14d09099eb5a"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "f9dec22b3f28c0fb78aa90cef93a8860a3803552",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-865-r1.txt",
+  "reason": "claude half filed: 7935 chars, names f9dec22b3f28",
+  "refused": false,
+  "review": "fix-865-watchdog-sweep-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-865-watchdog-sweep",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
