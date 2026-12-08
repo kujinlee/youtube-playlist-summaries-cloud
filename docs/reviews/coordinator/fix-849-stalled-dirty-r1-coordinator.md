@@ -8,49 +8,26 @@ halves:
   claude: ran
   codex: ran
 findings:
-  - id: R1-CL-H1
-    severity: HIGH
-    disposition: fix
-  - id: R1-CL-H2
-    severity: HIGH
-    disposition: fix
-  - id: R1-CX-H1
-    severity: HIGH
-    disposition: fix
-  - id: R1-CX-H2
-    severity: HIGH
-    disposition: fix
-  - id: R1-CX-H3
-    severity: HIGH
-    disposition: fix
-  - id: R1-CX-M1
-    severity: MEDIUM
-    disposition: fix
-  - id: R1-CX-M2
-    severity: MEDIUM
-    disposition: fix
-  - id: R1-CL-M1
-    severity: MEDIUM
-    disposition: fix
-  - id: R1-CL-M2
-    severity: MEDIUM
-    disposition: fix
-  - id: R1-CL-M3
-    severity: MEDIUM
-    disposition: fix
-  - id: R1-CL-L1
-    severity: LOW
-    disposition: fix
-  - id: R1-CL-L2
-    severity: LOW
-    disposition: fix
-  - id: R1-CL-L3
-    severity: LOW
-    disposition: accepted
-  - id: R1-CL-L4
-    severity: LOW
-    disposition: accepted
+  - {id: R1-CL-H1, severity: High, aim: instrument, fix_induced: false, component: check-shipping-sets-edge-pin, disposition: fixed}
+  - {id: R1-CL-H2, severity: High, aim: instrument, fix_induced: false, component: check-plan-code-498-witness, disposition: fixed}
+  - {id: R1-CX-H1, severity: High, aim: deliverable, fix_induced: false, component: builder-pass, disposition: fixed}
+  - {id: R1-CX-H2, severity: High, aim: deliverable, fix_induced: false, component: builder-pass, disposition: fixed}
+  - {id: R1-CX-H3, severity: High, aim: deliverable, fix_induced: false, component: hook-block, disposition: fixed}
+  - {id: R1-CX-M1, severity: Medium, aim: deliverable, fix_induced: false, component: builder-pass, disposition: fixed}
+  - {id: R1-CX-M2, severity: Medium, aim: deliverable, fix_induced: false, component: ledger-read, disposition: fixed}
+  - {id: R1-CL-M1, severity: Medium, aim: deliverable, fix_induced: false, component: builder-pass, disposition: fixed}
+  - {id: R1-CL-M2, severity: Medium, aim: deliverable, fix_induced: false, component: hook-block, disposition: fixed}
+  - {id: R1-CL-M3, severity: Medium, aim: deliverable, fix_induced: false, component: builder-pass, disposition: fixed}
+  - {id: R1-CL-L1, severity: Low, aim: deliverable, fix_induced: false, component: builder-pass, disposition: fixed}
+  - {id: R1-CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: hook-block, disposition: fixed}
+  - {id: R1-CL-L3, severity: Low, aim: deliverable, fix_induced: false, component: builder-pass, disposition: declined}
+  - {id: R1-CL-L4, severity: Low, aim: deliverable, fix_induced: false, component: hook-block, disposition: declined}
 ```
+
+Header note (aim, fix_induced and component added after the fact; `accepted` written as `declined`): CL-L3 and CL-L4
+are real and kept as stated bounds, not fixed, which is what `declined` means in the header grammar. CL-H1 and CL-H2
+are pins and witnesses in OTHER scripts' self-tests (`check-shipping-sets.py`, `check-plan-code.py`) that this branch's
+new import edge broke, so each is `aim: instrument`.
 
 The subject is `9c6f2a02`. The two halves are `docs/reviews/codex/fix-849-stalled-dirty-r1-codex.md` and
 `docs/reviews/claude/fix-849-stalled-dirty-r1-claude.md`. Both ran the self-test at 288/288, both took the master

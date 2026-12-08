@@ -8,18 +8,10 @@ halves:
   claude: ran
   codex: gap
 findings:
-  - id: R4-CL-M1
-    severity: MEDIUM
-    disposition: file
-  - id: R4-CL-L1
-    severity: LOW
-    disposition: file
-  - id: R4-CL-L2
-    severity: LOW
-    disposition: file
-  - id: R4-CL-L3
-    severity: LOW
-    disposition: file
+  - {id: R4-CL-M1, severity: Medium, aim: deliverable, fix_induced: false, component: scratch_for, disposition: filed}
+  - {id: R4-CL-L1, severity: Low, aim: instrument, fix_induced: false, component: builder-pass, disposition: filed}
+  - {id: R4-CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: hook-block, disposition: filed}
+  - {id: R4-CL-L3, severity: Low, aim: deliverable, fix_induced: false, component: hook-block, disposition: filed}
 ```
 
 REVIEW GAP: codex — alternation. Round 4 is the cap; the Claude half took it.

@@ -8,16 +8,15 @@ halves:
   claude: ran
   codex: gap
 findings:
-  - id: R2-CL-M1
-    severity: MEDIUM
-    disposition: fix
-  - id: R2-CL-L1
-    severity: LOW
-    disposition: fix
-  - id: R2-CL-L2
-    severity: LOW
-    disposition: fix
+  - {id: R2-CL-M1, severity: Medium, aim: deliverable, fix_induced: false, component: ledger-read, disposition: fixed}
+  - {id: R2-CL-L1, severity: Low, aim: deliverable, fix_induced: true, component: hook-block, disposition: fixed}
+  - {id: R2-CL-L2, severity: Low, aim: deliverable, fix_induced: true, component: ledger-read, disposition: fixed}
 ```
+
+Header note (aim, fix_induced and component added after the fact): R2-CL-M1 is `fix_induced: false` because its review
+says the one-note-per-line producer predates round 1's fold (the fold only wrote the bound it breaks); a reader who
+counts the uncapped-notes bound as the defect would say `true`. R2-CL-L1 (the CANNOT RUN path now carries STRANDED
+lines, R1-CL-M2) and R2-CL-L2 (the absent-ledger note, R1-CX-M2) are text that round 1's fold added, so `true`.
 
 REVIEW GAP: codex — alternation. The Codex half takes round 3.
 
