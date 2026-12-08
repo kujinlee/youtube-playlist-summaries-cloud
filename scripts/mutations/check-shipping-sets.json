@@ -2655,8 +2655,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "        git(\"read-tree\", rev)\n",
-        "        git(\"read-tree\", \"HEAD\")\n"
+        "f\"{rev}^{{commit}}\"",
+        "\"HEAD^{commit}\""
       ]
     ],
     "expect": "backlog #868 branch_edges: an edge GAINED on the branch is named as gained, and base's own later edge (e.py -> b.py) is in neither list"
@@ -2666,30 +2666,19 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "        git(f\"--work-tree={tree}\", \"checkout-index\", \"-a\")\n",
-        "        git(f\"--work-tree={root}\", \"checkout-index\", \"-a\")\n"
+        "        git((f\"--work-tree={tree}\", \"checkout-index\", \"-a\"))\n",
+        "        git((f\"--work-tree={root}\", \"checkout-index\", \"-a\"))\n"
       ]
     ],
     "expect": "backlog #868 Phase 6 edges_at: the REAL index is untouched (bytes and mtime), and the status and the worktree list are the same after a call"
   },
   {
-    "name": "backlog #868 Phase 6 edges_at reads the merge base into the REAL index",
+    "name": "backlog #868 Phase 6 edges_at runs in the REAL git dir with its hooks on (the round 3 layout, unisolated)",
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "        env = {**os.environ, \"GIT_INDEX_FILE\": str(Path(d).resolve() / \"index\")}\n",
-        "        env = {**os.environ}\n"
-      ]
-    ],
-    "expect": "backlog #868 Phase 6 edges_at: the REAL index is untouched (bytes and mtime), and the status and the worktree list are the same after a call"
-  },
-  {
-    "name": "backlog #868 Phase 6 edges_at lets the repository's hooks run",
-    "file": "scripts/check-shipping-sets.py",
-    "edits": [
-      [
-        "            argv = [\"git\", \"-C\", str(root), \"-c\", f\"core.hooksPath={os.devnull}\", *args]\n",
-        "            argv = [\"git\", \"-C\", str(root), *args]\n"
+        "[\"git\", f\"--git-dir={gd}\", \"-c\", f\"core.hooksPath={os.devnull}\",\n",
+        "[\"git\", \"-C\", str(root),\n"
       ]
     ],
     "expect": "backlog #868 Phase 6 edges_at: no hook runs — a `post-index-change` hook the repository configures leaves no marker"
@@ -2699,8 +2688,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "        git(\"read-tree\", rev)\n        git(f\"--work-tree={tree}\"",
-        "        with contextlib.suppress(CannotRun):\n            git(\"read-tree\", rev)\n        git(f\"--work-tree={tree}\""
+        "        git((\"read-tree\", sha))\n",
+        "        with contextlib.suppress(CannotRun):\n            git((\"read-tree\", sha))\n"
       ]
     ],
     "expect": "backlog #868 Phase 6 edges_at: a tree entry named `..` is refused by git — NOT RUN naming it, the file beside the temporary directory keeps its bytes, and nothing is written there (R3-CL-H1)"
@@ -2710,8 +2699,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "if not os.path.isabs(target) and not Path(os.path.realpath(tree / path)).is_relative_to(tree):\n",
-        "if not os.path.isabs(target) and Path(os.path.realpath(tree / path)).is_relative_to(tree):\n"
+        "if lexical.split(os.sep)[0] == ",
+        "if lexical.split(os.sep)[0] != "
       ]
     ],
     "expect": "backlog #868 Phase 6 edges_at: a link to the tree root (`self -> .`) is laid out as git lays it out — stale on base, and no NOTE (R3-CL-L1)"
@@ -2732,8 +2721,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "if not os.path.isabs(target) and not Path(",
-        "if not Path("
+        "== \"..\":\n",
+        "== \"..\" or os.path.isabs(target):\n"
       ]
     ],
     "expect": "backlog #868 Phase 6 edges_at: an ABSOLUTE link to a file outside the tree is followed as the live reader follows it — stale on base, and no NOTE"
@@ -2759,5 +2748,49 @@
       ]
     ],
     "expect": "backlog #868 Phase 6 edges_at: a gitlink NAMED `vendor.py` is a directory, not a `.py` source to read"
+  },
+  {
+    "name": "backlog #868 R4 edges_at runs the plumbing in the REAL git dir, not a throwaway (R4-CX-B1)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "[\"git\", f\"--git-dir={gd}\", \"-c\"",
+        "[\"git\", \"-C\", str(root), \"-c\""
+      ]
+    ],
+    "expect": "backlog #868 R4-CX-B1 edges_at: a smudge filter defined in repo config never runs — stale on base, no marker, and the source worktree holds the same files"
+  },
+  {
+    "name": "backlog #868 R4 edges_at lets the user's global config apply (no GIT_CONFIG_GLOBAL)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "GIT_CONFIG_NOSYSTEM=\"1\", GIT_CONFIG_GLOBAL=os.devnull)",
+        "GIT_CONFIG_NOSYSTEM=\"1\")"
+      ]
+    ],
+    "expect": "backlog #868 R4-CX-B1 edges_at: a smudge filter defined in HOME config never runs — stale on base, no marker, and the source worktree holds the same files"
+  },
+  {
+    "name": "backlog #868 R4 the merge-base reader inherits the caller's GIT_* (no scrub, R4-CX-M1)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "{k: v for k, v in os.environ.items() if not k.startswith(\"GIT_\")}",
+        "dict(os.environ)"
+      ]
+    ],
+    "expect": "backlog #868 R4-CX-M1 branch_edges: an inherited GIT_DIR / GIT_WORK_TREE naming a SECOND repository does not change the result — the supplied root is read, stale on base"
+  },
+  {
+    "name": "backlog #868 R4 edges_at enumerates the links only after the checkout (R4-CX-L1)",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        for mode, oid, path in entries:",
+        "        git((f\"--work-tree={tree}\", \"checkout-index\", \"-a\"))\n        for mode, oid, path in entries:"
+      ]
+    ],
+    "expect": "backlog #868 R4-CX-L1 branch_edges: an escaping relative link plus a missing blob is NOT RUN from the checkout, and the string still carries the link's NOTE"
   }
 ]
