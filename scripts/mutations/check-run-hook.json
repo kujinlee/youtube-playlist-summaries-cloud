@@ -678,12 +678,12 @@
     ]
   },
   {
-    "name": "land-1208 Phase 6: the `worktree list` call is held to CLEAN_S (5 s), not REGISTRY_S (1 s)",
+    "name": "land-1208 Phase 6 (re-bound r4 fold): the `worktree list` call may read CLEAN_S (5 s), not only REGISTRY_S (1 s)",
     "file": "scripts/check-run-hook.py",
     "edits": [
       [
-        "            if not 1 <= secs <= (REGISTRY_S if call_kind(argv) == \"registry\" else CLEAN_S)]",
-        "            if not 1 <= secs <= CLEAN_S]"
+        "secs != call_bound(argv)]",
+        "secs not in (call_bound(argv), CLEAN_S)]"
       ]
     ],
     "expect": [
@@ -714,6 +714,59 @@
     ],
     "expect": [
       "Phase 6: a git call owed and never logged re-runs 3 times, then is CANNOT RUN (None); logged, it is read once; a 30 s reading is not re-run and is a fault"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L2: a call read at 2–4 s passes (CLEAN_FLOOR back: the bound is a range, not exact)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "if secs != call_bound(argv)]",
+        "if not min(2, call_bound(argv)) <= secs <= call_bound(argv)]"
+      ]
+    ],
+    "expect": [
+      "mutant p6i git_clean armed at 2 s (R4-CL-L2: a slow rev-parse ends the ci route in a non-blocking NOT RUN) is killed",
+      "r4 fold R4-CL-L2: a 5 s call read at 4 re-runs 3 times, then is returned and is a fault (the bound is exact); a 1 s `worktree list` read at 1 is none"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L2: a route is charged its calls' configured BOUNDS, not the seconds they READ",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    return sum(secs for secs, _ in calls)\n",
+        "    return sum(call_bound(a) for _, a in calls)\n"
+      ]
+    ],
+    "expect": [
+      "r4 fold R4-CL-L2: a route is charged the seconds its calls READ (a 2 s clean call and a 1 s registry call: 3 s; three 5 s calls: 15 s), never the configured bounds"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L2: a reading below its bound is not re-run (one slow exec is a red world)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "        if len(calls) >= owed and not low_reads(calls):\n",
+        "        if len(calls) >= owed:\n"
+      ]
+    ],
+    "expect": [
+      "r4 fold R4-CL-L2: a 5 s call read at 4 re-runs 3 times, then is returned and is a fault (the bound is exact); a 1 s `worktree list` read at 1 is none"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L1: the owner-success (submodule) route world is never built (an ordinary checkout stands in)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    if layout == \"owner\":\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "Phase 6: the ci route in a --separate-git-dir project logs 3 calls armed 15 s in all; in an ordinary checkout 2 calls, 10 s; in a submodule (r4 fold R4-CL-L1) 3 calls, 15 s"
     ]
   }
 ]

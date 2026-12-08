@@ -77,20 +77,25 @@ replaced (an unset project now keeps master's behaviour by design).
 ⟳ land-1208 Phase 6 (`docs/reviews/architecture-review-2026-12-08-land-1208-launcher-checks.md`): WHAT THE LAUNCHER
 DOES, never what its text says. A fake git first on PATH (TIMER_FAKE: perl's own alarm(0), re-armed at once; an
 ignored or blocked SIGALRM reads 0) logs the seconds each call was started with, then execs the real git. Every world
-that names no PATH of its own runs with it, and every call it logs is held to its bound, corpus-wide: `worktree list`
-1 ≤ read ≤ 1, every other call 1 ≤ read ≤ 5 (call_faults). Worlds that owe calls count them (want_calls): ALARM829
-(usage route from a project worktree: registry, clean, clean), ALARM829REG (a gate there: registry), CI3 (a
---separate-git-dir project, the ci route's worst layout: 3) and CI2 (an ordinary checkout: 2). T11 row 19 in
-ci-capacity.py takes its launcher term from the same observation (ci_route_calls, call_charge). The PERL5OPT recorder,
+that names no PATH of its own runs with it, and every call it logs must READ its bound EXACTLY, corpus-wide:
+`worktree list` 1, every other call 5 (call_faults; ⟳ land-1208 r4 fold R4-CL-L2: the 1–5 range and CLEAN_FLOOR are
+gone, so a git_clean armed at 2–4 s is red). Worlds that owe calls count them (want_calls): ALARM829 (usage route from
+a project worktree: registry, clean, clean), ALARM829REG (a gate there: registry), CI3 (a --separate-git-dir project:
+3), CI3OWN (a submodule, the owner-success layout: 3; r4 fold R4-CL-L1) and CI2 (an ordinary checkout: 2). T11 row
+19 in ci-capacity.py takes its launcher term from the same observation (ci_route_calls over the --separate-git-dir
+and owner layouts, call_charge: the seconds each call READ). The PERL5OPT recorder,
 and the text reads it replaced, are deleted; the r1–r3 fixtures that fooled them are launcher mutants p6a–p6h.
   ⚠ BOUNDS of the observation, stated: (1) a path no world drives is not observed; (2) the fake STANDS IN for git, so
   what is read is the timer git would inherit, not how long git runs; (3) time the launcher spends outside git is not
   measured; (4) a kill that is not a timer (a watchdog, a wrapper's own sleep-and-kill) reads as 0, an unarmed call;
   (5) an ignored SIGALRM reads 0, so it is red, though perl's alarm then kills nothing; (6) FLAKES: a call owed and not
-  logged re-runs, up to OBSERVE_TRIES (3), then is CANNOT RUN (exit 2), never a pass; a reading ABOVE its bound is red
-  at once, never re-run — a bound is never widened to fix a flake; no perl is CANNOT RUN. (7) CLEAN_FLOOR (2): load
-  only LOWERS a reading, so in a world that owes calls a 5 s call read below 2 re-runs, and low in every run is red
-  (n4h: a 5 s call armed at 1 s, which the 1 ≤ read ≤ 5 bound alone cannot see); the corpus-wide bound stays 1–5.
+  logged re-runs, up to OBSERVE_TRIES (3), then is CANNOT RUN (exit 2), never a pass; a reading BELOW its bound re-runs
+  too (load only LOWERS a reading), in EVERY timed world, and below it in all 3 runs is red; a reading ABOVE its bound is
+  red at once, never re-run — a bound is never widened to fix a flake; no perl is CANNOT RUN. (7) a git that does not
+  go through PATH (`command -p git`, `/usr/bin/git`) never runs the fake, so it is not read: only a call that REPLACES an
+  armed one is seen (the count drops); one ADDED beside the armed calls leaves the count at its owed value and is
+  invisible (r4 R4-CL-M1, filed). (8) Linux's alarm() rounds the remainder to the NEAREST second (macOS rounds up), so
+  an over-arm under 0.5 s per call (Time::HiRes, 5.4 s reads 5) passes there; it is killed only on macOS (R4-CL-L3, filed).
 
 WHAT WOULD MAKE THIS FAIL (its falsifier): a world whose exit code, hook file or output streams differ
 from the review's table, or a mutant whose named world stays green.
@@ -102,7 +107,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 256 cases
+    python3 scripts/check-run-hook.py --self-test  # 261 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -372,6 +377,7 @@ def build(x: Path, launcher: Path) -> World:
     vsrc = x / "vendsrc"                                    # W8: a submodule with its own hooks
     put(vsrc / ".claude/hooks/probe.sh", PROBE)
     put(vsrc / ".claude/hooks" / USAGE, PROBE)
+    put(vsrc / ".claude/hooks" / CI_PROBE, PROBE)       # land-1208 r4 fold R4-CL-L1: case CI3OWN (the owner layout)
     (vsrc / "scripts").mkdir()
     (vsrc / "scripts/.keep").write_text("")
     git(x, "init", "-q", str(vsrc))
@@ -766,10 +772,9 @@ exec {{{real}}} {real}, @ARGV;
 """
 # INDEPENDENT literals (never read from run-hook.sh): the seconds each kind of launcher git call may be armed with.
 REGISTRY_S, CLEAN_S = 1, 5
-# A 5 s call read below this was armed lower (n4h). Load only LOWERS a reading, by the delay between perl's alarm and
-# the fake's read (measured worst 0.95 s, a first exec at load 85), so a low reading RE-RUNS like a missing one; only
-# a reading low in every run is red.
-CLEAN_FLOOR = 2
+# ⟳ land-1208 r4 fold R4-CL-L2: every call must READ its bound exactly (CLEAN_FLOOR, which let a 2–4 s arming pass, is
+# gone). Load only LOWERS a reading, by the delay between perl's alarm and the fake's read (measured worst 0.95 s, a
+# first exec at load 85), so a low reading RE-RUNS like a missing one; only a reading low in every run is red.
 OBSERVE_TRIES = 3
 
 
@@ -811,27 +816,33 @@ def call_kind(argv: str) -> str:
     return "registry" if " worktree list " in f" {argv} " else "clean"
 
 
+def call_bound(argv: str) -> int:
+    return REGISTRY_S if call_kind(argv) == "registry" else CLEAN_S
+
+
 def call_faults(calls: list[tuple[int, str]]) -> list[str]:
-    """Every call outside its bound: `worktree list` 1 ≤ read ≤ REGISTRY_S, every other 1 ≤ read ≤ CLEAN_S. 0 is an
-    unarmed call (no alarm, a fork, a bare git, an ignored SIGALRM); above the bound it was armed higher."""
-    return [f"{secs} s: git {argv}" for secs, argv in calls
-            if not 1 <= secs <= (REGISTRY_S if call_kind(argv) == "registry" else CLEAN_S)]
+    """Every call that did not read EXACTLY its bound: `worktree list` REGISTRY_S, every other CLEAN_S (r4 fold
+    R4-CL-L2). 0 is an unarmed call (no alarm, a fork, a bare git, an ignored SIGALRM); above it was armed higher; below
+    it was armed lower, or load ate a second in every one of OBSERVE_TRIES runs (observe_calls re-runs a low one)."""
+    return [f"{secs} s: git {argv}" for secs, argv in calls if secs != call_bound(argv)]
 
 
 def call_charge(calls: list[tuple[int, str]]) -> int:
-    """The seconds these calls can spend before the hook starts: each charged its kind's bound. A reading is never
-    above what perl armed and only loses time to load (5 s can read 4), so the bound, held by call_faults, is the
-    charge: summing readings would let load lower the worst case."""
-    return sum(REGISTRY_S if call_kind(a) == "registry" else CLEAN_S for _, a in calls)
+    """The seconds these calls can spend before the hook starts: the sum of what each READ, the armed value (r4 fold
+    R4-CL-L2: never the configured bound, so a call armed 2 s is charged 2 and the row's total says so). A reading is
+    never above what perl armed; call_faults holds each to its bound exactly, so a passing route's charge is its
+    bounds' sum, and load cannot lower it unseen."""
+    return sum(secs for secs, _ in calls)
 
 
 def low_reads(calls: list[tuple[int, str]]) -> list[str]:
-    return [f"{secs} s: git {argv}" for secs, argv in calls if call_kind(argv) == "clean" and secs < CLEAN_FLOOR]
+    """Calls read BELOW their bound: load can cause one, so observe_calls re-runs it; never a pass on its own."""
+    return [f"{secs} s: git {argv}" for secs, argv in calls if secs < call_bound(argv)]
 
 
 def observe_calls(run, log: Path, owed: int, tries: int = OBSERVE_TRIES):
-    """(calls, runs, the last run's result). A run that logs fewer than `owed` calls, or a 5 s call read under
-    CLEAN_FLOOR, runs again, up to `tries` times. Still short: calls is None — CANNOT RUN, never a pass and never a
+    """(calls, runs, the last run's result). A run that logs fewer than `owed` calls, or a call read BELOW its bound
+    (low_reads), runs again, up to `tries` times. Still short: calls is None — CANNOT RUN, never a pass and never a
     count of zero. Still low: the calls, and the low reading is red. A reading ABOVE its bound is never re-run."""
     calls: list[tuple[int, str]] = []
     res = None
@@ -863,24 +874,43 @@ def timer_fake_fault(perl: str, fake: Path, log: Path) -> str | None:
 CI_ROUTE_HOOK = "ci-capacity-post.sh"
 
 
-def ci_route_calls(scratch: Path, launcher: Path, separate: bool = True):
+CI_ROUTE_OWED = {"separate": 3, "owner": 3, "plain": 2}
+
+
+def ci_route_calls(scratch: Path, launcher: Path, layout: str = "separate"):
     """(calls, runs) the launcher's ci-capacity route makes for CI_ROUTE_HOOK, observed through the timer fake in a
-    project built here: with `separate`, a `--separate-git-dir` project (its common dir is not named .git, so the route
-    asks git for the owner too: 3 calls, the worst layout); else an ordinary checkout (2). calls None = CANNOT RUN."""
+    project built here, by `layout`: "separate", a `--separate-git-dir` project (its common dir is not named .git, so the
+    route asks git for the owner, which fails: 3 calls); "owner", a SUBMODULE (its common dir is .git/modules/<name> and
+    git NAMES the owner, the elif arm: 3 calls; r4 fold R4-CL-L1); "plain", an ordinary checkout (2). Each layout drives
+    a different arm, so a call only one arm makes is seen only in its layout (bound (1)). calls None = CANNOT RUN."""
     real_git = shutil.which("git")
     if real_git is None:
         raise CannotRun("no git on PATH")
     perl = find_perl()
-    proj = scratch / "ci-route-proj"
-    put(proj / ".claude/hooks" / CI_ROUTE_HOOK, "#!/bin/bash\ncat >/dev/null\nexit 0\n")
-    sep = [f"--separate-git-dir={scratch / 'ci-route-gitdir'}"] if separate else []
-    git(scratch, "init", "-q", *sep, str(proj))
+    hook = "#!/bin/bash\ncat >/dev/null\nexit 0\n"
+    if layout == "owner":
+        src = scratch / "ci-route-subsrc"
+        put(src / ".claude/hooks" / CI_ROUTE_HOOK, hook)
+        git(scratch, "init", "-q", str(src))
+        git(src, "add", "-A")
+        git(src, "commit", "-q", "-m", "the submodule's source")
+        sup = scratch / "ci-route-super"
+        git(scratch, "init", "-q", str(sup))
+        git(sup, "submodule", "add", "-q", str(src), "sub")
+        proj = sup / "sub"
+    else:
+        proj = scratch / "ci-route-proj"
+        put(proj / ".claude/hooks" / CI_ROUTE_HOOK, hook)
+        sep = [f"--separate-git-dir={scratch / 'ci-route-gitdir'}"] if layout == "separate" else []
+        git(scratch, "init", "-q", *sep, str(proj))
+    (proj / LAUNCHER_REL).parent.mkdir(parents=True, exist_ok=True)
     (proj / LAUNCHER_REL).write_text(launcher.read_text())
     log = scratch / "ci-route-calls.log"
     timer_fake(scratch / "ci-route-bin/git", log, real_git, perl)
     path = f"{scratch / 'ci-route-bin'}:{os.environ.get('PATH', '/usr/bin:/bin')}"
     calls, runs, _ = observe_calls(
-        lambda: launch(proj, str(proj), [CI_ROUTE_HOOK], {"PATH": path}, scratch / "ci-route-out"), log, 3 if separate else 2)
+        lambda: launch(proj, str(proj), [CI_ROUTE_HOOK], {"PATH": path}, scratch / "ci-route-out"), log,
+        CI_ROUTE_OWED[layout])
     return calls, runs
 
 
@@ -1036,9 +1066,11 @@ CI27 = ("P17 r1 fold CX-B1 (backlog #811): the same cwd with CLAUDE_PROJECT_DIR 
 CI28 = ("P17 r2 fold R2-CX-B1 (backlog #811): cwd at that scratch repository's root with CLAUDE_PROJECT_DIR=. (relative): "
         "exit 1, ONE stderr line, NOT RUN, stdout empty, the scratch copy not run")
 CI3 = ("⭐ land-1208 Phase 6 (row 19's world): a ci-capacity hook in a --separate-git-dir project (its common dir is not "
-       "named .git) makes THREE git calls, each read at 2–5 s: the route's worst layout")
-CI2 = ("land-1208 Phase 6: a ci-capacity hook in an ordinary checkout makes TWO git calls, each read at 2–5 s, so the "
-       "three-call layout is the larger one")
+       "named .git) makes THREE git calls, each read at exactly 5 s: the route's worst layout")
+CI2 = ("land-1208 Phase 6: a ci-capacity hook in an ordinary checkout makes TWO git calls, each read at exactly 5 s, "
+       "so the three-call layout is the larger one")
+CI3OWN = ("⭐ land-1208 r4 fold R4-CL-L1 (row 19's second world): a ci-capacity hook in a SUBMODULE, where git names the "
+          "owner of its common dir (the elif arm), makes THREE git calls, each read at exactly 5 s, and runs ITS copy")
 
 
 def ci_hook_json(command: str) -> str:
@@ -1066,7 +1098,9 @@ def ci_capacity_cases(w: World) -> list[Case]:
             Case(CI3, w.paths["mK"], 0, w.hook(w.paths["mK"], CI_PROBE), args=[CI_PROBE], extra={"PROBE_EXIT": "0"},
                  project=str(w.paths["mK"]), want_calls=("clean",) * 3),
             Case(CI2, w.main / "scripts", 0, w.hook(w.main, CI_PROBE), args=[CI_PROBE], extra={"PROBE_EXIT": "0"},
-                 want_calls=("clean",) * 2)]
+                 want_calls=("clean",) * 2),
+            Case(CI3OWN, w.paths["vend"], 0, w.hook(w.paths["vend"], CI_PROBE), args=[CI_PROBE],
+                 extra={"PROBE_EXIT": "0"}, project=str(w.paths["vend"]), want_calls=("clean",) * 3)]
 
 
 def r3_cases(w: World) -> list[Case]:
@@ -1339,24 +1373,24 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
 
         def run(c=c, i=i, extra=extra, project=project) -> Result:
             return launch(c.cwd, project, c.args, extra, markers / f"m{i}", vanish=c.vanish, stdin=c.stdin)
-        if timed and c.want_calls is not None:
-            calls, runs, r = observe_calls(run, log, len(c.want_calls))
+        # r4 fold R4-CL-L2: EVERY timed world is observed (owing 0 calls when it counts none), so a reading below its
+        # bound re-runs wherever it is read, and the exact bound (call_faults) never turns one slow exec into a red.
+        if timed:
+            calls, runs, r = observe_calls(run, log, len(c.want_calls or ()))
             if calls is None:
                 out.append((c.name, (f"{CANNOT_RUN_MARK} the route owes {len(c.want_calls)} git call(s) and "
                                      f"{OBSERVE_TRIES} runs logged fewer",), (c.want_rc, c.want_ran)))
                 continue
         else:
-            log.unlink(missing_ok=True)
-            r = run()
-            calls = read_calls(log) if timed else []
+            r, calls = run(), []
         got, want = (r.rc, r.ran), (c.want_rc, c.want_ran)
         if c.no_call_log is not None:
             got, want = got + (c.no_call_log.exists(),), want + (False,)
         if timed:
             got, want = got + (call_faults(calls),), want + ([],)
         if timed and c.want_calls is not None:
-            got = got + (tuple(call_kind(a) for _, a in calls), low_reads(calls))
-            want = want + (c.want_calls, [])
+            got = got + (tuple(call_kind(a) for _, a in calls),)
+            want = want + (c.want_calls,)
         if c.want_err is not None:
             got, want = got + (c.want_err in r.err,), want + (True,)
         if c.want_out is not None:
@@ -1503,6 +1537,11 @@ MUTANTS = [
            "    root=$main;;\n", '    : "$(git -C "$root" status)"\n    root=$main;;\n', (CI3, ALARM829)),
     Mutant("p6h SIGALRM ignored for the whole launcher (perl's alarm then kills nothing)",
            "clean_alarm_s=5\n", "trap '' ALRM\nclean_alarm_s=5\n", (ALARM829, ALARM829REG, CI3)),
+    # land-1208 r4 fold: the two launchers the Phase 6 rebuild let through where master's row 19 refused them.
+    Mutant("p6i git_clean armed at 2 s (R4-CL-L2: a slow rev-parse ends the ci route in a non-blocking NOT RUN)",
+           "clean_alarm_s=5\n", "clean_alarm_s=2\n", (ALARM829, CI3, CI2, CI3OWN)),
+    Mutant("p6j a fourth git_clean call only on the owner-success (submodule) arm (R4-CL-L1: master counted 4 sites)",
+           "      main=$owner\n", '      main=$owner; : "$(git_clean -C "$owner" status)"\n', (CI3OWN,)),
     Mutant("n4e a project dir that is not a checkout is asked git anyway (its failure keeps the cwd's copy)",
            '      if [ ! -e "$proj/.git" ]; then', "      if false; then", (F829PLAIN,)),
     # r2 fold R2-CX-H2: no usable project keeps master's behaviour (n5 and n6 tested the r1 NOT RUN, now the defect).
@@ -1841,14 +1880,31 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
                  "read once; a 30 s reading is not re-run and is a fault",
                  (short[:2], len(counter.read_text()), full[:2], high[1], call_faults(high[0])),
                  ((None, 3), 3, ([(5, "status")], 1), 1, ["30 s: git status"])))
-    # Row 19's world (ci-capacity imports ci_route_calls): a --separate-git-dir project owes 3 calls at 5 s (15 s),
-    # an ordinary checkout 2 (10 s) — the two layouts at distinct inputs, so a constant count cannot pass both.
-    sep, _ = ci_route_calls(x / "ci-sep", launcher)
-    plain, _ = ci_route_calls(x / "ci-plain", launcher, separate=False)
+    # r4 fold R4-CL-L2: a reading BELOW its bound re-runs (load only lowers one) and, low in all 3 runs, is returned
+    # and is a fault; its controls are `full` above (5 s, read once, no fault) and a 1 s `worktree list` (no fault).
+    lows = x / "observe-low-runs"
+    lows.write_text("")
+
+    def low_log() -> None:
+        lows.write_text(lows.read_text() + "x")
+        olog.write_text("4\tstatus\n1\t-C p worktree list --porcelain -z\n")
+    low = observe_calls(low_log, olog, 1)
+    rows.append(("r4 fold R4-CL-L2: a 5 s call read at 4 re-runs 3 times, then is returned and is a fault (the bound is "
+                 "exact); a 1 s `worktree list` read at 1 is none",
+                 (low[1], len(lows.read_text()), call_faults(low[0])), (3, 3, ["4 s: git status"])))
+    # r4 fold R4-CL-L2: the charge is what each call READ (2 + 1 = 3), never its kind's bound (5 + 1 = 6), at two inputs.
+    rows.append(("r4 fold R4-CL-L2: a route is charged the seconds its calls READ (a 2 s clean call and a 1 s registry "
+                 "call: 3 s; three 5 s calls: 15 s), never the configured bounds",
+                 (call_charge([(2, "status"), (1, "-C p worktree list")]),
+                  call_charge([(5, "rev-parse"), (5, "config"), (5, "rev-parse")])), (3, 15)))
+    # Row 19's worlds (ci-capacity imports ci_route_calls): a --separate-git-dir project and a submodule (the
+    # owner-success arm, r4 fold R4-CL-L1) each owe 3 calls at 5 s (15 s), an ordinary checkout 2 (10 s) — distinct
+    # inputs, so a constant count cannot pass all three.
+    routes = [ci_route_calls(x / f"ci-{lay}", launcher, lay)[0] for lay in ("separate", "plain", "owner")]
     rows.append(("Phase 6: the ci route in a --separate-git-dir project logs 3 calls armed 15 s in all; in an ordinary "
-                 "checkout 2 calls, 10 s",
-                 [None if c is None else (len(c), call_charge(c), call_faults(c)) for c in (sep, plain)],
-                 [(3, 15, []), (2, 10, [])]))
+                 "checkout 2 calls, 10 s; in a submodule (r4 fold R4-CL-L1) 3 calls, 15 s",
+                 [None if c is None else (len(c), call_charge(c), call_faults(c)) for c in routes],
+                 [(3, 15, []), (2, 10, []), (3, 15, [])]))
     rows.append(("a launch past its budget is a named red world (TIMED_OUT), not a crash", slow, TIMED_OUT))
     rows.append(("...and inside its budget the same launch returns the hook's own code", fast, 0))
     # Backlog #688 r1 fold: the `vanish` flag itself, at both values. True makes, enters and deletes the cwd before

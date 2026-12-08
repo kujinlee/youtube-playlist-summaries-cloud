@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 822 cases
+    python3 scripts/ci-capacity.py --self-test  # 824 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -127,6 +127,33 @@ def _load_check_run_hook():
         sys.modules.pop(name, None)
         raise
     return mod
+
+
+# T11 row 19's worlds (land-1208 r4 fold R4-CL-L1): the ci route's two three-call layouts, each driving a different
+# arm of the launcher's owner lookup — a --separate-git-dir project (git names no owner) and a submodule (it does).
+R19_LAYOUTS = ("separate", "owner")
+
+
+def row19_launcher_term(scratch: Path, launcher: Path):
+    """(calls per layout, the launcher's charge, faults) for T11 row 19: the ci route run by check-run-hook's
+    ci_route_calls in every R19_LAYOUTS world, each call charged the seconds it READ (call_charge) and held to its bound
+    exactly (call_faults); the charge is the WORST layout's. ⚠ BOUNDS (r4 fold R4-CL-M1/L1): a call on a layout no world
+    here builds is not seen, and an ADDED git that bypasses PATH (`command -p git`, `/usr/bin/git`) is never read —
+    only a call that REPLACES an armed one shows (the count drops); on Linux a sub-second over-arm reads as its bound
+    (alarm() rounds to the nearest second, R4-CL-L3). A layout that logs fewer calls than it owes is CANNOT RUN."""
+    rh19 = _load_check_run_hook()
+    counts: dict[str, int] = {}
+    charges: list[int] = []
+    faults: list[str] = []
+    for layout in R19_LAYOUTS:
+        calls19, _ = rh19.ci_route_calls(scratch / f"r19-{layout}", launcher, layout)
+        if calls19 is None:
+            return None, None, [f"CANNOT RUN — the ci route's {layout} layout logged fewer than "
+                                f"{rh19.CI_ROUTE_OWED[layout]} git calls in {rh19.OBSERVE_TRIES} runs"]
+        counts[layout] = len(calls19)
+        charges.append(rh19.call_charge(calls19))
+        faults += rh19.call_faults(calls19)
+    return counts, max(charges), faults
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "scripts" / "ci-capacity.json"
@@ -8769,17 +8796,14 @@ def _task11_cases(case, part: str = "all") -> None:
                   for grp in settings19["hooks"].get(ev, []) for h in grp["hooks"]
                   if "ci-capacity-post.sh" in h.get("command", "")]
         # land-1208 Phase 6 (closes R2-CL-L2): the launcher's term is OBSERVED, never read off its text. The ci route is
-        # run, by check-run-hook's ci_route_calls, in a --separate-git-dir project (its worst layout: 3 git calls) with
-        # a timer-reading fake git first on PATH, and each call is charged its kind's bound (call_charge), held by
-        # call_faults: a call armed above its bound, or not armed at all, fails this row whatever the launcher says.
-        launcher_t, calls19, faults19 = None, None, ["CANNOT RUN — the ci route was not observed"]
+        # run in each R19_LAYOUTS world (a --separate-git-dir project and, r4 fold R4-CL-L1, a submodule: 3 git calls
+        # each) with a timer-reading fake git first on PATH, and each call is charged the seconds it READ (r4 fold
+        # R4-CL-L2), held to its bound exactly by call_faults: a call armed above or below 5 s, or not armed at all,
+        # fails this row whatever the launcher says. Bounds: row19_launcher_term's docstring.
+        launcher_t, counts19, faults19 = None, None, ["CANNOT RUN — the ci route was not observed"]
         try:
-            rh19 = _load_check_run_hook()
-            calls19, _ = rh19.ci_route_calls(T / "r19-route", ROOT / ".claude" / "hooks" / "run-hook.sh")
-            if calls19 is None:
-                faults19 = [f"CANNOT RUN — the ci route logged fewer than 3 git calls in {rh19.OBSERVE_TRIES} runs"]
-            else:
-                launcher_t, faults19 = rh19.call_charge(calls19), rh19.call_faults(calls19)
+            counts19, launcher_t, faults19 = row19_launcher_term(T / "r19-route",
+                                                                 ROOT / ".claude" / "hooks" / "run-hook.sh")
         except Exception as exc:  # CANNOT RUN (no perl, no git, the module will not load): a failing row, named
             faults19 = [f"CANNOT RUN — {type(exc).__name__}: {exc}"]
         worst = (bounded_read.STDIN_WAIT + sum(home_t) + g_.get("POST_DEADLINE_S", INVOCATION_DEADLINE_S)
@@ -8787,9 +8811,32 @@ def _task11_cases(case, part: str = "all") -> None:
         case("T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the "
              "launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout "
              "(three git calls, two lock waits and three launcher calls at 5 s were seen)",
-             (budget, len(home_t), len(lock_t), None if calls19 is None else len(calls19), launcher_t, faults19,
+             (budget, len(home_t), len(lock_t), counts19, launcher_t, faults19,
               [b is not None and launcher_t is not None and worst + 10 <= b for b in budget]),
-             ([75, 75], 3, 2, 3, 15, [], [True, True]))
+             ([75, 75], 3, 2, {"separate": 3, "owner": 3}, 15, [], [True, True]))
+        # r4 fold: row 19's observation over the two launchers the Phase 6 rebuild let through, where master's row 19
+        # refused them. Each is the REAL launcher with one INDEPENDENT literal replaced (an absent anchor is a red row).
+        real19 = (ROOT / ".claude" / "hooks" / "run-hook.sh").read_text()
+        for tag, (old, new), want19 in (
+                ("clean2", ("clean_alarm_s=5\n", "clean_alarm_s=2\n"),
+                 ({"separate": 3, "owner": 3}, 6, 6)),
+                ("owner4", ("      main=$owner\n", '      main=$owner; : "$(git_clean -C "$owner" status)"\n'),
+                 ({"separate": 3, "owner": 4}, 20, 0))):
+            mut19 = T / f"r19-{tag}" / "run-hook.sh"
+            mut19.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                if real19.count(old) != 1:
+                    raise ValueError(f"the anchor {old!r} occurs {real19.count(old)} times in run-hook.sh")
+                mut19.write_text(real19.replace(old, new))
+                c19, t19, f19 = row19_launcher_term(T / f"r19-{tag}", mut19)
+                got19 = (c19, t19, len(f19))
+            except Exception as exc:  # CANNOT RUN is a red row, never a pass
+                got19 = f"CANNOT RUN — {type(exc).__name__}: {exc}"
+            case({"clean2": "T11 row 19 r4 fold R4-CL-L2: a launcher whose git_clean is armed 2 s is RED (each call "
+                            "reads 2, not exactly 5: six faults) and is charged the 6 s it READ, never the bounds' 15",
+                  "owner4": "T11 row 19 r4 fold R4-CL-L1: a launcher with a fourth git_clean only on the owner-success "
+                            "(submodule) arm is counted (4) and charged 20 s, as master's site count refused it"}[tag],
+                 got19, want19)
     finally:
         if saved_repo is not None:
             os.environ["GH_REPO"] = saved_repo

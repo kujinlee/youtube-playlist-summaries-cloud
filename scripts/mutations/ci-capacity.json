@@ -5013,8 +5013,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            calls19, _ = rh19.ci_route_calls(T / \"r19-route\", ROOT / \".claude\" / \"hooks\" / \"run-hook.sh\")\n",
-        "            calls19, _ = rh19.ci_route_calls(T / \"r19-route\", ROOT / \".claude\" / \"hooks\" / \"run-hook.sh\", separate=False)\n"
+        "        calls19, _ = rh19.ci_route_calls(scratch / f\"r19-{layout}\", launcher, layout)\n",
+        "        calls19, _ = rh19.ci_route_calls(scratch / f\"r19-{layout}\", launcher, \"plain\")\n"
       ]
     ],
     "expect": [
@@ -5026,8 +5026,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "                launcher_t, faults19 = rh19.call_charge(calls19), rh19.call_faults(calls19)\n",
-        "                launcher_t, faults19 = len(calls19), rh19.call_faults(calls19)\n"
+        "        charges.append(rh19.call_charge(calls19))\n",
+        "        charges.append(len(calls19))\n"
       ]
     ],
     "expect": [
@@ -5039,8 +5039,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "= rh19.call_charge(calls19), rh19.call_faults",
-        "= max(rh19.call_charge([c]) for c in calls19), rh19.call_faults"
+        "charges.append(rh19.call_charge(calls19))",
+        "charges.append(max(rh19.call_charge([c]) for c in calls19))"
       ]
     ],
     "expect": [
@@ -5052,12 +5052,65 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "launcher_t, faults19 = rh19.call_charge(calls19), ",
-        "faults19 = "
+        "    return counts, max(charges), faults\n",
+        "    return counts, None, faults\n"
       ]
     ],
     "expect": [
       "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L1: row 19 builds only the --separate-git-dir world (the owner-success submodule layout is dropped)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "R19_LAYOUTS = (\"separate\", \"owner\")\n",
+        "R19_LAYOUTS = (\"separate\",)\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)",
+      "T11 row 19 r4 fold R4-CL-L1: a launcher with a fourth git_clean only on the owner-success (submodule) arm is counted (4) and charged 20 s, as master's site count refused it"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L1: row 19 charges the FIRST layout's calls, not the worst layout's",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "max(charges), faults",
+        "charges[0], faults"
+      ]
+    ],
+    "expect": [
+      "T11 row 19 r4 fold R4-CL-L1: a launcher with a fourth git_clean only on the owner-success (submodule) arm is counted (4) and charged 20 s, as master's site count refused it"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L2: row 19 charges each call its kind's BOUND, not the seconds it READ",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "(rh19.call_charge(calls19))\n",
+        "(sum(rh19.call_bound(a) for _, a in calls19))\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19 r4 fold R4-CL-L2: a launcher whose git_clean is armed 2 s is RED (each call reads 2, not exactly 5: six faults) and is charged the 6 s it READ, never the bounds' 15"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L2: row 19 never holds a call to its bound (its observed faults are dropped)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        faults += rh19.call_faults(calls19)\n",
+        "        faults += []\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19 r4 fold R4-CL-L2: a launcher whose git_clean is armed 2 s is RED (each call reads 2, not exactly 5: six faults) and is charged the 6 s it READ, never the bounds' 15"
     ]
   }
 ]

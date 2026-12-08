@@ -196,6 +196,10 @@ suite already injects four fakes this way (`fakebin-fail`, `-projfail`, `-walkfa
   be written into the fake file. This review's first corpus run logged nothing because its log variable was not in
   `ENV_ALLOW`.
 - If the launcher ever calls git by an absolute path, the fake is not run and the call count is 0: RED, not green.
+  ⚠ **Corrected 2026-12-08 (round 4, R4-CL-M1):** true only when EVERY call bypasses PATH. A bypassing call that
+  REPLACES an armed one drops the count, so it is red; one ADDED beside the armed calls (`command -p git`, `/usr/bin/git`)
+  leaves the count at its owed value and is never read — green. That bound is stated in both checks' docstrings
+  (`scripts/check-run-hook.py`, bound (7); `scripts/ci-capacity.py`, `row19_launcher_term`) and the finding is filed.
 
 ## The recommendation
 
