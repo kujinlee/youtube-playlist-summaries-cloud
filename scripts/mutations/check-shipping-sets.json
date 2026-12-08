@@ -2528,5 +2528,71 @@
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+  },
+  {
+    "name": "backlog #868 branch_edges diffs against base itself, not the merge-base",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        changed = {p for p in git(\"diff\", \"--name-only\", \"-z\", mb).split(\"\\0\") if p}\n",
+        "        changed = {p for p in git(\"diff\", \"--name-only\", \"-z\", base).split(\"\\0\") if p}\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN"
+  },
+  {
+    "name": "backlog #868 branch_edges ignores untracked files",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        changed |= {p for p in git(\"ls-files\", \"--others\", \"--exclude-standard\", \"-z\").split(\"\\0\") if p}\n",
+        ""
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN"
+  },
+  {
+    "name": "backlog #868 branch_edges matches only an edge's source",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    return sorted(p for p in pairs if set(p.split(\" -> \", 1)) & changed)\n",
+        "    return sorted(p for p in pairs if p.split(\" -> \", 1)[0] in changed)\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN"
+  },
+  {
+    "name": "backlog #868 branch_edges reads a git failure as no edges",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        return f\"NOT RUN: {e}\"\n",
+        "        return []\n"
+      ]
+    ],
+    "expect": "backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN"
+  },
+  {
+    "name": "backlog #868 renderer_note is silent when the renderer is absent",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    if (root / rel).is_file():\n        return None\n",
+        "    if True:\n        return None\n"
+      ]
+    ],
+    "expect": "backlog #868 renderer_note: a root without decision 5's renderer gets a NOTE naming it and backlog #869; the same root once the renderer file exists gets None"
+  },
+  {
+    "name": "backlog #868 renderer_note fires when the renderer is present",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "    if (root / rel).is_file():\n        return None\n",
+        "    if False:\n        return None\n"
+      ]
+    ],
+    "expect": "backlog #868 renderer_note: a root without decision 5's renderer gets a NOTE naming it and backlog #869; the same root once the renderer file exists gets None"
   }
 ]

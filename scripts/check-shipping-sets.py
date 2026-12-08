@@ -2,7 +2,7 @@
 """The component map, checked for completeness against what is on disk (marketplace-inventory plan, Task 5;
 spec §3: "every supporting artifact maps to a component, to a package, or to a written exclusion").
 
-    python3 scripts/check-shipping-sets.py --self-test  # 214 cases
+    python3 scripts/check-shipping-sets.py --self-test  # 216 cases
     python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP]
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP] --subset NAME
@@ -263,6 +263,40 @@ def tracked(root: Path) -> list[str]:
     if r.returncode != 0:
         raise CannotRun(f"git ls-files in {root} exited {r.returncode}: {r.stderr.decode(errors='replace').strip()}")
     return [p for p in r.stdout.decode().split("\0") if p]
+
+
+def branch_edges(root: Path, pairs, base: str = "origin/master") -> list[str] | str:
+    """The pinned edge-set case's diagnosis (backlog #868): of `pairs` (`"src -> dst"`), the ones whose source or
+    target differs between `root`'s working tree and its merge-base with `base` — committed on the branch or not yet
+    committed. A pin that moved on a branch moved because of these files, so a red pin names them instead of leaving
+    the reader to call it "pre-existing on master" (backlog #868: it never was; the branch's own edges were). An edge
+    LOST is no longer in `pairs` and is not listed. A merge-base or diff git cannot give is a `NOT RUN:` string,
+    never an empty list."""
+    def git(*args):
+        r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            raise CannotRun(f"git {' '.join(args)} exited {r.returncode}: {r.stderr.strip()}")
+        return r.stdout
+    try:
+        mb = git("merge-base", "HEAD", base).strip()
+        changed = {p for p in git("diff", "--name-only", "-z", mb).split("\0") if p}
+        changed |= {p for p in git("ls-files", "--others", "--exclude-standard", "-z").split("\0") if p}
+    except (CannotRun, OSError, subprocess.TimeoutExpired) as e:
+        return f"NOT RUN: {e}"
+    return sorted(p for p in pairs if set(p.split(" -> ", 1)) & changed)
+
+
+def renderer_note(root: Path) -> str | None:
+    """A line the self-test prints FIRST when `root` lacks decision 5's renderer (backlog #868). Without
+    `node_modules`, every case that runs the corpus builder's quote check is red with `CANNOT RUN` — 41 of 214 in a
+    fresh `git worktree` (measured 2026-12-07) — and a reader of that wall took it for a defect on master. The reds
+    stay red (cannot run is never a pass); this line says what they are. None when the renderer is present."""
+    rel = _corpus_builder().MARKDOWN_IT
+    if (root / rel).is_file():
+        return None
+    return (f"NOTE: {root / rel} is absent, so every case that runs decision 5's quote check below is red with "
+            "CANNOT RUN — an environment gap, not a defect of the change under test (backlog #869: link the main "
+            "checkout's node_modules into this worktree). Treat those reds as NOT RUN.")
 
 
 def _name_of(func) -> str:
@@ -1533,6 +1567,8 @@ def _raised(exc: BaseException) -> str:
 
 def _self_test_body() -> int:
     ok = fail = 0
+    if (note := renderer_note(REPO)) is not None:
+        print(note)
 
     def case(name, got_fn, want):
         nonlocal ok, fail
@@ -1673,6 +1709,41 @@ def _self_test_body() -> int:
          lambda: sorted(reach(w, ["scripts/b.py", "scripts/nope.py"])), ["scripts/b.py"])
     case("a tree git cannot list is CANNOT RUN",
          lambda: refused(lambda: tracked(Path(tempfile.mkdtemp()))).startswith("CANNOT RUN: git ls-files in /"), True)
+
+    # backlog #868: what a moved pin is diagnosed with. A repo forks into `base` (which then changes e.py) and HEAD,
+    # which changes b.py in a commit and a.py only in the working tree, and adds an untracked d.py. Each edge is named
+    # once whichever side of it changed; an edge whose only change is base's (c.py -> e.py) is not; a base git cannot
+    # resolve is NOT RUN, never [].
+    def b868_repo():
+        r = world({"a.py": "a\n", "b.py": "b\n", "c.py": "c\n", "e.py": "e\n"})
+        g = lambda *a: subprocess.run(["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@t",  # noqa: E731
+                                       *a], check=True, capture_output=True)
+        g("commit", "-qm", "base")
+        g("branch", "base")
+        g("checkout", "-q", "base")             # base moves on past the merge-base: its e.py change is not the branch's
+        (r / "e.py").write_text("e2\n")
+        g("commit", "-qam", "base moves")
+        g("checkout", "-q", "-")
+        (r / "b.py").write_text("b2\n")
+        g("commit", "-qam", "branch")
+        (r / "a.py").write_text("a2\n")
+        (r / "d.py").write_text("d\n")
+        return r
+    b868_pairs = ["a.py -> c.py", "b.py -> c.py", "c.py -> e.py", "e.py -> b.py", "e.py -> d.py"]
+    case("backlog #868 branch_edges: the edges touching a file changed since the merge-base — committed (b.py), "
+         "uncommitted (a.py) or untracked (d.py) — and not c.py -> e.py; an unknown base is NOT RUN",
+         lambda: (lambda r: (branch_edges(r, b868_pairs, base="base"), branch_edges(r, b868_pairs, base="HEAD"),
+                             branch_edges(r, b868_pairs, base="no-such-ref").startswith("NOT RUN: git merge-base")))(
+             b868_repo()),
+         (["a.py -> c.py", "b.py -> c.py", "e.py -> b.py", "e.py -> d.py"], ["a.py -> c.py", "e.py -> d.py"], True))
+    case("backlog #868 renderer_note: a root without decision 5's renderer gets a NOTE naming it and backlog #869; "
+         "the same root once the renderer file exists gets None",
+         lambda: (lambda r: (lambda before: ((r / _corpus_builder().MARKDOWN_IT).parent.mkdir(parents=True),
+                                             (r / _corpus_builder().MARKDOWN_IT).write_text("x"),
+                                             (before.startswith(f"NOTE: {r / _corpus_builder().MARKDOWN_IT} is absent")
+                                              and "backlog #869" in before, renderer_note(r)))[-1])(
+             renderer_note(r)))(Path(tempfile.mkdtemp()).resolve()),
+         (True, None))
     case("a settings.json that does not parse is CANNOT RUN",
          lambda: refused(lambda: registered_hooks(world({".claude/settings.json": "{"}))).startswith("CANNOT RUN: cannot read .claude/settings.json:"),
          True)
@@ -3040,12 +3111,20 @@ def _self_test_body() -> int:
         # in neither side, 0 lost). A first pin of 353 was measured on the working tree mid-merge, where `git ls-files`
         # lists a conflicted file once per stage and counts its edges two or three times. Lost: 0.
         live_set = lambda: sorted(f"{f} -> {e}" for f in tracked_py for e in exec_edges(REPO, f))  # noqa: E731
+        pinned = (395, "846938e2da86df3b")
+
+        def pin_got():
+            # backlog #868: a moved pin carries, as a 4th element, the edges touching files this branch changed —
+            # the 2026-12-07 red was a branch's own two edges, read as "pre-existing on master" for want of them.
+            pairs = live_set()
+            got = (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16])
+            got += ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
+                                      root=REPO)[1] if "optional: " in ln],)
+            return got if got[:2] == pinned else got + ({"edges touching files changed since origin/master":
+                                                         branch_edges(REPO, pairs)},)
         case("Phase 6: over every tracked `.py` the reader's edge SET is PINNED — the rewrite lost none and gained "
              "none — and `--closure` on the real declaration prints no `optional: ` line",
-             lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
-                 live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
-                                                  root=REPO)[1] if "optional: " in ln],),
-             (395, "846938e2da86df3b", []))
+             pin_got, (*pinned, []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the
