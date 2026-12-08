@@ -3,7 +3,7 @@
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
     python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
-    python3 scripts/agent-watchdog.py --self-test  # 160 cases
+    python3 scripts/agent-watchdog.py --self-test  # 168 cases
 
 --from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
 ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
@@ -2733,10 +2733,55 @@ def _self_test_body() -> int:
     try:
         write_beat(h1_live, os.getpid(), 1800.0, [Watch("x", h1_live)], time.time())
         h1_live_got = refused(fresh_watches, h1_live, time.time())
+        h1_asked: list = []
+
+        def h1_says_alive(p):
+            h1_asked.append(p)
+            return True
+        h1_dead_got = fresh_watches(h1_live, time.time(), pid_alive=lambda _p: False)
+        h1_spy_got = fresh_watches(h1_live, time.time(), pid_alive=h1_says_alive)
     finally:
         os.close(h1_fd)
     case("#865 r2 H1: the control — a LIVE pid holding its own lock with a fresh heartbeat still covers under the "
          "real liveness probe", h1_live_got, {os.path.realpath(h1_live)})
+    case("#865 r2 H1: `fresh_watches(pid_alive=…)` is the probe used — the same held, fresh heartbeat covers nothing "
+         "when the given probe says dead, and covers when it says alive, asked once with the file's pid",
+         (h1_dead_got, h1_spy_got, h1_asked), (set(), {os.path.realpath(h1_live)}, [os.getpid()]))
+
+    # --- 12-08 landing: `write_beat` at values of its own (the watchdog's beat above passes one set) ---------------
+    wb_root = tempfile.mkdtemp(prefix="wd865-wb-")
+    wb_b, wb_a = os.path.join(wb_root, "b"), os.path.join(wb_root, "a")
+    os.makedirs(wb_a)
+    os.makedirs(wb_b)
+    os.symlink(wb_a, os.path.join(wb_root, "a-link"))
+    wb_dir = os.path.join(wb_root, "not", "yet")
+    wb_path = write_beat(wb_dir, 5151, 600.0, [Watch("b", wb_b), Watch("a", os.path.join(wb_root, "a-link")),
+                                                Watch("a2", wb_a)], 1234.5)
+    with open(wb_path, encoding="utf-8") as fh:
+        wb_doc = json.load(fh)
+    case("`write_beat` writes `<directory>/<pid>.json` (making the directory) holding that pid, quiet_s in minutes, "
+         "wall_now, and the watches' realpaths sorted and de-duplicated; no temp file is left",
+         (wb_path, wb_doc, sorted(os.listdir(wb_dir))),
+         (os.path.join(wb_dir, "5151.json"),
+          {"pid": 5151, "quiet_min": 10.0, "updated_at": 1234.5,
+           "watches": sorted({os.path.realpath(wb_a), os.path.realpath(wb_b)})}, ["5151.json"]))
+
+    # --- 12-08 landing: `main(sweep_rng=…)` is the rng every poll's sweep draws its start from ------------------
+    w = World()
+    wr, _ = w.wt("wr")
+    rng_draws: list = []
+
+    class SpyRng:
+        def randrange(self, n):
+            rng_draws.append(n)
+            return 0
+    rng_out, rng_err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(rng_out), contextlib.redirect_stderr(rng_err):
+        rng_rc = main(["10", f"build-x={wr}"], clock=w.clock, sleep=w.sleep, wall=lambda: w.t, beats=w.beats,
+                      pid=4242, sweep_rng=SpyRng())
+    case("#865 r2 M1: `main(sweep_rng=…)` reaches the sweep — every poll after the first (the first finds no "
+         "heartbeat directory) draws its start from the GIVEN rng, over that poll's 2 entries (own lock + beat)",
+         (rng_rc, rng_draws), (1, [2] * (len(w.sleeps))))
 
     if skipped:
         print(f"\n⚠ {skipped} case(s) SKIPPED — NOT RUN (the [SKIP] lines above); not counted as passed")

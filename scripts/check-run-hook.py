@@ -83,7 +83,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 234 cases
+    python3 scripts/check-run-hook.py --self-test  # 235 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -1552,6 +1552,15 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
                  (gone.rc, gone.ran, NOCWD_ERR in gone.err), (1, None, True)))
     rows.append(("...and launch(vanish=False) over a kept cwd runs main's probe, given launch's own stdin",
                  (kept.rc, kept.ran is not None, kept.stdin), (PROBE_RC, True, "vf-payload-811\n")))
+    # Backlog #829 (12-08 landing): launch's `project` at a second value, here in the suite body. None leaves
+    # CLAUDE_PROJECT_DIR UNSET (never the cwd), so the launcher warns once and the walked checkout's own copy runs;
+    # `kept` above, with the project set, is its control (no warning). The cwd is main's ROOT: the registered command
+    # finds the launcher through `./` when the project is unset (from `scripts/` it finds none, rc 127).
+    unset = launch(w.main, None, ["probe.sh"], {}, markers / "np")
+    rows.append(("launch(project=None) leaves CLAUDE_PROJECT_DIR unset: the walked checkout's probe runs, with the "
+                 "not-an-absolute-path warning that the set project above does not print",
+                 (unset.rc, unset.ran, WARN_NOPROJ in unset.err, WARN_NOPROJ in kept.err),
+                 (PROBE_RC, w.hook(w.main), True, False)))
     real = (w.main / LAUNCHER_REL).read_text()
     if red_names(results):
         rows.append(("the control is green, so the mutants mean something", "RED", "green"))

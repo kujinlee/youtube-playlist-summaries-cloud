@@ -24,7 +24,7 @@
 #     copy (it is the project's worktree, as the 10-26 review decided). Not registered (a broken stray `.git`, a
 #     pruned worktree): the project's copy.
 #   - git cannot LIST the project's worktrees (an error, or the 5 s alarm; r1 fold R1-CX-H1/H2): nothing is proven
-#     either way, so the walked checkout keeps its pre-#829 behaviour (its own copy) with one stderr warning. A
+#     either way, so the walked checkout keeps its behaviour from before backlog #829 (its own copy) with one stderr warning. A
 #     failed lookup never skips a gate that checkout would have run, and never runs another checkout's copy.
 #   Cost: one sanitized git call, only when the cwd's checkout is not the project dir itself.
 #   NOT DONE here, by decision (backlog #867): a linked worktree of the project still runs ITS OWN copy, as the
@@ -43,7 +43,7 @@
 # main. Each qualification made a new world that fell through to main. The filesystem alone PROPOSES the
 # checkout; nothing in the environment but CLAUDE_PROJECT_DIR is consulted. Backlog #829's qualification is not
 # those: it never falls through to main for one of the project's REGISTERED worktrees (W2-W5 still run their own copy,
-# readable or not), and when the registry cannot be read nothing changes from before #829. git runs (GIT_*-free, under an alarm) only to prove a checkout
+# readable or not), and when the registry cannot be read nothing changes from before backlog #829. git runs (GIT_*-free, under an alarm) only to prove a checkout
 # other than the project dir, and for a usage-pace hook (below), to name the main checkout.
 #   - The walk is `${dir%/*}`, not `dirname`: macOS `dirname` fails above 1024 characters, and `$(…)`
 #     strips a trailing newline, which picks the sibling `nl` over `nl<newline>`.
@@ -60,7 +60,7 @@
 #      whose path ends in one the hook can read a sibling's state (backlog #375; not this file).
 #   L4 (changed by backlog #829) a stray `.git` between the cwd and the checkout root (a fixture repo, a vendored
 #      clone, `.remember/.git` in THIS repo) is another repository, so the PROJECT's hooks run there, the gate on
-#      pushes included (before #829 every hook was NOT RUN under `.remember/`, and a vendored clone's own hooks ran).
+#      pushes included (before backlog #829 every hook was NOT RUN under `.remember/`, and a vendored clone's own hooks ran).
 #   L5 NOT RUN exits 1: visible, not blocking. A usage-pace hook's NOT RUN exits 0 with a fixed JSON line instead
 #      (backlog #513 r1 C3), as usage-pace-run.sh's own CANNOT RUN does.
 #   L6 the hooks' internal `git` calls still follow the cwd and the GIT_* environment.
