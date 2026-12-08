@@ -7,16 +7,21 @@
 # PHYSICAL cwd that contains `.git` (a directory in a main checkout, a file in a linked worktree) — PROVIDED git proves
 # that checkout belongs to the project, $CLAUDE_PROJECT_DIR (backlog #829). When NO ancestor has `.git`, it uses
 # $CLAUDE_PROJECT_DIR.
-# BACKLOG #829: the walk only PROPOSES a checkout. It is used only when it IS the project dir, or when git, asked at it,
-# names it as its own top level AND the project's repository as its common dir (one of the project's linked
-# worktrees). Any other repository (a scratch clone, a submodule, a nested repo, a stray `.git`) is never trusted:
-# the PROJECT's copy runs. Decided for the edges, each NEVER the cwd's copy and never a block:
+# BACKLOG #829: the walk only PROPOSES a checkout. It is used only when it IS the project dir, or when the PROJECT's
+# worktree registry (`git -C $CLAUDE_PROJECT_DIR worktree list`) lists it (one of the project's linked worktrees; r1
+# fold R1-CL-M1: a `.git` that merely POINTS at the project's repository is not listed). Any other repository (a
+# scratch clone, a submodule, a nested repo, a stray or broken `.git`) is never trusted: the PROJECT's copy runs.
+# Decided for the edges, each NEVER an unproven cwd's copy and never a block:
 #   - CLAUDE_PROJECT_DIR unset, empty, or relative (it would be read against the cwd): NOT RUN, exit 1, one stderr
 #     line (a usage-pace hook: its fixed JSON, exit 0), the same non-blocking NOT RUN as a missing hook (L5).
-#   - CLAUDE_PROJECT_DIR set but not a checkout (an exported copy): it is still the project; its copy runs.
-#   - git cannot read the walked checkout (a pruned worktree): NOT RUN, exit 1. It may be the project's own worktree,
-#     and running the main checkout's copy for it is the fallback the 10-26 review rejected (r1).
-#   Cost: two sanitized git calls, only when the cwd's checkout is not the project dir itself.
+#   - CLAUDE_PROJECT_DIR set but not a checkout (no `.git`, an exported copy): it is still the project; its copy runs.
+#   - a checkout git cannot read: decided by the registry like any other (r1 fold R1-CL-L1). Registered: its own
+#     copy (it is the project's worktree, as the 10-26 review decided). Not registered (a broken stray `.git`, a
+#     pruned worktree): the project's copy.
+#   - git cannot LIST the project's worktrees (an error, or the 5 s alarm; r1 fold R1-CX-H1/H2): nothing is proven
+#     either way, so the walked checkout keeps its pre-#829 behaviour (its own copy) with one stderr warning. A
+#     failed lookup never skips a gate that checkout would have run, and never runs another checkout's copy.
+#   Cost: one sanitized git call, only when the cwd's checkout is not the project dir itself.
 #   NOT DONE here, by decision (backlog #867): a linked worktree of the project still runs ITS OWN copy, as the
 #   10-26 review decided (hooks derive their state from their own checkout; r1 lost the plan gate 2 -> 0).
 # ONE EXCEPTION (backlog #513): a `usage-pace-*` hook runs from the MAIN checkout of the session's repository,
@@ -32,8 +37,8 @@
 # back to main; r3 required a launcher marker, so every worktree made before the launcher skipped to
 # main. Each qualification made a new world that fell through to main. The filesystem alone PROPOSES the
 # checkout; nothing in the environment but CLAUDE_PROJECT_DIR is consulted. Backlog #829's qualification is not
-# those: it never falls through to main for one of the project's worktrees (W2-W5 still run their own copy), and a
-# worktree git cannot read is NOT RUN, not main's. git runs (GIT_*-free, under an alarm) only to prove a checkout
+# those: it never falls through to main for one of the project's REGISTERED worktrees (W2-W5 still run their own copy,
+# readable or not), and when the registry cannot be read nothing changes from before #829. git runs (GIT_*-free, under an alarm) only to prove a checkout
 # other than the project dir, and for a usage-pace hook (below), to name the main checkout.
 #   - The walk is `${dir%/*}`, not `dirname`: macOS `dirname` fails above 1024 characters, and `$(…)`
 #     strips a trailing newline, which picks the sibling `nl` over `nl<newline>`.
@@ -130,13 +135,22 @@ else
     projp=$(cd "$proj" 2>/dev/null && pwd -P && echo .) || projp=
     projp=${projp%.}; projp=${projp%$'\n'}
     if [ "$root" != "$projp" ]; then
-      # Proven = git, asked at the walked checkout, names THAT checkout as its top level AND the project's repository as
-      # its common dir — compared as whole strings (a sentinel keeps a trailing newline), so nothing is parsed.
-      seen=$(git_clean -C "$root" rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null && echo .) \
-        || not_run "git cannot read the repository at $root, so it is not proven to be the project's (backlog #829)"
-      want=$(git_clean -C "$proj" rev-parse --path-format=absolute --git-common-dir 2>/dev/null && echo .) || want=
-      # (an unreadable project gives an empty $want, which no answer equals: its own copy runs)
-      if [ "${seen%.}" != "${want%.}$root"$'\n' ]; then root=$proj; fi
+      if [ ! -e "$proj/.git" ]; then
+        # The project is not a checkout (an exported copy): nothing can be its worktree, so its copy runs.
+        root=$proj
+      # Proven = the PROJECT's own worktree registry lists the walked checkout (r1 fold R1-CL-M1). A directory whose
+      # `.git` merely points at the project's repository (a gitdir file, a commondir, a symlink, a gitdir naming
+      # worktrees/W) is not in it: git writes the registry, a stray `.git` cannot. Matched as a whole NUL-separated
+      # field (as \001, since bash drops NUL), so nothing is parsed and a path with a newline still compares.
+      elif wl=$(set -o pipefail; git_clean -C "$proj" worktree list --porcelain -z 2>/dev/null | tr '\0' '\001' && echo .)
+      then
+        case $'\001'"${wl%.}" in *$'\001'"worktree $root"$'\001'*) ;; *) root=$proj;; esac
+      else
+        # r1 fold R1-CX-H1/H2: git could not answer (an error or the 5 s alarm), so nothing is proven either way. The
+        # walked checkout keeps the behaviour it had before backlog #829 (its own copy), with one warning: a failed
+        # lookup must never skip a gate that checkout would have run, nor run a different checkout's copy.
+        echo "run-hook: WARNING $name — git could not list the project's worktrees ($proj), so $root is not proven the project's; its own copy runs, as before backlog #829" >&2
+      fi
     fi
   fi
 fi
