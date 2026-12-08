@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 617 cases
+    python3 scripts/check-plan-code.py --self-test          # 628 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -771,15 +771,141 @@ def _walks_dir(src: str, d: str) -> bool:
     return False
 
 
-# backlog #807 r1 H1: a `__doc__` passed as one of these keywords (argparse's help text), or straight to
-# `print`, is only SHOWN — it opens nothing its text names, so it does not keep the docstrings. MEASURED
-# 2026-12-08: counting every read put 3 modules (`description=__doc__` x2, `print(__doc__)`) back among
-# `docs/backlog.md`'s namers, and the last 20 backlog commits went from FULL 3/20 to FULL 20/20.
+# backlog #807 r2: a docstring is a RUNTIME value, and Python has no finite list of the ways to read one (r2 CODEX
+# H2: `inspect.getmembers(f)` matched by `endswith("doc__")`). So the test is a DENY-list over the code with its
+# docstrings already blanked: ANY of these signals and the module keeps EVERY docstring, and a FOREIGN one (a read
+# that can reach any object) keeps every docstring in the same PROCESS too (`_introspected`). A false signal
+# keeps docstrings, which selects MORE — the only safe direction. A name that is a builtin counts only BARE
+# (`DOC_READ_BUILTINS`: `re.compile` is not `compile(`); the rest count as a name, an attribute, an import or
+# an equal string (`import_module("inspect")`).
+DOC_READ_NAMES = frozenset({"__doc__", "getdoc", "inspect", "getmembers", "__dict__", "pydoc", "__code__",
+                            "co_consts", "get_docstring", "__getattribute__", "builtins", "__builtins__"})
+DOC_READ_BUILTINS = frozenset({"vars", "globals", "locals", "exec", "eval", "compile", "__import__"})
+DOC_FOREIGN_BUILTINS = frozenset({"vars", "exec", "eval", "compile"})   # reach any object; the rest, own module
+DOC_READ_LOCAL, DOC_READ_FOREIGN = 1, 2          # `_reads_docstrings`: this module's own, or any module's
+DOC_GETATTRS = frozenset({"getattr", "attrgetter"})   # a signal unless every attribute named is a constant
+# The one exemption (r2 coordinator): a `__doc__` whose value provably cannot be read back. `print(__doc__)`
+# returns None; it is void if the module could capture stdout (`DOC_STDOUT_READBACK`) or passes `file=`, and
+# so is the argparse one (`--help` prints the stored text).
+# `ArgumentParser(description=__doc__)` STORES the value (r2 CODEX H1: `DOCS / p.description`), so a keyword
+# in `DOC_DISPLAY_KEYWORDS` to a call in `DOC_DISPLAY_CALLS` is exempt only while the module reads none of
+# `DOC_ARGPARSE_READBACK` back — as a name, an attribute or an equal string — and defines none of the calls.
 DOC_DISPLAY_KEYWORDS = frozenset({"description", "epilog", "usage", "help"})
+DOC_DISPLAY_CALLS = frozenset({"ArgumentParser", "add_argument", "add_parser", "add_subparsers",
+                               "add_argument_group", "add_mutually_exclusive_group"})
+DOC_ARGPARSE_READBACK = DOC_DISPLAY_KEYWORDS | {"format_help", "format_usage", "print_help", "print_usage",
+                                                "_actions", "_action_groups", "_get_formatter"}
+# Stdout comes back only if it is REPLACED: `redirect_stdout`, a file-descriptor `dup2`, an assignment to
+# `.stdout`, or a string naming it (`setattr(sys, "stdout", …)`, `patch("sys.stdout")`). Writing to it is not.
+DOC_STDOUT_READBACK = frozenset({"redirect_stdout", "dup2", "dup"})
+
+
+def _docstring_nodes(tree) -> list:
+    """PURE. The `ast.Constant` of every docstring: the first statement of a module, class or def that
+    is a bare string."""
+    out = []
+    for n in ast.walk(tree):
+        body = getattr(n, "body", None)
+        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body
+                and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)):
+            out.append(body[0].value)
+    return out
+
+
+def _reads_docstrings(tree, docs: list) -> int:
+    """PURE. How far the code — `tree` minus the docstrings `docs` — could read a docstring's value (backlog
+    #807 r2): `DOC_READ_FOREIGN` (any object's, so another module's too), `DOC_READ_LOCAL` (this module's
+    own), or 0. FOREIGN: a `DOC_READ_NAMES` name, attribute, import or equal string; an attribute `.__doc__`;
+    a stdout capture (`DOC_STDOUT_READBACK`) or a `DOC_ARGPARSE_READBACK` word, which read back what a module SHOWED;
+    a bare `DOC_FOREIGN_BUILTINS` name; a string holding `__doc__` or ending `doc__`; a `getattr` or
+    `attrgetter` not called with constant attribute names. LOCAL: a bare `__doc__`, or a bare `globals`,
+    `locals` or `__import__` — except `globals()["K"]` and `__import__("m")` with a constant. A `__doc__`
+    only SHOWN is no signal (`DOC_DISPLAY_CALLS`, `print`). A doubt is a signal: it keeps docstrings (MORE).
+    ⚠ THE BOUND — what still escapes it: a builtin or attribute reached by a name BUILT at runtime and
+    called through something not on the list (`exec` itself is caught bare; a string `"ex" + "ec"` handed to
+    `getattr(builtins, ...)` is caught by `builtins`, but not when the builtins module comes back from an
+    object walk); a module that reads its OWN file (`open(__file__)`, then parses it); `gc`/`ctypes` object
+    walks; a CHILD process that captures this module's printed help; and a `print` or argparse class that
+    another module rebinds (`builtins` there is a FOREIGN signal, so `_introspected` keeps this module's
+    docstrings anyway, but a rebinding through `sys.modules` alone is not)."""
+    skip = {id(d) for d in docs}
+    def name_of(f):
+        return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+    def is_doc(n) -> bool:
+        return (isinstance(n, ast.Name) and n.id == "__doc__") or (isinstance(n, ast.Attribute)
+                                                                  and n.attr == "__doc__")
+    words, import_words, strs, defined = set(), set(), set(), set()   # names/attributes, imports, strings
+    for n in ast.walk(tree):
+        if id(n) in skip:
+            continue
+        if isinstance(n, ast.Name):
+            words.add(n.id)
+            if not isinstance(n.ctx, ast.Load):
+                defined.add(n.id)                 # `print = ...` rebinds it
+        elif isinstance(n, ast.Attribute):
+            words.add(n.attr)
+        elif isinstance(n, ast.alias):
+            import_words |= set(n.name.split(".")) | {n.asname}
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            import_words |= set((getattr(n, "module", None) or "").split("."))
+            # an imported name rebinds a display call or `print` — except argparse's own, under its own name
+            defined |= {a.asname or a.name.split(".")[0] for a in n.names
+                        if a.asname or getattr(n, "module", None) != "argparse"}
+        elif isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)):
+            strs.add(n.value.decode("latin-1") if isinstance(n.value, bytes) else n.value)
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(n.name)
+    words |= import_words
+    captures = bool(words & DOC_STDOUT_READBACK or any("stdout" in s for s in strs)
+                    or any(isinstance(n, ast.Attribute) and n.attr == "stdout" and not isinstance(n.ctx, ast.Load)
+                           for n in ast.walk(tree)))
+    printing = not captures and "print" not in defined
+    readback = bool((words | strs) & DOC_ARGPARSE_READBACK)
+    parsing = printing and not readback and not defined & DOC_DISPLAY_CALLS
+    shown, calls_ok = set(), set()                # `__doc__` reads that cannot come back; harmless calls
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call):
+            f = name_of(n.func)
+            if (printing and isinstance(n.func, ast.Name) and f == "print"
+                    and not any(k.arg in (None, "file") for k in n.keywords)):
+                shown |= {id(a) for a in n.args if is_doc(a)}
+            elif parsing and f in DOC_DISPLAY_CALLS:
+                shown |= {id(k.value) for k in n.keywords if k.arg in DOC_DISPLAY_KEYWORDS and is_doc(k.value)}
+            if f in DOC_GETATTRS and not n.keywords:     # every attribute it names is a constant
+                attrs = n.args[1:2] if f == "getattr" else n.args
+                if attrs and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in attrs):
+                    calls_ok.add(id(n.func))
+            # `__import__("importlib")`: a CONSTANT module name (the string is still checked below)
+            if (f == "__import__" and isinstance(n.func, ast.Name) and len(n.args) == 1 and not n.keywords
+                    and isinstance(n.args[0], ast.Constant)):
+                calls_ok.add(id(n.func))
+        # `globals()["ROOT"]`: a CONSTANT key reads no docstring (the key is still checked below)
+        if (isinstance(n, ast.Subscript) and isinstance(n.value, ast.Call) and not n.value.args
+                and isinstance(n.value.func, ast.Name) and n.value.func.id in ("globals", "locals")
+                and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str)):
+            calls_ok.add(id(n.value.func))
+    bare = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and id(n) not in calls_ok}
+    # A CAPTURE of stdout or a read of a parser's stored text is FOREIGN too: it can read back what ANOTHER
+    # module of the process showed (`redirect_stdout(b): X.main()`, `X.parser.description`).
+    foreign = bool(words & DOC_READ_NAMES - {"__doc__"} or bare & DOC_FOREIGN_BUILTINS or captures or readback
+                   or "__doc__" in import_words or strs & DOC_READ_NAMES
+                   or any("__doc__" in s or s.endswith("doc__") for s in strs))
+    local = bool(bare & DOC_READ_BUILTINS)
+    for n in ast.walk(tree):
+        if id(n) in skip or id(n) in shown:
+            continue
+        if isinstance(n, (ast.Name, ast.Attribute)) and name_of(n) in DOC_GETATTRS and id(n) not in calls_ok:
+            foreign = True                        # `getattr(o, name)`: any attribute, `__doc__` among them
+        elif isinstance(n, ast.Attribute) and n.attr == "__doc__":
+            foreign = True                        # `H.__doc__`, `f.__doc__`: any object's
+        elif isinstance(n, ast.Name) and n.id == "__doc__":
+            local = True                          # this module's (or, in a class body, the class's)
+    return DOC_READ_FOREIGN if foreign else DOC_READ_LOCAL if local else 0
 
 
 @functools.lru_cache(maxsize=None)   # one tokenize per source, however many paths ask
-def _code_text(src: str) -> str:
+def _code_text(src: str, keep_docs: bool = False) -> str:
     """PURE. `src` with every COMMENT and every DOCSTRING blanked to spaces, layout kept (backlog #807).
     Rule 7's NAMER test and its import closure read this, never the raw text: a path mentioned only in
     prose cannot be opened by the module that mentions it. MEASURED 2026-12-08: 18 of the 22 modules
@@ -788,12 +914,11 @@ def _code_text(src: str) -> str:
     string — an f-string, a concatenated piece, a message — still names (toward MORE). Docstring = the
     first statement of a module, class or def that is a bare string. ⚠ Source that does not tokenize or
     parse is returned UNCHANGED: today's text match, which selects MORE, never fewer. ⚠ A docstring is
-    also a RUNTIME value: a module whose code reads `__doc__` (a name, an attribute, or the string
-    `"__doc__"` as in `getattr(f, "__doc__")`, or `getdoc`) keeps the docstrings that read can reach (r1
-    CODEX H1: `Path(__doc__)` opens what its docstring names): a bare `__doc__` keeps the module's and
-    every class's, any other read keeps them all. A read only SHOWN (`DOC_DISPLAY_KEYWORDS`, `print`)
-    keeps none. ⚠ Source holding a `\r` is returned
-    UNCHANGED (r1 CLAUDE L1): `ast` counts a lone `\r` as a row and the split below does not."""
+    also a RUNTIME value (r1/r2 CODEX H1, H2): when `_reads_docstrings` sees ANY signal that one could be
+    read — a deny-list, so an unknown spelling keeps them — EVERY docstring is kept and only comments are
+    blanked. `keep_docs` forces that (`select_manifests`: a module another module's introspection can
+    reach). ⚠ Source holding a `\r` is returned UNCHANGED (r1 CLAUDE L1): `ast` counts a lone `\r` as a
+    row and the split below does not."""
     if "\r" in src:                              # rows would disagree with `ast`: toward MORE
         return src
     try:
@@ -804,30 +929,11 @@ def _code_text(src: str) -> str:
     lines = io.StringIO(src).readlines()          # split on "\n" only, as `tokenize` counts rows
     def ch(row: int, byte_col: int) -> int:      # `ast` columns are UTF-8 BYTES; `tokenize`'s are characters
         return len(lines[row - 1].encode("utf-8")[:byte_col].decode("utf-8", errors="ignore"))
-    spans = []                                   # ((row, col), (row, col)) to blank, 1-based rows
-    def is_doc(n) -> bool:                       # a read of SOME docstring's value
-        return ((isinstance(n, ast.Name) and n.id in ("__doc__", "getdoc"))
-                or (isinstance(n, ast.Attribute) and n.attr in ("__doc__", "getdoc"))
-                or (isinstance(n, ast.Constant) and n.value == "__doc__"))
-    shown = set()                                # a docstring only DISPLAYED opens nothing it names
-    for n in ast.walk(tree):
-        if isinstance(n, ast.keyword) and n.arg in DOC_DISPLAY_KEYWORDS and is_doc(n.value):
-            shown.add(id(n.value))
-        elif isinstance(n, ast.Call) and getattr(n.func, "id", None) == "print":
-            shown |= {id(a) for a in n.args if is_doc(a)}
-    read = [n for n in ast.walk(tree) if is_doc(n) and id(n) not in shown]
-    # A bare `__doc__` resolves to the MODULE's (or, in a class body, the class's) docstring; a def's is
-    # reached only through an attribute, `getattr(f, "__doc__")` or `getdoc` — those keep every docstring.
-    kept = (() if not read else (ast.Module, ast.ClassDef) if all(isinstance(n, ast.Name) and n.id == "__doc__"
-                                                                   for n in read) else (ast.AST,))
-    for n in ast.walk(tree):
-        body = getattr(n, "body", None)
-        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-                and not isinstance(n, kept) and body
-                and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
-                and isinstance(body[0].value.value, str)):
-            d = body[0].value
-            spans.append(((d.lineno, ch(d.lineno, d.col_offset)), (d.end_lineno, ch(d.end_lineno, d.end_col_offset))))
+    docs = _docstring_nodes(tree)
+    if keep_docs or _reads_docstrings(tree, docs):
+        docs = []
+    spans = [((d.lineno, ch(d.lineno, d.col_offset)), (d.end_lineno, ch(d.end_lineno, d.end_col_offset)))
+             for d in docs]                       # ((row, col), (row, col)) to blank, 1-based rows
     spans += [(t.start, t.end) for t in toks if t.type == tokenize.COMMENT]
     try:
         for (r0, c0), (r1, c1) in spans:
@@ -839,6 +945,39 @@ def _code_text(src: str) -> str:
     except IndexError:                           # a row `ast` and the split disagree on: toward MORE
         return src
     return "".join(lines)
+
+
+@functools.lru_cache(maxsize=None)
+def _doc_reader(src: str) -> int:
+    """PURE. `src`'s docstring-read level (`_reads_docstrings`: 0, LOCAL or FOREIGN). Source that does not
+    parse cannot be judged, so it counts as FOREIGN: a doubt keeps docstrings (toward MORE)."""
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        return DOC_READ_FOREIGN
+    return _reads_docstrings(tree, _docstring_nodes(tree))
+
+
+def _introspected(mods: dict, code: dict) -> set:
+    """PURE. backlog #807 r2: the modules whose docstrings a docstring-read signal ELSEWHERE in the same
+    process can reach. A target runs with its whole import closure loaded, and a signal in any one of them
+    (`H.__doc__`, `getmembers(H)`, `sys.modules["__main__"].__doc__`) can read the docstring of any other.
+    So every module in the forward import closure of a target that contains a `_doc_reader` keeps its
+    docstrings. The edges are the import spellings `_importers` reads, in CODE, in the other direction."""
+    stem = {m: m.rsplit("/", 1)[-1][:-3] for m in mods if m.endswith(".py")}
+    spell = {m: _import_spellings(s) for m, s in stem.items()}
+    edges = {a: {b for b in spell if b != a and any(k in code[a] for k in spell[b])} for a in mods}
+    readers = {m for m, s in mods.items() if _doc_reader(s) == DOC_READ_FOREIGN}
+    kept: set = set()
+    for t in mods:
+        seen, todo = {t}, [t]
+        while todo:
+            for b in edges[todo.pop()] - seen:
+                seen.add(b)
+                todo.append(b)
+        if seen & readers:
+            kept |= seen
+    return kept
 
 
 def _names_of(path: str) -> set:
@@ -897,6 +1036,9 @@ def select_manifests(event: str, changed: "list[str] | None", why: str, sources:
     # backlog #807: rule 7's NAMER test and import closure read CODE only — a comment or docstring
     # that mentions a path does not open it (`_code_text`). The directory clauses below keep the raw text.
     code = {m: _code_text(s) for m, s in mods.items()}
+    # backlog #807 r2: ...but a module whose docstrings an introspecting module in the same process can reach
+    # keeps them (`_introspected`), and so still names what they say.
+    code.update({m: _code_text(mods[m], keep_docs=True) for m in _introspected(mods, code)})
     picked: dict = {}
     outside = 0
     harness_hit: list = []
@@ -9429,11 +9571,76 @@ def _self_test_body() -> int:
                                       'def f():\n    \"\"\"d\"\"\"\nP = getattr(f, \"__doc__\")  # c\n')],
          ['def f():\n    \"\"\"d\"\"\"\nP = f.__doc__     \n',
           'def f():\n    \"\"\"d\"\"\"\nP = getattr(f, \"__doc__\")     \n'])
-    case("...but a read keeps only what it REACHES: a bare __doc__ keeps the module's, not a def's; a SHOWN one none",
+    # r2 CODEX H2: an allow-list of read spellings is unsound, so a bare `__doc__` keeps EVERY docstring (its
+    # value can be reassigned from any object's); a SHOWN one keeps none while nothing can read it back.
+    case("r2: a bare __doc__ keeps EVERY docstring, a def's too; a docstring only SHOWN keeps none",
          [_code_text('"""m"""\ndef f():\n    """d"""\nP = __doc__\n'),
           _code_text('"""see data-807.md"""\nA = ArgumentParser(description=__doc__)\nprint(__doc__)\n')],
-         ['"""m"""\ndef f():\n           \nP = __doc__\n',
+         ['"""m"""\ndef f():\n    """d"""\nP = __doc__\n',
           '                     \nA = ArgumentParser(description=__doc__)\nprint(__doc__)\n'])
+    # The r2 CODEX fixtures, each its own five-target world: `check-b` names the path in code, so the selection
+    # is non-empty and no fallback rescues the target whose docstring the code READS.
+    _R2B = {"scripts/check-b.py": "P = DOCS / 'data-807.md'\n",
+            "scripts/check-x.py": "X = 0\n", "scripts/check-y.py": "X = 0\n", "scripts/check-z.py": "X = 0\n"}
+    _r2 = lambda extra: select_manifests("pull_request", [_P807], "w", {**_R2B, **extra}, _H)[0]  # noqa: E731
+    case("⭐ backlog #807 r2 H1: argparse STORES a description, and `DOCS / p.description` reads it back",
+         _r2({"scripts/check-a.py": '"""data-807.md"""\nimport argparse\np = argparse.ArgumentParser('
+                                    'description=__doc__)\nP = DOCS / p.description\n'}),
+         frozenset({"scripts/check-a.py", "scripts/check-b.py"}))
+    case("⭐ ...and through the import closure: a helper that reads it back, and the target importing it",
+         _r2({"scripts/m_h807.py": '"""data-807.md"""\nimport argparse\np = argparse.ArgumentParser('
+                                   'description=__doc__)\ndef read(d):\n    return d / p.description\n',
+              "scripts/check-a.py": "import m_h807\nP = m_h807.read(DOCS)\n"}),
+         frozenset({"scripts/m_h807.py", "scripts/check-a.py", "scripts/check-b.py"}))
+    case("⭐ backlog #807 r2 H2: `inspect.getmembers(f)` matched by endswith(\"doc__\") reads a def's docstring",
+         _r2({"scripts/check-a.py": 'import inspect\ndef f():\n    """data-807.md"""\n\nP = DOCS / next('
+                                    'v for k, v in inspect.getmembers(f) if k.endswith("doc__"))\n'}),
+         frozenset({"scripts/check-a.py", "scripts/check-b.py"}))
+    case("⭐ ...and a bare __doc__ REASSIGNED from getmembers reaches the def's docstring too",
+         _r2({"scripts/check-a.py": 'import inspect\ndef f():\n    """data-807.md"""\n\n__doc__ = next('
+                                    'v for k, v in inspect.getmembers(f) if k.endswith("doc__"))\n'
+                                    'P = DOCS / __doc__\n'}),
+         frozenset({"scripts/check-a.py", "scripts/check-b.py"}))
+    case("⭐ r2: a read in ANOTHER module of the same process (`fn.__doc__` in a helper) keeps the caller's docstrings",
+         _r2({"scripts/m_f807.py": "def describe(fn):\n    return DOCS / fn.__doc__\n",
+              "scripts/check-a.py": 'import m_f807\ndef main():\n    """data-807.md"""\nP = m_f807.describe(main)\n'}),
+         frozenset({"scripts/check-a.py", "scripts/check-b.py"}))
+    case("...while a LOCAL read (a bare __doc__) in that helper keeps only the helper's own",
+         _r2({"scripts/m_f807.py": "P = __doc__\n",
+              "scripts/check-a.py": 'import m_f807\ndef main():\n    """data-807.md"""\n'}),
+         frozenset({"scripts/check-b.py"}))
+    # One source per signal: 0 = none, 1 = this module's own docstrings, 2 = any object's (`_reads_docstrings`).
+    _lv = lambda src: _doc_reader(src)            # noqa: E731
+    case("r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr",
+         [_lv(s) for s in ("x = vars(o)\n", "exec(c)\n", "import inspect\n", "from inspect import getdoc\n",
+                           "x = o.__dict__\n", "x = o.__code__.co_consts\n", "from m import __doc__\n",
+                           'k = "doc__"\n', 'k = "x.__doc__.y"\n', 'import importlib\nimportlib.import_module("inspect")\n',
+                           "x = getattr(o, k)\n", "g = getattr\n", "x = attrgetter(k)(o)\n",
+                           "import builtins\n", "x = f.__doc__\n")],
+         [2] * 15)
+    case("...a bare `globals`/`locals`/`__import__` or `__doc__` reads only this module's",
+         [_lv(s) for s in ("g = globals()\n", "x = locals()[k]\n", "m = __import__(n)\n", "P = __doc__\n")], [1] * 4)
+    case("...and a constant getattr, `globals()[\"K\"]`, `__import__(\"m\")` or `re.compile` reads nothing",
+         [_lv(s) for s in ('x = getattr(o, "name", 0)\n', 'x = globals()["ROOT"]\n', 'm = __import__("importlib")\n',
+                           'import re\nR = re.compile("x")\n', 'x = attrgetter("a", "b")(o)\n')], [0] * 5)
+    case("r2: a SHOWN __doc__ is no read — until the module could read the shown text back",
+         [_lv(s) for s in ('print(__doc__)\n', 'import argparse\np = argparse.ArgumentParser(description=__doc__)\n',
+                           'from argparse import ArgumentParser\nArgumentParser(epilog=__doc__)\n',
+                           'print(__doc__, file=f)\n', 'import contextlib\nwith contextlib.redirect_stdout(b):\n'
+                           '    print(__doc__)\n', 'import sys\nsys.stdout = b\nprint(__doc__)\n',
+                           'p = ArgumentParser(description=__doc__)\nx = p.format_help()\n',
+                           'p = ArgumentParser(description=__doc__)\nx = getattr(p, "description")\n',
+                           'from m import ArgumentParser\nArgumentParser(description=__doc__)\n',
+                           'def print(x):\n    return x\nprint(__doc__)\n', 'x = dict(description=__doc__)\n',
+                           'import contextlib\nwith contextlib.redirect_stdout(b):\n'
+                           '    ArgumentParser(description=__doc__).parse_args(["-h"])\n',
+                           'import unittest.mock as u\nwith u.patch("sys.stdout", b):\n    print(__doc__)\n')],
+         [0, 0, 0, 1, 2, 2, 2, 2, 1, 1, 1, 2, 2])
+    case("...and a CAPTURE in another module of the process reads back what this one only PRINTED",
+         _r2({"scripts/m_c807.py": '"""data-807.md"""\ndef main():\n    print(__doc__)\n',
+              "scripts/check-a.py": 'import io, contextlib, m_c807\nb = io.StringIO()\n'
+                                    'with contextlib.redirect_stdout(b):\n    m_c807.main()\nP = DOCS / b.getvalue()\n'}),
+         frozenset({"scripts/m_c807.py", "scripts/check-a.py", "scripts/check-b.py"}))
     # r1 CLAUDE L1: `ast` counts a lone `\r` as a row and `readlines` does not. Both shapes: an
     # uncaught IndexError, and a REAL code line blanked (a dropped target). A `\r` source is unchanged.
     def _cr807(src):

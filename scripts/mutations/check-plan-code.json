@@ -5186,19 +5186,6 @@
     ]
   },
   {
-    "name": "backlog #807 M4: _code_text blanks only module and class docstrings, not a def's",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))\n                and not isinstance(n, kept)",
-        "        if (isinstance(n, (ast.Module, ast.ClassDef))\n                and not isinstance(n, kept)"
-      ]
-    ],
-    "expect": [
-      "⭐ backlog #807 (a): a path mentioned ONLY in a module or function docstring or a comment is not named"
-    ]
-  },
-  {
     "name": "backlog #807 M5: source that does not parse is returned EMPTY, not unchanged (toward FEWER)",
     "file": "scripts/check-plan-code.py",
     "edits": [
@@ -5238,19 +5225,6 @@
     ]
   },
   {
-    "name": "backlog #807 r1 M8: _code_text ignores a __doc__ read, so a runtime docstring is blanked (toward FEWER)",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "    read = [n for n in ast.walk(tree) if is_doc(n) and id(n) not in shown]",
-        "    read = []"
-      ]
-    ],
-    "expect": [
-      "⭐ backlog #807 r1 H1: a module whose code READS __doc__ keeps its docstring — it still names the path"
-    ]
-  },
-  {
     "name": "backlog #807 r1 M9: _code_text drops its bare-\\r guard, so ast and the row split disagree",
     "file": "scripts/check-plan-code.py",
     "edits": [
@@ -5264,29 +5238,354 @@
     ]
   },
   {
-    "name": "backlog #807 r1 M10: a docstring only SHOWN (description=, print) counts as a read, so it keeps naming",
+    "name": "backlog #807 r2 M4: _docstring_nodes finds only module and class docstrings, not a def's",
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "if is_doc(n) and id(n) not in shown]",
-        "if is_doc(n)]"
+        "        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body",
+        "        if (isinstance(n, (ast.Module, ast.ClassDef)) and body"
       ]
     ],
     "expect": [
-      "...but a read keeps only what it REACHES: a bare __doc__ keeps the module's, not a def's; a SHOWN one none"
+      "⭐ backlog #807 (a): a path mentioned ONLY in a module or function docstring or a comment is not named"
     ]
   },
   {
-    "name": "backlog #807 r1 M11: a bare __doc__ read keeps EVERY docstring, a def's too",
+    "name": "backlog #807 r2 M8: _code_text ignores the docstring-read signal, so a runtime docstring is blanked (toward FEWER)",
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "(ast.Module, ast.ClassDef) if all(",
-        "(ast.AST,) if all("
+        "    if keep_docs or _reads_docstrings(tree, docs):",
+        "    if keep_docs:"
       ]
     ],
     "expect": [
-      "...but a read keeps only what it REACHES: a bare __doc__ keeps the module's, not a def's; a SHOWN one none"
+      "⭐ backlog #807 r1 H1: a module whose code READS __doc__ keeps its docstring — it still names the path"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M12: a DOC_READ_NAMES word (inspect, getmembers, __dict__) is no FOREIGN signal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "foreign = bool(words & DOC_READ_NAMES - {\"__doc__\"} or bare",
+        "foreign = bool(bare"
+      ]
+    ],
+    "expect": [
+      "r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M13: a bare vars/exec/eval/compile reads only this module's, not any object's",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "or bare & DOC_FOREIGN_BUILTINS or captures",
+        "or captures"
+      ]
+    ],
+    "expect": [
+      "r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M14: a stdout CAPTURE is no FOREIGN signal, so it cannot read back what another module printed",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "or captures or readback\n",
+        "or readback\n"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M15: a parser's stored text read back (format_help, .description) is no FOREIGN signal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    readback = bool((words | strs) & DOC_ARGPARSE_READBACK)",
+        "    readback = False"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M16: importing the name __doc__ (`from m import __doc__`) is no signal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                   or \"__doc__\" in import_words or strs",
+        "                   or strs"
+      ]
+    ],
+    "expect": [
+      "r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M17: a string EQUAL to a read name (`import_module(\"inspect\")`) is no signal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "or strs & DOC_READ_NAMES\n",
+        "or False\n"
+      ]
+    ],
+    "expect": [
+      "r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M18: a string HOLDING __doc__ is no signal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "any(\"__doc__\" in s or s.endswith(\"doc__\") for s in strs)",
+        "any(False or s.endswith(\"doc__\") for s in strs)"
+      ]
+    ],
+    "expect": [
+      "r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M19: a string ENDING doc__ (`endswith(\"doc__\")`) is no signal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "or s.endswith(\"doc__\") for s in strs)",
+        "or False for s in strs)"
+      ]
+    ],
+    "expect": [
+      "r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M20: a bare globals/locals/__import__ is no LOCAL signal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    local = bool(bare & DOC_READ_BUILTINS)",
+        "    local = False"
+      ]
+    ],
+    "expect": [
+      "...a bare `globals`/`locals`/`__import__` or `__doc__` reads only this module's"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M21: a getattr/attrgetter with a NON-constant attribute is no signal",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "name_of(n) in DOC_GETATTRS and id(n) not in calls_ok:",
+        "name_of(n) in DOC_GETATTRS and False:"
+      ]
+    ],
+    "expect": [
+      "r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M22: a getattr with CONSTANT attribute names is a signal too (the exemption gone)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                if attrs and all(isinstance(a, ast.Constant)",
+        "                if False and all(isinstance(a, ast.Constant)"
+      ]
+    ],
+    "expect": [
+      "...and a constant getattr, `globals()[\"K\"]`, `__import__(\"m\")` or `re.compile` reads nothing"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M23: __import__ of a CONSTANT module name is a signal too (the exemption gone)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                    and isinstance(n.args[0], ast.Constant)):",
+        "                    and False):"
+      ]
+    ],
+    "expect": [
+      "...and a constant getattr, `globals()[\"K\"]`, `__import__(\"m\")` or `re.compile` reads nothing"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M24: globals()[\"K\"] with a CONSTANT key is a signal too (the exemption gone)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                and isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str)):",
+        "                and False):"
+      ]
+    ],
+    "expect": [
+      "...and a constant getattr, `globals()[\"K\"]`, `__import__(\"m\")` or `re.compile` reads nothing"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M25: an attribute .__doc__ reads only this module's, not any object's",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        elif isinstance(n, ast.Attribute) and n.attr == \"__doc__\":\n            foreign = True",
+        "        elif isinstance(n, ast.Attribute) and n.attr == \"__doc__\":\n            local = True"
+      ]
+    ],
+    "expect": [
+      "r2: each deny-list signal is a READ — a name, an attribute, an import, a string, a non-constant getattr"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M26: a bare __doc__ read is no signal at all",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "            local = True                          # this module's",
+        "            pass                                  # this module's"
+      ]
+    ],
+    "expect": [
+      "...a bare `globals`/`locals`/`__import__` or `__doc__` reads only this module's"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M27: select_manifests never keeps the docstrings another module of the process can reach",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "for m in _introspected(mods, code)}",
+        "for m in ()}"
+      ]
+    ],
+    "expect": [
+      "⭐ r2: a read in ANOTHER module of the same process (`fn.__doc__` in a helper) keeps the caller's docstrings"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M28: _introspected counts a LOCAL reader as one that reaches the whole process",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "if _doc_reader(s) == DOC_READ_FOREIGN}",
+        "if _doc_reader(s)}"
+      ]
+    ],
+    "expect": [
+      "...while a LOCAL read (a bare __doc__) in that helper keeps only the helper's own"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M29: print(__doc__) is no longer exempt, so a docstring only printed keeps naming",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                shown |= {id(a) for a in n.args if is_doc(a)}",
+        "                shown |= set()"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M30: ArgumentParser(description=__doc__) is no longer exempt",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                shown |= {id(k.value) for k in n.keywords if k.arg in DOC_DISPLAY_KEYWORDS and is_doc(k.value)}",
+        "                shown |= {0}"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M31: print(__doc__, file=f) is exempt too, though the file can be read back",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                    and not any(k.arg in (None, \"file\") for k in n.keywords)):",
+        "                    and True):"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M32: a module that DEFINES print keeps the print exemption",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    printing = not captures and \"print\" not in defined",
+        "    printing = not captures"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M33: a module that defines or imports an ArgumentParser of its own keeps the argparse exemption",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "parsing = printing and not readback and not defined & DOC_DISPLAY_CALLS",
+        "parsing = printing and not readback"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M34: `from argparse import ArgumentParser` counts as a rebinding, so argparse's own name loses the exemption",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "                        if a.asname or getattr(n, \"module\", None) != \"argparse\"}",
+        "                        if True}"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M35: an assignment to .stdout is no capture",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "n.attr == \"stdout\" and not isinstance(n.ctx, ast.Load)",
+        "n.attr == \"stdout\" and False"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
+    ]
+  },
+  {
+    "name": "backlog #807 r2 M36: a string naming stdout (`patch(\"sys.stdout\")`) is no capture",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "or any(\"stdout\" in s for s in strs)",
+        "or any(False for s in strs)"
+      ]
+    ],
+    "expect": [
+      "r2: a SHOWN __doc__ is no read — until the module could read the shown text back"
     ]
   }
 ]
