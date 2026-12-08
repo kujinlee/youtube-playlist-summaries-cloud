@@ -2848,7 +2848,17 @@ EXPECTED_MUTATIONS = {
     # announcement / any card excusing the stop (D2, D3, D6), the old block message and a dropped second out (D5),
     # a malformed `__typename` read past (r3 Cm1, D7), a signal asked before the order's allows (D8). Three
     # surviving anchors re-bound to the same intent (the two prose-question mutants, the question-teaching one).
-    "scripts/check-idle-stop.py": 83,  # 79 -> 83 (backlog #751, PR #652 r3 Claude Y1/Y2: the handler narrowed, the line built outside the try, a short write undetected, its torn bytes left; the "never written" mutation re-bound to the new write line, same intent); 72 -> 79 (backlog #750 r2 Codex: LOCK_NB, the lock deadline, rotated-away, mid-rotation missing, the moving-path deadline, the reopen through _open_log, the old fd held until the new one is open); 65 -> 72 (backlog #750 r1: surrogate, FIFO, not-regular, parser reason, PR placeholder, 0600, rule names); 61 -> 65 (backlog #750: the decision log — written, live-only, a failed write said, rotation)
+    # backlog #848 r1 fold (2026-12-06): 96 -> 97. A heartbeat replaces command-text coverage, so seven command-
+    # text mutations retire (any entry type, non-string command, self-test a watcher, --from-ledger covers nothing,
+    # relative name, watched builder still blocked, ledger problem blocks with a watchdog live) and two re-bind;
+    # eight are added: H1 prefix cover, L2 ledger spelling vs realpath, H3 a heartbeat excusing an unread ledger,
+    # unreadable heartbeats covering everything, H4 a deadline started late / no deadline, no heartbeat read, and
+    # H3 advice recommending --from-ledger.
+    # backlog #848 r2 fold (2026-12-06): 97 -> 102 (+5; six re-bound to the new coverage line and the hook's
+    # heartbeat deadline). M1 no live agent named to the ledger pass / a teammate id read whole / a worktree-less
+    # builder covered by realpath('') / the NOT WATCHABLE repair dropped from the message; H2 the hook's heartbeat
+    # read given no deadline.
+    "scripts/check-idle-stop.py": 102,  # 83 -> 96 (backlog #848: the watch rule never asked, a teammate not an agent, a finished agent live, any entry type / a non-string command / the self-test a watcher, --from-ledger covering nothing, a relative name covering nothing, a watched builder still blocked, a ledger problem blocking past a watchdog or never blocking, a raising ledger pass read as no builders, main never reading the ledger); 79 -> 83 (backlog #751, PR #652 r3 Claude Y1/Y2: the handler narrowed, the line built outside the try, a short write undetected, its torn bytes left; the "never written" mutation re-bound to the new write line, same intent); 72 -> 79 (backlog #750 r2 Codex: LOCK_NB, the lock deadline, rotated-away, mid-rotation missing, the moving-path deadline, the reopen through _open_log, the old fd held until the new one is open); 65 -> 72 (backlog #750 r1: surrogate, FIFO, not-regular, parser reason, PR placeholder, 0600, rule names); 61 -> 65 (backlog #750: the decision log — written, live-only, a failed write said, rotation)
     # backlog #657 (2026-11-16): the agent watchdog, pinned in the commit that creates it. 43: the argument rules
     # (10, the 270 s floor and its identity with `check-agent-long-call.LIMIT_S` among them), the git directory (4),
     # what counts as activity (12: files, directories, the three git files, the three excluded directories, the
@@ -2877,7 +2887,34 @@ EXPECTED_MUTATIONS = {
     # two polls, which no git operation does, so the class case cannot witness it.
     # ⟳ 2026-11-20, backlog #672: 70 -> 73, none retired. Three new: newest_change_ns returning the OLDEST time,
     # QUIET_MIN drifting from the checklist's armed window, a missing worktree read as time 0 instead of CANNOT RUN.
-    "scripts/agent-watchdog.py": 73,
+    # ⟳ 2026-12-06, backlog #848: 73 -> 87, none retired. Fourteen new, over inflight_builders / git_dirty /
+    # ledger_builders / --from-ledger: uncommitted changes ignored, the window's edge, a clean quiet worktree in
+    # flight, a gone worktree kept, an entry with no id kept, past-deadline and NOT READ builders dropped, a failing
+    # git read as clean, untracked files ignored, an unread ledger line not a problem, a relative worktree read
+    # against the cwd, --from-ledger over an unread ledger / with nothing to watch / with a repeated name.
+    # backlog #848 r1 fold (2026-12-06): 87 -> 105 (+18; seven re-bound). M2 the stale-dirty bound (none / not
+    # inclusive); H4 one deadline (an entry past it walked, discovery after it / with the full timeout, git status
+    # unclamped, a walk ignoring it); the heartbeat read (future fresh, stale, dead pid, any window, pid not its
+    # file name, watches not realpaths) and written (never removed, written once); H2 no re-read / mid-run
+    # unreadable ignored; the not-written warning repeating.
+    # backlog #848 r2 fold (2026-12-06): 105 -> 122 (+17; five re-bound: the walk's per-file deadline, the skew's
+    # lower bound, staleness, identity in place of liveness, pid vs file name). H1 the skew any size, the uid not
+    # filtered, any argv naming the script, the self-test a watchdog, a directly executed script missed, any pid
+    # passed to ps; H2 a blocking open, any file type read, an oversize beat parsed, the scan admitting any entry
+    # type / not capped, the heartbeat deadline ignored, the walk checking only per directory; M1 a worktree-less
+    # entry skipped / named only before the deadline / agents dropped by ledger_builders; M2 a moved worktree kept.
+    # backlog #848 Phase 6 build (2026-12-07): 122 -> 131 (-5 +14; four re-bound). The `ps` identity rows go with the
+    # code they mutated; the lock: the probe LOCK_EX / acquiring read as held / any OSError held / a symlink followed /
+    # any file type; held never asked / probed under a fixed name; the deadline checked once; the watchdog taking no
+    # lock / a SHARED one / never removing it / never re-taking a gone one / writing a beat without it / an
+    # inheritable descriptor. Re-bound: a dead pid's beat covers (lock file merely present), the beat never removed,
+    # any file type read (the shared open helper), the read ignoring its deadline (renamed case).
+    # backlog #848 r4 fold R4-1 (2026-12-07): 131 -> 133 (+2). A reused pid: the stale <pid>.json not removed before
+    # the lock is taken; a failure removing it swallowed and the lock taken anyway.
+    # backlog #848 r5 fold R5-BLOCKER1 (2026-12-07): 133 -> 135 (+2; four re-bound). The reader reading the heartbeat
+    # BEFORE probing the lock; a non-ASCII digit stem scanned (int() would raise). Re-bound to the probe-first loop:
+    # a dead pid's heartbeat covers, the pid/name match dropped, held never asked, probed under a fixed name.
+    "scripts/agent-watchdog.py": 135,
     # The publishability scan (marketplace-inventory plan Tasks 8-12, spec §5). Pinned in the commit that creates it
     # (Task 8, 2026-11-17): 17 — the file set (emptied, substituted member, count, symlinks, undeclared, coordinates,
     # absent file, outside the repository), the CANNOT RUN entry's shape, measured_at, and the CLI's exits.

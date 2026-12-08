@@ -14,6 +14,10 @@ THE DECISION, for a Stop payload (the first that applies wins):
     allow        the payload has a non-empty top-level `agent_id`: a subagent's stop, not the orchestrator's
     allow        a usage stop: the weekly pace is REFUSE (`check-usage-pace.evaluate`, the one owner of that
                  line) or the five-hour block is at its 100% limit
+    BLOCK        (watch, backlog #848) a LIVE background AGENT is listed (`type` subagent or teammate), and an
+                 in-flight builder of the ledger has no FRESH watchdog HEARTBEAT naming its worktree's realpath
+                 exactly — or the ledger could not be read whole (whatever any heartbeat says). The message is the
+                 one-line arm command, or, over an unread ledger, the repair and a by-name arm command.
     allow        (a) the harness lists a background task whose status is LIVE (`background_tasks`)
     allow        (c) an open PR of this repo has a check that has STARTED and not finished (`gh pr list`)
     BLOCK        otherwise — and a signal that could NOT be read is "otherwise": the reason names it
@@ -48,11 +52,30 @@ So (a) is the harness's own list — no process table or `tasks/*.output` scan. 
 (`running`, `pending`) counts; a missing, unknown or finished one is not running work. The payload's
 `session_crons` are NOT counted: a recurring daily wake is always scheduled (the 02:24 turn had `e7eb68e8`), so
 counting it would make this guard allow every stop.
-  A FINISHED AGENT LEAVES THE LIST (r1 CM3, measured 2026-11-16 05:07, Claude Code 2.1.323, `claude -p` with
-agent teams on): a named background Agent was `{"type": "subagent", "status": "running"}` in its own SubagentStop
-payload, and the session's Stop payload 49 s later carried `background_tasks: []`. ⚠ That is headless mode; an
-interactive session's `in_process_teammate` entry was NOT captured, and one that stayed `running` while idle
-would count here as running work.
+  A FINISHED AGENT LEAVES THE LIST — IN HEADLESS MODE ONLY (r1 CM3, measured 2026-11-16 05:07, Claude Code
+2.1.323, `claude -p` with agent teams on): a named background Agent was `{"type": "subagent", "status":
+"running"}` in its own SubagentStop payload, and the session's Stop payload 49 s later carried
+`background_tasks: []`.
+  ⟳ AN INTERACTIVE SESSION'S AGENTS NEVER LEAVE IT (backlog #848, measured 2026-12-06 from this hook's own log,
+`~/.claude/idle-stop-log.jsonl`): each agent is `{"type": "teammate", "status": "running"}` whether it is
+building, idle or finished hours ago — the 13:45 allow listed 89 of them, and the rotated log holds 17,025 such
+observations over 269 decisions. So (a) is satisfied by ANY teammate, forever: at 13:44 it excused a stop while a
+builder sat idle for 5 h 26 min, waiting to "be woken" by a file. The payload cannot tell an idle agent from a
+working one, so the watch rule reads evidence the hook CAN read — the in-flight ledger's declared worktrees
+(uncommitted changes, or a change in the last 30 min: `agent-watchdog.inflight_builders`) — and demands a
+watcher that WILL wake the session. ⟳ r1 (`docs/reviews/coordinator/fix-848-stop-needs-agent-watch-r1-
+coordinator.md`): the watcher is no longer read from a background shell's COMMAND TEXT (a `printf` of it passed,
+`build-x-r2` covered `build-x` by prefix, `--from-ledger` was taken to cover builders it never read, and a 1440-
+minute watchdog counted). Each running `agent-watchdog.py` REWRITES a heartbeat `<git common dir>/agent-watchdog/
+<pid>.json` at every poll — {pid, quiet_min, watches: realpaths, updated_at} — and a builder is covered only by a
+heartbeat that is FRESH (within agent-watchdog's BEAT_FRESH_S = 3 polls, 180 s), whose `<pid>.lock` beside it is
+HELD (⟳ Phase 6: the watchdog holds an exclusive flock on it for its life; the kernel drops it when the watchdog
+dies), whose window is at most QUIET_MIN (30 min), and whose `watches` holds the builder's realpath EXACTLY
+(`fresh_watches`). The lock answers "alive"; updated_at answers "polling"; watches answers "watching what". No fact
+about a process is read from text. A
+`--from-ledger` watchdog re-reads the ledger every poll, so a builder declared after it armed is named in its next
+heartbeat. The ledger is read ONLY when an agent is live, and only to BLOCK; a heartbeat only lifts the watch
+rule's block, never buys an allow past (a)/(c), so neither agent-written file can excuse a stop (option D holds).
 
 THERE IS NO (b) — THE BUILDER-WORKTREE RECENCY SIGNAL WAS REMOVED (r4 XB1, 2026-11-16:
 `docs/reviews/coordinator/idle-stop-guard-r4-coordinator.md`). It allowed a stop when a file under
@@ -64,7 +87,14 @@ CM3), and a builder (a) does not list is one that finished or one another sessio
 are kept so the review history still reads; it also dissolved backlog #664 (one `touch` allowed a stop).
 
 THE SIGNALS COST: (a) nothing (the payload); (c) one `gh` call, ~0.6 s, bounded by GH_TIMEOUT_S, and only made
-when (a) found nothing. The transcript is never opened, so a FIFO
+when (a) found nothing; (watch) one ledger read and a `git status` + walk per declared worktree that exists,
+only when an agent is live — 0.58 s over the real ledger on 2026-12-06, bounded by ONE deadline (r1 H4) started
+at `main()`'s first line: agent-watchdog's LEDGER_BUDGET_S (4 s) covers main-checkout discovery (each git call
+gets only the time left, never session-state's 21 s), every `git status` and every walk (checked inside it). Past
+it, discovery is a problem and every builder left is NOT MEASURED — the stop BLOCKS once (continuation passes).
+The heartbeat read (r2 H2) shares that SAME deadline: a capped scan, non-blocking reads, and one non-blocking lock
+probe per heartbeat — it adds nothing to the sum.
+Worst case 4 s + 1 s DRAIN + GH_TIMEOUT_S 3 s = 8 s, under the Stop hook's 10 s (`.claude/settings.json`). The transcript is never opened, so a FIFO
 named as `transcript_path` cannot hold the hook.
 
 ⚠ BOUNDS, stated.
@@ -81,24 +111,42 @@ named as `transcript_path` cannot hold the hook.
   * A background job that only WAITS (a poller, a `sleep` loop) counts as running: it will wake the session.
   * THE USAGE CACHE CAN STILL BE FORGED: it is a file the agent can write (backlog #665). That requires faking a
     usage stop, not declaring a wait.
-  * (a) ⚠ the interactive `in_process_teammate` entry is not captured (above): one that stayed `running` while
-    idle would over-ALLOW. It can never block a real builder.
+  * (a) still over-ALLOWS for an agent the ledger does not declare with a worktree: an interactive teammate
+    stays `running` forever (above), so an UNREGISTERED idle builder still excuses a stop. Registering every
+    builder with `session-state.py --add --worktree` is what lets the watch rule see it.
+  * (watch) a ledger entry whose worktree is dirty but whose builder FINISHED (or belongs to another session)
+    blocks once per turn until a watchdog is armed or the entry is closed (`--done`); the block names it.
+  * (watch) a heartbeat is a file in the git dir, and it covers only while the `<pid>.lock` beside it is HELD
+    (Phase 6) — so a crashed watchdog's heartbeat, or one naming a reused pid, covers nothing. The threat is
+    accident, not an adversary: a process of this user that deliberately holds a lock and writes a heartbeat is
+    counted (forgery, like the usage cache's, backlog #665), and a holder alive but not polling covers until its
+    heartbeat is BEAT_FRESH_S old. Another session's watchdog of the same repository covers this session's builder
+    too — it will wake THAT session.
+  * (watch) r2 M1: a ledger entry that declares NO worktree is a builder only when a LIVE agent bears its id (a
+    teammate's name before `@`, or an entry's `name`): then the stop BLOCKS once naming it NOT WATCHABLE and the
+    repair (`session-state.py --set-worktree`) — it is not merely "uncovered", because no watchdog CAN cover it.
+    A subagent's random id matches no entry, so a worktree-less subagent builder is not seen.
+  * (watch) a DIRTY worktree untouched for STALE_DIRTY_S (24 h, agent-watchdog) is abandoned, not in flight (r1
+    M2): a builder held longer than a day by a wait is not seen.
 
     python3 scripts/check-idle-stop.py --hook < payload.json
-    python3 scripts/check-idle-stop.py --self-test  # 79 cases
+    python3 scripts/check-idle-stop.py --self-test  # 113 cases
 
 EXIT CODES: `--hook` 0 = allowed (silent) · 2 = BLOCKED (the reason on stderr, which Claude reads) · 1 = allowed,
 NOT CHECKED (the warning on stderr, which the human reads).
 
 FAILS IF: a stop with no LIVE background task, no started CI check and no usage stop is ALLOWED on its first
 attempt — including when a signal could not be read, and whatever a marker file, the transcript or a file in a
-builder worktree says; or a stop with any one of those is BLOCKED.
+builder worktree says; or a stop with any one of those is BLOCKED — EXCEPT (backlog #848) that a stop with a
+live background agent and an in-flight ledger builder that no fresh watchdog heartbeat names exactly (or a
+ledger that could not be read whole) must be BLOCKED on its first attempt, and is the failure if it is allowed.
 """
 from __future__ import annotations
 
 import importlib.util
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -111,6 +159,9 @@ LIVE = frozenset({"running", "pending"})
 STARTED_RUN = frozenset({"QUEUED", "IN_PROGRESS", "PENDING"})
 STARTED_STATE = frozenset({"PENDING"})
 ALLOW, BLOCK, NOT_CHECKED = "allow", "block", "not checked"
+
+AGENT_TYPES = frozenset({"subagent", "teammate"})   # backlog #848: the `type`s of a background AGENT entry
+ARM = "python3 scripts/agent-watchdog.py 30 --from-ledger"
 
 _spec = importlib.util.spec_from_file_location("check_usage_pace", ROOT / "scripts" / "check-usage-pace.py")
 _pace = importlib.util.module_from_spec(_spec)
@@ -192,9 +243,69 @@ def pending_ci(rc: int, out: str) -> list[int] | None:
     return pending
 
 
-def decide(doc: object, now: float, cache_text: str | None, gh) -> tuple[str, str]:
+def live_agents(doc: dict) -> list[dict]:
+    """backlog #848: the LIVE entries that are background AGENTS (`subagent`, or an interactive `teammate`)."""
+    return [t for t in _live(doc) or [] if str(t.get("type", "")).lower() in AGENT_TYPES]
+
+
+def agent_names(doc: dict) -> frozenset:
+    """backlog #848 r2 M1: the NAMES the live agents bear in the ledger's id space — a teammate's id before its
+    `@team`, and an entry's own `name` field. A subagent's random id names no ledger entry (a stated bound)."""
+    names = set()
+    for t in live_agents(doc):
+        for v in (str(t.get("id", "")).split("@", 1)[0], t.get("name")):
+            if isinstance(v, str) and v.strip():
+                names.add(v.strip())
+    return frozenset(names)
+
+
+def _unwatched(builders, beats) -> tuple[list[tuple[str, str, str]], str | None]:
+    """backlog #848: (the in-flight builders NO fresh heartbeat covers, a problem or None). Asked only when a live
+    agent is listed. `builders` is a zero-argument callable returning `ledger_builders`' answer; ANY exception it
+    raises is a problem (NOT READ), never a crash and never an allow. `beats` maps the main checkout to the set of
+    worktree REALPATHS that fresh watchdog heartbeats name (`agent-watchdog.fresh_watches`); a builder is covered
+    only when its own realpath is in that set EXACTLY (r1 H1: never a prefix; r1 L3: path spellings agree); a
+    NOT WATCHABLE builder (no worktree, r2 M1) is never covered. A `beats` that raises covers nothing. ⛔ A problem is returned whatever the heartbeats say (r1 H3): an unread
+    ledger line may be the builder nobody watches, and no watchdog can say it watches what nobody could read."""
+    try:
+        found, main, problem = builders()
+    except Exception as exc:  # noqa: BLE001 - NOT READ is named, and it can only block, never wedge (stop_hook_active)
+        found, main, problem = [], "", f"the in-flight ledger was NOT READ ({type(exc).__name__}: {str(exc)[:120]})"
+    try:
+        covered = beats(main)
+    except Exception:  # noqa: BLE001 - heartbeats that cannot be read cover nothing; that can only block
+        covered = set()
+    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], problem
+
+
+def watch_message(found: list, problem: str | None) -> str:
+    """The watch rule's refusal. ⛔ Its advice must WORK on the ledger it read (r1 H3): over an unread ledger
+    `--from-ledger` exits CANNOT RUN, so it names the repair, and watches by NAME for the builders it could read."""
+    head = "⛔ IDLE STOP REFUSED (backlog #848): a background agent is live, and "
+    stall = " A subagent that goes idle wakes no one; a stop now leaves it stalled unseen (12-06: 5 h 26 min)."
+    ids = ", ".join(b[0] for b in found)
+    blind = [b[0] for b in found if not b[1]]
+    nowt = (f" NOT WATCHABLE: {', '.join(blind)} — a live agent bears the id, and its ledger entry declares no "
+            "worktree, so no watchdog can watch it. DO: python3 scripts/session-state.py --set-worktree <ID> <PATH>, "
+            "then arm the watchdog." if blind else "")
+    if problem:
+        named = " ".join(shlex.quote(f"{b[0]}={b[1]}") for b in found if b[1])
+        return (head + f"the in-flight ledger could not be read whole ({problem}). An unread line may be a builder "
+                "nobody watches, and no watchdog excuses it: `--from-ledger` exits CANNOT RUN on this ledger." + stall
+                + " DO: repair or remove the unreadable line(s) of the ledger named above"
+                + (f"; and the builder(s) it could read ({ids}) have no live watchdog — arm one by NAME as a "
+                   f"BACKGROUND Bash job (run_in_background): python3 scripts/agent-watchdog.py 30 {named}"
+                   if named else "") + "." + nowt)
+    return (head + f"the in-flight builder(s) {ids} — uncommitted changes or a recent change in a declared "
+            "worktree, or a live agent's entry with none — have no live watchdog (no fresh heartbeat names its "
+            "worktree)." + stall + nowt + " DO ONE: (1) arm "
+            f"the watchdog as a BACKGROUND Bash job (run_in_background): {ARM}  — or (2) if a builder is finished, "
+            "close its ledger entry: python3 scripts/session-state.py --done <ID>.")
+
+
+def decide(doc: object, now: float, cache_text: str | None, gh, builders=None, beats=None) -> tuple[str, str]:
     """(verdict, message) — `decide_why` without the reason."""
-    verdict, message, _why = decide_why(doc, now, cache_text, gh)
+    verdict, message, _why = decide_why(doc, now, cache_text, gh, builders, beats)
     return verdict, message
 
 
@@ -203,18 +314,22 @@ def live_entries(doc: dict) -> list[dict]:
     return [{k: str(t.get(k, ""))[:80] for k in ("id", "type", "status", "description")} for t in _live(doc) or []]
 
 
-def decide_why(doc: object, now: float, cache_text: str | None, gh) -> tuple[str, str, dict]:
+def decide_why(doc: object, now: float, cache_text: str | None, gh, builders=None,
+               beats=None) -> tuple[str, str, dict]:
     """(verdict, message, why). `why` names the rule that decided and, for (a), the excusing entries — backlog
     #750: two promise-only stops were ALLOWED on 2026-11-27 and nothing recorded which entry excused them."""
-    verdict, message, why = _decide(doc, now, cache_text, gh)
+    verdict, message, why = _decide(doc, now, cache_text, gh, builders, beats)
     if why.get("rule") == "a" and isinstance(doc, dict):
         why = {**why, "tasks": live_entries(doc)}
     return verdict, message, why
 
 
-def _decide(doc: object, now: float, cache_text: str | None, gh) -> tuple[str, str, dict]:
+def _decide(doc: object, now: float, cache_text: str | None, gh, builders=None,
+            beats=None) -> tuple[str, str, dict]:
     """(verdict, message, why). `gh` is a zero-argument callable returning `run_gh`'s (rc, text), called only when
-    (a) found nothing. EVERY ALLOW here reads state the stopping agent did not author: the payload's harness
+    (a) found nothing. `builders` (backlog #848) is a zero-argument callable returning `ledger_builders`'
+    (builders, main checkout, problem), called only when a live AGENT is listed; None reads no ledger. `beats` maps
+    that main checkout to the worktree realpaths fresh watchdog heartbeats cover; None covers nothing. EVERY ALLOW here reads state the stopping agent did not author: the payload's harness
     fields, the usage cache, `gh`. Nothing the agent wrote or caused — its prose, a transcript, a marker file, a
     file in a worktree — is read."""
     if not isinstance(doc, dict):
@@ -226,6 +341,10 @@ def _decide(doc: object, now: float, cache_text: str | None, gh) -> tuple[str, s
         return ALLOW, "", {"rule": "subagent"}
     if usage_stop(cache_text, now):
         return ALLOW, "", {"rule": "usage"}
+    if builders is not None and live_agents(doc):
+        found, problem = _unwatched(builders, beats if beats is not None else (lambda _main: set()))
+        if found or problem:
+            return BLOCK, watch_message(found, problem), {"rule": "watch", "builders": [b[0] for b in found]}
     unseen = []
     tasks = running_tasks(doc)
     if tasks:
@@ -345,7 +464,12 @@ def log_decision(path: str, doc: object, verdict: str, why: dict, now: float) ->
 
 
 def main(argv: list[str] | None = None, stdin_bytes: bytes | None = None, now: float | None = None,
-         home: str | None = None, root: str | None = None, gh=None) -> int:
+         home: str | None = None, root: str | None = None, gh=None, builders=None, beats=None,
+         clock=time.monotonic) -> int:
+    """`builders`/`beats` (injectable) default to agent-watchdog's `ledger_builders` and `fresh_watches`. ⛔ r1 H4:
+    the ledger pass's ONE deadline starts HERE, on `clock`, before stdin is read — the whole pass (discovery, every
+    `git status`, every walk) gets LEDGER_BUDGET_S from this line, never a fresh budget of its own."""
+    started = clock()
     argv = sys.argv[1:] if argv is None else argv
     if argv != ["--hook"]:
         print("usage: check-idle-stop.py --hook < payload  |  --self-test", file=sys.stderr)
@@ -358,7 +482,16 @@ def main(argv: list[str] | None = None, stdin_bytes: bytes | None = None, now: f
     home = os.path.expanduser("~") if home is None else home
     cache_path = os.path.join(home, ".claude", ".rate-limits.json")
     cache_text, _ = _pace.read_regular(cache_path, _pace.CACHE_MAX_BYTES)
-    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh)
+    wd = _watchdog
+    if builders is None:
+        def builders():
+            return wd().ledger_builders(root, now, started + wd().LEDGER_BUDGET_S, clock,
+                                        agents=agent_names(doc))
+    if beats is None:
+        def beats(main_dir):
+            return wd().fresh_watches(wd().beat_dir(main_dir), now, started + wd().LEDGER_BUDGET_S, clock)
+    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh,
+                                       builders, beats)
     log_decision(os.path.join(home, ".claude", LOG_NAME), doc, verdict, why, now)
     if verdict == BLOCK:
         print(message, file=sys.stderr)
@@ -371,6 +504,18 @@ def main(argv: list[str] | None = None, stdin_bytes: bytes | None = None, now: f
 
 
 sys.path.insert(0, str(ROOT / "scripts"))
+
+
+def _watchdog():
+    """`agent-watchdog.py`, imported by path ONLY when a live agent is listed — it owns `ledger_builders`, the one
+    rule shared with `--from-ledger`, so the hook demands a watcher over exactly the set that command watches."""
+    name = "agent_watchdog"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / "agent-watchdog.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
 
 
 def _self_test() -> int:
@@ -1001,48 +1146,305 @@ def _self_test_body() -> int:
          "next decision is a whole JSON line right after the old one",
          (said(got), after, [r["rule"] for r in logged(wh)]), ((2, True, False), 2, ["old", "block"]))
 
-    # ── END TO END: the launcher, the real `run_gh`, a stub `gh` on PATH ─────────────────────────────────────────────
-    e2e = os.path.join(tmp, "e2e")
-    os.makedirs(os.path.join(e2e, ".claude", "hooks"))
-    os.makedirs(os.path.join(e2e, "scripts"))
-    shutil.copy(ROOT / ".claude" / "hooks" / "check-idle-stop.sh", os.path.join(e2e, ".claude", "hooks"))
-    for dep in (Path(__file__).name, "check-usage-pace.py", "bounded_read.py"):
-        shutil.copy(Path(__file__).resolve().parent / dep, os.path.join(e2e, "scripts"))
-    subprocess.run(["git", "init", "-q", e2e], check=True)
-    bindir = os.path.join(tmp, "bin")
-    os.makedirs(bindir)
+    # ── backlog #848: A LIVE AGENT IS NOT A WATCHER — the 12-06 13:44 stop replayed ──────────────────────────────────
+    # MEASURED 12-06: an interactive session lists every teammate as `type: teammate, status: running` and never
+    # drops one (89 such entries at the 13:45 allow), so (a) alone excused a stop over a builder idle for 5 h 26 min.
+    # Each world here is built in the case; `builders` is the injected answer of the ledger pass.
+    mate = [{"id": "build-811-s1b-t11@s", "type": "teammate", "status": "running", "description": "build"}]
+    # r1: a background shell RUNNING the watchdog command is no longer cover — only a fresh heartbeat is. These two
+    # shells are the reviewers' probes: the real command, and a `printf` of its text (r1 H1 forged cover).
+    wd_from = [{"id": "bwd1", "type": "shell", "status": "running", "description": "Watch builders",
+                "command": "python3 scripts/agent-watchdog.py 30 --from-ledger"}]
+    printf = [{**wd_from[0], "id": "bwd2", "command": "printf 'python3 scripts/agent-watchdog.py 30 --from-ledger'"}]
+    WT = "/m/.claude/worktrees/build-811-s1b-t11"
+    B848 = ([("build-811-s1b-t11", WT, "uncommitted changes")], "/m", None)
+    asked = []
+    mains = []
 
-    def launcher(doc, gh_rc=0, gh_out=DONE_CI):
-        Path(bindir, "gh").write_text(f"#!/bin/sh\ncat <<'JSON'\n{gh_out}\nJSON\necho 'stub gh says no' >&2\n"
-                                      f"exit {gh_rc}\n")
-        os.chmod(os.path.join(bindir, "gh"), 0o755)
-        env = {**os.environ, "HOME": os.path.join(tmp, "e2e-home"), "PATH": bindir + os.pathsep + os.environ["PATH"]}
-        p = subprocess.run(["bash", os.path.join(e2e, ".claude", "hooks", "check-idle-stop.sh")], env=env,
-                           input=json.dumps(doc), capture_output=True, text=True, timeout=30)
-        return p.returncode, p.stderr
+    def bl(ans=B848):
+        def f():
+            asked.append(1)
+            if isinstance(ans, Exception):
+                raise ans
+            return ans
+        return f
 
-    rc, err = launcher(payload(T0229))
-    case("⭐ END TO END: `.claude/hooks/check-idle-stop.sh` on the 02:29 replay, a stub `gh` on PATH answering "
-         "'no pending check' → exit 2, the reason on stderr", (rc, "IDLE STOP REFUSED" in err), (2, True))
-    case("END TO END: the same launcher with a running job in the payload exits 0, silent",
-         launcher(payload(T0229, shell)), (0, ""))
-    rc, err = launcher(payload(T0229), gh_rc=1)
-    case("⭐ END TO END: the real `run_gh` over a `gh` that exits 1 → exit 2, naming (c) and gh's own stderr",
-         (rc, "(c)" in err, "stub gh says no" in err), (2, True, True))
-    rc, err = launcher(payload(T0229), gh_out=pend)
-    case("END TO END: the real `run_gh` over a `gh` that lists a pending check → exit 0", (rc, err), (0, ""))
-    # ── run_gh itself: a `gh` that cannot start, and one that does not answer in time ────────────────────────────────
-    case("run_gh in a directory that does not exist is (-1, why), not a crash",
-         tr(lambda: run_gh(os.path.join(tmp, "no-such-dir"))), (-1, "gh could not run (FileNotFoundError)"))
-    Path(bindir, "gh").write_text("#!/bin/sh\nexec sleep 5\n")
-    old_path = os.environ["PATH"]
-    os.environ["PATH"] = bindir + os.pathsep + old_path
+    def cover(*paths):
+        def f(main_dir):
+            mains.append(main_dir)
+            if paths and isinstance(paths[0], Exception):
+                raise paths[0]
+            return {os.path.realpath(x) for x in paths}
+        return f
+
+    def vb(doc, ans=B848, gh=None, cache_text=None, beats=None):
+        try:
+            return decide_why(doc, NOW, cache(60) if cache_text is None else cache_text, gh or gh_says(),
+                              builders=bl(ans), beats=beats or cover())
+        except Exception as exc:  # noqa: BLE001 - the raise IS the observation
+            return f"raised {type(exc).__name__}: {exc}", "", {}
+
+    verdict, msg, why = vb(payload(T0229, mate))
+    case("⭐ #848 replay 13:44: a running teammate, the ledger's builder has uncommitted changes, NO watchdog → BLOCK, "
+         "naming the builder and the one-line arm command",
+         (verdict, "build-811-s1b-t11" in msg, "agent-watchdog.py 30 --from-ledger" in msg, why.get("rule")),
+         (BLOCK, True, True, "watch"))
+    case("⭐ #848 identity: the SAME stop with no in-flight builder in the ledger → ALLOW by (a), as before",
+         vb(payload(T0229, mate), ([], "/m", None))[0], ALLOW)
+    mains.clear()
+    case("⭐ #848 r1: the same stop with a FRESH heartbeat naming the builder's worktree → ALLOW, and the heartbeats "
+         "asked are the ledger's main checkout's",
+         (vb(payload(T0229, mate), beats=cover(WT))[0], mains), (ALLOW, ["/m"]))
+    case("⭐ #848 r1 H1 probes: a live shell running the watchdog command, or a `printf` of its text, is NOT cover "
+         "without a heartbeat → BLOCK",
+         [vb(payload(T0229, mate + wd_from))[0], vb(payload(T0229, mate + printf))[0]], [BLOCK, BLOCK])
+    case("#848 a `subagent` entry is an agent too: a pending subagent over an unwatched builder → BLOCK",
+         vb(payload(T0229, agent))[0], BLOCK)
+    case("⭐ #848 r1 H1 prefix probe: a heartbeat watching `build-x-r2` does not cover `build-x`; nor does a PARENT "
+         "directory or a child of it → BLOCK each",
+         [vb(payload(T0229, mate), ([("build-x", "/m/wt/build-x", "uncommitted changes")], "/m", None),
+             beats=cover(c))[0] for c in ("/m/wt/build-x-r2", "/m/wt", "/m/wt/build-x/src")], [BLOCK] * 3)
+    case("#848 heartbeats that cannot be read (the reader raises) cover nothing → BLOCK, never a crash",
+         vb(payload(T0229, mate), beats=cover(OSError("EACCES")))[0], BLOCK)
+    asked.clear()
+    case("⭐ #848 no live agent → the ledger is never read: a running shell alone still ALLOWS, 0 ledger reads",
+         (vb(payload(T0229, shell))[0], len(asked)), (ALLOW, 0))
+    asked.clear()
+    case("#848 a FINISHED teammate is not a live agent: the ledger is not read, and (a) finds nothing → BLOCK",
+         (vb(payload(T0229, [{**mate[0], "status": "completed"}]))[2].get("rule"), len(asked)), ("block", 0))
+    verdict, msg, why = vb(payload(T0229, mate), ([], "/m", "ledger line 4 unreadable"))
+    case("⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem "
+         "and the repair, never recommending `--from-ledger` (it exits CANNOT RUN on that ledger)",
+         (verdict, "ledger line 4 unreadable" in msg, "repair" in msg, ARM in msg, why.get("rule")),
+         (BLOCK, True, True, False, "watch"))
+    verdict, msg, why = vb(payload(T0229, mate), (B848[0], "/m", "ledger line 4 unreadable"), beats=cover("/m/x"))
+    case("⭐ #848 r1 H3 probe: the same unread ledger with an UNRELATED watchdog's heartbeat → BLOCK; the advice "
+         "watches the readable builder BY NAME (a command that runs on this ledger), never `--from-ledger`",
+         (verdict, f"agent-watchdog.py 30 build-811-s1b-t11={WT}" in msg, ARM in msg, why.get("builders")),
+         (BLOCK, True, False, ["build-811-s1b-t11"]))
+    case("⭐ #848 r1 H3: an unread ledger with a heartbeat covering EVERY builder it could read → still BLOCK",
+         vb(payload(T0229, mate), (B848[0], "/m", "ledger line 4 unreadable"), beats=cover(WT))[0], BLOCK)
+    verdict, msg, why = vb(payload(T0229, mate), RuntimeError("boom"))
+    case("⭐ #848 a ledger pass that RAISES is NOT READ → BLOCK naming it, never a crash, never an allow",
+         (verdict, "NOT READ" in msg, "boom" in msg), (BLOCK, True, True))
+    case("⭐ #848 the anti-nag rule holds: the continuation (`stop_hook_active`) of the 13:44 stop is ALLOWED, an "
+         "unread ledger's too",
+         [vb(payload(T0229, mate, stop_hook_active=True))[0],
+          vb(payload(T0229, mate, stop_hook_active=True), ([], "/m", "line 4"))[0]], [ALLOW, ALLOW])
+    case("#848 a usage stop still allows over an unwatched builder",
+         vb(payload(T0229, mate), cache_text=cache(100, at=NOW))[0], ALLOW)
+    case("#848 a started CI check does not excuse an unwatched builder: CI wakes no one when the builder idles",
+         vb(payload(T0229, mate), gh=gh_says(0, pend))[0], BLOCK)
+    two = ([B848[0][0], ("fix-9", "/m/.claude/worktrees/fix-9", "a file changed 3 min ago")], "/m", None)
+    verdict, msg, why = vb(payload(T0229, mate), two, beats=cover(WT))
+    case("⭐ #848 a heartbeat over ONE of two builders leaves the other unwatched → BLOCK naming only that one",
+         (verdict, why.get("builders"), "build-811-s1b-t11" in msg), (BLOCK, ["fix-9"], False))
+    case("#848 the default (no `builders` given) reads no ledger: decide() keeps its four-argument meaning",
+         decide(payload(T0229, mate), NOW, cache(60), gh_says())[0], ALLOW)
+    case("#848 decide() forwards `builders` and `beats`: unwatched → BLOCK; both covered → ALLOW",
+         [decide(payload(T0229, mate), NOW, cache(60), gh_says(), lambda: two)[0],
+          decide(payload(T0229, mate), NOW, cache(60), gh_says(), lambda: two,
+                 cover(WT, "/m/.claude/worktrees/fix-9"))[0]], [BLOCK, ALLOW])
+    # main() end to end over a REAL ledger, a REAL dirty worktree, and REAL heartbeat files in the repo's git dir
+    WD = _watchdog()
+    wt848 = os.path.join(tmp, "wt848")
+    subprocess.run(["git", "init", "-q", wt848], check=True)
+    # The ledger spells the worktree through a SYMLINK, so its spelling differs from the realpath on EVERY platform —
+    # on a Linux runner tmp is already real, and comparing the raw spelling survived there (backlog #848 r1 L2, CI).
+    os.symlink(tmp, os.path.join(tmp, "via-link"))
+    led848 = os.path.join(tmp, "via-link", "wt848")
+    Path(wt848, "edit.py").write_text("x = 1\n")
+    os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+    led = os.path.join(repo, ".claude", "inflight.jsonl")
+    Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": led848}) + "\n")
+    beats_dir = WD.beat_dir(repo)
     try:
-        slow = bounded(lambda: [run_gh(repo, timeout_s=0.3), run_gh(repo, timeout_s=0.31)], secs=2.5)
+        # Phase 6: a heartbeat covers only while its <pid>.lock is HELD. The self-test holds it itself, through the
+        # watchdog's own `hold_beat` on a descriptor of THIS process (a flock is per open file description, so the
+        # hook's probe — in this process or in the launcher's — is refused while it is held), and releases it in `finally`.
+        held_fds: "list[int]" = []
+
+        def release():
+            while held_fds:
+                os.close(held_fds.pop())
+
+        def beat(at=NOW, quiet_min=30, watches=None, pid=4848, d=None, lock="held"):
+            """One heartbeat file as a watchdog writes it — fresh at NOW, watching the REALPATH of wt848 (on macOS tmp
+            is /var → /private/var, so the ledger's spelling is NOT the realpath) — and its <pid>.lock: "held" (by
+            `hold_beat`, as a live watchdog holds it), "file" (present, nobody holds it: a dead watchdog's) or None.
+            The lock is taken BEFORE the heartbeat is written, the watchdog's own order: `hold_beat` removes any
+            `<pid>.json` already there (backlog #848 R4-1, a reused pid)."""
+            release()
+            d = beats_dir if d is None else d
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d)
+            if lock == "held":
+                held_fds.append(WD.hold_beat(d, pid))
+            elif lock == "file":
+                Path(d, f"{pid}.lock").write_text("")
+            Path(d, f"{pid}.json").write_text(json.dumps({
+                "pid": pid, "quiet_min": quiet_min, "updated_at": at,
+                "watches": [os.path.realpath(wt848)] if watches is None else watches}))
+
+        shutil.rmtree(beats_dir, ignore_errors=True)
+        rc, err = drive(payload(T0229, mate))
+        rows = logged(home)
+        case("⭐ #848 main: a teammate + a ledger builder with an uncommitted file → exit 2, the arm command on stderr, "
+             "and the log names rule `watch` and the builder",
+             (rc, "--from-ledger" in err, rows[-1].get("rule") if rows else None,
+              rows[-1].get("builders") if rows else None), (2, True, "watch", ["build-x"]))
+        beat()
+        covered = drive(payload(T0229, mate))
+        release()
+        case("⭐ #848 p6 main: a fresh heartbeat whose <pid>.lock is HELD and names the worktree's realpath exits 0, "
+             "silent; the same stop once the lock is released exits 2",
+             (covered, drive(payload(T0229, mate))[0]), ((0, ""), 2))
+        beat(at=NOW - WD.BEAT_FRESH_S - 1)
+        stale = drive(payload(T0229, mate))[0]
+        beat(at=NOW + WD.BEAT_FRESH_S + 1)
+        future = drive(payload(T0229, mate))[0]
+        beat(pid=4849, lock=None)
+        gone = drive(payload(T0229, mate))[0]
+        beat(quiet_min=1440)
+        day = drive(payload(T0229, mate))[0]
+        case("⭐ #848 r1 main: a heartbeat that is STALE (> BEAT_FRESH_S old), from the future, of a DEAD pid, or of a "
+             "1440-minute watchdog (r1 M1 probe) covers nothing → exit 2 each",
+             [stale, future, gone, day], [2, 2, 2, 2])
+        beat(lock="file")
+        unheld = drive(payload(T0229, mate))[0]
+        beat(at=NOW + 120)
+        ahead = drive(payload(T0229, mate))[0]
+        beat(at=NOW + WD.BEAT_SKEW_S)
+        skew = drive(payload(T0229, mate))[0]
+        case("⭐ #848 p6 main: a fresh heartbeat whose lock NOBODY holds covers nothing, nor a held one stamped 120 s in "
+             "the future → exit 2 each; held and BEAT_SKEW_S ahead still covers → exit 0",
+             [unheld, ahead, skew], [2, 2, 0])
+        Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": led848}) + "\n"
+                             + json.dumps({"id": "build-811-s1b-t11", "what": "no worktree declared"}) + "\n")
+        beat()
+        rc, err = drive(payload(T0229, mate))
+        case("⭐ #848 r2 M1: a ledger entry with NO worktree whose id is a LIVE teammate's name is NOT WATCHABLE → exit 2 "
+             "naming it and the repair (--set-worktree), though a fresh heartbeat covers every other builder",
+             (rc, "NOT WATCHABLE" in err, "build-811-s1b-t11" in err, "--set-worktree" in err), (2, True, True, True))
+        other = [{**mate[0], "id": "someone-else@s"}]
+        case("#848 r2 M1 identity: the same worktree-less entry when no live agent bears its name → exit 0 (an owner "
+             "wait or a spec entry is not a builder)", drive(payload(T0229, other))[0], 0)
+        Path(led).write_text(json.dumps({"id": "build-x", "what": "w", "worktree": led848}) + "\n")
+        blind = WD.NOT_WATCHABLE
+        case("#848 r2 M1: a NOT WATCHABLE builder (empty worktree) is never covered — not even by a heartbeat naming "
+             "the current directory, which is what realpath('') would be",
+             vb(payload(T0229, mate), ([("b", "", blind)], "/m", None), beats=cover(os.path.realpath("")))[0], BLOCK)
+        beat()
+        ticks2 = iter([0.0])
+        with contextlib.redirect_stderr(io.StringIO()) as err2:
+            rc = main(["--hook"], json.dumps(payload(T0229, mate)).encode(), NOW, home, repo, gh_says(),
+                      builders=lambda: ([("build-x", wt848, "uncommitted changes")], repo, None),
+                      clock=lambda: next(ticks2, 1e6))
+        case("⭐ #848 r2 H2: the heartbeat read shares main's ONE deadline — past it, a fresh heartbeat of a live "
+             "watchdog covers nothing and the stop BLOCKS once",
+             (rc, "build-x" in err2.getvalue()), (2, True))
+        beat(at=NOW - WD.BEAT_FRESH_S + 5)
+        case("#848 r1 main identity: a heartbeat just inside BEAT_FRESH_S still covers → exit 0",
+             drive(payload(T0229, mate))[0], 0)
+        def drive_b(beats_fn):
+            with contextlib.redirect_stderr(io.StringIO()):
+                return main(["--hook"], json.dumps(payload(T0229, mate)).encode(), NOW, home, repo, gh_says(),
+                            beats=beats_fn)
+
+        over_file = drive_b(lambda _m: set())
+        shutil.rmtree(beats_dir, ignore_errors=True)
+        no_file = drive_b(lambda _m: {os.path.realpath(wt848)})
+        case("#848 main forwards an injected `beats`: it is the ONLY cover asked — empty over a fresh heartbeat file → "
+             "exit 2; the builder's realpath with no file at all → exit 0",
+             [over_file, no_file], [2, 0])
+        beat()
+        ticks = iter([0.0])
+
+        def spent():
+            return next(ticks, 1e6)
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = main(["--hook"], json.dumps(payload(T0229, mate)).encode(), NOW, home, repo, gh_says(), clock=spent)
+        case("⭐ #848 r1 H4: the ledger pass's deadline starts at main's FIRST line — a clock that has passed it by the "
+             "time the ledger is read means NOTHING is read (no git call is made), and the stop BLOCKS once naming the "
+             "spent budget, though a fresh heartbeat covers the builder",
+             (rc, "time budget" in err.getvalue()), (2, True))
+        shutil.rmtree(beats_dir, ignore_errors=True)
+        os.remove(os.path.join(wt848, "edit.py"))
+        old = time.time() - 3 * 3600
+        for dp, dn, fn in os.walk(wt848):
+            for n in dn + fn:
+                os.utime(os.path.join(dp, n), (old, old))
+        os.utime(wt848, (old, old))
+        case("⭐ #848 main identity: the SAME ledger once the worktree is clean and quiet for 3 h → exit 0 by (a)",
+             drive(payload(T0229, mate), now=time.time())[0], 0)
+        Path(wt848, "edit.py").write_text("x = 3\n")
+        old = time.time() - 10 * 86400
+        for dp, dn, fn in os.walk(wt848):
+            for n in dn + fn:
+                os.utime(os.path.join(dp, n), (old, old))
+        os.utime(wt848, (old, old))
+        case("⭐ #848 r1 M2: a DIRTY builder whose newest change is 10 days old is abandoned, not in flight → exit 0 "
+             "by (a)", drive(payload(T0229, mate), now=time.time())[0], 0)
+        os.remove(led)
+
+        # ── END TO END: the launcher, the real `run_gh`, a stub `gh` on PATH ─────────────────────────────────────────────
+        e2e = os.path.join(tmp, "e2e")
+        os.makedirs(os.path.join(e2e, ".claude", "hooks"))
+        os.makedirs(os.path.join(e2e, "scripts"))
+        shutil.copy(ROOT / ".claude" / "hooks" / "check-idle-stop.sh", os.path.join(e2e, ".claude", "hooks"))
+        for dep in (Path(__file__).name, "check-usage-pace.py", "bounded_read.py", "agent-watchdog.py",
+                    "session-state.py"):
+            shutil.copy(Path(__file__).resolve().parent / dep, os.path.join(e2e, "scripts"))
+        subprocess.run(["git", "init", "-q", e2e], check=True)
+        bindir = os.path.join(tmp, "bin")
+        os.makedirs(bindir)
+
+        def launcher(doc, gh_rc=0, gh_out=DONE_CI):
+            Path(bindir, "gh").write_text(f"#!/bin/sh\ncat <<'JSON'\n{gh_out}\nJSON\necho 'stub gh says no' >&2\n"
+                                          f"exit {gh_rc}\n")
+            os.chmod(os.path.join(bindir, "gh"), 0o755)
+            env = {**os.environ, "HOME": os.path.join(tmp, "e2e-home"), "PATH": bindir + os.pathsep + os.environ["PATH"]}
+            p = subprocess.run(["bash", os.path.join(e2e, ".claude", "hooks", "check-idle-stop.sh")], env=env,
+                               input=json.dumps(doc), capture_output=True, text=True, timeout=30)
+            return p.returncode, p.stderr
+
+        rc, err = launcher(payload(T0229))
+        case("⭐ END TO END: `.claude/hooks/check-idle-stop.sh` on the 02:29 replay, a stub `gh` on PATH answering "
+             "'no pending check' → exit 2, the reason on stderr", (rc, "IDLE STOP REFUSED" in err), (2, True))
+        case("END TO END: the same launcher with a running job in the payload exits 0, silent",
+             launcher(payload(T0229, shell)), (0, ""))
+        Path(e2e, ".claude", "inflight.jsonl").write_text(json.dumps({"id": "build-e2e", "worktree": wt848}) + "\n")
+        Path(wt848, "edit.py").write_text("x = 2\n")
+        rc, err = launcher(payload(T0229, mate + wd_from))
+        case("⭐ #848 END TO END: the launcher over a live teammate, a watchdog SHELL but no heartbeat, and the copied "
+             "repo's ledger naming a dirty worktree → exit 2, naming the builder and the arm command (the watchdog and "
+             "session-state load beside the hook)", (rc, "build-e2e" in err, "--from-ledger" in err), (2, True, True))
+        beat(at=time.time(), d=WD.beat_dir(e2e))
+        case("#848 END TO END: the same launcher once a fresh heartbeat whose lock is held names the worktree exits 0, "
+             "silent",
+             launcher(payload(T0229, mate)), (0, ""))
+        shutil.rmtree(WD.beat_dir(e2e), ignore_errors=True)
+        rc, err = launcher(payload(T0229), gh_rc=1)
+        case("⭐ END TO END: the real `run_gh` over a `gh` that exits 1 → exit 2, naming (c) and gh's own stderr",
+             (rc, "(c)" in err, "stub gh says no" in err), (2, True, True))
+        rc, err = launcher(payload(T0229), gh_out=pend)
+        case("END TO END: the real `run_gh` over a `gh` that lists a pending check → exit 0", (rc, err), (0, ""))
+        # ── run_gh itself: a `gh` that cannot start, and one that does not answer in time ────────────────────────────────
+        case("run_gh in a directory that does not exist is (-1, why), not a crash",
+             tr(lambda: run_gh(os.path.join(tmp, "no-such-dir"))), (-1, "gh could not run (FileNotFoundError)"))
+        Path(bindir, "gh").write_text("#!/bin/sh\nexec sleep 5\n")
+        old_path = os.environ["PATH"]
+        os.environ["PATH"] = bindir + os.pathsep + old_path
+        try:
+            slow = bounded(lambda: [run_gh(repo, timeout_s=0.3), run_gh(repo, timeout_s=0.31)], secs=2.5)
+        finally:
+            os.environ["PATH"] = old_path
+        case("⭐ run_gh is bounded by its timeout: a `gh` that sleeps 5 s is (-1, TimeoutExpired) at two timeouts",
+             slow, [(-1, "gh could not run (TimeoutExpired)")] * 2)
     finally:
-        os.environ["PATH"] = old_path
-    case("⭐ run_gh is bounded by its timeout: a `gh` that sleeps 5 s is (-1, TimeoutExpired) at two timeouts",
-         slow, [(-1, "gh could not run (TimeoutExpired)")] * 2)
+        release()
     shutil.rmtree(tmp, ignore_errors=True)
 
     print(f"\n{ok}/{ok + fail} self-test cases passed")
