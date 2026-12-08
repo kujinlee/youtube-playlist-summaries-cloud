@@ -869,8 +869,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "final_entries(guarded), master_side(head, onto, guarded))",
-        "final_entries(guarded), None)"
+        "final_entries(guarded), master_side(head, onto, guarded),\n",
+        "final_entries(guarded), None,\n"
       ]
     ],
     "expect": "#426 through the gatherer: a master-only change clears the round"
@@ -880,8 +880,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "master_side(head, onto, guarded))",
-        "master_side(head, head, guarded))"
+        "master_side(head, onto, guarded),\n",
+        "master_side(head, head, guarded),\n"
       ]
     ],
     "expect": "#426 through the gatherer: the round's head, `onto` and the guarded paths are passed"
@@ -1237,5 +1237,93 @@
       ]
     ],
     "expect": "merge-delta r4: absent in HEAD AND in the merge is charged (only a lying lookup gives it)"
+  },
+  {
+    "name": "backlog #870: round_tail ignores the logs `_log_side` cleared",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "        if p in logs:\n            return True\n",
+        "        if False:\n            return True\n"
+      ]
+    ],
+    "expect": "#870 FAILS IF, real git: a merge that carried in only master's log rows is not charged"
+  },
+  {
+    "name": "backlog #870: a branch row the round never saw is not checked",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "(now - master) <= seen and ",
+        ""
+      ]
+    ],
+    "expect": "#870: a row the branch added AFTER the round is the branch's, unseen"
+  },
+  {
+    "name": "backlog #870: a row the round saw and HEAD dropped is not checked",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        " and seen <= now",
+        ""
+      ]
+    ],
+    "expect": "#870: a row the round saw and HEAD dropped is an edit, charged"
+  },
+  {
+    "name": "backlog #870: the base's own rows are not counted as master's",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        " | (base or frozenset())",
+        ""
+      ]
+    ],
+    "expect": "#870: a row only the base holds is master's (merge base is older)"
+  },
+  {
+    "name": "backlog #870: the merge base's rows are not counted as master's",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "master = (onto or frozenset()) | ",
+        "master = "
+      ]
+    ],
+    "expect": "#870: a row only the merge base holds is master's (base moved on since)"
+  },
+  {
+    "name": "backlog #870: `_log_side` reads every guarded path as an append-only log",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "        if p not in APPEND_ONLY_LOGS:\n            continue",
+        "        if False:\n            continue"
+      ]
+    ],
+    "expect": "#870: `_log_side` never clears a path that is not an append-only log"
+  },
+  {
+    "name": "backlog #870: `_log_side` ignores the round's uncommitted overlay",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "        entry = reviewed.get(p)\n        if entry:",
+        "        entry = reviewed.get(p)\n        if False:"
+      ]
+    ],
+    "expect": "#870: a round handed the branch's row UNCOMMITTED saw it (the overlay is read)"
+  },
+  {
+    "name": "backlog #870: the gatherer does not pass the base to `_log_side`",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "            log_side(head, reviewed, onto, base, guarded))",
+        "            log_side(head, reviewed, onto, None, guarded))"
+      ]
+    ],
+    "expect": "#870 through the gatherer: head, reviewed, onto, base and guarded paths are passed"
   }
 ]
