@@ -2545,8 +2545,8 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "    if (root / rel).is_file():\n        return None\n",
-        "    if False:\n        return None\n"
+        "    rel = _corpus_builder().MARKDOWN_IT\n    if (root / rel).is_file():\n",
+        "    rel = _corpus_builder().MARKDOWN_IT\n    if False:\n"
       ]
     ],
     "expect": "backlog #868 renderer_note: a root without decision 5's renderer gets a NOTE naming it and backlog #869; the same root once the renderer file exists gets None"
@@ -2574,22 +2574,11 @@
     "expect": "backlog #868 branch_edges: an edge LOST through a renamed target is named as lost"
   },
   {
-    "name": "backlog #868 edges_at reads the working tree, not the merge base's blobs",
-    "file": "scripts/check-shipping-sets.py",
-    "edits": [
-      [
-        "            (tree / path).write_bytes(blobs[path])\n",
-        "            (tree / path).write_bytes((root / path).read_bytes())\n"
-      ]
-    ],
-    "expect": "backlog #868 branch_edges: an edge LOST through a removed import (uncommitted) is named as lost"
-  },
-  {
     "name": "backlog #868 branch_edges reads a git failure as no edges",
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "        return f\"NOT RUN: {e}\"\n",
+        "        return f\"NOT RUN: {e}\" + \"\".join(f\"; {n}\" for n in notes)\n",
         "        return []\n"
       ]
     ],
@@ -2662,25 +2651,113 @@
     "expect": "backlog #868 print_renderer_note: a root without the renderer prints the NOTE; a note that raises prints a named CANNOT RUN line and returns"
   },
   {
-    "name": "backlog #868 r2 edges_at lays a symlink out as a regular file holding its target's name",
+    "name": "backlog #868 Phase 6 edges_at checks out HEAD, not the merge base",
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "            os.symlink(blobs[path].decode(errors=\"surrogateescape\"), tree / path)\n",
-        "            (tree / path).write_bytes(blobs[path])\n"
+        "        git(\"read-tree\", rev)\n",
+        "        git(\"read-tree\", \"HEAD\")\n"
       ]
     ],
-    "expect": "backlog #868 r2 CX-M1 edges_at: a tracked symlink is laid out as a symlink, so `b.py -> real.py` reads real.py's import and an unchanged tree is stale on base, with no edge gained"
+    "expect": "backlog #868 branch_edges: an edge GAINED on the branch is named as gained, and base's own later edge (e.py -> b.py) is in neither list"
   },
   {
-    "name": "backlog #868 r2 edges_at lays a gitlink out as an empty file",
+    "name": "backlog #868 Phase 6 edges_at checks the merge base out over the live tree",
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        "                (tree / path).mkdir()\n",
-        "                (tree / path).write_bytes(b\"\")\n"
+        "        git(f\"--work-tree={tree}\", \"checkout-index\", \"-a\")\n",
+        "        git(f\"--work-tree={root}\", \"checkout-index\", \"-a\")\n"
       ]
     ],
-    "expect": "backlog #868 r2 CX-M1 edges_at: a gitlink is laid out as a DIRECTORY, so a script path naming a submodule is no edge at the merge base either"
+    "expect": "backlog #868 Phase 6 edges_at: the REAL index is untouched (bytes and mtime), and the status and the worktree list are the same after a call"
+  },
+  {
+    "name": "backlog #868 Phase 6 edges_at reads the merge base into the REAL index",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        env = {**os.environ, \"GIT_INDEX_FILE\": str(Path(d).resolve() / \"index\")}\n",
+        "        env = {**os.environ}\n"
+      ]
+    ],
+    "expect": "backlog #868 Phase 6 edges_at: the REAL index is untouched (bytes and mtime), and the status and the worktree list are the same after a call"
+  },
+  {
+    "name": "backlog #868 Phase 6 edges_at lets the repository's hooks run",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "            argv = [\"git\", \"-C\", str(root), \"-c\", f\"core.hooksPath={os.devnull}\", *args]\n",
+        "            argv = [\"git\", \"-C\", str(root), *args]\n"
+      ]
+    ],
+    "expect": "backlog #868 Phase 6 edges_at: no hook runs — a `post-index-change` hook the repository configures leaves no marker"
+  },
+  {
+    "name": "backlog #868 Phase 6 edges_at ignores a read-tree that git refused",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "        git(\"read-tree\", rev)\n        git(f\"--work-tree={tree}\"",
+        "        with contextlib.suppress(CannotRun):\n            git(\"read-tree\", rev)\n        git(f\"--work-tree={tree}\""
+      ]
+    ],
+    "expect": "backlog #868 Phase 6 edges_at: a tree entry named `..` is refused by git — NOT RUN naming it, the file beside the temporary directory keeps its bytes, and nothing is written there (R3-CL-H1)"
+  },
+  {
+    "name": "backlog #868 Phase 6 edges_at notes a link that stays INSIDE the tree",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "if not os.path.isabs(target) and not Path(os.path.realpath(tree / path)).is_relative_to(tree):\n",
+        "if not os.path.isabs(target) and Path(os.path.realpath(tree / path)).is_relative_to(tree):\n"
+      ]
+    ],
+    "expect": "backlog #868 Phase 6 edges_at: a link to the tree root (`self -> .`) is laid out as git lays it out — stale on base, and no NOTE (R3-CL-L1)"
+  },
+  {
+    "name": "backlog #868 Phase 6 edges_at drops the NOTE for a relative link that leaves the tree",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "                    notes.append(f\"NOTE: {path} is a relative symlink to {target!r}, which leaves the tree; at the \"\n                                 f\"merge base it names something else than in the working tree\")\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": "backlog #868 Phase 6 edges_at: a RELATIVE link to a directory outside the tree names something else at the merge base, and the diagnosis carries the NOTE naming it (the bound)"
+  },
+  {
+    "name": "backlog #868 Phase 6 edges_at notes an ABSOLUTE link too",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "if not os.path.isabs(target) and not Path(",
+        "if not Path("
+      ]
+    ],
+    "expect": "backlog #868 Phase 6 edges_at: an ABSOLUTE link to a file outside the tree is followed as the live reader follows it — stale on base, and no NOTE"
+  },
+  {
+    "name": "backlog #868 Phase 6 branch_edges drops the notes from a NOT RUN",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "return f\"NOT RUN: {e}\" + \"\".join(f\"; {n}\" for n in notes)",
+        "return f\"NOT RUN: {e}\""
+      ]
+    ],
+    "expect": "backlog #868 Phase 6 branch_edges: a RELATIVE `.py` link out of the tree dangles at the merge base — NOT RUN, and the string still carries the NOTE naming it"
+  },
+  {
+    "name": "backlog #868 Phase 6 edges_at reads a gitlink named `.py` as a source",
+    "file": "scripts/check-shipping-sets.py",
+    "edits": [
+      [
+        "path.endswith(\".py\") and mode != \"160000\"])\n",
+        "path.endswith(\".py\")])\n"
+      ]
+    ],
+    "expect": "backlog #868 Phase 6 edges_at: a gitlink NAMED `vendor.py` is a directory, not a `.py` source to read"
   }
 ]
