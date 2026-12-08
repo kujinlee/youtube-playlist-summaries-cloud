@@ -1,0 +1,29 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4384 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "96863d8f667764ef7d3f6a52d39d51e175954a18",
+  "intrusions": [],
+  "loosening_answers": {
+    "086521c531df": "not a loosening",
+    "0f42de057223": "not a loosening",
+    "310f0d015957": "not a loosening",
+    "41f5df146e3d": "not a loosening",
+    "8121e685925e": "finding",
+    "a5a8bd115fd1": "finding",
+    "aaf31c45917d": "not a loosening",
+    "b1d917b48070": "finding",
+    "c07b04ed90c7": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-land-r3.txt",
+  "reason": "4384 chars",
+  "refused": false,
+  "review": "land-1208-r3-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/land-1208"
+}
