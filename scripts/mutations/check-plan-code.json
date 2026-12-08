@@ -5145,5 +5145,96 @@
       ]
     ],
     "expect": "...and the sample really is the real tree: no left-out file is staged, and the kept ones arrive as regular files, min(2, files) per real docs/reviews directory, with the source's bytes"
+  },
+  {
+    "name": "backlog #807 M1: rule 7's namer test reads the RAW source, so a comment or docstring names again",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        namers = {m for m, s in code.items() if any(k in s for k in names)}",
+        "        namers = {m for m, s in mods.items() if any(k in s for k in names)}"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #807 (a): a path mentioned ONLY in a module or function docstring or a comment is not named"
+    ]
+  },
+  {
+    "name": "backlog #807 M2: the import closure reads the RAW source, so a comment that spells an import imports",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "}, code)\n                 if t in readers}",
+        "}, mods)\n                 if t in readers}"
+      ]
+    ],
+    "expect": [
+      "...and a comment that SPELLS an import does not import (the closure reads code too)"
+    ]
+  },
+  {
+    "name": "backlog #807 M3: _code_text never blanks a COMMENT",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    spans += [(t.start, t.end) for t in toks if t.type == tokenize.COMMENT]",
+        "    spans += [(t.start, t.end) for t in toks if False]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #807 (a): a path mentioned ONLY in a module or function docstring or a comment is not named"
+    ]
+  },
+  {
+    "name": "backlog #807 M4: _code_text blanks only module and class docstrings, not a def's",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body",
+        "        if (isinstance(n, (ast.Module, ast.ClassDef)) and body"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #807 (a): a path mentioned ONLY in a module or function docstring or a comment is not named"
+    ]
+  },
+  {
+    "name": "backlog #807 M5: source that does not parse is returned EMPTY, not unchanged (toward FEWER)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    except (SyntaxError, ValueError, tokenize.TokenError, IndentationError):\n        return src",
+        "    except (SyntaxError, ValueError, tokenize.TokenError, IndentationError):\n        return \"\""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #807 (c): a module that does not PARSE keeps the raw text match — it is selected"
+    ]
+  },
+  {
+    "name": "backlog #807 M6: _code_text blanks every STRING token too, so a code string no longer names",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "if t.type == tokenize.COMMENT]",
+        "if t.type in (tokenize.COMMENT, tokenize.STRING)]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #807 (b): ...while a CODE string literal still names it"
+    ]
+  },
+  {
+    "name": "backlog #807 M7: a docstring's end column is used as UTF-8 bytes, not characters",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "(d.end_lineno, ch(d.end_lineno, d.end_col_offset))",
+        "(d.end_lineno, d.end_col_offset)"
+      ]
+    ],
+    "expect": [
+      "backlog #807: blanking keeps every column — a non-ASCII docstring before code shifts nothing"
+    ]
   }
 ]
