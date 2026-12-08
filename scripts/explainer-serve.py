@@ -5901,7 +5901,8 @@ def _run_partition_cases() -> "tuple[int, int]":
             else:
                 print(f"  [FAIL] {name}")
         except Exception as exc:  # noqa: BLE001
-            print(f"  [FAIL] {name}: got {type(exc).__name__}: {str(exc)[:200]!r} want no exception")
+            import fixture_git      # backlog #798: `raised` breaks a `": got "` inside the message
+            print(f"  [FAIL] {name}: got {fixture_git.raised(exc)!r} want no exception")
     return ok, len(pre)
 
 
@@ -5953,7 +5954,11 @@ def _run_shards() -> int:
     if leak is None and leak_reason(swept) is not None:
         leak = "a killed or interrupted shard left claimed servers: " + leak_reason(swept)
     if leak is not None:
-        print(f"  [FAIL] {LEAK_CASE}: {leak}")
+        # A leak reason reads "got pid 9 …" (`leak_reason`): through `raised` (backlog #798), or the parser's LAST
+        # `": got "` falls inside it and cuts LEAK_CASE's name short — PR #720's sweep could not attribute its kills.
+        import fixture_git
+        print(f"  [FAIL] {LEAK_CASE}: got {fixture_git.raised(RuntimeError(leak), 'LEAK', None)!r} "
+              f"want no server left alive")
     post_ok, post_ran = (leak is None) * 1, 1
     passed, ran = passed + pre_ok + post_ok, ran + pre_ran + post_ran
     if problem is None:      # the suite's rc over the counts the leak check joined (a problem's rc is never 0)
@@ -9035,9 +9040,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: _equal_or_say(
                  (shard_leak_reason([_shard(None), _shard(None)]), shard_leak_reason([_shard(None), _shard()]),
                   shard_leak_reason([_shard(None), (0, "no summary", "")]),
-                  shard_leak_reason([_shard(raw="{not json")]), shard_leak_reason([_shard(None), _shard("got pid 9")])),
+                  shard_leak_reason([_shard(raw="{not json")]), shard_leak_reason([_shard(None), _shard("pid 9 alive")])),
                  (None, "shard 1 gave no leak verdict in its summary", "shard 1 gave no summary, so no leak verdict",
-                  "shard 0 gave no leak verdict in its summary", "shard 1: got pid 9")))
+                  "shard 0 gave no leak verdict in its summary", "shard 1: pid 9 alive")))
 
         # ── backlog #863 Phase 6 (P6-1): an interrupted suite ends its shards with SIGINT first, so each unwinds its
         # `suite_servers()` blocks; one that will not exit within the grace is killed. Two children this case starts
@@ -9974,7 +9979,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
             except Exception as exc:  # noqa: BLE001
                 # `: got ... want ...`, the shape `check-plan-code.parse_fail_names` cuts at — a
                 # ` — {exc}` suffix made a RAISING case's name unattributable (PR #668's sweep).
-                print(f"  [FAIL] {name}: got {type(exc).__name__}: {str(exc)[:200]!r} want no exception")
+                import fixture_git      # backlog #798: `raised` breaks a `": got "` inside the message
+                print(f"  [FAIL] {name}: got {fixture_git.raised(exc)!r} want no exception")
 
     import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
     if shard is not None:   # backlog #822: a shard's counts go to `_run_shards`, which prints the suite's summary
