@@ -1,0 +1,40 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3723 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "248ee926fcdb5639532689955b4731c6465a6f70",
+  "intrusions": [],
+  "loosening_answers": {
+    "0be543aac653": "not a loosening",
+    "19522d4657c5": "not a loosening",
+    "1e6fd9f06153": "not a loosening",
+    "22d6f0831a62": "not a loosening",
+    "2a06f5d3c03b": "not a loosening",
+    "2d325f3f4f96": "not a loosening",
+    "339435921dd4": "not a loosening",
+    "38a22dde3182": "not a loosening",
+    "4992a7fba521": "not a loosening",
+    "540afa546674": "not a loosening",
+    "6a682e036bcd": "not a loosening",
+    "7e02dee3e933": "not a loosening",
+    "81681da0809d": "not a loosening",
+    "88b758c7c40e": "not a loosening",
+    "a0c4dde9d0e6": "not a loosening",
+    "af9eb7981ad8": "not a loosening",
+    "b651d2c08850": "not a loosening",
+    "dc4d27d12e9a": "not a loosening",
+    "e1d6ec11dde1": "not a loosening",
+    "f3c576806515": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-848-r2.txt",
+  "reason": "3723 chars",
+  "refused": false,
+  "review": "fix-848-stop-needs-agent-watch-r2-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/review-848-r2cx"
+}

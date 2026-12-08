@@ -56,8 +56,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "    if usage_stop(cache_text, now):\n        return ALLOW, \"\", {\"rule\": \"usage\"}\n    unseen = []",
-        "    if usage_stop(cache_text, now) or str(doc.get(\"last_assistant_message\")).rstrip().endswith(\"?\"):\n        return ALLOW, \"\", {\"rule\": \"usage\"}\n    unseen = []"
+        "    if usage_stop(cache_text, now):\n        return ALLOW, \"\", {\"rule\": \"usage\"}\n    if builders is not None",
+        "    if usage_stop(cache_text, now) or str(doc.get(\"last_assistant_message\")).rstrip().endswith(\"?\"):\n        return ALLOW, \"\", {\"rule\": \"usage\"}\n    if builders is not None"
       ]
     ],
     "expect": [
@@ -667,8 +667,8 @@
     "file": "scripts/check-idle-stop.py",
     "edits": [
       [
-        "    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh)\n",
-        "    try:\n        with open(doc.get(\"transcript_path\"), \"rb\") as _f:\n            _f.read(1)\n    except Exception:\n        pass\n    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh)\n"
+        "    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh,\n",
+        "    try:\n        with open(doc.get(\"transcript_path\"), \"rb\") as _f:\n            _f.read(1)\n    except Exception:\n        pass\n    verdict, message, why = decide_why(doc, now, cache_text, (lambda: run_gh(root)) if gh is None else gh,\n"
       ]
     ],
     "expect": [
@@ -1080,6 +1080,253 @@
     ],
     "expect": [
       "⭐ #751 Y2: a SHORT os.write is a failed write, SAID, and leaves no torn line: exit 2 both times, and the next decision is a whole JSON line right after the old one"
+    ]
+  },
+  {
+    "name": "#848: the watch rule is never asked",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    if builders is not None and live_agents(doc):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 replay 13:44: a running teammate, the ledger's builder has uncommitted changes, NO watchdog → BLOCK, naming the builder and the one-line arm command"
+    ]
+  },
+  {
+    "name": "#848: a teammate is not an agent",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "AGENT_TYPES = frozenset({\"subagent\", \"teammate\"})",
+        "AGENT_TYPES = frozenset({\"subagent\"})"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 replay 13:44: a running teammate, the ledger's builder has uncommitted changes, NO watchdog → BLOCK, naming the builder and the one-line arm command"
+    ]
+  },
+  {
+    "name": "#848: a finished agent counts as live",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    return [t for t in _live(doc) or [] if str(t.get(\"type\", \"\")).lower() in AGENT_TYPES]",
+        "    return [t for t in doc.get(\"background_tasks\") or [] if str(t.get(\"type\", \"\")).lower() in AGENT_TYPES]"
+      ]
+    ],
+    "expect": [
+      "#848 a FINISHED teammate is not a live agent: the ledger is not read, and (a) finds nothing → BLOCK"
+    ]
+  },
+  {
+    "name": "#848: a ledger problem never blocks",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        if found or problem:\n",
+        "        if found:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem and the repair, never recommending `--from-ledger` (it exits CANNOT RUN on that ledger)"
+    ]
+  },
+  {
+    "name": "#848: a ledger pass that raises reads as no builders",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        found, main, problem = [], \"\", f\"the in-flight ledger was NOT READ ({type(exc).__name__}: {str(exc)[:120]})\"",
+        "        found, main, problem = [], \"\", None"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a ledger pass that RAISES is NOT READ → BLOCK naming it, never a crash, never an allow"
+    ]
+  },
+  {
+    "name": "#848: main never reads the ledger",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    if builders is None:\n        def builders():",
+        "    if False:\n        def builders():"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 main: a teammate + a ledger builder with an uncommitted file → exit 2, the arm command on stderr, and the log names rule `watch` and the builder"
+    ]
+  },
+  {
+    "name": "#848 r1 H1: a heartbeat covers by PREFIX",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], problem",
+        "    return [b for b in found if not b[1] or not any(c.startswith(os.path.realpath(b[1])) or os.path.realpath(b[1]).startswith(c) for c in covered)], problem"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H1 prefix probe: a heartbeat watching `build-x-r2` does not cover `build-x`; nor does a PARENT directory or a child of it → BLOCK each"
+    ]
+  },
+  {
+    "name": "#848 r1 L2: the builder's path is compared as the ledger spells it",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "or os.path.realpath(b[1]) not in covered]",
+        "or b[1] not in covered]"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 p6 main: a fresh heartbeat whose <pid>.lock is HELD and names the worktree's realpath exits 0, silent; the same stop once the lock is released exits 2"
+    ]
+  },
+  {
+    "name": "#848 r1 H3: a heartbeat excuses an unread ledger",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], problem",
+        "        covered = set()\n    return [b for b in found if not b[1] or os.path.realpath(b[1]) not in covered], (problem if not covered else None)"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H3: an unread ledger with a heartbeat covering EVERY builder it could read → still BLOCK"
+    ]
+  },
+  {
+    "name": "#848: heartbeats that cannot be read cover every builder",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "        covered = set()\n    return [b",
+        "        covered = {os.path.realpath(b[1]) for b in found}\n    return [b"
+      ]
+    ],
+    "expect": [
+      "#848 heartbeats that cannot be read (the reader raises) cover nothing → BLOCK, never a crash"
+    ]
+  },
+  {
+    "name": "#848 r1 H4: the ledger pass's deadline starts when the ledger is read, not at main's first line",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "ledger_builders(root, now, started + wd().LEDGER_BUDGET_S, clock,",
+        "ledger_builders(root, now, clock() + wd().LEDGER_BUDGET_S, clock,"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H4: the ledger pass's deadline starts at main's FIRST line — a clock that has passed it by the time the ledger is read means NOTHING is read (no git call is made), and the stop BLOCKS once naming the spent budget, though a fresh heartbeat covers the builder"
+    ]
+  },
+  {
+    "name": "#848 r1 H4: the hook gives the ledger pass no deadline",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "return wd().ledger_builders(root, now, started + wd().LEDGER_BUDGET_S, clock,",
+        "return wd().ledger_builders(root, now, None, clock,"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r1 H4: the ledger pass's deadline starts at main's FIRST line — a clock that has passed it by the time the ledger is read means NOTHING is read (no git call is made), and the stop BLOCKS once naming the spent budget, though a fresh heartbeat covers the builder"
+    ]
+  },
+  {
+    "name": "#848: the hook reads no heartbeat",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "            return wd().fresh_watches(wd().beat_dir(main_dir), now, started + wd().LEDGER_BUDGET_S, clock)",
+        "            return set()"
+      ]
+    ],
+    "expect": [
+      "#848 END TO END: the same launcher once a fresh heartbeat whose lock is held names the worktree exits 0, silent"
+    ]
+  },
+  {
+    "name": "#848 r1 H3: the advice over an unread ledger recommends --from-ledger",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "                + (f\"; and the builder(s) it could read ({ids}) have no live watchdog",
+        "                + ARM + (f\"; and the builder(s) it could read ({ids}) have no live watchdog"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 a ledger that cannot be read whole, with an agent live and NO watchdog → BLOCK naming the problem and the repair, never recommending `--from-ledger` (it exits CANNOT RUN on that ledger)"
+    ]
+  },
+  {
+    "name": "#848 r2 M1: the hook names no live agent to the ledger pass",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "agents=agent_names(doc))",
+        "agents=frozenset())"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 M1: a ledger entry with NO worktree whose id is a LIVE teammate's name is NOT WATCHABLE → exit 2 naming it and the repair (--set-worktree), though a fresh heartbeat covers every other builder"
+    ]
+  },
+  {
+    "name": "#848 r2 M1: a teammate's id is not read before its @team",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "str(t.get(\"id\", \"\")).split(\"@\", 1)[0]",
+        "str(t.get(\"id\", \"\"))"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 M1: a ledger entry with NO worktree whose id is a LIVE teammate's name is NOT WATCHABLE → exit 2 naming it and the repair (--set-worktree), though a fresh heartbeat covers every other builder"
+    ]
+  },
+  {
+    "name": "#848 r2 M1: a NOT WATCHABLE builder is covered by realpath('')",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "found if not b[1] or os.path",
+        "found if os.path"
+      ]
+    ],
+    "expect": [
+      "#848 r2 M1: a NOT WATCHABLE builder (empty worktree) is never covered — not even by a heartbeat naming the current directory, which is what realpath('') would be"
+    ]
+  },
+  {
+    "name": "#848 r2 M1: the block message drops the NOT WATCHABLE repair",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "\"worktree).\" + stall + nowt + \" DO ONE",
+        "\"worktree).\" + stall + \" DO ONE"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 M1: a ledger entry with NO worktree whose id is a LIVE teammate's name is NOT WATCHABLE → exit 2 naming it and the repair (--set-worktree), though a fresh heartbeat covers every other builder"
+    ]
+  },
+  {
+    "name": "#848 r2 H2: the hook's heartbeat read has no deadline",
+    "file": "scripts/check-idle-stop.py",
+    "edits": [
+      [
+        "fresh_watches(wd().beat_dir(main_dir), now, started + wd().LEDGER_BUDGET_S, clock)",
+        "fresh_watches(wd().beat_dir(main_dir), now)"
+      ]
+    ],
+    "expect": [
+      "⭐ #848 r2 H2: the heartbeat read shares main's ONE deadline — past it, a fresh heartbeat of a live watchdog covers nothing and the stop BLOCKS once"
     ]
   }
 ]
