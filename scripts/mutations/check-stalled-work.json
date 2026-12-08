@@ -1360,8 +1360,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\"),",
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\", \"UNMEASURED\"),"
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\", \"STRANDED\"),",
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\", \"STRANDED\", \"UNMEASURED\"),"
       ]
     ],
     "expect": [
@@ -1467,8 +1467,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\"),\n              (\"STALE-AGENDA\",), (\"STALLED\"",
-        "HOOK_TIERS = ((\"OVER-CAPACITY\",),\n              (\"STALE-AGENDA\",), (\"STALLED\""
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\", \"STRANDED\"),\n              (\"STALE-AGENDA\",), (\"STALLED\"",
+        "HOOK_TIERS = ((\"OVER-CAPACITY\", \"STRANDED\"),\n              (\"STALE-AGENDA\",), (\"STALLED\""
       ]
     ],
     "expect": [
@@ -1576,8 +1576,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\"),\n              (\"STALE-AGENDA\",), (\"STALLED\", \"STALLED-DRAFT\", \"UNKNOWN-DRAFT\"),",
-        "HOOK_TIERS = ((\"OVER-CAPACITY\",),\n              (\"STALE-AGENDA\",), (\"STALLED\", \"STALLED-DRAFT\", \"UNKNOWN-DRAFT\", \"DIRTY-NO-CI\"),"
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\", \"STRANDED\"),\n              (\"STALE-AGENDA\",), (\"STALLED\", \"STALLED-DRAFT\", \"UNKNOWN-DRAFT\"),",
+        "HOOK_TIERS = ((\"OVER-CAPACITY\", \"STRANDED\"),\n              (\"STALE-AGENDA\",), (\"STALLED\", \"STALLED-DRAFT\", \"UNKNOWN-DRAFT\", \"DIRTY-NO-CI\"),"
       ]
     ],
     "expect": [
@@ -1786,8 +1786,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "STALLED_STATES = (\"OVER-CAPACITY\", \"STALE-AGENDA\", \"STALLED\"",
-        "STALLED_STATES = (\"OVER-CAPACITY\", \"STALLED\""
+        "STALLED_STATES = (\"OVER-CAPACITY\", \"STRANDED\", \"STALE-AGENDA\", \"STALLED\"",
+        "STALLED_STATES = (\"OVER-CAPACITY\", \"STRANDED\", \"STALLED\""
       ]
     ],
     "expect": [
@@ -2085,8 +2085,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\"),",
-        "HOOK_TIERS = ((\"DIRTY-NO-CI\",),"
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"OVER-CAPACITY\", \"STRANDED\"),",
+        "HOOK_TIERS = ((\"DIRTY-NO-CI\", \"STRANDED\"),"
       ],
       [
         "(\"UNPROCESSED\",),\n              (\"MERGED\",))",
@@ -2253,6 +2253,152 @@
     ],
     "expect": [
       "811 T8 r1 L4: eight older DIRTY-NO-CI lines do not push OVER-CAPACITY past the hook's 8-line cap"
+    ]
+  },
+  {
+    "name": "backlog #849: the quiet edge is >, so a builder quiet exactly QUIET_MIN is not stranded",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if quiet >= quiet_s:",
+        "if quiet > quiet_s:"
+      ]
+    ],
+    "expect": [
+      "#849 the window edge: exactly QUIET_MIN quiet is stranded, one second less is not"
+    ]
+  },
+  {
+    "name": "backlog #849: dirtiness is not asked, so a CLEAN quiet builder (a finished one) is reported stranded",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if not isdir(wt) or not dirty(wt):",
+        "if not isdir(wt):"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 a CLEAN builder quiet for 9 h is finished, not stranded"
+    ]
+  },
+  {
+    "name": "backlog #849: a worktree that cannot be read is skipped in silence, no NOT READ note",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "            notes.append(f\"builder-unread:{id_} at {wt}: {type(exc).__name__}: {exc}\")",
+        "            pass"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 a worktree whose git status cannot run is a NOT READ note naming it, never skipped"
+    ]
+  },
+  {
+    "name": "backlog #849: the .git pointer file counts as activity",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        " and os.path.basename(e.name) != \".git\")",
+        ")"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 git metadata, the .git file and a node_modules symlink's target moving are NOT activity (the watchdog's own measure, as control, does see the git metadata)"
+    ]
+  },
+  {
+    "name": "backlog #849: the git directory's HEAD/index/logs entries count as activity (the watchdog's whole measure)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if (e.name == worktree or e.name.startswith(worktree + os.sep)) and ",
+        "if "
+      ]
+    ],
+    "expect": [
+      "⭐ #849 git metadata, the .git file and a node_modules symlink's target moving are NOT activity (the watchdog's own measure, as control, does see the git metadata)"
+    ]
+  },
+  {
+    "name": "backlog #849: the hook does not print a NOT READ builder when nothing is stalled",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "               BUILDER_UNREAD: \"the stranded-builder check\"}",
+        "}"
+      ]
+    ],
+    "expect": [
+      "#849 a NOT READ builder prints as a NOTE, and the hook prints it when nothing is stalled",
+      "⭐ #849 end to end: a ledger worktree git cannot read is printed by the hook as NOT READ, never clear"
+    ]
+  },
+  {
+    "name": "backlog #849: collect drops the stranded facts it measured",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    facts += capacity + builders",
+        "    facts += capacity"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 end to end: the ledger's dirty, quiet builder is a STRANDED line in the CLI and the hook block"
+    ]
+  },
+  {
+    "name": "backlog #849: STRANDED is in no hook tier, so the hook never shows it",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "\"OVER-CAPACITY\", \"STRANDED\"),\n              (\"STALE-AGENDA\",)",
+        "\"OVER-CAPACITY\"),\n              (\"STALE-AGENDA\",)"
+      ]
+    ],
+    "expect": [
+      "#849 STRANDED is a stalled state in the hook's FIRST tier",
+      "⭐ #849 end to end: the ledger's dirty, quiet builder is a STRANDED line in the CLI and the hook block"
+    ]
+  },
+  {
+    "name": "backlog #849: STRANDED is not a stalled state, so the check exits clear",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "STALLED_STATES = (\"OVER-CAPACITY\", \"STRANDED\", ",
+        "STALLED_STATES = (\"OVER-CAPACITY\", "
+      ]
+    ],
+    "expect": [
+      "#849 STRANDED is a stalled state in the hook's FIRST tier",
+      "⭐ #849 end to end: the ledger's dirty, quiet builder is a STRANDED line in the CLI and the hook block"
+    ]
+  },
+  {
+    "name": "backlog #849: an entry past the deadline is still measured, never NOT READ",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if deadline is not None and clock() >= deadline:\n            notes.append(f\"builder-unread",
+        "        if False:\n            notes.append(f\"builder-unread"
+      ]
+    ],
+    "expect": [
+      "#849 an entry reached past the deadline is NOT READ, not measured"
+    ]
+  },
+  {
+    "name": "backlog #849: a relative ledger worktree is read against the cwd, not the main checkout",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "wt = os.path.normpath(os.path.join(base, wt))",
+        "wt = os.path.normpath(wt)"
+      ]
+    ],
+    "expect": [
+      "#849 a relative worktree is read against the main checkout"
     ]
   }
 ]

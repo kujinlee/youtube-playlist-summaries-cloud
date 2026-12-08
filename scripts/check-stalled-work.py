@@ -9,7 +9,7 @@ report came. The coordinator repeated "Waiting on ..." every turn without measur
 progress, so a stalled item looked exactly like a running one. This reads the three places where
 progress would show, and says how OLD each item is.
 
-THE FIVE SIGNALS:
+THE SIX SIGNALS:
   (a) UNPUSHED — every TIP: each non-prunable worktree's HEAD (a detached one included) and each
       local branch no worktree has checked out, upstream or not. The commits reachable from it
       that are on NO remote ref, and the age of the oldest by COMMITTER date. STALLED past
@@ -72,6 +72,21 @@ THE FIVE SIGNALS:
       queries get HALF the deadline (`CAPACITY_SHARE`) of their own, so a slow `gh run list` costs that note, not
       the whole check; every other line is unchanged. ⚠ BOUND: a run whose status word is not among the five is
       not counted here (the gate still sees it in its recent 100).
+  (f) STRANDED (backlog #849) — a builder that died mid-edit. Each entry of the MAIN checkout's in-flight ledger
+      (`.claude/inflight.jsonl`, read by session-state.py's own `read_ledger`) that declares a worktree which EXISTS,
+      has UNCOMMITTED changes (agent-watchdog.py's `git_dirty`: tracked or untracked, ignored files excluded) and no
+      file under it changed for QUIET_MIN (30) minutes or more. Quiet is the newest modification time of the
+      worktree's OWN files, read by the watchdog's walk (`observe`: `.git`, `node_modules` and `.next` pruned, a
+      symlinked directory not followed) with the git-directory entries it adds (HEAD, index, logs/HEAD) and the
+      `.git` pointer file dropped — an orchestrator's `git status` or a fetch is not the builder working. ONLY the
+      ledger's builders, never every worktree: long-abandoned dirty worktrees exist (12-06: one 679 min quiet), and
+      a line for each would nag on every prompt. A worktree that cannot be read (git status failing, a walk that
+      fails or runs out of the deadline) is a NOTE `builder worktree NOT READ`, printed by the hook even when
+      nothing is stalled — never skipped; so is a ledger that cannot be read. It shares the FIRST hook tier: work
+      left uncommitted is lost if nobody looks. ⚠ BOUNDS: a missing ledger is empty (the ledger is git-ignored and
+      optional); a gone worktree is not reported (nothing is left to strand); a clean, quiet one is a finished
+      builder. Unlike the Stop hook's `inflight_builders`, a dirty worktree is reported at ANY age while its entry
+      stands — an entry is a claim the work is in flight; `session-state.py --done ID` retires it.
 
 ⛔ EVERY PRINTED STRING PASSES THROUGH `shape` (2026-10-30 r1, F1-F3). The repo is public: a branch
 name, a worktree path, a review file name and gh's error text can all be chosen by someone else, and
@@ -101,7 +116,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 272 cases
+    python3 scripts/check-stalled-work.py --self-test  # 288 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -164,7 +179,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CLEAR, STALLED_RC, CANNOT_RUN = 0, 1, 2
-STALLED_STATES = ("OVER-CAPACITY", "STALE-AGENDA", "STALLED",
+STALLED_STATES = ("OVER-CAPACITY", "STRANDED", "STALE-AGENDA", "STALLED",
                   "STALLED-DRAFT", "UNKNOWN-DRAFT", "DIRTY-NO-CI", "UNPROCESSED")
 
 
@@ -226,7 +241,8 @@ HOOK_MAX_LINES = 8
 # or crowd out, a measured line.
 # backlog #647: a STALE AGENDA is its own tier, second — at most one line, and it is the coordinator's own next act
 # backlog #811 Task 8: OVER-CAPACITY shares the first tier — it is waste happening now, every minute it is left
-HOOK_TIERS = (("DIRTY-NO-CI", "OVER-CAPACITY"),
+# backlog #849: STRANDED shares it too — a dead builder's uncommitted edits are lost if nobody acts
+HOOK_TIERS = (("DIRTY-NO-CI", "OVER-CAPACITY", "STRANDED"),
               ("STALE-AGENDA",), ("STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT"), ("UNPROCESSED",),
               ("MERGED",))
 HOOK_TIER = {st: i for i, tier in enumerate(HOOK_TIERS) for st in tier}
@@ -245,7 +261,9 @@ AGENDA_UNREAD = "stale agenda NOT CHECKED"  # every agenda note opens with it
 CAPACITY_UNREAD = "heavy CI run count NOT RUN (the OVER-CAPACITY line)"  # every capacity note opens with it
 # A check that did NOT run, printed by `hook_block` even when nothing is stalled (#811 T8 r1, R1-B1): note text -> the
 # check's name in the summary
-HOOK_UNREAD = {AGENDA_UNREAD: "the stale-agenda check", CAPACITY_UNREAD: "the heavy CI run count"}
+BUILDER_UNREAD = "builder worktree NOT READ (the STRANDED line)"  # every stranded-builder note opens with it
+HOOK_UNREAD = {AGENDA_UNREAD: "the stale-agenda check", CAPACITY_UNREAD: "the heavy CI run count",
+               BUILDER_UNREAD: "the stranded-builder check"}
 UNSAFE_REF = "<ref name withheld: not [A-Za-z0-9_./-]{1,80}>"
 OID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 GH_QUERY = ("query($owner:String!,$name:String!){repository(owner:$owner,name:$name){"
@@ -783,6 +801,47 @@ def capacity_item(f: dict, now: float) -> Item:
                 f"cancel down to the limit, keeping {keep} (running first, then oldest): {cancel}")
 
 
+def stranded_facts(entries, now: float, quiet_s: float, base: str, isdir, dirty, newest, clock=time.monotonic,
+                   deadline: "float | None" = None) -> tuple[list[dict], list[str]]:
+    """PURE given its fetches (backlog #849). The in-flight ledger's entries -> (STRANDED facts, note codes). An entry
+    that declares a worktree (read against `base`, the main checkout, when relative) which EXISTS (`isdir`), is DIRTY
+    (`dirty`) and whose newest own change (`newest`, ns since the epoch) is `quiet_s` or more before `now` (wall
+    seconds) is a fact {kind "builder", id, path, quiet}. Clean, gone, or changed inside the window: nothing.
+    ⛔ What cannot be read is a `builder-unread:` NOTE naming the entry, never skipped: any of the three fetches
+    raising, or an entry reached at or after `deadline` (on `clock`). `newest` is asked only of a DIRTY worktree, so
+    a clean one costs one `git status` and no walk."""
+    facts, notes = [], []
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
+        id_, wt = e.get("id"), e.get("worktree")
+        if not (isinstance(id_, str) and id_ and isinstance(wt, str) and wt):
+            continue
+        wt = os.path.normpath(os.path.join(base, wt))
+        if deadline is not None and clock() >= deadline:
+            notes.append(f"builder-unread:{id_} at {wt}: not measured within the check's deadline")
+            continue
+        try:
+            if not isdir(wt) or not dirty(wt):
+                continue
+            quiet = now - newest(wt) / 1e9
+        except Exception as exc:  # noqa: BLE001 - NOT READ, named; never skipped, never "clear"
+            notes.append(f"builder-unread:{id_} at {wt}: {type(exc).__name__}: {exc}")
+            continue
+        if quiet >= quiet_s:
+            facts.append({"kind": "builder", "id": id_, "path": wt, "quiet": int(quiet)})
+    return facts, notes
+
+
+def builder_item(f: dict, scratch: "Path | None") -> Item:
+    """PURE. A STRANDED fact -> its Item, aged by how long the worktree has been quiet. The id and path are shaped."""
+    return Item("STRANDED", "builder", f["quiet"],
+                f"ledger builder {shape(f['id'], 'ledger id')} left uncommitted changes in "
+                f"{shown_path(f['path'], scratch)}, no file changed for {fmt_age(f['quiet'])}",
+                "its builder stopped mid-edit: commit or salvage the changes there, or retire the entry "
+                f"(python3 scripts/session-state.py --done {shape(f['id'], 'ledger id')})")
+
+
 def items_from(facts: list[dict], now: float, limit_s: int, draft_limit_s: int,
                scratch: "Path | None") -> list[Item]:
     """PURE. The measured FACTS -> Items, AGED FROM `now`."""
@@ -803,6 +862,8 @@ def items_from(facts: list[dict], now: float, limit_s: int, draft_limit_s: int,
             out.append(agenda_item(f))
         elif f["kind"] == "capacity":
             out.append(capacity_item(f, now))
+        elif f["kind"] == "builder":
+            out.append(builder_item(f, scratch))
     return out
 
 
@@ -817,8 +878,10 @@ def note_lines(codes: list[str], scratch: "Path | None") -> list[str]:
     return [text[c] if c in text
             else f"{CAPACITY_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
             if c.startswith("capacity-unread:")
+            else f"{BUILDER_UNREAD}: {shape(c.split(':', 1)[1], 'error', 300, free=True)}"
+            if c.startswith("builder-unread:")
             else f"{AGENDA_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
-            for c in codes if c in text or c.startswith(("agenda-unread:", "capacity-unread:"))]
+            for c in codes if c in text or c.startswith(("agenda-unread:", "capacity-unread:", "builder-unread:"))]
 
 
 def scratch_for(tmpdir: str, uid: int, project_dir: str, session_id: str) -> Path:
@@ -1039,6 +1102,58 @@ def capacity_facts(runs, repo: str, b: "Budget | None", table) -> tuple[list[dic
     return [], []
 
 
+_SIBLINGS: dict = {}
+
+
+def _sibling(name: str):
+    """A hyphenated sibling script, loaded by path ONCE, no bytecode written (the per-prompt hook writes none). It is
+    registered in `sys.modules` BEFORE it executes (a dataclass looks its module up by name); a failed load is
+    unregistered and not cached, so it raises again next time rather than handing back half a module."""
+    if name not in _SIBLINGS:
+        modname = f"_{name.replace('-', '_')}_for_stalled_work"
+        spec = importlib.util.spec_from_file_location(modname, Path(__file__).with_name(f"{name}.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[modname] = mod
+        saved_s, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(modname, None)
+            raise
+        finally:
+            sys.dont_write_bytecode = saved_s
+        _SIBLINGS[name] = mod
+    return _SIBLINGS[name]
+
+
+def own_newest_ns(wd, worktree: str, deadline: "float | None" = None) -> int:
+    """backlog #849: the newest modification time (ns) of the worktree's OWN files. The walk is the watchdog's
+    (`observe`: `.git`, `node_modules`, `.next` pruned; a symlinked directory listed, not followed), never a second
+    one; the git-directory entries it adds (HEAD, index, logs/HEAD, named bare) and any `.git` pointer file are
+    dropped, so git's own bookkeeping — an orchestrator's `git status`, a fetch — is not the builder working.
+    Raises (the watchdog's CannotRun) when the walk cannot read the worktree or passes `deadline`."""
+    entries = wd.observe(wd.Watch("stranded", worktree), deadline)
+    return max(e.mtime_ns for e in entries
+               if (e.name == worktree or e.name.startswith(worktree + os.sep)) and os.path.basename(e.name) != ".git")
+
+
+def builder_facts(main: Path, b: Budget, now: float) -> tuple[list[dict], list[str]]:
+    """backlog #849. The FETCH for `stranded_facts`: the main checkout's in-flight ledger (session-state.py's own
+    `read_ledger` and `LEDGER_REL`), each declared worktree's `git status` (agent-watchdog.py's `git_dirty`, given at
+    most what is left of the check's deadline) and its own newest change (`own_newest_ns`), judged at the watchdog's
+    QUIET_MIN. A ledger that cannot be read, or a line of it, is a `builder-unread:` note, never a clear."""
+    try:
+        ss, wd = _sibling("session-state"), _sibling("agent-watchdog")
+        entries, problems, _raw = ss.read_ledger(main / ss.LEDGER_REL)
+    except Exception as exc:  # noqa: BLE001 - NOT READ, named
+        return [], [f"builder-unread:the in-flight ledger: {type(exc).__name__}: {exc}"]
+    facts, notes = stranded_facts(
+        entries, now, wd.QUIET_MIN * 60, str(main), os.path.isdir,
+        lambda wt: wd.git_dirty(wt, max(0.01, min(wd.GIT_STATUS_TIMEOUT_S, b.left()))),
+        lambda wt: own_newest_ns(wd, wt, b.end), deadline=b.end)
+    return facts, [f"builder-unread:the in-flight ledger: {p}" for p in problems] + notes
+
+
 def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: int,
             prs=gh_prs, runs=gh_heavy_runs) -> tuple[list[dict], dict[str, int], list[str]]:
     """The fetch -> (FACTS, counts, note codes). Raises CannotRun when git or gh fails or the deadline
@@ -1050,6 +1165,8 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
         capacity_future = pool.submit(lambda: capacity_facts(runs, repo, b.share(CAPACITY_SHARE, HOOK_UNREAD[
             CAPACITY_UNREAD]), ci_capacity().TABLE))
         every_tree = parse_worktrees(git(b, repo, "worktree", "list", "--porcelain", "-z"))
+        # backlog #849: the ledger lives in the MAIN checkout, which porcelain lists FIRST
+        builder_future = pool.submit(builder_facts, Path(every_tree[0]["path"]), b, now) if every_tree else None
         trees = [t for t in every_tree
                  if not t["prunable"]]
         branches, remote_shas = parse_refs(git(
@@ -1073,6 +1190,8 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
                 facts.append(f)
         prs_open = own_prs(pr_future.result())
         capacity, capacity_notes = capacity_future.result()
+        builders, builder_notes = (builder_future.result() if builder_future is not None else
+                                   ([], ["builder-unread:the in-flight ledger: git named no main checkout"]))
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
 
@@ -1084,8 +1203,8 @@ def collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: i
                 sha, ts = line.split(" ", 1)
                 local_ts[sha] = int(ts)
     facts += [pr_fact(p, local_ts) for p in prs_open]
-    facts += capacity
-    notes += capacity_notes
+    facts += capacity + builders
+    notes += capacity_notes + builder_notes
 
     on_master = (git(b, repo, "ls-tree", "-r", "--name-only", MAINLINE, "--", "docs/reviews/claude",
                      "docs/reviews/codex", "docs/reviews/coordinator").split("\n") if has_mainline else [])
@@ -1572,7 +1691,8 @@ def _self_test_body() -> int:
                    sorted(st for st in set(STALLED_STATES) | set(HOOK_TIER)
                           if st not in ("STALLED", "STALLED-DRAFT", "UNKNOWN-DRAFT", "UNPROCESSED", "MERGED",
                                         "STALE-AGENDA",      # backlog #647: an agenda state, not a PR one
-                                        "OVER-CAPACITY"))),  # backlog #811 Task 8: a CI-run state, not a PR one
+                                        "OVER-CAPACITY",     # backlog #811 Task 8: a CI-run state, not a PR one
+                                        "STRANDED"))),       # backlog #849: a ledger builder's state, not a PR one
           (False, False, ["DIRTY-NO-CI"]))
     # Claude R1-F3: only a master-based PR can get `pull_request` CI, so only it can be DIRTY-NO-CI.
     check("545 r1: a CONFLICTING or UNKNOWN PR based on another branch is neither conflicting nor unknown here",
@@ -2705,6 +2825,108 @@ def _self_test_body() -> int:
           lambda: (unfolded("s6-r2-codex.md", {"s6": (2, "t")}), unfolded("s6-r3-claude.md", {"s6": (2, "t")}),
                    unfolded("other-r1-codex.md", {"s6": (9, "t")})),
           (False, True, True))
+
+    # ── backlog #849: STRANDED — a ledger builder's worktree that is DIRTY and quiet for QUIET_MIN or more ──────────
+    Q849, T849 = 30 * 60, 2_000_000_000.0
+
+    def sf(entries, dirty=(), ages=None, gone=(), unread=(), walk_fails=(), **kw):
+        def is_dirty(wt):
+            if wt in unread:
+                raise OSError("permission denied")
+            return wt in dirty
+
+        def newest(wt):
+            if wt in walk_fails:
+                raise OSError("cannot list it")
+            return int((T849 - (ages or {}).get(wt, 3600)) * 1e9)
+        return stranded_facts(entries, T849, Q849, "/m", lambda wt: wt not in gone, is_dirty, newest, **kw)
+    E849 = [{"id": "a", "worktree": "/w/a"}]
+    check("⭐ #849 a ledger builder that is DIRTY and quiet 31 min is STRANDED",
+          lambda: sf(E849, dirty={"/w/a"}, ages={"/w/a": 31 * 60}),
+          ([{"kind": "builder", "id": "a", "path": "/w/a", "quiet": 1860}], []))
+    check("⭐ #849 a DIRTY builder that changed a file 5 min ago is not stranded",
+          lambda: sf(E849, dirty={"/w/a"}, ages={"/w/a": 300}), ([], []))
+    check("⭐ #849 a CLEAN builder quiet for 9 h is finished, not stranded",
+          lambda: sf(E849, ages={"/w/a": 9 * 3600}), ([], []))
+    check("⭐ #849 a worktree whose git status cannot run is a NOT READ note naming it, never skipped",
+          lambda: sf(E849, unread={"/w/a"}), ([], ["builder-unread:a at /w/a: OSError: permission denied"]))
+    check("#849 a dirty worktree whose walk fails is NOT READ too",
+          lambda: sf(E849, dirty={"/w/a"}, walk_fails={"/w/a"}), ([], ["builder-unread:a at /w/a: OSError: cannot list it"]))
+    check("#849 the window edge: exactly QUIET_MIN quiet is stranded, one second less is not",
+          lambda: (len(sf(E849, dirty={"/w/a"}, ages={"/w/a": Q849})[0]),
+                   len(sf(E849, dirty={"/w/a"}, ages={"/w/a": Q849 - 1})[0])), (1, 0))
+    check("#849 a gone worktree, a non-dict entry, and entries with no id or no worktree are not reported",
+          lambda: sf([{"id": "g", "worktree": "/w/g"}, "junk", {"worktree": "/w/x"}, {"id": "n"}],
+                     dirty={"/w/g", "/w/x"}, gone={"/w/g"}), ([], []))
+    check("#849 a relative worktree is read against the main checkout",
+          lambda: [f["path"] for f in sf([{"id": "r", "worktree": "wt/r"}], dirty={"/m/wt/r"})[0]], ["/m/wt/r"])
+    check("#849 an entry reached past the deadline is NOT READ, not measured",
+          lambda: sf(E849, dirty={"/w/a"}, clock=lambda: 10.0, deadline=5.0),
+          ([], ["builder-unread:a at /w/a: not measured within the check's deadline"]))
+    _i849 = items_from([{"kind": "builder", "id": "a", "path": "/w/wt-a", "quiet": 7320}], T849, 1800, 3600, None)
+    check("#849 a STRANDED fact renders as a STRANDED line aged by its quiet time, naming the entry and the worktree",
+          lambda: [(i.status, i.age_s, "builder a " in i.text, "wt-a" in i.text, "2h02m" in i.text,
+                    "--done a" in i.action) for i in _i849], [("STRANDED", 7320, True, True, True, True)])
+    check("#849 STRANDED is a stalled state in the hook's FIRST tier",
+          lambda: ("STRANDED" in STALLED_STATES, HOOK_TIER.get("STRANDED")), (True, 0))
+    _n849 = note_lines(["builder-unread:a at /w/a: OSError: x"], None)
+    check("#849 a NOT READ builder prints as a NOTE, and the hook prints it when nothing is stalled",
+          lambda: (_n849, BUILDER_UNREAD in (hook_block(*render([], {}, _n849)) or "")),
+          ([f"{BUILDER_UNREAD}: a at /w/a: OSError: x"], True))
+
+    import fixture_git as _fg849
+    t849 = Path(tempfile.mkdtemp(prefix="stranded-")).resolve()
+    try:
+        def g849(cwd, *args):
+            subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True,
+                           env=_fg849.env(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t",
+                                          GIT_COMMITTER_EMAIL="t@e"))
+        m849, w849, nm849 = t849 / "main", t849 / "wt-b849", t849 / "nm"
+        m849.mkdir()
+        g849(m849, "init", "-q", "-b", "master")
+        (m849 / "f.txt").write_text("x")
+        g849(m849, "add", "f.txt")
+        g849(m849, "commit", "-q", "-m", "base")
+        g849(m849, "worktree", "add", "-q", "-b", "b849", str(w849))
+        nm849.mkdir()
+        os.symlink(nm849, w849 / "node_modules")
+        (w849 / "g.txt").write_text("a builder's unfinished edit")   # untracked: the worktree is DIRTY
+        old849 = time.time() - 3 * 3600
+        for root, dirs, files in os.walk(w849):
+            for n in [""] + dirs + files:
+                os.utime(os.path.join(root, n), (old849, old849), follow_symlinks=False)
+        # git's own bookkeeping and a node_modules target move NOW; none of it is the builder working
+        gd849 = Path(_sibling("agent-watchdog").gitdir_of(str(w849)))
+        for f in (gd849 / "index", gd849 / "HEAD", gd849 / "logs" / "HEAD", w849 / ".git", nm849):
+            os.utime(f, None)
+        (nm849 / "pkg.js").write_text("y")
+        wd849 = _sibling("agent-watchdog")
+        own849 = own_newest_ns(wd849, str(w849)) / 1e9
+        check("⭐ #849 git metadata, the .git file and a node_modules symlink's target moving are NOT activity "
+              "(the watchdog's own measure, as control, does see the git metadata)",
+              lambda: (abs(own849 - old849) < 2, wd849.newest_change_ns(str(w849)) / 1e9 > old849 + 3600), (True, True))
+        (m849 / ".claude").mkdir()
+        (m849 / ".claude" / "inflight.jsonl").write_text(json.dumps({"id": "b849", "worktree": str(w849)}) + "\n")
+        now849 = time.time()
+        R849 = run(["--repo", str(m849)], "", lambda repo, b=None: [], now849, _no_runs)
+        H849 = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], now849, runs=_no_runs) or ""
+        check("⭐ #849 end to end: the ledger's dirty, quiet builder is a STRANDED line in the CLI and the hook block",
+              lambda: (R849[0], [ln.split(" ", 1)[0] for ln in R849[1] if "b849" in ln and "uncommitted" in ln],
+                       "STRANDED" in H849 and "b849" in H849), (STALLED_RC, ["STRANDED"], True))
+        (w849 / "g.txt").write_text("the builder is still writing")
+        R849b = run(["--repo", str(m849)], "", lambda repo, b=None: [], time.time(), _no_runs)
+        check("#849 end to end: the same builder writing a file again is not stranded",
+              lambda: [ln for ln in R849b[1] if ln.startswith("STRANDED")], [])
+        bad849 = t849 / "not-a-worktree"
+        bad849.mkdir()
+        (bad849 / ".git").write_text("gitdir: /nonexistent-849\n")
+        (m849 / ".claude" / "inflight.jsonl").write_text(json.dumps({"id": "bad849", "worktree": str(bad849)}) + "\n")
+        H849u = hook_output(["--repo", str(m849), "--hook"], "{}", lambda repo, b=None: [], time.time(),
+                            runs=_no_runs) or ""
+        check("⭐ #849 end to end: a ledger worktree git cannot read is printed by the hook as NOT READ, never clear",
+              lambda: (BUILDER_UNREAD in H849u, "bad849" in H849u), (True, True))
+    finally:
+        shutil.rmtree(t849, ignore_errors=True)
 
     if fail:
         print(f"\n{ok} passed, {fail} FAILED")
