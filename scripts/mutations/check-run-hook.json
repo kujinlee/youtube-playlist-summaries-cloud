@@ -663,5 +663,18 @@
     "expect": [
       "P17 r2 fold R2-CX-B1 (backlog #811): cwd at that scratch repository's root with CLAUDE_PROJECT_DIR=. (relative): exit 1, ONE stderr line, NOT RUN, stdout empty, the scratch copy not run"
     ]
+  },
+  {
+    "name": "land-1208 r1 fold (R1-CX-H1): the alarm each git call is handed is never compared (ALARM829 reads nothing)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "        if c.alarm_log is not None:\n            got, want = got + (alarms_called(c.alarm_log),), want + (c.want_alarms,)\n",
+        "        if False:\n            pass\n"
+      ]
+    ],
+    "expect": [
+      "mutant n4f the registry lookup is armed at 5 s (spends 5 s of check-idle-stop's 10 s before it starts) is killed"
+    ]
   }
 ]

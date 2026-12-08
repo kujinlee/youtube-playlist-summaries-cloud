@@ -4755,5 +4755,31 @@
     "expect": [
       "T11 row 34: _locked(deadline=0.3) over a lock held elsewhere raises CannotRun naming 0.3s within 3 s"
     ]
+  },
+  {
+    "name": "land-1208 r1 fold (R1-CX-L1): a missing launcher marker falls back to counting the whole file",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if why is not None:\n        return alarm, None, None, why\n    reach = text[:els] + text[cas:]\n",
+        "    reach = text[:els] + text[cas:] if why is None else text\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19 (land-1208 r1 R1-CX-L1): a renamed `case` marker (also with the registry call removed), a missing `else` and a `case` marker before the routing `if` each FAIL the row with a message naming the marker, never a whole-file count"
+    ]
+  },
+  {
+    "name": "land-1208 r1 fold (R1-CX-L1): a `case` marker before the routing `if` is not refused (order unchecked)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    elif not ci_if < els < cas:\n",
+        "    elif False:\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19 (land-1208 r1 R1-CX-L1): a renamed `case` marker (also with the registry call removed), a missing `else` and a `case` marker before the routing `if` each FAIL the row with a message naming the marker, never a whole-file count"
+    ]
   }
 ]

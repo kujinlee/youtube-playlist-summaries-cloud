@@ -23,7 +23,7 @@
 #   - a checkout git cannot read: decided by the registry like any other (r1 fold R1-CL-L1). Registered: its own
 #     copy (it is the project's worktree, as the 10-26 review decided). Not registered (a broken stray `.git`, a
 #     pruned worktree): the project's copy.
-#   - git cannot LIST the project's worktrees (an error, or the 5 s alarm; r1 fold R1-CX-H1/H2): nothing is proven
+#   - git cannot LIST the project's worktrees (an error, or its 1 s alarm; r1 fold R1-CX-H1/H2): nothing is proven
 #     either way, so the walked checkout keeps its behaviour from before backlog #829 (its own copy) with one stderr warning. A
 #     failed lookup never skips a gate that checkout would have run, and never runs another checkout's copy.
 #   Cost: one sanitized git call, only when the cwd's checkout is not the project dir itself.
@@ -99,11 +99,23 @@ not_run() {
 }
 # r2 fold R2-CX-M1: set when the hook's copy is an exported project's (no `.git`); never inherited from the environment.
 exported=
-# git, with no GIT_* variable from the session and a 5 s alarm (macOS has no `timeout`; SIGALRM survives the exec).
-git_clean() (
+# git, with no GIT_* variable from the session and an alarm (macOS has no `timeout`; SIGALRM survives the exec).
+# The alarm is a NAMED value set here, never read from the environment, and never named GIT_* (git_alarmed unsets every
+# exported GIT_* name). land-1208 r1 fold R1-CX-H1: two values, because each is spent before the hook starts.
+#   clean_alarm_s    (5 s) every git_clean call: backlog #513's usage-pace lookups and the ci-capacity common dir.
+#   registry_alarm_s (1 s) backlog #829's registry lookup (`worktree list`, below), the ONE git call a non-usage,
+#                    non-ci-capacity hook can wait on. BOUND: the launcher adds at most 1 s before such a hook starts
+#                    (plus process start-up), so a hook's stated worst case + 1 s must fit its `timeout` in
+#                    .claude/settings.json (check-idle-stop.sh: 8 s + 1 s within 10 s). A lookup cut off by the alarm
+#                    keeps the walked checkout's own copy with one warning: a slow machine costs a warning, never a gate.
+clean_alarm_s=5
+registry_alarm_s=1
+git_alarmed() (   # git_alarmed <seconds> <git args...>
+  secs=$1; shift
   for v in $(compgen -e); do case $v in GIT_*) unset "$v";; esac; done
-  exec perl -e 'alarm shift; exec @ARGV or exit 127' 5 git "$@"
+  exec perl -e 'alarm shift; exec @ARGV or exit 127' "$secs" git "$@"
 )
+git_clean() { git_alarmed "$clean_alarm_s" "$@"; }
 # Backlog #811 Task 5 r1 fold (CX-B1): a `ci-capacity*` hook never reads the cwd. The cwd is wherever the session's
 # command ran, so a scratch repository holding its own .claude/hooks/ci-capacity.sh would otherwise have that file run
 # (its main checkout is itself). The project is $CLAUDE_PROJECT_DIR, and its main checkout is resolved below; unset is
@@ -156,15 +168,15 @@ else
         # worktrees/W) is not in it: git writes the registry, a stray `.git` cannot. r2 fold R2-CX-H1: each
         # NUL-delimited field is read as itself and compared WHOLE — never translated to a byte a path may hold (a
         # registered path containing `\001worktree /x\001` forged the field `worktree /x`). git's exit status is the
-        # LAST field (`rc=N`), since a process substitution hides it; a listing cut short (the 5 s alarm) cannot end
+        # LAST field (`rc=N`), since a process substitution hides it; a listing cut short (its 1 s alarm) cannot end
         # in `rc=0`, because a partial field and the marker run together.
         listed= last=
         while IFS= read -r -d '' f; do
           [ "$f" = "worktree $root" ] && listed=1
           last=$f
-        done < <(git_clean -C "$proj" worktree list --porcelain -z 2>/dev/null; printf 'rc=%s\0' "$?")
+        done < <(git_alarmed "$registry_alarm_s" -C "$proj" worktree list --porcelain -z 2>/dev/null; printf 'rc=%s\0' "$?")
         if [ "$last" != rc=0 ]; then
-          # r1 fold R1-CX-H1/H2: git could not answer (an error or the 5 s alarm), so nothing is proven either way. The
+          # r1 fold R1-CX-H1/H2: git could not answer (an error or its 1 s alarm), so nothing is proven either way. The
           # walked checkout keeps the behaviour it had before backlog #829 (its own copy), with one warning: a failed
           # lookup must never skip a gate that checkout would have run, nor run a different checkout's copy.
           echo "run-hook: WARNING $name — git could not list the project's worktrees ($proj), so $root is not proven the project's; its own copy runs, as before backlog #829" >&2

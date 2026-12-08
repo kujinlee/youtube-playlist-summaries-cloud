@@ -47,7 +47,8 @@ against the hooks directory) is run too, so special-casing one real name is caug
 
 ⟳ backlog #513 r3 (Phase 6, `docs/reviews/architecture-review-2026-11-20-usage-hook-launcher.md`): GIT NAMES THE MAIN
 CHECKOUT. The r1/r2 hand-parsing of `.git` files and `commondir` (and its mutants u2–u7, c1a–c1g, r2a–r2g) is
-deleted; the launcher asks `git rev-parse` with every GIT_* unset and a 5 s alarm. Every r1–r3 input is still a case
+deleted; the launcher asks `git rev-parse` with every GIT_* unset and a 5 s alarm (clean_alarm_s; backlog #829's registry
+lookup has its own 1 s, registry_alarm_s, land-1208 r1 R1-CX-H1, case ALARM829, mutants n4f–n4h). Every r1–r3 input is still a case
 with git's answer: the r1/r2 broken layouts are NOT RUN with "git cannot read", NOCDOBJ, OTHER and r3's B2 now RUN
 the copy git names, and r3's C1 (wB), M1 (separate git dir, submodule at worktrees/x) and M3 (bare, submodule and
 separate-git-dir worktrees) are cases over real git layouts, with precondition rows read from git itself. Four
@@ -83,7 +84,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 235 cases
+    python3 scripts/check-run-hook.py --self-test  # 239 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -690,6 +691,18 @@ def build_829_fold(x: Path, main: Path, w: World) -> None:
         subprocess.run([str(x / f"fakebin-{k}/git"), "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=120)
     p["gitlog"].unlink(missing_ok=True)
+    # land-1208 r1 fold R1-CX-H1: a perl that RECORDS the alarm git_alarmed hands it ($3) and the git arguments, then
+    # runs as perl, so a case reads each git call's alarm without timing anything (the machine has run at load ~230).
+    rperl = shutil.which("perl")
+    if rperl is None:
+        raise CannotRun("no perl on PATH")
+    p["alarmlog"] = x / "alarm-calls.log"
+    put(x / "fakebin-alarm/perl", f'#!/bin/sh\nprintf "%s\\t%s\\n" "$3" "$*" >> {shlex.quote(str(p["alarmlog"]))}\n'
+                                  f'exec {shlex.quote(rperl)} "$@"\n')
+    p["fakebin-alarm"] = x / "fakebin-alarm"
+    subprocess.run([str(x / "fakebin-alarm/perl"), "-e", "1"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=120)
+    p["alarmlog"].unlink(missing_ok=True)
     # r2 fold R2-CX-M1: the exported project (no .git) carries a usage hook, which must run without git.
     put(p["plainproj"] / ".claude/hooks" / USAGE, PROBE)
     # r2 fold R2-CX-H1: an UNREGISTERED repository, and a REGISTERED worktree whose path embeds
@@ -724,6 +737,17 @@ def git_main_worktree(cwd: Path) -> str | None:
 NOT_RAN = None
 
 
+def alarms_called(log: Path) -> tuple:
+    """(alarm of each `worktree list` git call, sorted set of every other git call's alarm), from the perl shim's log."""
+    try:
+        rows = [ln.split("\t", 1) for ln in log.read_text().splitlines()]
+    except OSError:
+        return ("no alarm log",)
+    reg = [a for a, argv in rows if " worktree list " in f" {argv} "]
+    other = sorted({a for a, argv in rows if " worktree list " not in f" {argv} "})
+    return reg, other
+
+
 @dataclass
 class Case:
     name: str
@@ -739,6 +763,8 @@ class Case:
     stdin: str = PAYLOAD          # backlog #811 Task 5: the hook input (row 25 gives a PreToolUse JSON)
     want_err_lines: int | None = None   # backlog #811 Task 5 r1 fold: how many lines stderr holds, exactly
     no_call_log: Path | None = None     # backlog #829 r2 fold R2-CX-M1: a file a PATH shim writes on ANY call; must stay absent
+    alarm_log: Path | None = None       # land-1208 r1 R1-CX-H1: the perl shim's log; want_alarms is read off it
+    want_alarms: tuple | None = None    # (alarms of the `worktree list` calls, the set of every other git call's alarms)
 
 
 def cases(w: World) -> list[Case]:
@@ -981,8 +1007,11 @@ F829BROKE = ("backlog #829 r1 fold (R1-CL-L1/R1-CX-H1): a REGISTERED worktree wh
 F829PREFIX = "backlog #829 r1 fold: a repository whose path is a PREFIX of a registered worktree's: the PROJECT's copy"
 H1ERR = ("⭐ backlog #829 r1 fold (R1-CX-H1): every git call fails, cwd in a project worktree whose gate exits 2: the "
          "WORKTREE's gate runs (2, as on master), one warning")
-H1SLOW = ("backlog #829 r1 fold (R1-CX-H1): git never answers (the 5 s alarm), cwd in a project worktree: the "
-          "WORKTREE's gate runs (2, as on master)")
+H1SLOW = ("backlog #829 r1 fold (R1-CX-H1): git never answers (the registry lookup's 1 s alarm), cwd in a project "
+          "worktree: the WORKTREE's gate runs (2, as on master)")
+ALARM829 = ("⭐ land-1208 r1 fold (R1-CX-H1): a usage hook in a project worktree: the registry lookup is armed at "
+            "registry_alarm_s (1 s), exactly once, and backlog #513's lookups keep clean_alarm_s (5 s) — read off the "
+            "alarm perl is handed, never a clock")
 H2PROJ = ("⭐ backlog #829 r1 fold (R1-CX-H2): only the PROJECT's lookups fail, cwd in a project worktree: the "
           "WORKTREE's gate (2), never the project's (0)")
 H1USAGE = ("backlog #829 r1 fold (R1-CX-H1): the walk's lookups fail but git answers #513's question: a usage hook "
@@ -1031,6 +1060,8 @@ def foreign_cases(w: World) -> list[Case]:
              want_err_lines=2, extra={"PATH": f"{p['fakebin-fail']}:{path}"}),
         Case(H1SLOW, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
              want_err_lines=2, extra={"PATH": f"{p['fakebin-slow']}:{path}"}),
+        Case(ALARM829, p["wtnew"] / "scripts", PROBE_RC, ran(m, USAGE), args=[USAGE],
+             extra={"PATH": f"{p['fakebin-alarm']}:{path}"}, alarm_log=p["alarmlog"], want_alarms=(["1"], ["5"])),
         Case(H2PROJ, p["wtnew"] / "scripts", 2, ran(p["wtnew"], GATE), args=[GATE], want_err=WARN_ERR,
              want_err_lines=2, extra={"PATH": f"{p['fakebin-projfail']}:{path}"}),
         Case(H1USAGE, p["wtnew"] / "scripts", 2, ran(m, USAGE), args=[USAGE], want_err=WARN_ERR,
@@ -1150,10 +1181,14 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
             continue
         if c.no_call_log is not None:
             c.no_call_log.unlink(missing_ok=True)
+        if c.alarm_log is not None:
+            c.alarm_log.unlink(missing_ok=True)
         r = launch(c.cwd, project, c.args, c.extra, markers / f"m{i}", vanish=c.vanish, stdin=c.stdin)
         got, want = (r.rc, r.ran), (c.want_rc, c.want_ran)
         if c.no_call_log is not None:
             got, want = got + (c.no_call_log.exists(),), want + (False,)
+        if c.alarm_log is not None:
+            got, want = got + (alarms_called(c.alarm_log),), want + (c.want_alarms,)
         if c.want_err is not None:
             got, want = got + (c.want_err in r.err,), want + (True,)
         if c.want_out is not None:
@@ -1257,6 +1292,14 @@ MUTANTS = [
     Mutant("n4d the fallback is silent (no warning line)",
            '          echo "run-hook: WARNING $name — git could not list',
            '          : "run-hook: WARNING $name — git could not list', (H1ERR, H1SLOW, H2PROJ)),
+    # land-1208 r1 fold R1-CX-H1: the registry lookup has its own 1 s alarm, so it cannot spend a hook's timeout.
+    Mutant("n4f the registry lookup is armed at 5 s (spends 5 s of check-idle-stop's 10 s before it starts)",
+           "registry_alarm_s=1\n", "registry_alarm_s=5\n", (ALARM829,)),
+    Mutant("n4g the registry lookup goes through git_clean (the 5 s alarm)",
+           'git_alarmed "$registry_alarm_s" -C "$proj" worktree', 'git_clean -C "$proj" worktree', (ALARM829,)),
+    Mutant("n4h git_clean is armed at the registry's 1 s (backlog #513's lookups lose their 5 s)",
+           'git_clean() { git_alarmed "$clean_alarm_s" "$@"; }', 'git_clean() { git_alarmed "$registry_alarm_s" "$@"; }',
+           (ALARM829,)),
     Mutant("n4e a project dir that is not a checkout is asked git anyway (its failure keeps the cwd's copy)",
            '      if [ ! -e "$proj/.git" ]; then', "      if false; then", (F829PLAIN,)),
     # r2 fold R2-CX-H2: no usable project keeps master's behaviour (n5 and n6 tested the r1 NOT RUN, now the defect).
@@ -1319,7 +1362,7 @@ MUTANTS = [
            (STEER_DIR, STEER_COMMON, STEER_CONFIG, STEER_CEIL)),
     Mutant("g0b only GIT_DIR is unset (a hand-kept list)", 'case $v in GIT_*) unset', 'case $v in GIT_DIR) unset',
            (STEER_COMMON, STEER_CONFIG, STEER_CEIL)),
-    Mutant("g1 git runs with no alarm", "exec perl -e 'alarm shift; exec @ARGV or exit 127' 5 git", "exec git",
+    Mutant("g1 git runs with no alarm", "exec perl -e 'alarm shift; exec @ARGV or exit 127' \"$secs\" git", "exec git",
            (SLOW,)),
     Mutant("g2 a git failure is not refused",
            '|| usage_not_run "git cannot read', '|| : "git cannot read', (GONE, DANG)),
