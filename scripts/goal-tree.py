@@ -5001,8 +5001,11 @@ def _cases_672(case) -> None:
             out = root / f"{name}.html"
             with contextlib.redirect_stderr(io.StringIO()):
                 write_page(out, [snap5], minute(t0 + 5 * 60), composer=[sys.executable, "-c", "pass"], judge=judge)
-            # backlog #871: a page write_page did not write is a red case, never a suite abort
-            page = out.read_text(encoding="utf-8") if out.is_file() else ""
+            # backlog #871: a page write_page did not write is a red case, never a suite abort — and red ON ITS OWN
+            # (R1-CX-M1): None is neither expected value, where False would be wp-a's
+            if not out.is_file():
+                return None
+            page = out.read_text(encoding="utf-8")
             return "<h3>Owed" in page and "quiet 31 min" in page.split("<h3>Owed", 1)[1]
         case("PR #606 (fixture variation): write_page hands `judge` to the page it writes — the same build, two judges",
              (_wp("wp-a", stamp(t0 + 5 * 60)), _wp("wp-b", stamp(t0 + 31 * 60))), (False, True))
@@ -7115,7 +7118,10 @@ def _self_test_cases(st, *, outside: dict) -> None:
         with tempfile.TemporaryDirectory() as d:
             out = pathlib.Path(d) / "q.html"
             write_page(out, [_sh1], "2026-11-28 10:05", composer=[sys.executable, "-c", "pass"], nodes=nodes)
-            page = out.read_text() if out.is_file() else ""     # backlog #871: missing -> None, a red case
+            # backlog #871: a missing page is red ON ITS OWN — never None, which `_wq(None)` expects
+            if not out.is_file():
+                return "NO PAGE WRITTEN"
+            page = out.read_text()
         if '<p class="quiet">' not in page:
             return None
         q = page.split('<p class="quiet">', 1)[1].split("</p>", 1)[0]
@@ -8702,7 +8708,9 @@ def _self_test_cases(st, *, outside: dict) -> None:
          tray_src is not None, True)
     # ⛔ backlog #871: every page a DIRECT write_page call wrote is read through `_rt`, so a mutant that makes
     # write_page write nothing turns these cases red instead of ending the suite body at a FileNotFoundError (the
-    # shard-63 shape PR #718 fixed for `main`-written pages). "" is never a page any case below wants.
+    # shard-63 shape PR #718 fixed for `main`-written pages). Where "" (or the False/None a read of it gives) could
+    # equal what an element expects, the same case holds an element only an EXISTING file satisfies (R1-CX-M1/M2),
+    # so a missing page is red on its own.
     _rt = lambda p: p.read_text() if p.is_file() else ""
     with tempfile.TemporaryDirectory() as d:
         out = pathlib.Path(d) / "p.html"
@@ -8838,9 +8846,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
              "tray and every timeline entry included, the composer received NO timeline, and the fragment beside "
              "the page is this build's WHOLE one",
              (_why_split, _norm(_split_out) == _norm(_full_out), _bc.has_tray(_rt(_split_out)),
-              _rt(_split_out).count('<details class="snap">'), '<details class="snap">' in
-              _rt(_D / "wrap.seen"), _side.is_file() and _side.read_text() == _ref_frag.read_text()),
-             ("", True, True, len(_small), False, True))
+              _rt(_split_out).count('<details class="snap">'),
+              # backlog #871 R1-CX-M2: asked positively, so a composer that never ran (no wrap.seen) is red
+              (_D / "wrap.seen").is_file() and '<details class="snap">' not in _rt(_D / "wrap.seen"),
+              _side.is_file() and _side.read_text() == _ref_frag.read_text()),
+             ("", True, True, len(_small), True, True))
         case("⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose "
              "finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it",
              (_rt(_D / "served-during"), _split_out.is_file() and _split_out.stat().st_ino != _ino,
