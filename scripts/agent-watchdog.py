@@ -2,7 +2,37 @@
 """Wake the orchestrator when a builder it spawned goes quiet (backlog #657).
 
     python3 scripts/agent-watchdog.py QUIET_MIN name=worktree[:transcript] [name=worktree[:transcript] ...]
-    python3 scripts/agent-watchdog.py --self-test  # 79 cases
+    python3 scripts/agent-watchdog.py 30 --from-ledger    # backlog #848: the ledger's in-flight builders
+    python3 scripts/agent-watchdog.py --self-test  # 147 cases
+
+--from-ledger (backlog #848). Arming is ONE command with no hand-typed list: the watches are the in-flight
+ledger's builders (`.claude/inflight.jsonl` of the MAIN checkout, read by `session-state.py`'s own reader),
+each named by its ledger id. A builder is an entry that declares a `worktree` which EXISTS and has UNCOMMITTED
+changes or a change in the last QUIET_MIN (30) minutes; a clean, quiet worktree is a finished builder and is
+left out (`inflight_builders`, the one rule — `check-idle-stop.py` reads the SAME function to decide whether a
+stop needs a watchdog, so the hook demands exactly the set this command watches). A worktree whose state cannot
+be read, or is not reached within LEDGER_BUDGET_S, counts as in flight; a DIRTY one untouched for STALE_DIRTY_S
+(24 h) is abandoned and left out. A ledger line that cannot be read, no builder at all, or a ledger id equal to a
+given pair's name is CANNOT RUN. Pairs and --from-ledger combine. ⟳ r1: the ledger is RE-READ at every poll, so a
+builder declared after arming is watched from the next poll, and (r2 M2) an entry whose declared worktree CHANGES is
+watched at its new path only, its quiet window restarted; a ledger that becomes unreadable mid-run ends the watch
+CANNOT RUN (exit 2).
+
+THE HEARTBEAT (backlog #848 r1, Phase 6). Every poll REWRITES `<git common dir>/agent-watchdog/<pid>.json` (temp +
+rename): {pid, quiet_min, watches: [realpath of each worktree], updated_at}; for its whole life the watchdog HOLDS an
+exclusive flock on `<pid>.lock` beside it (`hold_beat`). The rule: a builder is watched when a heartbeat that is
+fresh names its worktree, AND the lock file beside that heartbeat is held. The lock answers "alive"; updated_at
+answers "polling"; watches answers "watching what". No fact about a process is read from text. Through
+`fresh_watches`: a REGULAR file stamped at most BEAT_FRESH_S (3 polls) before the hook's `now` and at most BEAT_SKEW_S
+(5 s) after it, with a window of at most QUIET_MIN, naming that worktree's realpath exactly, whose `<pid>.lock` a
+non-blocking SHARED probe finds held (`beat_held`). The kernel drops the lock when the holder dies, however it dies,
+so a crash leaves a heartbeat that covers nothing at once. The read is bounded (r2 H2): a capped scandir,
+non-blocking opens of regular files only, the hook's one deadline. Both files are removed on exit. A heartbeat that
+cannot be written, or a lock that cannot be taken (no heartbeat is then written), is said once on stderr; the
+watchdog still watches, and takes the lock again at the next poll.
+Bounds: the threat is accident, not an adversary — a process of this user that deliberately holds a `<pid>.lock`
+and writes a matching heartbeat is counted as a watchdog; a holder that is alive but no longer polling covers until
+its heartbeat is BEAT_FRESH_S old.
 
 WHY THIS EXISTS. The owner, 2026-11-15: "It seems that orchestrator need to actively check progress of
 subagents periodically." An orchestrator that only waits for a builder's report learns nothing from a builder
@@ -71,11 +101,13 @@ does not descend): its creation or retargeting is seen only through its parent d
 activity, so watch builder worktrees, not the main checkout that holds them. The wake depends on the caller
 starting this as a background job; started in the foreground it blocks the caller.
 
-NO-CALLER: the orchestrator starts this by hand as a background job each time it spawns a builder (`docs/process-checklists.md`, *Agent lifetime*); CI has no builder to watch, and the row keeps a hook in reserve if the convention lapses.
+NO-CALLER: the orchestrator starts this by hand as a background job each time it spawns a builder (`docs/process-checklists.md`, *Agent lifetime*); CI has no builder to watch. ⟳ backlog #848 (2026-12-06): the convention lapsed — a builder idled 5 h 26 min unwatched — so the Stop hook (`check-idle-stop.py`) now REFUSES a stop while a background agent is live and an in-flight builder has no live watchdog, and calls `ledger_builders` here to decide it.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
+import json
 import math
 import os
 import shlex
@@ -97,7 +129,8 @@ EXCLUDED_DIRS = (".git", "node_modules", ".next")
 GIT_REQUIRED = "HEAD"
 GIT_OPTIONAL = ("index", "logs/HEAD")
 GITFILE_MAX = 1 << 16  # a `.git` pointer file is one short line; never read more of whatever sits there
-USAGE = "usage: agent-watchdog.py QUIET_MIN name=worktree[:transcript] [...]  |  --self-test"
+FROM_LEDGER = "--from-ledger"
+USAGE = "usage: agent-watchdog.py QUIET_MIN name=worktree[:transcript] [...] [--from-ledger]  |  --self-test"
 
 
 class CannotRun(Exception):
@@ -114,10 +147,11 @@ class Watch:
         return f"{self.name}={self.worktree}" + (f":{self.transcript}" if self.transcript else "")
 
 
-def parse_args(argv: list[str]) -> "tuple[float, list[Watch]]":
-    """-> (the quiet window in SECONDS, the watches). Anything it cannot read is CANNOT RUN, never a default."""
-    if len(argv) < 2:
-        raise CannotRun("it needs QUIET_MIN and at least one name=worktree pair")
+def parse_args(argv: list[str], pairs_required: bool = True) -> "tuple[float, list[Watch]]":
+    """-> (the quiet window in SECONDS, the watches). Anything it cannot read is CANNOT RUN, never a default.
+    `pairs_required` is False only under `--from-ledger` (backlog #848), whose watches come from the ledger."""
+    if len(argv) < (2 if pairs_required else 1):
+        raise CannotRun("it needs QUIET_MIN and at least one name=worktree pair (or --from-ledger)")
     try:
         quiet_s = float(argv[0]) * 60
     except ValueError:
@@ -187,8 +221,12 @@ def _entry(name: str, st: os.stat_result) -> Entry:
     return Entry(name, st.st_mtime_ns, st.st_size)
 
 
-def observe(w: Watch) -> "list[Entry]":
-    """One Entry for everything that counts as this builder's activity."""
+def observe(w: Watch, deadline: "float | None" = None, clock=time.monotonic) -> "list[Entry]":
+    """One Entry for everything that counts as this builder's activity. With a `deadline` (on `clock`), a walk still
+    running when it passes is CANNOT RUN (backlog #848 r1 H4: the Stop hook's pass is bounded INSIDE one walk).
+    Bound: the deadline is checked per entry, never inside ONE directory's listing — measured 354-363 ms for
+    200,000 entries (warm cache, about 1.8 us each), so one directory needs about a million entries to use the
+    hook's 2 s of slack (backlog #864)."""
     if not os.path.isdir(w.worktree):
         raise CannotRun(f"the worktree {w.worktree} is missing")
     gd = gitdir_of(w.worktree)
@@ -207,6 +245,8 @@ def observe(w: Watch) -> "list[Entry]":
     for root, dirs, files in os.walk(w.worktree, onerror=_walk_error):
         dirs[:] = [d for d in dirs if d not in EXCLUDED_DIRS]
         for path in [root] + [os.path.join(root, f) for f in files]:
+            if deadline is not None and clock() >= deadline:   # r2 H2: per FILE — one directory may hold thousands
+                raise CannotRun(f"the walk of {w.worktree} passed its time budget")
             try:
                 entries.append(_entry(path, os.lstat(path)))
             except FileNotFoundError:
@@ -224,19 +264,355 @@ def observe(w: Watch) -> "list[Entry]":
     return entries
 
 
-def newest_change_ns(worktree: str) -> int:
+def newest_change_ns(worktree: str, deadline: "float | None" = None, clock=time.monotonic) -> int:
     """backlog #672: the newest modification time (ns) of everything `observe` reads for this worktree, no transcript
     -- the watchdog's own measure read ONCE, by a page that renders once and has no earlier poll to compare with (the
     goal tree's *Running now*). It is CannotRun exactly when `observe` is: a missing worktree, an unreadable git
     directory. ⚠ Unlike `main`, its caller DOES compare this time with a clock, so a file stamped in the future reads
     as a change made now (a bound the page states); every other bound of the module docstring applies as it is."""
-    return max(e.mtime_ns for e in observe(Watch("worktree", worktree)))
+    return max(e.mtime_ns for e in observe(Watch("worktree", worktree), deadline, clock))
 
 
 def fingerprint(entries: "list[Entry]") -> str:
     """One value for an observation, the same whatever order the walk listed it in. ANY difference between two
     polls' fingerprints is activity; nothing in it is ever compared with a clock."""
     return hashlib.sha256(repr(sorted(entries)).encode("utf-8", "backslashreplace")).hexdigest()
+
+
+# ── backlog #848: the in-flight ledger's builders — ONE rule, read by `--from-ledger` AND by the Stop hook ──────────
+GIT_STATUS_TIMEOUT_S = 2.0
+# The whole ledger pass, from the Stop hook's FIRST line: main-checkout discovery, every `git status`, every walk.
+# The hook's own timeout is 10 s (.claude/settings.json); a check-idle-stop case sums this pass's worst case
+# (this + session-state's DRAIN for the one call in flight at the deadline) and the `gh` call's against it.
+LEDGER_BUDGET_S = 4.0
+# backlog #848 r1 M2: a DIRTY worktree whose newest change is this old is an abandoned builder, not one in flight —
+# a builder that has written nothing for a day is not one a 30-minute watchdog is protecting. 24 h, not less: a
+# builder held by a long CI wait or the five-hour usage block (backlog #657 measured 5 h) is still in flight.
+STALE_DIRTY_S = 24 * 3600
+NOT_WATCHABLE = ("NOT WATCHABLE: a live agent bears this ledger id, and the entry declares no worktree to watch — "
+                 "declare it: python3 scripts/session-state.py --set-worktree ID PATH")
+
+
+def inflight_builders(entries, now: float, quiet_s: float, isdir, dirty, newest, clock=time.monotonic,
+                      deadline: "float | None" = None, agents=frozenset()) -> "list[tuple[str, str, str]]":
+    """PURE (backlog #848). The ledger entries whose agent is still BUILDING, as (id, worktree, why): an entry
+    that declares a worktree (`session-state.py --add --worktree`) which EXISTS (`isdir`), and either has
+    UNCOMMITTED changes (`dirty`) and a newest change (`newest`, ns since the epoch) less than STALE_DIRTY_S
+    (24 h) before `now` (wall seconds), or a newest change less than `quiet_s` before `now`. A worktree that is
+    clean AND quiet is a finished builder (or a stale entry) and is left out; one that is gone is left out; a dirty
+    one untouched for 24 h is abandoned and left out (r1 M2: it blocked every first stop for ever). ⛔ What cannot
+    be read is IN FLIGHT, never finished: a `dirty`/`newest` that raises gives `NOT READ`, and every entry reached
+    at or after `deadline` (on `clock`) gives `NOT MEASURED` — so an unread worktree can only make the Stop hook
+    demand a watcher, never excuse one.
+    r2 M1 — NOT WATCHABLE: an entry that declares NO worktree but whose id is in `agents` (the names of the agents
+    the Stop payload lists LIVE) is returned as (id, "", NOT_WATCHABLE), needing no measurement — a builder nobody
+    can watch, because a watchdog watches a worktree. It is never skipped in silence, and it is NOT counted merely
+    uncovered: the hook BLOCKS once naming it and the repair (`session-state.py --set-worktree`). Only a live
+    agent's name makes it a builder: 8 of the 17 real ledger entries on 2026-12-06 declare no worktree, and every
+    one is an owner wait or a spec — blocking on those would refuse every stop. ⚠ BOUND: a subagent's payload id is
+    random, so only a teammate (`name@team`) or an entry's `name` can match; `--from-ledger` passes no agents.
+    ⚠ The 12-06 builder that idled 5 h 26 min was quiet with uncommitted edits: the `dirty` clause is what sees it."""
+    found = []
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
+        id_, wt = e.get("id"), e.get("worktree")
+        if isinstance(id_, str) and id_ in agents and not (isinstance(wt, str) and wt):
+            found.append((id_, "", NOT_WATCHABLE))
+            continue
+        if not (isinstance(id_, str) and id_ and isinstance(wt, str) and wt):
+            continue
+        if deadline is not None and clock() >= deadline:
+            found.append((id_, wt, "NOT MEASURED within the ledger pass's time budget"))
+            continue
+        try:
+            if not isdir(wt):
+                continue
+            is_dirty = dirty(wt)
+            age = now - newest(wt) / 1e9
+        except Exception as exc:  # noqa: BLE001 - NOT READ is in flight, named; never a crash, never "finished"
+            found.append((id_, wt, f"NOT READ ({type(exc).__name__}: {str(exc)[:120]})"))
+            continue
+        if is_dirty:
+            if age < STALE_DIRTY_S:
+                found.append((id_, wt, "uncommitted changes"))
+            continue
+        if age < quiet_s:
+            found.append((id_, wt, f"a file changed {max(age, 0) / 60:.0f} min ago"))
+    return found
+
+
+def git_dirty(worktree: str, timeout_s: float = GIT_STATUS_TIMEOUT_S) -> bool:
+    """The FETCH for `inflight_builders`' `dirty`: does `git status` list anything (tracked or untracked, ignored
+    files excluded)? `--no-optional-locks`, so asking never rewrites the index (which the watchdog's fingerprint
+    reads). A git that fails, or does not answer within `timeout_s`, is CANNOT RUN — never "clean"."""
+    import subprocess
+    try:
+        p = subprocess.run(["git", "--no-optional-locks", "-C", worktree, "status", "--porcelain",
+                            "--untracked-files=normal"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=timeout_s)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise CannotRun(f"git status in {worktree} could not run ({type(exc).__name__})") from None
+    if p.returncode != 0:
+        raise CannotRun(f"git status in {worktree} exited {p.returncode}: {p.stderr.strip()[:120]}")
+    return bool(p.stdout.strip())
+
+
+def _sibling(name: str):
+    """A hyphenated sibling script, imported by path — loaded only by `ledger_builders` and `_default_main`, so a
+    lone copy of this file still runs every other mode."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def ledger_builders(root: str, now: float, deadline: "float | None" = None, clock=time.monotonic,
+                    run=None, agents=frozenset()) -> "tuple[list[tuple[str, str, str]], str, str | None]":
+    """The FETCH (backlog #848): (the in-flight builders of the MAIN checkout's ledger, that checkout, a problem
+    or None). The ledger and its main-checkout rule are `session-state.py`'s own (`main_checkout`, `read_ledger`,
+    `LEDGER_REL`). A relative declared worktree is read against the main checkout. A problem — no main checkout,
+    a ledger line that cannot be read — is returned, never dropped: an unread line may be an unwatched builder.
+    ⛔ ONE DEADLINE for the whole pass (r1 H4), on `clock`; None starts one of LEDGER_BUDGET_S now. Main-checkout
+    discovery gets only the time left (`run`, session-state's `_run` by default, is never given more than the
+    remaining time less its DRAIN, and is not called at all once it is spent); each `git status` gets at most the
+    time left; each walk checks the deadline between directories. Past it: discovery is a problem, and every
+    builder left is NOT MEASURED or NOT READ, so an overrun can only BLOCK a stop (once), never allow one. `agents`
+    (r2 M1): the live agents' names, passed to `inflight_builders` — a worktree-less entry so named is NOT
+    WATCHABLE."""
+    from pathlib import Path
+    ss = _sibling("session-state")
+    deadline = clock() + LEDGER_BUDGET_S if deadline is None else deadline
+    run = ss._run if run is None else run
+
+    def bounded(cmd, cwd, timeout=ss.TIMEOUT):
+        left = deadline - clock() - ss.DRAIN
+        if left <= 0:
+            return 124, "the ledger pass's time budget was spent before git could be asked"
+        return run(cmd, cwd, min(timeout, left))
+
+    main, why = ss.main_checkout(Path(root), run=bounded)
+    if why:
+        return [], str(main), f"the main checkout could not be named ({why})"
+    ledger = Path(main) / ss.LEDGER_REL
+    entries, problems, raw = ss.read_ledger(ledger)
+    entries = [{**e, "worktree": os.path.join(str(main), e["worktree"])}
+               if isinstance(e, dict) and isinstance(e.get("worktree"), str) and e["worktree"] else e
+               for e in entries]
+    found = inflight_builders(
+        entries, now, QUIET_MIN * 60, os.path.isdir,
+        lambda wt: git_dirty(wt, min(GIT_STATUS_TIMEOUT_S, max(deadline - clock(), 0.01))),
+        lambda wt: newest_change_ns(wt, deadline, clock), clock, deadline, agents)
+    unread = ([f"{len(raw)} unreadable line(s) in {ledger}, the first {raw[0][:60]!r}"] if raw else [])
+    problem = "; ".join(problems + unread)
+    return found, str(main), problem[:300] or None
+
+
+# ── backlog #848 r1: the HEARTBEAT — what a running watchdog watches, written by it, read by the Stop hook ─────────
+# r1 H1-H3/M1/L1: the hook used to read coverage from the TEXT of a background shell's command, which can be forged
+# (a `printf`), matches by prefix (`build-x-r2` covered `build-x`), is cut at 1000 characters, and says nothing about
+# what a `--from-ledger` watchdog read later. Now each running watchdog REWRITES `<git common dir>/agent-watchdog/
+# <pid>.json` at every poll, {pid, quiet_min, watches: [realpath of each worktree], updated_at}, and the hook reads
+# that. ⟳ Phase 6 (architecture review 2026-12-06): a builder is watched when a heartbeat that is fresh names its
+# worktree, AND the lock file beside that heartbeat is held. The lock answers "alive"; updated_at answers "polling";
+# watches answers "watching what". No fact about a process is read from text (the r2 `ps` command-line identity is
+# gone). A watchdog removes both files on exit; a crash leaves a heartbeat whose lock nobody holds.
+BEAT_DIRNAME = "agent-watchdog"
+# A heartbeat is FRESH for three polls: one missed rewrite (a slow walk, a slow ledger read) is tolerated, a
+# watchdog stopped or wedged for three minutes is not counted.
+BEAT_FRESH_S = 3 * POLL_S
+BEAT_MAX_BYTES = 1 << 16
+BEAT_MAX_FILES = 256      # directory ENTRIES scanned (r2 H2), not heartbeats: the scan stops here, before any sort
+# r2 H1: a heartbeat may be stamped AHEAD of the hook's `now` by at most this. Both stamps are this machine's own wall
+# clock, so the only legitimate lead is the hook's: it reads `now` BEFORE its ledger pass, and a watchdog that
+# rewrites during that pass (at most LEDGER_BUDGET_S, 4 s) stamps up to 4 s later. 5 s covers that and nothing more;
+# a beat further ahead was written by a wrong clock or by hand, and refusing it can only block a stop once.
+BEAT_SKEW_S = 5.0
+
+
+def beat_dir(main: str) -> str:
+    """The heartbeat directory of the repository whose MAIN checkout is `main`: inside its git common dir, so every
+    linked worktree's watchdog and the hook name the same one, and nothing in it is tracked."""
+    return os.path.join(gitdir_of(main), BEAT_DIRNAME)
+
+
+def _default_main() -> str:
+    """The main checkout of the repository this file sits in (session-state's rule), for a watchdog armed with
+    pairs only. CannotRun when git cannot name it."""
+    from pathlib import Path
+    main, why = _sibling("session-state").main_checkout(Path(os.path.dirname(os.path.dirname(os.path.abspath(
+        __file__)))))
+    if why:
+        raise CannotRun(f"the main checkout could not be named ({why})")
+    return str(main)
+
+
+def write_beat(directory: str, pid: int, quiet_s: float, watches: "list[Watch]", wall_now: float) -> str:
+    """Atomically (temp + rename) write this watchdog's heartbeat; -> its path. OSError propagates."""
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, f"{pid}.json")
+    tmp = os.path.join(directory, f".{pid}.json.tmp")
+    body = {"pid": pid, "quiet_min": quiet_s / 60, "updated_at": wall_now,
+            "watches": sorted({os.path.realpath(w.worktree) for w in watches})}
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(body, fh)
+    os.replace(tmp, path)
+    return path
+
+
+def hold_beat(directory: str, pid: int) -> int:
+    """Phase 6: take and keep the EXCLUSIVE flock on `<directory>/<pid>.lock` (created 0600, never through a link);
+    -> the descriptor, which the caller holds for as long as it is a watchdog. The descriptor is NOT inheritable, so
+    a child cannot outlive the watchdog holding its lock. A lock that cannot be taken closes the descriptor and
+    raises OSError.
+    R4-1 (reused pid): any `<pid>.json` already there is REMOVED FIRST — a dead predecessor under the same pid may
+    have left a fresh one naming ITS worktrees, and the Stop hook pairs a held lock with whatever `<pid>.json` says.
+    So a held lock is only ever beside a heartbeat its holder wrote, or none (no cover until the first write). Only
+    a regular file or a symlink entry is unlinked (never followed; anything else is no heartbeat to the reader). A
+    missing file is fine; any other failure raises OSError BEFORE the lock is opened, so it is never taken with the
+    stale file in place."""
+    os.makedirs(directory, exist_ok=True)
+    stale = os.path.join(directory, f"{pid}.json")
+    try:
+        mode = os.lstat(stale).st_mode
+        if stat.S_ISREG(mode) or stat.S_ISLNK(mode):
+            os.unlink(stale)
+    except FileNotFoundError:
+        pass
+    fd = os.open(os.path.join(directory, f"{pid}.lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    os.set_inheritable(fd, False)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _open_regular(path: str) -> "int | None":
+    """r2 H2 / Phase 6: a read-only descriptor on `path` if it is a REGULAR file, else None. Opened non-blocking and
+    without following a link, so a FIFO cannot hold the open and a symlink is not followed; never creates."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    try:
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            return fd
+    except OSError:
+        pass
+    os.close(fd)
+    return None
+
+
+def beat_held(directory: str, pid: int, flock=fcntl.flock) -> bool:
+    """Phase 6: is `<directory>/<pid>.lock` HELD — is the watchdog that wrote `<pid>.json` alive? A non-blocking
+    SHARED probe: True only when it is refused with EWOULDBLOCK (someone holds it exclusively). A probe that ACQUIRES
+    (nobody holds it, or only other shared readers — two Stop hooks at once never vouch for each other), any other
+    OSError, a missing file, or anything but a regular file (a symlink, a directory, a FIFO) is NOT held. It never
+    creates the file and always closes what it opened; the shared lock it may take lasts an instant.
+    Bounds: a process of this user that deliberately holds the lock but watches nothing is counted (the threat is
+    accident, not an adversary); a holder that is alive and no longer polling is bounded by BEAT_FRESH_S, which the
+    heartbeat's updated_at answers, not this."""
+    fd = _open_regular(os.path.join(directory, f"{pid}.lock"))
+    if fd is None:
+        return False
+    try:
+        flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
+
+
+def _read_beat(directory: str, name: str) -> "object | None":
+    """r2 H2: one heartbeat file's JSON, or None. Opened non-blocking and without following a link (a FIFO cannot
+    hold the read, a symlink is not followed), then only a REGULAR file is read, at most BEAT_MAX_BYTES; a larger
+    one is not a heartbeat."""
+    fd = _open_regular(os.path.join(directory, name))
+    if fd is None:
+        return None
+    try:
+        data = b""
+        while len(data) <= BEAT_MAX_BYTES:
+            chunk = os.read(fd, BEAT_MAX_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+        if len(data) > BEAT_MAX_BYTES:
+            return None
+        return json.loads(data.decode("utf-8"))
+    except Exception:  # noqa: BLE001 - an unreadable heartbeat covers nothing; it can only make a stop block
+        return None
+    finally:
+        os.close(fd)
+
+
+def fresh_watches(directory: str, now: float, deadline: "float | None" = None, clock=time.monotonic,
+                  held=None, between=None) -> "set[str]":
+    """The Stop hook's READ (backlog #848 r1, r2, Phase 6): the realpaths watched by every heartbeat in `directory`
+    that is COVER — a REGULAR file named `<pid>.json` with that same `pid` inside, `updated_at` at most BEAT_FRESH_S
+    before `now` and at most BEAT_SKEW_S after it (r2 H1), a window of at most QUIET_MIN minutes (r1 M1:
+    `agent-watchdog.py 1440` wakes no one for a day), and whose `<pid>.lock` `held` (default `beat_held`) finds HELD.
+    Anything else covers nothing. The lock is probed FIRST, by the pid in the file name, and the file read after
+    (r5 R5-BLOCKER1; the ordering argument is at the probe). `between` (tests only) runs between the two reads.
+    r2 H2 — the read cannot block and stays inside the ONE deadline (on `clock`; the hook passes its ledger pass's):
+    the directory is scanned with os.scandir and the scan stops after BEAT_MAX_FILES entries, BEFORE sorting;
+    only regular files are opened (`_read_beat`); the deadline is checked before each heartbeat, whose lock probe
+    never waits. A directory that is missing or unlistable, or a deadline passed before any heartbeat is done, is no
+    cover at all, never an error: it can only block."""
+    held = beat_held if held is None else held
+    between = (lambda _d, _p: None) if between is None else between
+
+    def spent() -> bool:
+        return deadline is not None and clock() >= deadline
+
+    names: "list[str]" = []
+    try:
+        with os.scandir(directory) as it:
+            for k, e in enumerate(it, 1):
+                stem, dot, ext = e.name.partition(".")
+                if (stem.isascii() and stem.isdigit() and dot and ext == "json"
+                        and e.is_file(follow_symlinks=False)):
+                    names.append(e.name)
+                if k >= BEAT_MAX_FILES:
+                    break
+    except OSError:
+        return set()
+    out: "set[str]" = set()
+    for n in sorted(names):
+        if spent():
+            return set()
+        stem = int(n.partition(".")[0])
+        # R5-BLOCKER1: the lock is probed BEFORE the heartbeat is read, by the pid in the file NAME. The ordering
+        # argument: every write of `<pid>.json` is made by a process holding `<pid>.lock`, and `hold_beat` removes
+        # any `<pid>.json` BEFORE it takes the lock. So if the probe finds the lock held at moment P, its holder's
+        # `hold_beat` had already removed a dead predecessor's file before P, and the file read at R > P is that
+        # holder's own (or a later holder's, written under its lock), or none. A `hold_beat` landing between P
+        # and R cannot help: the probe saw the lock NOT held and the entry was already skipped. Read the other way
+        # round (file, then lock) a reused pid's `hold_beat` between the two pairs a held lock with a file it has
+        # just deleted (round 5, reproduced). `between` is the seam that injects exactly that instant; the file is
+        # read even when the lock is not held, so the seam runs between the two reads in either order.
+        alive = held(directory, stem)
+        between(directory, stem)
+        doc = _read_beat(directory, n)
+        if not (alive and isinstance(doc, dict)):
+            continue
+        pid, q, at, ws = doc.get("pid"), doc.get("quiet_min"), doc.get("updated_at"), doc.get("watches")
+        if not (type(pid) is int and pid == stem and isinstance(q, (int, float))
+                and isinstance(at, (int, float)) and isinstance(ws, list)):
+            continue
+        if not (math.isfinite(q) and 0 < q <= QUIET_MIN and math.isfinite(at)
+                and -BEAT_SKEW_S <= now - at <= BEAT_FRESH_S):
+            continue
+        out.update(x for x in ws if isinstance(x, str))
+    return out
 
 
 def report(wall_now: float, quiet_s: float, quiet: dict, active: dict, broken: dict, watches: "list[Watch]") -> str:
@@ -252,6 +628,8 @@ def report(wall_now: float, quiet_s: float, quiet: dict, active: dict, broken: d
             lines.append(f"  CANNOT RUN {w.name}: {broken[w.name]}. Treat it as NOT WATCHED.")
         else:
             lines.append(f"  active {w.name}: last activity {active[w.name] / 60:.0f} min ago")
+    for key in sorted(set(broken) - {w.name for w in watches}):   # r1 H2: the ledger re-read, not one builder
+        lines.append(f"  CANNOT RUN {key}: {broken[key]}. A builder declared since may be NOT WATCHED.")
     rest = [shlex.quote(w.spec()) for w in watches if w.name in active]
     if rest:
         lines.append(f"  This watchdog has EXITED. To keep watching the active ones: "
@@ -259,42 +637,129 @@ def report(wall_now: float, quiet_s: float, quiet: dict, active: dict, broken: d
     return "\n".join(lines)
 
 
-def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep, wall=time.time) -> int:
-    """`clock` measures ELAPSED time and must be monotonic; `wall` only dates the report."""
-    argv = sys.argv[1:] if argv is None else argv
+def _holds(fd: int, path: str) -> bool:
+    """Phase 6: is the file at `path` still the one `fd` is open on (st_dev and st_ino, check-idle-stop's `_is_at`
+    rule)? A lock file deleted or replaced since it was taken is not, and is taken again."""
     try:
-        quiet_s, watches = parse_args(argv)
+        return os.path.samestat(os.fstat(fd), os.stat(path))
+    except OSError:
+        return False
+
+
+def main(argv: "list[str] | None" = None, clock=time.monotonic, sleep=time.sleep, wall=time.time,
+         ledger=None, beats: "str | None" = None, pid: "int | None" = None) -> int:
+    """`clock` measures ELAPSED time and must be monotonic; `wall` only dates the report and the heartbeat. `ledger`
+    (injectable) is `ledger_builders`' answer, asked under `--from-ledger` at arming AND at EVERY poll (r1 H2: a
+    builder declared after arming is watched from the next poll, and named in the heartbeat). `beats` is the
+    heartbeat directory (default: `beat_dir` of the main checkout); `pid` names the heartbeat (default: this
+    process). A heartbeat that cannot be written is said on stderr once — the watchdog still watches, but the Stop
+    hook will not count it."""
+    argv = sys.argv[1:] if argv is None else argv
+    from_ledger = FROM_LEDGER in argv
+    ask = ledger or (lambda: ledger_builders(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), wall()))
+    main_dir = None
+
+    def from_the_ledger():
+        nonlocal main_dir
+        found, main_dir, problem = ask()
+        if problem:
+            raise CannotRun(f"the in-flight ledger could not be read whole ({problem}): an unread line may be "
+                            "a builder nobody watches")
+        return found
+
+    try:
+        quiet_s, watches = parse_args([a for a in argv if a != FROM_LEDGER], pairs_required=not from_ledger)
+        pair_names = {w.name for w in watches}
+        if from_ledger:
+            for id_, wt, _why in from_the_ledger():
+                if id_ in pair_names:
+                    raise CannotRun(f"the name {id_!r} is given twice (a pair and a ledger entry)")
+                watches.append(Watch(id_, wt))
+            if not watches:
+                raise CannotRun("--from-ledger found no in-flight builder in the ledger (no declared worktree "
+                                "that exists with uncommitted changes or a change in the last "
+                                f"{QUIET_MIN} min); there is nothing to watch")
     except CannotRun as exc:
         print(f"⛔ agent-watchdog CANNOT RUN: {exc}. Nothing is being watched.\n{USAGE}", file=sys.stderr)
         return 2
+    pid = os.getpid() if pid is None else pid
+    beat_path = None
+    beat_said = False
+    lock_fd = None      # Phase 6: the descriptor holding <pid>.lock, for as long as this is a watchdog
+    lock_path = None
     # name -> (the fingerprint last observed, the MONOTONIC clock when it last changed). The window restarts when
     # the fingerprint changes at all; no modification time is compared with any clock (r2).
     seen: dict = {}
-    while True:
-        now = clock()
-        quiet: dict = {}
-        active: dict = {}
-        broken: dict = {}
-        for w in watches:
+    polls = 0
+    try:
+        while True:
+            now = clock()
+            quiet: dict = {}
+            active: dict = {}
+            broken: dict = {}
+            if from_ledger and polls:
+                try:
+                    found = from_the_ledger()
+                except CannotRun as exc:
+                    broken[FROM_LEDGER] = str(exc)
+                    found = []
+                at = {w.name: k for k, w in enumerate(watches)}
+                for id_, wt, _why in found:
+                    if id_ in pair_names:
+                        broken[f"{FROM_LEDGER} {id_}"] = "a ledger entry declared after arming repeats a pair's name"
+                    elif id_ not in at:
+                        at[id_] = len(watches)
+                        watches.append(Watch(id_, wt))
+                    elif watches[at[id_]].worktree != wt:   # r2 M2: the entry MOVED — watch the new path only;
+                        watches[at[id_]] = Watch(id_, wt)    # its new fingerprint restarts the quiet window
+            polls += 1
             try:
-                mark = fingerprint(observe(w))
-            except CannotRun as exc:
-                broken[w.name] = str(exc)
-                continue
-            except (OSError, ValueError) as exc:  # nothing observing ONE builder may end the poll for the rest (r2)
-                broken[w.name] = f"observing it raised {type(exc).__name__}: {exc}"
-                continue
-            if w.name not in seen or seen[w.name][0] != mark:
-                seen[w.name] = (mark, now)
-            idle = now - seen[w.name][1]
-            if idle >= quiet_s:
-                quiet[w.name] = idle
-            else:
-                active[w.name] = idle
-        if quiet or broken:
-            print(report(wall(), quiet_s, quiet, active, broken, watches))
-            return 2 if broken else 1
-        sleep(POLL_S)
+                d = beats if beats is not None else beat_dir(main_dir or _default_main())
+                lock_path = os.path.join(d, f"{pid}.lock")
+                if lock_fd is None or not _holds(lock_fd, lock_path):
+                    if lock_fd is not None:
+                        os.close(lock_fd)
+                        lock_fd = None
+                    lock_fd = hold_beat(d, pid)
+                beat_path = write_beat(d, pid, quiet_s, watches, wall())
+            except (CannotRun, OSError) as exc:
+                if not beat_said:
+                    print(f"⚠ agent-watchdog: heartbeat NOT WRITTEN ({exc}). It still watches, but the Stop hook "
+                          "(backlog #848) will not count it as a watcher.", file=sys.stderr)
+                    beat_said = True
+            for w in watches:
+                try:
+                    mark = fingerprint(observe(w))
+                except CannotRun as exc:
+                    broken[w.name] = str(exc)
+                    continue
+                except (OSError, ValueError) as exc:  # nothing observing ONE builder may end the poll for the rest
+                    broken[w.name] = f"observing it raised {type(exc).__name__}: {exc}"
+                    continue
+                if w.name not in seen or seen[w.name][0] != mark:
+                    seen[w.name] = (mark, now)
+                idle = now - seen[w.name][1]
+                if idle >= quiet_s:
+                    quiet[w.name] = idle
+                else:
+                    active[w.name] = idle
+            if quiet or broken:
+                print(report(wall(), quiet_s, quiet, active, broken, watches))
+                return 2 if broken else 1
+            sleep(POLL_S)
+    finally:
+        if beat_path is not None:
+            try:
+                os.remove(beat_path)
+            except OSError:
+                pass
+        if lock_fd is not None:
+            try:
+                if _holds(lock_fd, lock_path):
+                    os.remove(lock_path)
+            except OSError:
+                pass
+            os.close(lock_fd)
 
 
 def _self_test() -> int:
@@ -307,11 +772,12 @@ def _self_test() -> int:
 
 def _self_test_body() -> int:
     import contextlib
+    import json
     import io
     import re
     import shutil
     import tempfile
-    ok = fail = 0
+    ok = fail = skipped = 0
 
     def case(name, got, want):
         nonlocal ok, fail
@@ -320,6 +786,12 @@ def _self_test_body() -> int:
         else:
             fail += 1
             print(f"[FAIL] {name}: got {got!r}, want {want!r}")
+
+    def skip(name, why):
+        """A case that CANNOT run here: printed and counted as NOT RUN, never a pass and never silent."""
+        nonlocal skipped
+        skipped += 1
+        print(f"[SKIP] {name}: NOT RUN ({why})")
 
     class World:
         """A temp directory of worktree-shaped dirs and two FAKE clocks. `sleep` advances both and runs what the
@@ -335,6 +807,8 @@ def _self_test_body() -> int:
             self.at: dict = {}
             self.every: list = []
             self.clock_calls = 0
+            self.beats = os.path.join(self.root, "beats")   # never the real repository's (backlog #848 r1)
+            self.kw: dict = {}
 
         def stamp(self, path, when=None):
             when = self.t if when is None else when
@@ -384,7 +858,8 @@ def _self_test_body() -> int:
             out, err = io.StringIO(), io.StringIO()
             try:
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    rc = main(list(argv), clock=self.clock, sleep=self.sleep, wall=lambda: self.t)
+                    rc = main(list(argv), clock=self.clock, sleep=self.sleep, wall=lambda: self.t,
+                              beats=self.beats, pid=4242, **self.kw)
             except Exception as exc:  # noqa: BLE001 - the raise IS the observation
                 rc = f"raised {type(exc).__name__}: {exc}"
             return rc, len(self.sleeps), out.getvalue(), err.getvalue()
@@ -1015,6 +1490,744 @@ def _self_test_body() -> int:
     case("main: a window under the silent-call bound never starts watching",
          (rc, minutes, "270" in err), (2, 0, True))
 
+    # --- backlog #848: which ledger builders are IN FLIGHT, and --from-ledger -------------------------------------
+    # The rule `inflight_builders` is shared with the Stop hook (check-idle-stop.py), so the hook demands a watcher
+    # over exactly the set `--from-ledger` watches. Every world is built here; `dirty` and `newest` are fakes.
+    NOW848 = 4_000_000_000.0
+    Q848 = QUIET_MIN * 60
+
+    def ib(entries, dirty=(), ages=None, gone=(), unread=(), agents=frozenset(), **kw):
+        ages = ages or {}
+
+        def d(wt):
+            if wt in unread:
+                raise CannotRun(f"{wt} unreadable")
+            return wt in dirty
+
+        def n(wt):
+            return int((NOW848 - ages.get(wt, 7200)) * 1e9)
+        return refused(lambda: inflight_builders(entries, NOW848, Q848, lambda wt: wt not in gone, d, n,
+                                                 agents=agents, **kw))
+
+    got = refused(lambda: inflight_builders([{"id": "x", "worktree": "/x"}, {"id": "y", "worktree": "/y"}], 1000.0,
+                                            60.0, lambda wt: wt == "/x", lambda wt: False, lambda wt: int(990 * 1e9),
+                                            clock=lambda: 0.0, deadline=1.0))
+    case("#848 inflight_builders called directly: an existing clean worktree changed 10 s ago is in flight; one that "
+         "does not exist is not",
+         [b[:2] for b in got] if isinstance(got, list) else got, [("x", "/x")])
+    E848 = [{"id": "dirty", "worktree": "/w/dirty"}, {"id": "fresh", "worktree": "/w/fresh"},
+            {"id": "done", "worktree": "/w/done"}, {"id": "gone", "worktree": "/w/gone"}, {"id": "nowt"}]
+    case("⭐ #848 in flight: a worktree with UNCOMMITTED changes, quiet for 2 h, is in flight (the 12-06 builder)",
+         [b[0] for b in ib(E848[:1], dirty={"/w/dirty"})], ["dirty"])
+    case("⭐ #848 identity: the SAME quiet worktree with NO uncommitted change is not in flight",
+         ib(E848[:1]), [])
+    case("⭐ #848 in flight: a clean worktree whose newest file changed 5 min ago is in flight; 2 h ago is not",
+         [[b[0] for b in ib(E848[1:2], ages={"/w/fresh": a})] for a in (300, 7200)], [["fresh"], []])
+    case("#848 the activity window is QUIET_MIN: one second inside it is in flight, exactly at it is not",
+         [len(ib(E848[1:2], ages={"/w/fresh": a})) for a in (Q848 - 1, Q848)], [1, 0])
+    case("#848 a declared worktree that is GONE is not in flight, even if the fake calls it dirty",
+         ib(E848[3:4], dirty={"/w/gone"}, gone={"/w/gone"}), [])
+    case("#848 an entry declaring NO worktree is not a builder; a non-dict entry is skipped, never a crash",
+         ib([E848[4], "junk", {"worktree": "/w/dirty"}], dirty={"/w/dirty"}), [])
+    got = ib([E848[4], {"id": "other"}, {"id": "wt-none", "worktree": ""}], agents=frozenset({"nowt", "wt-none"}))
+    case("⭐ #848 r2 M1: a ledger entry with NO worktree whose id names a LIVE agent is NOT WATCHABLE — returned with "
+         "an empty worktree and that reason, never skipped; one no live agent names is still not a builder",
+         [(b[0], b[1], b[2].startswith("NOT WATCHABLE")) for b in got] if isinstance(got, list) else got,
+         [("nowt", "", True), ("wt-none", "", True)])
+    got = ib([{"id": "nowt"}], agents=frozenset({"nowt"}), clock=lambda: 10.0, deadline=5.0)
+    case("#848 r2 M1: NOT WATCHABLE needs no measurement, so it is named even past the deadline",
+         [b[2][:13] for b in got] if isinstance(got, list) else got, ["NOT WATCHABLE"])
+    got = ib(E848[2:3], unread={"/w/done"})
+    case("⭐ #848 a worktree whose state cannot be READ counts as IN FLIGHT and says NOT READ — never as finished",
+         ([b[0] for b in got], "NOT READ" in (got[0][2] if got else "")), (["done"], True))
+    got = ib(E848[:3], dirty={"/w/dirty"}, ages={"/w/fresh": 60}, clock=lambda: 10.0, deadline=5.0)
+    case("⭐ #848 past the deadline, every remaining builder counts as IN FLIGHT, NOT MEASURED — never dropped",
+         ([b[0] for b in got], all("NOT MEASURED" in b[2] for b in got)), (["dirty", "fresh", "done"], True))
+    case("#848 each in-flight builder is (id, worktree, why), and the why says which evidence held",
+         [(b[0], b[1], b[2].split()[0]) for b in ib(E848[:2], dirty={"/w/dirty"}, ages={"/w/fresh": 60})],
+         [("dirty", "/w/dirty", "uncommitted"), ("fresh", "/w/fresh", "a")])
+
+    # git_dirty: the FETCH, over a real repository
+    g848 = tempfile.mkdtemp(prefix="wd848-")
+    import subprocess as _sp
+    _sp.run(["git", "init", "-q", g848], check=True)
+    Path848 = os.path.join(g848, "a.txt")
+    with open(Path848, "w") as fh:
+        fh.write("a\n")
+    _sp.run(["git", "-C", g848, "add", "a.txt"], check=True)
+    _sp.run(["git", "-C", g848, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "a"],
+            check=True)
+    clean = refused(git_dirty, g848)
+    with open(os.path.join(g848, "new.txt"), "w") as fh:
+        fh.write("n\n")
+    untracked = refused(git_dirty, g848)
+    os.remove(os.path.join(g848, "new.txt"))
+    with open(Path848, "w") as fh:
+        fh.write("changed\n")
+    modified = refused(git_dirty, g848)
+    notgit = tempfile.mkdtemp(prefix="wd848-notgit-")
+    case("⭐ #848 git_dirty: a clean checkout is False; an untracked file and a modified file are each True",
+         [clean, untracked, modified], [False, True, True])
+    case("#848 git_dirty: a directory that is not a git checkout is CANNOT RUN, never 'clean'",
+         is_refusal(refused(git_dirty, notgit)), True)
+
+    # ledger_builders: the FETCH end to end — a real main checkout, its real ledger, session-state's own reader
+    m848 = tempfile.mkdtemp(prefix="wd848-main-")
+    _sp.run(["git", "init", "-q", m848], check=True)
+    os.makedirs(os.path.join(m848, ".claude"))
+    led848 = os.path.join(m848, ".claude", "inflight.jsonl")
+    with open(led848, "w") as fh:
+        fh.write(json.dumps({"id": "b-dirty", "worktree": g848}) + "\n" +
+                 json.dumps({"id": "b-gone", "worktree": os.path.join(m848, "no-such")}) + "\n" +
+                 json.dumps({"id": "b-none", "what": "no worktree"}) + "\n")
+    got = refused(ledger_builders, m848, time.time())
+    case("⭐ #848 ledger_builders reads the MAIN checkout's real ledger: the dirty worktree is in flight, the gone "
+         "one and the one with no worktree are not, and nothing is a problem",
+         (got[0] and [b[0] for b in got[0]], got[2]) if isinstance(got, tuple) else got, (["b-dirty"], None))
+    got = refused(lambda: ledger_builders(m848, time.time(), agents=frozenset({"b-none"})))
+    case("⭐ #848 r2 M1 through ledger_builders: the live agents' names reach inflight_builders — the worktree-less "
+         "entry a live agent bears is NOT WATCHABLE",
+         [(b[0], b[2][:13]) for b in got[0]] if isinstance(got, tuple) else got,
+         [("b-dirty", "uncommitted c"), ("b-none", "NOT WATCHABLE")])
+    rel848 = os.path.join(m848, "wt", "rel")
+    _sp.run(["git", "init", "-q", rel848], check=True)
+    with open(os.path.join(rel848, "e.py"), "w") as fh:
+        fh.write("e\n")
+    with open(led848, "a") as fh:
+        fh.write(json.dumps({"id": "b-rel", "worktree": os.path.join("wt", "rel")}) + "\n")
+    got = refused(ledger_builders, m848, time.time())
+    case("#848 a RELATIVE declared worktree is read against the main checkout, not the current directory",
+         [b[:2] for b in got[0]] if isinstance(got, tuple) else got,
+         [("b-dirty", g848), ("b-rel", os.path.join(os.path.realpath(m848), "wt", "rel"))])
+    got = refused(lambda: ledger_builders(m848, time.time() + 10 * 86400))
+    case("#848 r1 M2 through ledger_builders: read ten days later, the same dirty builders are abandoned — `now` is "
+         "the wall clock each worktree's age is measured against",
+         [b[0] for b in got[0]] if isinstance(got, tuple) else got, [])
+    nogit848 = tempfile.mkdtemp(prefix="wd848-nogit-")
+    got = refused(lambda: ledger_builders(nogit848, time.time()))
+    case("#848 ledger_builders from a root git cannot name a main checkout of returns a PROBLEM, never builders",
+         (got[0], bool(got[2]) and "main checkout" in got[2]) if isinstance(got, tuple) else got, ([], True))
+    with open(led848, "a") as fh:
+        fh.write("{not json\n")
+    got = refused(ledger_builders, m848, time.time())
+    case("⭐ #848 a ledger line that cannot be read is a PROBLEM, returned beside the builders, never dropped",
+         (isinstance(got, tuple) and [b[0] for b in got[0]], isinstance(got, tuple) and "unreadable" in (got[2] or "")),
+         (["b-dirty", "b-rel"], True))
+
+    # main --from-ledger: the watches come from the ledger; nothing found or an unread ledger is CANNOT RUN
+    w = World()
+    wa, _ = w.wt("wa")
+    w.on(5, lambda: w.stamp(os.path.join(wa, "src", "a.py")))
+    rc848 = []
+    out_err = io.StringIO()
+    with contextlib.redirect_stdout(out_err), contextlib.redirect_stderr(out_err):
+        rc848.append(main(["10", "--from-ledger"], clock=w.clock, sleep=w.sleep, wall=lambda: w.t,
+                          ledger=lambda: ([("build-x", wa, "uncommitted changes")], w.root, None), beats=w.beats))
+    case("⭐ #848 main --from-ledger watches the ledger's in-flight builders BY ID, and reports the quiet one",
+         (rc848[0], "build-x" in out_err.getvalue(), len(w.sleeps)), (1, True, 15))
+    for label, fn, want in (
+            ("no in-flight builder", lambda: ([], "/m", None), "no in-flight builder"),
+            ("an unread ledger", lambda: ([("b", wa, "x")], "/m", "line 3 is not JSON"), "line 3 is not JSON")):
+        err848 = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err848):
+            try:
+                rc = main(["30", "--from-ledger"], clock=never, sleep=never, wall=lambda: NOW848, ledger=fn)
+            except RuntimeError as exc:   # a mutant that runs on reaches `never`: the case fails, not the suite
+                rc = f"raised {exc}"
+        case(f"⭐ #848 main --from-ledger with {label} is CANNOT RUN (exit 2) naming why, before anything sleeps",
+             (rc, "CANNOT RUN" in err848.getvalue(), want in err848.getvalue()), (2, True, True))
+    case("#848 without --from-ledger the ledger is never read: a pair alone still needs no ledger",
+         refused(parse_args, ["30", "a=/w/a"]), (1800.0, [Watch("a", "/w/a", None)]))
+    err848 = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err848):
+        try:
+            rc = main(["30", f"build-x={wa}", "--from-ledger"], clock=never, sleep=never, wall=lambda: NOW848,
+                      ledger=lambda: ([("build-x", wa, "x")], "/m", None))
+        except RuntimeError as exc:   # a mutant that runs on reaches `never`: the case fails, not the suite
+            rc = f"raised {exc}"
+    case("#848 --from-ledger with explicit pairs too: a ledger id that repeats a given name is CANNOT RUN",
+         (rc, "twice" in err848.getvalue()), (2, True))
+
+    from pathlib import Path
+    # --- backlog #848 r1 M2: a dirty worktree untouched for STALE_DIRTY_S is abandoned, not in flight -------------
+    case("⭐ #848 r1 M2: a DIRTY worktree whose newest change is 10 days old is NOT in flight (it blocked every first "
+         "stop for ever); one second inside STALE_DIRTY_S still is; exactly at it is not",
+         [len(ib(E848[:1], dirty={"/w/dirty"}, ages={"/w/dirty": a}))
+          for a in (10 * 86400, STALE_DIRTY_S - 1, STALE_DIRTY_S)], [0, 1, 0])
+
+    # --- backlog #848 r1 H4: ONE deadline through the whole ledger pass ------------------------------------------
+    ss848 = _sibling("session-state")
+    calls848: list = []
+
+    def rec_run(cmd, cwd, timeout=ss848.TIMEOUT):
+        calls848.append(timeout)
+        return ss848._run(cmd, cwd, timeout)
+
+    got = refused(lambda: ledger_builders(m848, time.time(), deadline=5.0, clock=lambda: 10.0, run=rec_run))
+    case("⭐ #848 r1 H4: a ledger pass whose deadline has ALREADY passed asks git nothing, and says the budget was "
+         "spent (a problem — so the hook blocks, never allows)",
+         (calls848, isinstance(got, tuple) and got[0], isinstance(got, tuple) and "time budget" in (got[2] or "")),
+         ([], [], True))
+    calls848.clear()
+    t848 = [0.0]
+
+    def jump_run(cmd, cwd, timeout=ss848.TIMEOUT):
+        calls848.append(timeout)
+        r = ss848._run(cmd, cwd, timeout)
+        t848[0] = 100.0           # discovery took the whole budget
+        return r
+
+    got = refused(lambda: ledger_builders(m848, time.time(), deadline=LEDGER_BUDGET_S, clock=lambda: t848[0],
+                                          run=jump_run))
+    case("⭐ #848 r1 H4: discovery is given only the time LEFT (never session-state's 21 s), and a budget it spends "
+         "leaves every builder NOT MEASURED — counted in flight, not dropped, not walked",
+         (bool(calls848) and max(calls848) <= LEDGER_BUDGET_S - ss848.DRAIN,
+          isinstance(got, tuple) and [(b[0], b[2].split()[0]) for b in got[0]]),
+         (True, [("b-dirty", "NOT"), ("b-gone", "NOT"), ("b-rel", "NOT")]))
+    seen_t: list = []
+    real_git_dirty = git_dirty
+    try:
+        globals()["git_dirty"] = lambda wt, timeout_s=GIT_STATUS_TIMEOUT_S: seen_t.append(timeout_s) or True
+        refused(lambda: ledger_builders(m848, time.time(), deadline=1001.5, clock=lambda: 1000.0))
+    finally:
+        globals()["git_dirty"] = real_git_dirty
+    case("#848 r1 H4: each `git status` is given at most the time left before the deadline",
+         bool(seen_t) and max(seen_t) <= 1.5 < GIT_STATUS_TIMEOUT_S, True)
+    case("⭐ #848 r1 H4: a walk checks the deadline INSIDE the walk: a walk begun past it is CANNOT RUN, never a "
+         "number (newest_change_ns too)",
+         [is_refusal(refused(observe, Watch("g", g848), 5.0, lambda: 10.0)),
+          is_refusal(refused(newest_change_ns, g848, 5.0, lambda: 10.0)),
+          is_refusal(refused(newest_change_ns, g848, 50.0, lambda: 10.0))], [True, True, False])
+
+    # --- backlog #848 r1: the HEARTBEAT, written by main, read by the Stop hook through fresh_watches --------------
+    hb = tempfile.mkdtemp(prefix="wd848-beats-")
+    me = os.getpid()
+    path = refused(write_beat, hb, me, 1800.0, [Watch("b", g848), Watch("c", g848 + "/")], 5000.0)
+    body = json.loads(Path(path).read_text()) if isinstance(path, str) and os.path.exists(path) else path
+    case("⭐ #848 write_beat writes <pid>.json atomically (no temp left) with pid, quiet_min, updated_at and the "
+         "REALPATHS watched, once each",
+         (body, sorted(os.listdir(hb))),
+         ({"pid": me, "quiet_min": 30.0, "updated_at": 5000.0, "watches": [os.path.realpath(g848)]},
+          [f"{me}.json"]))
+    def yes(_d, _p):
+        """A `held` that says every heartbeat's lock IS held: the unit cases below test the FILE rules; the lock
+        rule has its own cases (K1-K11: a descriptor of this process, a real child, `main`)."""
+        return True
+
+    case("⭐ #848 fresh_watches: a fresh heartbeat of a watchdog pid covers its realpaths; at exactly BEAT_FRESH_S it "
+         "still does; one second past it, or as far in the FUTURE, it does not",
+         [refused(fresh_watches, hb, t, None, time.monotonic, yes)
+          for t in (5000.0, 5000.0 + BEAT_FRESH_S, 5000.0 + BEAT_FRESH_S + 1, 5000.0 - BEAT_FRESH_S - 1)],
+         [{os.path.realpath(g848)}, {os.path.realpath(g848)}, set(), set()])
+    case("⭐ #848 r2 H1: a heartbeat stamped in the FUTURE covers only within BEAT_SKEW_S (the hook's `now` is read "
+         "before its ledger pass, so a beat rewritten during that pass is up to LEDGER_BUDGET_S ahead): 120 s ahead "
+         "and BEAT_SKEW_S + 1 ahead cover nothing; BEAT_SKEW_S ahead covers",
+         [refused(fresh_watches, hb, 5000.0 - ahead, None, time.monotonic, yes)
+          for ahead in (120.0, BEAT_SKEW_S + 1, BEAT_SKEW_S)],
+         [set(), set(), {os.path.realpath(g848)}])
+    case("#848 r2 H1: BEAT_SKEW_S is more than the ledger pass's whole budget and far less than BEAT_FRESH_S",
+         LEDGER_BUDGET_S < BEAT_SKEW_S < BEAT_FRESH_S / 10, True)
+    case("⭐ #848 fresh_watches: a heartbeat whose <pid>.lock `held` says is NOT held covers nothing",
+         refused(fresh_watches, hb, 5000.0, None, time.monotonic, lambda _d, _p: False), set())
+
+    # --- backlog #848 Phase 6: the LOCK — a watchdog holds <pid>.lock for its life; the hook probes it SHARED ------
+    import errno
+    import fcntl
+    import threading
+    k1 = tempfile.mkdtemp(prefix="wd848-k1-")
+    fd = refused(hold_beat, k1, 4301)
+    k1_got = [refused(beat_held, k1, 4301)]
+    if isinstance(fd, int):
+        os.close(fd)
+    k1_got += [refused(beat_held, k1, 4301), refused(beat_held, k1, 4399)]
+    case("⭐ #848 p6 beat_held: a lock HELD by hold_beat on another descriptor of this process is held; once that "
+         "descriptor closes it is not; a missing lock file is not",
+         (k1_got, os.path.exists(os.path.join(k1, "4399.lock"))), ([True, False, False], False))
+    k2 = tempfile.mkdtemp(prefix="wd848-k2-")
+    Path(k2, "4302.lock").write_text("")
+    reader = os.open(os.path.join(k2, "4302.lock"), os.O_RDONLY)
+    try:
+        fcntl.flock(reader, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        k2_got = refused(beat_held, k2, 4302)
+    finally:
+        os.close(reader)
+    case("⭐ #848 p6 beat_held: a lock another reader holds SHARED is not held — the probe is LOCK_SH, so two Stop "
+         "hooks at once never vouch for each other", k2_got, False)
+    k3 = tempfile.mkdtemp(prefix="wd848-k3-")
+    k3_real = tempfile.mkdtemp(prefix="wd848-k3real-")
+    k3_fds = []
+    try:
+        k3_fds.append(hold_beat(k3_real, 4303))
+        os.symlink(os.path.join(k3_real, "4303.lock"), os.path.join(k3, "4303.lock"))
+        os.makedirs(os.path.join(k3, "4304.lock"))
+        k3_fds.append(os.open(os.path.join(k3, "4304.lock"), os.O_RDONLY))
+        fcntl.flock(k3_fds[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.mkfifo(os.path.join(k3, "4305.lock"))
+        k3_got: list = []
+        t = threading.Thread(target=lambda: k3_got.append([refused(beat_held, k3, p) for p in (4303, 4304, 4305)]),
+                             daemon=True)
+        t.start()
+        t.join(3.0)
+        k3_blocked = t.is_alive()
+        if k3_blocked:   # free a probe stuck in open(): a writer arrives and leaves
+            os.close(os.open(os.path.join(k3, "4305.lock"), os.O_WRONLY))
+            t.join(3.0)
+    finally:
+        for f in k3_fds:
+            os.close(f)
+    case("⭐ #848 p6 beat_held: a SYMLINK to a held lock file, a DIRECTORY named <pid>.lock on which a lock is held, "
+         "and a FIFO so named are not held, and none blocks",
+         (k3_blocked, k3_got[0] if k3_got else None), (False, [False, False, False]))
+    k4 = tempfile.mkdtemp(prefix="wd848-k4-")
+    os.close(hold_beat(k4, 4306))
+
+    def enolck(_fd, _op):
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+    case("#848 p6 beat_held: a probe whose flock fails with anything but EWOULDBLOCK (ENOLCK) is not held",
+         beat_held(k4, 4306, flock=enolck), False)
+    k5 = tempfile.mkdtemp(prefix="wd848-k5-")
+    holder = _sp.Popen([sys.executable, "-c",
+                        "import fcntl, os, sys, time\n"
+                        "fd = os.open(os.path.join(sys.argv[1], f'{os.getpid()}.lock'), os.O_RDWR | os.O_CREAT, 0o600)\n"
+                        "fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                        "print('ready', flush=True)\n"
+                        "time.sleep(120)\n", k5],
+                       stdin=_sp.DEVNULL, stdout=_sp.PIPE, stderr=_sp.DEVNULL, text=True)
+    try:
+        ready = holder.stdout.readline().strip()
+        Path(k5, f"{holder.pid}.json").write_text(json.dumps({"pid": holder.pid, "quiet_min": 30,
+                                                              "updated_at": 5000.0, "watches": ["/w/k5"]}))
+        alive = refused(fresh_watches, k5, 5000.0)
+        holder.kill()
+        holder.wait()
+        killed = refused(fresh_watches, k5, 5000.0)
+    finally:
+        if holder.poll() is None:
+            holder.kill()
+            holder.wait()
+        holder.stdout.close()
+    case("⭐ #848 p6 probe: a REAL child process holding <pid>.lock covers; killed with SIGKILL it covers nothing at "
+         "once, its fresh <pid>.json still on disk",
+         (ready, alive, killed, os.path.exists(os.path.join(k5, f"{holder.pid}.json"))),
+         ("ready", {"/w/k5"}, set(), True))
+    k6 = tempfile.mkdtemp(prefix="wd848-k6-")
+    Path(k6, "4362.lock").write_text("")
+    k6_fds = []
+    try:
+        k6_fds = [hold_beat(k6, 4364), hold_beat(k6, 4365)]   # first: hold_beat removes a <pid>.json (R4-1)
+        for p in (4361, 4362, 4363, 4365):
+            Path(k6, f"{p}.json").write_text(json.dumps({"pid": p, "quiet_min": 30, "updated_at": 5000.0,
+                                                         "watches": [f"/w/{p}"]}))
+        k6_got = refused(fresh_watches, k6, 5000.0)
+    finally:
+        for f in k6_fds:
+            os.close(f)
+    case("⭐ #848 p6 fresh_watches: with the DEFAULT probe a fresh heartbeat covers only while its own <pid>.lock is "
+         "held — no lock file, an unheld lock file, and a lock held under ANOTHER pid's name cover nothing",
+         k6_got, {"/w/4365"})
+    k7 = tempfile.mkdtemp(prefix="wd848-k7-")
+    for p in (4371, 4372):
+        Path(k7, f"{p}.json").write_text(json.dumps({"pid": p, "quiet_min": 30, "updated_at": 5000.0,
+                                                     "watches": [f"/w/{p}"]}))
+    k7_ticks = iter([0.0])
+    k7_opened: list = []
+    g_ = globals()
+    real_rb = g_["_read_beat"]
+    g_["_read_beat"] = lambda d, n: (k7_opened.append(n), real_rb(d, n))[1]
+    try:
+        k7_got = refused(lambda: fresh_watches(k7, 5000.0, 5.0, lambda: next(k7_ticks, 10.0), yes))
+    finally:
+        g_["_read_beat"] = real_rb
+    case("⭐ #848 p6 fresh_watches: a deadline that passes after the FIRST of two fresh held heartbeats covers nothing, "
+         "and the second is never opened", (k7_got, k7_opened), (set(), ["4371.json"]))
+    k11 = tempfile.mkdtemp(prefix="wd848-k11-")
+    fd = hold_beat(k11, 4311)
+    inheritable = os.get_inheritable(fd)
+    kid = _sp.Popen(["sleep", "60"], stdin=_sp.DEVNULL, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, close_fds=False)
+    try:
+        os.close(fd)
+        after = refused(beat_held, k11, 4311)
+    finally:
+        kid.kill()
+        kid.wait()
+    case("#848 p6 hold_beat: the lock descriptor is not inheritable, so a child the watchdog starts cannot keep the "
+         "lock after it dies", (inheritable, after), (False, False))
+
+    # r2 H2: every heartbeat read is bounded — regular files only, opened non-blocking, the scan capped, one deadline
+    fifo = tempfile.mkdtemp(prefix="wd848-fifo-")
+    os.mkfifo(os.path.join(fifo, "4243.json"))
+    real = os.path.join(tempfile.mkdtemp(prefix="wd848-real-"), "4244.json")
+    Path(real).write_text(json.dumps({"pid": 4244, "quiet_min": 30, "updated_at": 5000.0, "watches": ["/w/link"]}))
+    os.symlink(real, os.path.join(fifo, "4244.json"))
+    os.makedirs(os.path.join(fifo, "4245.json"))
+    import threading
+    got_fifo: list = []
+    t = threading.Thread(target=lambda: got_fifo.append(refused(fresh_watches, fifo, 5000.0, None, time.monotonic,
+                                                               yes)), daemon=True)
+    t0 = time.monotonic()
+    t.start()
+    t.join(3.0)
+    blocked = t.is_alive()
+    if blocked:   # free the reader the old code left in open(): a writer arrives, closes, the read sees EOF
+        os.close(os.open(os.path.join(fifo, "4243.json"), os.O_WRONLY))
+        t.join(3.0)
+    case("⭐ #848 r2 H2 probe: a FIFO named <pid>.json does not hold the read (it returns within 3 s), and it, a "
+         "SYMLINK to a valid heartbeat and a DIRECTORY so named cover nothing",
+         (blocked, got_fifo[0] if got_fifo else None, time.monotonic() - t0 < 3.0), (False, set(), True))
+    # _read_beat on its own: each layer must hold without the scan's filter in front of it
+    got_rb: list = []
+    t = threading.Thread(target=lambda: got_rb.append(_read_beat(fifo, "4243.json")), daemon=True)
+    t0 = time.monotonic()
+    t.start()
+    t.join(3.0)
+    blocked = t.is_alive()
+    if blocked:
+        os.close(os.open(os.path.join(fifo, "4243.json"), os.O_WRONLY))
+        t.join(3.0)
+    case("⭐ #848 r2 H2: _read_beat opens a FIFO NON-BLOCKING — called directly (no scan filter in front), a FIFO "
+         "with no writer returns None within 3 s",
+         (blocked, got_rb[0] if got_rb else "unset", time.monotonic() - t0 < 3.0), (False, None, True))
+    fifo2 = tempfile.mkdtemp(prefix="wd848-fifo2-")
+    fpath = os.path.join(fifo2, "4247.json")
+    os.mkfifo(fpath)
+    hold = os.open(fpath, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        wfd = os.open(fpath, os.O_WRONLY)
+        os.write(wfd, json.dumps({"pid": 4247, "quiet_min": 30, "updated_at": 5000.0,
+                                  "watches": ["/w/fifo"]}).encode())
+        os.close(wfd)
+        got_rb2: list = []
+        t = threading.Thread(target=lambda: got_rb2.append(_read_beat(fifo2, "4247.json")), daemon=True)
+        t.start()
+        t.join(3.0)
+        if t.is_alive():   # a blocking open waits for a writer: give it one, so the suite reports instead of hanging
+            os.close(os.open(fpath, os.O_WRONLY | os.O_NONBLOCK))
+            t.join(3.0)
+        case("⭐ #848 r2 H2: _read_beat reads only a REGULAR file — a FIFO already holding a valid heartbeat, its "
+             "writer gone (so a read would end at EOF, not block), is still not a heartbeat",
+             got_rb2, [None])
+    finally:
+        os.close(hold)
+    Path(fifo, "4248.json").write_text(json.dumps({"pid": 4248, "quiet_min": 30, "updated_at": 5000.0,
+                                                   "watches": ["/w/reg"]}))
+    opened: list = []
+    g_ = globals()
+    real_rb = g_["_read_beat"]
+    g_["_read_beat"] = lambda d, n: (opened.append(n), real_rb(d, n))[1]
+    try:
+        scanned = refused(fresh_watches, fifo, 5000.0, None, time.monotonic, yes)
+    finally:
+        g_["_read_beat"] = real_rb
+    case("⭐ #848 r2 H2: the SCAN admits only regular files — beside a FIFO, a symlink and a directory named "
+         "<pid>.json, only the regular heartbeat is ever opened, and it covers",
+         (opened, scanned), (["4248.json"], {"/w/reg"}))
+    big = tempfile.mkdtemp(prefix="wd848-big-")
+    Path(big, "4246.json").write_text(json.dumps({"pid": 4246, "quiet_min": 30, "updated_at": 5000.0,
+                                                  "watches": ["/w/big"]}) + " " * BEAT_MAX_BYTES)
+    case("#848 r2 H2: a heartbeat larger than BEAT_MAX_BYTES covers nothing — even one whose first BEAT_MAX_BYTES "
+         "are valid JSON (trailing spaces)",
+         refused(fresh_watches, big, 5000.0, None, time.monotonic, yes), set())
+    many = tempfile.mkdtemp(prefix="wd848-many-")
+    for k in range(BEAT_MAX_FILES + 60):
+        Path(many, f"junk{k}").write_text("x")
+    pulled = {"n": 0}
+    real_scandir = os.scandir
+
+    class _Counted:
+        def __init__(self, it):
+            self.it = it
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.it.close()
+
+        def __iter__(self):
+            for e in self.it:
+                pulled["n"] += 1
+                yield e
+
+    os.scandir = lambda d: _Counted(real_scandir(d))
+    try:
+        refused(fresh_watches, many, 5000.0, None, time.monotonic, yes)
+    finally:
+        os.scandir = real_scandir
+    case("⭐ #848 r2 H2: the heartbeat directory is SCANNED (os.scandir) and the scan stops at BEAT_MAX_FILES "
+         "entries — it never lists a huge directory whole to sort it",
+         0 < pulled["n"] <= BEAT_MAX_FILES, True)
+    asked_after: list = []
+    case("⭐ #848 r2 H2: a heartbeat read begun past its deadline covers nothing and probes no lock",
+         (refused(lambda: fresh_watches(hb, 5000.0, 5.0, lambda: 10.0,
+                                        held=lambda _d, p: asked_after.append(p) or True)),
+          asked_after), (set(), []))
+    flat = os.path.join(tempfile.mkdtemp(prefix="wd848-flat-"), "w")
+    os.makedirs(os.path.join(flat, "one"))
+    for k in range(40):
+        Path(flat, "one", f"f{k}").write_text("x")
+    _sp.run(["git", "init", "-q", flat], check=True)
+    ticks = {"n": 0}
+
+    def tick():
+        ticks["n"] += 1
+        return float(ticks["n"])
+
+    case("⭐ #848 r2 H2: the walk checks the deadline INSIDE one large directory: 40 files in one directory, a "
+         "deadline 8 clock reads away → CANNOT RUN (between directories alone it would finish)",
+         is_refusal(refused(observe, Watch("flat", flat), 8.0, tick)), True)
+
+    def beat_cover(now=5000.0, **over):
+        d = tempfile.mkdtemp(prefix="wd848-b-")
+        Path(d, f"{me}.json").write_text(json.dumps({"pid": me, "quiet_min": 30, "updated_at": 5000.0,
+                                                    "watches": ["/w/x"], **over}))
+        return fresh_watches(d, now, held=yes)
+
+    case("#848 fresh_watches: freshness is measured against the `now` it is given — the same beat stamped 5000 "
+         "covers at now = 5000 + BEAT_FRESH_S and not one second later",
+         [beat_cover(now=5000.0 + BEAT_FRESH_S), beat_cover(now=5000.0 + BEAT_FRESH_S + 1)], [{"/w/x"}, set()])
+    case("⭐ #848 r1 M1: a heartbeat of a watchdog whose window is longer than QUIET_MIN (the 1440-minute probe) "
+         "covers nothing; QUIET_MIN itself does",
+         [beat_cover(quiet_min=1440), beat_cover(quiet_min=QUIET_MIN), beat_cover(quiet_min=QUIET_MIN + 0.5)],
+         [set(), {"/w/x"}, set()])
+    case("#848 fresh_watches: a malformed heartbeat covers nothing — a LIVE pid not matching its file name, a string "
+         "pid, no watches list, a 0 or NaN window, a non-number stamp",
+         [beat_cover(pid=os.getppid()), beat_cover(pid=str(me)), beat_cover(watches="/w/x"), beat_cover(quiet_min=0),
+          beat_cover(quiet_min=float("nan")), beat_cover(updated_at="now")], [set()] * 6)
+    junk = tempfile.mkdtemp(prefix="wd848-j-")
+    Path(junk, f"{me}.json").write_text("{not json")
+    Path(junk, "notes.json").write_text(json.dumps({"pid": me, "quiet_min": 30, "updated_at": 5000.0,
+                                                    "watches": ["/w/x"]}))
+    case("#848 fresh_watches: a non-JSON heartbeat and a file not named <pid>.json cover nothing; a missing "
+         "directory is no cover, never an error",
+         (fresh_watches(junk, 5000.0), fresh_watches(os.path.join(junk, "none"), 5000.0)), (set(), set()))
+
+    # K8-K10: main holds <pid>.lock — seen through a spy on write_beat, which main calls by its global name
+    real_wb = globals()["write_beat"]
+
+    def spy_writes(w, log):
+        def spy(directory, pid, *a):
+            log.append((len(w.sleeps), beat_held(directory, pid),
+                        sorted(os.listdir(directory)) if os.path.isdir(directory) else None))
+            return real_wb(directory, pid, *a)
+        return spy
+
+    w = World()
+    wa, _ = w.wt("wa")
+    w.on(5, lambda: w.stamp(os.path.join(wa, "src", "a.py")))
+    k8_log: list = []
+    globals()["write_beat"] = spy_writes(w, k8_log)
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+    case("⭐ #848 p6 main: the watchdog holds <pid>.lock before it writes <pid>.json, still holds it at the next poll, "
+         "and removes both files when it exits",
+         (rc, len(k8_log) > 1, all(h for _m, h, _f in k8_log), k8_log[0][2] if k8_log else None,
+          sorted(os.listdir(w.beats)) if os.path.isdir(w.beats) else None),
+         (1, True, True, ["4242.lock"], []))
+    w = World()
+    wa, _ = w.wt("wa")
+    w.on(2, lambda: os.remove(os.path.join(w.beats, "4242.lock")))
+    k9_log: list = []
+    globals()["write_beat"] = spy_writes(w, k9_log)
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+    case("⭐ #848 p6 main: a lock file deleted between two polls is created and held again at the next poll",
+         (rc, [m for m, h, _f in k9_log if not h], len(k9_log) > 3), (1, [], True))
+    w = World()
+    wa, _ = w.wt("wa")
+    os.makedirs(w.beats)
+    blocker = os.open(os.path.join(w.beats, "4242.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(blocker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    freed = []
+
+    def free():
+        if not freed:
+            freed.append(True)
+            os.close(blocker)
+
+    w.on(3, free)
+    k10_log: list = []
+    globals()["write_beat"] = spy_writes(w, k10_log)
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+        free()
+    case("#848 p6 main: a lock that cannot be taken writes NO heartbeat, is said ONCE on stderr, and is taken at the "
+         "next poll once it is free",
+         (rc, k10_log[0][0] if k10_log else None, all(h for _m, h, _f in k10_log), err.count("heartbeat NOT WRITTEN")),
+         (1, 3, True, 1))
+
+    # R4-1: a REUSED pid. A dead predecessor under the same pid left a FRESH <pid>.json naming its own worktree and an
+    # unheld <pid>.lock; a new watchdog takes that lock. Its held lock must never be paired with the old `watches`.
+    def reused_pid_world():
+        w = World()
+        wa, _ = w.wt("wa")
+        os.makedirs(w.beats)
+        Path(w.beats, "4242.json").write_text(json.dumps({"pid": 4242, "quiet_min": 30, "updated_at": w.t,
+                                                         "watches": ["/w/dead-predecessor"]}))
+        Path(w.beats, "4242.lock").write_text("")
+        return w, wa
+
+    w, wa = reused_pid_world()
+    r41_seen: list = []
+
+    def write_fails(directory, pid, *_a):
+        r41_seen.append(fresh_watches(directory, w.t))
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    globals()["write_beat"] = write_fails
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+    case("⭐ #848 R4-1 reused pid: a dead predecessor's fresh <pid>.json is never paired with the new watchdog's held "
+         "lock — its heartbeat write failing at every poll, the old worktree is covered at no poll",
+         (rc, len(r41_seen) > 1, [s for s in r41_seen if s], err.count("heartbeat NOT WRITTEN")), (1, True, [], 1))
+    w, wa = reused_pid_world()
+    r41_window: list = []
+
+    def write_late(directory, pid, *a):
+        r41_window.append(fresh_watches(directory, w.t))
+        return real_wb(directory, pid, *a)
+
+    globals()["write_beat"] = write_late
+    try:
+        rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    finally:
+        globals()["write_beat"] = real_wb
+    case("⭐ #848 R4-1 reused pid: in the window after the lock is taken and before the first heartbeat is written, "
+         "a dead predecessor's fresh <pid>.json covers nothing",
+         (rc, r41_window[:1]), (1, [set()]))
+    k12_name = ("#848 R4-1 hold_beat: a stale <pid>.json that cannot be removed (EACCES) raises and leaves the lock "
+                "untaken")
+    if os.geteuid() == 0:   # R5-L2: chmod cannot deny root, so the unlink would succeed for an ambient reason
+        skip(k12_name, "running as root, where chmod 0o500 does not deny the unlink")
+    else:
+        k12 = tempfile.mkdtemp(prefix="wd848-k12-")
+        Path(k12, "4312.json").write_text(json.dumps({"pid": 4312, "quiet_min": 30, "updated_at": 5000.0,
+                                                      "watches": ["/w/k12"]}))
+        Path(k12, "4312.lock").write_text("")
+        os.chmod(k12, 0o500)   # the stale heartbeat cannot be unlinked; the existing lock file can still be opened
+        try:
+            k12_raised = refused(hold_beat, k12, 4312)
+            if isinstance(k12_raised, int):
+                os.close(k12_raised)
+                k12_raised = "took the lock"
+            k12_held = refused(beat_held, k12, 4312)
+        finally:
+            os.chmod(k12, 0o700)
+        case(k12_name,
+             (str(k12_raised).startswith("raised PermissionError"), k12_held,
+              os.path.exists(os.path.join(k12, "4312.json"))), (True, False, True))
+    # R5-BLOCKER1: the READER's two pieces of evidence, read at different moments. A dead predecessor under pid 4313
+    # left a fresh <pid>.json naming its own worktree and an unheld <pid>.lock; a new watchdog under the reused pid runs
+    # the REAL hold_beat (removes the json, takes the lock) in the instant BETWEEN the reader's two reads — injected
+    # through fresh_watches' `between` seam, not a sleep. Whichever order the reader reads in, it must credit nothing.
+    k13 = tempfile.mkdtemp(prefix="wd848-k13-")
+    Path(k13, "4313.json").write_text(json.dumps({"pid": 4313, "quiet_min": 30, "updated_at": 5000.0,
+                                                  "watches": ["/w/dead-predecessor"]}))
+    Path(k13, "4313.lock").write_text("")
+    k13_fds: list = []
+
+    def k13_new_watchdog(directory, pid):
+        if not k13_fds:
+            k13_fds.append(hold_beat(directory, pid))
+
+    try:
+        k13_got = fresh_watches(k13, 5000.0, between=k13_new_watchdog)
+        k13_after = (len(k13_fds), os.path.exists(os.path.join(k13, "4313.json")), beat_held(k13, 4313))
+    finally:
+        for fd in k13_fds:
+            os.close(fd)
+    case("⭐ #848 R5 reused pid: a new watchdog that takes the lock BETWEEN the reader's two reads never has a dead "
+         "predecessor's heartbeat credited to it",
+         (k13_got, k13_after), (set(), (1, False, True)))
+    k14 = tempfile.mkdtemp(prefix="wd848-k14-")
+    Path(k14, "\u00b2.json").write_text(json.dumps({"pid": 2, "quiet_min": 30, "updated_at": 5000.0,
+                                                     "watches": ["/w/k14"]}))
+    case("#848 R5 fresh_watches: a heartbeat named by a non-ASCII digit (str.isdigit but not int) is no heartbeat, "
+         "never a crash of the Stop hook's read",
+         refused(fresh_watches, k14, 5000.0), set())
+    w = World()
+    wa, _ = w.wt("wa")
+    beats_seen: list = []
+    w.every.append(lambda: beats_seen.append(json.loads(Path(w.beats, "4242.json").read_text())))
+    rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    case("#848 the heartbeat is REWRITTEN every poll: its updated_at is the wall clock of each poll, its window "
+         "the watchdog's own",
+         (len({b["updated_at"] for b in beats_seen}) == len(beats_seen) > 1, beats_seen[0]["quiet_min"]),
+         (True, 10.0))
+
+    # r1 H2: --from-ledger re-reads the ledger EVERY poll: a builder declared after arming is watched and named
+    w = World()
+    wa, _ = w.wt("wa")
+    wb, _ = w.wt("wb")
+    for m in range(1, 30, 1):
+        w.on(m, (lambda: w.stamp(os.path.join(wa, "src", "a.py"))))
+    answers = {"n": 0}
+
+    def growing():
+        answers["n"] += 1
+        late = [("late-b", wb, "uncommitted changes")] if answers["n"] > 3 else []
+        return [("early-a", wa, "uncommitted changes")] + late, w.root, None
+
+    w.kw = {"ledger": growing}
+    named848: list = []
+    w.every.append(lambda: named848.append(json.loads(Path(w.beats, "4242.json").read_text())["watches"]))
+    rc, minutes, out, err = w.run("10", "--from-ledger")
+    case("⭐ #848 r1 H2 probe: a builder declared AFTER the watchdog armed is watched from the next poll — named in "
+         "the heartbeat, and reported when it goes quiet",
+         (rc, os.path.realpath(wb) in (named848[-1] if named848 else []), "late-b" in out, answers["n"] > 3),
+         (1, True, True, True))
+    # r2 M2: --from-ledger follows a CHANGED worktree for an id it already watches, and stops watching the old one
+    w = World()
+    wa, _ = w.wt("wa")
+    wb, _ = w.wt("wb")
+    answers = {"n": 0}
+
+    def moves():
+        answers["n"] += 1
+        return [("build-m", wa if answers["n"] <= 2 else wb, "uncommitted changes")], w.root, None
+
+    w.kw = {"ledger": moves}
+    for m in range(1, 30):
+        w.on(m, (lambda: w.stamp(os.path.join(wa, "src", "a.py"))))
+    moved: list = []
+    w.every.append(lambda: moved.append(json.loads(Path(w.beats, "4242.json").read_text())["watches"]))
+    rc, minutes, out, err = w.run("10", "--from-ledger")
+    case("⭐ #848 r2 M2 probe: a ledger entry whose worktree CHANGES after arming is watched at its NEW path from the "
+         "next poll — the heartbeat names only the new realpath, and the quiet new path is reported (the old one, "
+         "kept busy, is no longer watched)",
+         (rc, moved[-1] if moved else None, wb in out, wa in out), (1, [os.path.realpath(wb)], True, False))
+    w = World()
+    wa, _ = w.wt("wa")
+    answers = {"n": 0}
+
+    def breaks():
+        answers["n"] += 1
+        return [("early-a", wa, "x")], w.root, ("line 2 is not JSON" if answers["n"] > 2 else None)
+
+    w.kw = {"ledger": breaks}
+    w.every.append(lambda: w.stamp(os.path.join(wa, "src", "a.py")))
+    rc, minutes, out, err = w.run("10", "--from-ledger")
+    case("⭐ #848 r1 H2: a ledger that becomes unreadable MID-RUN ends the watch CANNOT RUN (exit 2), saying a "
+         "builder declared since may be NOT WATCHED",
+         (rc, minutes, "line 2 is not JSON" in out, "NOT WATCHED" in out), (2, 2, True, True))
+    w = World()
+    wa, _ = w.wt("wa")
+    Path(w.root, "afile").write_text("x")
+    w.beats = os.path.join(w.root, "afile", "beats")
+    rc, minutes, out, err = w.run("10", f"build-x={wa}")
+    case("#848 a heartbeat that cannot be written is said ONCE on stderr; the watchdog still watches and reports",
+         (rc, err.count("heartbeat NOT WRITTEN")), (1, 1))
+
+    if skipped:
+        print(f"\n⚠ {skipped} case(s) SKIPPED — NOT RUN (the [SKIP] lines above); not counted as passed")
     print(f"\n{ok}/{ok + fail} self-test cases passed")
     return 0 if fail == 0 else 1
 

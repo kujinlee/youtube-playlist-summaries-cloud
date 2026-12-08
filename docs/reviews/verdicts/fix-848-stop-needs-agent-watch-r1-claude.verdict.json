@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-848-stop-needs-agent-watch-r1-claude.md": "100644 92bc65733b0427ee3a947fc1b87864d9b34b0bd3",
+    "docs/reviews/codex/fix-848-stop-needs-agent-watch-r1-codex.md": "100644 bb13c185b7da999cffca263b85fb5d7a5abdbbac",
+    "docs/reviews/verdicts/fix-848-stop-needs-agent-watch-r1-codex.verdict.json": "100644 39d10e9b49d3c8f2adbc9087b3a487b9f5318ced"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a0a2e140df2339d6fdfbb498861007ea54f336de",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-848-r1.txt",
+  "reason": "claude half filed: 12112 chars, names a0a2e140df23",
+  "refused": false,
+  "review": "fix-848-stop-needs-agent-watch-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-848-stop-needs-agent-watch",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
