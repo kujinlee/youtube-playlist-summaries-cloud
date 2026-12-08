@@ -1,0 +1,24 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-870-union-log-r1-claude.md": "100644 d64aee7a93ba9a252faa9f475912f0e1f88874fc",
+    "docs/reviews/codex/fix-870-union-log-r1-codex.md": "100644 3f4627a4d2efabe6f27d94fae5a2930547d236f5",
+    "docs/reviews/coordinator/fix-870-union-log-r1-coordinator.md": "100644 5c6d375c86285193d020898f3912c976b74f03c0",
+    "docs/reviews/verdicts/fix-870-union-log-r1-codex.verdict.json": "100644 2be5abcd2d5be1457c54bd3d63b329757f96f93c"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a6eadc723467e10abf7c2dc71e66f6d2bf93367e",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-870-r1.txt",
+  "reason": "claude half filed: 9586 chars, names a6eadc723467",
+  "refused": false,
+  "review": "fix-870-union-log-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-870-union-log",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
