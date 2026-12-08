@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 612 cases
+    python3 scripts/check-plan-code.py --self-test          # 617 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -771,6 +771,13 @@ def _walks_dir(src: str, d: str) -> bool:
     return False
 
 
+# backlog #807 r1 H1: a `__doc__` passed as one of these keywords (argparse's help text), or straight to
+# `print`, is only SHOWN — it opens nothing its text names, so it does not keep the docstrings. MEASURED
+# 2026-12-08: counting every read put 3 modules (`description=__doc__` x2, `print(__doc__)`) back among
+# `docs/backlog.md`'s namers, and the last 20 backlog commits went from FULL 3/20 to FULL 20/20.
+DOC_DISPLAY_KEYWORDS = frozenset({"description", "epilog", "usage", "help"})
+
+
 @functools.lru_cache(maxsize=None)   # one tokenize per source, however many paths ask
 def _code_text(src: str) -> str:
     """PURE. `src` with every COMMENT and every DOCSTRING blanked to spaces, layout kept (backlog #807).
@@ -780,7 +787,15 @@ def _code_text(src: str) -> str:
     "shared" (59 of 111) — a FULL sweep. Classified by `tokenize` and `ast`, never a regex. Every other
     string — an f-string, a concatenated piece, a message — still names (toward MORE). Docstring = the
     first statement of a module, class or def that is a bare string. ⚠ Source that does not tokenize or
-    parse is returned UNCHANGED: today's text match, which selects MORE, never fewer."""
+    parse is returned UNCHANGED: today's text match, which selects MORE, never fewer. ⚠ A docstring is
+    also a RUNTIME value: a module whose code reads `__doc__` (a name, an attribute, or the string
+    `"__doc__"` as in `getattr(f, "__doc__")`, or `getdoc`) keeps the docstrings that read can reach (r1
+    CODEX H1: `Path(__doc__)` opens what its docstring names): a bare `__doc__` keeps the module's and
+    every class's, any other read keeps them all. A read only SHOWN (`DOC_DISPLAY_KEYWORDS`, `print`)
+    keeps none. ⚠ Source holding a `\r` is returned
+    UNCHANGED (r1 CLAUDE L1): `ast` counts a lone `\r` as a row and the split below does not."""
+    if "\r" in src:                              # rows would disagree with `ast`: toward MORE
+        return src
     try:
         tree = ast.parse(src)
         toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
@@ -790,9 +805,25 @@ def _code_text(src: str) -> str:
     def ch(row: int, byte_col: int) -> int:      # `ast` columns are UTF-8 BYTES; `tokenize`'s are characters
         return len(lines[row - 1].encode("utf-8")[:byte_col].decode("utf-8", errors="ignore"))
     spans = []                                   # ((row, col), (row, col)) to blank, 1-based rows
+    def is_doc(n) -> bool:                       # a read of SOME docstring's value
+        return ((isinstance(n, ast.Name) and n.id in ("__doc__", "getdoc"))
+                or (isinstance(n, ast.Attribute) and n.attr in ("__doc__", "getdoc"))
+                or (isinstance(n, ast.Constant) and n.value == "__doc__"))
+    shown = set()                                # a docstring only DISPLAYED opens nothing it names
+    for n in ast.walk(tree):
+        if isinstance(n, ast.keyword) and n.arg in DOC_DISPLAY_KEYWORDS and is_doc(n.value):
+            shown.add(id(n.value))
+        elif isinstance(n, ast.Call) and getattr(n.func, "id", None) == "print":
+            shown |= {id(a) for a in n.args if is_doc(a)}
+    read = [n for n in ast.walk(tree) if is_doc(n) and id(n) not in shown]
+    # A bare `__doc__` resolves to the MODULE's (or, in a class body, the class's) docstring; a def's is
+    # reached only through an attribute, `getattr(f, "__doc__")` or `getdoc` — those keep every docstring.
+    kept = (() if not read else (ast.Module, ast.ClassDef) if all(isinstance(n, ast.Name) and n.id == "__doc__"
+                                                                   for n in read) else (ast.AST,))
     for n in ast.walk(tree):
         body = getattr(n, "body", None)
-        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body
+        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+                and not isinstance(n, kept) and body
                 and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
                 and isinstance(body[0].value.value, str)):
             d = body[0].value
@@ -9384,6 +9415,42 @@ def _self_test_body() -> int:
                           {"scripts/check-t.py": "# import m_base\nX = 1\n", "scripts/check-y.py": "import m_base\n",
                            "scripts/check-z.py": "X = 0\n"},
                           _H, modules={"scripts/m_base.py": "X = 1\n"})[0], frozenset({"scripts/check-y.py"}))
+    # r1 CODEX H1: a docstring is a RUNTIME value. `check-a` opens the path its docstring holds
+    # (`DOCS / __doc__`, no quoted `docs`, so the directory clause cannot answer); `check-b` names it in
+    # code, so the selection is non-empty and no fallback rescues `check-a`.
+    _D807 = {"scripts/check-a.py": f'"""{_P807[5:]}"""\nP = DOCS / __doc__\n',
+             "scripts/check-b.py": "P = DOCS / 'data-807.md'\n",
+             "scripts/check-x.py": "X = 0\n", "scripts/check-y.py": "X = 0\n", "scripts/check-z.py": "X = 0\n"}
+    case("⭐ backlog #807 r1 H1: a module whose code READS __doc__ keeps its docstring — it still names the path",
+         select_manifests("pull_request", [_P807], "w", _D807, _H)[0],
+         frozenset({"scripts/check-a.py", "scripts/check-b.py"}))
+    case("...an attribute read (`f.__doc__`) and getattr(f, \"__doc__\") keep docstrings too; comments still blank",
+         [_code_text(src) for src in ('def f():\n    \"\"\"d\"\"\"\nP = f.__doc__  # c\n',
+                                      'def f():\n    \"\"\"d\"\"\"\nP = getattr(f, \"__doc__\")  # c\n')],
+         ['def f():\n    \"\"\"d\"\"\"\nP = f.__doc__     \n',
+          'def f():\n    \"\"\"d\"\"\"\nP = getattr(f, \"__doc__\")     \n'])
+    case("...but a read keeps only what it REACHES: a bare __doc__ keeps the module's, not a def's; a SHOWN one none",
+         [_code_text('"""m"""\ndef f():\n    """d"""\nP = __doc__\n'),
+          _code_text('"""see data-807.md"""\nA = ArgumentParser(description=__doc__)\nprint(__doc__)\n')],
+         ['"""m"""\ndef f():\n           \nP = __doc__\n',
+          '                     \nA = ArgumentParser(description=__doc__)\nprint(__doc__)\n'])
+    # r1 CLAUDE L1: `ast` counts a lone `\r` as a row and `readlines` does not. Both shapes: an
+    # uncaught IndexError, and a REAL code line blanked (a dropped target). A `\r` source is unchanged.
+    def _cr807(src):
+        try:
+            return _code_text(src) == src
+        except Exception as e:                   # the defect: an exception escapes the pure function
+            return f"raised {type(e).__name__}"
+    _CR1 = 'def f():\r    \"\"\"doc\"\"\"\r    return \"docs/b.md\"\n'
+    _CR2 = 'X = 1\rY = 2\ndef f():\n    \"\"\"a long docstring here.\"\"\"\n    return \"data-807.md\"\n'
+    case("backlog #807 r1 L1: a source holding a bare \\r is returned UNCHANGED — no IndexError, no code line blanked",
+         [_cr807(_CR1), _cr807(_CR2)], [True, True])
+    case("...so a bare-\\r module that names the path in CODE is still selected beside another namer",
+         select_manifests("pull_request", [_P807], "w",
+                          {"scripts/check-q.py": _CR2, "scripts/check-k.py": "P = DOCS / 'data-807.md'\n",
+                           "scripts/check-x.py": "X = 0\n", "scripts/check-y.py": "X = 0\n",
+                           "scripts/check-z.py": "X = 0\n"}, _H)[0],
+         frozenset({"scripts/check-q.py", "scripts/check-k.py"}))
     with tempfile.TemporaryDirectory() as _tdm:
         (pathlib.Path(_tdm) / "scripts").mkdir()
         (pathlib.Path(_tdm) / "scripts" / "m_a.py").write_text("import m_b\n")

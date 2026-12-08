@@ -5190,8 +5190,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body",
-        "        if (isinstance(n, (ast.Module, ast.ClassDef)) and body"
+        "        if (isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))\n                and not isinstance(n, kept)",
+        "        if (isinstance(n, (ast.Module, ast.ClassDef))\n                and not isinstance(n, kept)"
       ]
     ],
     "expect": [
@@ -5235,6 +5235,58 @@
     ],
     "expect": [
       "backlog #807: blanking keeps every column — a non-ASCII docstring before code shifts nothing"
+    ]
+  },
+  {
+    "name": "backlog #807 r1 M8: _code_text ignores a __doc__ read, so a runtime docstring is blanked (toward FEWER)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    read = [n for n in ast.walk(tree) if is_doc(n) and id(n) not in shown]",
+        "    read = []"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #807 r1 H1: a module whose code READS __doc__ keeps its docstring — it still names the path"
+    ]
+  },
+  {
+    "name": "backlog #807 r1 M9: _code_text drops its bare-\\r guard, so ast and the row split disagree",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "    if \"\\r\" in src:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #807 r1 L1: a source holding a bare \\r is returned UNCHANGED — no IndexError, no code line blanked"
+    ]
+  },
+  {
+    "name": "backlog #807 r1 M10: a docstring only SHOWN (description=, print) counts as a read, so it keeps naming",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "if is_doc(n) and id(n) not in shown]",
+        "if is_doc(n)]"
+      ]
+    ],
+    "expect": [
+      "...but a read keeps only what it REACHES: a bare __doc__ keeps the module's, not a def's; a SHOWN one none"
+    ]
+  },
+  {
+    "name": "backlog #807 r1 M11: a bare __doc__ read keeps EVERY docstring, a def's too",
+    "file": "scripts/check-plan-code.py",
+    "edits": [
+      [
+        "(ast.Module, ast.ClassDef) if all(",
+        "(ast.AST,) if all("
+      ]
+    ],
+    "expect": [
+      "...but a read keeps only what it REACHES: a bare __doc__ keeps the module's, not a def's; a SHOWN one none"
     ]
   }
 ]
