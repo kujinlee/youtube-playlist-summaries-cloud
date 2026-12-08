@@ -3034,6 +3034,10 @@ def _self_test_body() -> int:
         # 389 + 1 = 390 / aa4bf5fb4f355cff before master's 392 was merged in; after it, 392 + 1 = 393 / dea317dc9f22be59. Gained: `goal-tree.py` -> `suite_stop.py` (its import) ONLY — removing
         # exactly that one pair from the live set reproduces 389 / b4178ab9e8b90dc7. Lost: 0.
         # ⟳ 2026-12-07 merge of master (backlog #848's 394) into fix-862: 392 + 2 + 1 = 395 / 846938e2da86df3b, the union (master measured 394 from its own `git archive`; the branch adds only `goal-tree.py` -> `suite_stop.py`). Lost: 0.
+        # ⟳ 2026-12-08 backlog #849 (branch fix-849-stalled-dirty, check-stalled-work reports STRANDED builders): 395 + 2
+        # = 397 / c8d15be86cd06996. Gained, diffed against the merge base b8e2c825's own `git archive` (395 /
+        # 846938e2da86df3b): `check-stalled-work.py` -> `agent-watchdog.py` and -> `session-state.py` (it loads both by
+        # stem for the ledger read and `git_dirty`) ONLY. Lost: 0.
         tracked_py =[f for f in tracked(REPO) if f.endswith(".py")]
         # ⟳ 2026-11-20 merge of master (with backlog #647) into slice E: 351 / 5bf576ccf02ae289 = 347 + 3 + 1, exactly the
         # UNION of the two parents (slice E 350, master 348, shared 347; each measured from its own `git archive`, 0 lines
@@ -3045,7 +3049,7 @@ def _self_test_body() -> int:
              lambda: (lambda pairs: (len(pairs), hashlib.sha256("\n".join(pairs).encode()).hexdigest()[:16]))(
                  live_set()) + ([ln for ln in clo("--closure", str(REPO / "docs/marketplace/shipping-sets.json"),
                                                   root=REPO)[1] if "optional: " in ln],),
-             (395, "846938e2da86df3b", []))
+             (397, "c8d15be86cd06996", []))
 
     # ---- the component closure (explain wave 1, Task 1; backlog #762) --------------------------------------------
     # Over a fixture map: which components a start reaches, the `--component-closure` CLI's three rcs, and the

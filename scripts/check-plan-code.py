@@ -9185,14 +9185,16 @@ def _self_test_body() -> int:
            "scripts/check-c.py": "", "scripts/check-z.py": "y = 1\n"}
     case("⭐ backlog #498: a target that loads a sibling by its FILENAME (`\"gen-b.py\"`) is reached through it",
          _sel(["scripts/check-c.py"], src=_FN), frozenset({"scripts/check-c.py", "scripts/gen-b.py", "scripts/check-a.py"}))
-    # backlog #737: the real-tree witness must take the FILENAME hop and nothing else. goal-tree imports
-    # agent-watchdog by its quoted stem (`_sibling("agent-watchdog")`); check-stalled-work names neither
-    # agent-watchdog nor its stem, and loads goal-tree only by FILENAME (`with_name("goal-tree.py")`).
+    # backlog #737: the real-tree witness must take the FILENAME hop and nothing else. check-stalled-work imports
+    # agent-watchdog by its quoted stem (`_sibling("agent-watchdog")`, backlog #849); prune-merged-worktrees names
+    # neither agent-watchdog nor its stem, and loads check-stalled-work only by FILENAME (`/ "check-stalled-work.py"`).
+    # ⟳ backlog #849 r1 (R1-CL-H2): the earlier pair (agent-watchdog -> check-stalled-work via goal-tree.py) stopped
+    # witnessing once check-stalled-work named agent-watchdog's stem itself.
     # Measured: under the backlog #498 mutation this pair is lost, and severing that one literal loses it too.
     _r498 = _rsel("scripts/agent-watchdog.py")
-    case("backlog #498 on the real tree: agent-watchdog.py reaches check-stalled-work through goal-tree.py, "
-         "which check-stalled-work loads by its FILENAME",
-         (_r498 is not None, "scripts/check-stalled-work.py" in (_r498 or set())), (True, True))
+    case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
+         "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",
+         (_r498 is not None, "scripts/prune-merged-worktrees.py" in (_r498 or set())), (True, True))
     # ── backlog #533: A PIN BUMP IS NOT A HARNESS CHANGE ──────────────────────────────────────
     # Measured 2026-11-06 on PR #516, PR #522, PR #524 and PR #525: four of five went FULL (18 shards) only
     # because a pin bump edited this file. The pins now live in `PINS_FILE`, which is data, so a

@@ -121,8 +121,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "    except CannotRun as exc:\n        return cannot_run(exc)",
-        "    except CannotRun as exc:\n        return CLEAR, []"
+        "        return cannot_run_report(exc, scratch)\n",
+        "        return CLEAR, []\n"
       ]
     ],
     "expect": [
@@ -711,7 +711,7 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "    shown.sort(key=lambda ln: (HOOK_TIER.get(ln.split(\" \", 1)[0], len(HOOK_TIERS)), ln.split(\" \", 1)[0] != HOOK_FIRST))",
+        "    shown.sort(key=lambda ln: (HOOK_TIER.get(ln.split(\" \", 1)[0], len(HOOK_TIERS)), _first_rank(ln.split(\" \", 1)[0])))",
         "    pass"
       ]
     ],
@@ -2247,7 +2247,7 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        ", ln.split(\" \", 1)[0] != HOOK_FIRST))",
+        ", _first_rank(ln.split(\" \", 1)[0])))",
         "))"
       ]
     ],
@@ -2273,8 +2273,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "if not isdir(wt) or not dirty(wt):",
-        "if not isdir(wt):"
+        "if not present(wt) or not dirty(wt):",
+        "if not present(wt):"
       ]
     ],
     "expect": [
@@ -2299,21 +2299,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        " and os.path.basename(e.name) != \".git\")",
-        ")"
-      ]
-    ],
-    "expect": [
-      "⭐ #849 git metadata, the .git file and a node_modules symlink's target moving are NOT activity (the watchdog's own measure, as control, does see the git metadata)"
-    ]
-  },
-  {
-    "name": "backlog #849: the git directory's HEAD/index/logs entries count as activity (the watchdog's whole measure)",
-    "file": "scripts/check-stalled-work.py",
-    "edits": [
-      [
-        "if (e.name == worktree or e.name.startswith(worktree + os.sep)) and ",
-        "if "
+        " for f in files if f != \".git\"]",
+        " for f in files]"
       ]
     ],
     "expect": [
@@ -2399,6 +2386,136 @@
     ],
     "expect": [
       "#849 a relative worktree is read against the main checkout"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CX-H3: STRANDED is not in HOOK_FIRST — eight older DIRTY-NO-CI lines cut it at the cap",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "HOOK_FIRST = (\"OVER-CAPACITY\", \"STRANDED\")",
+        "HOOK_FIRST = (\"OVER-CAPACITY\",)"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CX-H3: a STRANDED line is shown past eight OLDER DIRTY-NO-CI lines — it sorts ahead of them"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CX-H1: the walk is rooted at the ledger's path, not its realpath — a fresh symlink reads as busy",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    root = os.path.realpath(worktree)\n",
+        "    root = worktree\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CX-H1: a ledger worktree reached through a fresh SYMLINK is walked at its realpath — still STRANDED"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CX-H2: any lstat failure reads as gone — a worktree under an unsearchable parent is skipped",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    except FileNotFoundError:\n        return False\n",
+        "    except OSError:\n        return False\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CX-H2: a worktree under a parent with no search permission is NOT READ, never skipped as gone"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CX-H2: a ledger path that is a file is taken as a present worktree",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if not stat.S_ISDIR(st.st_mode):\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CX-H2: a ledger path that is a FILE, not a directory, is NOT READ, never skipped as gone"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CX-M1: the activity walk prunes .next — a build written now reads as quiet",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "STRANDED_PRUNE = frozenset({\".git\", \"node_modules\"})",
+        "STRANDED_PRUNE = frozenset({\".git\", \"node_modules\", \".next\"})"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CX-M1: a file written now under .next IS the builder working; one under node_modules is not"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CX-M1: the activity walk descends node_modules — an install written now reads as the builder working",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "frozenset({\".git\", \"node_modules\"})",
+        "frozenset({\".git\"})"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CX-M1: a file written now under .next IS the builder working; one under node_modules is not"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CX-M2: an absent ledger is read as no builders",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if not os.path.lexists(ledger):\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CX-M2: an ABSENT ledger is a NOTE the hook prints, never read as no builders"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CL-M3: a newest change stamped in the future is silence, not a note",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if quiet < -FUTURE_SLACK_S:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CL-M3: a file stamped an hour in the future is a NOT READ note, never silence"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CL-M1: the builder pass runs on the WHOLE deadline — a slow walk starves the git calls",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "b.share(BUILDER_SHARE, HOOK_UNREAD[BUILDER_UNREAD])",
+        "b"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CL-M1: a builder pass slow per worktree spends ITS share of the deadline — per-builder NOT READ notes, never the whole check CANNOT RUN"
+    ]
+  },
+  {
+    "name": "backlog #849 r1 R1-CL-M2: a CANNOT RUN drops the finished builder pass — its STRANDED lines are lost",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "            held[\"builders\"] = builder_future.result()\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ #849 r1 R1-CL-M2: a gh CANNOT RUN keeps the builder pass — the hook prints the CANNOT RUN line AND the STRANDED line, and so does the CLI"
     ]
   }
 ]

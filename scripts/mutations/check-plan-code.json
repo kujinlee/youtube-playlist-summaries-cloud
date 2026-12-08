@@ -2301,7 +2301,7 @@
     ],
     "expect": [
       "⭐ backlog #498: a target that loads a sibling by its FILENAME (`\"gen-b.py\"`) is reached through it",
-      "backlog #498 on the real tree: agent-watchdog.py reaches check-stalled-work through goal-tree.py, which check-stalled-work loads by its FILENAME"
+      "backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME"
     ]
   },
   {
