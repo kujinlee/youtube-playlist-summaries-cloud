@@ -4506,7 +4506,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen), and master's count of three git_clean sites holds"
     ]
   },
   {
@@ -4727,7 +4727,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen), and master's count of three git_clean sites holds"
     ]
   },
   {
@@ -4740,7 +4740,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen), and master's count of three git_clean sites holds"
     ]
   },
   {
@@ -5018,7 +5018,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen), and master's count of three git_clean sites holds"
     ]
   },
   {
@@ -5031,7 +5031,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen), and master's count of three git_clean sites holds"
     ]
   },
   {
@@ -5044,7 +5044,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen), and master's count of three git_clean sites holds"
     ]
   },
   {
@@ -5052,12 +5052,12 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return counts, max(charges), faults\n",
-        "    return counts, None, faults\n"
+        "    return counts, max(charges), faults, row19_sites(",
+        "    return counts, None, faults, row19_sites("
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)"
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen), and master's count of three git_clean sites holds"
     ]
   },
   {
@@ -5070,7 +5070,7 @@
       ]
     ],
     "expect": [
-      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen)",
+      "T11 row 19: stdin wait + Home.of's git timeouts + the post deadline + the lock waits post_hook used + the launcher's git calls OBSERVED on the ci route is at least 10 s under every post entry's timeout (three git calls, two lock waits and three launcher calls at 5 s were seen), and master's count of three git_clean sites holds",
       "T11 row 19 r4 fold R4-CL-L1: a launcher with a fourth git_clean only on the owner-success (submodule) arm is counted (4) and charged 20 s, as master's site count refused it"
     ]
   },
@@ -5111,6 +5111,19 @@
     ],
     "expect": [
       "T11 row 19 r4 fold R4-CL-L2: a launcher whose git_clean is armed 2 s is RED (each call reads 2, not exactly 5: six faults) and is charged the 6 s it READ, never the bounds' 15"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold (master's count restored): row 19 drops master's whole-file git_clean site count (a constant 3 is reported)",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "faults, row19_sites(launcher.read_text())\n",
+        "faults, 3\n"
+      ]
+    ],
+    "expect": [
+      "T11 row 19 r4 fold (master's count restored): a launcher with a fourth git_clean only on the registry-FAILURE branch, which no ci-route world drives, is still seen: the observed term passes it (3 calls, 15 s) and master's site count reads 4, not 3"
     ]
   }
 ]
