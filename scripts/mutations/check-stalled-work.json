@@ -2290,17 +2290,16 @@
     ]
   },
   {
-    "name": "backlog #849: the hook does not print a NOT READ builder when nothing is stalled",
+    "name": "backlog #849 (#881): the hook's NOT RUN summary does not name the stranded-builder check",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        " BUILDER_UNREAD: \"the stranded-builder check\"}",
-        "}"
+        "NOTE_NAMES = {**HOOK_UNREAD, SCRATCH_UNREAD",
+        "NOTE_NAMES = {**{k: v for k, v in HOOK_UNREAD.items() if k != BUILDER_UNREAD}, SCRATCH_UNREAD"
       ]
     ],
     "expect": [
-      "#849 a NOT READ builder prints as a NOTE, and the hook prints it when nothing is stalled",
-      "⭐ #849 end to end: a ledger worktree git cannot read is printed by the hook as NOT READ, never clear"
+      "#881 a NOT READ builder alone: the hook's summary names the stranded-builder check, never 'an unnamed check'"
     ]
   },
   {

@@ -99,7 +99,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 76 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 78 cases
 """
 from __future__ import annotations
 
@@ -674,6 +674,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "check-page-links.py": _BINARY,
     "check-publishability.py": f"{_NOT_ARGV} — a program-name list",
     "check-selftest-counts.py": f"{_EXCLUDES} — this file, which probes for it",
+    "check-stalled-work.py": f"{_EXCLUDES} — STRANDED_PRUNE, and fixture dirs it builds itself (backlog #849)",
     "ci-capacity.py": f"{_NOT_ARGV} — an interpreter-name list",
     "explainer-serve.py": f"{_BINARY}; its `node_modules` mentions describe what it serves",
     "gen-features-page.py": _BINARY,
@@ -1302,6 +1303,17 @@ def _self_test_body() -> int:
         runs, why = node_half(half, ["n.py", "p.py"], frozenset({"n.py"}))
         check("⭐ a `package.json` that is a DIRECTORY counts as MISSING: the node suite is NOT RUN (backlog #869 r2)",
               (runs, [w.split(":")[0] for w in why], "missing jsdom under" in "".join(why)), (["p.py"], ["n.py"], True))
+        # land-1208 fixture variation: node_half at a second root, names, node-suite set and package list. `half` has
+        # no `left-pad`, so both node suites of three are NOT RUN naming it; `lp` has it, so its one node suite runs.
+        lp = root / "lp"
+        (lp / "node_modules" / "left-pad").mkdir(parents=True)
+        (lp / "node_modules" / "left-pad" / "package.json").write_text("{}")
+        lp_skip = node_half(half, ["a.py", "b.py", "c.py"], frozenset({"a.py", "c.py"}), ("left-pad",))
+        lp_run = node_half(lp, names=["x.py"], node_suites=frozenset({"x.py"}), packages=("left-pad",))
+        check("node_half reads every argument: the packages GIVEN are probed under the root GIVEN, and only the GIVEN "
+              "node suites of the GIVEN names are NOT RUN (land-1208 fixture variation)",
+              (lp_skip[0], [w.split(":")[0] for w in lp_skip[1]], all("missing left-pad under" in w for w in lp_skip[1]),
+               lp_run), (["b.py"], ["a.py", "c.py"], True, (["x.py"], [])))
     check("every NODE_SUITES name is pinned in POPULATION (a stale name would skip nothing, silently)",
           sorted(NODE_SUITES - POPULATION), [])
     # backlog #869 r1 (CX-M1 / CL-L2): NODE_SUITES is hand-kept, so it is held against the suites' own source.
@@ -1321,6 +1333,8 @@ def _self_test_body() -> int:
     check("…and the marker is the stated one: a `\"node\"` argv or a `node_modules` path, nothing else",
           sorted(node_marked({"a": 'run(["node", x])', "b": "p / 'node_modules' / 'jsdom'",
                               "c": "nodes = 1  # node", "d": 'run(["deno", x])'})), ["a", "b"])
+    check("…and at a second corpus: a single-quoted 'node' is marked, a module that never names node is not",
+          sorted(node_marked({"e": "argv = ['node', 'x.js']", "f": "import os"})), ["e"])
 
     # ── PR #487 r1: a run that could not complete, and what `main` reports ──
     with tempfile.TemporaryDirectory() as td:

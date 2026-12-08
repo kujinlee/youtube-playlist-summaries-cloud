@@ -109,7 +109,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 261 cases
+    python3 scripts/check-run-hook.py --self-test  # 265 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -1839,6 +1839,13 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
         raise CannotRun(f"the timer fake logged fewer git calls than the route owes, {OBSERVE_TRIES} runs each, in "
                         f"{sorted(lost)}")
     rows.extend(results)
+    # land-1208 fixture variation: cannot_run_names at a second input — only a world whose FIRST observation is the
+    # CANNOT RUN mark is lost; a red world, a world with no observation and a mark later in the tuple are not.
+    rows.append(("land-1208: cannot_run_names names only the world whose observation opens with the CANNOT RUN mark",
+                 sorted(cannot_run_names([("lost", (f"{CANNOT_RUN_MARK} owed 2",), (0, None)),
+                                          ("red", (1, None), (0, None)), ("empty", (), (0, None)),
+                                          ("late", (0, f"{CANNOT_RUN_MARK} x"), (0, None))])),
+                 ["lost"]))
     # Backlog #388: a hook that outlives the budget. `sleep 2` against 0.5 s; the orphaned sleep keeps
     # the pipes open, so this case costs about 2 s. The second launch is its control: inside the budget
     # the same machinery returns the probe's own code.
@@ -1858,6 +1865,13 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
                  (timer_fake_fault(rperl, w.paths["fakebin-timer"] / "git", w.paths["gitlog"]),
                   "did not log the alarm perl armed" in (timer_fake_fault(rperl, silent, x / "tf-silent.log") or "")),
                  (None, True)))
+    # land-1208 fixture variation: the `perl` argument is what execs the fake. `true` in its place never execs it, so
+    # the REAL fake logs nothing and is a named fault — a check that ignored `perl` would read the real fake as None.
+    rows.append(("land-1208: timer_fake_fault execs the fake through the perl it is GIVEN (`true` there logs nothing)",
+                 "did not log the alarm perl armed" in (timer_fake_fault(shutil.which("true") or "/usr/bin/true",
+                                                                         w.paths["fakebin-timer"] / "git",
+                                                                         w.paths["gitlog"]) or ""),
+                 True))
     # A missing perl is CANNOT RUN (find_perl at an empty PATH), and its control: perl on the real PATH is found.
     (x / "no-perl").mkdir(exist_ok=True)
     try:
@@ -1894,6 +1908,21 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
     rows.append(("r4 fold R4-CL-L2: a 5 s call read at 4 re-runs 3 times, then is returned and is a fault (the bound is "
                  "exact); a 1 s `worktree list` read at 1 is none",
                  (low[1], len(lows.read_text()), call_faults(low[0])), (3, 3, ["4 s: git status"])))
+    # land-1208 fixture variation: observe_calls at a second log, owed 2 and tries 2. One call logged against 2 owed
+    # re-runs exactly `tries` times, then is None; two logged are read once — each reads the log it is GIVEN.
+    olog2 = x / "observe-two.log"
+    twos = x / "observe-two-runs"
+    twos.write_text("")
+
+    def one_of_two() -> None:
+        twos.write_text(twos.read_text() + "x")
+        olog2.write_text("5\tstatus\n")
+    two_short = observe_calls(one_of_two, olog2, 2, tries=2)
+    two_full = observe_calls(lambda: olog2.write_text("5\tstatus\n5\tconfig\n"), olog2, owed=2, tries=5)
+    rows.append(("land-1208: owed 2 with 1 logged re-runs `tries`=2 times, then is CANNOT RUN (None); owed 2 with 2 "
+                 "logged is read once, from the log it was given",
+                 (two_short[:2], len(twos.read_text()), two_full[:2]),
+                 ((None, 2), 2, ([(5, "status"), (5, "config")], 1))))
     # r4 fold R4-CL-L2: the charge is what each call READ (2 + 1 = 3), never its kind's bound (5 + 1 = 6), at two inputs.
     rows.append(("r4 fold R4-CL-L2: a route is charged the seconds its calls READ (a 2 s clean call and a 1 s registry "
                  "call: 3 s; three 5 s calls: 15 s), never the configured bounds",
@@ -1902,11 +1931,21 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
     # Row 19's worlds (ci-capacity imports ci_route_calls): a --separate-git-dir project and a submodule (the
     # owner-success arm, r4 fold R4-CL-L1) each owe 3 calls at 5 s (15 s), an ordinary checkout 2 (10 s) — distinct
     # inputs, so a constant count cannot pass all three.
-    routes = [ci_route_calls(x / f"ci-{lay}", launcher, lay)[0] for lay in ("separate", "plain", "owner")]
+    routes = [ci_route_calls(x / "ci-separate", launcher, "separate")[0],
+              ci_route_calls(x / "ci-plain", launcher, layout="plain")[0],
+              ci_route_calls(x / "ci-owner", launcher, "owner")[0]]
     rows.append(("Phase 6: the ci route in a --separate-git-dir project logs 3 calls armed 15 s in all; in an ordinary "
                  "checkout 2 calls, 10 s; in a submodule (r4 fold R4-CL-L1) 3 calls, 15 s",
                  [None if c is None else (len(c), call_charge(c), call_faults(c)) for c in routes],
                  [(3, 15, []), (2, 10, []), (3, 15, [])]))
+    # land-1208 fixture variation: the route is the launcher it is GIVEN. A copy armed at 6 s makes the ordinary
+    # checkout's 2 calls read 6 each (12 s, two faults); a check that ran the real launcher would read 10 s, none.
+    armed6 = x / "armed6/run-hook.sh"
+    put(armed6, launcher.read_text().replace("\nclean_alarm_s=5\n", "\nclean_alarm_s=6\n"))
+    six = ci_route_calls(x / "ci-armed6", armed6, "plain")[0]
+    rows.append(("land-1208: the ci route runs the launcher it is given — a copy armed at 6 s reads 2 calls, 12 s, both "
+                 "faults",
+                 None if six is None else (len(six), call_charge(six), len(call_faults(six))), (2, 12, 2)))
     rows.append(("a launch past its budget is a named red world (TIMED_OUT), not a crash", slow, TIMED_OUT))
     rows.append(("...and inside its budget the same launch returns the hook's own code", fast, 0))
     # Backlog #688 r1 fold: the `vanish` flag itself, at both values. True makes, enters and deletes the cwd before
@@ -2023,10 +2062,10 @@ def _main_cases(real: Path, mutant: Path, missing: Path, checkout: Path) -> list
     import io
     from contextlib import redirect_stdout
 
-    def captured(run) -> tuple[int, str]:
+    def captured(go) -> tuple[int, str]:
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = run()
+            rc = go()
         return rc, buf.getvalue()
     rc_real, out_real = captured(lambda: main([], launcher=real))
     rc_m1, out_m1 = captured(lambda: main([], launcher=mutant))

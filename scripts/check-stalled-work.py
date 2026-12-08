@@ -138,7 +138,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 323 cases
+    python3 scripts/check-stalled-work.py --self-test  # 327 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -3227,6 +3227,20 @@ def _self_test_body() -> int:
     check("#849 an entry reached past the deadline is NOT READ, not measured",
           lambda: sf(E849, dirty={"/w/a"}, clock=lambda: 10.0, deadline=5.0),
           ([], ["builder-unread:a at /w/a: not measured within the check's deadline"]))
+    # land-1208 fixture variation: stranded_facts called DIRECTLY at a second world, every argument a different value
+    # from `sf`'s — another now, a 10-minute window, another main checkout, a gone worktree, and a clock that reaches
+    # the deadline only at the third entry. Each argument decides a part of the answer (see the expected value).
+    _ticks849 = iter([0.0, 1.0, 9.0])
+    _d849 = stranded_facts([{"id": "p", "worktree": "wt/p"}, {"id": "g", "worktree": "wt/g"},
+                            {"id": "late", "worktree": "wt/late"}],
+                           T849 + 7200, 600, "/other", lambda wt: not wt.endswith("/g"),
+                           lambda wt: True, lambda wt: int((T849 + 7200 - 600) * 1e9),
+                           clock=lambda: next(_ticks849), deadline=5.0)
+    check("#849 stranded_facts reads EVERY argument: quiet exactly its 10-min window against its own now, the path "
+          "against its own base, a gone worktree skipped, and the entry reached at its deadline NOT READ",
+          lambda: _d849,
+          ([{"kind": "builder", "id": "p", "path": "/other/wt/p", "quiet": 600}],
+           ["builder-unread:late at /other/wt/late: not measured within the check's deadline"]))
     _i849 = items_from([{"kind": "builder", "id": "a", "path": "/w/wt-a", "quiet": 7320}], T849, 1800, 3600, None)
     check("#849 a STRANDED fact renders as a STRANDED line aged by its quiet time, naming the entry and the worktree",
           lambda: [(i.status, i.age_s, "builder a " in i.text, "wt-a" in i.text, "2h02m" in i.text,
@@ -3249,6 +3263,11 @@ def _self_test_body() -> int:
     check("⭐ #849 r3 R3-CX-M2: the scratchpad note beside a builder note — the hook prints BOTH",
           lambda: ("review halves in the scratchpad NOT CHECKED" in _sb849, BUILDER_UNREAD in _sb849), (True, True))
     _n849 = note_lines(["builder-unread:a at /w/a: OSError: x"], None)
+    # backlog #881: the summary line NAMES the check that did not run; a builder note left unnamed reads "an unnamed
+    # check", which says nothing about which check to re-run
+    check("#881 a NOT READ builder alone: the hook's summary names the stranded-builder check, never 'an unnamed check'",
+          lambda: (hook_block(*render([], {}, _n849)) or "").split("\n")[-1].startswith(
+              "stalled-work: 0 stalled; the stranded-builder check NOT RUN."), True)
     check("#849 a NOT READ builder prints as a NOTE, and the hook prints it when nothing is stalled",
           lambda: (_n849, BUILDER_UNREAD in (hook_block(*render([], {}, _n849)) or "")),
           ([f"{BUILDER_UNREAD}: a at /w/a: OSError: x"], True))
@@ -3272,6 +3291,16 @@ def _self_test_body() -> int:
           (HOOK_MAX_LINES, True, True))
     check("#849 r2 R2-CL-L1: the CANNOT RUN frame names the builder lines measured locally, not only git's or gh's text",
           lambda: "measured locally" in _crb849[0], True)
+    # land-1208 fixture variation: cannot_run_report at a second exception and a scratchpad. The CANNOT RUN line carries
+    # THIS exception's text, and a builder inside the scratchpad is shown relative to it (None shows its last part).
+    _exc849b = CannotRun("git exited 128")
+    _exc849b.builders = ([{"kind": "builder", "id": "s1", "path": "/s/x/scratchpad/wt/s1", "quiet": 4000}], [])
+    _crr849 = cannot_run_report(_exc849b, Path("/s/x/scratchpad"))
+    check("#849 cannot_run_report: the line carries the exception given, and a builder path is shown against the "
+          "scratchpad given",
+          lambda: (_crr849[0], "git exited 128" in _crr849[1][0],
+                   [ln.split(" in ", 1)[1].split(",", 1)[0] for ln in _crr849[1] if ln.startswith("STRANDED")]),
+          (CANNOT_RUN, True, ["wt/s1"]))
 
     import fixture_git as _fg849
     t849 = Path(tempfile.mkdtemp(prefix="stranded-")).resolve()
@@ -3300,10 +3329,22 @@ def _self_test_body() -> int:
             os.utime(f, None)
         (nm849 / "pkg.js").write_text("y")
         wd849 = _sibling("agent-watchdog")
-        own849 = own_newest_ns(str(w849)) / 1e9
+        # land-1208 fixture variation: own_newest_ns at a second worktree (nm849, the fresh symlink target), under a
+        # deadline its clock has not reached (measured) and one its clock has passed (CannotRun, never a value). The
+        # walks run INSIDE the case, so a raise is this case's red, never a crash that ends the suite (backlog #881).
+
+        def past849():
+            try:
+                own_newest_ns(str(nm849), deadline=5.0, clock=lambda: 10.0)
+            except CannotRun as e:
+                return "passed its time budget" in str(e)
+            return "measured past its deadline"
+        check("#849 own_newest_ns walks the worktree GIVEN (a fresh one reads fresh), measured before its deadline on "
+              "the clock given and CANNOT RUN once that clock passes it",
+              lambda: (own_newest_ns(str(nm849), 5.0, lambda: 1.0) / 1e9 > old849 + 3600, past849()), (True, True))
         check("⭐ #849 git metadata, the .git file and a node_modules symlink's target moving are NOT activity "
               "(the watchdog's own measure, as control, does see the git metadata)",
-              lambda: (abs(own849 - old849) < 2, wd849.newest_change_ns(str(w849)) / 1e9 > old849 + 3600), (True, True))
+              lambda: (abs(own_newest_ns(str(w849)) / 1e9 - old849) < 2, wd849.newest_change_ns(str(w849)) / 1e9 > old849 + 3600), (True, True))
         (m849 / ".claude").mkdir()
         (m849 / ".claude" / "inflight.jsonl").write_text(json.dumps({"id": "b849", "worktree": str(w849)}) + "\n")
         now849 = time.time()

@@ -2,7 +2,7 @@
 """The component map, checked for completeness against what is on disk (marketplace-inventory plan, Task 5;
 spec §3: "every supporting artifact maps to a component, to a package, or to a written exclusion").
 
-    python3 scripts/check-shipping-sets.py --self-test  # 240 cases
+    python3 scripts/check-shipping-sets.py --self-test  # 241 cases
     python3 scripts/check-shipping-sets.py --map docs/marketplace/components.json
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP]
     python3 scripts/check-shipping-sets.py --closure docs/marketplace/shipping-sets.json [MAP] --subset NAME
@@ -2169,6 +2169,15 @@ def _self_test_body() -> int:
                                               and "backlog #869" in before, renderer_note(r)))[-1])(
              renderer_note(r)))(Path(tempfile.mkdtemp()).resolve()),
          (True, None))
+    def b868_two_roots():
+        has, lacks = Path(tempfile.mkdtemp()).resolve(), Path(tempfile.mkdtemp()).resolve()
+        (has / _corpus_builder().MARKDOWN_IT).parent.mkdir(parents=True)
+        (has / _corpus_builder().MARKDOWN_IT).write_text("x")
+        return (renderer_note(has),
+                (renderer_note(lacks) or "").startswith(f"NOTE: {lacks / _corpus_builder().MARKDOWN_IT} is absent"))
+    case("backlog #868 renderer_note reads the root GIVEN: of two roots side by side, the one holding the renderer "
+         "gets None and the one without gets the NOTE naming its own path (land-1208 fixture variation)",
+         b868_two_roots, (None, True))
     case("a settings.json that does not parse is CANNOT RUN",
          lambda: refused(lambda: registered_hooks(world({".claude/settings.json": "{"}))).startswith("CANNOT RUN: cannot read .claude/settings.json:"),
          True)
