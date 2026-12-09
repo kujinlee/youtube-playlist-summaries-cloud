@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-883-restored-bytes-r1-claude.md": "100644 3b293df1105ce087f8ecb46afbe981358561dece",
+    "docs/reviews/codex/fix-883-restored-bytes-r1-codex.md": "100644 3c2170a45eb99494f7707c01ee8bb942dfe333f8",
+    "docs/reviews/verdicts/fix-883-restored-bytes-r1-codex.verdict.json": "100644 0619ea26f7a5fe3af5be9526618157fec86b17c3"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a51d7a6973adeea1322d17f53a33a5abe862cb24",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "Claude r1 of backlog #883: refute check-review-recorded master-moved fix",
+  "reason": "claude half filed: 9904 chars, names a51d7a6973ad",
+  "refused": false,
+  "review": "fix-883-restored-bytes-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-883-restored-bytes",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
