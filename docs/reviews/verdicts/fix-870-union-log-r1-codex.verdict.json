@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3484 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a6eadc723467e10abf7c2dc71e66f6d2bf93367e",
+  "intrusions": [],
+  "loosening_answers": {
+    "568fb7ec3cf5": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-870-r1.txt",
+  "reason": "3484 chars",
+  "refused": false,
+  "review": "fix-870-union-log-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-870-union-log"
+}

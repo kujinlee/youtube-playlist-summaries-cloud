@@ -1787,5 +1787,285 @@
     "expect": [
       "#848 R5 fresh_watches: a heartbeat named by a non-ASCII digit (str.isdigit but not int) is no heartbeat, never a crash of the Stop hook's read"
     ]
+  },
+  {
+    "name": "#865: the watchdog never sweeps (the crashed watchdogs' pairs hide a live heartbeat)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "sweep_beats(d, pid, wall(), rng=sweep_rng)   # backlog #865",
+        "None   # backlog #865"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 FAILS-IF: after 300 crashed watchdogs' pairs are left (4 SIGKILLed children holding 75 synthetic-pid pairs each, both files of every pair left), a LIVE watchdog's fresh heartbeat still lets a stop through — even when the directory lists its entries LAST — and the leftovers are gone"
+    ]
+  },
+  {
+    "name": "#865: the sweep removes a pair without taking its lock",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)\n            except OSError:\n                continue",
+        "pass\n            except OSError:\n                continue"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a LIVE watchdog's <pid>.lock and <pid>.json are never removed, however stale its heartbeat; killed with SIGKILL, the same pair is (the control)",
+      "⭐ #865 sweep race: a lock TAKEN by another holder after the sweeper opened it and before it locks leaves both files"
+    ]
+  },
+  {
+    "name": "#865: the sweep trusts the lock it took on an inode the path no longer names",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if not os.path.samestat(os.fstat(fd), os.lstat(lock_path)):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep race: the sweeper TAKES the lock on an inode whose path a new watchdog under the reused pid has since replaced — the new watchdog's lock and heartbeat are left"
+    ]
+  },
+  {
+    "name": "#865: the sweep LOCKS a dead pair whose heartbeat a hook could still accept (no unlocked pre-read)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if _beat_young(_read_beat(directory, f\"{pid}.json\"), wall_now):\n            continue   # r1 B1",
+        "if False:\n            continue   # r1 B1"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r1 B1: while a sweep runs, a Stop-hook read never counts a just-crashed (YOUNG) watchdog's pair — the sweeper never locks it (a stale dead pair beside it is locked, read as nothing, and removed)"
+    ]
+  },
+  {
+    "name": "#865: the sweep's margin is negative (a heartbeat inside the freshness window is swept)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "BEAT_SWEEP_MARGIN_S = 30.0",
+        "BEAT_SWEEP_MARGIN_S = -1.0"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's own pid stay"
+    ]
+  },
+  {
+    "name": "#865: the sweep removes the sweeper's own pid",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        " and int(stem) != own_pid",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's own pid stay"
+    ]
+  },
+  {
+    "name": "#865: the dead temp file is left",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "_unlink_entry(os.path.join(directory, f\".{pid}.json.tmp\"))",
+        "None"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 sweep: a dead pair whose heartbeat a hook could still accept is LEFT (the sweeper's own lock would read as held); stale or far-future ones, a lone lock and a dead temp file go; a lone heartbeat and the sweeper's own pid stay"
+    ]
+  },
+  {
+    "name": "#865: the sweep's scan is not capped",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "for k in range(min(len(names), BEAT_SWEEP_MAX)):",
+        "for k in range(len(names)):"
+      ]
+    ],
+    "expect": [
+      "#865 sweep: one sweep EXAMINES at most BEAT_SWEEP_MAX directory entries (its cost bound) — of BEAT_SWEEP_MAX + 40 lone dead locks it locks and removes exactly BEAT_SWEEP_MAX, and 40 are left"
+    ]
+  },
+  {
+    "name": "#865: the sweep does not re-check youth under the lock",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if _beat_young(_read_beat(directory, f\"{pid}.json\"), wall_now):\n                continue   # rewritten",
+        "if False:\n                continue   # rewritten"
+      ]
+    ],
+    "expect": [
+      "#865 r1 B1: a heartbeat rewritten YOUNG after the unlocked pre-read is re-checked under the lock — the pair is left"
+    ]
+  },
+  {
+    "name": "#865 r2 H1: the Stop hook does not require the heartbeat's pid alive (a sweeper-held lock on a dead pid covers)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if not pid_alive(stem):\n            continue   # r2 H1",
+        "if False:\n            continue   # r2 H1"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r2 H1 FAILS-IF: a watchdog that writes a FRESH heartbeat and dies after the sweeper's pre-read and before its lock is NOT credited by a Stop-hook read made while the sweeper holds that lock (the probe reads the sweeper's lock as held; the dead pid refuses it) — and the young pair is left"
+    ]
+  },
+  {
+    "name": "#865 r2 H1: the Stop hook's default liveness probe is never consulted",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "pid_alive = _pid_alive if pid_alive is None else pid_alive",
+        "pid_alive = (lambda _p: True) if pid_alive is None else pid_alive"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r2 H1 FAILS-IF: a watchdog that writes a FRESH heartbeat and dies after the sweeper's pre-read and before its lock is NOT credited by a Stop-hook read made while the sweeper holds that lock (the probe reads the sweeper's lock as held; the dead pid refuses it) — and the young pair is left"
+    ]
+  },
+  {
+    "name": "#865 r2 H1: ESRCH reads as alive",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    except (OSError, OverflowError, ValueError):\n        return False\n    return True",
+        "    except (OSError, OverflowError, ValueError):\n        return True\n    return True"
+      ]
+    ],
+    "expect": [
+      "#865 r2 H1: `_pid_alive` — this process is alive; a child that exited and was reaped is not; pid 0, -1 (process GROUPS to `kill`) and a pid too large for the call are not",
+      "⭐ #865 r2 H1 FAILS-IF: a watchdog that writes a FRESH heartbeat and dies after the sweeper's pre-read and before its lock is NOT credited by a Stop-hook read made while the sweeper holds that lock (the probe reads the sweeper's lock as held; the dead pid refuses it) — and the young pair is left"
+    ]
+  },
+  {
+    "name": "#865 r2 H1: pid 0 (a process GROUP to kill) reads as alive",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    if pid <= 0:\n        return False",
+        "    if False:\n        return False"
+      ]
+    ],
+    "expect": [
+      "#865 r2 H1: `_pid_alive` — this process is alive; a child that exited and was reaped is not; pid 0, -1 (process GROUPS to `kill`) and a pid too large for the call are not"
+    ]
+  },
+  {
+    "name": "#865 r2 M1: every sweep starts at the head of the listing",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "start = (random if rng is None else rng).randrange(len(names)) if names else 0",
+        "start = 0"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r2 M1: entries CREATED and REMOVED ahead of a crashed pair between polls (net +BEAT_SWEEP_MAX each time, more than BEAT_SWEEP_MAX retained files listed first) do not starve it — with a seeded start the pair is removed within 8 polls (each poll examines it with probability >= BEAT_SWEEP_MAX / entries), and every poll's start was drawn from that seeded rng (backlog #874 L4: one draw per poll)",
+      "⭐ #865 r1 M1: a WATCHDOG's sweeps reach past retained entries listed first — a crashed pair listed last is removed during its run"
+    ]
+  },
+  {
+    "name": "#865 r2 L1: an oversized stamp raises out of the conversion",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    except (OverflowError, ValueError):\n        return None",
+        "    except ZeroDivisionError:\n        return None"
+      ]
+    ],
+    "expect": [
+      "#865 r2 L1: the Stop hook's read raises nothing on a 401-digit updated_at or quiet_min — neither covers",
+      "⭐ #865 r2 L1: 128 dead pairs whose updated_at has 401 digits are SWEPT (a stamp no reader accepts is not young) — nothing raises, nothing is left",
+      "#865 r2 L1: `_finite` converts a finite int or float, and nothing else — a string, a 401-digit int, NaN, an infinity, None and a bool (backlog #874 L2) are all None"
+    ]
+  },
+  {
+    "name": "#865 r2 L1: a stamp no reader accepts is kept as young (r1's rule)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "return at is not None and -BEAT_SKEW_S",
+        "return at is None or -BEAT_SKEW_S"
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r2 L1: 128 dead pairs whose updated_at has 401 digits are SWEPT (a stamp no reader accepts is not young) — nothing raises, nothing is left"
+    ]
+  },
+  {
+    "name": "12-08 landing: `fresh_watches` ignores the `pid_alive` it is given (always the real probe)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "_pid_alive if pid_alive is None else pid_alive",
+        "_pid_alive"
+      ]
+    ],
+    "expect": [
+      "#865 r2 H1: `fresh_watches(pid_alive=…)` is the probe used — the same held, fresh heartbeat covers nothing when the given probe says dead, and covers when it says alive, asked once with the file's pid"
+    ]
+  },
+  {
+    "name": "12-08 landing: `main` drops its `sweep_rng` (every poll's sweep draws from the module's random)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "rng=sweep_rng)",
+        "rng=None)"
+      ]
+    ],
+    "expect": [
+      "#865 r2 M1: `main(sweep_rng=…)` reaches the sweep — every poll after the first (the first finds no heartbeat directory) draws its start from the GIVEN rng, over that poll's 2 entries (own lock + beat)"
+    ]
+  },
+  {
+    "name": "backlog #874 L2: `_finite` accepts a bool again (JSON `true` reads as quiet_min 1 and covers)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "if isinstance(x, bool) or not isinstance(x, (int, float)):",
+        "if not isinstance(x, (int, float)):"
+      ]
+    ],
+    "expect": [
+      "#865 r2 L1: `_finite` converts a finite int or float, and nothing else — a string, a 401-digit int, NaN, an infinity, None and a bool (backlog #874 L2) are all None",
+      "backlog #874 L2: a heartbeat whose quiet_min is the JSON boolean `true` covers NOTHING (master read it as 1 minute and credited it, as it refuses a boolean pid); the same beat with quiet_min 1 covers"
+    ]
+  },
+  {
+    "name": "backlog #874 L3: `_pid_alive` reads EPERM (another user's process) as dead",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "    except PermissionError:\n        return True",
+        "    except PermissionError:\n        return False"
+      ]
+    ],
+    "expect": [
+      "backlog #874 L3: `_pid_alive` reads EPERM from kill(pid, 0) (another user's process) as ALIVE and ESRCH as dead — staged through a stand-in `os.kill`, since whether a real pid answers EPERM depends on the host"
+    ]
+  },
+  {
+    "name": "backlog #874 L4: the sweep ignores its `rng` (every start drawn from the module's random, unseeded)",
+    "file": "scripts/agent-watchdog.py",
+    "edits": [
+      [
+        "start = (random if rng is None else rng).randrange(",
+        "start = random.randrange("
+      ]
+    ],
+    "expect": [
+      "⭐ #865 r2 M1: entries CREATED and REMOVED ahead of a crashed pair between polls (net +BEAT_SWEEP_MAX each time, more than BEAT_SWEEP_MAX retained files listed first) do not starve it — with a seeded start the pair is removed within 8 polls (each poll examines it with probability >= BEAT_SWEEP_MAX / entries), and every poll's start was drawn from that seeded rng (backlog #874 L4: one draw per poll)",
+      "#865 r2 M1: `main(sweep_rng=…)` reaches the sweep — every poll after the first (the first finds no heartbeat directory) draws its start from the GIVEN rng, over that poll's 2 entries (own lock + beat)"
+    ]
   }
 ]

@@ -1,0 +1,17 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+1. **HIGH — Reordering, duplicating or changing the mode of the log clears an unseen guarded change.** At [scripts/check-review-recorded.py:977](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-870-union-log/scripts/check-review-recorded.py:977), the comparison discards order and multiplicity; at [line 943](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-870-union-log/scripts/check-review-recorded.py:943), a cleared log also bypasses the tree-entry comparison, including its mode. In a real-git fixture, the round saw `A\nB\nC\n`; subsequent commits reordered it to `B\nA\nC\n`, added a second `C`, or changed the file mode. Each produced `log_side=['scripts/sweep-growth.jsonl']` and `tail=[]`. The round therefore clears changes it did not see. A straightforward edit from `AB` to `AC` did charge: the removed `B` was absent from HEAD.
+
+2. **HIGH — A post-review branch row can be attributed to the base solely by matching its bytes.** At [scripts/check-review-recorded.py:976](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-870-union-log/scripts/check-review-recorded.py:976), the fixture `seen={A,B}`, `HEAD={A,B,E}`, `merge-base={A}`, `base={A,E}` returned `True`, even when the branch added its `E` after the round independently of the base. The same result occurs when `E` is present in the merge-base set. Membership does not establish who authored the occurrence in HEAD, so the gate can clear a branch-authored row the round did not see.
+
+3. **MEDIUM — An unreadable master side does not invariably charge.** The same comparison treats an unreadable side as empty but still trusts the other side. With `seen={A,B}`, `HEAD={A,B,E}`, unreadable merge base, and `base={A,E}`, `log_lines_explained` returned `True`; with both master sides unreadable it returned `False`. Thus one failed read can still clear the log, contrary to the stated fail-closed requirement. The normal CLI separately refuses a missing merge base and shallow repositories, but that does not make this helper’s individual blob reads fail closed.
+
+The self-test passed **302/302**. In a scratch copy of the `origin/master` script with the new real-git case transplanted, the control failed as expected: it charged both `scripts/rows.jsonl` and `scripts/sweep-growth.jsonl` instead of only the former. I hand-applied the first three new mutations in separate scratch copies; they produced **299/302**, **298/302**, and **301/302**, respectively.
+
+The uncommitted-overlay self-tests pass for both the recorded overlay and its absence. The new real-git case confirms that the non-listed `scripts/rows.jsonl` remains charged; the implementation also filters other paths out of `_log_side`. The decision-log claim is correct for `is_prose`: that path returned `True`.
+
+I did **not** run a full CLI fixture with a stale `--base`, a shallow clone, or an injected single blob-read failure; those assessments are limited to code inspection and the helper fixtures above. I did not exhaustively establish byte-identical behavior for every path outside `APPEND_ONLY_LOGS`, or test all eight mutations.
+
+## Loosening answers
+LOOSENING-CHECK 568fb7ec3cf5: finding: The added base argument enables the new log rule to clear post-review reordered rows, duplicate rows, mode changes, and branch rows matching base rows that the prior tree-entry comparison charged.
+VERDICT: NOT CONVERGED

@@ -226,6 +226,8 @@ PRIORITY 2026-11-12 "I would put dev-speed, token-saving, then others. but avoid
 - fix · backlog #727 · a decision card that declares its choices offers one button per choice (★ on the recommended) and Other…, instead of Yes / No
 - fix · backlog #755, PR #656 · a ratchet on the mutation sweep's predicted cost: a branch that grows it must retire equal cost or record a reason in scripts/sweep-growth.jsonl
 - fix · backlog #756, backlog #757, PR #657 · a warn-only Stop-hook outcome exits 0 as 'Stop hook WARNING (not a failure)', and the closing-table guard stops re-warning about one stale window
+- fix · backlog #862, PR #718 · goal tree NEEDS YOU shows open asks on branches and worktrees, unreadable sources named NOT READ
+- fix · backlog #811, PR #723 · CI capacity gate S1b: one shared ci-heavy concurrency group, fork PRs kept out, a re-run line for a cancelled head
 
 ## GOAL product
 > 2026-11-02 09:05 "Our main thrust was comprehensibility suite and publishing them as public tool (as plugin) and development speed enhancement. After these, original youtube playlist product at 3rd priority"

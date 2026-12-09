@@ -3,7 +3,7 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 605 cases
+    python3 scripts/check-plan-code.py --self-test          # 607 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -1873,14 +1873,18 @@ def cost_coverage(costs: dict, muts: list) -> "str | None":
     ⛔ r1 (Claude M1): A TABLE THAT PARSES IS NOT A TABLE THAT FITS. ONE RULE: the table is used only while it
     prices at least `SWEEP_COVERAGE` (95%) of the ENTRIES in `muts` — the sweep's weight is one mutation run per
     entry. `muts` is the POOL the run partitions (`sweep_plan`): the whole manifest, or a pull request's
-    selection. Otherwise the sweep falls back to round-robin, LOUDLY (`partition_line`), as for an unusable table.
+    selection. ⟳ backlog #795: under the floor the run is STILL CUT BY THE TABLE, and the refusal is printed as a
+    loud annotation (`partition_line`, `main`); `sweep-costs.py --fit` is CANNOT RUN, since its prediction is the
+    estimate the floor protects. Round-robin is only for a table that does not load at all (`sweep_costs_for`).
 
     ⚠ WHAT THE FLOOR IS FOR, AND WHAT IT IS NOT (backlog #649, Phase 6). It is NOT a balance rule: an unpriced
     entry is never placed by its estimate — `sweep_partition` DEALS it — so no shard holds more than
     ceil(u / N) of an unpriced target's u entries whatever the table prices, which is round-robin's own
-    exposure. What the floor bounds is a COUNT: at most 5% of the ENTRIES are priced at the defaults
-    (`shard_estimate` prices an unpriced entry there, and `sweep-costs.py --fit` and `check-sweep-growth.py`
-    read that estimate). ⚠ r1 (Codex 2): it does NOT bound the share of the estimate's COST that is a guess —
+    exposure. What the floor states is a COUNT: whether at most 5% of the ENTRIES are priced at the defaults
+    (`shard_estimate` prices an unpriced entry there). ⟳ backlog #795: it no longer bounds the RUN — a table
+    under it is still cut by — so it governs only the loud warning (`partition_line`, `main`) and
+    `sweep-costs.py --fit`, which refuses to price an estimate that is more than 5% guess by count. ⚠ r1
+    (Codex 2): it does NOT bound the share of the estimate's COST that is a guess —
     95 entries priced at 1 s beside 5 defaulted at 1,000 s pass, and about 98% of that estimate is defaults.
 
     ⟳ backlog #649: THE PER-TARGET CLAUSE IS DELETED. It refused a table when one unpriced target held more
@@ -1903,8 +1907,13 @@ def cost_coverage(costs: dict, muts: list) -> "str | None":
 
 
 def sweep_costs_for(root: pathlib.Path, muts: list, total: int) -> "tuple[dict | None, str | None]":
-    """IO. The table the sweep's partition uses for `muts`: `load_sweep_costs`, then `cost_coverage` —
-    `(None, why)` when either refuses. ⚠ `total` IS ACCEPTED AND NOT READ (backlog #649: the rule that read
+    """IO. The table the sweep's partition uses for `muts`: `load_sweep_costs`, then `cost_coverage`. THREE answers:
+    `(costs, None)` the table fits; `(costs, why)` it loads but is UNDER THE FLOOR — the run still cuts by it and
+    says why, loudly; `(None, why)` it does not load, and the run is round-robin.
+    ⛔ backlog #795: THE FLOOR NO LONGER SENDS A RUN TO ROUND-ROBIN. At 8,046 entries and N=66 (2734ac8d) round-
+    robin's slowest shard models at 2,972 s — 5,540 s by `--fit`'s formula against a 4,080 s budget, 11,021 s
+    against 7,980 s on the nightly — while cut + deal with the largest target's row lost models at 1,898 s. The
+    fallback the floor chose was over budget; a reader that must refuse an under-floor table (`--fit`) tests `why`. ⚠ `total` IS ACCEPTED AND NOT READ (backlog #649: the rule that read
     the shard count is deleted). It stays in the signature because `sweep-costs.py` calls this function on
     the RUN TREE's copy of this module (`shard_holding`), old trees and new, with three arguments. ⛔ THE ONE PLACE THAT DECISION IS MADE: the run and
     `main`'s PARTITION line (both through `sweep_plan`, over the pool they partition) and the log parser
@@ -1913,8 +1922,7 @@ def sweep_costs_for(root: pathlib.Path, muts: list, total: int) -> "tuple[dict |
     costs, why = load_sweep_costs(root)
     if costs is None:
         return None, why
-    why = cost_coverage(costs, muts)
-    return (None, why) if why else (costs, None)
+    return costs, cost_coverage(costs, muts)
 
 
 def sweep_pool(muts: list, select: "set | frozenset | None") -> list:
@@ -2101,17 +2109,25 @@ def sweep_shard(muts: list, index: int, total: int, costs: "dict | None") -> lis
 def partition_line(costs: "dict | None", why: "str | None", targets: "set | frozenset") -> str:
     """PURE. The stdout line naming the partition a sharded run used.
 
-    ⛔ THE FALLBACK IS ROUND-ROBIN, LOUDLY — not a refusal, and not a silent partition of the wrong
-    shape. The partition decides only WHICH shard runs a mutation, never WHETHER it runs: every
-    entry is still measured exactly once and the whole-manifest checks still run in every shard,
-    so a broken table costs balance (time), never coverage. Refusing would turn a performance input
-    into N red jobs that measured nothing; round-robin is the shape the sweep ran on for months.
+    ⛔ AN UNUSABLE TABLE FALLS BACK TO ROUND-ROBIN, LOUDLY — not a refusal, and not a silent partition of
+    the wrong shape. Refusing would turn a performance input into N red jobs that measured nothing.
+    ⟳ backlog #795: "a broken table costs balance (time), never coverage" WAS FALSE AT TODAY'S SIZE. Round-
+    robin's slowest shard models over the job's budget (2,972 s at 8,046 entries, N=66), so the budget stop
+    can end a round-robin shard RED with mutations not reached — loud, never silent, but not every mutation
+    measured. So round-robin is now ONLY for a table that does not load; a table that loads but is UNDER THE
+    COVERAGE FLOOR is still cut by (`sweep_costs_for`'s `(costs, why)`), and this line says so.
     """
     if costs is None:
-        return (f"PARTITION — ROUND-ROBIN FALLBACK: {why}. Every mutation is still measured exactly once; "
-                f"only the cost balance is lost, so a shard may run long. Regenerate the table with "
-                f"scripts/sweep-costs.py")
+        return (f"PARTITION — ROUND-ROBIN FALLBACK: {why}. The cost balance is lost: at this manifest's size a "
+                f"round-robin shard can run past the job's budget, and the budget stop then ends it RED with "
+                f"mutations not reached. Regenerate the table with scripts/sweep-costs.py")
     known = sum(1 for t in targets if t in costs["targets"])
+    if why:
+        return (f"PARTITION — cost-balanced cut UNDER THE COVERAGE FLOOR: {why}. Cut by the table anyway "
+                f"({known} of {len(targets)} target(s) costed, the rest dealt round-robin; measured from "
+                f"{', '.join(costs['sources'])}) — a table under the floor is still cut by, not sent to "
+                f"round-robin (backlog #795). sweep-costs.py --fit cannot price this cut; regenerate the table with "
+                f"scripts/sweep-costs.py")
     return (f"PARTITION — cost-balanced cut, from {SWEEP_COSTS} ({known} of {len(targets)} "
             f"target(s) costed by the table, the rest dealt round-robin; measured from "
             f"{', '.join(costs['sources'])})")
@@ -2610,7 +2626,7 @@ def mutate_delivered(root: pathlib.Path,
     # ONLY THE EXECUTION BELOW IS SHARDED.
     pool = sweep_pool(muts, select)
     # backlog #588: the partition is the COST-BALANCED cut when the table reads AND fits the POOL being cut
-    # (r2: `sweep_plan` — the selected entries on a pull request, never the whole manifest), else round-robin — `main` prints which (`partition_line`); either way every
+    # (r2: `sweep_plan` — the selected entries on a pull request, never the whole manifest) — ⟳ #795: under the floor too — else round-robin — `main` prints which (`partition_line`); either way every
     # entry lands in exactly one shard.
     costs = sweep_plan(root, muts, select, shard[1])[0] if shard is not None else None
     if shard is not None and select is None:
@@ -3925,12 +3941,16 @@ def _budget_wiring(root: pathlib.Path) -> dict:
     return out
 
 
-def _pool_wiring(td: pathlib.Path) -> "tuple[int, str]":
+def _pool_wiring(td: pathlib.Path, event: str = "pull_request") -> "tuple[int, str]":
     """r2 (Codex 2): `main()` over a PR's SELECTION with a cost table that fits the selected pool and NOT the
     whole manifest: `(rc, stdout + stderr)`. `scripts/zqa.py` holds three mutations and is the one changed path;
     `scripts/zqb.py` holds one. The table prices `zqa` alone — 3 of the manifest's 4 entries (75%, refused), all 3 of
     the pool's. (Stems no other fixture file's text contains: a path another target NAMES is a shared module,
     and the selection widens to FULL.) Cut by cost, shard 1 of 2 of the pool is [a, b]; round-robin, it is [a, c].
+
+    backlog #795: `event="push"` runs the WHOLE manifest under GitHub Actions instead — the table prices 3 of its 4
+    entries, under the 95% floor. Cut by the table anyway, shard 1 of 2 is [a, d] (the cut is [a] [b, c], and
+    `zqb`'s one entry is dealt to the lighter run); round-robin's would be [a, c].
 
     ⛔ A SMALL FUNCTION WITH ONE `main()` CALL SITE — see `_budget_wiring` (PR #400 r1 H1)."""
     root = td / "root"
@@ -3958,13 +3978,16 @@ def _pool_wiring(td: pathlib.Path) -> "tuple[int, str]":
     try:
         EXPECTED_MUTATIONS.clear()
         EXPECTED_MUTATIONS.update({"scripts/zqa.py": 3, "scripts/zqb.py": 1})
+        if event == "push":
+            os.environ["GITHUB_ACTIONS"] = "true"
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf), _suite_owns_the_pins():
-            rc = main(["--mutate", str(root), "--allow-long-local", "--event", "pull_request",
+            rc = main(["--mutate", str(root), "--allow-long-local", "--event", event,
                        "--changed", str(td / "changed.txt"), "--shard0", "0/2"])
     finally:
         EXPECTED_MUTATIONS.clear()
         EXPECTED_MUTATIONS.update(saved_pins)
         for _k in _gh:
+            os.environ.pop(_k, None)
             if saved[_k] is not None:
                 os.environ[_k] = saved[_k]
     return rc, buf.getvalue()
@@ -6052,6 +6075,19 @@ def _self_test_body() -> int:
             case("⭐ r2: ...and the RUN partitions that pool by the same table — shard 1 of 2 ran [a, b], the cost "
                  "cut, not round-robin's [a, c]",
                  [n for n in ("a is five", "b is five", "c is five") if n in _pw[1]], ["a is five", "b is five"])
+            # backlog #795: the WHOLE manifest is the pool now, and the table prices 3 of its 4 entries — under the
+            # floor. The run is still CUT BY THE TABLE (shard 1 of 2 ran a and b; round-robin's is a and c), the line
+            # says so, and under GitHub Actions the refusal is the workflow annotation.
+            with tempfile.TemporaryDirectory() as _tdp:
+                _pf = _pool_wiring(pathlib.Path(_tdp), "push")
+            case("⛔ #795: main() over a table UNDER THE FLOOR still CUTS by it — shard 1 of 2 ran [a, d], not "
+                 "round-robin's [a, c]; the PARTITION line says UNDER THE COVERAGE FLOOR and the annotation is on stdout",
+                 (_pf[0], [n for n in ("a is five", "b is five", "c is five", "d is five") if n in _pf[1]],
+                  [ln.split(":")[0] for ln in _pf[1].splitlines() if ln.startswith("PARTITION —")],
+                  "::warning title=sweep partition::COST TABLE UNDER THE FLOOR — the cost table prices 3 of the 4 "
+                  "entries" in _pf[1], "ROUND-ROBIN" in _pf[1]),
+                 (0, ["a is five", "d is five"], ["PARTITION — cost-balanced cut UNDER THE COVERAGE FLOOR"], True,
+                  False))
             case("⭐ ...a shard holding none of the selection says so and PASSES, rc=0",
                  (_sc2[0], "nothing to do" in _sc2[1], "0 mutation(s)" in _sc2[1]), (0, True, True))
             case("⭐ ...and a master push logs FULL and measures the WHOLE manifest, rc=0",
@@ -6773,17 +6809,19 @@ def _self_test_body() -> int:
                  ([(1, 2, "control scripts/other.py"), (2, 2, "control scripts/thing.py"),
                    (1, 2, "re-control scripts/other.py"), (2, 2, "re-control scripts/thing.py")], True))
             # r1 (Claude M1) AT THE CALL SITE: a table that PARSES but prices only `thing` (1 of 3 entries,
-            # under 95%) no longer fits the manifest, so the run is the round-robin one — `cost_coverage`'s
-            # cases do not compose into the run using it.
+            # under 95%) no longer fits the manifest — `cost_coverage`'s cases do not compose into the run using it.
+            # ⟳ backlog #795: and the run is STILL CUT BY IT: `thing` is the priced run, `other`'s two are dealt
+            # lightest load first, so shard 1 is [other b, thing] and runs "b is seven"; round-robin's ran "a is five".
             (_r / SWEEP_COSTS).write_text(json.dumps(
                 {"schema": 1, "sources": ["fixture"], "defaults": {"mutation": 1, "fixed": 2},
                  "targets": {"scripts/thing.py": {"control": 1, "recontrol": 1, "mutation": 1}}}), encoding="utf-8")
             _toldU: list = []
             _okU = mutate_delivered(_r, progress=lambda *a: _toldU.append(a), shard=(1, 2))[0]
-            case("⭐ r1: ...and with a table that parses but does not FIT the manifest, the shard is round-robin too",
+            case("⛔ #795: ...and with a table that parses but does not FIT the manifest, the run is STILL CUT BY IT "
+                 "— shard 1 runs the deal's 'b is seven', not round-robin's 'a is five'",
                  ([t for t in _toldU if "control" in t[2]], [t[2] for t in _toldU if t[2] in ("a is five", "b is seven")], _okU),
                  ([(1, 2, "control scripts/other.py"), (2, 2, "control scripts/thing.py"),
-                   (1, 2, "re-control scripts/other.py"), (2, 2, "re-control scripts/thing.py")], ["a is five"], True))
+                   (1, 2, "re-control scripts/other.py"), (2, 2, "re-control scripts/thing.py")], ["b is seven"], True))
     finally:
         EXPECTED_MUTATIONS.clear(); EXPECTED_MUTATIONS.update(_saved)
     case("the declared counts name every manifest that ships",
@@ -7543,10 +7581,10 @@ def _self_test_body() -> int:
         _sf = (sweep_costs_for(pathlib.Path(_td), _cm, 7)[0] == _cc,
                sweep_costs_for(pathlib.Path(_td), _cm + [{"file": "scripts/new.py", "name": f"n{k}"}
                                                          for k in range(60)], 7))
-    case("⭐ r1: sweep_costs_for is the table when it covers the list, else (None, the coverage reason) — "
-         "60 uncosted entries beside 192 priced is 76%",
-         (_sf[0], _sf[1][0], "prices 192 of the 252 entries this run partitions" in (_sf[1][1] or "")),
-         (True, None, True))
+    case("⭐ r1: sweep_costs_for is (the table, None) when it covers the list, else — ⟳ backlog #795 — (the table, the "
+         "coverage reason): the run still cuts by it. 60 uncosted entries beside 192 priced is 76%",
+         (_sf[0], _sf[1][0] == _cc, "prices 192 of the 252 entries this run partitions" in (_sf[1][1] or "")),
+         (True, True, True))
     # check-fixture-variation: every call above passed ONE root and N=7, so neither was told from a constant.
     # 10 unpriced entries beside the 192 priced (95.05%). ⟳ backlog #649: a share of ceil(202/3) = 68 holds them
     # and a share of ceil(202/38) = 6 does not, and the answer is the SAME table at both — the shard count is
@@ -7654,9 +7692,9 @@ def _self_test_body() -> int:
                sweep_plan(pathlib.Path(_td), _qm, frozenset({"scripts/a.py"}), 38))
     case("⭐ r2: sweep_plan judges coverage on the SELECTED pool — the manifest approved, a selection of its two "
          "unpriced targets refused, a selection of its priced one approved",
-         (_pl[0] == (_qt, None), _pl[1][0], bool(_pl[1][1]), _pl[2] == (_qt, None),
+         (_pl[0] == (_qt, None), _pl[1][0] == _qt, bool(_pl[1][1]), _pl[2] == (_qt, None),
           [m["name"] for m in sweep_pool(_wm, frozenset({"scripts/z.py"}))], sweep_pool(_wm, None) is _wm),
-         (True, None, True, True, ["z0", "z1"], True))
+         (True, True, True, True, ["z0", "z1"], True))
     # backlog #649 (r3 C3-L1): THE REFUSAL TEXT STATES THE MODEL THE CODE RUNS. The reason is written here in
     # full, from the POOL's own numbers (the selection's 190 entries and 2 targets — not the manifest's 3,800
     # and 3), and the run it explains is then asked what it did: the fallback shard IS round-robin's.
@@ -7664,10 +7702,16 @@ def _self_test_body() -> int:
                "have no row, so too much of the estimate would be the defaults' guess")
     _pl_pool = sweep_pool(_qm, frozenset({"scripts/b.py", "scripts/c.py"}))
     case("⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no "
-         "'manifest entries', no 'share', no 'block'; the fallback line carries it; and that run's shard is round-robin's",
+         "'manifest entries', no 'share', no 'block'; ⟳ #795: the UNDER-THE-FLOOR line carries it, WHOLE — it claims "
+         "only what is computed (r1 CL-L1: no 'round-robin no longer fits', false for a small selection) — and that "
+         "run's shard is the table's cut + deal (here every entry is dealt), never a fallback of another shape",
          (_pl[1][1], [w for w in ("manifest entries", "share", "block", "unbalance") if w in (_pl[1][1] or "")],
-          partition_line(None, _pl[1][1], set()).startswith(f"PARTITION — ROUND-ROBIN FALLBACK: {_pl_why}. "),
-          sweep_shard(_pl_pool, 2, 38, _pl[1][0]) == shard_slice(_pl_pool, 2, 38)),
+          partition_line(_pl[1][0], _pl[1][1], {"scripts/b.py", "scripts/c.py"}) == (
+              f"PARTITION — cost-balanced cut UNDER THE COVERAGE FLOOR: {_pl_why}. Cut by the table anyway (0 of 2 "
+              f"target(s) costed, the rest dealt round-robin; measured from x) — a table under the floor is still "
+              f"cut by, not sent to round-robin (backlog #795). sweep-costs.py --fit cannot price this cut; "
+              f"regenerate the table with scripts/sweep-costs.py"),
+          sweep_shard(_pl_pool, 2, 38, _pl[1][0]) == sweep_partition(_pl_pool, 38, _qt)[1]),
          (_pl_why, [], True, True))
     # check-fixture-variation: those three calls passed ONE manifest, ONE root and N=38. Each varied alone, on
     # the whole pool: N=76 halves the share to 50, under b's 95 — ⟳ backlog #649: and the table is STILL used,
@@ -7696,6 +7740,44 @@ def _self_test_body() -> int:
     case("⛔ r1: the COMMITTED cost table loads and costs EVERY target this repository's manifests mutate",
          (_rp, _rt[1], sorted({m["file"] for m in _rm} - set((_rt[0] or {"targets": {}})["targets"]))),
          ([], None, []))
+    # ⛔ backlog #795: A TABLE UNDER THE FLOOR IS NOT SENT TO ROUND-ROBIN. Over THIS repository's manifests, the
+    # committed table less the rows of its LARGEST targets — dropped by entry count, largest first, until
+    # `cost_coverage` refuses — is under the floor. ⟳ r1 (Claude L3): the drop is COMPUTED, not "the one largest
+    # target, over 5% alone" (true today, `goal-tree.py` 701 of 8,049 at 4df7bb0d, false past ~14,000 entries), and N is
+    # read from ci.yml's matrix, not copied. The run's shard is still the table's cut + deal, and that
+    # partition's slowest shard — priced by the FULL table, the truth for the lost rows — is under round-robin's.
+    # (Measured 2026-12-08 at 2734ac8d, 8,046 entries at N=66: cut + deal 1,898 s, round-robin 2,972 s, which
+    # `sweep-costs.py`'s fit prices at 5,540 s against a 4,080 s budget.) Fails if a table under the floor sends
+    # the run to round-robin again.
+    _rns = re.findall(r"(?m)^ +shard: \[([0-9, ]+)\]\s*$",
+                      (_repo / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    _rn = max(int(x) for x in _rns[0].split(",")) if len(_rns) == 1 else 1
+    _rcount: dict = {}
+    for _m in _rm:
+        _rcount[_m["file"]] = _rcount.get(_m["file"], 0) + 1
+    _rkeep, _rdrop = dict((_rt[0] or {"targets": {}})["targets"]), []
+    for _f in sorted(_rcount, key=lambda f: (-_rcount[f], f)):
+        if cost_coverage({"targets": _rkeep}, _rm):
+            break
+        _rkeep.pop(_f, None)
+        _rdrop.append(_f)
+    with tempfile.TemporaryDirectory() as _td:
+        (pathlib.Path(_td) / "scripts").mkdir()
+        _rj = json.loads((_repo / SWEEP_COSTS).read_text(encoding="utf-8"))
+        for _f in _rdrop:
+            _rj["targets"].pop(_f, None)
+        (pathlib.Path(_td) / SWEEP_COSTS).write_text(json.dumps(_rj), encoding="utf-8")
+        _rf = sweep_plan(pathlib.Path(_td), _rm, None, _rn)
+    _rtab = _rt[0] or {"targets": {}, "mutation": 1, "fixed": 0}
+    _rrun = [sweep_shard(_rm, i, _rn, _rf[0]) for i in range(1, _rn + 1)]
+    _rslow = lambda parts: max((shard_estimate(q, _rtab) for q in parts), default=0)  # noqa: E731
+    case("⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N from "
+         "ci.yml's matrix) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard "
+         "under round-robin's",
+         (len(_rns), _rn > 1, bool(_rf[1]), _rf[0] is not None,
+          _rrun == (sweep_partition(_rm, _rn, _rf[0]) if _rf[0] else None),
+          _rslow(_rrun) < _rslow([shard_slice(_rm, i, _rn) for i in range(1, _rn + 1)])),
+         (1, True, True, True, True, True))
     case("⭐ #588: with no table the sweep's shard IS round-robin, and the PARTITION line says FALLBACK",
          ([sweep_shard(_cm, i, 7, None) for i in range(1, 8)] == [shard_slice(_cm, i, 7) for i in range(1, 8)],
           partition_line(None, "no cost table at x", {"scripts/a.py"}).startswith(
@@ -9185,14 +9267,16 @@ def _self_test_body() -> int:
            "scripts/check-c.py": "", "scripts/check-z.py": "y = 1\n"}
     case("⭐ backlog #498: a target that loads a sibling by its FILENAME (`\"gen-b.py\"`) is reached through it",
          _sel(["scripts/check-c.py"], src=_FN), frozenset({"scripts/check-c.py", "scripts/gen-b.py", "scripts/check-a.py"}))
-    # backlog #737: the real-tree witness must take the FILENAME hop and nothing else. goal-tree imports
-    # agent-watchdog by its quoted stem (`_sibling("agent-watchdog")`); check-stalled-work names neither
-    # agent-watchdog nor its stem, and loads goal-tree only by FILENAME (`with_name("goal-tree.py")`).
+    # backlog #737: the real-tree witness must take the FILENAME hop and nothing else. check-stalled-work imports
+    # agent-watchdog by its quoted stem (`_sibling("agent-watchdog")`, backlog #849); prune-merged-worktrees names
+    # neither agent-watchdog nor its stem, and loads check-stalled-work only by FILENAME (`/ "check-stalled-work.py"`).
+    # ⟳ backlog #849 r1 (R1-CL-H2): the earlier pair (agent-watchdog -> check-stalled-work via goal-tree.py) stopped
+    # witnessing once check-stalled-work named agent-watchdog's stem itself.
     # Measured: under the backlog #498 mutation this pair is lost, and severing that one literal loses it too.
     _r498 = _rsel("scripts/agent-watchdog.py")
-    case("backlog #498 on the real tree: agent-watchdog.py reaches check-stalled-work through goal-tree.py, "
-         "which check-stalled-work loads by its FILENAME",
-         (_r498 is not None, "scripts/check-stalled-work.py" in (_r498 or set())), (True, True))
+    case("backlog #498 on the real tree: agent-watchdog.py reaches prune-merged-worktrees through "
+         "check-stalled-work.py, which prune-merged-worktrees loads by its FILENAME",
+         (_r498 is not None, "scripts/prune-merged-worktrees.py" in (_r498 or set())), (True, True))
     # ── backlog #533: A PIN BUMP IS NOT A HARNESS CHANGE ──────────────────────────────────────
     # Measured 2026-11-06 on PR #516, PR #522, PR #524 and PR #525: four of five went FULL (18 shards) only
     # because a pin bump edited this file. The pins now live in `PINS_FILE`, which is data, so a
@@ -9995,6 +10079,14 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
                 # shown on the run's summary page. GitHub reads workflow commands from STDOUT.
                 if os.environ.get("GITHUB_ACTIONS") == "true":
                     print(f"::warning title=sweep partition::ROUND-ROBIN FALLBACK — {_cwhy}. Regenerate "
+                          f"scripts/sweep-costs.json with scripts/sweep-costs.py")
+            elif _cwhy:
+                # backlog #795: under the floor the run is CUT BY THE TABLE anyway; the refusal is the annotation.
+                print(f"WARNING — the sweep's cost table is under the coverage floor ({_cwhy}); this shard is "
+                      f"still cut by it", file=sys.stderr)
+                if os.environ.get("GITHUB_ACTIONS") == "true":
+                    print(f"::warning title=sweep partition::COST TABLE UNDER THE FLOOR — {_cwhy}. Cut by the "
+                          f"table anyway, its unpriced entries dealt round-robin. Regenerate "
                           f"scripts/sweep-costs.json with scripts/sweep-costs.py")
         if shard is not None and select is None:
             why = None if _problems else shard_refusal(shard[0], shard[1], _muts, _costs)

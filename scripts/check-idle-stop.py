@@ -70,12 +70,14 @@ minute watchdog counted). Each running `agent-watchdog.py` REWRITES a heartbeat 
 <pid>.json` at every poll — {pid, quiet_min, watches: realpaths, updated_at} — and a builder is covered only by a
 heartbeat that is FRESH (within agent-watchdog's BEAT_FRESH_S = 3 polls, 180 s), whose `<pid>.lock` beside it is
 HELD (⟳ Phase 6: the watchdog holds an exclusive flock on it for its life; the kernel drops it when the watchdog
-dies), whose window is at most QUIET_MIN (30 min), and whose `watches` holds the builder's realpath EXACTLY
-(`fresh_watches`). The lock answers "alive"; updated_at answers "polling"; watches answers "watching what". No fact
-about a process is read from text. A
-`--from-ledger` watchdog re-reads the ledger every poll, so a builder declared after it armed is named in its next
-heartbeat. The ledger is read ONLY when an agent is live, and only to BLOCK; a heartbeat only lifts the watch
-rule's block, never buys an allow past (a)/(c), so neither agent-written file can excuse a stop (option D holds).
+dies), whose window is at most QUIET_MIN (30 min), whose pid is ALIVE (⟳ backlog #865 r2 H1, `_pid_alive`: the
+probe cannot tell the owner's lock from a sweeper's, which `sweep_beats` holds on a dead watchdog's pair while it
+re-checks it), and whose `watches` holds the builder's realpath EXACTLY. `fresh_watches`' own docstring is the full
+rule; this sentence is a summary of it (backlog #874 L5). The lock and the pid answer "alive"; updated_at answers
+"polling"; watches answers "watching what". No fact about a process is read from text. A `--from-ledger` watchdog
+re-reads the ledger every poll, so a builder declared after it armed is named in its next heartbeat. The ledger is
+read ONLY when an agent is live, and only to BLOCK; a heartbeat only lifts the watch rule's block, never buys an
+allow past (a)/(c), so neither agent-written file can excuse a stop (option D holds).
 
 THERE IS NO (b) — THE BUILDER-WORKTREE RECENCY SIGNAL WAS REMOVED (r4 XB1, 2026-11-16:
 `docs/reviews/coordinator/idle-stop-guard-r4-coordinator.md`). It allowed a stop when a file under
@@ -1268,7 +1270,9 @@ def _self_test_body() -> int:
             while held_fds:
                 os.close(held_fds.pop())
 
-        def beat(at=NOW, quiet_min=30, watches=None, pid=4848, d=None, lock="held"):
+        # backlog #865 r2 H1: the hook also requires the heartbeat's pid ALIVE, so the default pid is THIS process
+        # (alive, and the holder of the lock it takes), never a synthetic one no process bears.
+        def beat(at=NOW, quiet_min=30, watches=None, pid=os.getpid(), d=None, lock="held"):
             """One heartbeat file as a watchdog writes it — fresh at NOW, watching the REALPATH of wt848 (on macOS tmp
             is /var → /private/var, so the ledger's spelling is NOT the realpath) — and its <pid>.lock: "held" (by
             `hold_beat`, as a live watchdog holds it), "file" (present, nobody holds it: a dead watchdog's) or None.

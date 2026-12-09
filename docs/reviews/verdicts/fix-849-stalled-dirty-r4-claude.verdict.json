@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-849-stalled-dirty-r4-claude.md": "100644 0c919af2df541feb330d0ebfa5d987bbeaba019e"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8416ac40e764632efddbf59e1770b786c3039393",
+  "intrusions": [],
+  "loosening_answers": {
+    "142c74e182c7": "not a loosening"
+  },
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 11405 chars, names 8416ac40e764",
+  "refused": false,
+  "review": "fix-849-stalled-dirty-r4-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-849-stalled-dirty",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

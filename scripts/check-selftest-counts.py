@@ -55,7 +55,15 @@ FAILS IF
   * a child prints no parseable `N/M … passed` line  -> exit 2, CANNOT RUN, never a pass;
   * a child times out (its whole process group is killed), is killed by a signal even after
     printing a passing count, or the check of one crashes inside the pool -> exit 2, CANNOT RUN;
-    the red suites are still printed alongside.
+    the red suites are still printed alongside;
+  * a package in `NODE_PACKAGES` is missing from `node_modules` (a fresh worktree, an empty or partial
+    `node_modules`; backlog #869) -> the suites in `NODE_SUITES` are NOT RUN, by name, the reason naming
+    each missing package, and exit 2; every other suite still runs and keeps its verdict, so a red Python
+    suite is still printed. A node suite run without its packages reads RED, which accused healthy suites;
+  * a pinned suite's source carries the node marker and is in neither `NODE_SUITES` nor `NODE_BINARY_ONLY`,
+    is in both, or is listed in `NODE_BINARY_ONLY` but no longer carries it (the NODE_SUITES drift case, in the
+    self-test). It checks the PARTITION only: a real node suite misfiled in `NODE_BINARY_ONLY` passes every case,
+    and reads RED (never green) on a checkout without `node_modules` — see the STATED BOUND at `NODE_SUITES`.
 
 SCOPED MODE — THE LOCAL GATE (backlog #402)
 --------------------------------------------
@@ -91,7 +99,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 62 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 78 cases
 """
 from __future__ import annotations
 
@@ -609,9 +617,112 @@ def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple
     return ("problem", f"{name}: {why}") if why else None
 
 
+# ── the node half (backlog #869) ────────────────────────────────────────────────────────────────
+# The pinned suites whose `--self-test` needs this checkout's `node_modules` (typescript, markdown-it, jsdom).
+# MEASURED 2026-12-08 on a clean clone with no `node_modules`: these five went RED (exit 1) — read as "its own
+# cases are red", a false accusation — and all four that could finish went green once the main checkout's
+# `node_modules` was linked in. A fresh worktree has none, so without this set every branch-local full run
+# accused five healthy suites.
+# The PRECONDITION is each package these suites import, not the directory: an empty `node_modules`, or one an
+# interrupted `npm ci` left holding only `typescript/`, ran all five and read them RED (r1, both halves measured).
+#
+# ⚠ STATED BOUND. A self-test case (the NODE_SUITES drift case) reads every pinned suite's source and finds the
+# ones that reach node by ONE marker — a `"node"` string (an argv element) or `node_modules` in the text, see
+# `node_marked` — and holds that set, less the suites pinned by name in `NODE_BINARY_ONLY`, EQUAL to this one. So a
+# new pinned suite that names node is red until it is classified here or there, and a listed suite that stops
+# naming node is red too. It still CANNOT see node reached only THROUGH ANOTHER MODULE (a suite that imports a
+# helper which runs node, or builds the argv from a variable), and it cannot see a package beyond NODE_PACKAGES.
+# A missing `node` BINARY is not detected here.
+# ⚠ It proves a PARTITION, not a CLASSIFICATION (r2, R2-CL-M1): it checks that each marked suite sits in exactly ONE
+# of NODE_SUITES and NODE_BINARY_ONLY, and cannot say WHICH. A real node suite moved into NODE_BINARY_ONLY passes every
+# case (measured r2: three such moves, each 74/74). Each NODE_BINARY_ONLY entry is a MEASURED claim (a clean clone
+# with no `node_modules`, 2026-12-08: all 16 agree) that the self-test does NOT re-check. A wrong entry whose suite
+# reaches node on EVERY run is loud: without `node_modules` it runs and reads RED (the original #869 false
+# accusation). One that reaches node only on SOME path (an env var, a flag, a branch its self-test skips) can read
+# GREEN, a false pass (r3, R3-CX-L1: a suite needing jsdom only under an env var printed its declared count, rc 0).
+# An automatic re-check of the 16 without `node_modules` (~2 min) is filed, not built here; it shares that limit.
+# ⚠ The probe is PRESENCE, not integrity: an empty `package.json` counts as installed, so a package an interrupted
+# `npm ci` left half-extracted still runs its suites, which read RED. jsdom's own dependencies (check-plan-code
+# stages about 20) are not probed at all.
+# ⚠ The drift case reads EVERY pinned suite's source from the live tree, so a PR that only adds a `node_modules`
+# mention or a `"node"` string to some other pinned script turns THIS self-test red, until that script is
+# classified. That is the drift it exists to catch, and only CI shows it: the local `--changed` gate does not run
+# this self-test for an unrelated script's change.
+NODE_SUITES = frozenset({
+    "build-shipped-corpus.py",
+    "check-paid-caller-arrival.py",
+    "check-plan-code.py",
+    "check-shipping-sets.py",
+    "transcript_browser.py",
+})
+
+# The packages the node suites import — the three `check-plan-code.py` stages for them. Each must be installed:
+# `node_modules/<pkg>/package.json` present.
+NODE_PACKAGES = ("typescript", "markdown-it", "jsdom")
+
+# The pinned suites the marker finds that do NOT need `node_modules`, each with why. MEASURED 2026-12-08 (r1): a full
+# run on a clean clone with no `node_modules` left every one of them un-red. A new name here needs the same evidence.
+_BINARY = "runs the `node` binary only (no package import); green on a clean clone with no `node_modules`"
+_NOT_ARGV = "its `\"node\"` string is not a node invocation"
+_EXCLUDES = "names `node_modules` only to exclude or describe it, never to import from it"
+NODE_BINARY_ONLY: dict[str, str] = {
+    "agent-watchdog.py": _EXCLUDES,
+    "brief-compose.py": _BINARY,
+    "check-arch-findings.py": _EXCLUDES,
+    "check-docs.py": _EXCLUDES,
+    "check-explain-wave1.py": f"{_NOT_ARGV} — a program allow-list entry",
+    "check-page-links.py": _BINARY,
+    "check-publishability.py": f"{_NOT_ARGV} — a program-name list",
+    "check-selftest-counts.py": f"{_EXCLUDES} — this file, which probes for it",
+    "check-stalled-work.py": f"{_EXCLUDES} — STRANDED_PRUNE, and fixture dirs it builds itself (backlog #849)",
+    "ci-capacity.py": f"{_NOT_ARGV} — an interpreter-name list",
+    "explainer-serve.py": f"{_BINARY}; its `node_modules` mentions describe what it serves",
+    "gen-features-page.py": _BINARY,
+    "gen-goals-page.py": f"{_NOT_ARGV} — a goal-tree node key",
+    "goal-tree.py": f"{_NOT_ARGV} — a goal-tree node key",
+    "page_chrome.py": _BINARY,
+    "push-command.py": f"{_NOT_ARGV} — an interpreter-name list",
+    "strace_reads.py": f"{_EXCLUDES} — a path inside a fixture trace line",
+}
+
+_NODE_MARK = re.compile(r"""["']node["']|node_modules""")
+
+
+def node_marked(sources: dict[str, str]) -> frozenset[str]:
+    """The names whose source carries the node marker: a `"node"` string or `node_modules`. One marker, stated
+    once — the NODE_SUITES drift case holds `node_marked(...) - NODE_BINARY_ONLY == NODE_SUITES`."""
+    return frozenset(n for n, src in sources.items() if _NODE_MARK.search(src))
+
+
+def node_drift(sources: dict[str, str], node_suites: frozenset[str],
+               binary_only: dict[str, str]) -> tuple[list[str], list[str], list[str]]:
+    """(marked but not in NODE_BINARY_ONLY, listed in NODE_BINARY_ONLY but no longer marked, in BOTH lists). The
+    drift case holds the first EQUAL to NODE_SUITES and the other two empty. It proves a PARTITION of the marked
+    suites into the two lists, never which list a suite belongs in (see the STATED BOUND)."""
+    marked = node_marked(sources)
+    return (sorted(marked - set(binary_only)), sorted(set(binary_only) - marked),
+            sorted(node_suites & set(binary_only)))
+
+
+def node_half(root: Path, names: list[str], node_suites: frozenset[str],
+              packages: tuple[str, ...] = NODE_PACKAGES) -> tuple[list[str], list[str]]:
+    """(names to run, CANNOT RUN reasons). With every package in `root/node_modules` every name runs; with
+    any missing, the node suites are NOT RUN, by name, and only the rest run — so the Python half keeps its
+    verdict. The reason names each missing package and the path probed."""
+    missing = [p for p in packages if not (root / "node_modules" / p / "package.json").is_file()]
+    if not missing:
+        return names, []
+    skipped = [n for n in names if n in node_suites]
+    return ([n for n in names if n not in node_suites],
+            [f"{n}: needs `node_modules` — missing {', '.join(missing)} under {root / 'node_modules'} — the node "
+             f"half is NOT RUN (run `npm ci`, or link the main checkout's). NOT CHECKED." for n in skipped])
+
+
 def audit(root: Path, pinned: frozenset[str], count_drift, child_env,
-          only: frozenset[str] | None = None, jobs: int = 1, run=None) -> tuple[list[str], list[str]]:
-    """(problems, cannot_run). Kept separate so a cannot-run is never reported as a pass.
+          only: frozenset[str] | None = None, jobs: int = 1, run=None,
+          node_suites: frozenset[str] = frozenset()) -> tuple[list[str], list[str], int]:
+    """(problems, cannot_run, agreed). Kept separate so a cannot-run is never reported as a pass. `agreed`
+    counts the suites that RAN TO A VERDICT and agree — never one that timed out or printed no count.
 
     `only` scopes which suites RUN; the population ratchet always covers every script. `jobs`
     suites run at once (`run_suites`); `run` replaces `run_self_test`, for the self-test.
@@ -633,10 +744,14 @@ def audit(root: Path, pinned: frozenset[str], count_drift, child_env,
             return check_one(root / "scripts" / name, child_env(Path(td)), count_drift, run)
 
     names = sorted(pinned & found if only is None else pinned & found & only)
-    for outcome in run_suites(names, job, jobs):
+    names, not_run = node_half(root, names, node_suites)
+    cannot.extend(not_run)
+    outcomes = run_suites(names, job, jobs)
+    for outcome in outcomes:
         if outcome is not None:
             (problems if outcome[0] == "problem" else cannot).append(outcome[1])
-    return problems, cannot
+    agreed = sum(o is None for o in outcomes)
+    return problems, cannot, agreed
 
 
 # ── scoped mode (backlog #402) ──────────────────────────────────────────────────────────────────
@@ -745,16 +860,22 @@ def _positive(text: str) -> int:
     return n
 
 
-def report(problems: list[str], cannot: list[str]) -> int:
+def report(problems: list[str], cannot: list[str], agreed: int = 0) -> int:
     """Print every failure, and return 2 if any suite is CANNOT RUN, else 1 if any is red, else 0.
 
     ⚠ BOTH LISTS ARE PRINTED. Returning after the CANNOT RUN list hid the red suites until the
-    CANNOT RUN was fixed and the run repeated (PR #487 r1)."""
+    CANNOT RUN was fixed and the run repeated (PR #487 r1).
+
+    With CANNOT RUN and nothing red, one line says how many suites (`agreed`) RAN and agree — on stderr, with
+    the CANNOT RUN list, so one captured stream holds both. Zero ran -> it says so, never "every suite agrees"."""
     if problems:
         print("declared self-test counts disagree with what the suites printed:\n")
         for p in problems:
             print(f"  ✗ {p}")
     if cannot:
+        if not problems:
+            print(f"{agreed} suite(s) ran and agree with their declared counts — but not every suite ran:"
+                  if agreed else "no suite ran to a verdict — nothing here agrees or disagrees:", file=sys.stderr)
         print("CANNOT RUN — a declared count could not be read. Treat these as NOT CHECKED:\n",
               file=sys.stderr)
         for c in cannot:
@@ -796,9 +917,10 @@ def main(argv: list[str] | None = None) -> int:
     scope = ("" if only is None else
              " (scope: --only)" if args.only else f" (scope: --changed against {args.base})")
 
-    problems, cannot = audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs)
+    problems, cannot, agreed = audit(ROOT, POPULATION, pc.count_drift, pc.child_env, only, jobs,
+                                     node_suites=NODE_SUITES)
 
-    rc = report(problems, cannot)
+    rc = report(problems, cannot, agreed)
     if rc:
         return rc
 
@@ -994,7 +1116,7 @@ def _self_test_body() -> int:
         check("unscoped, the red suite is reported",
               [p.split(":")[0] for p in audit(root, pinned, cd, pc.child_env)[0]], ["red.py"])
         check("scoped to the green one, the red suite does not run", audit(root, pinned, cd, pc.child_env,
-                                                                        frozenset({"ok.py"})), ([], []))
+                                                                        frozenset({"ok.py"})), ([], [], 1))
     with tempfile.TemporaryDirectory() as td:
         other = Path(td)
         (other / "scripts").mkdir()
@@ -1097,11 +1219,122 @@ def _self_test_body() -> int:
             if script.name == "h1.py":
                 raise subprocess.TimeoutExpired("x", 600)
             raise OSError("cannot start")
-        problems, cannot = audit(root, pinned, cd, pc.child_env, jobs=2, run=fake)
+        problems, cannot, _ = audit(root, pinned, cd, pc.child_env, jobs=2, run=fake)
         check("a TIMED-OUT suite in the pool is CANNOT RUN, never a pass",
               problems == [] and any(c.startswith("h1.py: --self-test did not finish") for c in cannot), True)
         check("a suite that cannot START is CANNOT RUN, never a pass",
               any(c.startswith("h2.py: the check itself crashed") for c in cannot), True)
+
+        # backlog #869 r1 (CL-L1): the agreement line counts the suites that RAN TO A VERDICT — never a timed-out one.
+        def one_hangs(script: Path, env):
+            if script.name == "h1.py":
+                raise subprocess.TimeoutExpired("x", 600)
+            return (0, "1/1 passed")
+        problems, cannot, agreed = audit(root, pinned, cd, pc.child_env, jobs=2, run=one_hangs)
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = report(problems, cannot, agreed)
+        check("backlog #869: one suite TIMED OUT, one agreed — the line counts 1, on stderr with the NOT RUN list",
+              (agreed, rc, "1 suite(s) ran and agree" in err.getvalue(), out.getvalue()), (1, 2, True, ""))
+
+    # ── backlog #869: the node half is NOT RUN without `node_modules`; the Python half keeps its verdict ──
+    import contextlib
+    import io
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "scripts").mkdir()
+        decl = '"""x\n\n    --self-test  # 1 cases\n"""\n'
+        for n in ("n.py", "p.py"):
+            (root / "scripts" / n).write_text(decl)
+        pinned, ran = frozenset({"n.py", "p.py"}), []
+
+        def node_run(printed: str):
+            def fake(script: Path, env):
+                ran.append(script.name)
+                # The node suite, run without node, is RED — what a fresh worktree saw (measured).
+                return (1, "0/1 passed") if script.name == "n.py" else (0, printed)
+            return fake
+        problems, cannot, _ = audit(root, pinned, cd, pc.child_env, run=node_run("1/1 passed"),
+                                    node_suites=frozenset({"n.py"}))
+        check("⭐ node_modules ABSENT: the node suite is NOT RUN by name, never run and never red (backlog #869)",
+              (problems, [c.split(":")[0] for c in cannot], "NOT RUN" in "".join(cannot), sorted(ran)),
+              ([], ["n.py"], True, ["p.py"]))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            absent_rc = report(problems, cannot)
+        check("…and the whole run still exits 2 (NOT RUN), never a pass", absent_rc, 2)
+        ran.clear()
+        problems, cannot, _ = audit(root, pinned, cd, pc.child_env, run=node_run("2/2 passed"),
+                                    node_suites=frozenset({"n.py"}))
+        check("…and the Python half keeps its verdict: a drifting Python suite is still a problem, by name",
+              ([p.split(":")[0] for p in problems], [c.split(":")[0] for c in cannot]), (["p.py"], ["n.py"]))
+        # backlog #869 r1 (CX-H1 / CL-M1): the precondition is each PACKAGE, not the directory. An empty
+        # `node_modules`, or one holding only `typescript/` (an interrupted `npm ci`), read the five RED (measured).
+        (root / "node_modules").mkdir()
+        for label, have in (("EMPTY", ()), ("holding only typescript", ("typescript",))):
+            for pkg in have:
+                (root / "node_modules" / pkg).mkdir()
+                (root / "node_modules" / pkg / "package.json").write_text("{}")
+            ran.clear()
+            problems, cannot, _ = audit(root, pinned, cd, pc.child_env, run=node_run("1/1 passed"),
+                                        node_suites=frozenset({"n.py"}))
+            missing = [p for p in NODE_PACKAGES if p not in have]
+            check(f"⭐ node_modules {label}: the node suite is NOT RUN by name, naming each missing package "
+                  f"(backlog #869 r1)",
+                  (problems, [c.split(":")[0] for c in cannot], sorted(ran),
+                   f"missing {', '.join(missing)} under {root / 'node_modules'}" in "".join(cannot)),
+                  ([], ["n.py"], ["p.py"], True))
+        for pkg in NODE_PACKAGES:
+            (root / "node_modules" / pkg).mkdir(exist_ok=True)
+            (root / "node_modules" / pkg / "package.json").write_text("{}")
+        ran.clear()
+        problems, cannot, _ = audit(root, pinned, cd, pc.child_env, run=node_run("1/1 passed"),
+                                    node_suites=frozenset({"n.py"}))
+        check("node_modules PRESENT: the node suite runs and is judged like any other",
+              (sorted(ran), [p.split(":")[0] for p in problems], cannot), (["n.py", "p.py"], ["n.py"], []))
+        # backlog #869 r2 (R2-CL-L2): the probe is a FILE. A `package.json` that is a DIRECTORY is not an installed
+        # package, so `.exists()` in its place would run the node suites over it and read them RED.
+        half = root / "half"
+        for pkg in NODE_PACKAGES:
+            (half / "node_modules" / pkg).mkdir(parents=True)
+            target = half / "node_modules" / pkg / "package.json"
+            target.mkdir() if pkg == "jsdom" else target.write_text("{}")
+        runs, why = node_half(half, ["n.py", "p.py"], frozenset({"n.py"}))
+        check("⭐ a `package.json` that is a DIRECTORY counts as MISSING: the node suite is NOT RUN (backlog #869 r2)",
+              (runs, [w.split(":")[0] for w in why], "missing jsdom under" in "".join(why)), (["p.py"], ["n.py"], True))
+        # land-1208 fixture variation: node_half at a second root, names, node-suite set and package list. `half` has
+        # no `left-pad`, so both node suites of three are NOT RUN naming it; `lp` has it, so its one node suite runs.
+        lp = root / "lp"
+        (lp / "node_modules" / "left-pad").mkdir(parents=True)
+        (lp / "node_modules" / "left-pad" / "package.json").write_text("{}")
+        lp_skip = node_half(half, ["a.py", "b.py", "c.py"], frozenset({"a.py", "c.py"}), ("left-pad",))
+        lp_run = node_half(lp, names=["x.py"], node_suites=frozenset({"x.py"}), packages=("left-pad",))
+        check("node_half reads every argument: the packages GIVEN are probed under the root GIVEN, and only the GIVEN "
+              "node suites of the GIVEN names are NOT RUN (land-1208 fixture variation)",
+              (lp_skip[0], [w.split(":")[0] for w in lp_skip[1]], all("missing left-pad under" in w for w in lp_skip[1]),
+               lp_run), (["b.py"], ["a.py", "c.py"], True, (["x.py"], [])))
+    check("every NODE_SUITES name is pinned in POPULATION (a stale name would skip nothing, silently)",
+          sorted(NODE_SUITES - POPULATION), [])
+    # backlog #869 r1 (CX-M1 / CL-L2): NODE_SUITES is hand-kept, so it is held against the suites' own source.
+    # The marker (`node_marked`) cannot tell a package import from a bare `node` call, a `"node"` list entry or a
+    # `node_modules` exclusion, so those suites are pinned BY NAME, with a reason, in NODE_BINARY_ONLY — the
+    # marker itself is not widened or narrowed to fit. Bound: node reached only through another module is unseen.
+    check("⭐ NODE_SUITES drift: the pinned suites the node marker finds, less NODE_BINARY_ONLY, EQUAL NODE_SUITES",
+          node_drift({n: (SCRIPTS / n).read_text(encoding="utf-8") for n in sorted(POPULATION)},
+                     NODE_SUITES, NODE_BINARY_ONLY),
+          (sorted(NODE_SUITES), [], []))
+    # backlog #869 r2 (R2-CL-L1): the STALE half — a NODE_BINARY_ONLY name whose source no longer carries the marker
+    # (renamed, or it stopped naming node) — is empty on the live tree, so it is driven over a fixture here.
+    check("…and a NODE_BINARY_ONLY name whose source lost the marker is reported STALE, by name (backlog #869 r2)",
+          node_drift({"real.py": 'run(["node", x])', "gone.py": "print(1)"}, frozenset({"real.py"}),
+                     {"gone.py": "why"}),
+          (["real.py"], ["gone.py"], []))
+    check("…and the marker is the stated one: a `\"node\"` argv or a `node_modules` path, nothing else",
+          sorted(node_marked({"a": 'run(["node", x])', "b": "p / 'node_modules' / 'jsdom'",
+                              "c": "nodes = 1  # node", "d": 'run(["deno", x])'})), ["a", "b"])
+    check("…and at a second corpus: a single-quoted 'node' is marked, a module that never names node is not",
+          sorted(node_marked({"e": "argv = ['node', 'x.js']", "f": "import os"})), ["e"])
 
     # ── PR #487 r1: a run that could not complete, and what `main` reports ──
     with tempfile.TemporaryDirectory() as td:
@@ -1181,13 +1414,27 @@ def _self_test_body() -> int:
     with contextlib.redirect_stdout(io.StringIO()):
         alone = (report(["red.py: drift"], []), report([], []))
     check("red suites alone are rc 1, nothing wrong is rc 0", alone, (1, 0))
+    # backlog #869 r1 (CL-L1): the agreement line is never printed beside a red suite, and never claims agreement
+    # when NOTHING ran (`--only` on node suites with no `node_modules`).
+    lines = []
+    for args in ((["red.py: drift"], ["hung.py: x"], 3), ([], ["n.py: NOT RUN"], 0), ([], ["n.py: NOT RUN"], 2)):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            report(*args)
+        lines.append([ln for ln in (out.getvalue() + err.getvalue()).splitlines() if "suite(s) ran" in ln or "no suite ran" in ln])
+    check("backlog #869: the agreement line — absent beside a red suite; 0 ran says so; 2 ran says 2",
+          lines, [[], ["no suite ran to a verdict — nothing here agrees or disagrees:"],
+                  ["2 suite(s) ran and agree with their declared counts — but not every suite ran:"]])
 
     # `main`'s own wiring: the audit and the plan-code import are replaced, the core count fixed.
     seen_jobs: list[int] = []
 
-    def fake_audit(root, pinned, count_drift, child_env, only=None, jobs=1, run=None):
+    seen_node: list[frozenset[str]] = []
+
+    def fake_audit(root, pinned, count_drift, child_env, only=None, jobs=1, run=None, node_suites=frozenset()):
         seen_jobs.append(jobs)
-        return [], []
+        seen_node.append(node_suites)
+        return [], [], 0
     import types
     saved = (globals()["audit"], globals()["_load_plan_code"], os.cpu_count)
     globals()["audit"] = fake_audit
@@ -1198,6 +1445,7 @@ def _self_test_body() -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             rc = main(["--jobs", "3"])
         check("`main` passes --jobs through to the pool", (rc, seen_jobs), (0, [3]))
+        check("`main` hands NODE_SUITES to the audit (backlog #869)", seen_node, [NODE_SUITES])
         seen_jobs.clear()
         code = None
         with contextlib.redirect_stderr(io.StringIO()):

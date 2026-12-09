@@ -7,15 +7,17 @@ control seconds, the median re-control seconds and the mean seconds per mutation
 progress lines of real CI shard logs, plus two defaults for a target the table has never seen. ⟳ r1
 (Claude M1): the defaults are the 90th percentile OVER TARGETS (nearest rank) of the per-mutation mean
 and of control + re-control — a median was the optimistic guess for exactly the target that matters, a
-big suite that is new or was renamed. check-plan-code also refuses a table that no longer covers the
-POOL a run partitions — the manifest, or a pull request's selection (`cost_coverage`) — so the defaults
-only ever price at most 5% of its ENTRIES (a count, not a share of the cost).
+big suite that is new or was renamed. check-plan-code also judges whether a table still covers the
+POOL a run partitions — the manifest, or a pull request's selection (`cost_coverage`: at least 95% of its
+ENTRIES priced, a count, not a share of the cost). ⟳ backlog #795: that floor no longer bounds the RUN — a
+table under it is still cut by, with a loud warning, so the defaults may price any share of what a run
+partitions. It governs the warning and `--fit`, which refuses to price a cut under the floor.
 
 usage:
   python3 scripts/sweep-costs.py --run LABEL TREE LOGDIR [--run ...] [--out scripts/sweep-costs.json]
                                  [--predict N] [--keep TARGET ...]
   python3 scripts/sweep-costs.py --fit        # does the committed cut fit ci.yml's budget? (backlog #754)
-  python3 scripts/sweep-costs.py --self-test  # 65 cases
+  python3 scripts/sweep-costs.py --self-test  # 66 cases
 
   LABEL   names the run in the table's `sources` (e.g. `43662666915@033fe20c`: run id @ commit).
   TREE    a checkout of the repository AT THE RUN'S COMMIT (`git worktree add --detach <dir> <sha>`).
@@ -70,8 +72,9 @@ arguments, unreadable input).
 CALLERS: `--fit` is run by ci.yml's `verify` job on every event (backlog #754). The table BUILD is run by hand,
 from completed nightly runs' logs (above), when the sweep's shard times drift, `--fit` fails, or `check-plan-code`
 says the table no longer covers the manifest — it reads downloaded CI logs, which no hook or workflow step has;
-`check-plan-code` reads the table it writes, and falls back to round-robin, LOUDLY, when that table is missing,
-unusable, or no longer covers the manifest.
+`check-plan-code` reads the table it writes, and falls back to round-robin, LOUDLY, when that table is missing or
+unusable; one that no longer covers the manifest is still cut by, with a loud annotation (backlog #795), and
+`--fit` is CANNOT RUN on it.
 """
 from __future__ import annotations
 
@@ -616,8 +619,10 @@ def fit(root: pathlib.Path) -> int:
         if problems:
             raise Refused(f"the manifests do not load: {problems[:2]}")
         costs, why = cpc.sweep_costs_for(root, muts, shape["shards"])
-        if costs is None:
-            raise Refused(f"the sweep would not cut by the cost table ({why})")
+        # backlog #795: `(costs, why)` is a table UNDER THE COVERAGE FLOOR — the run still cuts by it, but too much of
+        # its estimate is the defaults' guess for `--fit` to price. Refused either way, never a fit over a guess.
+        if costs is None or why:
+            raise Refused(f"the sweep would not cut by the cost table, or not by its prices alone ({why})")
         ceiling = getattr(cpc, "SUITE_TIMEOUT_CEILING", None)
         if not isinstance(ceiling, (int, float)) or isinstance(ceiling, bool) or ceiling <= 0:
             raise Refused(f"check-plan-code's SUITE_TIMEOUT_CEILING is {ceiling!r}, not a positive number of "
@@ -1098,9 +1103,10 @@ def _self_test_body() -> int:
     # both — without the tail it would fit, ⟳ r1 F1), or ceil((4316 + 120) / 60) = 74 and ceil((8572 + 120) / 60) =
     # 145 minutes. The stub's ceiling is NOT check-plan-code's 600: read from it, a copied 600 would print 81 and 185.
     def _fit_at(unit, ceiling="SUITE_TIMEOUT_CEILING = 400\n", ci_text=None,
-                pin="def sweep_limit_pin(text): return []\n", real_pin=False):
+                pin="def sweep_limit_pin(text): return []\n", real_pin=False, plan='{"sources": ["s@x"]}, None'):
         """`(rc, output)` of `fit` over a stub tree. `ci_text` replaces the fixture ci.yml; `pin` is the stub's
-        `sweep_limit_pin` ("" = none); `real_pin` swaps in THE real check-plan-code's `sweep_limit_pin`."""
+        `sweep_limit_pin` ("" = none); `real_pin` swaps in THE real check-plan-code's `sweep_limit_pin`; `plan` is
+        what the stub's `sweep_costs_for` returns."""
         _real_load = globals()["_load_cpc"]
         def _with_real_pin(tree):
             mod = _real_load(tree)
@@ -1116,7 +1122,7 @@ def _self_test_body() -> int:
             (_r / "scripts" / "check-plan-code.py").write_text(
                 'SWEEP_JOB = "mutation-sweep"\nSWEEP_HEADROOM = 120\n' + ceiling +
                 'def load_manifests(root): return [{"file": "t", "name": str(i)} for i in range(10)], []\n'
-                'def sweep_costs_for(root, m, n): return {"sources": ["s@x"]}, None\n'
+                f'def sweep_costs_for(root, m, n): return {plan}\n'
                 'def sweep_partition(m, n, c): return [m[i::n] for i in range(n)]\n'
                 f'def shard_estimate(p, c): return len(p) * {unit} * 1000\n' + pin, encoding="utf-8")
             if real_pin:
@@ -1156,6 +1162,13 @@ def _self_test_body() -> int:
          "sweep_limit_pin — a bare key, a double-quoted key and a single-quoted key; the unedited ci.yml fits, rc 0",
          ([(r, "sweep_limit_pin): the job has 2 timeout-minutes" in o) for r, o in _f_step], _f_ctl[0]),
          ([(2, True)] * 3, 0))
+    # backlog #795: check-plan-code's `sweep_costs_for` answers `(costs, why)` for a table UNDER THE FLOOR (the run
+    # still cuts by it) and `(None, why)` for one that does not load. --fit prices neither: rc 2, the reason named.
+    _f_floor = [_fit_at(100, plan=q) for q in ('{"sources": ["s@x"]}, "under the floor here"',
+                                               'None, "under the floor here"')]
+    case("⛔ #795: --fit over a table UNDER THE COVERAGE FLOOR (the run still cuts by it) is CANNOT RUN (rc 2), as "
+         "over one that does not load — never a fit priced by the defaults' guess",
+         [(r, "(under the floor here)" in o) for r, o in _f_floor], [(2, True)] * 2)
     _f_nopin = _fit_at(100, pin="")
     case("⛔ #754 r3: --fit whose check-plan-code has no sweep_limit_pin is CANNOT RUN (rc 2), never a pass",
          (_f_nopin[0], "no sweep_limit_pin" in _f_nopin[1]), (2, True))

@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-869-selftest-counts-r1-claude.md": "100644 8b2b8edc8374e69fda864e9f6715ee4408f5251c",
+    "docs/reviews/codex/fix-869-selftest-counts-r1-codex.md": "100644 189dcd95240e500b447c3fdd9c2dc92eee851dd5",
+    "docs/reviews/verdicts/fix-869-selftest-counts-r1-codex.verdict.json": "100644 26fd5631836a39a5172047bf75917daff2ebb9cd"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a77d33e500598479faba3fa3c2eee987af3a9329",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-869-r1.txt",
+  "reason": "claude half filed: 8724 chars, names a77d33e50059",
+  "refused": false,
+  "review": "fix-869-selftest-counts-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-869-selftest-counts",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

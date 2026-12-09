@@ -466,5 +466,11 @@
     "file": "scripts/sweep-costs.py",
     "edits": [["else [\"check-plan-code has no sweep_limit_pin to ask\"]", "else []"]],
     "expect": "⛔ #754 r3: --fit whose check-plan-code has no sweep_limit_pin is CANNOT RUN (rc 2), never a pass"
+  },
+  {
+    "name": "backlog #795: --fit prices a table under the coverage floor",
+    "file": "scripts/sweep-costs.py",
+    "edits": [["        if costs is None or why:", "        if costs is None:"]],
+    "expect": "⛔ #795: --fit over a table UNDER THE COVERAGE FLOOR (the run still cuts by it) is CANNOT RUN (rc 2), as over one that does not load — never a fit priced by the defaults' guess"
   }
 ]

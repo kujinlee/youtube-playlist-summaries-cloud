@@ -405,7 +405,10 @@ def _self_test_body() -> int:
             crr.ROOT = pathlib.Path(root)
             try:
                 changed, added = crr.changed_paths("base"), crr.added_paths("base")
-                tails, unusable = crr.round_tails(crr.branch_verdicts(added), changed)
+                # `onto` exactly as `check-review-recorded.main` passes it (backlog #883 made a
+                # missing one CANNOT RUN): this fixture must drive main's sequence, not a copy of it.
+                tails, unusable = crr.round_tails(crr.branch_verdicts(added), changed,
+                                                  onto=crr.merge_onto("base"))
                 return crr.tail_verdict(tails, unusable, None)
             finally:
                 crr.ROOT = saved
@@ -536,7 +539,10 @@ def _self_test_body() -> int:
             crr.ROOT = pathlib.Path(root)
             try:
                 changed, added = crr.changed_paths("base"), crr.added_paths("base")
-                tails, unusable = crr.round_tails(crr.branch_verdicts(added), changed)
+                # `onto` exactly as `check-review-recorded.main` passes it (backlog #883 made a
+                # missing one CANNOT RUN): this fixture must drive main's sequence, not a copy of it.
+                tails, unusable = crr.round_tails(crr.branch_verdicts(added), changed,
+                                                  onto=crr.merge_onto("base"))
                 return crr.tail_verdict(tails, unusable, None)
             finally:
                 crr.ROOT = saved
