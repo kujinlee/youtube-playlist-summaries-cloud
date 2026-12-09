@@ -690,7 +690,7 @@
         "        gen = \"\"\n        if gen:"
       ]
     ],
-    "expect": "⛔ backlog #851: an ask on a page its generator rebuilds never recomposes it, writes neither file, and its answer survives the next Refresh (the panel shows it, saying the page is rebuilt)"
+    "expect": "⛔ backlog #851: an ask on a page its generator rebuilds never recomposes it and writes neither file, and after the next Refresh the panel says the page is rebuilt (showing the answer, as the base also did)"
   },
   {
     "name": "backlog #851: the mark is never read, so no page names a generator",
@@ -713,5 +713,16 @@
       ]
     ],
     "expect": "backlog #851: the mark names its generator, a fragment without one names none, and a name that is not a bare script name is refused"
+  },
+  {
+    "name": "backlog #851 r1: the mark is honoured anywhere in the fragment again, not only right after the head's </title>",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "    m = _REGENERATED.match(fragment)",
+        "    m = re.search(_MARK, fragment)"
+      ]
+    ],
+    "expect": "⛔ backlog #851 r1: a mark QUOTED in the page (in a <pre> after the title, or in a section's body) is not honoured — the page is recomposed and written into — while the mark right after </title>, in the fragment or in brief-compose's composed head, is"
   }
 ]
