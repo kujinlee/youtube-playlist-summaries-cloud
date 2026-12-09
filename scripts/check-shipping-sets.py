@@ -3559,7 +3559,9 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-09 land-1208b: 398 -> 400, +2 from backlog #851 (fix-851-ask-recompose): `goal-tree.py` ->
         # `ask_answerer.py` (its new import) and `goal-tree.py` -> `goal-tree.py` (it names itself in
         # `regenerated_mark('goal-tree.py')`, which the reader counts as a reference). Lost: 0.
-        pinned = (400, "ac7f199cd1216399")
+        # ⟳ 2026-12-09 comp-suite-land-s1s2: 400 -> 401, +1 from comp-suite S2 Task 4: `goal-tree.py` ->
+        # `check-goal-status.py` (it loads `parse_status` to read a spec/plan Status line). Lost: 0.
+        pinned = (401, "04581281c7cda0fd")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
