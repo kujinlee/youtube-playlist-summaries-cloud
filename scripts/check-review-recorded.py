@@ -2,7 +2,7 @@
 """A branch that changes CODE records a review round, or says in writing why it did not.
 
     python3 scripts/check-review-recorded.py --base origin/master --pr-body-file /tmp/pr-body.md
-    python3 scripts/check-review-recorded.py --self-test  # 320 cases
+    python3 scripts/check-review-recorded.py --self-test  # 365 cases
 
 WHY THIS EXISTS
 ---------------
@@ -91,6 +91,18 @@ SCOPE, STATED RATHER THAN IMPLIED
     CONFLICTED is never cleared, a dirty-overlay path keeps the strict rule (its blobs are not in
     CI's object store), and if the merge cannot be built the rule falls back to strict — every
     failure leaves a round REQUIRED, never cleared.
+  * ⛔ AND A PATH MASTER CHANGED SINCE THE ROUND IS ASKED EVEN WHEN HEAD EQUALS THE ROUND'S BYTES
+    (backlog #883). Before, the compared set was only what changed SINCE the round (plus its dirty
+    overlay), so a branch that merged master and then put a file back to the bytes the round saw
+    undid master's change with exit 0 — the round read those bytes, nobody reviewed the revert.
+    `_master_moved` names master's paths since the round's fork; one the branch still differs from
+    master on must equal the round's commit merged with master. A failed read, and an UNKNOWN
+    master commit, are CANNOT RUN (R1 Codex H1). Such a charge is worded as master's move, never
+    as a later commit (R1-CL-M1). ⚠ STATED BOUND (R1-CL-H1, `round_held_master`): a path whose
+    HEAD entry is the round's own (its COMMIT, or the overlay it was handed) is cleared when master's entry occurs in some commit of
+    `merge-base(round, onto)..round` and the round's own diff changed it — the stacked branch whose
+    parent was squash-merged. A branch that wrote master's exact bytes before its round and undoes
+    them after merging master is cleared too: the history is a set of entries, not a lineage.
   * ⚠ IT RUNS ON `pull_request` ONLY (r1 High). The workflow also runs on push to `master`, where
     this step is skipped and neither question is asked. Direct pushes to the default branch are
     refused by `.claude/hooks/block-default-branch-push.sh`, so the path is closed by a different
@@ -146,6 +158,9 @@ ABSENT_ENTRY = "000000 " + "0" * 40
 # `(entries, conflicted)` of `merge-tree(<round's commit>, merge-base(base, HEAD))`, or `None` when
 # that merge could not be built — see `master_explains` (backlog #426).
 MasterSide = "tuple[dict[str, str], frozenset[str]] | None"
+# `(master's entries at onto, {path: entries it held in the round's history}, paths the round's
+# own diff changed)` — see `round_held_master` (backlog #883, R1-CL-H1).
+RoundHistory = "tuple[dict[str, str], dict[str, frozenset[str]], frozenset[str]] | None"
 # ⛔ APPEND-ONLY LOGS — backlog #870. A guarded file that every PR appends one line to. When master
 # and the branch both append, the synthetic merge in `master_explains` CONFLICTS at end of file, so
 # a merge of master that carried in only master's rows charged the round (PR #714: a forced
@@ -850,8 +865,16 @@ def reviewed_map(rec: object) -> dict[str, str]:
 
 
 def tail_candidates(after: list[str], reviewed: dict[str, str],
-                    branch_delta: list[str]) -> list[str]:
+                    branch_delta: list[str], moved: "list[str] | tuple" = ()) -> list[str]:
     """PURE. The paths one round's testimony has to account for.
+
+    ⛔ `moved` CLOSES backlog #883 (R3-CL-M1, measured end to end): the paths MASTER changed since
+    the round (`_master_moved`). A branch that merges master and then puts a file back to the
+    bytes the round saw has HEAD's entry EQUAL to the round's commit, so `after` never names it and
+    no comparison ran — exit 0 while `git diff master HEAD` showed master's change undone. The
+    round read those bytes; nobody reviewed the REVERT of master's change. A path in `moved` is now
+    asked like any other, and `round_tail` clears it only if HEAD equals the round's commit merged
+    with master (`master_explains`) — which a revert of master's change never does.
 
     ⛔ TWO r11 findings live in this one expression, and they pull in OPPOSITE directions.
 
@@ -882,7 +905,7 @@ def tail_candidates(after: list[str], reviewed: dict[str, str],
     and the unit suite are the instruments for "these two changes do not compose", and CI already
     runs both on the same merge ref.
     """
-    return sorted((set(after) | set(reviewed)) & set(branch_delta))
+    return sorted((set(after) | set(reviewed) | set(moved)) & set(branch_delta))
 
 
 def second_question(changed: list[str], waiver: "str | None") -> "tuple[bool, str | None]":
@@ -920,7 +943,8 @@ def second_question(changed: list[str], waiver: "str | None") -> "tuple[bool, st
 
 def round_tail(after: list[str], reviewed: dict[str, str], final: dict[str, str],
                master: "MasterSide" = None,
-               logs: "frozenset[str]" = frozenset()) -> list[str]:
+               logs: "frozenset[str]" = frozenset(),
+               moved: "frozenset[str]" = frozenset()) -> list[str]:
     """PURE. The guarded paths one round cannot have seen.
 
     `after`    — paths changed between that round's commit and HEAD
@@ -930,6 +954,7 @@ def round_tail(after: list[str], reviewed: dict[str, str], final: dict[str, str]
                  `None` (no merge built) leaves the strict rule
     `logs`     — append-only logs whose branch-authored lines the round saw, from `_log_side`
                  (backlog #870); a path here is cleared whatever the merge did to its line order
+    `moved`    — paths master changed since the round, from `_master_moved` (backlog #883)
 
     ⛔ THE COMPARISON IS THE TREE ENTRY, and it took two rounds to get there. r1: subtracting dirty
     PATHS let "review `lib/x.py` at v2, then edit it to v3 and commit" pass, because the name still
@@ -946,6 +971,13 @@ def round_tail(after: list[str], reviewed: dict[str, str], final: dict[str, str]
         seen, now = reviewed.get(p), final.get(p, ABSENT_ENTRY)
         if not seen:
             return master_explains(p, master, now)
+        # ⛔ backlog #883, the overlay form: the round saw `seen` UNCOMMITTED and master changed `p`
+        # since. HEAD equal to `seen` may have undone master's change, and HEAD equal to anything
+        # else is a composition no round saw (the synthesised merge starts from the round's COMMIT,
+        # not its overlay, so it cannot speak for this path). Either way it is charged HERE; only
+        # `round_held_master`, in the gatherer, may clear the first shape (R1-CL-H1).
+        if p in moved:
+            return False
         return (is_absent(seen) and is_absent(now)) or now == seen
 
     missed = [p for p in guarded_changes(after) if not same(p)]
@@ -971,7 +1003,10 @@ def log_lines_explained(seen: "collections.Counter[str] | None",
        for the branch's extra one, so base `A`, round `A`, HEAD `AA` cleared with one copy unseen.
        Once the branch has merged master, master's rows are in `onto`; a row copied from master's
        tip WITHOUT a merge is not, so it is the branch's.
-    2. `onto` is within `now` — no master row was deleted (r1 Claude M1).
+    2. `onto` is within `now` — no master row was deleted (r1 Claude M1). ⚠ This rule only
+       RUNS for a log that is a candidate. A log put back to exactly the round's bytes is one only
+       because `_master_moved` names it (backlog #883); before that, the deletion of master's row
+       in that shape was never asked here.
     3. `seen` is within `now` — no line the round saw was dropped: an append-only log has no honest
        way to lose one, so that is an edit, not an append.
 
@@ -1034,6 +1069,49 @@ def parse_merge_tree(out: str, rc: int) -> "tuple[str, frozenset[str]] | None":
     return tree.strip(), frozenset(p for p in rest if p)
 
 
+class MasterMoved(str):
+    """A charged path whose HEAD entry is the round's own: MASTER changed it, the branch did not.
+
+    R1-CL-M1 (backlog #883). A path charged only because `_master_moved` named it was reported as
+    "guarded code was committed after" the round. Nothing was: HEAD carries the bytes the round
+    saw, and master's change since is what HEAD lacks. The marker is a `str`, so every comparison,
+    sort and join treats it as the path; only `tail_verdict` reads the type, to word it honestly.
+    """
+
+
+def round_held_master(p: str, history: "RoundHistory") -> bool:
+    """PURE. Did the round's OWN history already hold master's entry for `p`? (R1-CL-H1)
+
+    Asked only of a `moved` path whose HEAD entry is the round's own — its commit, or the dirty
+    overlay it was handed (HEAD equal to it) — the shapes #883 charges. The overlay form is asked
+    too because the overlay sits on the round's commit: `586-slice3` (a stacked round handed its
+    fold dirty) was refused until it was. `round_changed` stays the COMMIT's diff, so an overlay
+    that is the only thing changing `p` is never cleared by it. `history` is `(onto_entries, held, round_changed)` from `_round_history`: master's
+    entry at `onto`, every entry `p` took in a commit of `merge-base(round, onto)..round`, and the
+    paths the round's own diff (that fork -> the round) changed.
+
+    ⛔ THE STACKED BRANCH, measured on `build-811-s1-t8`. A child merges its parent, a round runs,
+    the parent is SQUASH-merged to master, the child merges master. Master's entry for the file is
+    the parent's, which the round's history already holds; `merge-tree` CONFLICTS because the squash
+    and the merged parent both edit one line, so `master_explains` cannot clear it — and the round
+    saw every byte HEAD carries. Nothing of master's was undone: the round reviewed the step from
+    master's version to HEAD's. A REVERT of master's change (R3-CL-M1 fixture B) never passes this,
+    because master's new entry is in no commit of the round's history.
+
+    ⚠ STATED BOUND: the history is a set of ENTRIES, not a lineage. A branch that, before its round,
+    wrote byte-for-byte the entry master later writes, then moved on, and that undoes master's
+    change after merging it, is cleared. The round's own diff must also change `p` (`round_changed`),
+    so the bare "had it once, put it back, master wrote the same bytes" shape stays charged.
+    `None` (unread) never clears, and ABSENT never explains (as in `master_explains`): a master
+    deletion matched against a deletion somewhere in the round's history is still charged.
+    """
+    if history is None:
+        return False
+    onto_entries, held, round_changed = history
+    want = onto_entries.get(p, ABSENT_ENTRY)
+    return p in round_changed and not is_absent(want) and want in held.get(p, frozenset())
+
+
 def tail_verdict(tails: dict[str, list[str]], unusable: int = 0,
                  gap: "str | None" = None) -> tuple[int, str]:
     """PURE. `(exit_code, message)` for "did any round see the code that is about to merge?".
@@ -1083,10 +1161,32 @@ def tail_verdict(tails: dict[str, list[str]], unusable: int = 0,
         # the scope those entries were taken under.
         return 0, f"the final tree was in the tree handed to {', '.join(clean)}{extra}"
     name, missed = min(tails.items(), key=lambda kv: (len(kv[1]), kv[0]))
-    shown = ", ".join(missed[:6]) + (f" (+{len(missed) - 6} more)" if len(missed) > 6 else "")
-    return 1, (f"{len(tails)} round(s) ran and guarded code was committed after every one of them.\n"
-               f"  The closest ({name}) never saw:\n"
-               f"    {shown}\n"
+
+    def shown(ps: list[str]) -> str:
+        return ", ".join(ps[:6]) + (f" (+{len(ps) - 6} more)" if len(ps) > 6 else "")
+    # ⛔ R1-CL-M1: a `MasterMoved` path was NOT committed after the round — HEAD carries the round's
+    # bytes and master changed the path under it. Saying "committed after" there is false.
+    committed = [p for p in missed if not isinstance(p, MasterMoved)]
+    under = [p for p in missed if isinstance(p, MasterMoved)]
+    # ⛔ R2-CX-M1: the headline counts EACH round's charges, not the closest's. A round whose only
+    # charges are master's moves had nothing committed after it, so "every one of them" is said
+    # only when every round holds a committed-after path.
+    after = sum(1 for ps in tails.values() if any(not isinstance(p, MasterMoved) for p in ps))
+    if after == len(tails):
+        msg = f"{len(tails)} round(s) ran and guarded code was committed after every one of them.\n"
+    elif after:
+        msg = (f"{len(tails)} round(s) ran and none saw the guarded code about to merge: guarded "
+               f"code was committed after {after} of them, and the other {len(tails) - after} "
+               f"lack only master's change since.\n")
+    else:
+        msg = f"{len(tails)} round(s) ran and none saw the guarded code about to merge.\n"
+    if committed:
+        msg += f"  The closest ({name}) never saw:\n    {shown(committed)}\n"
+    if under:
+        msg += (f"  Master changed this path since the round ({name}) and HEAD does not carry "
+                 f"master's version — a revert of master's change that no round reviewed "
+                 f"(backlog #883):\n    {shown(under)}\n")
+    return 1, (msg +
                f"  Run one more round against the current tree, or put `{NO_REVIEW} <reason>` in "
                f"the pull-request body.\n"
                f"  MEASURED 2026-09-13 over three rounds on two branches: the two review halves\n"
@@ -1379,6 +1479,91 @@ def _is_ancestor(head: str) -> bool:
     return _git("merge-base", "--is-ancestor", head, "HEAD").returncode == 0
 
 
+def _master_moved(head: str, onto: "str | None", git=None) -> list[str]:
+    """Paths MASTER changed after the round: `merge-base(head, onto)` -> `onto`. RAISES if unread.
+
+    Backlog #883. The diff is the master side ALONE — what `onto` added since the round's own fork
+    point — so it names a path whether or not the branch later undid it, which is exactly the
+    case `changed_since` cannot see. A failed read is CANNOT RUN, never an empty list: an empty
+    list here re-opens the hole silently.
+
+    ⛔ `onto=None` IS CANNOT RUN TOO — r1 Codex H1 / Claude L1. It returned `[]`, on the ground
+    that `changed_paths` had already refused the same `merge-base(base, HEAD)`. But `main` asks that
+    question TWICE (`changed_paths`, then `merge_onto`), so a failure of only the second gave
+    `moved=[]` and a revert to the round's bytes was never a candidate: a silent clear, resting on a
+    call made somewhere else. Unknown master is now refused HERE. Stub cases pass `master_moved`.
+    """
+    git = git or _git
+    if not onto:
+        raise RuntimeError(f"CANNOT RUN — the master commit HEAD contains is UNKNOWN (merge-base "
+                           f"failed), so what master changed since round {head[:12]} is UNKNOWN.")
+    fork = git("merge-base", head, onto)
+    if fork.returncode != 0 or not fork.stdout.strip():
+        raise RuntimeError(f"CANNOT RUN — no merge base between round {head[:12]} and "
+                           f"{onto[:12]}, so what master changed since that round is UNKNOWN: "
+                           f"{fork.stderr.strip()}")
+    diff = git(*diff_argv(fork.stdout.strip(), to=onto))
+    if diff.returncode != 0:
+        raise RuntimeError(f"CANNOT RUN — git diff of master since round {head[:12]} failed: "
+                           f"{diff.stderr.strip()}")
+    return split_nul(diff.stdout)
+
+
+def round_history_argv(fork: str, head: str, paths: list[str]) -> list[str]:
+    """PURE. Every entry `paths` took in a commit of `fork..head`, as `--raw -z` records.
+
+    `-m` gives a merge its own records (a stacked child's merge of its parent is one), and
+    `--full-history` stops history simplification pruning a side branch whose content was later
+    replaced. ⛔ `--literal-pathspecs` and `core.precomposeunicode=false` for the reason
+    `ls_tree_argv` lists the whole tree: a path argument is otherwise a PATHSPEC, and `:/x` or a
+    decomposed name would be read as another path. A miss here only ever charges (fewer entries).
+    """
+    return ["-c", "core.precomposeunicode=false", "--literal-pathspecs", "log", "--full-history",
+            "-m", "--no-renames", "--raw", "--no-abbrev", "-z", "--format=",
+            f"{fork}..{head}", "--", *paths]
+
+
+def parse_raw_post_images(out: str) -> dict[str, frozenset[str]]:
+    """PURE. `git log --raw -z --format=` -> `{path: {"<mode> <oid>" after each change}}`.
+
+    A record is `:<old mode> <new mode> <old oid> <new oid> <status>` then the path, NUL-separated;
+    `--no-renames` means exactly one path per record. A deletion's post-image is the all-zero entry
+    and is kept: `round_held_master` refuses to match an absent entry.
+    """
+    held: dict[str, set[str]] = {}
+    toks = out.split("\0")
+    for i, meta in enumerate(toks[:-1]):
+        parts = meta.strip().lstrip(":").split()
+        if not meta.strip().startswith(":") or len(parts) < 5:
+            continue
+        held.setdefault(toks[i + 1], set()).add(f"{parts[1]} {parts[3]}")
+    return {k: frozenset(v) for k, v in held.items()}
+
+
+def _round_history(head: str, onto: str, paths: list[str], git=None) -> "RoundHistory":
+    """`round_held_master`'s three facts for `paths`. RAISES CANNOT RUN if any read fails.
+
+    Called only when a `moved` path is charged with HEAD equal to the round's commit (R1-CL-H1), so
+    an ordinary branch pays nothing for it.
+    """
+    git = git or _git
+    fork = git("merge-base", head, onto)
+    f = fork.stdout.strip()
+    if fork.returncode != 0 or not f:
+        raise RuntimeError(f"CANNOT RUN — no merge base between round {head[:12]} and "
+                           f"{onto[:12]}: {fork.stderr.strip()}")
+    ls = git(*ls_tree_argv(onto))
+    changed = git(*diff_argv(f, to=head))
+    log = git(*round_history_argv(f, head, paths))
+    for what, res in (("ls-tree of master", ls), ("the round's diff", changed),
+                      ("the round's history", log)):
+        if res.returncode != 0:
+            raise RuntimeError(f"CANNOT RUN — {what} for round {head[:12]} failed: "
+                               f"{res.stderr.strip()}")
+    return (select_entries(parse_ls_tree(ls.stdout), paths), parse_raw_post_images(log.stdout),
+            frozenset(split_nul(changed.stdout)))
+
+
 def _changed_since(head: str) -> list[str]:
     # ⛔ THE SAME ARGV AS THE OTHER TWO QUESTIONS, BUILT IN ONE PLACE — r14 exhaustiveness pass.
     # This function already had `--no-renames` and the other two did not, and that DISAGREEMENT was
@@ -1396,7 +1581,8 @@ def _changed_since(head: str) -> list[str]:
 def round_tails(verdict_files: list[str], branch_delta: list[str], *,
                 load=None, is_ancestor=None, changed_since=None,
                 final_entries=None, onto: "str | None" = None,
-                master_side=None, log_side=None) -> tuple[dict[str, list[str]], int]:
+                master_side=None, log_side=None,
+                master_moved=None, round_history=None) -> tuple[dict[str, list[str]], int]:
     """`(tails, unusable)` for `tail_verdict`. **I/O ONLY** — every decision here is a pure rule.
 
     ⚠ NO MERGE-BASE SKIP — r1 High. The first version also skipped a verdict whose head is an
@@ -1419,7 +1605,8 @@ def round_tails(verdict_files: list[str], branch_delta: list[str], *,
     master commit HEAD already contains — and `master_side` builds what the round's commit becomes
     when merged with it (backlog #426); `onto=None` means it could not be resolved, so no round is
     cleared by it. `log_side` reads the append-only logs against that same `onto`
-    (`_log_side`, backlog #870).
+    (`_log_side`, backlog #870). `master_moved` names the paths master changed since the round
+    (`_master_moved`, backlog #883), so a branch that undoes one of them is asked about it.
     """
     load = load or _load_verdict
     is_ancestor = is_ancestor or _is_ancestor
@@ -1427,6 +1614,8 @@ def round_tails(verdict_files: list[str], branch_delta: list[str], *,
     final_entries = final_entries or _final_entries
     master_side = master_side or _master_side
     log_side = log_side or _log_side
+    master_moved = master_moved or _master_moved
+    round_history = round_history or _round_history
     tails: dict[str, list[str]] = {}
     unusable = 0
     for rel in verdict_files:
@@ -1441,11 +1630,24 @@ def round_tails(verdict_files: list[str], branch_delta: list[str], *,
             unusable += 1                   # unreachable: squashed, rebased or rewritten away
             continue
         reviewed = reviewed_map(rec)
-        cands = tail_candidates(changed_since(head), reviewed, branch_delta)
+        moved = master_moved(head, onto)
+        since = changed_since(head)
+        cands = tail_candidates(since, reviewed, branch_delta, moved)
         guarded = guarded_changes(cands)
-        tails[pathlib.PurePosixPath(rel).name] = round_tail(
-            cands, reviewed, final_entries(guarded), master_side(head, onto, guarded),
-            log_side(head, reviewed, onto, guarded))
+        final = final_entries(guarded)
+        tail = round_tail(cands, reviewed, final, master_side(head, onto, guarded),
+                          log_side(head, reviewed, onto, guarded), frozenset(moved))
+        # ⛔ backlog #883's charge, named and narrowed (R1-CL-M1, R1-CL-H1): a charged path master
+        # moved whose HEAD entry is the round's own — its COMMIT (not in `since`, no overlay) or its
+        # overlay (HEAD equals it). Either form is cleared when the round's commit history already
+        # held master's entry: the overlay sits on that commit, so the ancestry argument is the same
+        # (measured on `586-slice3`, whose stacked round handed the three paths over dirty).
+        same = [p for p in tail if p in moved and (final.get(p) == reviewed[p] if p in reviewed
+                                                   else p not in since)]
+        hist = round_history(head, onto, same) if same else None
+        tails[pathlib.PurePosixPath(rel).name] = [
+            MasterMoved(p) if p in same else p for p in tail
+            if not (p in same and round_held_master(p, hist))]
     return tails, unusable
 
 
@@ -1562,7 +1764,7 @@ def split_nul(out: str) -> list[str]:
     return [ln for ln in out.split("\0") if ln.strip()]
 
 
-def diff_argv(base_sha: str, *, added_only: bool = False) -> list[str]:
+def diff_argv(base_sha: str, *, added_only: bool = False, to: str = "HEAD") -> list[str]:
     """PURE. The `git diff` argv BOTH branch-scoped questions use, so they cannot disagree.
 
     ⛔ `--no-renames` IS A FAIL-OPEN FIX, NOT TIDINESS — r14 High, measured end to end with a control.
@@ -1596,11 +1798,14 @@ def diff_argv(base_sha: str, *, added_only: bool = False) -> list[str]:
 
     The policy now matches the producer: `codex-review.py` already passes `--no-renames` on its
     `diff-index`, so this is agreement rather than an invented rule.
+
+    `to` is HEAD for the branch-scoped questions; `_master_moved` (backlog #883) passes `onto`, so
+    the master-side diff takes the same flags from the same builder.
     """
     args = ["diff", "--name-only", "-z", "--no-renames"]
     if added_only:
         args.append("--diff-filter=A")
-    return args + [base_sha, "HEAD"]
+    return args + [base_sha, to]
 
 
 def added_paths(base: str) -> list[str]:
@@ -2288,9 +2493,11 @@ def _self_test_body() -> int:
          [("here.md", "REVIEW GAP: codex — x")])
     # ── r11: the gatherer itself, driven with stubs so every seam is varied without a repository ──
     _V = ["docs/reviews/verdicts/a.verdict.json"]
+    _NM = lambda h, o: []                   # master moved nothing (`_master_moved` refuses onto=None)
     _CLEAN = {"gate_ran": True, "head": "h1", "dirty": {}}
     _HELD = {"gate_ran": True, "head": "h1", "dirty": {"lib/x.ts": "100644 aaa"}}
-    _t, _u = round_tails(_V, ["lib/x.ts"], load=lambda r: _CLEAN, is_ancestor=lambda h: True,
+    _t, _u = round_tails(_V, ["lib/x.ts"], master_moved=_NM,
+                         load=lambda r: _CLEAN, is_ancestor=lambda h: True,
                          changed_since=lambda h: ["lib/x.ts"], final_entries=lambda p: {})
     case("the gatherer builds one tail per usable verdict", sorted(_t), ["a.verdict.json"])
     case("...charging a round for a guarded file that changed after it", _t["a.verdict.json"],
@@ -2303,17 +2510,20 @@ def _self_test_body() -> int:
     _t3, _u3 = round_tails(_V, ["lib/x.ts"], load=lambda r: None, is_ancestor=lambda h: True,
                            changed_since=lambda h: [], final_entries=lambda p: {})
     case("a verdict file that is gone leaves no tail and is counted", (_t3, _u3), ({}, 1))
-    _t4, _u4 = round_tails(_V, ["lib/x.ts"], load=lambda r: _HELD, is_ancestor=lambda h: True,
+    _t4, _u4 = round_tails(_V, ["lib/x.ts"], master_moved=_NM,
+                           load=lambda r: _HELD, is_ancestor=lambda h: True,
                            changed_since=lambda h: ["lib/x.ts"],
                            final_entries=lambda p: {"lib/x.ts": "100644 aaa"})
     case("a round handed the entry that finally merges has an empty tail",
          _t4["a.verdict.json"], [])
-    _t5, _u5 = round_tails(_V, ["lib/x.ts"], load=lambda r: _HELD, is_ancestor=lambda h: True,
+    _t5, _u5 = round_tails(_V, ["lib/x.ts"], master_moved=_NM,
+                           load=lambda r: _HELD, is_ancestor=lambda h: True,
                            changed_since=lambda h: [],          # the overlay was REVERTED
                            final_entries=lambda p: {"lib/x.ts": "100644 bbb"})
     case("THE BLOCKING through the gatherer: a reverted overlay is charged, not silently cleared",
          _t5["a.verdict.json"], ["lib/x.ts"])
-    _t6, _u6 = round_tails(_V, ["lib/x.ts"], load=lambda r: _CLEAN,
+    _t6, _u6 = round_tails(_V, ["lib/x.ts"], master_moved=_NM,
+                           load=lambda r: _CLEAN,
                            is_ancestor=lambda h: True,
                            changed_since=lambda h: ["scripts/newguard.py"],
                            final_entries=lambda p: {})
@@ -2325,7 +2535,7 @@ def _self_test_body() -> int:
     case("no verdicts at all leaves an empty map, for tail_verdict to turn into CANNOT RUN",
          (_t7, _u7), ({}, 0))
     _t8, _u8 = round_tails(_V + ["docs/reviews/verdicts/b.verdict.json"], ["lib/y.ts"],
-                           load=lambda r: _CLEAN, is_ancestor=lambda h: True,
+                           master_moved=_NM, load=lambda r: _CLEAN, is_ancestor=lambda h: True,
                            changed_since=lambda h: ["lib/y.ts"], final_entries=lambda p: {})
     case("every verdict gets its own tail, each judged against the same branch delta",
          (sorted(_t8), _t8["b.verdict.json"]),
@@ -2449,17 +2659,175 @@ def _self_test_body() -> int:
     _t9, _ = round_tails(_V, ["lib/x.ts"], load=lambda r: _CLEAN, is_ancestor=lambda h: True,
                          changed_since=lambda h: ["lib/x.ts"],
                          final_entries=lambda p: {"lib/x.ts": _M}, onto="m1",
+                         master_moved=lambda h, o: [],
                          master_side=lambda h, o, p: (_onto_seen.append((h, o, p)) or
                                                       ({"lib/x.ts": _M}, frozenset())))
     case("#426 through the gatherer: a master-only change clears the round",
          _t9["a.verdict.json"], [])
     case("#426 through the gatherer: the round's head, `onto` and the guarded paths are passed",
          _onto_seen, [("h1", "m1", ["lib/x.ts"])])
-    _t10, _ = round_tails(_V, ["lib/x.ts"], load=lambda r: _CLEAN, is_ancestor=lambda h: True,
+    _t10, _ = round_tails(_V, ["lib/x.ts"], master_moved=_NM,
+                          load=lambda r: _CLEAN, is_ancestor=lambda h: True,
                           changed_since=lambda h: ["lib/x.ts"],
                           final_entries=lambda p: {"lib/x.ts": _M}, onto=None)
     case("#426 trap 3 through the gatherer: no merge base -> the round is charged",
          _t10["a.verdict.json"], ["lib/x.ts"])
+
+    # ── backlog #883: a path MASTER changed since the round is asked even when HEAD equals the
+    # round's bytes (R3-CL-M1). Pure first, then through the gatherer, then the reads' failures.
+    case("#883 FAILS IF (pure): a path only master moved, in the branch delta, is a candidate",
+         tail_candidates([], {}, ["lib/x.ts"], ["lib/x.ts"]), ["lib/x.ts"])
+    case("#883: ...but master's move alone, outside the branch delta, is master's own gate's",
+         tail_candidates([], {}, ["lib/y.ts"], ["lib/x.ts"]), [])
+    case("#883 (pure): a DIRTY-overlay path master moved is charged even when HEAD equals the overlay",
+         round_tail(["lib/x.ts"], {"lib/x.ts": _B}, {"lib/x.ts": _B},
+                    ({"lib/x.ts": _M}, frozenset()), moved=frozenset({"lib/x.ts"})), ["lib/x.ts"])
+    case("#883 control (pure): ...and the same overlay with master NOT moving the path clears",
+         round_tail(["lib/x.ts"], {"lib/x.ts": _B}, {"lib/x.ts": _B},
+                    ({"lib/x.ts": _M}, frozenset()), moved=frozenset({"lib/y.ts"})), [])
+    _moved_seen: list = []
+    _t883s, _ = round_tails(_V, ["lib/x.ts"], load=lambda r: _CLEAN, is_ancestor=lambda h: True,
+                            changed_since=lambda h: [],         # HEAD == the round's bytes
+                            final_entries=lambda p: {"lib/x.ts": _B}, onto="m1",
+                            master_moved=lambda h, o: (_moved_seen.append((h, o)) or ["lib/x.ts"]),
+                            master_side=lambda h, o, p: ({"lib/x.ts": _M}, frozenset()),
+                            round_history=lambda h, o, p: ({"lib/x.ts": _M}, {}, frozenset()))
+    case("#883 through the gatherer: master's move of an unchanged-since-round path charges it",
+         _t883s["a.verdict.json"], ["lib/x.ts"])
+    case("#883 R1-CL-M1 FAILS IF: ...and it is marked as MASTER's move, not a later commit",
+         [type(x).__name__ for x in _t883s["a.verdict.json"]], ["MasterMoved"])
+    case("#883 through the gatherer: the round's head and `onto` are passed to `master_moved`",
+         _moved_seen, [("h1", "m1")])
+    _t883d, _ = round_tails(_V, ["lib/x.ts"], load=lambda r: {**_CLEAN, "dirty": {"lib/x.ts": _B}},
+                            is_ancestor=lambda h: True, changed_since=lambda h: [],
+                            final_entries=lambda p: {"lib/x.ts": _B}, onto="m1",
+                            master_moved=lambda h, o: ["lib/x.ts"],
+                            master_side=lambda h, o, p: ({"lib/x.ts": _M}, frozenset()),
+                            # master's entry in NO commit of the round's history: a revert
+                            round_history=lambda h, o, p: ({"lib/x.ts": _M},
+                                                           {"lib/x.ts": frozenset({_B})},
+                                                           frozenset({"lib/x.ts"})))
+    case("#883 through the gatherer: the overlay form is charged too (`moved` reaches round_tail)",
+         _t883d["a.verdict.json"], ["lib/x.ts"])
+    case("#883: the master-side diff takes the shared flags, ending at `onto`, not HEAD",
+         diff_argv("f0", to="m1"), ["diff", "--name-only", "-z", "--no-renames", "f0", "m1"])
+
+    def _mm_git(fork_rc: int, diff_rc: int, fork_out: str = "f0\n") -> object:
+        def g(*a: str) -> subprocess.CompletedProcess:
+            if a[0] == "merge-base":
+                return subprocess.CompletedProcess(["git", *a], fork_rc, fork_out, "fatal: x")
+            return subprocess.CompletedProcess(["git", *a], diff_rc,
+                                               "lib/x.ts\0lib/y.ts\0" if diff_rc == 0 else "",
+                                               "fatal: x")
+        return g
+
+    def _mm_raises(fn) -> str:
+        try:
+            return repr(fn())
+        except RuntimeError as exc:
+            return "CANNOT RUN" if str(exc).startswith("CANNOT RUN") else f"raised {exc}"
+    case("#883: `_master_moved` reads master's paths since the round's fork",
+         _mm_raises(lambda: _master_moved("h1", "m1", git=_mm_git(0, 0))),
+         repr(["lib/x.ts", "lib/y.ts"]))
+    case("#883: a failed fork lookup is CANNOT RUN, never 'master moved nothing'",
+         _mm_raises(lambda: _master_moved("h1", "m1", git=_mm_git(128, 0))), "CANNOT RUN")
+    case("#883: ...nor an empty fork on rc 0",
+         _mm_raises(lambda: _master_moved("h1", "m1", git=_mm_git(0, 0, fork_out=""))),
+         "CANNOT RUN")
+    case("#883: a failed master-side diff is CANNOT RUN, never 'master moved nothing'",
+         _mm_raises(lambda: _master_moved("h1", "m1", git=_mm_git(0, 128))), "CANNOT RUN")
+
+    # ── R1-CL-H1: a round whose OWN history held master's entry (a stacked branch whose parent was
+    # squash-merged) is not charged for it; a revert of master's change still is.
+    _HIST = ({"lib/x.ts": _M}, {"lib/x.ts": frozenset({_M, _B})}, frozenset({"lib/x.ts"}))
+    case("#883 R1-CL-H1 FAILS IF (pure): master's entry held in the round's history clears",
+         round_held_master("lib/x.ts", _HIST), True)
+    case("#883 R1-CL-H1 (pure): master's entry in NO commit of the round's history — a revert",
+         round_held_master("lib/x.ts", ({"lib/x.ts": _M}, {"lib/x.ts": frozenset({_B})},
+                                        frozenset({"lib/x.ts"}))), False)
+    case("#883 R1-CL-H1 (pure): ...nor when the round's own diff did not change the path",
+         round_held_master("lib/x.ts", (_HIST[0], _HIST[1], frozenset())), False)
+    case("#883 R1-CL-H1 (pure): ABSENT never explains, even against a deletion in the history",
+         round_held_master("lib/x.ts", ({}, {"lib/x.ts": frozenset({ABSENT_ENTRY})},
+                                        frozenset({"lib/x.ts"}))), False)
+    case("#883 R1-CL-H1 (pure): an unread history never clears",
+         round_held_master("lib/x.ts", None), False)
+    _hist_seen: list = []
+
+    def _t883h(since: list, dirty: dict, final: str, hist=_HIST) -> list:
+        t, _ = round_tails(_V, ["lib/x.ts"], load=lambda r: {**_CLEAN, "dirty": dirty},
+                           is_ancestor=lambda h: True, changed_since=lambda h: since,
+                           final_entries=lambda p: {"lib/x.ts": final}, onto="m1",
+                           master_moved=lambda h, o: ["lib/x.ts"],
+                           master_side=lambda h, o, p: ({"lib/x.ts": _M}, frozenset({"lib/x.ts"})),
+                           # it answers only for a path it was ASKED about, as `_round_history` does
+                           round_history=lambda h, o, p: (_hist_seen.append((h, o, p))
+                                                          or (hist if "lib/x.ts" in p else None)))
+        return t["a.verdict.json"]
+    case("#883 R1-CL-H1 through the gatherer: the stacked shape clears",
+         _t883h([], {}, _B), [])
+    case("#883 R1-CL-H1 through the gatherer: the round's head, `onto` and the path are passed",
+         list(_hist_seen), [("h1", "m1", ["lib/x.ts"])])
+    case("#883 R1-CL-H1: a path COMMITTED after the round is not cleared by the history",
+         _t883h(["lib/x.ts"], {}, "100644 ccc"), ["lib/x.ts"])
+    _NOHIST = ({"lib/x.ts": _M}, {"lib/x.ts": frozenset({_B})}, frozenset({"lib/x.ts"}))
+    case("#883 R1-CL-H1 FAILS IF: the OVERLAY form of the stacked shape clears too (586-slice3)",
+         _t883h([], {"lib/x.ts": _B}, _B), [])
+    case("#883 R1-CL-H1: ...but an overlay whose history never held master's entry is charged",
+         _t883h([], {"lib/x.ts": _B}, _B, _NOHIST), ["lib/x.ts"])
+    case("#883 R1-CL-H1: ...nor an overlay HEAD no longer equals (it is not the round's own)",
+         _t883h([], {"lib/x.ts": "100644 ccc"}, _B), ["lib/x.ts"])
+    case("#883 R1-CL-M1: an overlay path HEAD still equals is marked as master's move",
+         [type(x).__name__ for x in _t883h([], {"lib/x.ts": _B}, _B, _NOHIST)], ["MasterMoved"])
+    case("#883 R1-CL-M1: ...and one edited after the round is a plain later commit",
+         [type(x).__name__ for x in _t883h(["lib/x.ts"], {}, "100644 ccc")], ["str"])
+    _RAW = (":100644 100644 " + "1" * 40 + " " + "2" * 40 + " M\0lib/x.ts\0\n"
+            ":100644 000000 " + "2" * 40 + " " + "0" * 40 + " D\0lib/y.ts\0")
+    case("#883 R1-CL-H1: the history parser keeps every post-image, per exact path",
+         parse_raw_post_images(_RAW),
+         {"lib/x.ts": frozenset({"100644 " + "2" * 40}),
+          "lib/y.ts": frozenset({"000000 " + "0" * 40})})
+    case("#883 R1-CL-H1: the history read is literal, full-history, per merge parent, no renames",
+         round_history_argv("f0", "h1", [":/x"]),
+         ["-c", "core.precomposeunicode=false", "--literal-pathspecs", "log", "--full-history",
+          "-m", "--no-renames", "--raw", "--no-abbrev", "-z", "--format=", "f0..h1", "--", ":/x"])
+
+    def _rh_git(fail: str) -> object:
+        def g(*a: str) -> subprocess.CompletedProcess:
+            rc = 128 if fail in a else 0
+            out = ("f0\n" if "merge-base" in a else
+                   "100644 blob " + "2" * 40 + "\tlib/x.ts\0" if "ls-tree" in a else
+                   "lib/x.ts\0" if "diff" in a else _RAW)
+            return subprocess.CompletedProcess(["git", *a], rc, out, "fatal: x")
+        return g
+    case("#883 R1-CL-H1: `_round_history` reads master's entry, the round's diff and its history",
+         _round_history("h1", "m1", ["lib/x.ts"], git=_rh_git("none")),
+         ({"lib/x.ts": "100644 " + "2" * 40},
+          {"lib/x.ts": frozenset({"100644 " + "2" * 40}),
+           "lib/y.ts": frozenset({"000000 " + "0" * 40})}, frozenset({"lib/x.ts"})))
+    for _fail in ("merge-base", "ls-tree", "diff", "log"):
+        case(f"#883 R1-CL-H1: a failed `{_fail}` in the history read is CANNOT RUN, never a clear",
+             _mm_raises(lambda: _round_history("h1", "m1", ["lib/x.ts"], git=_rh_git(_fail))),
+             "CANNOT RUN")
+    case("#883 R1-CX-H1 FAILS IF: an unknown `onto` is CANNOT RUN, never 'master moved nothing'",
+         _mm_raises(lambda: _master_moved("h1", None, git=_mm_git(0, 0))), "CANNOT RUN")
+    _mmsg = tail_verdict({"a.json": [MasterMoved("lib/x.ts")]})[1]
+    case("#883 R1-CL-M1 FAILS IF: a master-only charge is not called a later commit",
+         ("Master changed this path since the round" in _mmsg, "committed after" in _mmsg,
+          "lib/x.ts" in _mmsg), (True, False, True))
+    _mmsg2 = tail_verdict({"a.json": [MasterMoved("lib/x.ts"), "lib/z.ts"]})[1]
+    case("#883 R1-CL-M1: a mixed tail names both, each under its own wording",
+         ("committed after" in _mmsg2, _mmsg2.index("lib/z.ts") < _mmsg2.index("Master changed"),
+          _mmsg2.index("Master changed") < _mmsg2.index("lib/x.ts")), (True, True, True))
+    _mmsg3 = tail_verdict({"a": ["x"], "b": [MasterMoved("y")]})[1]
+    case("#883 R2-CX-M1 FAILS IF: a master-only round is counted as committed after",
+         ("every one of them" in _mmsg3, "committed after 1 of them" in _mmsg3,
+          "the other 1 lack only master's change" in _mmsg3, "never saw:\n    x\n" in _mmsg3),
+         (False, True, True, True))
+    _mmsg4 = tail_verdict({"a": ["x"], "b": [MasterMoved("y"), "z"]})[1]
+    case("#883 R2-CX-M1 control: a round with any committed-after path counts, so every one",
+         ("committed after every one of them" in _mmsg4, "of them, and the other" in _mmsg4),
+         (True, False))
 
     # ── backlog #870: an append-only log's lines, as MULTISETS against the merge base ──
     _ms = collections.Counter
@@ -2500,7 +2868,7 @@ def _self_test_body() -> int:
                           is_ancestor=lambda h: True,
                           changed_since=lambda h: ["scripts/sweep-growth.jsonl"],
                           final_entries=lambda p: {"scripts/sweep-growth.jsonl": _B}, onto="m1",
-                          master_side=lambda h, o, p: None,
+                          master_side=lambda h, o, p: None, master_moved=lambda h, o: [],
                           log_side=lambda h, r, o, p: (_log_seen.append((h, r, o, p)) or
                                                        frozenset(p)))
     case("#870 through the gatherer: a log `_log_side` clears clears the round",
@@ -2585,7 +2953,9 @@ def _self_test_body() -> int:
             changed_since=lambda h: _nul(git(*diff_argv(h)).stdout),
             final_entries=lambda p: _final_entries(p, git=git),
             onto=onto, master_side=lambda h, o, p: _master_side(h, o, p, git=git),
-            log_side=lambda h, r, o, p: _log_side(h, r, o, p, git=git))
+            log_side=lambda h, r, o, p: _log_side(h, r, o, p, git=git),
+            master_moved=lambda h, o: _master_moved(h, o, git=git),
+            round_history=lambda h, o, p: _round_history(h, o, p, git=git))
         return t.get("r.verdict.json", ["<no usable round>"])
 
     # a `git` that answers exactly ONE call itself, so a case can inject a failure into a real repo
@@ -2809,8 +3179,15 @@ def _self_test_body() -> int:
                                                         a[-1].startswith(f"{_onto8}:")):
                 return subprocess.CompletedProcess(["git", *a], 128, "", "fatal: injected")
             return _g8(*a)
+        def _raised870(f):
+            # a raise is reported as this case's red value, never a crash that hides every
+            # `[FAIL]` line (a mutant reaching `_round_history` here would raise CANNOT RUN)
+            try:
+                return f()
+            except RuntimeError as e:
+                return f"RAISED: {e}"
         case("#870 r1 CX-M1, real git: an unreadable merge-base log charges the PR #714 shape",
-             _tails_at(_r870, git=_no_onto8), _both)
+             _raised870(lambda: _tails_at(_r870, git=_no_onto8)), _both)
         _g8("checkout", "-q", "master")
         _rows8("A", "C", "D", "E")
         _commit8("master appends E after the branch merged")
@@ -2821,6 +3198,113 @@ def _self_test_body() -> int:
              _tails_at(_r870, git=_g8), _both)
     finally:
         shutil.rmtree(_t870, ignore_errors=True)
+
+    # ── backlog #883 over a REAL repository: R3-CL-M1's two fixtures. The branch merges master, then
+    # puts a file back to the bytes the round saw, undoing master's change. HEAD's entry EQUALS the
+    # round's, so `changed_since` never names the path; it is in the branch delta only because it
+    # differs from master. `scripts/bar.py` is the branch's reviewed work and stays clean throughout.
+    _t883 = tempfile.mkdtemp(prefix="crr883-")
+
+    def _g3(*a: str) -> subprocess.CompletedProcess:
+        p = subprocess.run(["git", "-C", _t883, "-c", "user.name=t", "-c",
+                            "user.email=t@example.com", "-c", "commit.gpgsign=false", *a],
+                           capture_output=True)
+        return subprocess.CompletedProcess(p.args, p.returncode,
+                                           p.stdout.decode("utf-8", "surrogateescape"),
+                                           p.stderr.decode("utf-8", "surrogateescape"))
+
+    def _w3(rel: str, text: str) -> None:
+        f = pathlib.Path(_t883, rel)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding="utf-8")
+
+    def _commit3(msg: str) -> str:
+        _g3("add", "--", ".")
+        _g3("commit", "-q", "-m", msg)
+        return _g3("rev-parse", "HEAD").stdout.strip()
+
+    _SG3 = "scripts/sweep-growth.jsonl"
+    try:
+        _g3("init", "-q", "-b", "master")
+        _w3("scripts/foo.py", "a = 1\n")
+        _w3("scripts/bar.py", "b = 1\n")
+        _w3(_SG3, '{"row": "A"}\n')
+        _b883 = _commit3("base")
+        _g3("checkout", "-q", "-b", "br")
+        _w3("scripts/bar.py", "b = 2\n")
+        _w3(_SG3, '{"row": "A"}\n{"row": "B"}\n')
+        _r883 = _commit3("the branch's work, then the final review round")
+        _g3("checkout", "-q", "master")
+        _w3("scripts/foo.py", "a = 2\n")
+        _w3(_SG3, '{"row": "A"}\n{"row": "C"}\n')
+        _commit3("master changes foo.py and appends its row")
+        _g3("checkout", "-q", "br")
+        _g3("merge", "-q", "--no-edit", "master")      # conflicts at the log's end; resolve as union
+        _w3(_SG3, '{"row": "A"}\n{"row": "B"}\n{"row": "C"}\n')
+        _m883 = _commit3("merge master, keeping both sides' rows")
+        case("#883 control, real git: a round followed only by a merge of master is not charged",
+             _tails_at(_r883, git=_g3), [])
+        _w3("scripts/foo.py", "a = 1\n")
+        _commit3("put foo.py back to the bytes the round saw, undoing master's a = 2")
+        case("#883 FAILS IF, R3-CL-M1 fixture B: reverting master's change to the round's bytes is charged",
+             _tails_at(_r883, git=_g3), ["scripts/foo.py"])
+        _g3("reset", "-q", "--hard", _m883)
+        _w3(_SG3, '{"row": "A"}\n{"row": "B"}\n')
+        _commit3("drop master's row C, leaving exactly the log the round saw")
+        case("#883, R3-CL-M1 fixture A: deleting master's log row back to the round's bytes is charged",
+             _tails_at(_r883, git=_g3), [_SG3])
+        # R1-CL-L2: the shapes caught only through `is_absent(now)` and `--no-renames`
+        _g3("checkout", "-q", "master")
+        _w3("scripts/new.py", "n = 1\n")
+        _commit3("master adds new.py")
+        _g3("checkout", "-q", "br")
+        _g3("reset", "-q", "--hard", _m883)
+        _g3("merge", "-q", "--no-edit", "master")
+        _g3("rm", "-q", "scripts/new.py")
+        _commit3("delete the file master added")
+        case("#883 R1-CL-L2, real git: deleting a file master ADDED is charged",
+             _tails_at(_r883, git=_g3), ["scripts/new.py"])
+        _g3("checkout", "-q", "master")
+        _g3("mv", "scripts/foo.py", "scripts/foo2.py")
+        _commit3("master renames foo.py")
+        _g3("checkout", "-q", "br")
+        _g3("reset", "-q", "--hard", _m883)
+        _g3("merge", "-q", "--no-edit", "master")
+        _g3("mv", "scripts/foo2.py", "scripts/foo.py")
+        _commit3("rename it back")
+        case("#883 R1-CL-L2, real git: renaming master's rename back is charged on both names",
+             _tails_at(_r883, git=_g3), ["scripts/foo.py", "scripts/foo2.py"])
+        # R1-CL-H1, real git (`build-811-s1-t8`'s shape): a child merges its parent, its round runs,
+        # the parent is SQUASH-merged and the child merges master, conflicting on the line both
+        # edited and keeping its own. HEAD is the round's bytes; master's are the parent's, which
+        # the round's history holds.
+        _g3("checkout", "-q", "-f", "-B", "parent", _b883)
+        _w3("scripts/foo.py", "a = 1\nPIN = 388\n")
+        _commit3("the parent's work")
+        _g3("checkout", "-q", "-B", "kid", _b883)
+        _g3("merge", "-q", "--no-edit", "parent")
+        _w3("scripts/foo.py", "a = 1\n# kid\nPIN = 389\n")
+        _rk = _commit3("the child's work, then its round")
+        _g3("checkout", "-q", "-B", "master", _b883)
+        _g3("merge", "-q", "--squash", "parent")
+        _commit3("squash-merge the parent")
+        _g3("checkout", "-q", "kid")
+        _g3("merge", "-q", "--no-edit", "master")      # conflicts on PIN; keep the child's side
+        _w3("scripts/foo.py", "a = 1\n# kid\nPIN = 389\n")
+        _commit3("resolve: keep the child's line")
+        case("#883 R1-CL-H1 FAILS IF, real git: a stacked branch whose parent was squash-merged clears",
+             _tails_at(_rk, git=_g3), [])
+        _g3("checkout", "-q", "master")
+        _w3("scripts/foo.py", "a = 1\nPIN = 390\n")
+        _commit3("master moves the pin again")
+        _g3("checkout", "-q", "kid")
+        _g3("merge", "-q", "--no-edit", "master")
+        _w3("scripts/foo.py", "a = 1\n# kid\nPIN = 389\n")
+        _commit3("resolve: keep the child's line, undoing master's 390")
+        case("#883 R1-CL-H1, real git: ...but undoing master's NEXT change is still charged",
+             _tails_at(_rk, git=_g3), ["scripts/foo.py"])
+    finally:
+        shutil.rmtree(_t883, ignore_errors=True)
 
     # merge-delta r1 Codex H1 — master DELETES a file; the branch re-adds it after the round
     _g("reset", "-q", "--hard", _review)
