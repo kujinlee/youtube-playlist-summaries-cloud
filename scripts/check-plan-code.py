@@ -7743,7 +7743,7 @@ def _self_test_body() -> int:
     # ⛔ backlog #795: A TABLE UNDER THE FLOOR IS NOT SENT TO ROUND-ROBIN. Over THIS repository's manifests, the
     # committed table less the rows of its LARGEST targets — dropped by entry count, largest first, until
     # `cost_coverage` refuses — is under the floor. ⟳ r1 (Claude L3): the drop is COMPUTED, not "the one largest
-    # target, over 5% alone" (true today, `goal-tree.py` 701 of 8,050, false past ~14,000 entries), and N is
+    # target, over 5% alone" (true today, `goal-tree.py` 701 of 8,049 at 4df7bb0d, false past ~14,000 entries), and N is
     # read from ci.yml's matrix, not copied. The run's shard is still the table's cut + deal, and that
     # partition's slowest shard — priced by the FULL table, the truth for the lost rows — is under round-robin's.
     # (Measured 2026-12-08 at 2734ac8d, 8,046 entries at N=66: cut + deal 1,898 s, round-robin 2,972 s, which
