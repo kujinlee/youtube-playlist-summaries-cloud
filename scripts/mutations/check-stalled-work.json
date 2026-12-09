@@ -2857,8 +2857,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "short_scratch_for(tmp, os.getuid(), session), os.path.lexists)",
-        "short_scratch_for(tmp, os.getuid(), session), lambda p: os.path.lexists(p.parent))"
+        "os.getuid(), session), os.path.lexists)\n    return scratch",
+        "os.getuid(), session), lambda p: os.path.lexists(p.parent))\n    return scratch"
       ]
     ],
     "expect": [
