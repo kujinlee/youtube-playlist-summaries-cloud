@@ -1052,5 +1052,60 @@
    ]
   ],
   "expect": "key_link: goal and feature are gone"
+ },
+ {
+  "name": "page_type accepts two declarations, reading the first (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if len(found) > 1:\n        raise ValueError(f\"two {TYPE_META} declarations",
+    "    if len(found) > 99:\n        raise ValueError(f\"two {TYPE_META} declarations"
+   ]
+  ],
+  "expect": "page_type refuses two declarations, naming both"
+ },
+ {
+  "name": "page_type accepts a type no registry's hand list has (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if value not in HAND_TYPES:",
+    "    if False:"
+   ]
+  ],
+  "expect": "page_type refuses an unknown type"
+ },
+ {
+  "name": "a declaration inside an HTML comment is read as one (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    for kind, _at, tag, attrs, _raw in _events(document):",
+    "    for kind, _at, tag, attrs, _raw in _events(document.replace(\"<!--\", \"\").replace(\"-->\", \"\")):"
+   ]
+  ],
+  "expect": "page_type: a declaration inside a comment is not one"
+ },
+ {
+  "name": "walks accepts a `..` segment (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    elif any(seg in (\".\", \"..\") for seg in value.split(\"/\")):",
+    "    elif any(seg in (\".\",) for seg in value.split(\"/\")):"
+   ]
+  ],
+  "expect": "walks refuses 'docs/../x.md'"
+ },
+ {
+  "name": "walk_repo always returns the fallback, so a project's docs/explainers resolves walks against the wrong repo (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "        return served_root.parent.parent",
+    "        return fallback"
+   ]
+  ],
+  "expect": "walk_repo: <p>/docs/explainers -> <p>"
  }
 ]

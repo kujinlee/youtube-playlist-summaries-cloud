@@ -62,6 +62,7 @@ from __future__ import annotations
 import bisect
 import functools
 import html as _html
+import pathlib
 import re
 import sys
 from html.parser import HTMLParser
@@ -852,6 +853,87 @@ def render_inline(s: str) -> str:
     return scan(escaped)
 
 
+# ───────────────────────────────────────────────────────────────── page types
+#
+# The registry of page types (comprehensibility suite, spec §2 and §5; plan Task 7). Each type answers ONE
+# question; the sentences are spec §2's question column, VERBATIM — that column is the canon, this is its copy
+# in code. The four generated types are the `REGENERABLE` keys; `topic` and `walkthrough` are hand-written,
+# and a hand-written page declares its type ONCE, in a `<meta name="page-type">` the composer only reads.
+
+PAGE_TYPES: dict[str, str] = {
+    "goal-tree": "What is happening under each goal, what waits on me, and what happened?",
+    "backlog-table": "What work exists that is not done, and what state is each item in?",
+    "features": "What can the system do, and what is open against each part?",
+    "goals": "What is this name for, and what was decided about it?",
+    "topic": "How does this one subject work?",
+    "walkthrough": "What must I decide for this document to be approved?",
+}
+HAND_TYPES = ("topic", "walkthrough")
+TYPE_META = "page-type"
+WALKS_META = "walks"
+
+
+def _meta_contents(document: str, name: str) -> list[str]:
+    """PURE. The `content` of every `<meta name=NAME>` html.parser sees as a TAG — never a regex over the text,
+    so a declaration inside a comment or a script (data to the parser) is not one."""
+    found = []
+    for kind, _at, tag, attrs, _raw in _events(document):
+        if kind in ("start", "startend") and tag == "meta":
+            a = dict(attrs)
+            if (a.get("name") or "").strip().lower() == name:
+                found.append(a.get("content") or "")
+    return found
+
+
+def page_type(document: str) -> str | None:
+    """The content of the one `<meta name="page-type">`, None when there is none. RAISES ValueError naming
+    both on two declarations, and on a value not in HAND_TYPES (a generated type is never declared by hand)."""
+    found = _meta_contents(document, TYPE_META)
+    if len(found) > 1:
+        raise ValueError(f"two {TYPE_META} declarations: {found[0]!r} and {found[1]!r}")
+    if not found:
+        return None
+    value = found[0]
+    if value not in HAND_TYPES:
+        raise ValueError(f"{TYPE_META} {value!r} is not a hand-written page type (one of {', '.join(HAND_TYPES)})")
+    return value
+
+
+def walks(document: str) -> str | None:
+    """The content of the one `<meta name="walks">`, None when there is none. Its OWN rules: RAISES ValueError
+    on two declarations, and on a value that is not a repository-relative document path — empty, absolute,
+    a `..` or `.` segment, a backslash or a NUL, or not ending `.md`. Never touches the file system."""
+    found = _meta_contents(document, WALKS_META)
+    if len(found) > 1:
+        raise ValueError(f"two {WALKS_META} declarations: {found[0]!r} and {found[1]!r}")
+    if not found:
+        return None
+    value = found[0]
+    why = None
+    if not value:
+        why = "it is empty"
+    elif value.startswith("/"):
+        why = "it is absolute"
+    elif "\\" in value or "\0" in value:
+        why = "it contains a backslash or a NUL"
+    elif any(seg in (".", "..") for seg in value.split("/")):
+        why = "it has a . or .. segment"
+    elif not value.endswith(".md"):
+        why = "it does not end .md"
+    if why:
+        raise ValueError(f"{WALKS_META} {value!r} is not a repository-relative document path: {why}")
+    return value
+
+
+def walk_repo(served_root: pathlib.Path, fallback: pathlib.Path) -> pathlib.Path:
+    """PURE, lexical, no resolve. The repository a `walks` path resolves against: `served_root.parent.parent`
+    when the served root is a project's `docs/explainers` (the shape brief-compose's served-root rule
+    recognises), else `fallback`."""
+    if served_root.name == "explainers" and served_root.parent.name == "docs":
+        return served_root.parent.parent
+    return fallback
+
+
 # ───────────────────────────────────────────────────────────────── self-test
 
 def _self_test() -> int:
@@ -1389,6 +1471,62 @@ def _self_test_body() -> int:
     case("scan: does not double-escape", scan(escape("a & b")), "a &amp; b")
     case("render: empty string", r(""), "")
     case("render: plain prose untouched", r("just words"), "just words")
+
+    # ── the registry of page types (comprehensibility suite Task 7; spec §2, §5)
+    case("page types: six types, each with a sentence ending in a question mark",
+         (sorted(PAGE_TYPES), all(isinstance(q, str) and q.strip().endswith("?") for q in PAGE_TYPES.values())),
+         (sorted(["goal-tree", "backlog-table", "features", "goals", "topic", "walkthrough"]), True))
+    _folded = [" ".join(q.casefold().split()) for q in PAGE_TYPES.values()]
+    case("page types: no two sentences are equal after case and whitespace are folded",
+         len(set(_folded)), len(PAGE_TYPES))
+    case("page types: the hand-written types are topic and walkthrough, both registered",
+         (HAND_TYPES, all(t in PAGE_TYPES for t in HAND_TYPES)), (("topic", "walkthrough"), True))
+    case("page types: the two meta names", (TYPE_META, WALKS_META), ("page-type", "walks"))
+
+    def _raises(fn, arg) -> str | None:
+        try:
+            fn(arg)
+        except ValueError as exc:
+            return str(exc)
+        return None
+
+    _head = '<!doctype html><html><head>{}</head><body><p>x</p></body></html>'
+    case("page_type reads one declaration",
+         page_type(_head.format('<meta name="page-type" content="walkthrough">')), "walkthrough")
+    case("page_type returns None for none", page_type(_head.format('<meta charset="utf-8">')), None)
+    _two = _raises(page_type, _head.format('<meta name="page-type" content="topic">'
+                                           '<meta name="page-type" content="walkthrough">'))
+    case("page_type refuses two declarations, naming both",
+         (_two is not None and "topic" in _two and "walkthrough" in _two), True)
+    _unknown = _raises(page_type, _head.format('<meta name="page-type" content="goals">'))
+    case("page_type refuses an unknown type (a generated type is not a hand type), naming it",
+         (_unknown is not None and "goals" in _unknown), True)
+    case("page_type: a declaration inside a comment is not one",
+         page_type(_head.format('<!-- <meta name="page-type" content="topic"> -->')), None)
+    case("page_type: a declaration inside a script is not one",
+         page_type(_head.format('<script>var s = \'<meta name="page-type" content="topic">\';</script>')), None)
+
+    case("walks reads docs/superpowers/specs/x.md",
+         walks(_head.format('<meta name="walks" content="docs/superpowers/specs/x.md">')),
+         "docs/superpowers/specs/x.md")
+    case("walks returns None for none", walks(_head.format('<meta name="page-type" content="topic">')), None)
+    _two_walks = _raises(walks, _head.format('<meta name="walks" content="docs/a.md">'
+                                             '<meta name="walks" content="docs/b.md">'))
+    case("walks refuses two declarations, naming both",
+         (_two_walks is not None and "docs/a.md" in _two_walks and "docs/b.md" in _two_walks), True)
+    for _bad in ("", "/etc/x.md", "docs/../x.md", "docs/./x.md", "docs/x.txt", "docs\\x.md", "docs/x\0.md"):
+        case(f"walks refuses {_bad!r}",
+             _raises(walks, _head.format(f'<meta name="walks" content="{escape(_bad)}">')) is not None, True)
+    case("walks does not refuse a path against HAND_TYPES (its own rules)",
+         walks(_head.format('<meta name="walks" content="docs/topic.md">')), "docs/topic.md")
+
+    import pathlib as _pl
+    case("walk_repo: <p>/docs/explainers -> <p>",
+         walk_repo(_pl.Path("/w/proj/docs/explainers"), _pl.Path("/fb")), _pl.Path("/w/proj"))
+    case("walk_repo: ~/explainers -> the fallback",
+         walk_repo(_pl.Path("/home/u/explainers"), _pl.Path("/fb")), _pl.Path("/fb"))
+    case("walk_repo: <p>/notdocs/explainers -> the fallback",
+         walk_repo(_pl.Path("/w/proj/site/explainers"), _pl.Path("/fb")), _pl.Path("/fb"))
 
     for f in failures:
         print(f)

@@ -726,7 +726,10 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-28, goal node tree Task 21 (G8): 85 -> 87. The retired `goal` and `feature` kinds coming back,
     # each killed by "key_link: goal and feature are gone" (+2); the two entries that drove the retired kinds
     # re-bound to the old ids they test (`goal_id`, `feature_id`, read through `second_ids`), same intent.
-    "scripts/page_markup.py": 87,
+    # ⟳ 2026-12-09, comprehensibility suite Task 7 (page types): 87 -> 92. `page_type` accepting two
+    # declarations or an unknown type, a commented declaration read, `walks` accepting a `..` segment, and
+    # `walk_repo` always returning the fallback (+5).
+    "scripts/page_markup.py": 92,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules
