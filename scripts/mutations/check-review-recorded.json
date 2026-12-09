@@ -869,8 +869,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "final_entries(guarded), master_side(head, onto, guarded),\n",
-        "final_entries(guarded), None,\n"
+        "final, master_side(head, onto, guarded),\n",
+        "final, None,\n"
       ]
     ],
     "expect": "#426 through the gatherer: a master-only change clears the round"
@@ -1397,8 +1397,8 @@
     "file": "scripts/check-review-recorded.py",
     "edits": [
       [
-        "tail_candidates(changed_since(head), reviewed, branch_delta, moved)",
-        "tail_candidates(changed_since(head), reviewed, branch_delta)"
+        "tail_candidates(since, reviewed, branch_delta, moved)",
+        "tail_candidates(since, reviewed, branch_delta)"
       ]
     ],
     "expect": "#883 through the gatherer: master's move of an unchanged-since-round path charges it"
@@ -1468,5 +1468,159 @@
       ]
     ],
     "expect": "#883 FAILS IF, R3-CL-M1 fixture B: reverting master's change to the round's bytes is charged"
+  },
+  {
+    "name": "backlog #883 R1-CX-H1: an unknown `onto` reads as 'master moved nothing' again",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "    if not onto:\n        raise",
+        "    if not onto:\n        return []\n        raise"
+      ]
+    ],
+    "expect": "#883 R1-CX-H1 FAILS IF: an unknown `onto` is CANNOT RUN, never 'master moved nothing'"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: an unread round history clears",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "    if history is None:\n        return False",
+        "    if history is None:\n        return True"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1 (pure): an unread history never clears"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: the round's own diff need not change the path",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "return p in round_changed and not is_absent(want)",
+        "return not is_absent(want)"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1 (pure): ...nor when the round's own diff did not change the path"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: an ABSENT master entry explains against a deletion in the history",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "p in round_changed and not is_absent(want) and want",
+        "p in round_changed and want"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1 (pure): ABSENT never explains, even against a deletion in the history"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: any moved path the round changed clears, held or not",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "and want in held.get(p, frozenset())",
+        "and True"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1 (pure): master's entry in NO commit of the round's history \u2014 a revert"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: the history parser keeps the PRE-image instead of the post-image",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "add(f\"{parts[1]} {parts[3]}\")",
+        "add(f\"{parts[0]} {parts[2]}\")"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1: the history parser keeps every post-image, per exact path"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: the history read drops `-m`, so a merge commit's records are lost",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "\"--full-history\",\n            \"-m\", ",
+        "\"--full-history\",\n            "
+      ]
+    ],
+    "expect": "#883 R1-CL-H1: the history read is literal, full-history, per merge parent, no renames"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: a failed history read is ignored",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "        if res.returncode != 0:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1: a failed `log` in the history read is CANNOT RUN, never a clear"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: a failed merge base for the history read is ignored",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "    if fork.returncode != 0 or not f:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1: a failed `merge-base` in the history read is CANNOT RUN, never a clear"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: the overlay form is never asked the round's history",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "hist = round_history(head, onto, same) if same else None",
+        "hist = round_history(head, onto, [p for p in same if p not in reviewed]) if same else None"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1 FAILS IF: the OVERLAY form of the stacked shape clears too (586-slice3)"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: `same` drops its `p not in since` clause, so a later commit is master's",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "\n                                                   else p not in since)]",
+        "\n                                                   else True)]"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1: a path COMMITTED after the round is not cleared by the history"
+  },
+  {
+    "name": "backlog #883 R1-CL-H1: the gatherer never asks the round's history",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "            if not (p in same and round_held_master(p, hist))]",
+        "            if True]"
+      ]
+    ],
+    "expect": "#883 R1-CL-H1 through the gatherer: the stacked shape clears"
+  },
+  {
+    "name": "backlog #883 R1-CL-M1: the gatherer stops marking master's moves",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "MasterMoved(p) if p in same else p for p in tail",
+        "p for p in tail"
+      ]
+    ],
+    "expect": "#883 R1-CL-M1 FAILS IF: ...and it is marked as MASTER's move, not a later commit"
+  },
+  {
+    "name": "backlog #883 R1-CL-M1: the verdict calls a master-only charge a later commit",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "committed = [p for p in missed if not isinstance(p, MasterMoved)]",
+        "committed = list(missed)"
+      ]
+    ],
+    "expect": "#883 R1-CL-M1 FAILS IF: a master-only charge is not called a later commit"
   }
 ]
