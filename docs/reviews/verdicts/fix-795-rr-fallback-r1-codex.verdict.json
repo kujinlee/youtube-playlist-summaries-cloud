@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2373 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8af46a537930ed45b2d1e7c99914797d948547ba",
+  "intrusions": [],
+  "loosening_answers": {
+    "333656c1a03b": "not a loosening",
+    "349059a19e8f": "not a loosening",
+    "e9579a5a5886": "not a loosening",
+    "f589f2b6c062": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-795-r1-codex.txt",
+  "reason": "2373 chars",
+  "refused": false,
+  "review": "fix-795-rr-fallback-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-795-rr-fallback"
+}

@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-795-rr-fallback-r1-claude.md": "100644 03590d6f052c96c0b97b32bc8ac81832e0f4de15",
+    "docs/reviews/codex/fix-795-rr-fallback-r1-codex.md": "100644 c8de30ca07706d0ff819a4cfa37f0c6f40b7d6b0",
+    "docs/reviews/verdicts/fix-795-rr-fallback-r1-codex.verdict.json": "100644 72909b37fc77916fa0a76f2592e31fdeb7deff83"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8af46a537930ed45b2d1e7c99914797d948547ba",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9440 chars, names 8af46a537930",
+  "refused": false,
+  "review": "fix-795-rr-fallback-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-795-rr-fallback",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

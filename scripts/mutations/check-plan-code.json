@@ -4390,23 +4390,12 @@
     "expect": "...ONE MORE uncosted entry is under 95%, and the table is not used"
   },
   {
-    "name": "backlog #588 r1: the run reads the table without the coverage rule, so the run and main disagree",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "sweep_plan(root, muts, select, shard[1])[0] if shard is not None",
-        "load_sweep_costs(root)[0] if shard is not None"
-      ]
-    ],
-    "expect": "⭐ r1: ...and with a table that parses but does not FIT the manifest, the shard is round-robin too"
-  },
-  {
     "name": "backlog #588 r1: the round-robin fallback is a stderr line only, which a green job's reader never sees",
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "                if os.environ.get(\"GITHUB_ACTIONS\") == \"true\":",
-        "                if False:"
+        "                if os.environ.get(\"GITHUB_ACTIONS\") == \"true\":\n                    print(f\"::warning title=sweep partition::ROUND-ROBIN FALLBACK",
+        "                if False:\n                    print(f\"::warning title=sweep partition::ROUND-ROBIN FALLBACK"
       ]
     ],
     "expect": "⭐ r1: ...and under GitHub Actions the fallback is a WORKFLOW ANNOTATION on stdout, off it none"
@@ -5089,18 +5078,18 @@
         "        return (f\"the cost table prices {priced} of {len(muts)} manifest entries, under \""
       ]
     ],
-    "expect": "⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no 'manifest entries', no 'share', no 'block'; the fallback line carries it; and that run's shard is round-robin's"
+    "expect": "⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no 'manifest entries', no 'share', no 'block'; ⟳ #795: the UNDER-THE-FLOOR line carries it, WHOLE — it claims only what is computed (r1 CL-L1: no 'round-robin no longer fits', false for a small selection) — and that run's shard is the table's cut + deal (here every entry is dealt), never a fallback of another shape"
   },
   {
     "name": "backlog #588 r1: sweep_costs_for skips the coverage rule, so a stale table is used silently",
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    why = cost_coverage(costs, muts)",
-        "    why = None"
+        "    return costs, cost_coverage(costs, muts)",
+        "    return costs, None"
       ]
     ],
-    "expect": "⭐ r1: sweep_costs_for is the table when it covers the list, else (None, the coverage reason) — 60 uncosted entries beside 192 priced is 76%"
+    "expect": "⭐ r1: sweep_costs_for is (the table, None) when it covers the list, else — ⟳ backlog #795 — (the table, the coverage reason): the run still cuts by it. 60 uncosted entries beside 192 priced is 76%"
   },
   {
     "name": "backlog #588 r2: the deal visits shards in NUMBER order whatever the priced cut left empty, so a shard can be empty",
@@ -5145,5 +5134,23 @@
       ]
     ],
     "expect": "...and the sample really is the real tree: no left-out file is staged, and the kept ones arrive as regular files, min(2, files) per real docs/reviews directory, with the source's bytes"
+  },
+  {
+    "name": "backlog #795: a table under the floor sends the run to round-robin again (sweep_costs_for drops it)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if costs is None:\n        return None, why\n    return costs, cost_coverage(costs, muts)", "    if costs is None:\n        return None, why\n    why = cost_coverage(costs, muts)\n    return (None, why) if why else (costs, None)"]],
+    "expect": "⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N from ci.yml's matrix) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard under round-robin's"
+  },
+  {
+    "name": "backlog #795: the PARTITION line says nothing of the floor when the table is under it",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if why:\n        return (f\"PARTITION — cost-balanced cut UNDER THE COVERAGE FLOOR", "    if False:\n        return (f\"PARTITION — cost-balanced cut UNDER THE COVERAGE FLOOR"]],
+    "expect": "⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no 'manifest entries', no 'share', no 'block'; ⟳ #795: the UNDER-THE-FLOOR line carries it, WHOLE — it claims only what is computed (r1 CL-L1: no 'round-robin no longer fits', false for a small selection) — and that run's shard is the table's cut + deal (here every entry is dealt), never a fallback of another shape"
+  },
+  {
+    "name": "backlog #795: main() prints no annotation for a table under the floor",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["            elif _cwhy:", "            elif False:"]],
+    "expect": "⛔ #795: main() over a table UNDER THE FLOOR still CUTS by it — shard 1 of 2 ran [a, d], not round-robin's [a, c]; the PARTITION line says UNDER THE COVERAGE FLOOR and the annotation is on stdout"
   }
 ]
