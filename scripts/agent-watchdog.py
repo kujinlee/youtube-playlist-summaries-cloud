@@ -644,10 +644,16 @@ def sweep_beats(directory: str, own_pid: int, wall_now: float, flock=fcntl.flock
     every poll, each name in that poll's listing of N names is examined with probability min(1, BEAT_SWEEP_MAX / N),
     independently of earlier polls and of anything created or removed before the listing. Being EXAMINED is not
     being removed (backlog #874 L1): a pair is removed at an examination only when it is no longer young and no Stop
-    hook is probing its lock. So over the k polls at which a crashed pair is REMOVABLE — after its heartbeat stops
-    being young (about BEAT_FRESH_S + BEAT_SWEEP_MARGIN_S, ~4 polls, after the crash), and not while a hook probes it
-    — it is left with probability at most the product of (1 - BEAT_SWEEP_MAX / N_i) over them; the polls before it
-    is removable contribute no factor. A cursor (r1)
+    hook is probing its lock. Call a poll's examination of a crashed pair REMOVABLE when, besides that, every step
+    after the pre-read succeeds: `_open_regular(lock_path)` returns an fd (`if fd is None: continue`), the
+    `flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)` is not refused and `os.path.samestat(os.fstat(fd),
+    os.lstat(lock_path))` holds (each `continue`s otherwise), and each `_unlink_entry` really unlinks (it swallows an
+    `OSError` and returns 0, which this function does not read). A pair whose files cannot be opened or unlinked
+    (a permissions fault) is never removable, and the bound below says nothing about it. So over the k polls at
+    which a crashed pair is REMOVABLE — after its heartbeat stops being young (about BEAT_FRESH_S +
+    BEAT_SWEEP_MARGIN_S, ~4 polls, after the crash), and not while a hook probes it — it is left with probability at
+    most the product of (1 - BEAT_SWEEP_MAX / N_i) over them; the polls at which it is not removable contribute no
+    factor. A cursor (r1)
     held no such bound: entries created or removed ahead of a target moved it past the cursor at every poll."""
     between = (lambda _d, _p: None) if between is None else between
     names: "list[str]" = []
@@ -763,7 +769,9 @@ def fresh_watches(directory: str, now: float, deadline: "float | None" = None, c
         # THE BOUND (backlog #848 round 6, recorded there, not a defect): the answer is as of the probe P. A
         # watchdog that DIES after P can still be credited by this pass (the pid check below refuses it only if it
         # died, and was reaped, before that check); one that STARTS after P (its `hold_beat` between P and R) is
-        # not credited by this pass. Either way the NEXT hook pass, probing afresh, sees the change.
+        # not credited by this pass. The NEXT hook pass probes afresh and so CAN see the change, but is not certain
+        # to: it returns no cover at all once its deadline is spent (`if spent(): return set()`), and it lists at
+        # most BEAT_MAX_FILES entries, so a heartbeat past that cap is never probed.
         # #865 r2 H1 adds a THIRD read, the pid's liveness, AFTER the probe: a lock the probe found held at P whose
         # owner is dead was held at P by a SWEEPER (the kernel dropped the owner's lock at its death, so the sweeper
         # could only take it afterwards); the owner is then dead at every moment after P, and the check refuses it.

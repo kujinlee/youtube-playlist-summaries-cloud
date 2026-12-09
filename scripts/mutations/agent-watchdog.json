@@ -2064,7 +2064,8 @@
       ]
     ],
     "expect": [
-      "⭐ #865 r2 M1: entries CREATED and REMOVED ahead of a crashed pair between polls (net +BEAT_SWEEP_MAX each time, more than BEAT_SWEEP_MAX retained files listed first) do not starve it — with a seeded start the pair is removed within 8 polls (each poll examines it with probability >= BEAT_SWEEP_MAX / entries), and every poll's start was drawn from that seeded rng (backlog #874 L4: one draw per poll)"
+      "⭐ #865 r2 M1: entries CREATED and REMOVED ahead of a crashed pair between polls (net +BEAT_SWEEP_MAX each time, more than BEAT_SWEEP_MAX retained files listed first) do not starve it — with a seeded start the pair is removed within 8 polls (each poll examines it with probability >= BEAT_SWEEP_MAX / entries), and every poll's start was drawn from that seeded rng (backlog #874 L4: one draw per poll)",
+      "#865 r2 M1: `main(sweep_rng=…)` reaches the sweep — every poll after the first (the first finds no heartbeat directory) draws its start from the GIVEN rng, over that poll's 2 entries (own lock + beat)"
     ]
   }
 ]

@@ -74,11 +74,10 @@ dies), whose window is at most QUIET_MIN (30 min), whose pid is ALIVE (⟳ backl
 probe cannot tell the owner's lock from a sweeper's, which `sweep_beats` holds on a dead watchdog's pair while it
 re-checks it), and whose `watches` holds the builder's realpath EXACTLY. `fresh_watches`' own docstring is the full
 rule; this sentence is a summary of it (backlog #874 L5). The lock and the pid answer "alive"; updated_at answers
-"polling"; watches answers "watching what". No fact
-about a process is read from text. A
-`--from-ledger` watchdog re-reads the ledger every poll, so a builder declared after it armed is named in its next
-heartbeat. The ledger is read ONLY when an agent is live, and only to BLOCK; a heartbeat only lifts the watch
-rule's block, never buys an allow past (a)/(c), so neither agent-written file can excuse a stop (option D holds).
+"polling"; watches answers "watching what". No fact about a process is read from text. A `--from-ledger` watchdog
+re-reads the ledger every poll, so a builder declared after it armed is named in its next heartbeat. The ledger is
+read ONLY when an agent is live, and only to BLOCK; a heartbeat only lifts the watch rule's block, never buys an
+allow past (a)/(c), so neither agent-written file can excuse a stop (option D holds).
 
 THERE IS NO (b) — THE BUILDER-WORKTREE RECENCY SIGNAL WAS REMOVED (r4 XB1, 2026-11-16:
 `docs/reviews/coordinator/idle-stop-guard-r4-coordinator.md`). It allowed a stop when a file under
