@@ -76,8 +76,15 @@ what was not measured.
   line, are in `docs/marketplace/spend-log.md` on this plan's own branch** (`explain-wave2-plan`), so they merge
   with the plan and before any task is dispatched; the first dispatch has somewhere to be logged (round 1, Claude
   M2; round 2, Codex H1 — the round-1 fold had stated this and not done it). Task 4 parses that format; it does
-  not create it. **The coordinator refuses to dispatch Task 1 if `grep -c '^## Wave 2' docs/marketplace/spend-log.md`
-  on `origin/master` prints anything but 2.**
+  not create it. **The coordinator refuses to dispatch any of Tasks 1–4 unless `git fetch origin master && git show
+  origin/master:docs/marketplace/spend-log.md | grep -c '^## Wave 2'` prints 2** (it reads master, never the
+  checked-out file: from this plan's own worktree a plain `grep -c` prints 2 before the merge — round 3, Claude L1).
+- **The run lines travel on ONE branch, never in a slice's PR** (round 3, Claude M1). Every run line, for every
+  task, is committed by the coordinator on the docs branch `explain-w2-spend-log` and pushed at each dispatch and
+  at each return, so a typed time exists on the remote the moment it is typed. No slice's PR touches
+  `docs/marketplace/spend-log.md`: two concurrent slices appending to one table would conflict. The branch lands
+  (merged to master by the house rule, batched with other docs if `batch-ci.py` applies) before Task 16 runs the
+  checker; runs dispatched after that landing (Task 16's own) are logged in Task 16's PR.
 - **Ticks ride the slice's pull request.** The roadmap box and the backlog row change in the PR of the work they
   describe.
 - **The repository is public. Never read anything under `.claude/plans/`.**
@@ -177,9 +184,9 @@ times; that is expected and is not a defect of Task 4.
 | `.githooks/pre-push`, `docs/process-checklists.md` | call it; rewrite coordinator-fold rule 4 | 1 |
 | `scripts/check-explain-wave1.py`, `scripts/mkt_isolate.py` (+ manifests) | backlog #789's fix | 2 |
 | `scripts/codex-review.py` (+ manifest) | `started_at`, `ended_at` | 3 |
-| `docs/marketplace/spend-log.md` | the two wave-2 sections and their run table | this plan's PR (present on its branch) |
+| `docs/marketplace/spend-log.md` | the two wave-2 sections and their run table; then the run lines | this plan's PR (present on its branch); the run lines on branch `explain-w2-spend-log`, landed before 16; 16's own runs in 16 |
 | `scripts/check-spend-log.py` (+ manifest), `docs/backlog.md` | new checker; backlog #788 reworded | 4 |
-| `scripts/check-explain-waves.py` (renamed from `check-explain-wave1.py`; manifest renamed too) | `--wave` | 5, 6, 15 |
+| `scripts/check-explain-waves.py` (renamed from `check-explain-wave1.py`; manifest renamed too) | `--wave`; a wave-1 closure target's expectation, only if a measured set moves | 5, 6, 15; 7, 9 (only if a measured set moves) |
 | `scripts/gen-backlog-page.py` (+ manifest) | cuts E, F, G, H, I | 7, 8, 10, 11, 12, 13 |
 | `docs/backlog-page.json` | new: this repository's page content | 8 |
 | `scripts/check-anchors.py`, `scripts/gen-goals-page.py`, `scripts/check-group-claims.py` (+ manifests) | read the data file | 9 |
@@ -483,7 +490,8 @@ task writes the rule and its self-test cases over stand-in inputs, and each late
 ### Task 7: Cut E — the generator stops naming the features checker
 
 **Files:** Modify `scripts/gen-backlog-page.py`, its manifest, `.github/workflows/ci.yml` (W-7; W-5 gains
-`w2-closure`, `w2-closure-generator`).
+`w2-closure`, `w2-closure-generator`); `scripts/check-explain-waves.py` (+ manifest) only if behaviour 6 finds a set
+that moved (round 3, Claude L2).
 
 **Interfaces:**
 - Consumes: `parent_errors(rows, anchors)`, `node_slugs` (exist); Task 6's `w2-closure`, `w2-epic-still-refused`,
@@ -505,7 +513,7 @@ generator are prose; this task rewords them so the name is gone from the file's 
 | 3 | unknown `epic:` here | the same row through `check-features.py` | refused (`w2-epic-still-refused`) |
 | 4 | backlog parents still judged | a row naming itself, a row naming a missing row | both refused by the generator |
 | 5 | closure | W-7's command | `0 gaps`, rc 0 |
-| 6 | wave-1 component targets | `closure-generator`, `closure-runner` | re-measured; their `--expect` lists updated to what the command prints |
+| 6 | wave-1 component targets | `closure-generator`, `closure-runner` | re-measured; where a set moved, its `--expect` list, its whole `closure_rule` summary line (count and hours) and the `self_test` case pinning the list are updated to what the command prints (as Task 9's re-measure step) |
 
 - [ ] Write cases 1, 2, 4; see 1 and 2 fail. Implement. Move the assertions of the cases that call `node_slugs` to
       `check-features.py`'s suite if it does not already hold them (name each move in the PR: done item 8).
@@ -563,7 +571,8 @@ never rendered.
 ### Task 9: The three readers read the data file (cut F′)
 
 **Files:** Modify `scripts/check-anchors.py`, `scripts/gen-goals-page.py`, `scripts/check-group-claims.py`,
-their manifests. Each reads the file with `json.load` and takes only its own keys; **none imports or reads the
+their manifests; and `scripts/check-explain-waves.py` (+ manifest) **only if** the re-measure step below finds a
+closure set that moved (round 3, Claude L2). Each reads the file with `json.load` and takes only its own keys; **none imports or reads the
 generator for content** afterwards, and none calls `load_page_data`. The generator's other uses by these readers
 are not content, and each is named with what happens to it (round 1, Claude M4):
 
@@ -605,8 +614,11 @@ step after implementation re-measures them.
       <component> --expect …` for the components `gen-goals-page`, `regen-pages` and `gen-features-page`. The
       last two are the components W-4's wave-1 targets `closure-runner` and `closure-generator` measure
       (`check-explain-waves.py` → `TARGETS`; a target id given as `<component>` is rc 2 `CANNOT RUN: … is no
-      component` — round 2, Codex M1). If any printed set changes, update that target's `_expect(...)` list in
-      `TARGETS` and its `closure_rule` count to what the command prints, and name the change in the PR.
+      component` — round 2, Codex M1). If any printed set changes, update all three places that pin it, to what
+      the command prints: that target's `_expect(...)` list in `TARGETS`; its `closure_rule` summary line, whole
+      (the component count AND the hours — the rule matches the line, so a count-only edit stays NOT MET); and the
+      `self_test` case that pins the list literally (for `closure-runner`, the case named "closure-runner expects
+      Task 3 Step 3's literal 20 …"). Name the change in the PR (round 3, Claude L2).
 - [ ] W-5 already requires the three guards; confirm MET. Commit. **Footer.**
 
 **FAILS IF** any reader exits 0 on a data file lacking its key.
@@ -881,7 +893,8 @@ work landed), `docs/marketplace/inventory.json` only if the re-pricing rule of s
 **FAILS IF** the record is absent or its commit is not an ancestor of the merge; any done item reads NOT MET; the
 run or the checker reports rc 2; either row is absent at this PR's merge; the checker's output is not committed;
 or the pooled ratio's denominator is not 1,635 minutes (a pool that leaves out wave 2's 720 priced cut minutes is
-not option A).
+not option A); or any dispatched run (an agent id or `--review-id` of Tasks 1–15) has no line in
+`git show origin/master:docs/marketplace/spend-log.md` when the checker runs (round 3, Claude M1).
 
 ---
 
