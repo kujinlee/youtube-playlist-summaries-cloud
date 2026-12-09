@@ -1926,16 +1926,22 @@ def self_test() -> int:
     # the body has built them all, so an exception anywhere in the body used to end the run with NO `[FAIL]` line
     # and the mutation harness could not attribute the kill ("went RED but printed no `[FAIL] <case>` line"). The
     # cases built so far are reported, then one red line naming the crash; the traceback goes to stderr.
-    cases: list[tuple[str, object, object]] = []
+    # The catch lives in `_self_test_guarded`, so this body stays the one `with` block check-fixture-git-isolation reads.
     with fixture_git.isolated():
-        try:
-            return _self_test_body(cases)
-        except (Exception, SystemExit) as exc:  # noqa: BLE001 — reported as a red case below
-            import traceback
-            traceback.print_exc()
-            cases.append((f"suite body ended early: {type(exc).__name__}", f"raised {exc!r}"[:300],
-                          "no exception"))
-            return _report_cases(cases)
+        return _self_test_guarded()
+
+
+def _self_test_guarded() -> int:
+    """`_self_test_body`, with a crash reported as one red `[FAIL]` case after the cases built so far."""
+    cases: list[tuple[str, object, object]] = []
+    try:
+        return _self_test_body(cases)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 — reported as a red case below
+        import traceback
+        traceback.print_exc()
+        cases.append((f"suite body ended early: {type(exc).__name__}", f"raised {exc!r}"[:300],
+                      "no exception"))
+        return _report_cases(cases)
 
 
 def _self_test_body(cases: "list | None" = None) -> int:
