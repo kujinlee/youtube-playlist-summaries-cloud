@@ -133,3 +133,26 @@ of Tasks 8–10, and 4.75 h does not price them. Which ratio re-prices waves 3�
 W1-H1), and **waves 3–7 are re-priced only after wave 2 is measured** (spec §7, *Re-pricing follows H4*: "re-priced after waves 1–2"), not from this row alone. Both
 ratios are agent-run time against argued figures; neither includes the coordinator's time between runs, which is
 not recorded.
+
+## Wave 2 prerequisites
+
+Plan `docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`, Tasks 1–4 (logged apart from the wave, spec §8
+Q9-C and Q10-C). **Timed live:** one line per agent run, written when the run is dispatched; Start and End are
+typed from `date '+%m-%d %H:%M'` at dispatch and at return. Cites names the run's agent id or its `--review-id`.
+Row is the plan's pricing row (`prerequisite`). `scripts/check-spend-log.py` (Task 4) grades each line `measured`
+from the cited record, or `reconstructed` from the typed times; the typed times are used only for the latter.
+
+Coordinating sessions: none yet.
+
+| Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
+|---|---|---|---|---|---|---|
+
+## Wave 2 (backlog page)
+
+Same plan, Tasks 5–16; same rules as the section above. Row is the plan's pricing row: `component work` (Tasks 5,
+6, 15, 16) or `cuts E–I` (Tasks 7–14).
+
+Coordinating sessions: none yet.
+
+| Run | Task | Kind | Cites (agent id or review id) | Start | End | Row |
+|---|---|---|---|---|---|---|

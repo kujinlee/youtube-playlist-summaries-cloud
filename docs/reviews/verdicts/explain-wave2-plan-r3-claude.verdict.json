@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-wave2-plan-r3-claude.md": "100644 eec2cd960e28c9377b69dd0450166c7381b4b8a5"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "539d7638c4a0b3629ab6d75075beb69ecbb32425",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8582 chars, names 539d7638c4a0",
+  "refused": false,
+  "review": "explain-wave2-plan-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/agent-a1d5a77f1719051b4",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
