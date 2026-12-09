@@ -4405,8 +4405,8 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "                if os.environ.get(\"GITHUB_ACTIONS\") == \"true\":",
-        "                if False:"
+        "                if os.environ.get(\"GITHUB_ACTIONS\") == \"true\":\n                    print(f\"::warning title=sweep partition::ROUND-ROBIN FALLBACK",
+        "                if False:\n                    print(f\"::warning title=sweep partition::ROUND-ROBIN FALLBACK"
       ]
     ],
     "expect": "⭐ r1: ...and under GitHub Actions the fallback is a WORKFLOW ANNOTATION on stdout, off it none"
@@ -5096,11 +5096,11 @@
     "file": "scripts/check-plan-code.py",
     "edits": [
       [
-        "    why = cost_coverage(costs, muts)",
-        "    why = None"
+        "    return costs, cost_coverage(costs, muts)",
+        "    return costs, None"
       ]
     ],
-    "expect": "⭐ r1: sweep_costs_for is the table when it covers the list, else (None, the coverage reason) — 60 uncosted entries beside 192 priced is 76%"
+    "expect": "⭐ r1: sweep_costs_for is (the table, None) when it covers the list, else — ⟳ backlog #795 — (the table, the coverage reason): the run still cuts by it. 60 uncosted entries beside 192 priced is 76%"
   },
   {
     "name": "backlog #588 r2: the deal visits shards in NUMBER order whatever the priced cut left empty, so a shard can be empty",
