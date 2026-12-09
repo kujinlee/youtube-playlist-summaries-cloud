@@ -54,14 +54,28 @@ what was not measured.
 - **Suite output contract.** A failing case prints `[FAIL] <case name>: …`; the summary line keeps each suite's
   existing `N/M … passed` form. rc 2 is CANNOT RUN and is never a pass. rc 4 is "cases NOT RUN", each named
   (`scripts/fixture_git.py` → `suite_rc`, `report_not_run`).
-- **Never touch** the owner's home, `~/explainers`, or port 7391 from a case or the acceptance run. Every world
-  is built by `scripts/mkt_isolate.py` → `build_world`, with `HOME` and the page root in disjoint directories.
+- **Never touch** the owner's home, `~/explainers`, or port 7391 from a case or the acceptance run. **Who builds
+  the world depends on whose case it is** (round 1, Claude M6): `scripts/mkt_isolate.py` is in no
+  `components.json` entry, so a shipped suite that imported it would gain an edge outside every shipping set and
+  turn W-7 red.
+  - **Instrument cases** (`check-explain-waves.py`'s `--wave 2` targets and the acceptance driver, Tasks 6 and
+    15): the world is `scripts/mkt_isolate.py` → `build_world`. `World` has no page-root field; the instrument
+    sets `EXPLAINER_SERVE_ROOT` in the env it passes to each child, to a directory disjoint from `World`'s
+    `HOME`.
+  - **Shipped suites** (the generator's own `--self-test`, `check-regen-backlog-hook.py`; Tasks 7–14): the world
+    is `scripts/fixture_git.py`'s (the shipped `fixture-git` component) — `fixture_git.isolated()` around the
+    suite, `HOME` and the page root each in its own temp directory; the case sets `EXPLAINER_SERVE_ROOT` in the
+    env it passes to `default_out` or to the child it runs.
 - **No fixture quotes the owner's words or this repository's backlog text.** Fixture rows are written new.
 - **Cite code by symbol, never by line**, in every file this plan creates.
 - **Every agent run is listed** in `docs/marketplace/spend-log.md` when it is dispatched, citing its agent id or
   its `--review-id`, with Start and End typed from `date '+%m-%d %H:%M'` at dispatch and at return (spec §7 item 3;
   the typed times are used only for a `reconstructed` run). Prerequisite runs go under
-  `## Wave 2 prerequisites`; wave runs under `## Wave 2 (backlog page)`.
+  `## Wave 2 prerequisites`; wave runs under `## Wave 2 (backlog page)`. **Both sections, each with the run
+  table `Run | Task | Kind | Cites (agent id or review id) | Start | End | Row` and a `Coordinating sessions:`
+  line, are added to `docs/marketplace/spend-log.md` by this plan's own pull request**, which merges before any
+  task is dispatched, so the first dispatch has somewhere to be logged (round 1, Claude M2). Task 4 parses that
+  format; it does not create it.
 - **Ticks ride the slice's pull request.** The roadmap box and the backlog row change in the PR of the work they
   describe.
 - **The repository is public. Never read anything under `.claude/plans/`.**
@@ -89,7 +103,12 @@ Every task ends with these, in this order. "Footer" in a task's steps means all 
 2. **Behaviours review, when the task qualifies** (table below): one Codex pass over the task's Enumerated
    Behaviors table BEFORE any test is written, review id `explain-w2-task<N>-behaviours-r1-codex`, with a
    coordinator file carrying `REVIEW GAP: claude — behaviours pass is Codex-only by checklist`.
-3. **Red first.** Each new case is run and seen to fail for the reason its name states before the code changes.
+3. **Red first, for new or changed behaviour.** Each case of behaviour the task introduces or changes is run and
+   seen to fail for the reason its name states before the code changes. A **regression case** — behaviour that
+   already holds before the task (for example Task 3 behaviours 3 and 4: `verdict_record` without the new
+   arguments omits both keys today) — is marked `regression` in its task's step and is proven instead by a named
+   mutation of today's code that turns it red (round 1, Codex M3). Each task's "see N fail" list names only its
+   new-behaviour cases.
 4. **Both review halves** in round 1, alternating from round 2, capped per `docs/review-method.md` §0 Q4c.
    Ids: `explain-w2-task<N>-r<k>-claude`, `explain-w2-task<N>-r<k>-codex`, `explain-w2-task<N>-r<k>-coordinator`.
 5. **Address** every finding or file it with a backlog row in the same PR.
@@ -140,8 +159,13 @@ Inputs the spec implies and does not name. Each is pinned by a case in the task 
 | S7 | `explain-w2-s7-acceptance` | 15 | the tray driver, `--wave 2 --acceptance`, the full `--require` list | no |
 | S8 | `explain-w2-s8-record` | 16 | the acceptance record, the two rows, the checker's output, the ticks | no |
 
-P-a to P-d touch disjoint files except `.github/workflows/ci.yml` (P-a and P-d each add one step) and may be
-built concurrently; they land through one `batch-ci.py` run or one at a time.
+**The prerequisites are ordered, not independent** (round 1, Claude M2). Two edges run between them:
+Task 2 must pass Task 1's `check-plan-code.py --anchors`, and Task 4's grader reads the `started_at`/`ended_at`
+keys Task 3 writes. So: **P-a (Task 1) and P-c (Task 3) first**, built concurrently (disjoint files apart from
+`ci.yml`, which only P-a touches); **P-b (Task 2) is dispatched after P-a has merged, P-d (Task 4) after P-c has
+merged**, and P-b and P-d may then be built concurrently (`ci.yml` is touched only by P-d). The Codex halves of
+Tasks 1–3 run before P-T exists, so their verdicts carry no Start/End and grade `reconstructed` from the typed
+times; that is expected and is not a defect of Task 4.
 
 ## File map
 
@@ -151,7 +175,8 @@ built concurrently; they land through one `batch-ci.py` run or one at a time.
 | `.githooks/pre-push`, `docs/process-checklists.md` | call it; rewrite coordinator-fold rule 4 | 1 |
 | `scripts/check-explain-wave1.py`, `scripts/mkt_isolate.py` (+ manifests) | backlog #789's fix | 2 |
 | `scripts/codex-review.py` (+ manifest) | `started_at`, `ended_at` | 3 |
-| `scripts/check-spend-log.py` (+ manifest), `docs/marketplace/spend-log.md`, `docs/backlog.md` | new checker; two new sections; backlog #788 reworded | 4 |
+| `docs/marketplace/spend-log.md` | the two wave-2 sections and their run table | this plan's PR |
+| `scripts/check-spend-log.py` (+ manifest), `docs/backlog.md` | new checker; backlog #788 reworded | 4 |
 | `scripts/check-explain-waves.py` (renamed from `check-explain-wave1.py`; manifest renamed too) | `--wave` | 5, 6, 15 |
 | `scripts/gen-backlog-page.py` (+ manifest) | cuts E, F, G, H, I | 7, 8, 10, 11, 12, 13 |
 | `docs/backlog-page.json` | new: this repository's page content | 8 |
@@ -160,7 +185,7 @@ built concurrently; they land through one `batch-ci.py` run or one at a time.
 | `scripts/backlog-template.md` | new: the shipped template | 12 |
 | `scripts/check-regen-backlog-hook.py` (+ manifest) | new: the five hook cases | 14 |
 | `scripts/explain-tray-drive.mjs` | new: the jsdom driver (instrument, not shipped) | 15 |
-| `docs/marketplace/components.json`, `docs/marketplace/shipping-sets.json` | subset `explain-wave-2`; new files declared | 7, 12, 14 |
+| `docs/marketplace/components.json`, `docs/marketplace/shipping-sets.json` | subset `explain-wave-2`; new files declared | 6, 12, 14 |
 | `docs/marketplace/wave-2-acceptance.md` | new: the record | 16 |
 | `docs/roadmap-to-launch.md`, `docs/backlog.md` | ticks | each slice |
 
@@ -249,8 +274,16 @@ clause), or W-1 is absent from the workflow.
 
 **Interfaces:**
 - Consumes: `wave1_tree`, `acceptance`, `accept_main`, `NotRun` (exist); `preflight` in `scripts/mkt_isolate.py`.
-- Produces: `acceptance`'s except clause reads `(NotRun, iso.CannotRun, OSError)`; `preflight` returns a reason
-  for a port outside 1–65535.
+- Produces: `wave1_tree` converts the map reader's `CannotRun` to `NotRun` beside its `Refused` conversion
+  (`except (css.Refused, css.CannotRun)`); then `acceptance`'s except clause reads
+  `(NotRun, iso.CannotRun, OSError)`. **The `_CSS.CannotRun` member is dropped deliberately** (round 1, Claude
+  L10): after the conversion no map-reader `CannotRun` reaches the clause — `wave1_tree` converts it, and the
+  contract read in `acceptance` already catches `css.CannotRun` itself (`except (OSError, css.CannotRun)` around
+  `exec_edges`). This is backlog #789's measured fix (133/133 in a copy at `cf150b81`); behaviour 1 is the case
+  that goes red if the conversion is missing. `preflight` returns a reason for a port outside 1–65535, and
+  `accept_main`'s own copy of that check (`not 0 < port < 65536`) is **removed** in favour of `preflight`'s
+  (round 1, Claude L9; the row's "drop or justify"): one bound, one place. `accept_main` keeps only the
+  not-a-number refusal, which `preflight` cannot see.
 
 **Enumerated Behaviors** (the five constructed inputs of the Phase 6 review's §4, plus the seam)
 
@@ -260,7 +293,7 @@ clause), or W-1 is absent from the workflow.
 | 2 | a non-UTF-8 contract byte | a staged contract with byte 0xFF | that step NOT MET or a refusal |
 | 3 | a `--status` pid of 2**70 | stand-in status output | NOT MET, no signal sent |
 | 4 | `drive.py` says `pages: [5]` | stand-in drive record | that step NOT MET |
-| 5 | port 65536 | `--port 65536` | `preflight` returns a reason; rc 2 |
+| 5 | port 65536 | `--port 65536` | `preflight` returns a reason; rc 2; the refusal line is `preflight`'s (no second check in `accept_main`) |
 | 6 | a stand-in `iso` with no `CannotRun` | `load=` returns a bare object | a refusal naming the missing name |
 | 7 | both refusal layers print on one channel | any refusal | one stream holds both lines |
 | 8 | none of 1–6 is a false MET | each input above | no step reads MET that did not run |
@@ -283,19 +316,24 @@ clause), or W-1 is absent from the workflow.
 - Consumes: `verdict_record`, `run_codex`, `main` (exist).
 - Produces: `verdict_record(..., started_at: str | None = None, ended_at: str | None = None)`; each key is
   written only when its argument is not `None`, as `loosening_answers` is today. `main` takes
-  `started_at` before the first `run_codex` attempt and `ended_at` after the last, both UTC ISO 8601 with a `Z`.
+  `started_at` before the first `run_codex` call of its loop over candidate models and `ended_at` after the
+  last, both UTC ISO 8601 with a `Z`. Every `emit` reached before the loop starts (a refusal) passes neither.
 
 **Enumerated Behaviors**
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | a wrapper run records both fields | `main` with a stub runner | both keys present, `started_at` ≤ `ended_at` |
-| 2 | the span covers every attempt | a stub runner that retries once | `started_at` precedes attempt 1, `ended_at` follows attempt 2 |
+| 1 | a wrapper run records both fields | `main` with `codex` stubbed through `PATH` (the seam the wrapper's self-test already uses; `main` has no runner argument) | both keys present, `started_at` ≤ `ended_at` |
+| 2 | the span covers every candidate model | a `PATH` stub that fails the first candidate model (`--model` absent, two candidates) and succeeds on the second | `started_at` precedes the first `run_codex` call, `ended_at` follows the second |
 | 3 | not passed, not written | `verdict_record` without them | neither key in the record |
 | 4 | the Claude-half writer is unchanged | `record-review-verdict.py` on a fixture | neither key |
 | 5 | format | any run | both match `YYYY-MM-DDTHH:MM:SSZ` |
+| 6 | a refusal before any Codex run carries neither | a refused invocation (an `emit(2, gate_ran=False, refused=True, …)` site, reached before `resolve_candidates()`) | neither key: no run, no span; Task 4 grades such a record `reconstructed` (its behaviour 3) |
 
-- [ ] Write cases 1–5 in the wrapper's `--self-test`; see 1, 2 and 5 fail.
+- [ ] Write cases 1–6 in the wrapper's `--self-test`; see 1, 2, 5 and 6 fail. Cases 3 and 4 are `regression`
+      (footer item 3): each is proven by a mutation in `verdict_record` — write both keys unconditionally
+      (3 red), or default `started_at` to the current clock (4 red, since `record-review-verdict.py` builds its
+      record through the same function's defaults).
 - [ ] Implement; mutation: drop the argument at `main`'s call (case 1 goes red, spec §7).
 - [ ] `python3 scripts/codex-review.py --self-test` green. Commit. **Footer.**
 
@@ -305,8 +343,7 @@ carries one.
 ### Task 4: The spend-log checker, run over wave 1 first (spec §7 items 1–7)
 
 **Files:** Create `scripts/check-spend-log.py`, `scripts/mutations/check-spend-log.json`. Modify
-`docs/marketplace/spend-log.md` (add `## Wave 2 prerequisites` and `## Wave 2 (backlog page)`, each with the
-run table and a `Coordinating sessions:` line), `docs/backlog.md` (row 788 reworded: the typed `date` times are
+`docs/backlog.md` (row 788 reworded: the typed `date` times are
 the fallback for a `reconstructed` run, the harness record is the measure), `.github/workflows/ci.yml` (W-2).
 
 **Interfaces:**
@@ -397,12 +434,22 @@ past lines, merged plans and specs.
 
 ### Task 6: The twelve wave-2 targets, red where the spec says red
 
-**Files:** Modify `scripts/check-explain-waves.py`, its manifest, `.github/workflows/ci.yml` (W-5 with the five
-regression guards only).
+**Files:** Modify `scripts/check-explain-waves.py`, its manifest, `docs/marketplace/components.json` (subset
+`explain-wave-2` = wave 1's eight components + `gen-backlog-page` + `check-docs`), `.github/workflows/ci.yml`
+(W-5 with the five regression guards only).
+
+**The subset is declared HERE, not in Task 7** (round 1, Codex H1 = Claude M3). Without it,
+`check-shipping-sets.py --closure … --subset explain-wave-2` prints `CANNOT RUN: 'explain-wave-2' is no subset …`,
+rc 2 (run 2026-12-09 at `ac25f527`), so `w2-closure` could only be NOT RUN at this task's head. Declared here
+with all ten components, it reads NOT MET for its named reason: `1 gaps`, the gap `scripts/check-features.py`
+(measured with the subset declared in a copy of the map, *Task 7 → Measured before*). The map's shape check
+(`check-shipping-sets.py --map`) does not judge a subset's closure, so a subset with a gap passes it; W-7, which
+does, is added by Task 7 once the gap is closed.
 
 **Interfaces:**
 - Consumes: `Wave`, `WAVES`, `wave_tree`, `Target`, `NotRun`, `run_child`, `closure_target` (Task 5 and existing).
-- Produces: `WAVES[2]` with subset name `explain-wave-2` and targets `w2-closure`, `w2-closure-generator`
+- Produces: the `explain-wave-2` entry of `subsets` in `docs/marketplace/components.json`; `WAVES[2]` with subset
+  name `explain-wave-2` and targets `w2-closure`, `w2-closure-generator`
   (the component view, `--component-closure … gen-backlog-page --expect …`), `w2-no-backlog-refusal`,
   `w2-page-under-project-root`, `w2-no-foreign-content`, `w2-tray-on-first-page`, `w2-suites-fresh`,
   `w2-home-page-unchanged`, `w2-epic-still-refused`, `w2-g3-still-reads`, `w2-goals-still-reads`,
@@ -414,7 +461,7 @@ task writes the rule and its self-test cases over stand-in inputs, and each late
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
-| 1 | the six red-before targets and `w2-closure-generator` are red today | `--wave 2 --run` at this task's head | each NOT MET for its named reason, none CANNOT RUN |
+| 1 | the six red-before targets and `w2-closure-generator` are red today | `--wave 2 --run` at this task's head, the subset declared | each NOT MET for its named reason (`w2-closure`: the gap `scripts/check-features.py`), none CANNOT RUN |
 | 2 | five regression guards are green today | same | MET |
 | 3 | `w2-home-page-unchanged` needs history | a tree with no `1b995b75` | `NotRun` naming the commit, never MET |
 | 4 | `page_facts` reads all three sets | two pages differing in one summary, one member, one edge | three differences reported |
@@ -430,12 +477,12 @@ task writes the rule and its self-test cases over stand-in inputs, and each late
 
 ### Task 7: Cut E — the generator stops naming the features checker
 
-**Files:** Modify `scripts/gen-backlog-page.py`, its manifest, `docs/marketplace/components.json` (subset
-`explain-wave-2` = wave 1's eight components + `gen-backlog-page` + `check-docs`),
-`.github/workflows/ci.yml` (W-7; W-5 gains `w2-closure`, `w2-closure-generator`).
+**Files:** Modify `scripts/gen-backlog-page.py`, its manifest, `.github/workflows/ci.yml` (W-7; W-5 gains
+`w2-closure`, `w2-closure-generator`).
 
 **Interfaces:**
-- Consumes: `parent_errors(rows, anchors)`, `node_slugs` (exist); Task 6's `w2-closure`, `w2-epic-still-refused`.
+- Consumes: `parent_errors(rows, anchors)`, `node_slugs` (exist); Task 6's `w2-closure`, `w2-epic-still-refused`,
+  and the `explain-wave-2` subset Task 6 declares.
 - Produces: `node_slugs` deleted; `parent_errors(rows: list[dict], anchors: set[str] | None) -> list[str]` — with
   `None` it judges only `part of: backlog` parents. `main` passes `None`. `scripts/check-features.py` →
   `kind_problems` keeps passing its slug set, so the refusal stays on the side that owns the names.
@@ -457,7 +504,7 @@ generator are prose; this task rewords them so the name is gone from the file's 
 
 - [ ] Write cases 1, 2, 4; see 1 and 2 fail. Implement. Move the assertions of the cases that call `node_slugs` to
       `check-features.py`'s suite if it does not already hold them (name each move in the PR: done item 8).
-- [ ] Declare the subset; add W-7 and its pin; extend W-5. Mutation: restore the load (spec's `w2-closure`).
+- [ ] Add W-7 and its pin; extend W-5. Mutation: restore the load (spec's `w2-closure`).
 - [ ] Commit. **Footer.**
 
 **FAILS IF** W-7 prints a `gap:` or `REFUSED:` line, or an unknown `epic:` passes `check-features.py` here.
@@ -511,13 +558,26 @@ never rendered.
 ### Task 9: The three readers read the data file (cut F′)
 
 **Files:** Modify `scripts/check-anchors.py`, `scripts/gen-goals-page.py`, `scripts/check-group-claims.py`,
-their manifests. Each reads the file with `json.load` and takes only its own keys; none imports or names the
-generator afterwards, and none calls `load_page_data` (that would put the generator in each one's closure).
+their manifests. Each reads the file with `json.load` and takes only its own keys; **none imports or reads the
+generator for content** afterwards, and none calls `load_page_data`. The generator's other uses by these readers
+are not content, and each is named with what happens to it (round 1, Claude M4):
+
+| Reader | Use today | After Task 9 |
+|---|---|---|
+| `gen-goals-page.py` → `main` | imports the generator (`_gbp_rows`) to call `publish_rows` | **stays**: publishing the backlog rows is the generator's job, not content |
+| `gen-goals-page.py` → `main` | `CANNOT RUN` when `scripts/gen-backlog-page.py` is missing | **stays** for `publish_rows`; the message stops citing ROOTS/DEPENDS and names the data file for those |
+| `check-group-claims.py` → `_index_words` | imports the generator (`_gbp_idx`) for `INDEX_TITLE`, `INDEX_DEK` | **stays**: these two are the generator's own page vocabulary (the index section every project's page renders), not project content; they are not data-file keys |
+| `check-group-claims.py` | imports the generator (`_gbp`) for `GROUPS` | **goes**: reads `data["groups"]` |
+| `check-anchors.py` → `main` | `CANNOT RUN` when the generator is missing, "so G3 cannot be checked" | **becomes** the refusal for a missing data file; G3 no longer needs the generator |
+
+So the three readers' component closures are expected to keep the generator where a stay above holds, and the
+step after implementation re-measures them.
 
 **Interfaces:**
 - Consumes: `docs/backlog-page.json`'s keys `roots`, `depends`, `groups` (Task 8); Task 6's `w2-g3-still-reads`,
   `w2-goals-still-reads`, `w2-group-claims-still-reads`.
-- Produces: `check-anchors.py`: `_depends_roots(data: dict) -> list[str]`, G3 judged over `data["roots"]` and
+- Produces: `check-anchors.py`: `_depends_roots(data: dict) -> list[tuple[str, str]]` — `(item, root)` pairs,
+  the type it returns today, which `audit`'s `for item, root in _depends_roots(...)` unpacks — G3 judged over `data["roots"]` and
   `data["depends"]`. `gen-goals-page.py`: `parse_roots(data: dict) -> …` with the return type it has today.
   `check-group-claims.py`: `load_groups(path) -> list` reading `data["groups"]`.
 
@@ -531,11 +591,15 @@ generator afterwards, and none calls `load_page_data` (that would put the genera
 | 6 | goals page, file missing | no data file | the refusal it prints today for a missing generator, renamed |
 | 7 | group claims still judged | a group with one open member planted | refused |
 | 8 | group claims, key missing or file missing | each | rc 2 `CANNOT RUN` naming it |
-| 9 | none names the generator | the three files' text | no `gen-backlog-page.py` path used for content |
+| 9 | none reads the generator for content | the three files' text | no read of `ROOTS`, `DEPENDS` or `GROUPS` out of `gen-backlog-page.py` (by text or by import); the uses the table above keeps are the only remaining ones |
 | 10 | suites keep their counts | each `--self-test` | not below 27, 94 and 31 (measured by running each) minus named moves |
 
 - [ ] Behaviours review. Write cases; see 2, 5, 8 fail for the right reason (the spec's point: two of three go
       silently empty today). Implement. Mutations: the spec's "point … at the old location", one per reader.
+- [ ] Re-run `python3 scripts/check-shipping-sets.py --component-closure docs/marketplace/components.json
+      <id> --expect …` for `gen-goals-page` and W-4's wave-1 targets `closure-runner` and `closure-generator`;
+      if any printed set changes, update that `--expect` list to what the command prints and name the change in
+      the PR.
 - [ ] W-5 already requires the three guards; confirm MET. Commit. **Footer.**
 
 **FAILS IF** any reader exits 0 on a data file lacking its key.
@@ -593,12 +657,16 @@ message names the data file, not `GROUPS` in the script), `.github/workflows/ci.
 | 1 | variable set | `EXPLAINER_SERVE_ROOT=<dir>` | the page is under `<dir>`; nothing under `<HOME>/explainers` |
 | 2 | variable unset | this repository, no variable | the path it has today (`~/explainers/backlog-table.html`), computed in a staged `HOME` |
 | 3 | variable names a file | a file path | `served_root`'s refusal, rc 2, nothing written |
-| 4 | variable names a missing directory | a missing path | the same refusal `brief-compose.py` gives; rc 2 |
+| 4 | variable names a missing directory other than the project's own | a missing path, e.g. `<cwd>/docs/explaners` | the same refusal `brief-compose.py` gives; rc 2; nothing created |
+| 4b | variable names the project's own root, not yet created | `<cwd>/docs/explainers` absent in a fresh world | `served_root` returns it (its documented exception, `brief-compose.py` → `served_root` docstring, S6 r1); the generator creates it after the page has built and writes the page there; rc 0 |
 | 5 | `--out` given | explicit `--out` | wins over both |
 | 6 | the hook agrees | hook run with the variable set | it reports the same path the generator wrote |
 | 7 | import has no side effect | import with a bad variable | no exception until `main` |
 
-- [ ] Write cases; see 1, 3, 4, 6 fail. Implement. Mutation: restore `DEFAULT_OUT` (the spec's).
+- [ ] Write cases; see 1, 3, 4, 4b, 6 fail. Implement: `main` makes the returned root only after the page has built,
+      as `brief-compose.py` → `main` does (`out.parent.mkdir(parents=True, exist_ok=True)`) — the
+      refusal stays `served_root`'s; the generator adds no second rule. Mutations: restore `DEFAULT_OUT` (the
+      spec's); drop the `mkdir` (4b goes red).
 - [ ] Commit. **Footer.**
 
 **FAILS IF** any run with the variable set leaves a file at `<HOME>/explainers/backlog-table.html`.
@@ -662,7 +730,10 @@ start (`FileNotFoundError` on `docs/backlog.md`).
 **Interfaces:**
 - Consumes: `not_run`, `report_not_run`, `is_source_repository`, `suite_rc` in `scripts/fixture_git.py` (exist;
   `fixture-git` is a wave-1 component); `load_page_data` (Task 8); `TEMPLATE` (Task 12).
-- Produces: `self_test` returns `suite_rc(passed, ran, not_run_names())`. The 11 real-content cases call
+- Produces: `self_test` prints the NOT RUN line with `k = report_not_run()` just before its summary line and
+  returns `suite_rc(passed, ran, k)` — an int, as `suite_rc(passed: int, ran: int, not_run: int)` requires
+  (round 1: `not_run_names()` returns a tuple, and `() > 0` raises `TypeError`); the names come from
+  `not_run_names()` only where they are printed. The 11 real-content cases call
   `not_run(name, why)` when `is_source_repository(ROOT)` is false, and run unchanged here. The 4 `main RUN` cases
   and the `layout` case build their own world from `SAMPLE` and run everywhere.
 
@@ -675,6 +746,7 @@ start (`FileNotFoundError` on `docs/backlog.md`).
 | 5 | a real-content case that reads the real backlog without the guard | the spec's mutation | fails in the world, is not skipped |
 | 6 | `check-docs.py --self-test` | the staged world | rc 0 (22/22 today, by running it) |
 | 7 | rc 4 without names | a stand-in suite | `w2-suites-fresh` NOT MET |
+| 8 | the rc is computed from a count | `--self-test` here, no case NOT RUN | rc 0 and no `Traceback` (red if a tuple reaches `suite_rc`) |
 
 - [ ] **First, establish the cause** of the 4 `main RUN` failures and the `layout` `StopIteration` by running
       each in the staged tree and reading its traceback; write the cause into the PR. The spec records these
@@ -701,15 +773,15 @@ describe the hook cases' placement are re-read and rewritten), `docs/marketplace
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 1 | hook present | this repository | 5/5 |
-| 2 | hook absent | a tree without `.claude/` | all five FAIL, the two negative cases included (today those two pass vacuously over the `CANNOT RUN:` string) |
+| 2 | hook absent | a tree without `.claude/` | rc 1: all five `[FAIL]`, each line naming the hook's path, the two negative cases included (today those two pass vacuously over the `CANNOT RUN:` string) — the contract `scripts/check-regen-features-hook.py` states in its FAILS IF ("the hook is absent: every case fails, each line naming the hook's path") |
 | 3 | the generator's suite no longer reads the hook | the generator's text | no `regen-backlog-page.sh` |
-| 4 | hook unreadable or its awk program not found | a hook with the program removed | rc 2 `CANNOT RUN` |
+| 4 | hook PRESENT but its awk program not found | a hook copy with the `echo "$OUT" \| awk` line removed | rc 2 `CANNOT RUN` naming the missing line, no case judged (an absent hook is behaviour 2, never this one) |
 
 - [ ] Write the suite with behaviour 2 as a red control; see the two negative cases fail without the hook.
 - [ ] Remove the five from the generator; state the count change in the PR (253 less five, less Task 7's moves).
 - [ ] Add W-6, its pin, the registrations. Commit. **Footer.**
 
-**FAILS IF** any of the five cases passes in a tree without the hook.
+**FAILS IF** any of the five cases passes in a tree without the hook, or the suite exits anything but 1 there.
 
 ---
 
@@ -746,14 +818,23 @@ composes no request itself. It runs outside the staged world, as the instrument'
 | 10 | world directory not empty or inside the repository | `--world` misuse | refused, as wave 1 refuses it |
 | 11 | every done item reported | a full run | seven lines, each MET or NOT MET with its reason |
 
-- [ ] Behaviours review. **First run the driver once in CI's shape** (Node 22, after `npm ci`, outside jest) on
-      the DRAFT PR and record the result in the PR: the spec's round-3 run used jsdom 26.1.0 on Node 20, and
-      Node 22 was not run. `node_modules` is absent from the planning worktree, so nothing here was run.
-- [ ] **If the page's handler cannot run in jsdom under CI's Node:** stop, and apply the spec's named downgrade —
+- [ ] Behaviours review.
+- [ ] **Step 1 — the probe driver.** Create `scripts/explain-tray-drive.mjs` holding only the core the
+      paragraph above describes (load the page with scripts running, bind `fetch`, type, click, wait for
+      `#sentnote`, print the JSON object); no stand-ins, no Python wrapper yet. Commit it alone (round 1, Codex
+      H3: the probe must exist before it can be run).
+- [ ] **Step 2 — run it once in CI's shape** (Node 22, after `npm ci`, outside jest) on the DRAFT PR, against
+      a page built from `TEMPLATE` and served by the wave-1 server, through a temporary CI step that is removed
+      in step 4's commit; record its JSON output in the PR. The spec's round-3 run used jsdom 26.1.0 on Node 20,
+      and Node 22 was not run. `node_modules` is absent from the planning worktree, so nothing here was run.
+      The observation that decides the next step: `posts` holds a `POST` to `/questions` and `sentnote` reads
+      `✓ Sent` (the handler runs), or it does not.
+- [ ] **Step 3 — if step 2 shows the page's handler cannot run in jsdom under CI's Node:** stop, and apply the spec's named downgrade —
       `w2-tray-on-first-page` checks markup and the request shape only, the handler is not driven, and
       `docs/marketplace/wave-2-acceptance.md` says so in its first line. Never replace it with a POST the
       instrument builds. Notify the coordinator; this is a stated bound, not a silent change.
-- [ ] Write cases over stand-ins; see them fail. Implement. Mutations: the spec's three for the tray.
+- [ ] **Step 4.** Write cases over stand-ins; see them fail. Implement `tray_drive` and `WAVES[2].accept`;
+      finish the driver. Mutations: the spec's three for the tray.
 - [ ] W-5 now requires all twelve wave-2 targets. Commit. **Footer.**
 
 **FAILS IF** a required wave-2 target is absent from W-5's list, or the run reports MET for an item it did not
@@ -774,9 +855,14 @@ work landed), `docs/marketplace/inventory.json` only if the re-pricing rule of s
 - Produces: the record (command, whole output, the commit it ran against, Started, Ended, exit code — the table
   `docs/marketplace/wave-1-acceptance.md` uses); two rows, `Cuts E–I` and `Wave 2 component work`, each with
   `measured` and `reconstructed` minutes apart; a third row for coordinator time graded `estimated`; the pooled
-  ratio of Q11-A — (wave-1 component minutes 871 + wave-2 component minutes) ÷ (wave-1 priced minutes 525 +
-  wave-2 priced minutes 390, which is 6.5 h) — with each wave's own ratio beside it, the 579 minutes of wave 1's
-  cuts excluded and said to be, and the pooled figure carrying the weaker grade of its parts.
+  ratio of Q11-A, **wave 2's cuts included because wave 2 priced its own** (spec §8 Q11 option A: "cuts included
+  once wave 2 has priced its own") — (wave-1 component minutes 871 + wave-2 `Cuts E–I` minutes + wave-2 component
+  minutes) ÷ (wave-1 priced minutes 525 + wave-2 cut minutes priced 720, which is 12.0 h + wave-2 component
+  minutes priced 390, which is 6.5 h; 1,635 priced minutes in all). Beside it, each wave's component-only ratio
+  (wave 1: 871 / 525; wave 2: component minutes / 390). The 579 minutes of wave 1's cuts are excluded, because
+  wave 1 never priced them, and the record says so in the line that gives the pooled figure. The pooled figure
+  carries the weaker grade of its parts (`reconstructed`, since wave 1's minutes are). Prerequisite minutes
+  (Tasks 1–4) are in neither side of any ratio.
 
 - [ ] Run the acceptance from a world outside the repository on the merged S7 head; paste the whole output.
 - [ ] Run `python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)"`; commit its whole output, the
@@ -786,7 +872,9 @@ work landed), `docs/marketplace/inventory.json` only if the re-pricing rule of s
 - [ ] Commit. **Footer.**
 
 **FAILS IF** the record is absent or its commit is not an ancestor of the merge; any done item reads NOT MET; the
-run or the checker reports rc 2; either row is absent at this PR's merge; the checker's output is not committed.
+run or the checker reports rc 2; either row is absent at this PR's merge; the checker's output is not committed;
+or the pooled ratio's denominator is not 1,635 minutes (a pool that leaves out wave 2's 720 priced cut minutes is
+not option A).
 
 ---
 
