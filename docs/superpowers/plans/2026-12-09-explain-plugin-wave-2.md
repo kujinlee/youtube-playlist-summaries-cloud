@@ -73,9 +73,11 @@ what was not measured.
   the typed times are used only for a `reconstructed` run). Prerequisite runs go under
   `## Wave 2 prerequisites`; wave runs under `## Wave 2 (backlog page)`. **Both sections, each with the run
   table `Run | Task | Kind | Cites (agent id or review id) | Start | End | Row` and a `Coordinating sessions:`
-  line, are added to `docs/marketplace/spend-log.md` by this plan's own pull request**, which merges before any
-  task is dispatched, so the first dispatch has somewhere to be logged (round 1, Claude M2). Task 4 parses that
-  format; it does not create it.
+  line, are in `docs/marketplace/spend-log.md` on this plan's own branch** (`explain-wave2-plan`), so they merge
+  with the plan and before any task is dispatched; the first dispatch has somewhere to be logged (round 1, Claude
+  M2; round 2, Codex H1 — the round-1 fold had stated this and not done it). Task 4 parses that format; it does
+  not create it. **The coordinator refuses to dispatch Task 1 if `grep -c '^## Wave 2' docs/marketplace/spend-log.md`
+  on `origin/master` prints anything but 2.**
 - **Ticks ride the slice's pull request.** The roadmap box and the backlog row change in the PR of the work they
   describe.
 - **The repository is public. Never read anything under `.claude/plans/`.**
@@ -175,7 +177,7 @@ times; that is expected and is not a defect of Task 4.
 | `.githooks/pre-push`, `docs/process-checklists.md` | call it; rewrite coordinator-fold rule 4 | 1 |
 | `scripts/check-explain-wave1.py`, `scripts/mkt_isolate.py` (+ manifests) | backlog #789's fix | 2 |
 | `scripts/codex-review.py` (+ manifest) | `started_at`, `ended_at` | 3 |
-| `docs/marketplace/spend-log.md` | the two wave-2 sections and their run table | this plan's PR |
+| `docs/marketplace/spend-log.md` | the two wave-2 sections and their run table | this plan's PR (present on its branch) |
 | `scripts/check-spend-log.py` (+ manifest), `docs/backlog.md` | new checker; backlog #788 reworded | 4 |
 | `scripts/check-explain-waves.py` (renamed from `check-explain-wave1.py`; manifest renamed too) | `--wave` | 5, 6, 15 |
 | `scripts/gen-backlog-page.py` (+ manifest) | cuts E, F, G, H, I | 7, 8, 10, 11, 12, 13 |
@@ -330,10 +332,13 @@ clause), or W-1 is absent from the workflow.
 | 5 | format | any run | both match `YYYY-MM-DDTHH:MM:SSZ` |
 | 6 | a refusal before any Codex run carries neither | a refused invocation (an `emit(2, gate_ran=False, refused=True, …)` site, reached before `resolve_candidates()`) | neither key: no run, no span; Task 4 grades such a record `reconstructed` (its behaviour 3) |
 
-- [ ] Write cases 1–6 in the wrapper's `--self-test`; see 1, 2, 5 and 6 fail. Cases 3 and 4 are `regression`
-      (footer item 3): each is proven by a mutation in `verdict_record` — write both keys unconditionally
+- [ ] Write cases 1–6 in the wrapper's `--self-test`; see 1, 2 and 5 fail. Cases 3, 4 and 6 are `regression`
+      (footer item 3; each holds today, because today no record carries either key — round 2, Codex M2): each is
+      proven by a named mutation of the implemented code — in `verdict_record`, write both keys unconditionally
       (3 red), or default `started_at` to the current clock (4 red, since `record-review-verdict.py` builds its
-      record through the same function's defaults).
+      record through the same function's defaults); in `main`, take `started_at` from the clock when the `emit`
+      closure is defined, before the refusal checks, instead of `None` (6 red: a pre-loop refusal then carries a
+      start).
 - [ ] Implement; mutation: drop the argument at `main`'s call (case 1 goes red, spec §7).
 - [ ] `python3 scripts/codex-review.py --self-test` green. Commit. **Footer.**
 
@@ -597,9 +602,11 @@ step after implementation re-measures them.
 - [ ] Behaviours review. Write cases; see 2, 5, 8 fail for the right reason (the spec's point: two of three go
       silently empty today). Implement. Mutations: the spec's "point … at the old location", one per reader.
 - [ ] Re-run `python3 scripts/check-shipping-sets.py --component-closure docs/marketplace/components.json
-      <id> --expect …` for `gen-goals-page` and W-4's wave-1 targets `closure-runner` and `closure-generator`;
-      if any printed set changes, update that `--expect` list to what the command prints and name the change in
-      the PR.
+      <component> --expect …` for the components `gen-goals-page`, `regen-pages` and `gen-features-page`. The
+      last two are the components W-4's wave-1 targets `closure-runner` and `closure-generator` measure
+      (`check-explain-waves.py` → `TARGETS`; a target id given as `<component>` is rc 2 `CANNOT RUN: … is no
+      component` — round 2, Codex M1). If any printed set changes, update that target's `_expect(...)` list in
+      `TARGETS` and its `closure_rule` count to what the command prints, and name the change in the PR.
 - [ ] W-5 already requires the three guards; confirm MET. Commit. **Footer.**
 
 **FAILS IF** any reader exits 0 on a data file lacking its key.
@@ -657,7 +664,7 @@ message names the data file, not `GROUPS` in the script), `.github/workflows/ci.
 | 1 | variable set | `EXPLAINER_SERVE_ROOT=<dir>` | the page is under `<dir>`; nothing under `<HOME>/explainers` |
 | 2 | variable unset | this repository, no variable | the path it has today (`~/explainers/backlog-table.html`), computed in a staged `HOME` |
 | 3 | variable names a file | a file path | `served_root`'s refusal, rc 2, nothing written |
-| 4 | variable names a missing directory other than the project's own | a missing path, e.g. `<cwd>/docs/explaners` | the same refusal `brief-compose.py` gives; rc 2; nothing created |
+| 4 | variable names a missing directory other than the project's own | a missing path `<cwd>/other-pages` (not `<cwd>/docs/explainers`, which is behaviour 4b's exception) | the same refusal `brief-compose.py` gives; rc 2; nothing created |
 | 4b | variable names the project's own root, not yet created | `<cwd>/docs/explainers` absent in a fresh world | `served_root` returns it (its documented exception, `brief-compose.py` → `served_root` docstring, S6 r1); the generator creates it after the page has built and writes the page there; rc 0 |
 | 5 | `--out` given | explicit `--out` | wins over both |
 | 6 | the hook agrees | hook run with the variable set | it reports the same path the generator wrote |
