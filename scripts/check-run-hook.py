@@ -89,7 +89,9 @@ and the text reads it replaced, are deleted; the r1–r3 fixtures that fooled th
   what is read is the timer git would inherit, not how long git runs; (3) time the launcher spends outside git is not
   measured; (4) a kill that is not a timer (a watchdog, a wrapper's own sleep-and-kill) reads as 0, an unarmed call;
   (5) an ignored SIGALRM reads 0, so it is red, though perl's alarm then kills nothing; (6) FLAKES: a call owed and not
-  logged re-runs, up to OBSERVE_TRIES (3), then is CANNOT RUN (exit 2), never a pass; a reading BELOW its bound re-runs
+  logged re-runs, up to OBSERVE_TRIES (3); still short, the timer fake is checked again (short_log): it still logs, so
+  the CODE made fewer calls and the world is RED (PR #724 shards 13/14: a mutant that dropped a call stopped the suite
+  as CANNOT RUN); it no longer logs, so the HARNESS lost them and it is CANNOT RUN (exit 2), never a pass; a reading BELOW its bound re-runs
   too (load only LOWERS a reading), in EVERY timed world, and below it in all 3 runs is red; a reading ABOVE its bound is
   red at once, never re-run — a bound is never widened to fix a flake; no perl is CANNOT RUN. (7) a git that does not
   go through PATH (`command -p git`, `/usr/bin/git`) never runs the fake, so it is not read: only a call that REPLACES an
@@ -873,6 +875,15 @@ def timer_fake_fault(perl: str, fake: Path, log: Path) -> str | None:
     return None
 
 
+def short_log(log: Path, fake: Path, perl: str) -> tuple[list[tuple[int, str]] | None, str | None]:
+    """A world still short of the calls it owes after OBSERVE_TRIES runs: (the last run's calls, None) when the timer
+    fake still logs (the CODE made fewer calls, so the world's want_calls comparison is red), else (None, why) — the
+    HARNESS lost them, CANNOT RUN. Reads `log` before timer_fake_fault overwrites it."""
+    seen = read_calls(log)
+    fault = timer_fake_fault(perl, fake, log)
+    return (None, fault) if fault is not None else (seen, None)
+
+
 CI_ROUTE_HOOK = "ci-capacity-post.sh"
 
 
@@ -932,7 +943,8 @@ class Case:
     want_err_lines: int | None = None   # backlog #811 Task 5 r1 fold: how many lines stderr holds, exactly
     no_call_log: Path | None = None     # backlog #829 r2 fold R2-CX-M1: a file a PATH shim writes on ANY call; must stay absent
     # land-1208 Phase 6: the launcher git calls this route OWES, in order, each "registry" (`worktree list`) or "clean";
-    # observed through the timer fake (observe_calls: a short log re-runs, then CANNOT RUN). None: not counted, though
+    # observed through the timer fake (observe_calls: a short log re-runs, then is RED while the fake still logs and
+    # CANNOT RUN only when it does not — short_log). None: not counted, though
     # every call it makes is still held to its bound (call_faults), in every world that names no PATH of its own.
     want_calls: tuple[str, ...] | None = None
 
@@ -1380,9 +1392,12 @@ def run_worlds(w: World, markers: Path, only: frozenset[str] | None = None) -> l
         if timed:
             calls, runs, r = observe_calls(run, log, len(c.want_calls or ()))
             if calls is None:
-                out.append((c.name, (f"{CANNOT_RUN_MARK} the route owes {len(c.want_calls)} git call(s) and "
-                                     f"{OBSERVE_TRIES} runs logged fewer",), (c.want_rc, c.want_ran)))
-                continue
+                calls, fault = short_log(log, w.paths["fakebin-timer"] / "git", find_perl())
+                if calls is None:
+                    out.append((c.name, (f"{CANNOT_RUN_MARK} the route owes {len(c.want_calls)} git call(s), "
+                                         f"{OBSERVE_TRIES} runs logged fewer and the timer fake no longer logs: {fault}",),
+                                (c.want_rc, c.want_ran)))
+                    continue
         else:
             r, calls = run(), []
         got, want = (r.rc, r.ran), (c.want_rc, c.want_ran)
@@ -1836,8 +1851,8 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
     results = run_worlds(w, markers)
     lost = cannot_run_names(results)
     if lost:
-        raise CannotRun(f"the timer fake logged fewer git calls than the route owes, {OBSERVE_TRIES} runs each, in "
-                        f"{sorted(lost)}")
+        raise CannotRun(f"the timer fake logged fewer git calls than the route owes, {OBSERVE_TRIES} runs each, and "
+                        f"then no longer logged at all (a harness fault), in {sorted(lost)}")
     rows.extend(results)
     # land-1208 fixture variation: cannot_run_names at a second input — only a world whose FIRST observation is the
     # CANNOT RUN mark is lost; a red world, a world with no observation and a mark later in the tuple are not.
@@ -1872,6 +1887,19 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
                                                                          w.paths["fakebin-timer"] / "git",
                                                                          w.paths["gitlog"]) or ""),
                  True))
+    # PR #724 shards 13/14: a short log after every re-run is the CODE's (red) while the fake still logs, and the
+    # HARNESS's (CANNOT RUN) only when it does not — at two inputs, the real fake and the silent one, each given a log
+    # holding one call (the real fake's own log, which its check overwrites), so the calls returned are the ones read
+    # BEFORE that check.
+    w.paths["gitlog"].write_text("5\tstatus\n")
+    healthy = short_log(w.paths["gitlog"], w.paths["fakebin-timer"] / "git", rperl)
+    shlog = x / "short-log.log"
+    shlog.write_text("5\tstatus\n")
+    silent_short = short_log(shlog, silent, rperl)
+    rows.append(("PR #724: a short log with a fake that still logs returns its calls (red, not CANNOT RUN); with a fake "
+                 "that never logs it is None and a named fault (CANNOT RUN)",
+                 (healthy, silent_short[0], "did not log the alarm perl armed" in (silent_short[1] or "")),
+                 (([(5, "status")], None), None, True)))
     # A missing perl is CANNOT RUN (find_perl at an empty PATH), and its control: perl on the real PATH is found.
     (x / "no-perl").mkdir(exist_ok=True)
     try:

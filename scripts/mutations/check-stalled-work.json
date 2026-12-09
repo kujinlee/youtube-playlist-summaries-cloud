@@ -178,7 +178,7 @@
       ]
     ],
     "expect": [
-      "hook_block: nothing stalled adds NOTHING to context"
+      "hook_block: nothing stalled and no note adds NOTHING to context"
     ]
   },
   {
