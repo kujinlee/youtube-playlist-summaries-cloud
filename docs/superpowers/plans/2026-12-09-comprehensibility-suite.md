@@ -56,9 +56,9 @@ settles: backlog #813 (three items) — see *How the filed findings are settled*
   (spec §5). Their sentences are spec §2's question column, copied verbatim.
 - **`goal-tree.consolidate` is the canon** for what references a row (spec §6.1). No task changes it or `identity`,
   `_item`, `needs_from_asks`, `needs_from_ledger`, `needs_from_backlog`.
-- **The composer changes only where Tasks 8 and 9 say.** A call that passes `--out` and a fragment with no type
-  declaration (the four generators, `ask_answerer.compose_with_brief_compose`, `--reship-seed`) writes the bytes
-  it writes today — including a page with decision cards: Task 9's send gate is spliced into `DECISION_JS` only
+- **The composer changes only where Tasks 8 and 9 say.** A call that composes an untyped fragment with `--out` and
+  the caller's explicit `--untyped generator|recompose` (the four generators, `ask_answerer.compose_with_brief_compose`;
+  Task 8, R2-CX-H1), and `--reship-seed`, writes the bytes it writes today — including a page with decision cards: Task 9's send gate is spliced into `DECISION_JS` only
   for a typed walkthrough, and its marker is replaced by the empty string otherwise.
 - **No legacy page is rewritten** except the seven Task 10 pages.
 - **A quote is never rewritten:** owner request lines in `docs/goal-threads.md` keep their words.
@@ -333,18 +333,27 @@ heading. A group with no item and not in `groups_not_read` says *nothing*; one i
 - Input — ONE parser. `read_asks` returns OPEN asks only (`_judge_asks` skips any `answered(text)`), so
   `check-ask-store.py` gains `read_answered_asks(directory: pathlib.Path) -> tuple[list[dict], list[str]]`: the
   same listing and the same `_judge_asks`, given a `want="answered"` argument (default `"open"`, so `read_asks`
-  and its callers are unchanged) that keeps the answered asks and skips the open ones. Same dict shape.
+  and its callers are unchanged) that keeps the answered asks and skips the open ones. Same dict shape, plus ONE
+  key for answered asks only: `asked` — the body lines BEFORE the answer line (R2-CX-M2: `body` is every line after
+  the heading, the answer included). The boundary has ONE definition: `answered` is refactored onto a new
+  `answer_line(text) -> int | None` (the index of the first unfenced `## Answer` line, the rule `answered` applies
+  today), `answered(text)` becoming `answer_line(text) is not None`; `asked` is cut at that index.
 - Rows — none are re-read. The items `needs_from_backlog` already built are exactly the rows for which
   `needs_owner` is true, each carrying `row` (the shape `consolidate`'s cases build: `dict(_item(…), row=5)`).
 - Produces: `answered_waits(asks: list[dict], items: list[dict]) -> dict[int, list[str]]` — PURE: row number to
-  the stems of the answered asks whose `identity(question + body)` names that row, over the TOP-LEVEL items with a
+  the stems of the answered asks whose `identity(question + "\n" + asked)` names that row — never `body`, so an
+  answer that mentions another row cannot make the declared identity ambiguous (R2-CX-M2), over the TOP-LEVEL items with a
   `row` key. Its caller sets `item["answered_by"] = stems` — a NEW key, never `flag` (`flag` stays
   `settled_in_prose`'s and the "may already be answered by" note's). `_item_line` and `needs_html` draw it after
   any flag: `⚠ answered in <stem> — if so, write NEEDS-OWNER answered`.
 - Call site: in the NEEDS YOU assembly, immediately after `src["needs"] = consolidate(needs)`, inside a `try`:
   `read_answered_asks(root / ASKS_REL)`; its problems that the open read did not already name (string equality),
-  or its exception (`answered asks NOT READ (<type>: <why>)`), are appended to `errors["asks"]` with the
-  `— NOT READ` suffix. Unreadable is NOT READ, never "nothing flagged".
+  or its exception (`answered asks NOT READ (<type>: <why>)`), are collected into `extra`. R2-CX-H2: the open
+  read sets `errors["asks"]` ONLY when it has problems (`if problems: errors["asks"] = …` in the NEEDS YOU
+  assembly), so the key is normally ABSENT and an append would raise `KeyError`. When `extra` is non-empty:
+  `prior = errors.get("asks")`; `errors["asks"] = "; ".join(([prior.removesuffix(" — NOT READ")] if prior else [])
+  + extra) + " — NOT READ"` — one suffix, the open read's message kept. Unreadable is NOT READ, never "nothing
+  flagged".
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
@@ -352,18 +361,22 @@ heading. A group with no item and not in `groups_not_read` says *nothing*; one i
 | 6.2 | marked answered, the row and its mark go | 6.1's world, the row's marker followed by `answered` | no item for row 5 |
 | 6.3 | no identity, or another row, marks nothing | the ask with no token; then with `decision: backlog #6` | no `answered_by` |
 | 6.4 | both marks are drawn | 6.1 plus the row's status saying `DECIDED` after its marker | `flag` (settled) AND `answered_by` both on the page |
-| 6.5 | an unreadable answered read is NOT READ | `read_answered_asks` raises | `needs_not_read` has an `asks:` line naming `answered asks`; `needs_state` is `not-read` |
+| 6.5 | an unreadable answered read is NOT READ, whether or not the open read had problems (R2-CX-H2) | (a) a clean `docs/asks/` (the open read has NO problems, so `errors` has no `asks` key) and `read_answered_asks` raises; (b) the open read with one problem AND `read_answered_asks` raising | (a) collection completes (no `KeyError`); `needs_not_read` has an `asks:` line naming `answered asks`; `needs_state` is `not-read`. (b) ONE `asks:` line holding both messages and exactly one `— NOT READ`. (a) is RED against the round-1 draft's append |
 | 6.6 | the two readers split one directory | `check-ask-store.py` suite: one open, one answered ask | `read_asks` → the open; `read_answered_asks` → the answered |
+| 6.6b | `asked` stops at the answer line, by `answered`'s own rule | `check-ask-store.py` suite: `# Q?\nwhy\n## Answer\nyes\n`; then a body with a FENCED `## Answer` before the real one | `asked == "why"`; then `asked` holds the fenced block |
+| 6.7 | an answer that names another row does not unmark the asked one (R2-CX-M2) | 6.1's world, the ask's answer adding the line `decision: backlog #6 is the follow-up` | row 5's item has `answered_by == [stem]`. RED against `identity(question + body)` (two tokens → `None`) |
 
-- [ ] **Step 1: Write the failing cases** 6.1–6.5 in `goal-tree.py`, 6.6 in `check-ask-store.py`. Run both
+- [ ] **Step 1: Write the failing cases** 6.1–6.5 and 6.7 in `goal-tree.py`, 6.6 and 6.6b in `check-ask-store.py`. Run both
   suites. Expected: FAIL.
 - [ ] **Step 2: Implement**; the marked row stays in *waiting until picked* (it is still waiting by its own
   text; the mark is what the reader acts on).
 - [ ] **Step 3: Edit the skill step.** Run `python3 scripts/check-ask-store.py --self-test` and the goal-tree suite.
-- [ ] **Step 4: Add 4 mutations:** in `check-ask-store.json`, `want` ignored (the answered reader returns open
-  asks) expecting 6.6; in `goal-tree.json`, the row not compared (any answered ask marks every row) expecting
-  6.3, `answered_by` not drawn expecting 6.1, the answered read's exception swallowed expecting 6.5. Pins
-  `check-ask-store.py` **55**, `goal-tree.py` 709 + 3 = **712**; sweep each script. Commit: `Goal tree: an
+- [ ] **Step 4: Add 7 mutations:** in `check-ask-store.json` (2), `want` ignored (the answered reader returns open
+  asks) expecting 6.6, `asked` cut ignoring the fence (`answer_line` bypassed for a raw `## Answer` search)
+  expecting 6.6b; in `goal-tree.json` (5), the row not compared (any answered ask marks every row) expecting
+  6.3, `answered_by` not drawn expecting 6.1, the answered read's exception swallowed expecting 6.5, the open
+  read's message overwritten instead of kept expecting 6.5(b), `body` read instead of `asked` expecting 6.7. Pins
+  `check-ask-store.py` 54 + 2 = **56**, `goal-tree.py` 709 + 5 = **714**; sweep each script. Commit: `Goal tree: an
   answered ask whose row still waits is marked; the skill writes both`.
 
 **FAILS IF:** an answered ask references a row that still waits on the owner and the page does not say so.
@@ -416,26 +429,45 @@ already blocking, so the owner is looking at it).
 **Files:**
 - Modify: `scripts/brief-compose.py` (`main`, and where `compose` builds the head), its manifest and pin
 - Modify: `.agents/skills/shared/explainer-delivery.md` (the one place the delivery loop is described)
+- Modify (R2-CX-H1 — each passes `--untyped`, no other change): `scripts/goal-tree.py` (where it builds the composer
+  `cmd`, and its suite's direct `brief-compose.py` call), `scripts/gen-backlog-page.py`, `scripts/gen-features-page.py`,
+  `scripts/gen-goals-page.py` (each where it runs `brief-compose.py`), `scripts/ask_answerer.py`
+  (`compose_with_brief_compose`, and its end-to-end fixture's `brief-compose.py` call)
+- Modify (R2-CO-1): `scripts/check-explain-wave1.py` (`FIRST_FRAGMENT` gains `<meta name="page-type"
+  content="topic">` — it composes with NO `--out`, so the untyped refusal would otherwise red Target 16 and the
+  acceptance script; both find the page by the suffix `first-page.html`, which `<date>-topic-first-page.html` keeps)
 
 **Interfaces:**
 - Consumes: `page_type`, `walks`, `TYPE_META`, `WALKS_META`, `HAND_TYPES` (Task 7).
 - Produces: a composed page whose `<head>` carries the fragment's `page-type` meta, and its `walks` meta, exactly
   once each; the default name `<date>-<type>-<slug>.html`.
 
-Decisions: there is NO `--type` flag — the fragment is the one declaration. With no `--out`, an untyped fragment
-is REFUSED (exit 2, naming the two types and the meta line to add), so a new page cannot be composed with no type.
-With `--out`, an untyped fragment composes exactly as today. A `walkthrough` fragment must also declare `walks`,
-naming a file that exists under `docs/` of the repository; a `topic` fragment must not declare `walks`.
+Decisions: there is NO `--type` flag — the fragment is the one declaration. An untyped fragment is REFUSED (exit
+2, naming the two types and the meta line to add) whatever `--out` says, UNLESS the caller passes
+`--untyped generator` or `--untyped recompose` together with `--out`; then it composes exactly as today. A
+`walkthrough` fragment must also declare `walks`, naming a file that exists under `docs/` of the repository; a
+`topic` fragment must not declare `walks`.
 
-- **The `--out` exemption is a BOUND, traced to Q4-A (R1-CL-M3).** Spec §5 Q4-A is about a new *hand-written*
-  page, and the delivery loop composes hand-written pages with NO `--out` (`explainer-delivery.md`, the compose
-  command). `--out` is the channel of the generators, `ask_answerer.compose_with_brief_compose` and recompose. The
-  reviewer's alternative — refuse an untyped `--out` when no file exists at the path — was measured and rejected:
-  every generator's own self-test composes with `--out` into a fresh temporary path (e.g. `gen-backlog-page.py`'s
-  `sys.argv = ["gen-backlog-page.py", "--out", str(out)]`), and `ask_answerer` composes each ask page with `--out`,
-  so the rule would refuse them all or need a per-caller exemption. What still catches the case: a hand-written
-  page composed with `--out` into `docs/explainers/` and committed is an untyped NEW tracked page, which Task 11
-  fails (11.3). NOT caught: such a page written outside the repository (`~/explainers`, another project's root).
+- **Who may compose an untyped fragment (R2-CX-H1; round 1's rejection of R1-CL-M3 was WRONG).** The spec's words,
+  §5: *"A new hand-written page is given its type when it is composed, and nothing else the composer does today
+  changes. FAILS IF a new page is composed with no type, or the composer's own suite or any generator's composed
+  page changes otherwise."* It is a DECIDED clause, and §5's BOUND list does not name it, so the round-1 draft's
+  "`--out` exemption is a BOUND" accepted a hole the spec gates: a hand-written page composed with `--out` outside
+  the repository composed untyped. Round 1's measurement still stands against the reviewer's proposed RULE (no
+  file at the path): every generator's self-test composes with `--out` into a fresh temporary path. So the
+  distinction is made by the CALLER, explicitly, never inferred from the path: `--untyped
+  {generator,recompose}` (argparse `choices`). `generator`: `goal-tree.py`, `gen-backlog-page.py`,
+  `gen-features-page.py`, `gen-goals-page.py`. `recompose`: `ask_answerer.compose_with_brief_compose`, which
+  recomposes an EXISTING page (legacy or typed) into a temporary folder. Refused, exit 2, no file: `--untyped`
+  without `--out` (a default-named page is a new hand-written page by construction); `--untyped` with a typed
+  fragment (two answers to one question). `--reship-seed` writes `seed_now`, never a fragment, and is outside the
+  check. **Bytes:** the flag changes no composed byte (8.8). The composer's suite gains the flag on each untyped
+  `--out` call (enumerate them: `grep -n "main(\[" scripts/brief-compose.py | grep -- --out`) — an argv token
+  declaring what is composed, read as part of "given its type", never a change to a composed page. **Residue,
+  stated:** a hand-written compose that writes `--untyped generator` on its own command line passes — a declared
+  lie, visible in the command; if committed, Task 11 still fails it (11.3). A caller missing the flag is red at
+  once: `regen-pages.py --self-test` composes each generator's page, and `ask_answerer.py`'s end-to-end case
+  composes through the real composer (Step 3).
 - **Which repository `walks` names a file in (R1-CL-M4):** `page_markup.walk_repo(<served root>, <cwd>)`, the
   served root being `brief-compose`'s own served-root reading (`EXPLAINER_SERVE_ROOT`, else `~/explainers`). So a
   page for another project, served from `<project>/docs/explainers`, resolves `walks` against `<project>`; a page
@@ -455,23 +487,29 @@ naming a file that exists under `docs/` of the repository; a `topic` fragment mu
 | 8.5 | two declarations are refused | fragment with both types | exit 2, both named, no file written |
 | 8.6 | an unknown type is refused | `page-type` `brief` | exit 2, no file written |
 | 8.7 | no type and no `--out` is refused | untyped fragment | exit 2; the message names the meta line |
-| 8.8 | no type with `--out` is byte-identical to today | the suite's existing `--out` fixtures | unchanged bytes |
+| 8.8 | no type with `--out` and `--untyped generator` is byte-identical to today | the suite's existing `--out` fixtures, each given the flag | unchanged bytes |
 | 8.9 | `--reship-seed` is unchanged | the existing case | `seed_now` bytes, as today |
 | 8.10 | a walkthrough with no `walks`, or a missing file, is refused | two fragments | exit 2 each |
 | 8.11 | `walks` resolves against the served project | two fixture repositories, each with `docs/superpowers/specs/x.md`, only the second's served root set; the file then deleted from the second only | composes; then exit 2 naming the second's path (the first's copy does not satisfy it) |
 | 8.12 | a fragment declaring one type twice in two places is refused | `page-type walkthrough` in the head and `page-type topic` after `</style>` | exit 2, both named, no file written |
+| 8.13 | a new hand-written page composed with `--out` and no type is refused (R2-CX-H1) | untyped fragment, `--out <tmp>/2026-12-09-x.html` in a temporary directory outside any repository, NO `--untyped`; then the same with `--untyped recompose` | exit 2, the message names the meta line, no file written; then exit 0 and the page written. RED against the round-1 draft (untyped + `--out` composed) |
+| 8.14 | `--untyped` is honoured only where it means something | untyped fragment with `--untyped generator` and no `--out`; a TYPED fragment with `--untyped generator --out <tmp>/x.html`; `--untyped other` | exit 2 each, no file written |
 
-- [ ] **Step 1: Write the failing cases** 8.1–8.12. The suite's `rootcase` and `first` cases compose with no
+- [ ] **Step 1: Write the failing cases** 8.1–8.14. The suite's `rootcase` and `first` cases compose with no
   `--out`: give their fragments the `topic` declaration and assert `-topic-` (the one permitted change to
-  existing cases — backlog #813 item 2). Run `python3 scripts/brief-compose.py --self-test`. Expected: FAIL.
-- [ ] **Step 2: Implement.** **Step 3: Run** the suite, then each generator's composed page through `python3
-  scripts/regen-pages.py --self-test`. Expected: PASS, no generator case changed.
+  existing cases' fragments — backlog #813 item 2); each untyped `--out` case gains `--untyped generator` (R2-CX-H1). Run `python3 scripts/brief-compose.py --self-test`. Expected: FAIL.
+- [ ] **Step 2: Implement**, then add `--untyped generator` to the four generators' composer calls and `--untyped
+  recompose` to `ask_answerer`'s two, and the `topic` meta to `check-explain-wave1.FIRST_FRAGMENT`. **Step 3: Run**
+  the suite, then each generator's composed page through `python3 scripts/regen-pages.py --self-test`, then the
+  suites of `ask_answerer.py`, `goal-tree.py`, `gen-backlog-page.py` and `check-explain-wave1.py`, and the anchor
+  resolve over ALL manifests (six manifested scripts were edited). Expected: PASS, no generator case changed.
 - [ ] **Step 4: Edit `explainer-delivery.md`:** the fragment's first lines carry the type (and, for a
   walkthrough, the walked document); the compose command's default name. Run `python3
   scripts/check-explainer-delivery.py`.
-- [ ] **Step 5: Add 5 mutations** (the untyped refusal dropped; the name ignores the type; `compose`
-  adding a `page-type` meta of its own; `walks` not required; `walks` checked against the cwd instead of `walk_repo`) expecting 8.7, 8.1,
-  8.4, 8.10, 8.11; pin `brief-compose.py` at **155**; sweep.
+- [ ] **Step 5: Add 7 mutations** (the untyped refusal dropped; the name ignores the type; `compose`
+  adding a `page-type` meta of its own; `walks` not required; `walks` checked against the cwd instead of `walk_repo`;
+  `--out` alone admits an untyped fragment — the round-1 rule; `--untyped` honoured without `--out`) expecting 8.7,
+  8.1, 8.4, 8.10, 8.11, 8.13, 8.14; pin `brief-compose.py` at 150 + 7 = **157**; sweep.
 - [ ] **Step 6: Commit:** `Composer: a page takes its type from its fragment; walkthrough is a type (Q4-A)`.
 
 **FAILS IF:** spec §5 *owned by the Q4-A work* and §6.2 Q4-A; 8.8 or 8.9 is red.
@@ -543,12 +581,24 @@ the server):
 | 9.11 | an obsolete document is closed, not approved (R1-CL-L3) | ONE file at two values: `**Status:** ⛔ obsolete — superseded …; APPROVED by the owner 2026-11-02`; then the marker `🟠 current` | `obsolete <path>`; then `approved 2026-11-02 <path>` |
 | 9.12 | the verdict reads the served project's document (R1-CL-M4) | `REPO` = fixture A, served root = `<B>/docs/explainers`; A and B each hold `docs/superpowers/specs/x.md`, A's approved, B's open | `open docs/superpowers/specs/x.md` (B's) |
 | 9.13 | a failed verdict fetch is NOT READ, never silence | the 9.8 stub with `fail=True` | `exApproval == 'unread'`; the warning banner names `the server did not answer` |
-| 9.14 | no answer is sent before the verdict, or after an approved one (R1-CX-H2, R1-CL-M2) | `brief-compose.py` suite, its `page()` harness (it records every `fetch` in `posts`), a page composed from a `walkthrough` fragment with one card: click with `exApproval` unset; set `'approved'`, click every button the box offers, then `✎ Other…` and submit | `posts` empty throughout; the box shows the checking text, then `closed — the document is approved` |
+| 9.14 | no answer is sent before the verdict, or after an approved one (R1-CX-H2, R1-CL-M2) | `brief-compose.py` suite, the EXTENDED `page()` harness (below — R2-CX-M1), running the script extracted from a page composed from a `walkthrough` fragment with one card: click with `exApproval` unset; set `'approved'`, click every button the box offers, then `✎ Other…` and submit | `posts` empty throughout; the box shows the checking text, then `closed — the document is approved` |
 | 9.15 | an open verdict sends, including one that arrives late | 9.14's page: click with `exApproval` unset (no post), then set `'open'` and click again; then `'unread'` and click | 0, then 1, then 2 posts |
-| 9.16 | an untyped page carries no gate | the same card in an untyped fragment, `--out` | `exApproval` unset, click → 1 post; the page's `DECISION_JS` text equals today's `DECISION_JS` with the marker removed |
+| 9.16 | an untyped page carries no gate | the same card in an untyped fragment, `--out --untyped generator`, its script extracted the same way | `exApproval` unset, click → 1 post; the extracted script equals today's `DECISION_JS` with the marker removed |
+| 9.17 | the walkthrough's script is the one under test (negative control, R2-CX-M1) | 9.14's script with the `WALK_GATE_JS` text removed (the splice undone), through the same harness | the pre-verdict click POSTs (1 post) — the case asserts that, so 9.14 cannot pass on a script that has no gate |
+
+**The harness for 9.14–9.17 (R2-CX-M1: today's `page(protocol, kids, store, status, tray)` runs the RAW `DECISION_JS`
+from `process.argv[2]` in a context it keeps local, so it can neither run a composed page's spliced script nor set
+`exApproval`).** Two changes, in the `_harness` text of `brief-compose.py`'s suite: (1) `page` takes an optional
+`script` (default the argv[2] source) and runs THAT in its `vm.runInNewContext`; (2) it returns `verdict: v => {
+ctx.exApproval = v; }` beside `posts`, so `globalThis.exApproval` inside the script is what the case set (a
+contextified object is the script's global). The Python side composes each fixture with `compose` (or `main`
+into a temporary `--out`), extracts the ONE `<script>` element whose text starts with `DECISION_JS`'s text up
+to `/*EX-WALK-GATE*/` — zero or two such elements fail the case, never skip it — and writes it to a file the
+harness reads by path. `node` absent is the existing `buttons: CANNOT RUN` failure, never a pass.
+
 
 - [ ] **Step 1: Write the failing cases** 9.1–9.4 in `check-goal-status.py`; 9.5–9.13 in `explainer-serve.py`;
-  9.14–9.16 in `brief-compose.py`. Run the three suites. Expected: FAIL.
+  9.14–9.17 in `brief-compose.py`. Run the three suites. Expected: FAIL.
 - [ ] **Step 2: Implement** `approval`, then `approval_verdict` and the route (the server loads the gate file by
   path; it does not restate the regex), then `RELOAD_JS`, then the marker and `WALK_GATE_JS`.
 - [ ] **Step 3: Run** the three suites. Expected: PASS; 8.8 and 8.9 still green (bytes).
@@ -560,9 +610,10 @@ the server):
   non-walkthrough is read → 9.7; a Status with no state answers `open` → 9.10; the obsolete test dropped → 9.11;
   `walk_repo` replaced by `REPO` → 9.12; the client ignores `approved` → 9.8; the client closes cards on `open` →
   9.8; a failed fetch leaves `exApproval` unset → 9.13. `brief-compose.json` (2): the gate's `'open'` test
-  inverted (sends while undefined) → 9.14; the marker replaced by the empty string for a walkthrough → 9.14.
-  Pins: `check-goal-status.py` 17 + 2 = **19**, `explainer-serve.py` 257 + 8 = **265**, `brief-compose.py` 155 + 2
-  = **157**. Sweep each script on its own.
+  inverted (sends while undefined, refuses a late `'open'`) → 9.14 and 9.15; the marker replaced by the empty
+  string for a walkthrough → 9.14 (a pre-verdict POST appears).
+  Pins: `check-goal-status.py` 17 + 2 = **19**, `explainer-serve.py` 257 + 8 = **265**, `brief-compose.py` 157 + 2
+  = **159**. Sweep each script on its own.
 - [ ] **Step 6: Commit:** `Walkthrough pages show APPROVED and refuse answers at the send, read from the Status line`.
 
 **FAILS IF:** a typed walkthrough whose document's Status paragraph carries the approval sentence is served with
@@ -774,7 +825,8 @@ inventory of the pages; an owner for them and a historical banner are still open
 **Decisions this plan made that the spec left open** — each is restated where it bites:
 1. Groups are the section's top level; decision/action becomes a word on each item (Task 5).
 2. A needs-you document is *blocking now* and its source is every living spec AND plan (Tasks 4, 5).
-3. The type is declared in the fragment; there is no flag; the untyped default name is refused, not kept (Task 8).
+3. The type is declared in the fragment; there is no `--type` flag; an untyped fragment is refused unless its caller
+   declares itself a generator or a recompose with `--untyped` and `--out` (Task 8, R2-CX-H1).
 4. Approval is read at view time by the server, in one fixed sentence form (Task 9).
 5. The legacy list is a file under `scripts/`, compared at the fork point (Task 11).
 6. The section check reads built pages and is not run in CI (Tasks 12, 13).
