@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 736 cases
+    python3 scripts/goal-tree.py --self-test                 # 745 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -135,8 +135,9 @@ BACKLOG_REL = "docs/backlog.md"
 NEEDS_OWNER = "NEEDS-OWNER"
 # backlog #389: the work-lines page's job lives here now, and a frozen record of it is at this url.
 WORK_LINES_ARCHIVE = "/work-lines-archive"
-# The three sources of the NEEDS YOU list; "nothing waits on you" is said only when ALL were read.
-NEEDS_SOURCES = ("asks", "ledger", "backlog")
+# The four sources of the NEEDS YOU list; "nothing waits on you" is said only when ALL were read. comprehensibility-suite
+# Task 4: `documents` — a spec or plan whose Status says `status: needs-you` (`needs_from_documents`).
+NEEDS_SOURCES = ("asks", "ledger", "backlog", "documents")
 DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goal-tree.html"
 RELATIONS = ("fix", "blocker", "bookkeeping", "side")
 OPEN_LIMIT = 100
@@ -251,6 +252,9 @@ _SIBLING_MEMO: dict | None = None
 # ⛔ goal node tree Task 3: the `## GOAL` heading and the request-line grammar live in `check-features.py`
 # (G9 reads them there to check a `done:` line). These are ALIASES — one rule, one place, never a copy.
 _CHECK_FEATURES = _sibling("check-features")
+# comprehensibility-suite Task 4: the ONE Status grammar (`living_documents`, `STATUS_LINE`, `HEAD_LINES`) and the ONE
+# negation rule (`NEGATED`) — loaded the way `_CHECK_FEATURES` is, never a second parser.
+_CHECK_GOAL_STATUS = _sibling("check-goal-status")
 GOAL_RE = _CHECK_FEATURES.GOAL_HEADING
 REQUEST_RE = _CHECK_FEATURES.REQUEST
 # ⛔ The optional ` · also <slug>, <slug>` field (goal node tree Task 14) is check-features' `ALSO_FIELD`, never a copy:
@@ -1684,7 +1688,7 @@ def needs_owner(row: dict) -> bool:
 #     the Phase 6 review (docs/reviews/architecture-review-2026-11-06-needs-owner-settled.md) removed it; that
 #     class moves to a PR-time diff check, filed as its own backlog row. Nothing here reads git history.
 SETTLED_WORDS = re.compile(r"\bDECIDED\b|\banswered by the owner\b")
-NEGATED = re.compile(r"\b(?:not|never)(?:\s+yet)?\s*$", re.I)
+NEGATED = _CHECK_GOAL_STATUS.NEGATED   # comprehensibility-suite Task 4: moved there verbatim, one object
 SETTLED_REMEDY = "if so, write `NEEDS-OWNER answered`"
 
 
@@ -2105,6 +2109,51 @@ def asks_with_copies(root_items: list[dict], copies: dict) -> list[dict]:
     return out
 
 
+# comprehensibility-suite Task 4 (R1-CX-M2): a MALFORMED Status that still names the owner's wait, in any spelling.
+NEEDS_WORDS = re.compile(r"needs[\s_-]*you", re.I)
+
+
+def needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]:
+    """(items, problems). comprehensibility-suite Task 4: one `decision` item per living spec or plan whose Status
+    parses as `needs-you` (`check-goal-status.living_documents`, the ONE Status grammar — never a second parser).
+    No identity: a document declares no `(row, kind)`, so it never merges (an open ask about it stays a second item).
+
+    The text is the document's first `# ` line (`living_documents` returns no heading, so the file is read once
+    more for it — a heading read, not a second Status parse), else the file's name.
+
+    PROBLEMS (the caller makes the source NOT READ): `living_documents` raising (caught HERE — the whole NEEDS YOU
+    block must not fall), a needs-you file that cannot be re-read, and a MALFORMED Status (state None with a `why`)
+    whose `**Status:**` text, over the first `HEAD_LINES`, names the owner's wait (`NEEDS_WORDS`). A malformed Status
+    that does not (`**Status:** Approved` — a different field under the same name) is not a problem.
+    ⚠ BOUND: a malformed needs-you declaration written in OTHER words is missed."""
+    cgs = _CHECK_GOAL_STATUS
+    try:
+        docs = cgs.living_documents(repo)
+    except ValueError as exc:
+        return [], [f"the specs and plans NOT READ ({_SS.clean(exc, 160)})"]
+    items: list[dict] = []
+    problems: list[str] = []
+    for d in docs:
+        state, why = d.get("state"), d.get("why")
+        if state != "needs-you" and not (state is None and why):
+            continue
+        try:
+            text = (repo / d["rel"]).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            problems.append(f"{d['rel']} could not be re-read ({type(exc).__name__}: {_SS.clean(exc, 120)})")
+            continue
+        if state is None:
+            m = cgs.STATUS_LINE.search("\n".join(text.splitlines()[:cgs.HEAD_LINES]))
+            if m and NEEDS_WORDS.search(m.group(1)):
+                problems.append(f"{d['rel']}: its Status names the owner's wait but does not parse "
+                                f"({_SS.clean(why, 160)})")
+            continue
+        head = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), "")
+        items.append(_item("decision", "documents", d["name"], f"/src/{d['rel']}",
+                           _SS.clean(head, 160) if head else d["name"]))
+    return items, problems
+
+
 def needs_from_ledger(entries: list[dict]) -> list[dict]:
     """In-flight entries marked `WAITS-ON-OWNER:` — session-state's own predicate, not a copy. A
     following `ACTION:` makes it an action rather than a decision."""
@@ -2427,6 +2476,15 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     if problems:
         errors["asks"] = "; ".join(problems) + " — NOT READ"
     needs += needs_from_ledger(src["ledger"])
+    # comprehensibility-suite Task 4: a spec or plan whose Status says needs-you. Same contract as the backlog loop:
+    # an exception or a problem is NOT READ, never "none".
+    try:
+        items, problems = needs_from_documents(root)
+    except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "none"
+        items, problems = [], [f"{type(exc).__name__}: {_SS.clean(exc, 120)}"]
+    needs += items
+    if problems:
+        errors["documents"] = "; ".join(problems) + " — NOT READ"
     # goal node tree Task 14: a `proposed:` node is a name awaiting the owner's pick; `nodes` also lets `derive` read
     # a ledger goal written before a rename. None (a caller that read no tree) adds nothing.
     needs += needs_from_tree(nodes or [])
@@ -3653,8 +3711,8 @@ def needs_lines(snap: dict) -> list[str]:
     lists (X4): decisions only the owner can make, and actions only the owner can take."""
     st, items = needs_state(snap), snap.get("needs") or []
     if st == "none":
-        return ["NEEDS YOU — nothing waits on you (ask files, the in-flight ledger and the backlog were all "
-                "read)"]
+        return ["NEEDS YOU — nothing waits on you (ask files, the in-flight ledger, the backlog and the specs' and "
+                "plans' Status lines were all read)"]
     out = []
     if st == "not-read":
         out.append("NEEDS YOU — NOT KNOWN: a source was NOT READ, so an empty list here is not an "
@@ -8480,9 +8538,44 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("⭐ an empty list read from ALL three sources says nothing waits on you",
          (needs_state(_ns), needs_lines(_ns)[0].startswith("NEEDS YOU — nothing waits on you")),
          ("none", True))
-    case("10.3 the all-clear names the three sources: ask files, the ledger and the backlog",
-         needs_lines(_ns)[0], "NEEDS YOU — nothing waits on you (ask files, the in-flight ledger and the backlog "
-                              "were all read)")
+    case("10.3 / comp-suite 4.7: the all-clear names the four sources: ask files, the ledger, the backlog and the "
+         "specs' and plans' Status lines",
+         needs_lines(_ns)[0], "NEEDS YOU — nothing waits on you (ask files, the in-flight ledger, the backlog and the "
+                              "specs' and plans' Status lines were all read)")
+    # ── comprehensibility-suite Task 4: a spec or plan whose Status says needs-you is a NEEDS YOU item ──
+    _ndr = globals().get("needs_from_documents")
+    with tempfile.TemporaryDirectory() as _nd:
+        _nr = pathlib.Path(_nd)
+        _nsp, _npl = _nr / "docs" / "superpowers" / "specs", _nr / "docs" / "superpowers" / "plans"
+        _nsp.mkdir(parents=True)
+        _npl.mkdir(parents=True)
+
+        def _nread():
+            if _ndr is None:
+                return "needs_from_documents is not defined"
+            items, probs = _ndr(_nr)
+            return [(n["source"], n["ref"], n["text"]) for n in items], probs
+        (_npl / "2026-12-01-p.md").write_text("# The p plan\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+        case("comp-suite 4.3: a PLAN whose Status says needs-you counts as a document",
+             _nread(), ([("documents", "2026-12-01-p.md", "The p plan")], []))
+        (_npl / "2026-12-01-p.md").unlink()
+        for _nm, _st in (("cur", "🟠 current — x"), ("ship", "✅ shipped — x"), ("park", "⏸️ parked — x"),
+                         ("none", None)):
+            (_nsp / f"2026-12-01-{_nm}.md").write_text(
+                f"# {_nm}\n\n" + (f"**Status:** {_st}\n" if _st else "no status here\n"), encoding="utf-8")
+        case("comp-suite 4.4: current, shipped, parked and status-less documents add nothing, and are no problem",
+             _nread(), ([], []))
+        for _f in list(_nsp.iterdir()):
+            _f.unlink()
+        _nx = _nsp / "2026-10-19-x-design.md"
+        _nx.write_text("# The x design\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+        _with_head = _nread()
+        _nx.write_text("intro, no heading\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+        case("comp-suite 4.9: the item text is the document's `# ` heading; with no heading, its file name",
+             (_with_head, _nread()), (([("documents", "2026-10-19-x-design.md", "The x design")], []),
+                                      ([("documents", "2026-10-19-x-design.md", "2026-10-19-x-design.md")], [])))
+    case("comp-suite 4.10: goal-tree's NEGATED IS check-goal-status's (one object, never a copy)",
+         NEGATED is getattr(globals().get("_CHECK_GOAL_STATUS"), "NEGATED", object()), True)
     _ask = dict(_item("decision", "asks", "2026-11-25-x", None, "Pick <b>?"),
                 options=["a <i>", "b [recommended]"], decision_warning="offers <1> option")
     _akn = derive(goals, src(needs=[_ask, _item("decision", "ledger", "led", None, "t")]), "t")
@@ -9172,6 +9265,63 @@ def _self_test_cases(st, *, outside: dict) -> None:
              collect(r, run_502)["errors"].get("gh", "").startswith("gh pr list: exited 1"), True)
         run_junk, _ = fake(ok[:2] + [(["gh", "pr", "list", "--state", "open"], (0, "not json"))] + ok[3:])
         case("⛔ unparseable gh output is CANNOT RUN too", "gh" in collect(r, run_junk)["errors"], True)
+
+        # ── comprehensibility-suite Task 4: the documents source, through collect (no ask, no owner-wait, no row) ──
+        _saved_bl, _saved_led = (r / BACKLOG_REL).read_text(), (r / "main" / ".claude" / "inflight.jsonl").read_text()
+        (r / BACKLOG_REL).write_text("# B\n")
+        (r / "main" / ".claude" / "inflight.jsonl").write_text('{"id": "build-12", "what": "w"}\n')
+        _dsp = r / "docs" / "superpowers" / "specs"
+        _dsp.mkdir(parents=True)
+        _ddoc = _dsp / "2026-10-19-x-design.md"
+
+        def _dsnap(status):
+            _ddoc.write_text(f"# The x design\n\n**Status:** {status}\n\nbody\n", encoding="utf-8")
+            s_ = collect(r, run_ok)
+            return s_, derive(goals, s_, "t")
+        _d1, _d1n = _dsnap("🟠 needs-you — x")
+        _d2, _d2n = _dsnap("⛔ obsolete — superseded")
+        case("⭐ comp-suite 4.1/4.2: ONE spec at two Status values — needs-you is a NEEDS YOU item (source documents, "
+             "a decision, its /src/ link, no identity); obsolete is none, and the section draws its all-clear",
+             ([(n["source"], n["kind"], n["ref"], n["href"], n["identity"]) for n in _d1["needs"]], needs_state(_d1n),
+              [n["ref"] for n in _d2["needs"]], needs_state(_d2n), _d2["errors"].get("documents")),
+             ([("documents", "decision", "2026-10-19-x-design.md", "/src/docs/superpowers/specs/2026-10-19-x-design.md",
+                None)], "items", [], "none", None))
+        case("comp-suite 4.7: ...and that all-clear lists the documents among the sources read",
+             "specs' and plans' Status lines" in needs_lines(_d2n)[0], True)
+        _dsnap("🟠 needs-you — x")
+        (r / ASKS_REL / "2026-12-09-x.md").write_text(
+            "# Approve 2026-10-19-x-design.md?\n\n" + ASK_BODY, encoding="utf-8")
+        _d5 = collect(r, run_ok)
+        (r / ASKS_REL / "2026-12-09-x.md").unlink()
+        case("comp-suite 4.5: a needs-you document and an open ask about it stay TWO items, neither in the other's also",
+             sorted((n["source"], len(n["also"])) for n in _d5["needs"]), [("asks", 0), ("documents", 0)])
+        _cgs = globals().get("_CHECK_GOAL_STATUS")
+        _real_ld = getattr(_cgs, "living_documents", None)
+
+        def _ld_raises(repo=None):
+            raise ValueError("fixture: a document could not be read")
+        try:
+            if _cgs is not None:
+                _cgs.living_documents = _ld_raises
+            _d6 = collect(r, run_ok)
+        finally:
+            if _cgs is not None:
+                _cgs.living_documents = _real_ld
+        _d6n = derive(goals, _d6, "t")
+        case("⛔ comp-suite 4.6: an unreadable document tree is NOT READ, never nothing — the line names documents",
+             (bool(_d6["errors"].get("documents")), needs_state(_d6n),
+              any(ln.startswith("⚠ NOT READ — documents: ") for ln in needs_lines(_d6n))), (True, "not-read", True))
+        _d8a, _d8an = _dsnap("🟠 needs you — x")
+        _d8b, _d8bn = _dsnap("Approved")
+        case("⛔ comp-suite 4.8: ONE file — a malformed Status naming `needs you` is NOT READ naming the file (never the "
+             "all-clear); the same file saying `Approved` is no problem and the all-clear is drawn",
+             (len(_d8a["needs"]), "2026-10-19-x-design.md" in (_d8a["errors"].get("documents") or ""),
+              needs_state(_d8an), "nothing waits on you" in render_text(_d8an),
+              _d8b["errors"].get("documents"), needs_state(_d8bn)),
+             (0, True, "not-read", False, None, "none"))
+        _ddoc.unlink()
+        (r / BACKLOG_REL).write_text(_saved_bl)
+        (r / "main" / ".claude" / "inflight.jsonl").write_text(_saved_led)
 
         # ── main, end to end over the fixture world ─────────────────────────────────────────
         _write_world(r, good)

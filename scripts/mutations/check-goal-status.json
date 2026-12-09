@@ -209,5 +209,31 @@
       "r1 L: an ADR whose header names no node FAILS the misnamed-slug check",
       "r1 L: an ADR's header arms its node, as on master"
     ]
+  },
+  {
+    "name": "backlog #496: clause 1's negation drops `not yet`",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "NEGATED = re.compile(r\"\\b(?:not|never)(?:\\s+yet)?\\s*$\"",
+        "NEGATED = re.compile(r\"\\b(?:not|never)\\s*$\""
+      ]
+    ],
+    "expect": [
+      "NEGATED reads \"not yet\" and \"never\" before the word, and never a `not` far before it"
+    ]
+  },
+  {
+    "name": "backlog #496: clause 1's negation reads a `not` anywhere before the word",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "(?:\\s+yet)?\\s*$\", re.I)",
+        "(?:\\s+yet)?\", re.I)"
+      ]
+    ],
+    "expect": [
+      "NEGATED reads \"not yet\" and \"never\" before the word, and never a `not` far before it"
+    ]
   }
 ]

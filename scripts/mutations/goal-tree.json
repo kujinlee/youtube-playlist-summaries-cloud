@@ -4138,32 +4138,6 @@
     ]
   },
   {
-    "name": "backlog #496: clause 1's negation drops `not yet`",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "NEGATED = re.compile(r\"\\b(?:not|never)(?:\\s+yet)?\\s*$\"",
-        "NEGATED = re.compile(r\"\\b(?:not|never)\\s*$\""
-      ]
-    ],
-    "expect": [
-      "⛔ backlog #496 clause 1: `not yet answered by the owner` does not flag (r1 Codex R4)"
-    ]
-  },
-  {
-    "name": "backlog #496: clause 1's negation reads a `not` anywhere before the word",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "(?:\\s+yet)?\\s*$\", re.I)",
-        "(?:\\s+yet)?\", re.I)"
-      ]
-    ],
-    "expect": [
-      "backlog #496 clause 1: a `not` FAR before the word does not negate it (adjacent to R4)"
-    ]
-  },
-  {
     "name": "backlog #496: clause 1 gives up at the first, negated, word",
     "file": "scripts/goal-tree.py",
     "edits": [
@@ -6842,8 +6816,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "NEEDS_SOURCES = (\"asks\", \"ledger\", \"backlog\")",
-        "NEEDS_SOURCES = (\"ledger\", \"backlog\")"
+        "NEEDS_SOURCES = (\"asks\", \"ledger\", \"backlog\", \"documents\")",
+        "NEEDS_SOURCES = (\"ledger\", \"backlog\", \"documents\")"
       ]
     ],
     "expect": [
@@ -8931,5 +8905,57 @@
       ]
     ],
     "expect": "⛔ backlog #851: the fragment written beside the page, and the page, name goal-tree.py as their generator to the Ask answerer"
+  },
+  {
+    "name": "comp-suite Task 4: the documents reader's state test accepts `current`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if state != \"needs-you\" and not (state is None and why):",
+        "        if state not in (\"needs-you\", \"current\") and not (state is None and why):"
+      ]
+    ],
+    "expect": [
+      "comp-suite 4.4: current, shipped, parked and status-less documents add nothing, and are no problem"
+    ]
+  },
+  {
+    "name": "comp-suite Task 4: the documents reader returns no items AND no problem on an exception",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return [], [f\"the specs and plans NOT READ ({_SS.clean(exc, 160)})\"]",
+        "        return [], []"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 4.6: an unreadable document tree is NOT READ, never nothing — the line names documents"
+    ]
+  },
+  {
+    "name": "comp-suite Task 4: `documents` dropped from NEEDS_SOURCES",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"ledger\", \"backlog\", \"documents\")",
+        "\"ledger\", \"backlog\")"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 4.6: an unreadable document tree is NOT READ, never nothing — the line names documents"
+    ]
+  },
+  {
+    "name": "comp-suite Task 4: the NEEDS_WORDS test on a malformed Status dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if m and NEEDS_WORDS.search(m.group(1)):",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 4.8: ONE file — a malformed Status naming `needs you` is NOT READ naming the file (never the all-clear); the same file saying `Approved` is no problem and the all-clear is drawn"
+    ]
   }
 ]

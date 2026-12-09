@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 51 cases
+    python3 scripts/check-goal-status.py --self-test  # 52 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -147,6 +147,10 @@ STATES = {
 ALIVE_WORDS = ("current", "needs-you")
 
 STATUS_LINE = re.compile(r"^\*\*Status:\*\*\s*(.+)$", re.M)
+# comprehensibility-suite Task 4 (R1-CL-M5): what NEGATES a recording word written right before it — `not`/`never`,
+# optionally `yet`. MOVED here verbatim from goal-tree (backlog #496 clause 1, `settled_in_prose`), which now reads
+# THIS object, so the goal tree and the walkthrough banner (Task 9's `approval`) cannot disagree about negation.
+NEGATED = re.compile(r"\b(?:not|never)(?:\s+yet)?\s*$", re.I)
 # The `Anchor:` slugs are NOT read here: `check-anchors.anchor_claims` is their one tokenizer (r1
 # MINOR-4; backlog #731). This bounds STATUS only.
 HEAD_LINES = 18
@@ -788,6 +792,14 @@ def _self_test_body() -> int:
              ("check-goal-status" in _src and "parse_status" in _src), True)
         case("...and does not carry its own copy of the marker table",
              '"✅": "shipped"' in _src, False)
+
+    # comprehensibility-suite Task 4 (R1-CL-M5): `NEGATED` lives HERE now, beside `STATUS_LINE`; goal-tree's clause 1 of
+    # backlog #496 reads this object, and the walkthrough banner will too, so the two cannot disagree.
+    _neg = globals().get("NEGATED")
+    case('NEGATED reads "not yet" and "never" before the word, and never a `not` far before it',
+         None if _neg is None else (bool(_neg.search("it is not yet ")), bool(_neg.search("it is never ")),
+                                    _neg.search("it is "), _neg.search("not the case; it is ")),
+         (True, True, None, None))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
