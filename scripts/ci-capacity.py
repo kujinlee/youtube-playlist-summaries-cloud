@@ -4993,7 +4993,7 @@ def _task3_cases(case, part: str = "all") -> None:
                      'date; git log --oneline -3; python3 scripts/check-docs.py; gh run view 123 --json status',
                      'git status; python3 scripts/check-docs.py && gh pr view 7 --json state | jq .state',
                      "PATH=/tmp/evil; grep -c 'gh pr create --fill' f", "PATH=/tmp/evil && echo 'gh pr view'",
-                     'git log --output=/home/u/bin/gh; gh pr view 7', 'git log --out=/home/u/bin/gh; gh pr view 7',
+                     'git log --output=/tmp/u/bin/gh; gh pr view 7', 'git log --out=/tmp/u/bin/gh; gh pr view 7',
                      'git log -o x; gh pr view 7', 'git diff --output=x; gh pr view 7',
                      'git show --output=x HEAD; gh pr view 7', 'git -c core.pager=sh log; gh pr view 7',
                      "git -c alias.log='!sh x' log; gh pr view 7", 'git --exec-path=/tmp log; gh pr view 7',
