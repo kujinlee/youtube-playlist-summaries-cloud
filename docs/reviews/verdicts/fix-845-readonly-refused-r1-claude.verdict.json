@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-845-readonly-refused-r1-claude.md": "100644 ed10be3b93b852e83ca8d9edbcafa47c3807c607",
+    "docs/reviews/codex/fix-845-readonly-refused-r1-codex.md": "100644 fc25a62fd661d44fb846798ec69a034eb1d20fda",
+    "docs/reviews/verdicts/fix-845-readonly-refused-r1-codex.verdict.json": "100644 9fd98aad7cffc4d9087c624825a7f5650f463aa9"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ff59fd7f38ab26cf9dff78616f0353b4b7081b14",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "Claude half r1 of backlog #845 (team-lead brief)",
+  "reason": "claude half filed: 9003 chars, names ff59fd7f38ab",
+  "refused": false,
+  "review": "fix-845-readonly-refused-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-845-readonly-refused",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
