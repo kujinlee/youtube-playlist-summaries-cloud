@@ -1922,12 +1922,24 @@ def main(argv: list[str]) -> int:
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
     import fixture_git
-    with fixture_git.isolated():
-        return _self_test_body()
-
-
-def _self_test_body() -> int:
+    # ⛔ land-1208b (CI shard 13): A CRASH IS A `[FAIL]` LINE, NEVER A BARE TRACEBACK. The cases print only after
+    # the body has built them all, so an exception anywhere in the body used to end the run with NO `[FAIL]` line
+    # and the mutation harness could not attribute the kill ("went RED but printed no `[FAIL] <case>` line"). The
+    # cases built so far are reported, then one red line naming the crash; the traceback goes to stderr.
     cases: list[tuple[str, object, object]] = []
+    with fixture_git.isolated():
+        try:
+            return _self_test_body(cases)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 — reported as a red case below
+            import traceback
+            traceback.print_exc()
+            cases.append((f"suite body ended early: {type(exc).__name__}", f"raised {exc!r}"[:300],
+                          "no exception"))
+            return _report_cases(cases)
+
+
+def _self_test_body(cases: "list | None" = None) -> int:
+    cases = [] if cases is None else cases
 
     def case(name: str, got, want) -> None:
         cases.append((name, got, want))
@@ -2503,11 +2515,15 @@ def _self_test_body() -> int:
     case("...charging a round for a guarded file that changed after it", _t["a.verdict.json"],
          ["lib/x.ts"])
     case("...and counts nothing unusable when the verdict is fine", _u, 0)
-    _t2, _u2 = round_tails(_V, ["lib/x.ts"], load=lambda r: _CLEAN, is_ancestor=lambda h: False,
+    # ⛔ land-1208b: `master_moved` is stubbed here too — backlog #883 made `onto` required, so a mutant that
+    # treats this unreachable head as usable reached the REAL `_master_moved` and crashed the body (CI shard 13).
+    _t2, _u2 = round_tails(_V, ["lib/x.ts"], master_moved=_NM,
+                           load=lambda r: _CLEAN, is_ancestor=lambda h: False,
                            changed_since=lambda h: ["lib/x.ts"], final_entries=lambda p: {})
     case("a head no longer reachable — rebased or squashed — is UNUSABLE, never a pass",
          (_t2, _u2), ({}, 1))
-    _t3, _u3 = round_tails(_V, ["lib/x.ts"], load=lambda r: None, is_ancestor=lambda h: True,
+    _t3, _u3 = round_tails(_V, ["lib/x.ts"], master_moved=_NM,
+                           load=lambda r: None, is_ancestor=lambda h: True,
                            changed_since=lambda h: [], final_entries=lambda p: {})
     case("a verdict file that is gone leaves no tail and is counted", (_t3, _u3), ({}, 1))
     _t4, _u4 = round_tails(_V, ["lib/x.ts"], master_moved=_NM,
@@ -2817,13 +2833,18 @@ def _self_test_body() -> int:
     case("#883 R1-CX-H1 FAILS IF: an unknown `onto` is CANNOT RUN, never 'master moved nothing'",
          _mm_raises(lambda: _master_moved("h1", None, git=_mm_git(0, 0))), "CANNOT RUN")
     _mmsg = tail_verdict({"a.json": [MasterMoved("lib/x.ts")]})[1]
+    # ⛔ land-1208b (CI shard 13): "a later commit" is said TWICE — the headline's "committed after" (R2-CX-M1's
+    # count) and the closest round's "never saw:" list. Asking only the headline let the mutant that lists a master-
+    # only path under "never saw:" stay green; the case now asks both.
     case("#883 R1-CL-M1 FAILS IF: a master-only charge is not called a later commit",
          ("Master changed this path since the round" in _mmsg, "committed after" in _mmsg,
-          "lib/x.ts" in _mmsg), (True, False, True))
+          "never saw:" in _mmsg, "lib/x.ts" in _mmsg), (True, False, False, True))
     _mmsg2 = tail_verdict({"a.json": [MasterMoved("lib/x.ts"), "lib/z.ts"]})[1]
     case("#883 R1-CL-M1: a mixed tail names both, each under its own wording",
-         ("committed after" in _mmsg2, _mmsg2.index("lib/z.ts") < _mmsg2.index("Master changed"),
-          _mmsg2.index("Master changed") < _mmsg2.index("lib/x.ts")), (True, True, True))
+         # `find`, guarded, never `index`: a mutant that drops a wording is this case's red, not a ValueError
+         ("committed after" in _mmsg2,
+          -1 < _mmsg2.find("lib/z.ts") < _mmsg2.find("Master changed"),
+          -1 < _mmsg2.find("Master changed") < _mmsg2.find("lib/x.ts")), (True, True, True))
     _mmsg3 = tail_verdict({"a": ["x"], "b": [MasterMoved("y")]})[1]
     case("#883 R2-CX-M1 FAILS IF: a master-only round is counted as committed after",
          ("every one of them" in _mmsg3, "committed after 1 of them" in _mmsg3,
@@ -3607,6 +3628,11 @@ def _self_test_body() -> int:
     # values on a second line, so ALL SIX mutations reported *"matched 0 red case(s) — caught by
     # something else: []"* while every one of them was in fact being killed by the case it named.
     # "The guard did not fire" and "nothing could see it fire" look identical from here.
+    return _report_cases(cases)
+
+
+def _report_cases(cases: list) -> int:
+    """Print every case — `ok` or `[FAIL] <name>: got … want …` (the contract above) — and the tally."""
     failed = 0
     for name, got, want in cases:
         ok = got == want
