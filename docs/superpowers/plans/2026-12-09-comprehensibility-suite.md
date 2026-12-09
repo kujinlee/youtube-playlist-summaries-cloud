@@ -488,6 +488,9 @@ declares a fragment untyped (round 2's `--untyped` is withdrawn: Phase 6,
   `gen-goals-page.py` then say `FAILED — brief-compose did not write`, `gen-backlog-page.py` writes its page
   `WITHOUT the Ask tray` and exits 0. No suite composes those three through the real composer today
   (`regen-pages.py --self-test` launches fakes), so Step 3 observes them once by hand; nothing guards it after.
+- **Filed against this task after round 4, open (not a fix here — the build may take them if cheap):** backlog
+  #888 (R4-CX-H1: rule 3 admits an unrelated untyped `--replaces` with a fresh `--out`) and backlog #889
+  (R4-CX-M1: case 8.8 has no baseline from today's composer).
 - **Which repository `walks` names a file in (R1-CL-M4):** `page_markup.walk_repo(<served root>, <cwd>)`, the
   served root being `brief-compose`'s own served-root reading (`EXPLAINER_SERVE_ROOT`, else `~/explainers`). So a
   page for another project, served from `<project>/docs/explainers`, resolves `walks` against `<project>`; a page
