@@ -111,7 +111,7 @@ is NOT run here. W15 (a session launched in a subdirectory loads no project hook
 any launcher and has no case.
 
     python3 scripts/check-run-hook.py               # the worlds, over the repo's launcher
-    python3 scripts/check-run-hook.py --self-test  # 265 cases
+    python3 scripts/check-run-hook.py --self-test  # 266 cases
 
 EXIT CODES (repo convention): 0 = every world as required · 1 = a world differs · 2 = CANNOT RUN
 (no git, no launcher, a world that could not be built — never a pass).
@@ -1896,10 +1896,17 @@ def _suite_over_world(rows: list, w: World, x: Path, launcher: Path) -> None:
     shlog = x / "short-log.log"
     shlog.write_text("5\tstatus\n")
     silent_short = short_log(shlog, silent, rperl)
+    # ...and the perl it is GIVEN is the one that drives the check (fixture variation): the healthy fake, driven by a
+    # "perl" that runs nothing, logs no alarm, so the same short log is CANNOT RUN.
+    nolog = x / "short-log-noperl.log"
+    nolog.write_text("5\tstatus\n")
+    false_bin = shutil.which("false") or "/usr/bin/false"
+    noperl_short = short_log(nolog, w.paths["fakebin-timer"] / "git", false_bin)
     rows.append(("PR #724: a short log with a fake that still logs returns its calls (red, not CANNOT RUN); with a fake "
-                 "that never logs it is None and a named fault (CANNOT RUN)",
-                 (healthy, silent_short[0], "did not log the alarm perl armed" in (silent_short[1] or "")),
-                 (([(5, "status")], None), None, True)))
+                 "that never logs, or a perl that runs nothing, it is None and a named fault (CANNOT RUN)",
+                 (healthy, silent_short[0], "did not log the alarm perl armed" in (silent_short[1] or ""),
+                  noperl_short[0], "did not log the alarm perl armed" in (noperl_short[1] or "")),
+                 (([(5, "status")], None), None, True, None, True)))
     # A missing perl is CANNOT RUN (find_perl at an empty PATH), and its control: perl on the real PATH is found.
     (x / "no-perl").mkdir(exist_ok=True)
     try:
