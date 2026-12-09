@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 895 cases
+    python3 scripts/ci-capacity.py --self-test  # 896 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1988,6 +1988,7 @@ _TEST_FLAGS = ("-z", "-n", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-f", "-d",
 # backlog #845: an awk program runs a command only through system(), a `|` pipe (`print | "sh"`, `"cmd" | getline`)
 # or a gawk `@` call or directive, and writes a file only through `>`; a program holding none of them, given by no
 # option but -F and -v, runs nothing and writes nothing (`-f`, `-E`, `-i`, `-l` and every other option: not inert).
+# Bound: nothing its TEXT names; an `awk` an earlier command planted on PATH is out of reach of a one-command reader.
 _AWK_RUNS = re.compile(r"system|[|>@]")
 _AWK_OPTS = ("-F", "-v")
 
@@ -2064,6 +2065,11 @@ def _rule_holds(s: _Seg) -> bool:
 # abbreviated long option (`--out=` is `--output=`), so `--output`, `--ext-diff`, `--upload-pack` and every option
 # not listed are refused. No global option at all (`-c`, `-C`, `--exec-path`, `--git-dir`). An opaque program
 # (`python3 scripts/check-docs.py`) has no such bound, so beside a proof it still counts.
+# BOUND (r2, R2-CX-B1): "runs no program" means no program THE COMMAND names. A program the REPOSITORY'S
+# CONFIGURATION names (`core.fsmonitor`, a diff or textconv driver, a hook) or one an EARLIER command planted on PATH
+# runs anyway, and a gate that reads one command's text cannot see it. That was already so at base 2734ac8d: a plain
+# `git status` holds no trigger (`has_trigger` False) and classifies [] (case "backlog #845 r2 bound"), and runs the
+# same configured program, so pairing a git read with a proof gives the command no capability it lacked.
 _GIT_LOG = ("--oneline", "--graph", "--decorate", "--stat", "--shortstat", "--name-only", "--name-status", "--all",
             "--no-color", "--reverse", "--first-parent", "--no-merges", "--format", "--pretty", "--max-count",
             "--since", "--until", "--author", "-n", "-p", "--patch")
@@ -4907,6 +4913,14 @@ def _task3_cases(case, part: str = "all") -> None:
                    "git log -5 --format=%h -- docs -draft.md; gh pr checks 7", "PR=$(gh pr view 7 --json number -q .number)"]
         for i, c in enumerate(b845r1p):
             case(f"backlog #845 r1 ({_ORD[i]} command): a git read beside a proof starts nothing", cl(c), [])
+        # backlog #845 r2 bound (R2-CX-B1): a git read ALONE holds no trigger and starts nothing, at base 2734ac8d and
+        # here, though it runs whatever `core.fsmonitor`, a diff/textconv driver or a hook the repository's
+        # configuration names. So the `_git_read` bound (no program THE COMMAND names) is the one the gate always had:
+        # a configured program is out of reach of a reader of one command's text. Fails if has_trigger starts reading a
+        # bare git read, or classify stops admitting one (then the bound moved and `_git_read`'s comment is stale).
+        case("backlog #845 r2 bound: a bare git read holds no trigger and classifies [] (a configured program is out "
+             "of reach)", [(has_trigger(c), cl(c)) for c in ("git status", "git status --short", "git diff")],
+             [(False, [])] * 3)
         # The differential (brief item 1): every attack in the r1 reviews and this fold that base 2734ac8d COUNTS
         # (verified by running base's classify once, resolve=False, in a scratch copy; base is not imported here)
         # must still count. A false-refusal fix may be lost; a command base counts may never be admitted.
