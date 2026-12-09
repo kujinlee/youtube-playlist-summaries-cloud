@@ -3556,7 +3556,10 @@ def _self_test_body() -> int:
         # `agent-watchdog.py` and -> `session-state.py` (its 397 above, measured on its own base), beside land-1208's
         # `ci-capacity.py` -> `check-run-hook.py`. Lost: 0. Measured with every conflict staged (a UU file is listed
         # once per stage: the unstaged tree read 418).
-        pinned = (398, "488edc497754139b")
+        # ⟳ 2026-12-09 land-1208b: 398 -> 400, +2 from backlog #851 (fix-851-ask-recompose): `goal-tree.py` ->
+        # `ask_answerer.py` (its new import) and `goal-tree.py` -> `goal-tree.py` (it names itself in
+        # `regenerated_mark('goal-tree.py')`, which the reader counts as a reference). Lost: 0.
+        pinned = (400, "ac7f199cd1216399")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
