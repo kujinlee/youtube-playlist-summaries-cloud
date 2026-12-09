@@ -647,9 +647,15 @@ def sweep_beats(directory: str, own_pid: int, wall_now: float, flock=fcntl.flock
     hook is probing its lock. Call a poll's examination of a crashed pair REMOVABLE when, besides that, every step
     after the pre-read succeeds: `_open_regular(lock_path)` returns an fd (`if fd is None: continue`), the
     `flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)` is not refused and `os.path.samestat(os.fstat(fd),
-    os.lstat(lock_path))` holds (each `continue`s otherwise), and each `_unlink_entry` really unlinks (it swallows an
-    `OSError` and returns 0, which this function does not read). A pair whose files cannot be opened or unlinked
-    (a permissions fault) is never removable, and the bound below says nothing about it. So over the k polls at
+    os.lstat(lock_path))` holds (each `continue`s otherwise), and the two unlinks that remove the PAIR leave nothing:
+    `_unlink_entry(os.path.join(directory, f"{pid}.json"))` removes the heartbeat (or finds none — absent, it returns
+    0 and nothing remains) and `_unlink_entry(lock_path)` removes the lock. `_unlink_entry` swallows an `OSError` and
+    returns 0, and this function reads none of the three return values (`removed += 1` follows them unconditionally),
+    so "removed" in the count is not proof. The third call, `_unlink_entry(os.path.join(directory,
+    f".{pid}.json.tmp"))`, is best-effort and its result is irrelevant: `os.replace(tmp, path)` in the heartbeat
+    writer consumes the temp file, so it normally finds nothing and returns 0. A pair whose lock or heartbeat
+    cannot be opened or unlinked (a permissions fault) is never removable, and the bound below says nothing about
+    it. So over the k polls at
     which a crashed pair is REMOVABLE — after its heartbeat stops being young (about BEAT_FRESH_S +
     BEAT_SWEEP_MARGIN_S, ~4 polls, after the crash), and not while a hook probes it — it is left with probability at
     most the product of (1 - BEAT_SWEEP_MAX / N_i) over them; the polls at which it is not removable contribute no
