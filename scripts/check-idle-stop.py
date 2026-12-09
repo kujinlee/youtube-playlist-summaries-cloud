@@ -70,8 +70,11 @@ minute watchdog counted). Each running `agent-watchdog.py` REWRITES a heartbeat 
 <pid>.json` at every poll — {pid, quiet_min, watches: realpaths, updated_at} — and a builder is covered only by a
 heartbeat that is FRESH (within agent-watchdog's BEAT_FRESH_S = 3 polls, 180 s), whose `<pid>.lock` beside it is
 HELD (⟳ Phase 6: the watchdog holds an exclusive flock on it for its life; the kernel drops it when the watchdog
-dies), whose window is at most QUIET_MIN (30 min), and whose `watches` holds the builder's realpath EXACTLY
-(`fresh_watches`). The lock answers "alive"; updated_at answers "polling"; watches answers "watching what". No fact
+dies), whose window is at most QUIET_MIN (30 min), whose pid is ALIVE (⟳ backlog #865 r2 H1, `_pid_alive`: the
+probe cannot tell the owner's lock from a sweeper's, which `sweep_beats` holds on a dead watchdog's pair while it
+re-checks it), and whose `watches` holds the builder's realpath EXACTLY. `fresh_watches`' own docstring is the full
+rule; this sentence is a summary of it (backlog #874 L5). The lock and the pid answer "alive"; updated_at answers
+"polling"; watches answers "watching what". No fact
 about a process is read from text. A
 `--from-ledger` watchdog re-reads the ledger every poll, so a builder declared after it armed is named in its next
 heartbeat. The ledger is read ONLY when an agent is live, and only to BLOCK; a heartbeat only lifts the watch
