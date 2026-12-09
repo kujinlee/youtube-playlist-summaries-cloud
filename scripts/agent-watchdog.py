@@ -643,24 +643,14 @@ def sweep_beats(directory: str, own_pid: int, wall_now: float, flock=fcntl.flock
     the BEAT_SWEEP_MAX names from there, wrapping at the end (the whole listing when it is no longer). THE BOUND: at
     every poll, each name in that poll's listing of N names is examined with probability min(1, BEAT_SWEEP_MAX / N),
     independently of earlier polls and of anything created or removed before the listing. Being EXAMINED is not
-    being removed (backlog #874 L1): a pair is removed at an examination only when it is no longer young and no Stop
-    hook is probing its lock. Call a poll's examination of a crashed pair REMOVABLE when, besides that, every step
-    after the pre-read succeeds: `_open_regular(lock_path)` returns an fd (`if fd is None: continue`), the
-    `flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)` is not refused and `os.path.samestat(os.fstat(fd),
-    os.lstat(lock_path))` holds (each `continue`s otherwise), and the two unlinks that remove the PAIR leave nothing:
-    `_unlink_entry(os.path.join(directory, f"{pid}.json"))` removes the heartbeat (or finds none — absent, it returns
-    0 and nothing remains) and `_unlink_entry(lock_path)` removes the lock. `_unlink_entry` swallows an `OSError` and
-    returns 0, and this function reads none of the three return values (`removed += 1` follows them unconditionally),
-    so "removed" in the count is not proof. The third call, `_unlink_entry(os.path.join(directory,
-    f".{pid}.json.tmp"))`, is best-effort and its result is irrelevant: `os.replace(tmp, path)` in the heartbeat
-    writer consumes the temp file, so it normally finds nothing and returns 0. A pair whose lock or heartbeat
-    cannot be opened or unlinked (a permissions fault) is never removable, and the bound below says nothing about
-    it. So over the k polls at
-    which a crashed pair is REMOVABLE — after its heartbeat stops being young (about BEAT_FRESH_S +
-    BEAT_SWEEP_MARGIN_S, ~4 polls, after the crash), and not while a hook probes it — it is left with probability at
-    most the product of (1 - BEAT_SWEEP_MAX / N_i) over them; the polls at which it is not removable contribute no
-    factor. A cursor (r1)
-    held no such bound: entries created or removed ahead of a target moved it past the cursor at every poll."""
+    being removed (backlog #874 L1). Over the k polls at which a crashed pair's heartbeat does not read as young (an
+    unreadable one does not; from about BEAT_FRESH_S + BEAT_SWEEP_MARGIN_S, ~4 polls, after the crash) and no Stop
+    hook is probing its lock, the probability that none examines it is at most the product of
+    (1 - min(1, BEAT_SWEEP_MAX / N_i)) over them, and an examination at such a poll attempts the removal. The attempt
+    can fail (for instance the lock cannot be opened or locked, the path no longer names the locked file, or an
+    unlink fails: `_unlink_entry` swallows the error, so the returned count is of attempts that reached the unlinks,
+    not of files gone), and the bound says nothing about a pair whose attempts fail. A cursor (r1) held no such
+    bound: entries created or removed ahead of a target moved it past the cursor at every poll."""
     between = (lambda _d, _p: None) if between is None else between
     names: "list[str]" = []
     try:
