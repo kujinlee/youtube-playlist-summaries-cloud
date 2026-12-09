@@ -158,7 +158,7 @@ REGENERABLE = {
 # two different ways.
 PAGE_SOURCES = {
     "backlog-table": ["docs/backlog.md"],
-    "goals": ["docs/roadmap-to-launch.md"],
+    "goals": ["docs/features.md"],
     # ⛔ WHOLE FILES, NOT DIRECTORIES: this suite's real-table case asserts every declared source is a real FILE
     # (or a directory named in the server's DIR_SOURCES). `/_stale` raises a BANNER over these two; the regen hook
     # rebuilds on the wider set (specs, ADRs, reviews), which is the half that matters.
@@ -891,6 +891,17 @@ def _self_test_cases() -> int:
           _server().unwatchable(PAGE_SOURCES, ROOT), sorted(k for k, v in PAGE_SOURCES.items() if not v),
           REGEN_TIMEOUTS),
          (_live, False, _live, [], sorted(k for k, why in _exempt.items() if why), {"goal-tree": 60}))
+
+    # Comprehensibility suite spec §4 (round 1, M7): `/_stale` must watch a file the goals page is BUILT from. It
+    # once watched docs/roadmap-to-launch.md, which gen-goals-page.py never reads. Read from the generator's SOURCE
+    # TEXT, so a source it stops naming goes red here.
+    try:
+        _goals_gen = (ROOT / "scripts" / REGENERABLE["goals"]).read_text(encoding="utf-8")
+    except OSError as e:
+        _goals_gen = f"unreadable: {e}"
+    case("every path in PAGE_SOURCES[\"goals\"] occurs in gen-goals-page.py, and docs/features.md is one of them",
+         ([p for p in PAGE_SOURCES["goals"] if p not in _goals_gen], "docs/features.md" in PAGE_SOURCES["goals"]),
+         ([], True))
 
     # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): MOVED here, under their names, from the server's suite, which
     # now builds its own archive records and ships. These two read THIS repository's tracked archive records, so
