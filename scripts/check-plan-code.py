@@ -1880,9 +1880,11 @@ def cost_coverage(costs: dict, muts: list) -> "str | None":
     ⚠ WHAT THE FLOOR IS FOR, AND WHAT IT IS NOT (backlog #649, Phase 6). It is NOT a balance rule: an unpriced
     entry is never placed by its estimate — `sweep_partition` DEALS it — so no shard holds more than
     ceil(u / N) of an unpriced target's u entries whatever the table prices, which is round-robin's own
-    exposure. What the floor bounds is a COUNT: at most 5% of the ENTRIES are priced at the defaults
-    (`shard_estimate` prices an unpriced entry there, and `sweep-costs.py --fit` and `check-sweep-growth.py`
-    read that estimate). ⚠ r1 (Codex 2): it does NOT bound the share of the estimate's COST that is a guess —
+    exposure. What the floor states is a COUNT: whether at most 5% of the ENTRIES are priced at the defaults
+    (`shard_estimate` prices an unpriced entry there). ⟳ backlog #795: it no longer bounds the RUN — a table
+    under it is still cut by — so it governs only the loud warning (`partition_line`, `main`) and
+    `sweep-costs.py --fit`, which refuses to price an estimate that is more than 5% guess by count. ⚠ r1
+    (Codex 2): it does NOT bound the share of the estimate's COST that is a guess —
     95 entries priced at 1 s beside 5 defaulted at 1,000 s pass, and about 98% of that estimate is defaults.
 
     ⟳ backlog #649: THE PER-TARGET CLAUSE IS DELETED. It refused a table when one unpriced target held more
@@ -2123,8 +2125,8 @@ def partition_line(costs: "dict | None", why: "str | None", targets: "set | froz
     if why:
         return (f"PARTITION — cost-balanced cut UNDER THE COVERAGE FLOOR: {why}. Cut by the table anyway "
                 f"({known} of {len(targets)} target(s) costed, the rest dealt round-robin; measured from "
-                f"{', '.join(costs['sources'])}) — round-robin no longer fits the budget at this size "
-                f"(backlog #795). sweep-costs.py --fit cannot price this cut; regenerate the table with "
+                f"{', '.join(costs['sources'])}) — a table under the floor is still cut by, not sent to "
+                f"round-robin (backlog #795). sweep-costs.py --fit cannot price this cut; regenerate the table with "
                 f"scripts/sweep-costs.py")
     return (f"PARTITION — cost-balanced cut, from {SWEEP_COSTS} ({known} of {len(targets)} "
             f"target(s) costed by the table, the rest dealt round-robin; measured from "
@@ -7700,12 +7702,15 @@ def _self_test_body() -> int:
                "have no row, so too much of the estimate would be the defaults' guess")
     _pl_pool = sweep_pool(_qm, frozenset({"scripts/b.py", "scripts/c.py"}))
     case("⛔ #649: the coverage refusal's text is the CURRENT model — the POOL's numbers (0 of 190, 2 targets), no "
-         "'manifest entries', no 'share', no 'block'; ⟳ #795: the UNDER-THE-FLOOR line carries it, and that run's "
-         "shard is the table's cut + deal (here every entry is dealt), never a fallback of another shape",
+         "'manifest entries', no 'share', no 'block'; ⟳ #795: the UNDER-THE-FLOOR line carries it, WHOLE — it claims "
+         "only what is computed (r1 CL-L1: no 'round-robin no longer fits', false for a small selection) — and that "
+         "run's shard is the table's cut + deal (here every entry is dealt), never a fallback of another shape",
          (_pl[1][1], [w for w in ("manifest entries", "share", "block", "unbalance") if w in (_pl[1][1] or "")],
-          partition_line(_pl[1][0], _pl[1][1], {"scripts/b.py", "scripts/c.py"}).startswith(
+          partition_line(_pl[1][0], _pl[1][1], {"scripts/b.py", "scripts/c.py"}) == (
               f"PARTITION — cost-balanced cut UNDER THE COVERAGE FLOOR: {_pl_why}. Cut by the table anyway (0 of 2 "
-              f"target(s) costed"),
+              f"target(s) costed, the rest dealt round-robin; measured from x) — a table under the floor is still "
+              f"cut by, not sent to round-robin (backlog #795). sweep-costs.py --fit cannot price this cut; "
+              f"regenerate the table with scripts/sweep-costs.py"),
           sweep_shard(_pl_pool, 2, 38, _pl[1][0]) == sweep_partition(_pl_pool, 38, _qt)[1]),
          (_pl_why, [], True, True))
     # check-fixture-variation: those three calls passed ONE manifest, ONE root and N=38. Each varied alone, on
@@ -7736,28 +7741,43 @@ def _self_test_body() -> int:
          (_rp, _rt[1], sorted({m["file"] for m in _rm} - set((_rt[0] or {"targets": {}})["targets"]))),
          ([], None, []))
     # ⛔ backlog #795: A TABLE UNDER THE FLOOR IS NOT SENT TO ROUND-ROBIN. Over THIS repository's manifests, the
-    # committed table less the row of its LARGEST target (over 5% of the entries alone) is under the floor. The
-    # run's shard is still the table's cut + deal, and that partition's slowest shard — priced by the FULL table,
-    # the truth for the lost row — is under round-robin's. (Measured 2026-12-08 at 2734ac8d, 8,046 entries at
-    # N=66: cut + deal 1,898 s, round-robin 2,972 s, which `sweep-costs.py`'s fit prices at 5,540 s against a
-    # 4,080 s budget.) Fails if a table under the floor sends the run to round-robin again.
-    _rn = 66
-    _rbig = max({m["file"] for m in _rm}, key=lambda f: (sum(1 for m in _rm if m["file"] == f), f))
+    # committed table less the rows of its LARGEST targets — dropped by entry count, largest first, until
+    # `cost_coverage` refuses — is under the floor. ⟳ r1 (Claude L3): the drop is COMPUTED, not "the one largest
+    # target, over 5% alone" (true today, `goal-tree.py` 701 of 8,050, false past ~14,000 entries), and N is
+    # read from ci.yml's matrix, not copied. The run's shard is still the table's cut + deal, and that
+    # partition's slowest shard — priced by the FULL table, the truth for the lost rows — is under round-robin's.
+    # (Measured 2026-12-08 at 2734ac8d, 8,046 entries at N=66: cut + deal 1,898 s, round-robin 2,972 s, which
+    # `sweep-costs.py`'s fit prices at 5,540 s against a 4,080 s budget.) Fails if a table under the floor sends
+    # the run to round-robin again.
+    _rns = re.findall(r"(?m)^ +shard: \[([0-9, ]+)\]\s*$",
+                      (_repo / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    _rn = max(int(x) for x in _rns[0].split(",")) if len(_rns) == 1 else 1
+    _rcount: dict = {}
+    for _m in _rm:
+        _rcount[_m["file"]] = _rcount.get(_m["file"], 0) + 1
+    _rkeep, _rdrop = dict((_rt[0] or {"targets": {}})["targets"]), []
+    for _f in sorted(_rcount, key=lambda f: (-_rcount[f], f)):
+        if cost_coverage({"targets": _rkeep}, _rm):
+            break
+        _rkeep.pop(_f, None)
+        _rdrop.append(_f)
     with tempfile.TemporaryDirectory() as _td:
         (pathlib.Path(_td) / "scripts").mkdir()
         _rj = json.loads((_repo / SWEEP_COSTS).read_text(encoding="utf-8"))
-        _rj["targets"].pop(_rbig, None)
+        for _f in _rdrop:
+            _rj["targets"].pop(_f, None)
         (pathlib.Path(_td) / SWEEP_COSTS).write_text(json.dumps(_rj), encoding="utf-8")
         _rf = sweep_plan(pathlib.Path(_td), _rm, None, _rn)
     _rtab = _rt[0] or {"targets": {}, "mutation": 1, "fixed": 0}
     _rrun = [sweep_shard(_rm, i, _rn, _rf[0]) for i in range(1, _rn + 1)]
     _rslow = lambda parts: max((shard_estimate(q, _rtab) for q in parts), default=0)  # noqa: E731
-    case("⛔ #795: the COMMITTED manifest with its largest target's row lost is UNDER THE FLOOR, and its run is still "
-         "CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard under round-robin's",
-         (bool(_rf[1]), _rf[0] is not None,
+    case("⛔ #795: the COMMITTED manifest with its largest targets' rows lost until UNDER THE FLOOR (computed; N from "
+         "ci.yml's matrix) is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard "
+         "under round-robin's",
+         (len(_rns), _rn > 1, bool(_rf[1]), _rf[0] is not None,
           _rrun == (sweep_partition(_rm, _rn, _rf[0]) if _rf[0] else None),
           _rslow(_rrun) < _rslow([shard_slice(_rm, i, _rn) for i in range(1, _rn + 1)])),
-         (True, True, True, True))
+         (1, True, True, True, True, True))
     case("⭐ #588: with no table the sweep's shard IS round-robin, and the PARTITION line says FALLBACK",
          ([sweep_shard(_cm, i, 7, None) for i in range(1, 8)] == [shard_slice(_cm, i, 7) for i in range(1, 8)],
           partition_line(None, "no cost table at x", {"scripts/a.py"}).startswith(
