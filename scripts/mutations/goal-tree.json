@@ -9074,5 +9074,18 @@
     "expect": [
       "comp-suite 6.7: an answer that names another row does not unmark the asked one"
     ]
+  },
+  {
+    "name": "a snapshot with no `needs` key leaves the groups KNOWN, so each says nothing under NOT KNOWN (comp-suite S2 R1-CL-L1)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    unread = set(NEEDS_GROUPS) if \"needs\" not in snap else groups_not_read(snap.get(\"needs_not_read\"))",
+        "    unread = groups_not_read(snap.get(\"needs_not_read\"))"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite R1-CL-L1: a snapshot with no `needs` key draws BOTH groups NOT READ, never nothing"
+    ]
   }
 ]

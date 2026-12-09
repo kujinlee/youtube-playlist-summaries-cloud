@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 762 cases
+    python3 scripts/goal-tree.py --self-test                 # 764 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -37,20 +37,23 @@ the master head it was read at) is not appended. The timeline therefore lists ch
 The log is `.claude/goal-tree-log.jsonl` in the MAIN checkout (`session-state.main_checkout`): git-ignored,
 so a log appended on every merge churns no tracked file, and one log however many worktrees append.
 
-⭐ NEEDS YOU, at the top of the page (owner decision D1, 2026-10-28): ONE list of decisions only the owner
-can make, open now, from three sources, each read by its owner's code and never a copy of it (⟳
+⭐ NEEDS YOU, at the top of the page (owner decision D1, 2026-10-28): decisions and actions only the owner can
+take, open now, in TWO groups — blocking now, waiting until picked (comprehensibility-suite Task 5, spec §6.1) — from
+four sources, each read by its owner's code and never a copy of it (⟳
 dashboard-retire S2: the old dashboard store is no longer read — an ask is a file in `docs/asks/`):
   * the open ask files in `docs/asks/` — the gate's `read_asks()`, its ONE reader — each shown with its
     options and, when its decision block is malformed or missing, a warning (dashboard-retire S1);
   * in-flight entries marked `WAITS-ON-OWNER:` — `session-state.waits_on_owner()`, main checkout's ledger;
   * open backlog rows still marked NEEDS-OWNER (`needs_owner`), parsed by `gen-backlog-page.parse`, with
     any line that parser refused to read reported as unreadable; a row whose status says it was settled after
-    its marker is FLAGGED "may already be settled" with the remedy, and stays listed (backlog #496).
-"Nothing waits on you" is said only when ALL THREE were read; a source that cannot be read — or that holds
+    its marker is FLAGGED "may already be settled" with the remedy, and stays listed (backlog #496);
+  * a living spec or plan whose `**Status:**` says needs-you — `check-goal-status.living_documents`, the ONE
+    Status grammar (comprehensibility-suite Task 4, `needs_from_documents`).
+"Nothing waits on you" is said only when ALL FOUR were read; a source that cannot be read — or that holds
 even one record it cannot read (a truncated ledger line, an ask file the reader names, a refused backlog
 line) — is NOT READ, its readable items are still shown, and the snapshot is not logged, like any other
-CANNOT RUN (round 1 X1). Decisions and ACTIONS only the owner can take are two lists (X4:
-`NEEDS-OWNER-ACTION`, `WAITS-ON-OWNER: ACTION:`). ⛔ ROUND 2 REDESIGN: no meaning is read out of prose —
+CANNOT RUN (round 1 X1). Each item names its kind, decision or ACTION (X4: `NEEDS-OWNER-ACTION`,
+`WAITS-ON-OWNER: ACTION:`), inside its group. ⛔ ROUND 2 REDESIGN: no meaning is read out of prose —
 items merge only on a DECLARED identity (`decision: backlog #N` / `action: backlog #N`, row AND kind),
 each merged source keeping its own text, link and count; a count comes only from `(answers-open: N)`
 ("several" only where a source says "several answers"); and a row whose tail names a decided or closed
@@ -1739,8 +1742,9 @@ def answered_waits(asks: list[dict], items: list[dict]) -> dict[int, list[str]]:
     """PURE (comprehensibility-suite Task 6, spec §6.1 Transitions). Row number to the stems of the ANSWERED asks
     (`read_answered_asks`' shape) whose `identity(question + "\\n" + asked)` names that row, over the TOP-LEVEL
     `items` carrying a `row` — the rows that still wait on the owner. Never `body`: an answer that names another row
-    must not make the declared identity ambiguous (R2-CX-M2). ⚠ BOUND: a row merged into an open ask's `also` is not
-    a top-level item, so it is not marked — the open ask is already blocking."""
+    must not make the declared identity ambiguous (R2-CX-M2). `consolidate` never merges a ROW into an ask — an
+    open ask naming a row is appended to that row's `also` and the row stays top-level — so a row an open ask
+    references is marked too (comp-suite S2 r1 Claude L2; the plan's Task 6 BOUND describing the reverse is moot)."""
     rows = [it["row"] for it in items if "row" in it]
     out: dict[int, list[str]] = {}
     for a in asks:
@@ -2141,7 +2145,9 @@ def needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]:
     block must not fall), a needs-you file that cannot be re-read, and a MALFORMED Status (state None with a `why`)
     whose `**Status:**` text, over the first `HEAD_LINES`, names the owner's wait (`NEEDS_WORDS`). A malformed Status
     that does not (`**Status:** Approved` — a different field under the same name) is not a problem.
-    ⚠ BOUND: a malformed needs-you declaration written in OTHER words is missed."""
+    ⚠ BOUND: a malformed needs-you declaration written in OTHER words is missed, and so is one whose line does not
+    match `STATUS_LINE` at all (`**Status: 🟠 needs-you` with the bold unclosed is an ABSENT status, not a problem —
+    comp-suite S2 r1 Claude L4; none in the corpus 2026-12-09)."""
     cgs = _CHECK_GOAL_STATUS
     try:
         docs = cgs.living_documents(repo)
@@ -3651,7 +3657,7 @@ def tree_lines(snap: dict, at=None, nodes=None, open_rows=None) -> list[str]:
 
 
 def needs_state(snap: dict) -> str:
-    """PURE. "items", "none" (all three sources read, nothing found) or "not-read" (empty, and at
+    """PURE. "items", "none" (every source read, nothing found) or "not-read" (empty, and at
     least one source was NOT READ — which is never reported as nothing)."""
     if snap.get("needs"):
         return "items"
@@ -3780,8 +3786,9 @@ def needs_groups(snap: dict) -> list[tuple[str, str, list[dict]]]:
     """PURE. `(group, heading, items)` for each of NEEDS_GROUPS, in order — the ONE reading `needs_lines` and
     `needs_html` both draw (so --print and the page cannot disagree). Inside a group, today's order: decisions,
     then actions, each in `consolidate`'s order. An empty group that a NOT READ source leaves unknown says NOT READ,
-    never nothing."""
-    items, unread = snap.get("needs") or [], groups_not_read(snap.get("needs_not_read"))
+    never nothing — and a snapshot with no `needs` key at all (`needs_state` calls it not-read) leaves BOTH unknown."""
+    items = snap.get("needs") or []
+    unread = set(NEEDS_GROUPS) if "needs" not in snap else groups_not_read(snap.get("needs_not_read"))
     out = []
     for g in NEEDS_GROUPS:
         title = f"NEEDS YOU — {NEEDS_GROUP_TITLES[g]}"
@@ -8666,6 +8673,14 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("comp-suite 4.9: the item text is the document's `# ` heading; with no heading, its file name",
              (_with_head, _nread()), (([("documents", "2026-10-19-x-design.md", "The x design")], []),
                                       ([("documents", "2026-10-19-x-design.md", "2026-10-19-x-design.md")], [])))
+        # comp-suite S2 R1-CX-M1: a Status word that only BEGINS with needs-you is not a needs-you item — it is a
+        # malformed Status naming the owner's wait, so a problem (the source NOT READ), never a silent item.
+        _nx.write_text("# The x design\n\n**Status:** 🟠 needs-youish\n", encoding="utf-8")
+        _nyi = _nread()
+        case("⛔ comp-suite R1-CX-M1: `🟠 needs-youish` is no NEEDS YOU item; it is a malformed Status, a problem",
+             (_nyi if isinstance(_nyi, str) else (_nyi[0], [p.split(" (", 1)[0] for p in _nyi[1]])),
+             ([], ["docs/superpowers/specs/2026-10-19-x-design.md: its Status names the owner's wait but does "
+                   "not parse"]))
     case("comp-suite 4.10: goal-tree's NEGATED IS check-goal-status's (one object, never a copy)",
          NEGATED is getattr(globals().get("_CHECK_GOAL_STATUS"), "NEGATED", object()), True)
     _ask = dict(_item("decision", "asks", "2026-11-25-x", None, "Pick <b>?"),
@@ -8784,6 +8799,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
           len(_h8), all("NOT READ" in h and not h.endswith("nothing") for h in _h8),
           needs_html(_s8).count("NOT READ — a source it depends on")),
          ([["blocking", "waiting"], ["blocking", "waiting"], ["waiting"], ["blocking"]], 2, True, 2))
+    # comp-suite S2 r1 Claude L1: a snapshot with NO `needs` key is not-read (`needs_state`), so neither group may say
+    # nothing — spec §6.1 FAILS IF "a group whose source could not be read shows as empty rather than NOT READ".
+    _h8b = [ln for ln in needs_lines({}) if ln.startswith((_BH, _WH))]
+    case("⛔ comp-suite R1-CL-L1: a snapshot with no `needs` key draws BOTH groups NOT READ, never nothing",
+         (len(_h8b), all("NOT READ" in h and not h.endswith("nothing") for h in _h8b),
+          needs_html({}).count("NOT READ — a source it depends on")), (2, True, 2))
     _s9 = {"needs": consolidate(_a5), "needs_not_read": ["backlog: z — NOT READ"]}
     _l9 = needs_lines(_s9)
     case("⛔ comp-suite 5.9: an unreadable backlog makes only waiting NOT READ; blocking shows the open ask",

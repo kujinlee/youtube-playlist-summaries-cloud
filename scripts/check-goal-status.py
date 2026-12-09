@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 52 cases
+    python3 scripts/check-goal-status.py --self-test  # 54 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -197,7 +197,8 @@ def parse_status(text: str) -> tuple[str | None, str | None]:
         # marker because both are alive; collapsing them loses the one state the page exists to
         # surface, so when the marker is ambiguous the word is required.
         words = _norm(rest[1:]).strip().lower()
-        hit = next((w for w in ALIVE_WORDS if words.startswith(w)), None)
+        # ⛔ A WHOLE token (R1-CX-M1): no word character or hyphen may follow, or `needs-youish` reads as needs-you.
+        hit = next((w for w in ALIVE_WORDS if re.match(re.escape(w) + r"(?![\w-])", words)), None)
         if hit is None:
             return None, (f"🟠 is ambiguous on its own — follow it with {' or '.join(ALIVE_WORDS)}"
                           f" ('needs-you' when a DECISION waits on the human)")
@@ -672,6 +673,16 @@ def _self_test_body() -> int:
          parse_status("**Status:** 🟠 alive and well")[1],
          "🟠 is ambiguous on its own — follow it with current or needs-you "
          "('needs-you' when a DECISION waits on the human)")
+    # ⛔ comp-suite S2 R1-CX-M1: the alive word is a WHOLE token. `startswith` read `needs-youish` as needs-you (and
+    # `currently` as current), so a different word landed in NEEDS YOU. The class is every ALIVE_WORDS entry.
+    case("⛔ a word that only BEGINS with an alive word is refused, never read as it (R1-CX-M1)",
+         [parse_status(f"**Status:** 🟠 {w}")[0]
+          for w in ("needs-youish", "needs-yours", "needs-you_x", "currently", "current-ish", "current2")],
+         [None] * 6)
+    case("...while the whole word with punctuation or prose after it still parses (the identity half)",
+         [parse_status(f"**Status:** 🟠 {w}")[0]
+          for w in ("needs-you", "needs-you.", "needs-you: one", "needs-you—x", "current", "current,", "current — x")],
+         ["needs-you"] * 4 + ["current"] * 3)
     case("an absent line is ABSENT, not malformed — the caller judges",
          parse_status("# T\n\nno status here"), (None, None))
     case("an empty declaration is malformed and names the vocabulary",
