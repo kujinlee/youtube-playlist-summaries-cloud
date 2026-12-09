@@ -498,16 +498,16 @@
     ]
   },
   {
-    "name": "X4: actions are headed as decisions",
+    "name": "X4: an action is drawn as a decision (comp-suite Task 5 re-bound it from the old kind headings)",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "(\"action\", \"action(s) only you can take\")",
-        "(\"action\", \"decision(s) only you can make, open now\")"
+        "+ n.get(\"kind\", \"decision\") + \" · \" + _item_line(n))",
+        "+ \"decision\" + \" · \" + _item_line(n))"
       ]
     ],
     "expect": [
-      "⭐ X4: decisions and actions are two lists, each with its own count"
+      "⭐ X4: each item names its kind — an action is never drawn as a decision; the groups carry the counts"
     ]
   },
   {
@@ -8956,6 +8956,58 @@
     ],
     "expect": [
       "⛔ comp-suite 4.8: ONE file — a malformed Status naming `needs you` is NOT READ naming the file (never the all-clear); the same file saying `Approved` is no problem and the all-clear is drawn"
+    ]
+  },
+  {
+    "name": "comp-suite Task 5: needs_group ignores `also` (a referenced row stays waiting)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and not item.get(\"also\") else \"blocking\"",
+        " else \"blocking\""
+      ]
+    ],
+    "expect": [
+      "comp-suite 5.3: a referenced row is blocking, and returns to waiting when the entry goes"
+    ]
+  },
+  {
+    "name": "comp-suite Task 5: needs_group's source test accepts `asks`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"waiting\" if item.get(\"source\") == \"backlog\"",
+        "\"waiting\" if item.get(\"source\") in (\"backlog\", \"asks\")"
+      ]
+    ],
+    "expect": [
+      "comp-suite 5.1: an open ask, an owner-wait entry, a proposed name and a needs-you document are blocking"
+    ]
+  },
+  {
+    "name": "comp-suite Task 5: groups_not_read returns empty",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        out |= _GROUPS_OF_SOURCE.get(line.split(\": \", 1)[0], set(NEEDS_GROUPS))",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 5.8: an unreadable ask or ledger source makes BOTH groups NOT READ, never nothing"
+    ]
+  },
+  {
+    "name": "comp-suite Task 5: an unread empty group is drawn as nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        elif g in unread:\n",
+        "        elif False:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 5.9: an unreadable backlog makes only waiting NOT READ; blocking shows the open ask"
     ]
   }
 ]
