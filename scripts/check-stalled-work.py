@@ -119,7 +119,7 @@ The shaping happens when a line is RENDERED, from the measured FACTS (r2 R2-1).
 
 OUTPUT: one line per watched item, with its AGE and a suggested next action, then a summary line.
 `--hook` is the UserPromptSubmit form (`.claude/hooks/stalled-work.sh`): it reads the hook JSON on
-stdin, derives the session's scratchpad, and prints a context block ONLY when something is stalled
+stdin, derives the session's scratchpad (none when CLAUDE_CODE_SCRATCHPAD_DIR is set: a NOTE), and prints a context block ONLY when something is stalled
 or the check could not run.
 
 ONE DEADLINE (r2 R2-2): the whole measurement runs against one monotonic deadline, `--deadline`
@@ -307,7 +307,7 @@ HOOK_UNREAD = {AGENDA_UNREAD: "the stale-agenda check", CAPACITY_UNREAD: "the he
                CANCELLED_UNREAD: "the cancelled CI run check", BUILDER_UNREAD: "the stranded-builder check"}
 # backlog #849 r3 (R3-CX-M2): EVERY note is a check that did not run, and `hook_block` prints every one; these two
 # notes have no deadline share, so they are named here, not in HOOK_UNREAD
-SCRATCH_UNREAD = "review halves in the scratchpad NOT CHECKED"  # both scratchpad notes open with it
+SCRATCH_UNREAD = "review halves in the scratchpad NOT CHECKED"  # every scratchpad note opens with it
 MAINLINE_UNREAD = "origin/master not found"
 # backlog #881 R4-CL-L2: a note code `note_lines` has no text for; named nowhere, so the hook calls it "an unnamed check"
 UNKNOWN_UNREAD = "a check this script does not name NOT CHECKED"
@@ -976,6 +976,10 @@ def note_lines(codes: list[str], scratch: "Path | None") -> list[str]:
     """PURE. The measurement's note CODES -> their text. A path in a note is shaped."""
     text = {"no-mainline": f"{MAINLINE_UNREAD}: merged branches and merged review halves are not told apart",
             "no-scratch": f"{SCRATCH_UNREAD}: no --scratch given",
+            # backlog #881 r3 R3-CL-M1: the override the harness may ignore is never read, so this is loud, never a guess
+            "scratch-override": f"{SCRATCH_UNREAD}: CLAUDE_CODE_SCRATCHPAD_DIR is set, and the harness honours it only "
+                                "under conditions this hook cannot see, so no scratchpad was read; pass --scratch "
+                                "with the real path",
             "scratch-not-dir": f"{SCRATCH_UNREAD}: {shape(str(scratch), 'path', 400)} "
                                f"is not a directory",
             "agenda-no-log": f"{AGENDA_UNREAD}: no goal-tree log at .claude/goal-tree-log.jsonl in the main "
@@ -1011,12 +1015,12 @@ def pick_scratch(legacy: Path, short: Path, exists) -> Path:
     """PURE given `exists`. ONE branch of the harness's choice, its default: on a host with short scratchpads on (this
     machine), it keeps the project-slug path when anything is there, else uses the short one — so a session with
     neither is named by its short path, and reads as NOT CHECKED (not a directory), never a pass.
-    `CLAUDE_CODE_SCRATCHPAD_DIR` never reaches here: `resolve_scratch` reads that path as given (backlog #881 r2).
-    BOUND, NOT modelled (r1 R1-CL-L1, r2 R2-CX-M1): a host with the short mode OFF uses the project-slug path even when
+    `CLAUDE_CODE_SCRATCHPAD_DIR` never reaches here: when it is set, `resolve_scratch` reads no scratchpad (r3).
+    BOUND, NOT modelled (r1 R1-CL-L1, r3 R3-CL-L2): a host with the short mode OFF uses the project-slug path even when
     nothing is there. There this still returns the project-slug path if anything exists at it, else the short one; so
-    if a short-layout directory nevertheless exists for the session, the hook reads THAT one, reports nothing about the
-    project-slug one, and can miss unfolded reviews there with no NOT CHECKED note. Only when neither exists does it
-    read as NOT CHECKED. `--scratch` names the real one."""
+    a stale short-layout folder that still exists may be read, and the hook can report review halves the harness no
+    longer uses. It cannot miss a half in the project-slug folder: a file there means that folder exists, so it is the
+    one read. Only when neither exists does it read as NOT CHECKED. `--scratch` names the real one."""
     return legacy if exists(legacy) else short
 
 
@@ -1521,13 +1525,20 @@ def parse(argv: "list[str] | None") -> argparse.Namespace:
     return p.parse_args(argv)
 
 
+def unverified_override(a: argparse.Namespace) -> bool:
+    """backlog #881 r3 R3-CL-M1: under `--hook`, with no `--scratch`, a non-empty `CLAUDE_CODE_SCRATCHPAD_DIR`. The
+    harness (2.1.336) honours it only for a `local-agent` entrypoint that is not a child session, and only for a value
+    of a set shape; the hook cannot see the first two, so it reads NO scratchpad and says so (the `scratch-override`
+    note). `--scratch` beats it, and without `--hook` it does not matter."""
+    return a.hook and not a.scratch and bool(os.environ.get("CLAUDE_CODE_SCRATCHPAD_DIR", ""))
+
+
 def resolve_scratch(a: argparse.Namespace, stdin_text: str) -> "Path | None":
-    """`--scratch`, else under `--hook` a non-empty `CLAUDE_CODE_SCRATCHPAD_DIR` as given (the harness's explicit
-    path, so nothing is guessed; not a directory -> the NOT CHECKED note), else the session scratchpad derived from the
-    hook JSON (`pick_scratch`, with its bound). No subprocess."""
+    """`--scratch`, else under `--hook` nothing when `unverified_override` holds (the `scratch-override` NOT CHECKED
+    note), else the session scratchpad derived from the hook JSON (`pick_scratch`, with its bound). No subprocess."""
     scratch = Path(a.scratch) if a.scratch else None
-    if a.hook and scratch is None and os.environ.get("CLAUDE_CODE_SCRATCHPAD_DIR", ""):  # backlog #881 r2 R2-CX-M1
-        return Path(os.environ["CLAUDE_CODE_SCRATCHPAD_DIR"])
+    if unverified_override(a):  # backlog #881 r3 R3-CL-M1
+        return None
     if a.hook and scratch is None:
         try:
             session = json.loads(stdin_text or "{}").get("session_id", "")
@@ -1544,6 +1555,8 @@ def resolve_scratch(a: argparse.Namespace, stdin_text: str) -> "Path | None":
 def snapshot(a: argparse.Namespace, scratch: "Path | None", prs, now: float, runs=gh_heavy_runs) -> dict:
     """ONE measurement, inside ONE deadline -> {facts, counts, notes}. Raises CannotRun."""
     facts, counts, notes = collect(Budget(a.deadline), a.repo, scratch, now, a.unpushed_minutes * 60, prs, runs)
+    if scratch is None and unverified_override(a):  # backlog #881 r3: say WHY no scratchpad was read
+        notes = ["scratch-override" if c == "no-scratch" else c for c in notes]
     return {"facts": facts, "counts": counts, "notes": notes}
 
 
@@ -2696,24 +2709,35 @@ def _self_test_body() -> int:
               "and no scratchpad NOT CHECKED note",
               lambda: (any("yy r1 (claude)" in ln for ln in LS2), any(SCRATCH_UNREAD in ln for ln in LS2)),
               (True, False))
-        # backlog #881 r2 R2-CX-M1 (Codex's probe): CLAUDE_CODE_SCRATCHPAD_DIR holds an unfolded half AND the session's
-        # short directory exists too; the explicit override is read, never the guessed short path
+        # backlog #881 r3 R3-CL-M1 (the r2 probe, reworked): CLAUDE_CODE_SCRATCHPAD_DIR holds an unfolded half AND the
+        # session's short directory exists too. The harness may ignore the override, so the hook reads NEITHER and
+        # prints the override note; R3-CL-L1: `--scratch` beats the override, and without `--hook` it does not matter
         ov3 = tmp / "override-scratch"
         ov3.mkdir()
         (ov3 / "xo-r1-codex.md").write_text("x")
         os.utime(ov3 / "xo-r1-codex.md", (NOW - 60, NOW - 60))
-        short_scratch_for(str(tmp / "T"), os.getuid(), "sess-3").mkdir(parents=True)
+        hs3 = short_scratch_for(str(tmp / "T"), os.getuid(), "sess-3")
+        hs3.mkdir(parents=True)
+        (hs3 / "xs-r1-claude.md").write_text("x")
+        os.utime(hs3 / "xs-r1-claude.md", (NOW - 60, NOW - 60))
+        OVN = f"{SCRATCH_UNREAD}: CLAUDE_CODE_SCRATCHPAD_DIR is set, and the harness honours it only under conditions"
         os.environ.update(hook_env, CLAUDE_CODE_SCRATCHPAD_DIR=str(ov3))
         try:
-            RS3, LS3 = run(["--repo", str(QUIET), "--hook"], stdin_text='{"session_id": "sess-3"}',
-                           runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
+            _, LS3 = run(["--repo", str(QUIET), "--hook"], stdin_text='{"session_id": "sess-3"}',
+                         runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
+            _, LS3S = run(["--repo", str(QUIET), "--hook", "--scratch", str(hs3)], stdin_text='{"session_id": "sess-3"}',
+                          runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
+            _, LS3N = run(["--repo", str(QUIET)], stdin_text='{"session_id": "sess-3"}',
+                          runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
         finally:
             os.environ.clear()
             os.environ.update(saved)
-        check("⭐ #881 r2 --hook reads CLAUDE_CODE_SCRATCHPAD_DIR as given, even when the short directory exists: its "
-              "half is reported, and no scratchpad NOT CHECKED note",
-              lambda: (any("xo r1 (codex)" in ln for ln in LS3), any(SCRATCH_UNREAD in ln for ln in LS3)),
-              (True, False))
+        check("⭐ #881 r3 --hook with CLAUDE_CODE_SCRATCHPAD_DIR set reads NO scratchpad (neither the override nor the "
+              "existing short one) and prints the override note; --scratch beats it; without --hook it does not matter",
+              lambda: ([any("xo r1 (codex)" in ln or "xs r1 (claude)" in ln for ln in x) for x in (LS3, LS3S, LS3N)],
+                       [sum(ln.startswith(f"NOTE          {OVN}") for ln in x) for x in (LS3, LS3S, LS3N)],
+                       [any(SCRATCH_UNREAD in ln for ln in x) for x in (LS3, LS3S, LS3N)]),
+              ([False, True, False], [1, 0, 0], [True, False, True]))
         MH = _drive_main(["--repo", str(QUIET), "--scratch", str(scratch), "--hook"], "{}", fake, NOW)
         check("main --hook: something stalled prints ONE UserPromptSubmit JSON block and exits 0",
               lambda: (MH[0], json.loads(MH[1])["hookSpecificOutput"]["hookEventName"],

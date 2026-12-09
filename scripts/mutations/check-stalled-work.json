@@ -2879,16 +2879,16 @@
     ]
   },
   {
-    "name": "backlog #881 r2 R2-CX-M1: resolve_scratch ignores CLAUDE_CODE_SCRATCHPAD_DIR and guesses, so an existing short directory hides the override's unfolded reviews",
+    "name": "backlog #881 r3 R3-CL-M1: resolve_scratch drops the unverified-override branch and guesses, so an existing short directory is read silently instead of the override NOT CHECKED note",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        " and os.environ.get(\"CLAUDE_CODE_SCRATCHPAD_DIR\", \"\"):  # backlog #881 r2 R2-CX-M1",
-        " and False:  # backlog #881 r2 R2-CX-M1"
+        " if unverified_override(a):  # backlog #881 r3 R3-CL-M1",
+        " if False:  # backlog #881 r3 R3-CL-M1"
       ]
     ],
     "expect": [
-      "⭐ #881 r2 --hook reads CLAUDE_CODE_SCRATCHPAD_DIR as given, even when the short directory exists: its half is reported, and no scratchpad NOT CHECKED note"
+      "⭐ #881 r3 --hook with CLAUDE_CODE_SCRATCHPAD_DIR set reads NO scratchpad (neither the override nor the existing short one) and prints the override note; --scratch beats it; without --hook it does not matter"
     ]
   }
 ]
