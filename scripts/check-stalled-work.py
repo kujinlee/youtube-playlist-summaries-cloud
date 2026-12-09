@@ -1010,10 +1010,13 @@ def short_scratch_for(tmpdir: str, uid: int, session_id: str) -> Path:
 def pick_scratch(legacy: Path, short: Path, exists) -> Path:
     """PURE given `exists`. ONE branch of the harness's choice, its default: on a host with short scratchpads on (this
     machine), it keeps the project-slug path when anything is there, else uses the short one — so a session with
-    neither is named by its short path, and reads as NOT CHECKED (not a directory), never a pass. NOT modelled
-    (backlog #881 r1 R1-CL-L1): a host with the short mode OFF keeps the project-slug path even when nothing is there,
-    and `CLAUDE_CODE_SCRATCHPAD_DIR` overrides both; there this names a path the harness does not use, which still
-    reads as NOT CHECKED until `--scratch` names the real one."""
+    neither is named by its short path, and reads as NOT CHECKED (not a directory), never a pass.
+    `CLAUDE_CODE_SCRATCHPAD_DIR` never reaches here: `resolve_scratch` reads that path as given (backlog #881 r2).
+    BOUND, NOT modelled (r1 R1-CL-L1, r2 R2-CX-M1): a host with the short mode OFF uses the project-slug path even when
+    nothing is there. There this still returns the project-slug path if anything exists at it, else the short one; so
+    if a short-layout directory nevertheless exists for the session, the hook reads THAT one, reports nothing about the
+    project-slug one, and can miss unfolded reviews there with no NOT CHECKED note. Only when neither exists does it
+    read as NOT CHECKED. `--scratch` names the real one."""
     return legacy if exists(legacy) else short
 
 
@@ -1519,8 +1522,12 @@ def parse(argv: "list[str] | None") -> argparse.Namespace:
 
 
 def resolve_scratch(a: argparse.Namespace, stdin_text: str) -> "Path | None":
-    """`--scratch`, else under `--hook` the session scratchpad derived from the hook JSON. No subprocess."""
+    """`--scratch`, else under `--hook` a non-empty `CLAUDE_CODE_SCRATCHPAD_DIR` as given (the harness's explicit
+    path, so nothing is guessed; not a directory -> the NOT CHECKED note), else the session scratchpad derived from the
+    hook JSON (`pick_scratch`, with its bound). No subprocess."""
     scratch = Path(a.scratch) if a.scratch else None
+    if a.hook and scratch is None and os.environ.get("CLAUDE_CODE_SCRATCHPAD_DIR", ""):  # backlog #881 r2 R2-CX-M1
+        return Path(os.environ["CLAUDE_CODE_SCRATCHPAD_DIR"])
     if a.hook and scratch is None:
         try:
             session = json.loads(stdin_text or "{}").get("session_id", "")
@@ -2650,7 +2657,8 @@ def _self_test_body() -> int:
         os.environ.clear()
         os.environ.update(saved)
 
-        hook_env = dict(os.environ, CLAUDE_CODE_TMPDIR=str(tmp / "T"), CLAUDE_PROJECT_DIR="/p/q")
+        hook_env = dict(os.environ, CLAUDE_CODE_TMPDIR=str(tmp / "T"), CLAUDE_PROJECT_DIR="/p/q",
+                        CLAUDE_CODE_SCRATCHPAD_DIR="")  # r2: an ambient override must not decide these cases
         hs = scratch_for(str(tmp / "T"), os.getuid(), "/p/q", "sess-1")
         hs.mkdir(parents=True)
         (hs / "zz-r1-codex.md").write_text("x")
@@ -2687,6 +2695,24 @@ def _self_test_body() -> int:
         check("⭐ #881 --hook reads a SHORT-layout scratchpad (claude-<uid>/s/<id>/scratchpad): its half is reported, "
               "and no scratchpad NOT CHECKED note",
               lambda: (any("yy r1 (claude)" in ln for ln in LS2), any(SCRATCH_UNREAD in ln for ln in LS2)),
+              (True, False))
+        # backlog #881 r2 R2-CX-M1 (Codex's probe): CLAUDE_CODE_SCRATCHPAD_DIR holds an unfolded half AND the session's
+        # short directory exists too; the explicit override is read, never the guessed short path
+        ov3 = tmp / "override-scratch"
+        ov3.mkdir()
+        (ov3 / "xo-r1-codex.md").write_text("x")
+        os.utime(ov3 / "xo-r1-codex.md", (NOW - 60, NOW - 60))
+        short_scratch_for(str(tmp / "T"), os.getuid(), "sess-3").mkdir(parents=True)
+        os.environ.update(hook_env, CLAUDE_CODE_SCRATCHPAD_DIR=str(ov3))
+        try:
+            RS3, LS3 = run(["--repo", str(QUIET), "--hook"], stdin_text='{"session_id": "sess-3"}',
+                           runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        check("⭐ #881 r2 --hook reads CLAUDE_CODE_SCRATCHPAD_DIR as given, even when the short directory exists: its "
+              "half is reported, and no scratchpad NOT CHECKED note",
+              lambda: (any("xo r1 (codex)" in ln for ln in LS3), any(SCRATCH_UNREAD in ln for ln in LS3)),
               (True, False))
         MH = _drive_main(["--repo", str(QUIET), "--scratch", str(scratch), "--hook"], "{}", fake, NOW)
         check("main --hook: something stalled prints ONE UserPromptSubmit JSON block and exits 0",

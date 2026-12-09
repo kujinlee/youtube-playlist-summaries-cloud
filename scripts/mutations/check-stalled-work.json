@@ -2877,5 +2877,18 @@
     "expect": [
       "#881 an unknown note code is shaped: its newline, escape and bracket are gone, and it is cut to 200"
     ]
+  },
+  {
+    "name": "backlog #881 r2 R2-CX-M1: resolve_scratch ignores CLAUDE_CODE_SCRATCHPAD_DIR and guesses, so an existing short directory hides the override's unfolded reviews",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        " and os.environ.get(\"CLAUDE_CODE_SCRATCHPAD_DIR\", \"\"):  # backlog #881 r2 R2-CX-M1",
+        " and False:  # backlog #881 r2 R2-CX-M1"
+      ]
+    ],
+    "expect": [
+      "⭐ #881 r2 --hook reads CLAUDE_CODE_SCRATCHPAD_DIR as given, even when the short directory exists: its half is reported, and no scratchpad NOT CHECKED note"
+    ]
   }
 ]
