@@ -2117,8 +2117,11 @@ def _self_test_body() -> int:
           lambda: (pick_scratch(_lg881, _sh881, lambda p: p == _lg881),
                    pick_scratch(_lg881, _sh881, lambda p: p == _sh881),
                    pick_scratch(_lg881, _sh881, lambda p: True),
-                   pick_scratch(_lg881, _sh881, lambda p: False)),
-          (_lg881, _sh881, _lg881, _sh881))
+                   pick_scratch(_lg881, _sh881, lambda p: False),
+                   # a second `short`, then a second `legacy` (fixture variation): the path it is GIVEN comes back
+                   pick_scratch(_lg881, Path("/S2/scratchpad"), lambda p: False),
+                   pick_scratch(Path("/L2/scratchpad"), _sh881, lambda p: True)),
+          (_lg881, _sh881, _lg881, _sh881, Path("/S2/scratchpad"), Path("/L2/scratchpad")))
 
     # ── render + hook_block
     ST = Item("STALLED", "unpushed", 7200, "b @ w: 1 commit", "push it")

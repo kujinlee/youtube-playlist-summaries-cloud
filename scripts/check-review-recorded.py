@@ -2741,7 +2741,12 @@ def _self_test_body() -> int:
     # squash-merged) is not charged for it; a revert of master's change still is.
     _HIST = ({"lib/x.ts": _M}, {"lib/x.ts": frozenset({_M, _B})}, frozenset({"lib/x.ts"}))
     case("#883 R1-CL-H1 FAILS IF (pure): master's entry held in the round's history clears",
-         round_held_master("lib/x.ts", _HIST), True)
+         # ...for the path it is ASKED about (fixture variation): a second path clears against its own
+         # history, and is not cleared by another path's.
+         (round_held_master("lib/x.ts", _HIST),
+          round_held_master("lib/y.ts", ({"lib/y.ts": _M}, {"lib/y.ts": frozenset({_M})},
+                                         frozenset({"lib/y.ts"}))),
+          round_held_master("lib/y.ts", _HIST)), (True, True, False))
     case("#883 R1-CL-H1 (pure): master's entry in NO commit of the round's history — a revert",
          round_held_master("lib/x.ts", ({"lib/x.ts": _M}, {"lib/x.ts": frozenset({_B})},
                                         frozenset({"lib/x.ts"}))), False)
