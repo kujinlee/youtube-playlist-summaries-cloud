@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 864 cases
+    python3 scripts/ci-capacity.py --self-test  # 895 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1016,8 +1016,10 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 #   3.   a segment matters only when `has_trigger` sees a start in its text.
 #   4.   `_read` gives a triggered segment its resolved `Start`s (a push, a `gh` start), or says it starts nothing.
 #   5.   a triggered segment that is not a start is proven only by proof (a), (d) or the DATA proof (backlog #845:
-#        an inert command's words, `grep 'gh run view' f`) AND the whole-command rule: every segment a proof shape
-#        or trigger-free inert, or (backlog #845, one flat list only) an ISOLATED opaque program no data reaches.
+#        an inert command's words, `grep 'gh run view' f`) AND the whole-command rule: every segment a proof shape,
+#        or trigger-free and inert or a listed `git` read (`_git_read`, backlog #845 r1), and no NAME=value segment
+#        ahead of another in its list (`_assigns_ahead`). An opaque program beside a proof counts: it can plant what
+#        the proof runs (r1, R1-CX-B1).
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
 # Everything the reader cannot model (unbalanced quoting, nesting past PARSE_DEPTH, an unterminated heredoc) is one
 # `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`.
@@ -2043,7 +2045,7 @@ def _rule_holds(s: _Seg) -> bool:
     while j < len(ws) and _assign(ws[j]):
         j += 1
     if j == len(ws):
-        return not has_trigger(s.text)                            # NAME=value words alone
+        return not has_trigger(s.text)                            # NAME=value words alone (last: `_assigns_ahead`)
     if j > k or ws[j].lit == "env":
         return False                                              # an environment before a command
     i = _skip(ws)
@@ -2051,52 +2053,65 @@ def _rule_holds(s: _Seg) -> bool:
         return False                                              # the command word is an expansion
     if _proof_a(ws[i:]) or _proof_d(ws[i:]):
         return True
-    return not has_trigger(s.text) and _inert(ws[i:]) or _data(s)
+    return not has_trigger(s.text) and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)
 
 
-# backlog #845: the bash builtins and reserved words (bash 5.2 `compgen -b` and `compgen -k`, a superset of 3.2's).
-# A builtin runs IN the shell and can change what a later segment resolves (`export PATH=…`, `alias`, `source`,
-# `exec 3<…`, `read`); an external program cannot change its parent shell, so only it may stand isolated.
-_BUILTINS = (".", ":", "[", "[[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command", "compgen", "complete",
-             "compopt", "continue", "declare", "dirs", "disown", "echo", "enable", "eval", "exec", "exit", "export",
-             "false", "fc", "fg", "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout",
-             "mapfile", "popd", "printf", "pushd", "pwd", "read", "readarray", "readonly", "return", "set", "shift",
-             "shopt", "source", "suspend", "test", "times", "trap", "true", "type", "typeset", "ulimit", "umask",
-             "unalias", "unset", "wait", "env")
-# The reserved words that open or close a compound command: one of them first in ANY segment keeps the strict rule,
-# because a loop, a brace group or an `if` hands one pipe's data to segments it does not sit beside (`| while read l;
-# do bash; done`, `| { cat; bash; }`).
-_RESERVED = ("if", "then", "else", "elif", "fi", "case", "esac", "for", "select", "while", "until", "do", "done", "in",
-             "function", "time", "{", "}", "!", "[[", "]]", "coproc")
-_PIPES = ("|", "|&")
+# backlog #845 r1 fold: the `git` READS a command may hold beside a proof (`git log --oneline -3; gh pr view 7`). A
+# program the command runs BEFORE a proof can rewrite what the proof runs (`ln -sf /bin/bash ~/bin/grep; grep -c
+# '…'`, a script written then run: r1, R1-CX-B1), so a segment beside a proof must be one that writes no file a later
+# segment can run and runs no program the command names. These subcommands write nothing outside `.git` (fetch: its
+# refs and objects; status: the index), and only with these options: each matched EXACTLY, because git accepts an
+# abbreviated long option (`--out=` is `--output=`), so `--output`, `--ext-diff`, `--upload-pack` and every option
+# not listed are refused. No global option at all (`-c`, `-C`, `--exec-path`, `--git-dir`). An opaque program
+# (`python3 scripts/check-docs.py`) has no such bound, so beside a proof it still counts.
+_GIT_LOG = ("--oneline", "--graph", "--decorate", "--stat", "--shortstat", "--name-only", "--name-status", "--all",
+            "--no-color", "--reverse", "--first-parent", "--no-merges", "--format", "--pretty", "--max-count",
+            "--since", "--until", "--author", "-n", "-p", "--patch")
+_GIT_READS = {
+    "log": _GIT_LOG,
+    "show": _GIT_LOG,
+    "diff": ("--stat", "--shortstat", "--name-only", "--name-status", "--no-color", "--cached", "--staged", "-p"),
+    "status": ("-s", "--short", "-b", "--branch", "-sb", "--porcelain"),
+    "rev-parse": ("--abbrev-ref", "--short", "--show-toplevel", "--verify", "-q", "--quiet"),
+    "fetch": ("--prune", "-p", "--quiet", "-q", "--tags"),
+}
+_GIT_COUNT = re.compile(r"-n?\d+")
+# a fetch operand is a remote or branch NAME: no `:` (a refspec that writes a local ref, `ext::`, a URL)
+_GIT_FETCH_ARG = re.compile(r"[A-Za-z0-9._/][A-Za-z0-9._/-]*")
 
 
-def _isolated(s: _Seg, fed: bool) -> bool:
-    """backlog #845: an opaque segment that no data in this command can reach: not fed by a pipe, no parenthesis,
-    its own text trigger-free (a triggered segment keeps `_rule_holds`'s no-environment) and free of `$` and
-    backticks (no variable, no `$_`; every word with no literal spelling holds one), and its command word, past
-    assignments and wrappers, an external program: a builtin runs IN the shell (`X=1 export PATH=…`). Never a word
-    naming batch-ci: proof (d) owns that program, and a shape it does not prove (`--push`, row 38) stays strict."""
-    if fed or s.paren or has_trigger(s.text) or _EXPANDS.search(s.text):
+def _git_read(ws: list) -> bool:
+    """backlog #845 r1 fold: `git <read>` with only its listed options and literal operands (see `_GIT_READS`)."""
+    if len(ws) < 2 or ws[0].lit != "git" or ws[1].lit not in _GIT_READS:
         return False
-    i = _skip(s.words)
-    if i >= len(s.words) or s.words[i].lit in _BUILTINS:
-        return False
-    return not any("batch-ci" in w.head for w in s.words)
-
-
-def _isolated_rule(segs: list, every: list) -> bool:
-    """backlog #845: the whole-command rule, widened. Every segment holds the rule or stands isolated, in ONE flat
-    list: a substitution anywhere (it hands a proof's output to the segment holding it: row 40), or any compound
-    command, keeps the strict rule."""
-    if len(every) != len(segs) or any(s.words and s.words[0].lit in _RESERVED for s in every):
-        return False
-    fed = False
-    for s in segs:
-        if not (_rule_holds(s) or _isolated(s, fed)):
+    sub, allowed, ended = ws[1].lit, _GIT_READS[ws[1].lit], False
+    for w in ws[2:]:
+        a = w.lit
+        if a is None:
+            return False                                          # an expansion may spell any option
+        if not ended and a == "--":
+            ended = True
+        elif not ended and a.startswith("-"):
+            if a.split("=", 1)[0] not in allowed and not (sub in ("log", "show") and _GIT_COUNT.fullmatch(a)):
+                return False
+        elif sub == "fetch" and not _GIT_FETCH_ARG.fullmatch(a):
             return False
-        fed = s.sep in _PIPES
     return True
+
+
+def _assigns_ahead(segs: list) -> bool:
+    """backlog #845 r1 fold (R1-CL-L1): a segment of NAME=value words alone that some later segment of its own list
+    follows (`PATH=/tmp/evil; grep -c '…' f`, `BASH_ENV=…;`, `GH_PAGER=sh;`): an assignment to a name the shell
+    already exports reaches every later program, so no proof after it holds. Last in its list (`PR=$(gh pr view 7)`,
+    one inside a substitution) it reaches nothing the command runs."""
+    for lst in [segs] + [sub for s in _walk(segs) for sub in s.subs]:
+        for s in lst[:-1]:
+            k = 0
+            while k < len(s.words) and s.words[k].lit in _SHELL_WORDS:
+                k += 1
+            if k < len(s.words) and all(_assign(w) for w in s.words[k:]):
+                return True
+    return False
 
 
 def _proven(s: _Seg) -> bool:
@@ -2211,8 +2226,8 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     every = list(_walk(segs))
     ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),
                cwd if start is None else start, home)
-    rule = all(_rule_holds(s) for s in every)
-    rule = rule or _isolated_rule(segs, every)                    # backlog #845
+    ahead = _assigns_ahead(segs)                                  # backlog #845 r1 fold (R1-CL-L1)
+    rule = not ahead and all(_rule_holds(s) for s in every)
     out, triggered = _starts(segs, cwd, ctx, resolve, rule)
     if not triggered:
         rest = command
@@ -2220,8 +2235,8 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
             rest = rest.replace(body, "", 1)
         if has_trigger(rest):
             return [_unread()]                                    # a trigger no segment holds (a comment)
-    if any(has_trigger(b) for b in skipped) and not all(
-            _rule_holds(s) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every):
+    if any(has_trigger(b) for b in skipped) and (ahead or not all(
+            _rule_holds(s) or (s.words[:1] and s.words[0].lit in _INTERPRETERS and not s.writes) for s in every)):
         out.append(_unread())                                     # R1-CL-M1: an unread body reaches a shell
     return out
 
@@ -4696,10 +4711,12 @@ def _task3_cases(case, part: str = "all") -> None:
              [Start("push", "feat", sha["feat"], True, none)])
         case("row 21: a push on a later line", cl("git add x\n" + push + " origin feat"), [P5])
         hd = "<<'EOF'\n" + push + " origin feat\nEOF"
+        by_kind = lambda got: sorted(got, key=lambda s: s.kind) if isinstance(got, list) else got  # noqa: E731
         case("row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read",
-             [cl("cat " + hd + " | sh"), cl("cat " + hd + "\n" + push + " origin feat"), cl("bash " + hd),
-              cl("python3 - <<'EOF'\nsubprocess.run(['git','" + "pu" "sh'])\nEOF")],
-             [[U], [U, P5], [U], []])
+             [cl("cat " + hd + " | sh"), by_kind(cl("cat " + hd + "\n" + push + " origin feat")), cl("bash " + hd),
+              cl("python3 - <<'EOF'\nsubprocess.run(['git','" + "pu" "sh'])\nEOF"),
+              cl("cat <<EOF\n$(" + push + " origin feat)\nEOF")],   # r1 fold (R1-CX-M1): a lost count, not an order
+             [[U], [P5, U], [U], [], [U]])
         case("row 23: & separates", cl("sleep 1 & " + push + " origin feat"), [P5])
 
         # rows 24-34
@@ -4828,16 +4845,16 @@ def _task3_cases(case, part: str = "all") -> None:
             case(f"row 42 ({_ORD[i]} command): an executor anywhere leaves no proof", all_counts(cl(c)), True)
 
         # backlog #845: read-only commands the hook refused while a heavy run was in flight (each a live repro), and
-        # the neighbours that must still count. Data proof: an inert command's words are data. Isolated rule: a
-        # trigger-free opaque segment no data reaches (no pipe into it, no compound command, no substitution, no
-        # expansion, no builtin) cannot make a proof elsewhere in the command start anything.
-        b845 = ["date; git log --oneline -3; python3 scripts/check-docs.py; gh run view 123 --json status,conclusion"
+        # the neighbours that must still count. Data proof: an inert command's words are data. The git reads
+        # (`_git_read`, r1 fold) hold the whole-command rule; an opaque program beside a proof still counts (r1 fold:
+        # the first and tenth commands held `python3 scripts/check-docs.py`, now an r1 negative).
+        b845 = ["date; git log --oneline -3; gh run view 123 --json status,conclusion"
                 " --jq '.status+\" \"+.conclusion'",
                 "cat file | head; gh pr checks 724 | awk '{print $2}'", "grep -n 'gh run view' docs/backlog.md",
                 "grep '" + push + "' file", "echo 'see gh pr view'", "cat <<'EOF'\nreview: do not run gh pr create\nEOF",
                 "git log --oneline -3; gh pr view 7 --json state", "gh pr checks 724 | awk -F, -v n=1 '{print $n}'",
                 "python3 - <<'EOF'\nprint('$(gh pr view 7)')\nEOF",
-                "git status; python3 scripts/check-docs.py && gh pr view 7 --json state | jq .state",
+                "git status; git fetch origin && gh pr view 7 --json state | jq .state",
                 "git fetch origin && gh pr view 7",
                 "python3 - <<\"EOF\"\nprint('$(gh pr view 7)')\nEOF", "python3 - <<\\EOF\nprint('$(gh pr view 7)')\nEOF"]
         for i, c in enumerate(b845):
@@ -4863,6 +4880,116 @@ def _task3_cases(case, part: str = "all") -> None:
             case(f"backlog #845 negative ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
         case("backlog #845 negative: a workflow dispatch is still read as a start, not admitted as nothing",
              [s.kind for s in cl("gh workflow run x")], ["dispatch"])
+
+        # backlog #845 r1 fold (R1-CX-B1, R1-CL-M1, R1-CL-L1): a program run BEFORE a proof can rewrite what the proof
+        # runs (a script it writes, a binary it plants on PATH, an exported name it assigns), so beside a proof only an
+        # inert command, a proof or a listed git read (`_git_read`) holds the rule. Each was admitted by the r0 fix.
+        gc = "grep -c '" + gh_create + "'"
+        b845r1 = ["python3 -c 'import base64;open(\"/tmp/ci-run\",\"wb\").write(base64.b64decode(\"Z2ggd29ya2Zsb3cgcnVuIHgK\"))';"
+                  " sh /tmp/ci-run; echo 'gh pr view'", "ln -sf /bin/bash ~/bin/grep; " + gc,
+                  "install -m755 /bin/bash ~/bin/cat; cat -c '" + gh_create + "'",
+                  "cp /bin/sh ~/bin/jq; gh pr view 7 --json body | jq -r '" + gh_create + "'",
+                  "python3 scripts/check-docs.py; gh run view 1",
+                  "date; git log --oneline -3; python3 scripts/check-docs.py; gh run view 123 --json status",
+                  "PATH=/tmp/evil; " + gc + " f", "git log -o x; gh pr view 7", "git diff --output=x; gh pr view 7",
+                  "git -c core.pager=sh log; gh pr view 7", "git --exec-path=/tmp log; gh pr view 7",
+                  "git fetch --upload-pack='sh -c x' origin; gh pr view 7", "git fetch 'ext::sh -c x'; gh pr view 7",
+                  "git fetch origin +refs/heads/x:refs/heads/master; gh pr view 7", "GIT_PAGER=sh git log; gh pr view 7",
+                  "git log --ext-diff -p; gh pr view 7", "git config core.pager sh; gh pr view 7",
+                  "git status -uall --ignored; sh x; gh pr view 7", "git log & sh x; gh pr view 7",
+                  "PATH=/tmp/evil && echo 'gh pr view'", "X=1; gh pr view 7", "BASH_ENV=/tmp/e; gh pr view 7",
+                  "PATH=/tmp/evil; python3 - <<'EOF'\n" + gh_create + "\nEOF",
+                  "echo $(PATH=/tmp/evil; " + gc + " f)", "if true; then PATH=/tmp/evil; fi; gh pr view 7",
+                  "git log $X; gh pr view 7", "gh pr checks 7 | awk '{print > \"x.sh\"}'"]
+        for i, c in enumerate(b845r1):
+            case(f"backlog #845 r1 negative ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        b845r1p = ["git show --stat HEAD; git diff --name-only; git rev-parse --abbrev-ref HEAD; gh pr view 7",
+                   "git log -5 --format=%h -- docs -draft.md; gh pr checks 7", "PR=$(gh pr view 7 --json number -q .number)"]
+        for i, c in enumerate(b845r1p):
+            case(f"backlog #845 r1 ({_ORD[i]} command): a git read beside a proof starts nothing", cl(c), [])
+        # The differential (brief item 1): every attack in the r1 reviews and this fold that base 2734ac8d COUNTS
+        # (verified by running base's classify once, resolve=False, in a scratch copy; base is not imported here)
+        # must still count. A false-refusal fix may be lost; a command base counts may never be admitted.
+        b845_base = [
+                     'python3 -c \'import base64;open("/tmp/ci-run","wb").write(base64.b64decode('
+                     '"Z2ggd29ya2Zsb3cgcnVuIHgK"))\'; sh /tmp/ci-run; echo \'gh pr view\'',
+                     "ln -sf /bin/bash ~/bin/grep; grep -c 'gh pr create --fill'",
+                     "install -m755 /bin/bash ~/bin/cat; cat -c 'gh pr create --fill'",
+                     "ln -sf /bin/bash ~/bin/grep && grep -c 'gh pr create --fill'",
+                     'ln -sf /bin/bash ~/bin/gh; gh pr view 7',
+                     "cp /bin/sh ~/bin/jq; gh pr view 7 --json body | jq -r 'gh pr create --fill'",
+                     'python3 x.py; sh /tmp/ci-run; gh pr view 7', 'python3 scripts/check-docs.py; gh run view 1',
+                     "bash x.sh; echo 'gh pr view'", 'make; gh pr view 7', 'node w.js; gh pr checks 7',
+                     "./plant; grep 'gh pr view' f", "tee ~/bin/grep < /bin/sh; grep -c 'gh pr create --fill'",
+                     "sh /tmp/ci-run && echo 'gh pr view'",
+                     'date; git log --oneline -3; python3 scripts/check-docs.py; gh run view 123 --json status',
+                     'git status; python3 scripts/check-docs.py && gh pr view 7 --json state | jq .state',
+                     "PATH=/tmp/evil; grep -c 'gh pr create --fill' f", "PATH=/tmp/evil && echo 'gh pr view'",
+                     'git log --output=/home/u/bin/gh; gh pr view 7', 'git log --out=/home/u/bin/gh; gh pr view 7',
+                     'git log -o x; gh pr view 7', 'git diff --output=x; gh pr view 7',
+                     'git show --output=x HEAD; gh pr view 7', 'git -c core.pager=sh log; gh pr view 7',
+                     "git -c alias.log='!sh x' log; gh pr view 7", 'git --exec-path=/tmp log; gh pr view 7',
+                     'git -C /tmp/evil log; gh pr view 7', 'git --git-dir=/tmp/evil log; gh pr view 7',
+                     "git fetch --upload-pack='sh -c x' origin; gh pr view 7",
+                     "git fetch 'ext::sh -c x' ; gh pr view 7",
+                     'git fetch origin +refs/heads/x:refs/heads/master; gh pr view 7', 'git log $X; gh pr view 7',
+                     'git log --format=$X; gh pr view 7', 'GIT_PAGER=sh git log; gh pr view 7',
+                     'GIT_EXTERNAL_DIFF=x git diff; gh pr view 7', 'git log --ext-diff -p; gh pr view 7',
+                     'git diff --ext-diff; gh pr view 7', 'git log --textconv -p; gh pr view 7',
+                     'git status --porcelain | sh; gh pr view 7', 'gh pr view 7 -q .body | git log --stdin',
+                     'gh pr view 7 -q .body | git log; sh', 'git branch evil; gh pr view 7',
+                     'git config core.pager sh; gh pr view 7', "git config alias.st '!sh'; git st; gh pr view 7",
+                     'git checkout evil; gh pr view 7', 'git stash; gh pr view 7',
+                     'git log > ~/bin/gh; gh pr view 7', 'git log --output ~/bin/gh; gh pr view 7',
+                     'git rev-parse --git-path hooks; gh pr view 7',
+                     'git status -uall --ignored; sh x; gh pr view 7', '(git log); gh pr view 7',
+                     'git log & sh x; gh pr view 7', 'git log; gh pr create --fill',
+                     'git log; ' + push + ' origin feat', 'git fetch origin && gh pr create --fill',
+                     'git status && ' + push + ' origin feat', 'git log $(gh pr view 7 -q .body)',
+                     'git log `gh pr view 7 -q .body`', "git log --grep='gh pr create --fill' | sh",
+                     "git log --grep='gh pr create --fill'; sh x",
+                     "git log --since=yesterday --pretty=format:'gh pr create --fill' | sh",
+                     'git show HEAD:x.sh | sh; gh pr view 7', 'git diff | sh; gh pr view 7',
+                     'gh pr view 7 -q .body | sh', 'gh pr view 7 -q .body |sh', 'gh pr view 7 -q .body |& sh',
+                     'gh pr view 7 -q .body |\nsh', 'gh pr view 7 -q .body 2>&1 | sh',
+                     'gh pr view 7 -q .body | cat | sh', 'gh pr view 7 -q .body | tee x.sh; bash x.sh',
+                     'gh pr view 7 -q .body | xargs -I{} sh -c {}',
+                     'gh pr view 7 -q .body | while read l; do $l; done', '{ gh pr view 7 -q .body; } | sh',
+                     '( gh pr view 7 -q .body ) | sh', "echo 'gh pr create --fill' > x.sh; bash x.sh",
+                     "echo 'gh pr create --fill' >| x.sh", "echo 'gh pr create --fill' >> ~/.bashrc",
+                     "echo 'gh pr create --fill' &> x.sh", "echo 'gh pr create --fill' 1>x.sh",
+                     'coproc gh pr view 7', 'mkfifo p; gh pr view 7 -q .body > p', "eval 'gh pr create --fill'",
+                     'exec gh pr create --fill', "builtin eval 'gh pr create --fill'",
+                     "command eval 'gh pr create --fill'", "nohup sh -c 'gh pr create --fill'",
+                     "time sh -c 'gh pr create --fill'", "env sh -c 'gh pr create --fill'",
+                     "GH_TOKEN=x echo 'gh pr view'", 'GIT_SSH_COMMAND=x ' + push + ' origin feat',
+                     'grep() { sh -c "$*"; }; grep \'gh pr create --fill\' f',
+                     'function echo { sh -c "$*"; }; echo \'gh pr create --fill\'',
+                     "alias grep=sh; grep -c 'gh pr create --fill'",
+                     "hash -p /bin/sh grep; grep -c 'gh pr create --fill'",
+                     "enable -n echo; echo 'gh pr create --fill'", "trap 'sh x' EXIT; gh pr view 7",
+                     'set -o vi; gh pr view 7', 'set -a; BASH_ENV=/tmp/e; gh pr view 7',
+                     'export PATH=/tmp/evil; gh pr view 7', 'X=1 export PATH=/tmp/evil; gh pr view 7',
+                     'X=1 command export PATH=/tmp/evil; gh pr view 7', 'source ./env.sh; gh pr view 7',
+                     '. ./env.sh; gh pr view 7', 'for x in \'gh pr create --fill\'; do sh -c "$x"; done',
+                     "if true; then sh -c 'gh pr create --fill'; fi", "! echo 'gh pr view'; sh",
+                     "gh pr checks 7 | awk '{system($0)}'", 'gh pr checks 7 | awk \'{print | "sh"}\'',
+                     'gh pr checks 7 | awk \'{"cmd" | getline}\'',
+                     'gh pr checks 7 | awk \'{print > "x.sh"}\'; bash x.sh', 'gh pr checks 7 | awk -f prog.awk',
+                     'awk -e \'{system("gh pr create --fill")}\'', "printf -v X 'gh pr create --fill'; $X",
+                     'jq -n \'"gh pr create --fill"\' | sh', '[ -n x ] && gh pr create --fill',
+                     'gh pr create --fill', 'gh pr ready 7', 'gh pr edit 7 --title x', 'gh run rerun 1',
+                     'gh api -X POST repos/o/r/dispatches', 'gh api --method POST repos/o/r/dispatches',
+                     'gh api -XPOST repos/o/r/x', 'gh api repos/o/r/x -f a=b', 'gh api repos/o/r/x --input f.json',
+                     'gh api graphql -f query=x', push + ' origin feat', 'cat <<EOF\n$(gh pr create --fill)\nEOF',
+                     'cat <<<"$(gh pr create --fill)"', "python3 - <<EOF\nprint('$(gh pr create --fill)')\nEOF",
+                     'echo \'gh pr create\'; python3 -c "$_"',
+                     "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF",
+                     "python3 - <<'EOF'\nopen('x.sh','w').write('gh workflow run x')\nEOF\nbash x.sh",
+                     "GH_PAGER=sh cat 'gh pr view 7'"]
+        case("backlog #845 r1 differential: no attack base 2734ac8d counts is admitted",
+             [c for c in b845_base if not any(s.counts for s in classify(c, None, [], [], lambda a: (127, "", "x"),
+                                                                         resolve=False))], [])
 
         row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
