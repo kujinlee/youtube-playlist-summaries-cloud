@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 51 cases
+    python3 scripts/check-goal-status.py --self-test  # 54 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -147,6 +147,10 @@ STATES = {
 ALIVE_WORDS = ("current", "needs-you")
 
 STATUS_LINE = re.compile(r"^\*\*Status:\*\*\s*(.+)$", re.M)
+# comprehensibility-suite Task 4 (R1-CL-M5): what NEGATES a recording word written right before it — `not`/`never`,
+# optionally `yet`. MOVED here verbatim from goal-tree (backlog #496 clause 1, `settled_in_prose`), which now reads
+# THIS object, so the goal tree and the walkthrough banner (Task 9's `approval`) cannot disagree about negation.
+NEGATED = re.compile(r"\b(?:not|never)(?:\s+yet)?\s*$", re.I)
 # The `Anchor:` slugs are NOT read here: `check-anchors.anchor_claims` is their one tokenizer (r1
 # MINOR-4; backlog #731). This bounds STATUS only.
 HEAD_LINES = 18
@@ -193,7 +197,8 @@ def parse_status(text: str) -> tuple[str | None, str | None]:
         # marker because both are alive; collapsing them loses the one state the page exists to
         # surface, so when the marker is ambiguous the word is required.
         words = _norm(rest[1:]).strip().lower()
-        hit = next((w for w in ALIVE_WORDS if words.startswith(w)), None)
+        # ⛔ A WHOLE token (R1-CX-M1): no word character or hyphen may follow, or `needs-youish` reads as needs-you.
+        hit = next((w for w in ALIVE_WORDS if re.match(re.escape(w) + r"(?![\w-])", words)), None)
         if hit is None:
             return None, (f"🟠 is ambiguous on its own — follow it with {' or '.join(ALIVE_WORDS)}"
                           f" ('needs-you' when a DECISION waits on the human)")
@@ -668,6 +673,16 @@ def _self_test_body() -> int:
          parse_status("**Status:** 🟠 alive and well")[1],
          "🟠 is ambiguous on its own — follow it with current or needs-you "
          "('needs-you' when a DECISION waits on the human)")
+    # ⛔ comp-suite S2 R1-CX-M1: the alive word is a WHOLE token. `startswith` read `needs-youish` as needs-you (and
+    # `currently` as current), so a different word landed in NEEDS YOU. The class is every ALIVE_WORDS entry.
+    case("⛔ a word that only BEGINS with an alive word is refused, never read as it (R1-CX-M1)",
+         [parse_status(f"**Status:** 🟠 {w}")[0]
+          for w in ("needs-youish", "needs-yours", "needs-you_x", "currently", "current-ish", "current2")],
+         [None] * 6)
+    case("...while the whole word with punctuation or prose after it still parses (the identity half)",
+         [parse_status(f"**Status:** 🟠 {w}")[0]
+          for w in ("needs-you", "needs-you.", "needs-you: one", "needs-you—x", "current", "current,", "current — x")],
+         ["needs-you"] * 4 + ["current"] * 3)
     case("an absent line is ABSENT, not malformed — the caller judges",
          parse_status("# T\n\nno status here"), (None, None))
     case("an empty declaration is malformed and names the vocabulary",
@@ -788,6 +803,14 @@ def _self_test_body() -> int:
              ("check-goal-status" in _src and "parse_status" in _src), True)
         case("...and does not carry its own copy of the marker table",
              '"✅": "shipped"' in _src, False)
+
+    # comprehensibility-suite Task 4 (R1-CL-M5): `NEGATED` lives HERE now, beside `STATUS_LINE`; goal-tree's clause 1 of
+    # backlog #496 reads this object, and the walkthrough banner will too, so the two cannot disagree.
+    _neg = globals().get("NEGATED")
+    case('NEGATED reads "not yet" and "never" before the word, and never a `not` far before it',
+         None if _neg is None else (bool(_neg.search("it is not yet ")), bool(_neg.search("it is never ")),
+                                    _neg.search("it is "), _neg.search("not the case; it is ")),
+         (True, True, None, None))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

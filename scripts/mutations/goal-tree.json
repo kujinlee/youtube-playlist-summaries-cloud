@@ -498,16 +498,16 @@
     ]
   },
   {
-    "name": "X4: actions are headed as decisions",
+    "name": "X4: an action is drawn as a decision (comp-suite Task 5 re-bound it from the old kind headings)",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "(\"action\", \"action(s) only you can take\")",
-        "(\"action\", \"decision(s) only you can make, open now\")"
+        "+ n.get(\"kind\", \"decision\") + \" · \" + _item_line(n))",
+        "+ \"decision\" + \" · \" + _item_line(n))"
       ]
     ],
     "expect": [
-      "⭐ X4: decisions and actions are two lists, each with its own count"
+      "⭐ X4: each item names its kind — an action is never drawn as a decision; the groups carry the counts"
     ]
   },
   {
@@ -4138,32 +4138,6 @@
     ]
   },
   {
-    "name": "backlog #496: clause 1's negation drops `not yet`",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "NEGATED = re.compile(r\"\\b(?:not|never)(?:\\s+yet)?\\s*$\"",
-        "NEGATED = re.compile(r\"\\b(?:not|never)\\s*$\""
-      ]
-    ],
-    "expect": [
-      "⛔ backlog #496 clause 1: `not yet answered by the owner` does not flag (r1 Codex R4)"
-    ]
-  },
-  {
-    "name": "backlog #496: clause 1's negation reads a `not` anywhere before the word",
-    "file": "scripts/goal-tree.py",
-    "edits": [
-      [
-        "(?:\\s+yet)?\\s*$\", re.I)",
-        "(?:\\s+yet)?\", re.I)"
-      ]
-    ],
-    "expect": [
-      "backlog #496 clause 1: a `not` FAR before the word does not negate it (adjacent to R4)"
-    ]
-  },
-  {
     "name": "backlog #496: clause 1 gives up at the first, negated, word",
     "file": "scripts/goal-tree.py",
     "edits": [
@@ -6842,8 +6816,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "NEEDS_SOURCES = (\"asks\", \"ledger\", \"backlog\")",
-        "NEEDS_SOURCES = (\"ledger\", \"backlog\")"
+        "NEEDS_SOURCES = (\"asks\", \"ledger\", \"backlog\", \"documents\")",
+        "NEEDS_SOURCES = (\"ledger\", \"backlog\", \"documents\")"
       ]
     ],
     "expect": [
@@ -8931,5 +8905,187 @@
       ]
     ],
     "expect": "⛔ backlog #851: the fragment written beside the page, and the page, name goal-tree.py as their generator to the Ask answerer"
+  },
+  {
+    "name": "comp-suite Task 4: the documents reader's state test accepts `current`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if state != \"needs-you\" and not (state is None and why):",
+        "        if state not in (\"needs-you\", \"current\") and not (state is None and why):"
+      ]
+    ],
+    "expect": [
+      "comp-suite 4.4: current, shipped, parked and status-less documents add nothing, and are no problem"
+    ]
+  },
+  {
+    "name": "comp-suite Task 4: the documents reader returns no items AND no problem on an exception",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return [], [f\"the specs and plans NOT READ ({_SS.clean(exc, 160)})\"]",
+        "        return [], []"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 4.6: an unreadable document tree is NOT READ, never nothing — the line names documents"
+    ]
+  },
+  {
+    "name": "comp-suite Task 4: `documents` dropped from NEEDS_SOURCES",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"ledger\", \"backlog\", \"documents\")",
+        "\"ledger\", \"backlog\")"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 4.6: an unreadable document tree is NOT READ, never nothing — the line names documents"
+    ]
+  },
+  {
+    "name": "comp-suite Task 4: the NEEDS_WORDS test on a malformed Status dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if m and NEEDS_WORDS.search(m.group(1)):",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 4.8: ONE file — a malformed Status naming `needs you` is NOT READ naming the file (never the all-clear); the same file saying `Approved` is no problem and the all-clear is drawn"
+    ]
+  },
+  {
+    "name": "comp-suite Task 5: needs_group ignores `also` (a referenced row stays waiting)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and not item.get(\"also\") else \"blocking\"",
+        " else \"blocking\""
+      ]
+    ],
+    "expect": [
+      "comp-suite 5.3: a referenced row is blocking, and returns to waiting when the entry goes"
+    ]
+  },
+  {
+    "name": "comp-suite Task 5: needs_group's source test accepts `asks`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"waiting\" if item.get(\"source\") == \"backlog\"",
+        "\"waiting\" if item.get(\"source\") in (\"backlog\", \"asks\")"
+      ]
+    ],
+    "expect": [
+      "comp-suite 5.1: an open ask, an owner-wait entry, a proposed name and a needs-you document are blocking"
+    ]
+  },
+  {
+    "name": "comp-suite Task 5: groups_not_read returns empty",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        out |= _GROUPS_OF_SOURCE.get(line.split(\": \", 1)[0], set(NEEDS_GROUPS))",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 5.8: an unreadable ask or ledger source makes BOTH groups NOT READ, never nothing"
+    ]
+  },
+  {
+    "name": "comp-suite Task 5: an unread empty group is drawn as nothing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        elif g in unread:\n",
+        "        elif False:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 5.9: an unreadable backlog makes only waiting NOT READ; blocking shows the open ask"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: answered_waits does not compare the row (any answered ask marks every row)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if ident and ident[0] == row:",
+        "            if ident:"
+      ]
+    ],
+    "expect": [
+      "comp-suite 6.3: no identity, or another row, marks nothing"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: answered_by not drawn in --print",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        bits.append(f\"⚠ answered in {stem} — if so, write NEEDS-OWNER answered\")",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "⭐ comp-suite 6.1: an answered ask naming a waiting row marks it — --print and the page both say so; the mark leaves the row in the group it was in"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: the answered read's exception swallowed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        extra = [f\"answered asks NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})\"]",
+        "        extra = []"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 6.5(a): an unreadable answered read is NOT READ when the open read had no problems (the control first: no asks error), never a KeyError"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: the open read's message overwritten instead of kept",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"; \".join(([prior.removesuffix(\" — NOT READ\")] if prior else []) + extra)",
+        "\"; \".join(extra)"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 6.5(b): with an open-read problem too, ONE asks line holds both messages and one NOT READ"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: answered_waits reads `body` instead of `asked`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ident = identity(a[\"question\"] + \"\\n\" + a.get(\"asked\", \"\"))",
+        "        ident = identity(a[\"question\"] + \"\\n\" + a[\"body\"])"
+      ]
+    ],
+    "expect": [
+      "comp-suite 6.7: an answer that names another row does not unmark the asked one"
+    ]
+  },
+  {
+    "name": "a snapshot with no `needs` key leaves the groups KNOWN, so each says nothing under NOT KNOWN (comp-suite S2 R1-CL-L1)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    unread = set(NEEDS_GROUPS) if \"needs\" not in snap else groups_not_read(snap.get(\"needs_not_read\"))",
+        "    unread = groups_not_read(snap.get(\"needs_not_read\"))"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite R1-CL-L1: a snapshot with no `needs` key draws BOTH groups NOT READ, never nothing"
+    ]
   }
 ]

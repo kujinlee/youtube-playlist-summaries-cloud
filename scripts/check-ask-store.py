@@ -399,18 +399,24 @@ MAX_ASKS = 1000
 ASK_CONFLICT = ("<<<<<<<", ">>>>>>>")
 
 
-def answered(text: str) -> bool:
-    """True when a line, outside every fence, is exactly `## Answer` (trailing whitespace and a
-    CR allowed). Nothing looser: `## Answer — A`, an indented heading and a fenced one leave the
-    ask OPEN (spec §3, r6 Claude m2)."""
+def answer_line(text: str) -> int | None:
+    """The index (in `text.split("\\n")`) of the first line, outside every fence, that is exactly `## Answer`
+    (trailing whitespace and a CR allowed), or None. Nothing looser: `## Answer — A`, an indented heading and a
+    fenced one are not it (spec §3, r6 Claude m2). The ONE boundary — `answered` and an answered ask's `asked`
+    both read it (comprehensibility-suite Task 6)."""
     in_fence = fenced_lines(text)
     for i, line in enumerate(text.split("\n")):
         if i in in_fence:
             continue
         heading = line.rstrip()
         if heading == ANSWER:
-            return True
-    return False
+            return i
+    return None
+
+
+def answered(text: str) -> bool:
+    """True when the ask carries its answer line (`answer_line`); otherwise it is OPEN."""
+    return answer_line(text) is not None
 
 
 def _read_ask_bytes(path: pathlib.Path) -> tuple[bytes | None, int, str | None]:
@@ -444,13 +450,14 @@ def _read_ask_bytes(path: pathlib.Path) -> tuple[bytes | None, int, str | None]:
 
 
 def read_asks(directory: pathlib.Path,
-              names: list[str] | None = None) -> tuple[list[dict], list[str]]:
+              names: list[str] | None = None, want: str = "open") -> tuple[list[dict], list[str]]:
     """The OPEN asks in `directory`, in filename order, and the problems.
 
     Each ask is `{"stem", "question", "body"}`: `question` is the first line without `# `, `body`
     every line after it. Each problem is a plain sentence naming its file. `names=None` lists the
     directory (the goal tree's view: an untracked file IS what the owner sees); a list reads
-    exactly those names (A1's view: the names git tracks at HEAD).
+    exactly those names (A1's view: the names git tracks at HEAD). `want="answered"` keeps the ANSWERED
+    asks instead (`read_answered_asks`), each with one more key, `asked`.
 
     ⛔ A PROBLEM NEVER HIDES AN ASK, AND NEVER READS AS "NO ASKS". The readable asks are returned
     beside the problems, and a missing directory is a problem, not an empty store.
@@ -462,12 +469,21 @@ def read_asks(directory: pathlib.Path,
             return [], [f"{ASKS_REL}/ is missing ({directory}) — no ask could be read"]
         except OSError as exc:
             return [], [f"{ASKS_REL}/ could not be listed ({exc.strerror})"]
-    return _judge_asks(names, lambda name: _read_ask_bytes(pathlib.Path(directory) / name))
+    return _judge_asks(names, lambda name: _read_ask_bytes(pathlib.Path(directory) / name), want)
 
 
-def _judge_asks(names: list[str], load) -> tuple[list[dict], list[str]]:
+def read_answered_asks(directory: pathlib.Path) -> tuple[list[dict], list[str]]:
+    """The ANSWERED asks in `directory` and the problems — the same listing and the same `_judge_asks` as
+    `read_asks`, so the two split one directory (comprehensibility-suite Task 6). Each ask has `read_asks`'
+    keys plus `asked`: the body lines BEFORE the answer line (`body` is every line after the heading, the
+    answer included). The goal tree reads it to say when an answered ask's backlog row still waits."""
+    return read_asks(directory, want="answered")
+
+
+def _judge_asks(names: list[str], load, want: str = "open") -> tuple[list[dict], list[str]]:
     """The rules of `read_asks` over `names`, whatever holds the bytes: `load(name)` answers
-    `(data, size, why-not)` — `_read_ask_bytes` for a directory, HEAD's tree for A1 (r1 Claude L4)."""
+    `(data, size, why-not)` — `_read_ask_bytes` for a directory, HEAD's tree for A1 (r1 Claude L4).
+    `want` is "open" (the default: every caller before comprehensibility-suite Task 6) or "answered"."""
     asks: list[dict] = []
     problems: list[str] = []
     names = sorted(names)
@@ -505,10 +521,13 @@ def _judge_asks(names: list[str], load) -> tuple[list[dict], list[str]]:
         if not first.startswith("# ") or not first[2:].strip():
             problems.append(f"{where}: the first line must be '# <question>'")
             continue
-        if answered(text):
+        at = answer_line(text)
+        if (at is not None) != (want == "answered"):
             continue
-        asks.append({"stem": name[: -len(".md")], "question": first[2:].strip(),
-                     "body": "\n".join(lines[1:])})
+        ask = {"stem": name[: -len(".md")], "question": first[2:].strip(), "body": "\n".join(lines[1:])}
+        if at is not None:
+            ask["asked"] = "\n".join(lines[1:at])
+        asks.append(ask)
     return asks, problems
 
 
@@ -968,6 +987,17 @@ def _self_test_body() -> int:
          ["2026-11-25-a"])
     case("`## Answer` with trailing space or CR closes the ask",
          read_asks(world({"2026-11-25-a.md": "# Q?\r\nbody\r\n## Answer \r\nyes\r\n"})), ([], []))
+    # comprehensibility-suite Task 6: the answered reader is the SAME listing and the same `_judge_asks`
+    _rd = globals().get("read_answered_asks")
+    _two = world({"2026-11-25-a.md": _OPEN, "2026-11-25-b.md": "# Done?\nwhy\n## Answer\nyes\n"})
+    case("comp-suite 6.6: the two readers split one directory — read_asks the open, read_answered_asks the answered",
+         (stems(read_asks(_two)), None if _rd is None else stems(_rd(_two)), stems(read_asks(_two, want="answered"))),
+         (["2026-11-25-a"], ["2026-11-25-b"], ["2026-11-25-b"]))
+    _fenced = "# Q?\nwhy\n```\n## Answer\nno\n```\n## Answer\nyes\n"
+    case("comp-suite 6.6b: `asked` stops at the answer line, by `answered`'s own rule (a fenced one is not it)",
+         None if _rd is None else [_rd(world({"2026-11-25-a.md": t}))[0][0].get("asked")
+                                   for t in ("# Q?\nwhy\n## Answer\nyes\n", _fenced)],
+         ["why", "why\n```\n## Answer\nno\n```"])
     _bad = ["Foo.md", "2026-11-25-a.txt", ".DS_Store", "2026-11-25-a.md~", "2026-11-25-A.md"]
     _r = read_asks(world({n: _OPEN for n in _bad}))
     case("a name that fails the rule is a PROBLEM",
