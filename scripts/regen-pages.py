@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 131 cases
+    python3 scripts/regen-pages.py --self-test             # 133 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -26,7 +26,8 @@ WHAT IT RUNS: every page in this runner's own `REGENERABLE` (plan Task 3: the se
 `scripts/explainer-pages.json` and reads it from this file's source), through each generator's existing entry point
 (`python3 scripts/<generator>.py`, no arguments — exactly what the Refresh button runs). ONE list: a page
 added there is rebuilt on merge without touching this file. After an edit of `docs/goal-threads.md` only
-the goal tree is rebuilt, because nothing else reads that file.
+the goal tree is rebuilt. The goals page reads that file too (its owner requests), and is NOT rebuilt on the edit:
+its `/_stale` banner (PAGE_SOURCES) marks it behind until the next merge rebuilds every page.
 
 ⛔ ADVISORY AND BOUNDED. `--hook` exits 0 whatever happens: a page that failed to rebuild is stale, not a
 reason to fail the merge that already happened. Each generator runs in its own process with its own
@@ -158,7 +159,8 @@ REGENERABLE = {
 # two different ways.
 PAGE_SOURCES = {
     "backlog-table": ["docs/backlog.md"],
-    "goals": ["docs/features.md"],
+    # comp-suite S1 r1: gen-goals-page.py cannot run without goal-threads.md (every node's owner requests).
+    "goals": ["docs/features.md", "docs/goal-threads.md"],
     # ⛔ WHOLE FILES, NOT DIRECTORIES: this suite's real-table case asserts every declared source is a real FILE
     # (or a directory named in the server's DIR_SOURCES). `/_stale` raises a BANNER over these two; the regen hook
     # rebuilds on the wider set (specs, ADRs, reviews), which is the half that matters.
@@ -902,6 +904,49 @@ def _self_test_cases() -> int:
     case("every path in PAGE_SOURCES[\"goals\"] occurs in gen-goals-page.py, and docs/features.md is one of them",
          ([p for p in PAGE_SOURCES["goals"] if p not in _goals_gen], "docs/features.md" in PAGE_SOURCES["goals"]),
          ([], True))
+    # ⚠ BOUND of the case above (comp-suite S1 r1, Claude LOW-1): "occurs in the TEXT" — a CANNOT RUN message or the
+    # page's legend satisfies it. This one asks the generator's CODE: every goals source is built as a path
+    # expression `DOCS / "<name>"` (an AST node, so a comment, a docstring or a message cannot answer it). Still a
+    # bound: a path CONSTRUCTED, not proven read — the staleness case below is the behavioural half.
+    try:
+        _built = {"docs/" + n.right.value for n in ast.walk(ast.parse(_goals_gen))
+                  if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div) and isinstance(n.left, ast.Name)
+                  and n.left.id == "DOCS" and isinstance(n.right, ast.Constant) and isinstance(n.right.value, str)}
+    except SyntaxError as e:
+        _built = {f"unparsable: {e}"}
+    case("every path in PAGE_SOURCES[\"goals\"] is BUILT in gen-goals-page.py's code as DOCS / \"<name>\", not only "
+         "named in its text",
+         [p for p in PAGE_SOURCES["goals"] if p not in _built], [])
+
+    # ⛔ comp-suite S1 r1 (MEDIUM, both halves): gen-goals-page.py's `main` refuses to run without
+    # docs/goal-threads.md and attaches every node's owner requests from it, so an edit there must light `/_stale` on
+    # /goals. It once watched features.md alone: threads newer than the page, features older, answered "fresh".
+    # A FIXTURE WORLD with both files written whatever PAGE_SOURCES says (an independent literal, never the map's own
+    # list), and the identity control in the same case: both older than the page is "fresh". The verdict is the
+    # server's own `source_mtime` / `watchable` / `stale_verdict` over the REAL PAGE_SOURCES["goals"].
+    # ⚠ BOUND: the handler's `max(...)` over those three is one line inlined in `/_stale`, restated here — a change to
+    # that line is the server suite's (`_drive_stale`), not this case's.
+    _sw = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix="regen-goals-stale-")))
+    try:
+        (_sw / "docs").mkdir()
+        for _n in ("docs/features.md", "docs/goal-threads.md", "goals.html"):
+            (_sw / _n).write_text("x", encoding="utf-8")
+
+        def _goals_verdict(features_ns: int, threads_ns: int) -> str:
+            os.utime(_sw / "goals.html", ns=(200_000_000_000, 200_000_000_000))
+            os.utime(_sw / "docs/features.md", ns=(features_ns, features_ns))
+            os.utime(_sw / "docs/goal-threads.md", ns=(threads_ns, threads_ns))
+            newest, src = max(_server().source_mtime(_sw / s, s) for s in PAGE_SOURCES["goals"]
+                              if _server().watchable(_sw, s))
+            v = _server().stale_verdict((_sw / "goals.html").stat().st_mtime_ns, newest)
+            return v if v == "fresh" else f"{v} {src}"
+        _gv = [_goals_verdict(100_000_000_000, 300_000_000_000), _goals_verdict(100_000_000_000, 100_000_000_000)]
+    except (OSError, ValueError) as e:
+        _gv = [f"CANNOT RUN — {e}"]
+    finally:
+        shutil.rmtree(_sw, ignore_errors=True)
+    case("⛔ /goals is STALE when docs/goal-threads.md is newer than the page and docs/features.md older (and fresh "
+         "when both are older)", _gv, ["stale docs/goal-threads.md", "fresh"])
 
     # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): MOVED here, under their names, from the server's suite, which
     # now builds its own archive records and ships. These two read THIS repository's tracked archive records, so
