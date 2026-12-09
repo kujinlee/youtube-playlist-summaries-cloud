@@ -2851,5 +2851,31 @@
       "⭐ #881 an UNKNOWN note code still prints a NOT CHECKED note, and the hook's summary calls it an unnamed check",
       "note_lines: each code's text; the path in one is shaped; an unknown code is printed, never dropped (#881)"
     ]
+  },
+  {
+    "name": "backlog #881 r1 R1-CL-M1: resolve_scratch keeps the project-slug path when its SESSION folder exists, not its scratchpad, so every real session is sent back to the legacy path",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "short_scratch_for(tmp, os.getuid(), session), os.path.lexists)",
+        "short_scratch_for(tmp, os.getuid(), session), lambda p: os.path.lexists(p.parent))"
+      ]
+    ],
+    "expect": [
+      "⭐ #881 --hook reads a SHORT-layout scratchpad (claude-<uid>/s/<id>/scratchpad): its half is reported, and no scratchpad NOT CHECKED note"
+    ]
+  },
+  {
+    "name": "backlog #881 r1 R1-CL-L3: an unknown note code is printed unshaped, its newline and escape characters and all",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "else f\"{UNKNOWN_UNREAD}: {shape(c, 'error', 200, free=True)}\"",
+        "else f\"{UNKNOWN_UNREAD}: {c}\""
+      ]
+    ],
+    "expect": [
+      "#881 an unknown note code is shaped: its newline, escape and bracket are gone, and it is cut to 200"
+    ]
   }
 ]
