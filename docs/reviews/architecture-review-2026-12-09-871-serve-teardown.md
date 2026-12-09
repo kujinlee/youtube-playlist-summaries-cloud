@@ -26,10 +26,10 @@ interrupted, which is where the redesign's own review rounds thrashed.
    file, and the shard's in-memory list) and it is deleted by DIRECTORY, at two sites that have not observed its
    server gone.
 3. **Recommended (option O2):** defer the interrupt over each teardown section, and let a claim be removed only by
-   the code that just observed that claim's server gone. Filed as backlog #872.
+   the code that just observed that claim's server gone. Filed as backlog #888.
 4. **The supervisor process named in backlog #871 is not recommended.** It cannot own the servers by parenthood, so
    it would own them by claim, which is what `sweep_claims` already does. The case it adds cover for (everything
-   killed outright) left nothing in 8 of 8 measured runs (E5). It stays filed with an arrival trigger (backlog #874).
+   killed outright) left nothing in 8 of 8 measured runs (E5). It stays filed with an arrival trigger (backlog #890).
 
 ## a. The composition defect — why each fold made the next finding
 
@@ -90,8 +90,8 @@ the suite's sweep finish the job. (Inference from the constants; not measured.)
 |---|---|---|---|---|
 | O0 | Keep guarding: fold P6-871-1, -2, -3 one by one | three points | three more handlers, each with new points | **Rejected.** It is the pattern that armed this review |
 | O1 | Deferral only | Root 1 | one helper, 4 call sites | Not enough alone (section b, last paragraph) |
-| **O2** | **Deferral + the claim lifecycle + the block exit reads its directory** | Roots 1 and 2 | estimated, not measured: about 60 changed lines; `ended`, the mask, and `reap_child`'s `except` arm retire with mutation rows 253, 254, 255 and 256; about 4 rows are added | **Recommended.** Backlog #872 |
-| O3 | O2, plus the NEXT run sweeps what a dead run left: claims roots live under one known directory, each names its suite (pid and stamp), and a start-of-run sweep ends the claims of any root whose suite is gone | hard kills of everything (bound B2), late | a second sweep entry, an owner record per root, and a new risk: sweeping a LIVE concurrent run's servers if the owner check is wrong | **Filed, not built** (backlog #874), until a leak is observed |
+| **O2** | **Deferral + the claim lifecycle + the block exit reads its directory** | Roots 1 and 2 | estimated, not measured: about 60 changed lines; `ended`, the mask, and `reap_child`'s `except` arm retire with mutation rows 253, 254, 255 and 256; about 4 rows are added | **Recommended.** Backlog #888 |
+| O3 | O2, plus the NEXT run sweeps what a dead run left: claims roots live under one known directory, each names its suite (pid and stamp), and a start-of-run sweep ends the claims of any root whose suite is gone | hard kills of everything (bound B2), late | a second sweep entry, an owner record per root, and a new risk: sweeping a LIVE concurrent run's servers if the owner check is wrong | **Filed, not built** (backlog #890), until a leak is observed |
 | O4 | A supervisor process that owns every server's teardown (the candidate in backlog #871) | the same as O3, promptly | a new long-lived process, a channel to it, its own death and its own cases | **Not recommended** |
 
 Why O4 does not do what the row hoped. The hope was "no shard signals a pid itself, so there is no window". But:
@@ -118,7 +118,7 @@ Why O4 does not do what the row hoped. The hope was "no shard signals a pid itse
 
 ## e. Stop condition
 
-For the build of backlog #872:
+For the build of backlog #888:
 
 1. **Entry.** E2 (thread run), E3 and E4 become three cases, each RED on the head above before any change.
 2. **Done.** In the component, `grep -c "pthread_sigmask"` is 0, `reap_child` has no `except BaseException`, and no
@@ -126,7 +126,7 @@ For the build of backlog #872:
 3. **Reconvene, do not fold,** if a review round of the build reports (a) an interrupt that lands INSIDE a deferred
    section, or (b) a claim removed without a "gone" observation of its server. Either one means this review's
    account of the roots is wrong. Any other finding is folded under the ordinary round cap.
-4. **O3 and O4 are not built on speculation.** Backlog #874 arrives only when a server that STARTED after the #872
+4. **O3 and O4 are not built on speculation.** Backlog #890 arrives only when a server that STARTED after the #888
    build merged is found alive more than an hour after its run. The observation is E7's command.
 
 ## f. What was decided in this component that is not written down
@@ -138,7 +138,7 @@ For the build of backlog #872:
 3. **A claims directory is both scratch and an ownership record.** `suite_servers()` creates it with `mkdtemp`
    (`:1948`) and the suite reads it as "what a killed shard left" (`:1904`).
 4. **The orphans that started backlog #863 are still alive.** Its row says they "are reaped separately, by pid". 76
-   are alive today, all older than a day (E7). Filed as backlog #873.
+   are alive today, all older than a day (E7). Filed as backlog #889.
 5. **The mask's case runs in a world with one thread** (`:9197`: "In a CHILD PROCESS"), chosen so the shard's own
    main thread is not signalled. That choice is why the case cannot see P6-871-1.
 
