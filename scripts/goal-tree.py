@@ -8857,9 +8857,12 @@ def _self_test_cases(st, *, outside: dict) -> None:
         # ⛔ backlog #851: the fragment beside the page, and the page, each tell the Ask answerer that THIS script
         # rebuilds them — so an ask on the goal tree never recomposes the whole fragment or writes an answer a Refresh
         # would erase (the answerer's own suite holds what it does with the mark). Asked of the files written.
+        # ⛔ land-1208b: a MISSING file is this case's red, never a FileNotFoundError that ends the suite body before
+        # the backlog #847 R1-M1 case below can go red for the mutant that stops writing the fragment (CI shard 65).
         case("⛔ backlog #851: the fragment written beside the page, and the page, name goal-tree.py as their "
              "generator to the Ask answerer",
-             (ask_answerer.regenerated_by(_side.read_text()), ask_answerer.regenerated_by(_split_out.read_text())),
+             tuple(ask_answerer.regenerated_by(p.read_text()) if p.is_file() else f"no file {p.name}"
+                   for p in (_side, _split_out)),
              ("goal-tree.py", "goal-tree.py"))
         case("⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose "
              "finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it",
