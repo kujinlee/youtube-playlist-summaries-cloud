@@ -9009,5 +9009,70 @@
     "expect": [
       "⛔ comp-suite 5.9: an unreadable backlog makes only waiting NOT READ; blocking shows the open ask"
     ]
+  },
+  {
+    "name": "comp-suite Task 6: answered_waits does not compare the row (any answered ask marks every row)",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            if ident and ident[0] == row:",
+        "            if ident:"
+      ]
+    ],
+    "expect": [
+      "comp-suite 6.3: no identity, or another row, marks nothing"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: answered_by not drawn in --print",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        bits.append(f\"⚠ answered in {stem} — if so, write NEEDS-OWNER answered\")",
+        "        pass"
+      ]
+    ],
+    "expect": [
+      "⭐ comp-suite 6.1: an answered ask naming a waiting row marks it — --print and the page both say so; the mark leaves the row in the group it was in"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: the answered read's exception swallowed",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        extra = [f\"answered asks NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})\"]",
+        "        extra = []"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 6.5(a): an unreadable answered read is NOT READ when the open read had no problems (the control first: no asks error), never a KeyError"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: the open read's message overwritten instead of kept",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"; \".join(([prior.removesuffix(\" — NOT READ\")] if prior else []) + extra)",
+        "\"; \".join(extra)"
+      ]
+    ],
+    "expect": [
+      "⛔ comp-suite 6.5(b): with an open-read problem too, ONE asks line holds both messages and one NOT READ"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: answered_waits reads `body` instead of `asked`",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        ident = identity(a[\"question\"] + \"\\n\" + a.get(\"asked\", \"\"))",
+        "        ident = identity(a[\"question\"] + \"\\n\" + a[\"body\"])"
+      ]
+    ],
+    "expect": [
+      "comp-suite 6.7: an answer that names another row does not unmark the asked one"
+    ]
   }
 ]

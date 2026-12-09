@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 755 cases
+    python3 scripts/goal-tree.py --self-test                 # 762 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1735,6 +1735,22 @@ def _item(kind, source, ref, href, text, ident=None, full=None):
             "identity": list(ident) if ident else None, "conflict": conflict}
 
 
+def answered_waits(asks: list[dict], items: list[dict]) -> dict[int, list[str]]:
+    """PURE (comprehensibility-suite Task 6, spec §6.1 Transitions). Row number to the stems of the ANSWERED asks
+    (`read_answered_asks`' shape) whose `identity(question + "\\n" + asked)` names that row, over the TOP-LEVEL
+    `items` carrying a `row` — the rows that still wait on the owner. Never `body`: an answer that names another row
+    must not make the declared identity ambiguous (R2-CX-M2). ⚠ BOUND: a row merged into an open ask's `also` is not
+    a top-level item, so it is not marked — the open ask is already blocking."""
+    rows = [it["row"] for it in items if "row" in it]
+    out: dict[int, list[str]] = {}
+    for a in asks:
+        ident = identity(a["question"] + "\n" + a.get("asked", ""))
+        for row in rows:
+            if ident and ident[0] == row:
+                out.setdefault(row, []).append(a["stem"])
+    return out
+
+
 def needs_from_asks(directory: pathlib.Path) -> tuple[list[dict], list[str]]:
     """(items, problems). The OPEN asks in `docs/asks/`, by the gate's `read_asks` — the ONE reader of that
     directory (spec §2.3); this never lists it or parses a file itself. Each item carries its `options` (each
@@ -2444,6 +2460,12 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
             own_asks["got"] = needs_from_asks(root / ASKS_REL)
         except Exception as exc:                  # noqa: BLE001 - NOT READ, named (this thread cannot raise to us)
             own_asks["exc"] = exc
+        # comprehensibility-suite Task 6: the ANSWERED asks, in the same thread under the same deadline — read on the
+        # main thread it would add an unbounded call to a run (the #862 Phase 6 budget case). Used after `consolidate`.
+        try:
+            own_asks["answered"] = _sibling("check-ask-store").read_answered_asks(root / ASKS_REL)
+        except Exception as exc:                  # noqa: BLE001 - NOT READ, named, after consolidate
+            own_asks["answered_exc"] = exc
     own_reader = threading.Thread(target=read_own_asks, name="ask-own", daemon=True)
     own_reader.start()
     try:
@@ -2472,6 +2494,7 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         more = list(more) + [f"the asks on other branches and worktrees NOT READ "
                              f"({type(exc).__name__}: {_SS.clean(exc, 120)})"]
     problems = list(problems) + list(more)
+    open_problems = list(problems)
     needs += items
     if problems:
         errors["asks"] = "; ".join(problems) + " — NOT READ"
@@ -2490,6 +2513,25 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     needs += needs_from_tree(nodes or [])
     src["nodes"] = nodes
     src["needs"] = consolidate(needs)
+    # comprehensibility-suite Task 6: an answered ask whose backlog row still waits is SAID on that row (`answered_by`,
+    # never `flag`, which `settled_in_prose` owns). Unreadable is NOT READ, never "nothing marked" (R2-CX-H2: the open
+    # read sets errors["asks"] only when it had problems, so the key may be absent — its message is kept, one suffix).
+    try:
+        if "answered_exc" in own:
+            raise own["answered_exc"]
+        if "answered" not in own:
+            raise TimeoutError(f"not read within {ASKS_BUDGET_S:g} s, the ask discovery pass's time budget")
+        answered, aproblems = own["answered"]
+        waits = answered_waits(answered, src["needs"])
+        for it in src["needs"]:
+            if it.get("row") in waits:
+                it["answered_by"] = waits[it["row"]]
+        extra = [p for p in aproblems if p not in open_problems]
+    except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "nothing marked"
+        extra = [f"answered asks NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"]
+    if extra:
+        prior = errors.get("asks")
+        errors["asks"] = "; ".join(([prior.removesuffix(" — NOT READ")] if prior else []) + extra) + " — NOT READ"
     # backlog #484: which rows are SUPERSEDED or WITHDRAWN. Unread (or partly unread) leaves `fates` None,
     # and every thread naming a backlog row then says CANNOT RUN.
     src["fates"], src["fates_error"] = None, None
@@ -3622,6 +3664,8 @@ def _item_line(n: dict) -> str:
         bits.append(f'stands for {n["multi"]} open answers')
     if n.get("flag"):
         bits.append(f'⚠ {n["flag"]}')
+    for stem in n.get("answered_by") or []:
+        bits.append(f"⚠ answered in {stem} — if so, write NEEDS-OWNER answered")
     if n.get("conflict"):
         bits.append(f'⚠ {n["conflict"]}')
     for a in n.get("also") or []:
@@ -3824,6 +3868,9 @@ def needs_html(snap: dict) -> str:
                 extra += f' · <b>stands for {html.escape(str(n["multi"]))} open answers</b>'
             if n.get("flag"):
                 extra += f' · <span class="warn">⚠ {html.escape(n["flag"])}</span>'
+            for stem in n.get("answered_by") or []:
+                extra += (f' · <span class="warn">⚠ answered in {html.escape(stem)} — if so, write NEEDS-OWNER '
+                          f'answered</span>')
             if n.get("conflict"):
                 extra += f' · <span class="warn">⚠ {html.escape(n["conflict"])}</span>'
             for a in n.get("also") or []:
@@ -9459,6 +9506,82 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _ddoc.unlink()
         (r / BACKLOG_REL).write_text(_saved_bl)
         (r / "main" / ".claude" / "inflight.jsonl").write_text(_saved_led)
+
+        # ── comprehensibility-suite Task 6: an answered ask whose row still waits is said (spec §6.1 Transitions) ──
+        _a6 = r / ASKS_REL / "2026-12-09-ans.md"
+        _bad6 = r / ASKS_REL / "Bad.md"
+        _gate6 = _sibling("check-ask-store")
+        _M6 = "⚠ answered in 2026-12-09-ans — if so, write NEEDS-OWNER answered"
+
+        def _w6(ident_line, answer="yes", status=None):
+            (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE if status is None else BACKLOG_FIXTURE.replace(
+                "NEEDS-OWNER — waits on you", status), encoding="utf-8")
+            _a6.write_text("# Pick the name?\n\n" + ASK_BODY + (ident_line + "\n" if ident_line else "")
+                           + "## Answer\n" + answer + "\n", encoding="utf-8")
+            s_ = collect(r, run_ok)
+            return s_, derive(goals, s_, "t")
+
+        def _row5(s_):
+            return next((n for n in s_["needs"] if n.get("row") == 5), {"missing": True})
+        _s60 = _w6(None)[0]
+        _s61, _s61n = _w6("decision: backlog #5")
+        case("⭐ comp-suite 6.1: an answered ask naming a waiting row marks it — --print and the page both say so; the "
+             "mark leaves the row in the group it was in",
+             (_row5(_s61).get("answered_by"), any(_M6 in ln for ln in needs_lines(_s61n)),
+              html.escape(_M6) in needs_html(_s61n), needs_group(_row5(_s61)) == needs_group(_row5(_s60))),
+             (["2026-12-09-ans"], True, True, True))
+        _s62, _ = _w6("decision: backlog #5", status="NEEDS-OWNER answered 12-09 — waits on you")
+        case("comp-suite 6.2: marked answered, the row and its mark go", _row5(_s62), {"missing": True})
+        case("comp-suite 6.3: no identity, or another row, marks nothing",
+             [_row5(_w6(t)[0]).get("answered_by", "unset") for t in (None, "decision: backlog #6")],
+             ["unset", "unset"])
+        _s64, _s64n = _w6("decision: backlog #5", status="NEEDS-OWNER — DECIDED 2026-12-09 by the owner: A")
+        case("comp-suite 6.4: a settled-in-prose flag and the answered mark are both drawn",
+             (bool(_row5(_s64).get("flag")), _row5(_s64).get("answered_by"),
+              html.escape(_row5(_s64).get("flag") or "x") in needs_html(_s64n), html.escape(_M6) in needs_html(_s64n)),
+             (True, ["2026-12-09-ans"], True, True))
+        _s67, _ = _w6("decision: backlog #5", answer="yes\ndecision: backlog #6 is the follow-up")
+        case("comp-suite 6.7: an answer that names another row does not unmark the asked one",
+             _row5(_s67).get("answered_by"), ["2026-12-09-ans"])
+        _real_ra = getattr(_gate6, "read_answered_asks", None)
+
+        def _ra_raises(directory):
+            raise ValueError("fixture: the answered asks could not be read")
+
+        def _asks_lines(sn):
+            return [ln for ln in sn.get("needs_not_read") or [] if ln.startswith("asks: ")]
+        (r / BACKLOG_REL).write_text("# B\n", encoding="utf-8")
+        _saved_led6 = (r / "main" / ".claude" / "inflight.jsonl").read_text()
+        (r / "main" / ".claude" / "inflight.jsonl").write_text('{"id": "build-12", "what": "w"}\n')
+        _a6.unlink()
+        _s65c = collect(r, run_ok)
+        try:
+            _gate6.read_answered_asks = _ra_raises
+            try:
+                _s65a = collect(r, run_ok)
+                _s65an = derive(goals, _s65a, "t")
+                _got65a = (_asks_lines(_s65an), needs_state(_s65an))
+            except KeyError as exc:
+                _got65a = f"KeyError {exc}"
+            _bad6.write_text("# Q?\n", encoding="utf-8")
+            _s65bn = derive(goals, collect(r, run_ok), "t")
+        finally:
+            _bad6.unlink(missing_ok=True)
+            (r / "main" / ".claude" / "inflight.jsonl").write_text(_saved_led6)
+            if _real_ra is None:
+                delattr(_gate6, "read_answered_asks")
+            else:
+                _gate6.read_answered_asks = _real_ra
+        case("⛔ comp-suite 6.5(a): an unreadable answered read is NOT READ when the open read had no problems (the "
+             "control first: no asks error), never a KeyError",
+             ("asks" not in _s65c["errors"],
+              _got65a if isinstance(_got65a, str) else
+              ([("answered asks" in ln, ln.count("— NOT READ")) for ln in _got65a[0]], _got65a[1])),
+             (True, ([(True, 1)], "not-read")))
+        _l65b = _asks_lines(_s65bn)
+        case("⛔ comp-suite 6.5(b): with an open-read problem too, ONE asks line holds both messages and one NOT READ",
+             [("Bad.md" in ln, "answered asks" in ln, ln.count("— NOT READ")) for ln in _l65b], [(True, True, 1)])
+        (r / BACKLOG_REL).write_text(_saved_bl)
 
         # ── main, end to end over the fixture world ─────────────────────────────────────────
         _write_world(r, good)
