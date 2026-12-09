@@ -34,13 +34,16 @@ settles: backlog #813 (three items) — see *How the filed findings are settled*
 |---|---|---|
 | Composed pages tracked under `docs/explainers/` | 84; 44 with no fragment; 42 fragments, 2 with no page | names from `git ls-files docs/explainers`, counted by the spec §1 rule (`*.html` less `*.fragment.html`) |
 | Pages whose name contains `-brief-` / `walkthrough` | 55 / 10 | same listing |
-| Living documents whose Status is `needs-you` | 4 of 214 | `check-goal-status.living_documents()`: three dated 2026-10-19 (`memory-recall-S1-worksheet`, `memory-recall-survey`, `rounds-to-convergence-is-rising-design`) and the 2026-11-02 suite spec |
+| Living documents whose Status is `needs-you` | 4 of 214 (215 at `0b0fe123`: this plan is the 215th; no task copies the count) | `check-goal-status.living_documents()`: three dated 2026-10-19 (`memory-recall-S1-worksheet`, `memory-recall-survey`, `rounds-to-convergence-is-rising-design`) and the 2026-11-02 suite spec |
 | Documents whose Status paragraph matches the approval form of Task 9 | 3 of 214 | the regex of Task 9 over the first `HEAD_LINES` lines: the 11-09 observed-reach spec, the 11-24 dashboard-retire spec, this plan's spec |
-| Specs whose Status opens `**Status: APPROVED by the owner <date> <time>` (bold not closed after the colon) | 2: the 12-02 explain-wave-2 spec and the 12-03 concurrency-control spec | `grep -n -i -m3 status` on each; `STATUS_LINE` does not match this form, so `parse_status` reads no state from them |
+| Documents whose Status line opens `**Status: ` (bold not closed after the colon), so `STATUS_LINE` reads nothing | 8, of which 4 are APPROVED specs with a walkthrough page: 10-15 marketplace-inventory (`SPEC, APPROVED by the owner 2026-11-11 05:53`), 11-29 explain-plugin-wave-1 (`APPROVED 2026-11-29 by the owner` — the other word order), 12-02 explain-plugin-wave-2, 12-03 concurrency-control | `grep -rl '^\*\*Status: ' docs/superpowers/specs docs/superpowers/plans`, re-run at `0b0fe123` (round 1 fold; the first draft said 2, measured by hand — R1-CL-H1) |
+| Approved documents with a walkthrough whose Status is readable but carries no approval sentence | 1: the 11-23 goal-node-tree spec (`✅ approved — the owner walked every ✍ row … on 2026-11-23 21:03–21:22`) | `parse_status` → `shipped`; Task 9's `APPROVAL` does not match |
+| Walkthrough pages under `docs/explainers/` | 10; Task 10 types 7, the other 3 (09-25 backlog-117, 09-25 velocity-prespec, 11-03 topic-review-q0) stay legacy | `ls docs/explainers \| grep walkthrough \| grep -v fragment` |
+| Living documents whose Status is malformed (`state None`, a `why`) | 68 of 215 at `0b0fe123`; 0 of them mention `needs you` in any spelling | `living_documents()`; `why` set; the Status text searched for `needs[\s_-]*you`, case folded |
 | Walkthroughs the owner answered again on 2026-12-09 | 3: comprehensibility-suite, explain-wave2, concurrency-control | the owner's messages of 10:38, 10:43 and 10:46 as the session capture records them (recorded, not proven) |
 | Documents anchored to `dashboard-decisions` | 0 | `grep` for the `Anchor:` header naming it under `docs/` |
 | `PAGE_SOURCES["goals"]` | still `docs/roadmap-to-launch.md` | `PAGE_SOURCES` in `scripts/regen-pages.py` |
-| Mutation pins | `goal-tree.py` 702, `brief-compose.py` 150, `explainer-serve.py` 257, `page_markup.py` 87, `check-goal-status.py` 16, `check-features.py` 79, `regen-pages.py` 68 | `scripts/mutations/expected_mutations.py` |
+| Mutation pins | `goal-tree.py` 702, `brief-compose.py` 150, `explainer-serve.py` 257, `page_markup.py` 87, `check-goal-status.py` 16, `check-ask-store.py` 54, `check-features.py` 79, `regen-pages.py` 68 | `scripts/mutations/expected_mutations.py` |
 | Mutation manifests | 113 | `ls scripts/mutations/*.json` |
 | Self-test case counts of the scripts above | not measured | no suite was run for this plan |
 | The served pages | NOT LOOKED AT | no server was started |
@@ -53,10 +56,11 @@ settles: backlog #813 (three items) — see *How the filed findings are settled*
   (spec §5). Their sentences are spec §2's question column, copied verbatim.
 - **`goal-tree.consolidate` is the canon** for what references a row (spec §6.1). No task changes it or `identity`,
   `_item`, `needs_from_asks`, `needs_from_ledger`, `needs_from_backlog`.
-- **The composer changes only where Task 8 says.** A call that passes `--out` and a fragment with no type
+- **The composer changes only where Tasks 8 and 9 say.** A call that passes `--out` and a fragment with no type
   declaration (the four generators, `ask_answerer.compose_with_brief_compose`, `--reship-seed`) writes the bytes
-  it writes today.
-- **No legacy page is rewritten** except the four Task 10 pages.
+  it writes today — including a page with decision cards: Task 9's send gate is spliced into `DECISION_JS` only
+  for a typed walkthrough, and its marker is replaced by the empty string otherwise.
+- **No legacy page is rewritten** except the seven Task 10 pages.
 - **A quote is never rewritten:** owner request lines in `docs/goal-threads.md` keep their words.
 - **A mutation is a two-file edit.** A task that edits a manifested script edits its manifest and its pin in the
   same commit; run the anchor resolve (`docs/superpowers/plans/2026-11-24-dashboard-retire.md` → *The anchor
@@ -75,17 +79,20 @@ settles: backlog #813 (three items) — see *How the filed findings are settled*
 | S3 page types | 7–10 | `comp-suite-s3-types` | a registry, a composer read, a server endpoint |
 | S4 the gate (built last, backlog #479) | 11–13 | `comp-suite-s4-gate` | reads what S1–S3 produced |
 
-S1, S2 and S3 touch disjoint scripts and may run in parallel; S4 follows S3. The shared ledgers
+S1, S2 and S3 touch disjoint scripts and may run in parallel, with ONE ordering: Task 9 (S3) consumes `NEGATED`
+from `check-goal-status.py`, where Task 4 (S2) moves it, so S3's Task 9 starts after S2 has merged (R1-CL-M5).
+S4 follows S3. The shared ledgers
 (`docs/backlog.md`, `expected_mutations.py`) are the coordinator's at landing.
 
 ## Review focus
 
 Five inputs the spec implies and no FAILS IF names. Each has a case in the task that owns the code.
 
-1. **A document approved in other words** (`✅ approved — the owner walked every row`, the 11-23 spec's form; or
-   a Status line `parse_status` cannot read, the 12-02 wave-2 spec's form).
-   Expected: the walkthrough shows no APPROVED banner and says nothing false; the page is not marked approved by
-   a looser match (Task 9, 9.4).
+1. **A document approved in other words** (`✅ approved — the owner walked every row`, the 11-23 spec's form;
+   `APPROVED 2026-11-29 by the owner`, the wave-1 word order), **or a Status line `parse_status` cannot read**
+   (`**Status: APPROVED …`, the 12-02 wave-2 spec's form). Expected: other wordings show no APPROVED banner
+   (Task 9, 9.4); an unreadable Status is `unread`, never `open` (Task 9, 9.10). Task 10 normalises the four
+   approved specs of these forms that have walkthroughs, and the 11-23 one.
 2. **A walkthrough whose walked document was moved or deleted.** Expected: the banner reads *approval state NOT
    READ* naming the path, never silence and never APPROVED (Task 9, 9.6).
 3. **A document that says `status: needs-you` AND has an open ask about it.** Expected: both items are listed;
@@ -197,15 +204,32 @@ list this source; it is added under Q2-A's rule that nothing waiting on the owne
 
 **Files:**
 - Modify: `scripts/goal-tree.py` (`NEEDS_SOURCES`, a new reader beside `needs_from_asks`, its call where
-  `needs_from_ledger` is called, the `needs_lines` all-clear sentence)
-- Modify: `scripts/mutations/goal-tree.json`, `scripts/mutations/expected_mutations.py`
+  `needs_from_ledger` is called, the `needs_lines` all-clear sentence; `NEGATED` becomes a reference)
+- Modify: `scripts/check-goal-status.py` (`NEGATED` moves here, beside `STATUS_LINE`; `NEEDS_WORDS`)
+- Modify: `scripts/mutations/goal-tree.json`, `scripts/mutations/check-goal-status.json`,
+  `scripts/mutations/expected_mutations.py`
 
 **Interfaces:**
-- Consumes: `living_documents(repo)` in `scripts/check-goal-status.py`; `_item` in `scripts/goal-tree.py`.
+- Consumes: `living_documents(repo)` and `STATUS_LINE`, `HEAD_LINES` in `scripts/check-goal-status.py`; `_item`
+  in `scripts/goal-tree.py`.
 - Produces: `needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]` — one item per living
   document whose parsed state is `needs-you`: kind `decision`, source `documents`, ref the file's name, href its
-  `/src/` path, text the document's first heading, no identity. The second value is the problems.
-  `NEEDS_SOURCES = ("asks", "ledger", "backlog", "documents")`.
+  `/src/` path, no identity. **Text (R1-CL-L1):** `living_documents` returns no heading, so the reader reads each
+  needs-you file once more for its first line starting `# `, cut by `_SS.clean(…, 160)`; a file with no such line
+  uses its name. This is a read of the heading, not a second Status parse. The second value is the problems:
+  `living_documents` RAISING `ValueError` (caught here, never propagated — the whole NEEDS YOU block must not
+  fall), a needs-you file that cannot be re-read, and **a malformed Status that names the owner's wait
+  (R1-CX-M2):** a document whose `state` is None with a `why`, and whose Status text (re-read through
+  STATUS_LINE over the first HEAD_LINES (both consumed above)) matches `NEEDS_WORDS = re.compile(r"needs[\s_-]*you", re.I)`, is a
+  problem naming the file and its `why` — so the source is NOT READ and the all-clear cannot be drawn. A
+  malformed Status that does not mention it (68 today, e.g. `**Status:** Approved`) is not a problem: those are a
+  different field under the same name (`check-goal-status.verdict`'s docstring), and making them NOT READ would
+  make the source permanently unread. BOUND, stated: a malformed needs-you declaration in other words is missed.
+  `NEEDS_SOURCES = ("asks", "ledger", "backlog", "documents")`; the problems join `errors["documents"]`.
+- Produces (R1-CL-M5): `check-goal-status.NEGATED` — the regex `goal-tree.py` defines today, moved verbatim; in
+  `goal-tree.py` the line becomes `NEGATED = _CHECK_GOAL_STATUS.NEGATED`, loaded the way `_CHECK_FEATURES` is.
+  `settled_in_prose` is unchanged. Task 9's `approval` consumes the same object, so the goal tree and the banner
+  cannot disagree about what negates a sentence.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
@@ -216,21 +240,37 @@ list this source; it is added under Q2-A's rule that nothing waiting on the owne
 | 4.5 | a needs-you document and an open ask about it stay two items | 4.1 plus an ask naming the file | 2 items, neither in the other's `also` |
 | 4.6 | an unreadable tree is NOT READ, never nothing | `living_documents` raises | `errors["documents"]` set; `needs_state` is `not-read`; the line names `documents` |
 | 4.7 | the all-clear names four sources | everything read, nothing found | the sentence lists documents too |
+| 4.8 | a malformed needs-you Status is NOT READ, never the all-clear | ONE file at two Status values: `**Status:** 🟠 needs you — x` (no hyphen: `parse_status` → None + why), then `**Status:** Approved` | first: 0 items, `errors["documents"]` names the file, `needs_state` is `not-read`, the all-clear sentence absent; second: no error, `needs_state` is `none` |
+| 4.9 | the item text is the heading | 4.1's file with `# The x design` as its first line; then with no `#` line | text `The x design`; then the file name |
+| 4.10 | goal-tree's `NEGATED` IS check-goal-status's | load both | `goal_tree.NEGATED is check_goal_status.NEGATED` |
 
-4.1 and 4.2 are ONE case over one file at two Status values, so the case cannot pass for an ambient reason.
+In `check-goal-status.py`'s suite, one case for the moved regex: `NEGATED reads "not yet" and "never" before the
+word` — `NEGATED.search("it is not yet ")`, `NEGATED.search("it is never ")` truthy, `NEGATED.search("it is ")`
+None.
 
-- [ ] **Step 1: Write the failing cases** 4.1–4.7. Run `python3 scripts/goal-tree.py --self-test`. Expected: FAIL,
-  `needs_from_documents` is not defined.
-- [ ] **Step 2: Implement** the reader (load `check-goal-status.py` the way `_CHECK_FEATURES` is loaded; never a
-  second Status parser), add it to the assembly beside `needs_from_ledger`, record its failure under
-  `errors["documents"]`.
-- [ ] **Step 3: Run** the suite, then `python3 scripts/goal-tree.py --snapshot --print` on the real repository.
-  Expected: PASS; NEEDS YOU lists the three 2026-10-19 documents, and the 11-02 spec only if Task 1 has not landed.
-- [ ] **Step 4: Add 3 mutations** (the state test accepts `current`; the reader returns no items on an exception;
-  `documents` dropped from `NEEDS_SOURCES`) expecting 4.4, 4.6, 4.6; pin `goal-tree.py` at 705; sweep.
+4.1 and 4.2 are ONE case over one file at two Status values, so the case cannot pass for an ambient reason; so
+is 4.8.
+
+- [ ] **Step 1: Write the failing cases** 4.1–4.10 and the `NEGATED` case. Run `python3 scripts/goal-tree.py
+  --self-test` and `python3 scripts/check-goal-status.py --self-test`. Expected: FAIL, `needs_from_documents` and
+  `check_goal_status.NEGATED` are not defined.
+- [ ] **Step 2: Implement** the reader (load `check-goal-status.py` as `_CHECK_GOAL_STATUS`, the way
+  `_CHECK_FEATURES` is loaded; never a second Status parser), add it to the assembly beside `needs_from_ledger`
+  inside the same `try` shape the backlog loop uses (an exception is `errors["documents"] = "<why> — NOT READ"`),
+  and move `NEGATED`.
+- [ ] **Step 3: Run** both suites, then `python3 scripts/goal-tree.py --snapshot --print` on the real repository.
+  Expected: PASS; NEEDS YOU lists the three 2026-10-19 documents, and the 11-02 spec only if Task 1 has not landed;
+  no `documents` NOT READ line (0 malformed needs-you declarations measured).
+- [ ] **Step 4: Mutations.** MOVE the manifest entry `backlog #496: clause 1's negation drops \`not yet\`` from
+  `goal-tree.json` to `check-goal-status.json`, its `file` now `scripts/check-goal-status.py` and its `expect` the
+  new `NEGATED` case (two-file edit: the anchor moved with the line). Add 4 to `goal-tree.json` (the state test
+  accepts `current`; the reader returns no items on an exception; `documents` dropped from `NEEDS_SOURCES`; the
+  `NEEDS_WORDS` test dropped) expecting 4.4, 4.6, 4.6, 4.8. Pins: `goal-tree.py` 702 − 1 + 4 = **705**,
+  `check-goal-status.py` 16 + 1 = **17**. Run the anchor resolve over all manifests; sweep each script.
 - [ ] **Step 5: Commit:** `Goal tree NEEDS YOU: a spec or plan whose Status says needs-you is listed`.
 
-**FAILS IF:** a living document's Status is `needs-you` and NEEDS YOU does not list it, or an obsolete one is listed.
+**FAILS IF:** a living document's Status is `needs-you` and NEEDS YOU does not list it, or an obsolete one is
+listed; or a malformed Status naming `needs you` leaves NEEDS YOU drawing its all-clear (4.8).
 
 ### Task 5: the two groups (backlog #473, spec §6.1)
 
@@ -284,26 +324,53 @@ heading. A group with no item and not in `groups_not_read` says *nothing*; one i
 **Files:**
 - Modify: `.agents/skills/needs-you/SKILL.md` (*Recording an answer*: when the ask declares `decision: backlog #N`
   or `action: backlog #N`, the same commit writes `NEEDS-OWNER answered` on that row, or closes it)
-- Modify: `scripts/goal-tree.py`, its manifest and pin
+- Modify: `scripts/check-ask-store.py` (a sibling of `read_asks` over the same `_judge_asks`), its manifest and pin
+- Modify: `scripts/goal-tree.py` (a pure annotator, its call after `consolidate`, `_item_line`, `needs_html`), its
+  manifest and pin
 
-**Interfaces:**
-- Consumes: `answered(text)` in `scripts/check-ask-store.py`; `identity`, `needs_owner` in `scripts/goal-tree.py`;
-  `needs_group` (Task 5).
-- Produces: `answered_but_waiting(directory: pathlib.Path, rows: list[dict]) -> dict[int, str]` — row number to
-  ask stem, for each ANSWERED ask whose one identity names a row for which `needs_owner` is still true.
+**Interfaces (round 1 fold, R1-CL-H2 — the first draft had no input, no call site, no NOT READ path, and wrote a
+`flag` slot another writer owns):**
+- Input — ONE parser. `read_asks` returns OPEN asks only (`_judge_asks` skips any `answered(text)`), so
+  `check-ask-store.py` gains `read_answered_asks(directory: pathlib.Path) -> tuple[list[dict], list[str]]`: the
+  same listing and the same `_judge_asks`, given a `want="answered"` argument (default `"open"`, so `read_asks`
+  and its callers are unchanged) that keeps the answered asks and skips the open ones. Same dict shape.
+- Rows — none are re-read. The items `needs_from_backlog` already built are exactly the rows for which
+  `needs_owner` is true, each carrying `row` (the shape `consolidate`'s cases build: `dict(_item(…), row=5)`).
+- Produces: `answered_waits(asks: list[dict], items: list[dict]) -> dict[int, list[str]]` — PURE: row number to
+  the stems of the answered asks whose `identity(question + body)` names that row, over the TOP-LEVEL items with a
+  `row` key. Its caller sets `item["answered_by"] = stems` — a NEW key, never `flag` (`flag` stays
+  `settled_in_prose`'s and the "may already be answered by" note's). `_item_line` and `needs_html` draw it after
+  any flag: `⚠ answered in <stem> — if so, write NEEDS-OWNER answered`.
+- Call site: in the NEEDS YOU assembly, immediately after `src["needs"] = consolidate(needs)`, inside a `try`:
+  `read_answered_asks(root / ASKS_REL)`; its problems that the open read did not already name (string equality),
+  or its exception (`answered asks NOT READ (<type>: <why>)`), are appended to `errors["asks"]` with the
+  `— NOT READ` suffix. Unreadable is NOT READ, never "nothing flagged".
 
-- [ ] **Step 1: Write the failing cases:** `an answered ask naming a waiting row flags the row` (the row's item
-  carries `flag` naming the stem and the remedy `NEEDS-OWNER answered`); `the flag goes when the row is marked
-  answered` (same world, the row's marker followed by `answered`: no flag, and no item); `an answered ask with no
-  identity flags nothing`. Run the suite. Expected: FAIL.
-- [ ] **Step 2: Implement**; the flagged row stays in *waiting until picked* (it is still waiting by its own
-  text; the flag is what the reader acts on).
+| # | Behavior | Trigger | Expected |
+|---|---|---|---|
+| 6.1 | an answered ask naming a waiting row marks it | a `NEEDS-OWNER` row 5 plus an answered ask carrying `decision: backlog #5` | the row's item has `answered_by == [stem]`; `--print` and the page show the line |
+| 6.2 | marked answered, the row and its mark go | 6.1's world, the row's marker followed by `answered` | no item for row 5 |
+| 6.3 | no identity, or another row, marks nothing | the ask with no token; then with `decision: backlog #6` | no `answered_by` |
+| 6.4 | both marks are drawn | 6.1 plus the row's status saying `DECIDED` after its marker | `flag` (settled) AND `answered_by` both on the page |
+| 6.5 | an unreadable answered read is NOT READ | `read_answered_asks` raises | `needs_not_read` has an `asks:` line naming `answered asks`; `needs_state` is `not-read` |
+| 6.6 | the two readers split one directory | `check-ask-store.py` suite: one open, one answered ask | `read_asks` → the open; `read_answered_asks` → the answered |
+
+- [ ] **Step 1: Write the failing cases** 6.1–6.5 in `goal-tree.py`, 6.6 in `check-ask-store.py`. Run both
+  suites. Expected: FAIL.
+- [ ] **Step 2: Implement**; the marked row stays in *waiting until picked* (it is still waiting by its own
+  text; the mark is what the reader acts on).
 - [ ] **Step 3: Edit the skill step.** Run `python3 scripts/check-ask-store.py --self-test` and the goal-tree suite.
-- [ ] **Step 4: Add 1 mutation** (the `needs_owner` test dropped, expecting the second case); pin at 710; sweep
-  `scripts/goal-tree.py`. Commit: `Goal tree: an answered ask whose row still waits is flagged; the skill writes both`.
+- [ ] **Step 4: Add 4 mutations:** in `check-ask-store.json`, `want` ignored (the answered reader returns open
+  asks) expecting 6.6; in `goal-tree.json`, the row not compared (any answered ask marks every row) expecting
+  6.3, `answered_by` not drawn expecting 6.1, the answered read's exception swallowed expecting 6.5. Pins
+  `check-ask-store.py` **55**, `goal-tree.py` 709 + 3 = **712**; sweep each script. Commit: `Goal tree: an
+  answered ask whose row still waits is marked; the skill writes both`.
 
 **FAILS IF:** an answered ask references a row that still waits on the owner and the page does not say so.
-**BOUND:** the same-commit rule itself is a skill instruction; only its lagging symptom is detected.
+**BOUND:** the same-commit rule itself is a skill instruction; only its lagging symptom is detected. Only this
+checkout's `docs/asks/` is read for answers — an answer recorded only on an unmerged branch or another worktree
+(backlog #862's copies) is not seen here. A row merged into an open ask's `also` is not marked (the open ask is
+already blocking, so the owner is looking at it).
 
 ---
 
@@ -320,16 +387,27 @@ heading. A group with no item and not in `groups_not_read` says *nothing*; one i
   `HAND_TYPES = ("topic", "walkthrough")`; `TYPE_META = "page-type"`; `WALKS_META = "walks"`;
   `page_type(document: str) -> str | None` — the content of the one `<meta name="page-type">`, `None` when there
   is none; RAISES `ValueError` naming both on two declarations or on a value not in `HAND_TYPES`;
-  `walks(document: str) -> str | None` — the content of `<meta name="walks">`, same rules, a repo-relative path.
+  `walks(document: str) -> str | None` — the content of the one `<meta name="walks">`, `None` when there is none.
+  Its OWN rules (round 1 fold, R1-CX-H3 — the first draft said "same rules", which would have rejected every path
+  against `HAND_TYPES`): RAISES `ValueError` on two declarations, and on a value that is not a repository-relative
+  document path — empty, absolute, containing a `..` or `.` segment, a backslash or a NUL, or not ending `.md`.
+  It never touches the file system (existence is the composer's and the server's question);
+  `walk_repo(served_root: pathlib.Path, fallback: pathlib.Path) -> pathlib.Path` (R1-CL-M4) — the repository a
+  `walks` path resolves against: `served_root.parent.parent` when the served root is a project's
+  `docs/explainers` (its name `explainers`, its parent's `docs` — the shape `brief-compose`'s served-root rule
+  already recognises), else `fallback`. PURE, lexical, no resolve.
 
 - [ ] **Step 1: Write the failing cases:** `six types, each with a sentence ending in a question mark`; `no two
   sentences are equal after case and whitespace are folded`; `page_type reads one declaration` / `returns None for
   none` / `refuses two` / `refuses an unknown type`; `a declaration inside a comment or a script is not one`
-  (parse with `html.parser`, never a regex over the text). Run `python3 scripts/page_markup.py --self-test`.
-  Expected: FAIL.
+  (parse with `html.parser`, never a regex over the text); `walks reads docs/superpowers/specs/x.md` / `returns
+  None for none` / `refuses two` / `refuses each of: "", "/etc/x.md", "docs/../x.md", "docs/x.txt", "docs\\x.md"`;
+  `walk_repo: <p>/docs/explainers → <p>; ~/explainers → the fallback`. Run `python3 scripts/page_markup.py
+  --self-test`. Expected: FAIL.
 - [ ] **Step 2: Implement.** **Step 3: Run.** Expected: PASS.
-- [ ] **Step 4: Add 3 mutations** (two declarations accepted; unknown type accepted; a commented declaration
-  read); pin `page_markup.py` at 90; sweep. Commit: `Page types: one registry of six questions (backlog #479)`.
+- [ ] **Step 4: Add 5 mutations** (two declarations accepted; unknown type accepted; a commented declaration
+  read; a `..` segment accepted by `walks`; `walk_repo` always returns the fallback); pin `page_markup.py` at
+  **92**; sweep. Commit: `Page types: one registry of six questions (backlog #479)`.
 
 **FAILS IF:** a listed case is red.
 
@@ -349,6 +427,25 @@ is REFUSED (exit 2, naming the two types and the meta line to add), so a new pag
 With `--out`, an untyped fragment composes exactly as today. A `walkthrough` fragment must also declare `walks`,
 naming a file that exists under `docs/` of the repository; a `topic` fragment must not declare `walks`.
 
+- **The `--out` exemption is a BOUND, traced to Q4-A (R1-CL-M3).** Spec §5 Q4-A is about a new *hand-written*
+  page, and the delivery loop composes hand-written pages with NO `--out` (`explainer-delivery.md`, the compose
+  command). `--out` is the channel of the generators, `ask_answerer.compose_with_brief_compose` and recompose. The
+  reviewer's alternative — refuse an untyped `--out` when no file exists at the path — was measured and rejected:
+  every generator's own self-test composes with `--out` into a fresh temporary path (e.g. `gen-backlog-page.py`'s
+  `sys.argv = ["gen-backlog-page.py", "--out", str(out)]`), and `ask_answerer` composes each ask page with `--out`,
+  so the rule would refuse them all or need a per-caller exemption. What still catches the case: a hand-written
+  page composed with `--out` into `docs/explainers/` and committed is an untyped NEW tracked page, which Task 11
+  fails (11.3). NOT caught: such a page written outside the repository (`~/explainers`, another project's root).
+- **Which repository `walks` names a file in (R1-CL-M4):** `page_markup.walk_repo(<served root>, <cwd>)`, the
+  served root being `brief-compose`'s own served-root reading (`EXPLAINER_SERVE_ROOT`, else `~/explainers`). So a
+  page for another project, served from `<project>/docs/explainers`, resolves `walks` against `<project>`; a page
+  in `~/explainers` against the directory the composer was run from, as every other repository read in the
+  composer does. The server uses the same function (Task 9).
+- **One writer of the meta (R1-CL-M6):** the fragment. `compose` WRITES NO meta: the declaration passes through
+  in the fragment's head text as every other head element does, so a page holds exactly what its fragment holds.
+  Two declarations, in the head or after the first `</style>`, are refused before compose runs (`page_type` reads
+  the whole fragment). A recompose is a compose of the fragment, never of the page, so it cannot add a second.
+
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 8.1 | a walkthrough's default name carries its type | typed fragment, `--slug x`, no `--out` | `<date>-walkthrough-x.html`; no `-brief-` |
@@ -361,8 +458,10 @@ naming a file that exists under `docs/` of the repository; a `topic` fragment mu
 | 8.8 | no type with `--out` is byte-identical to today | the suite's existing `--out` fixtures | unchanged bytes |
 | 8.9 | `--reship-seed` is unchanged | the existing case | `seed_now` bytes, as today |
 | 8.10 | a walkthrough with no `walks`, or a missing file, is refused | two fragments | exit 2 each |
+| 8.11 | `walks` resolves against the served project | two fixture repositories, each with `docs/superpowers/specs/x.md`, only the second's served root set; the file then deleted from the second only | composes; then exit 2 naming the second's path (the first's copy does not satisfy it) |
+| 8.12 | a fragment declaring one type twice in two places is refused | `page-type walkthrough` in the head and `page-type topic` after `</style>` | exit 2, both named, no file written |
 
-- [ ] **Step 1: Write the failing cases** 8.1–8.10. The suite's `rootcase` and `first` cases compose with no
+- [ ] **Step 1: Write the failing cases** 8.1–8.12. The suite's `rootcase` and `first` cases compose with no
   `--out`: give their fragments the `topic` declaration and assert `-topic-` (the one permitted change to
   existing cases — backlog #813 item 2). Run `python3 scripts/brief-compose.py --self-test`. Expected: FAIL.
 - [ ] **Step 2: Implement.** **Step 3: Run** the suite, then each generator's composed page through `python3
@@ -370,8 +469,9 @@ naming a file that exists under `docs/` of the repository; a `topic` fragment mu
 - [ ] **Step 4: Edit `explainer-delivery.md`:** the fragment's first lines carry the type (and, for a
   walkthrough, the walked document); the compose command's default name. Run `python3
   scripts/check-explainer-delivery.py`.
-- [ ] **Step 5: Add 4 mutations** (the untyped refusal dropped; the name ignores the type; the meta written twice
-  on recompose; `walks` not required) expecting 8.7, 8.1, 8.4, 8.10; pin `brief-compose.py` at 154; sweep.
+- [ ] **Step 5: Add 5 mutations** (the untyped refusal dropped; the name ignores the type; `compose`
+  adding a `page-type` meta of its own; `walks` not required; `walks` checked against the cwd instead of `walk_repo`) expecting 8.7, 8.1,
+  8.4, 8.10, 8.11; pin `brief-compose.py` at **155**; sweep.
 - [ ] **Step 6: Commit:** `Composer: a page takes its type from its fragment; walkthrough is a type (Q4-A)`.
 
 **FAILS IF:** spec §5 *owned by the Q4-A work* and §6.2 Q4-A; 8.8 or 8.9 is red.
@@ -384,94 +484,145 @@ two approved walkthroughs were answered again a week later. The state has ONE so
 
 **Files:**
 - Modify: `scripts/check-goal-status.py` (the approval reader, beside `parse_status`), its manifest and pin
-- Modify: `scripts/explainer-serve.py` (a `/_approval` route beside `/_stale`; the injected client `RELOAD_JS`),
-  its manifest and pin
+- Modify: `scripts/explainer-serve.py` (a `/_approval` route beside `/_stale`; `approval_verdict`; the injected
+  client `RELOAD_JS`), its manifest and pin
+- Modify: `scripts/brief-compose.py` (the send gate spliced into `DECISION_JS` for a typed walkthrough), its
+  manifest and pin
 - Modify: `docs/process-checklists.md` (*Spec content requirements*: the approval sentence form)
 
 **Interfaces:**
-- Consumes: `page_type`, `walks` (Task 7); `STATUS_LINE`, `HEAD_LINES` in `scripts/check-goal-status.py`;
-  `resolve_page` in `scripts/explainer-serve.py`.
+- Consumes: `page_type`, `walks`, `walk_repo` (Task 7); `STATUS_LINE`, `HEAD_LINES`, `parse_status` and `NEGATED`
+  (moved there by Task 4) in `scripts/check-goal-status.py`; `resolve_page`, `ROOT`, `REPO` in
+  `scripts/explainer-serve.py`; `DECISION_JS`, `send` in `scripts/brief-compose.py`.
 - Produces: `APPROVAL = re.compile(r"\bAPPROVED by the owner (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?")`;
-  `approval(text: str) -> str | None` — the date, with the time when written, from the Status PARAGRAPH (the
-  `**Status:**` line through the line before the first blank line, inside the head the Consumes line bounds);
-  `approval_verdict(page_html: str, repo: pathlib.Path) -> str` — one of `none` (not a walkthrough),
-  `open <path>`, `approved <date[ time]> <path>`, `unread <path>: <why>`.
+  `approval(text: str) -> str | None` — the date, with the time when written, of the first `APPROVAL` match in
+  the Status PARAGRAPH (the `**Status:**` line through the line before the first blank line, inside the first
+  HEAD_LINES, consumed above) for which `NEGATED.search(paragraph[:match.start()])` is None — the ONE negation regex the goal
+  tree's `settled_in_prose` uses (R1-CL-M5), never a second copy.
+- Produces: `approval_verdict(page_html: str, repo: pathlib.Path) -> str`, in `explainer-serve.py`, `repo` being
+  `walk_repo(ROOT, REPO)` (R1-CL-M4). In order:
+  1. `page_type` is not `walkthrough` → `none` (a `ValueError` from `page_type` or `walks` → `unread <page>: <why>`);
+  2. the walked file is absent, unreadable, or resolves outside `repo` → `unread <path>: <why>`;
+  3. parse_status (consumed above) returns no state — malformed `(None, why)` OR absent `(None, None)` → `unread <path>: Status not
+     readable (<why, or "no **Status:** line in the first HEAD_LINES lines">)` (R1-CX-M1: an unreadable Status is
+     never `open`; the 12-02 wave-2 form `**Status: APPROVED …` is the measured input);
+  4. state `obsolete` → `obsolete <path>` (R1-CL-L3: whatever sentence it carries);
+  5. `approval(text)` → `approved <date[ time]> <path>`; else `open <path>`.
 
-The client, on a verdict starting `approved`: draws a banner above the page content reading `APPROVED <date> —
-<path>. This page is a record; its decision cards are closed.`, and disables every card button (the elements
-`DECISION_JS` draws with class `ex-pick`), each card saying *closed — the document is approved*. On `unread`: a
-warning banner *approval state NOT READ — <path>*; the cards stay as they are. On `open` and `none`: nothing.
+**The client (rounds-1 fold, R1-CX-H2 + R1-CL-M2: closing buttons once is not enough).** Two parts, because the
+buttons are drawn by `DECISION_JS` (composed into the page) and the verdict is fetched by `RELOAD_JS` (injected by
+the server):
+- `RELOAD_JS` fetches `/_approval?p=<this page>` once at load and sets the global `exApproval` to the verdict's
+  first word. `approved`: a banner above the content, `APPROVED <date> — <path>. This page is a record; its
+  decision cards are closed.`; `obsolete`: `OBSOLETE — <path> is superseded. This page is a record; its decision
+  cards are closed.`; for both it disables every `.ex-pick button` (cosmetic only). `unread`: a warning banner
+  `approval state NOT READ — <path>`. A failed fetch sets `exApproval = 'unread'` and draws that banner with
+  `the server did not answer`. `open`, `none`: nothing.
+- **The gate is at the send boundary.** `DECISION_JS` gains the marker `/*EX-WALK-GATE*/` as the first statement
+  of `send` after its `exBusy` line. `compose` replaces it with `WALK_GATE_JS` when the fragment's type is
+  `walkthrough`, and with the empty string otherwise — so every other page's bytes are today's (Global
+  constraints; 8.8). `WALK_GATE_JS`: when `LIVE` and `globalThis.exApproval` is neither `'open'` nor `'unread'`,
+  call `fail(box, …)` — `⚠ checking whether the document is approved — try again in a moment` while the verdict is
+  undefined, `closed — the document is <verdict>` otherwise — and RETURN before any `fetch`. Every path that
+  sends (the choice buttons, `offer`'s redraws, `✎ Other…`, a retry after `busy(box,false)`) goes through `send`,
+  so no redraw can bring a live send back. Not `LIVE` (a file, no server): no gate — the BOUND below.
 
 | # | Behavior | Trigger | Expected |
 |---|---|---|---|
 | 9.1 | the form with a time is read | `**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:44 on …` | `2026-12-03 20:44` |
 | 9.2 | the form without a time is read | `… APPROVED by the owner 2026-11-09 (10:33, …` | `2026-11-09` |
 | 9.3 | a continuation line of the paragraph is read; text after the blank line is not | the sentence on the paragraph's third line; then the same sentence two paragraphs down | the date; then `None` |
-| 9.4 | other wordings are not approval | `✅ approved — the owner walked…`; `not APPROVED by the owner yet`; `spec approved` | `None`, `None`, `None` |
+| 9.4 | other wordings and negations are not approval, in one case with its positive control | `APPROVED by the owner 2026-12-03` (control); `not APPROVED by the owner 2026-12-03`; `never APPROVED by the owner 2026-12-03`; `not yet APPROVED by the owner 2026-12-03`; `APPROVED 2026-11-29 by the owner` (the wave-1 word order — R1-CL-H1: the one form is a decision, Task 10 rewrites wave-1); `✅ approved — the owner walked…`; `spec approved` | `2026-12-03`, then `None` ×6 |
 | 9.5 | the verdict follows the document, in one case at two values | a walkthrough page; its document open, then the sentence added | `open <path>`, then `approved 2026-12-03 20:44 <path>` — the page file untouched between |
-| 9.6 | a missing or unreadable document is unread | `walks` names an absent file; a path leaving the repository | `unread …`; never `open`, never `approved` |
+| 9.6 | a missing or escaping document is unread | `walks` names an absent file; a symlink in `repo` pointing outside it | `unread …`; never `open`, never `approved` |
 | 9.7 | a topic page, a generated page and a legacy page answer none | one of each | `none` |
-| 9.8 | the client closes the cards on approved and not on open | `RELOAD_JS` run on a stub page with one card, both verdicts (the suite's existing JS-stub harness) | banner text and disabled button; then neither |
+| 9.8 | the client closes the cards on approved and not on open | a NEW stub, `_run_approval_js(verdict, fail=False)`: `document.querySelectorAll('.ex-pick button')` returns two stub buttons with a `disabled` property, the banner host records what is inserted, and `fetch('/_approval…')` answers the given verdict text (R1-CL-M1: `_run_reload_js` returns `[]` for every selector and `'r1'` for every fetch, so it cannot see a button or a verdict) | `approved 2026-12-03 20:44 docs/x.md`: banner text, both `disabled`, `exApproval == 'approved'`; `open docs/x.md`: no banner, neither disabled, `exApproval == 'open'` |
+| 9.8c | the stub is not vacuous (negative control) | `RELOAD_JS` with its approval block cut out, through the same stub, verdict `approved …` | the 9.8 approved assertions are FALSE — the case asserts that |
 | 9.9 | the route answers for a page under the served root only | `/_approval?p=` an unknown page, and `%00` | `none`; no traceback |
+| 9.10 | an unreadable Status is unread, never open (R1-CX-M1) | ONE walked file at three values: the real 12-02 form `**Status: APPROVED by the owner 2026-12-03 20:41 …`; no Status line; then `**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:41` | `unread <path>: Status not readable …` twice, then `approved 2026-12-03 20:41 <path>` |
+| 9.11 | an obsolete document is closed, not approved (R1-CL-L3) | ONE file at two values: `**Status:** ⛔ obsolete — superseded …; APPROVED by the owner 2026-11-02`; then the marker `🟠 current` | `obsolete <path>`; then `approved 2026-11-02 <path>` |
+| 9.12 | the verdict reads the served project's document (R1-CL-M4) | `REPO` = fixture A, served root = `<B>/docs/explainers`; A and B each hold `docs/superpowers/specs/x.md`, A's approved, B's open | `open docs/superpowers/specs/x.md` (B's) |
+| 9.13 | a failed verdict fetch is NOT READ, never silence | the 9.8 stub with `fail=True` | `exApproval == 'unread'`; the warning banner names `the server did not answer` |
+| 9.14 | no answer is sent before the verdict, or after an approved one (R1-CX-H2, R1-CL-M2) | `brief-compose.py` suite, its `page()` harness (it records every `fetch` in `posts`), a page composed from a `walkthrough` fragment with one card: click with `exApproval` unset; set `'approved'`, click every button the box offers, then `✎ Other…` and submit | `posts` empty throughout; the box shows the checking text, then `closed — the document is approved` |
+| 9.15 | an open verdict sends, including one that arrives late | 9.14's page: click with `exApproval` unset (no post), then set `'open'` and click again; then `'unread'` and click | 0, then 1, then 2 posts |
+| 9.16 | an untyped page carries no gate | the same card in an untyped fragment, `--out` | `exApproval` unset, click → 1 post; the page's `DECISION_JS` text equals today's `DECISION_JS` with the marker removed |
 
-9.4's second input (`not APPROVED by the owner yet`) matches the regex as written: the reader refuses a match
-whose preceding word is `not` or `never`. The case pins it.
-
-- [ ] **Step 1: Write the failing cases** 9.1–9.4 in `check-goal-status.py`, 9.5–9.9 in `explainer-serve.py`.
-  Run both suites. Expected: FAIL.
+- [ ] **Step 1: Write the failing cases** 9.1–9.4 in `check-goal-status.py`; 9.5–9.13 in `explainer-serve.py`;
+  9.14–9.16 in `brief-compose.py`. Run the three suites. Expected: FAIL.
 - [ ] **Step 2: Implement** `approval`, then `approval_verdict` and the route (the server loads the gate file by
-  path; it does not restate the regex), then the client.
-- [ ] **Step 3: Run** both suites. Expected: PASS.
+  path; it does not restate the regex), then `RELOAD_JS`, then the marker and `WALK_GATE_JS`.
+- [ ] **Step 3: Run** the three suites. Expected: PASS; 8.8 and 8.9 still green (bytes).
 - [ ] **Step 4: Write the sentence form** into `docs/process-checklists.md`: an approved spec's Status paragraph
-  says `APPROVED by the owner <YYYY-MM-DD> [HH:MM]`, because the walkthrough page reads exactly that. Run
-  `python3 scripts/check-docs.py`.
-- [ ] **Step 5: Add 6 mutations** (the paragraph bound dropped; the `not` test dropped; an unread document
-  answers `open`; a non-walkthrough is read; the client ignores `approved`; the client closes cards on `open`)
-  expecting 9.3, 9.4, 9.6, 9.7, 9.8, 9.8; pin `check-goal-status.py` at 18 and `explainer-serve.py` at 261; sweep
-  each script on its own.
-- [ ] **Step 6: Commit:** `Walkthrough pages show APPROVED and close their cards, read from the Status line`.
+  says `APPROVED by the owner <YYYY-MM-DD> [HH:MM]`, on a line `**Status:**` opens with the bold closed after the
+  colon, because the walkthrough page reads exactly that. Run `python3 scripts/check-docs.py`.
+- [ ] **Step 5: Add 12 mutations.** `check-goal-status.json` (2): the paragraph bound dropped → 9.3; the
+  `NEGATED` test dropped → 9.4. `explainer-serve.json` (8): an unread document answers `open` → 9.6; a
+  non-walkthrough is read → 9.7; a Status with no state answers `open` → 9.10; the obsolete test dropped → 9.11;
+  `walk_repo` replaced by `REPO` → 9.12; the client ignores `approved` → 9.8; the client closes cards on `open` →
+  9.8; a failed fetch leaves `exApproval` unset → 9.13. `brief-compose.json` (2): the gate's `'open'` test
+  inverted (sends while undefined) → 9.14; the marker replaced by the empty string for a walkthrough → 9.14.
+  Pins: `check-goal-status.py` 17 + 2 = **19**, `explainer-serve.py` 257 + 8 = **265**, `brief-compose.py` 155 + 2
+  = **157**. Sweep each script on its own.
+- [ ] **Step 6: Commit:** `Walkthrough pages show APPROVED and refuse answers at the send, read from the Status line`.
 
 **FAILS IF:** a typed walkthrough whose document's Status paragraph carries the approval sentence is served with
-no APPROVED banner, or with a card button that still sends an answer; or one whose document is not approved shows
-the banner.
-**BOUND:** a page opened as a file, or on GitHub, runs no client and shows no banner (no row; accepted). A
-document approved in other words shows none: 3 of 214 documents match the form today, Task 10 adds two, and Step 4 is what makes
-later ones match.
+no APPROVED banner, or a card on it sends an answer (before or after the verdict arrives); or one whose document
+is not approved shows the banner; or a walked document whose Status cannot be read is reported `open`.
+**BOUND:** a page opened as a file, or on GitHub, runs no client, shows no banner and has no gate (no row;
+accepted). A document approved in other words shows none: 3 of 214 documents matched the form at `0196e969`,
+Task 10 brings five more, and Step 4 is what makes later ones match.
 
 ### Task 10: the approved walkthroughs that exist today
 
 **Files:**
-- Modify: the fragment and page of four walkthroughs under `docs/explainers/`:
+- Modify: the fragment and page of SEVEN walkthroughs under `docs/explainers/` (round 1 fold, R1-CL-H1 — the
+  first draft typed four, leaving three approved walkthroughs inviting answers):
   `2026-12-02-brief-comprehensibility-suite-spec-walkthrough`, `2026-12-02-brief-explain-wave2-spec-walkthrough`,
-  `2026-12-03-brief-concurrency-control-spec-walkthrough`, `2026-11-24-brief-dashboard-retire-spec-walkthrough`
-- Modify: `docs/superpowers/specs/2026-12-02-explain-plugin-wave-2-design.md` and
-  `docs/superpowers/specs/2026-12-03-concurrency-control-design.md` (the Status line's FORM only)
+  `2026-12-03-brief-concurrency-control-spec-walkthrough`, `2026-11-24-brief-dashboard-retire-spec-walkthrough`,
+  `2026-10-15-brief-marketplace-inventory-walkthrough`, `2026-11-29-brief-explain-wave1-spec-walkthrough`,
+  `2026-11-23-brief-goal-node-tree-spec-walkthrough`
+- Modify, the Status paragraph's FORM only: `docs/superpowers/specs/2026-12-02-explain-plugin-wave-2-design.md`,
+  `2026-12-03-concurrency-control-design.md`, `2026-10-15-marketplace-inventory-design.md`,
+  `2026-11-29-explain-plugin-wave-1-design.md`, `2026-11-23-goal-node-tree-design.md` (all under
+  `docs/superpowers/specs/`)
 
 **Interfaces:**
 - Consumes: the composer as Task 8 leaves it; `approval`, `approval_verdict` (Task 9); `parse_status`.
-- Produces: four typed walkthrough pages (they leave the legacy population before Task 11 counts it).
+- Produces: seven typed walkthrough pages (they leave the legacy population before Task 11 counts it).
 
-The first three are the pages the owner answered again on 2026-12-09; the fourth is the other existing
-walkthrough whose document already matches the approval form. Names are kept (spec Q4-A: old files keep theirs).
+The first three are the pages the owner answered again on 2026-12-09; the other four are every other walkthrough
+whose walked document records the owner's approval (the measurement table: four `**Status: ` approved specs,
+one `✅ approved` in other words). Names are kept (spec Q4-A: old files keep theirs).
 
-- [ ] **Step 1: Run the falsifier:** for each of the four walked documents, `parse_status` returns a state and
-  `approval` returns a date. Expected today: FAILS for the wave-2 and concurrency-control specs, whose Status
-  opens `**Status: APPROVED by the owner …` — the one grammar reads nothing from it.
-- [ ] **Step 2: Rewrite those two Status lines** to the house form, `**Status:** <mark> <state> — APPROVED by the
-  owner <date> <time> …`, keeping every other word. The state is what is true at the build (read the roadmap and
-  the commit history for each; do not copy one from here). Run Step 1 and `python3 scripts/check-goal-status.py`.
+- [ ] **Step 1: Re-measure, then run the falsifier.** `grep -rl '^\*\*Status: ' docs/superpowers/specs
+  docs/superpowers/plans` and read each hit against the walkthrough list: a hit that is approved and has a
+  walkthrough not named above is a STOP (the plan is stale). Then, for each of the seven walked documents,
+  `parse_status` returns a state and `approval` returns a date. Expected today: FAILS for the five specs listed
+  under *Modify* (four read no state; the 11-23 one reads `shipped` and no date).
+- [ ] **Step 2: Rewrite the five Status paragraphs** — whole lines before and after, keeping every other word:
+  - the four `**Status: …` paragraphs: the opening `**Status: ` becomes `**Status:** <mark> <state> — `, and the
+    `**` that closed the original bold (the paragraph's LAST `**`, e.g. `Nothing here is implemented.**` in the
+    marketplace spec) is removed (R1-CL-L2). Wave-1's `APPROVED 2026-11-29 by the owner` becomes `APPROVED by the
+    owner 2026-11-29 21:10` (21:10 is the end of the span its own text records, `21:05–21:10 PST`); the other
+    three already read `APPROVED by the owner <date> <time>`;
+  - the 11-23 paragraph keeps `✅ approved — …` and gains `(APPROVED by the owner 2026-11-23 21:22)` after
+    `approved "with your answers"`, the time being the end of the walk its own text records (`21:03–21:22`).
+  The state is what is true at the build (read the roadmap and the commit history for each; do not copy one
+  from here). Check per file: the paragraph's count of `**` is even, and Step 1 passes. Run
+  `python3 scripts/check-goal-status.py`.
 - [ ] **Step 3: Add** the `page-type` and `walks` declarations to each fragment, and set each valueless
   `data-decision` to the answer the walked document records (a click alone answers nothing). Where the owner's
   2026-12-09 answer differs from the recorded one, the recorded one stands (owner, 2026-12-09 10:44).
 - [ ] **Step 4: Recompose** each with `--out` its existing page path. Expected: `page_type` of each page is
   `walkthrough`; each page's counter reads `0 remaining`.
-- [ ] **Step 5: Verify:** `approval_verdict` of each page against the repository starts `approved`. Open all four
-  through the server and look: banner present, no live button. Screenshots to `.screenshots/`.
-- [ ] **Step 6: Commit:** `Four approved walkthroughs typed, so they show APPROVED; two Status lines made readable`.
+- [ ] **Step 5: Verify:** `approval_verdict` of each page against the repository starts `approved`. Open all seven
+  through the server and look: banner present, a click sends nothing. Screenshots to `.screenshots/`.
+- [ ] **Step 6: Commit:** `Seven approved walkthroughs typed, so they show APPROVED; five Status paragraphs made readable`.
 
-**FAILS IF:** any of the four pages' verdicts does not start `approved`.
-**Not covered:** the other six walkthrough pages (10 measured, less these four) stay legacy and show nothing;
-backlog #814 owns them.
+**FAILS IF:** any of the seven pages' verdicts does not start `approved`, or any of the five rewritten paragraphs
+has an odd count of `**`.
+**Not covered:** the other three walkthrough pages (10 measured, less these seven: 09-25 backlog-117, 09-25
+velocity-prespec, 11-03 topic-review-q0) stay legacy and show nothing; backlog #814 owns them.
 
 ---
 
@@ -491,7 +642,7 @@ backlog #814 owns them.
   `problems(repo: pathlib.Path, base: str | None) -> list[str]`; exit 0 clean, 1 a problem, 2 CANNOT RUN.
 
 The list is keyed by PAGE (a link names the composed page). At creation it is every tracked `docs/explainers/*.html`
-that is not a fragment and declares no type: 84 today less Task 10's four, so 80 — re-count at build, never copy
+that is not a fragment and declares no type: 84 today less Task 10's seven, so 77 — re-count at build, never copy
 this number. The two archives are lines of it (backlog #813 item 3).
 
 | # | Property | Trigger | Expected |
