@@ -2430,6 +2430,7 @@ def _self_test_body() -> int:
         class _Last:
             def __init__(self, d):
                 self.es = sorted(real(d), key=lambda e: e.name.startswith(f"{own}."))
+                self.it = iter(self.es)
 
             def __enter__(self):
                 return self
@@ -2437,8 +2438,14 @@ def _self_test_body() -> int:
             def __exit__(self, *a):
                 return False
 
+            def close(self):
+                pass
+
             def __iter__(self):
-                return iter(self.es)
+                return self
+
+            def __next__(self):   # Python 3.12's os.walk calls next() on the scandir result (PR #724 CI shard 1)
+                return next(self.it)
         return real, _Last
 
     w = World()
