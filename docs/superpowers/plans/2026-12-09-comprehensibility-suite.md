@@ -43,7 +43,7 @@ settles: backlog #813 (three items) — see *How the filed findings are settled*
 | Walkthroughs the owner answered again on 2026-12-09 | 3: comprehensibility-suite, explain-wave2, concurrency-control | the owner's messages of 10:38, 10:43 and 10:46 as the session capture records them (recorded, not proven) |
 | Documents anchored to `dashboard-decisions` | 0 | `grep` for the `Anchor:` header naming it under `docs/` |
 | `PAGE_SOURCES["goals"]` | still `docs/roadmap-to-launch.md` | `PAGE_SOURCES` in `scripts/regen-pages.py` |
-| Mutation pins | `goal-tree.py` 702, `brief-compose.py` 150, `explainer-serve.py` 257, `page_markup.py` 87, `check-goal-status.py` 16, `check-ask-store.py` 54, `check-features.py` 79, `regen-pages.py` 68 | `scripts/mutations/expected_mutations.py` |
+| Mutation pins | `goal-tree.py` 702, `brief-compose.py` 150, `explainer-serve.py` 257, `page_markup.py` 87, `check-goal-status.py` 16, `check-ask-store.py` 54, `check-features.py` 79, `regen-pages.py` 68, `ask_answerer.py` 66 | `scripts/mutations/expected_mutations.py` |
 | Mutation manifests | 113 | `ls scripts/mutations/*.json` |
 | Self-test case counts of the scripts above | not measured | no suite was run for this plan |
 | The served pages | NOT LOOKED AT | no server was started |
@@ -56,9 +56,9 @@ settles: backlog #813 (three items) — see *How the filed findings are settled*
   (spec §5). Their sentences are spec §2's question column, copied verbatim.
 - **`goal-tree.consolidate` is the canon** for what references a row (spec §6.1). No task changes it or `identity`,
   `_item`, `needs_from_asks`, `needs_from_ledger`, `needs_from_backlog`.
-- **The composer changes only where Tasks 8 and 9 say.** A call that composes an untyped fragment with `--out` and
-  the caller's explicit `--untyped generator|recompose` (the four generators, `ask_answerer.compose_with_brief_compose`;
-  Task 8, R2-CX-H1), and `--reship-seed`, writes the bytes it writes today — including a page with decision cards: Task 9's send gate is spliced into `DECISION_JS` only
+- **The composer changes only where Tasks 8 and 9 say.** An untyped fragment composed as a generated page (its
+  `--slug` is a generated type, with `--out` — every generator's call today) or over an existing untyped page
+  (Task 8's rules 2 and 3), and `--reship-seed`, writes the bytes it writes today — including a page with decision cards: Task 9's send gate is spliced into `DECISION_JS` only
   for a typed walkthrough, and its marker is replaced by the empty string otherwise.
 - **No legacy page is rewritten** except the seven Task 10 pages.
 - **A quote is never rewritten:** owner request lines in `docs/goal-threads.md` keep their words.
@@ -361,7 +361,7 @@ heading. A group with no item and not in `groups_not_read` says *nothing*; one i
 | 6.2 | marked answered, the row and its mark go | 6.1's world, the row's marker followed by `answered` | no item for row 5 |
 | 6.3 | no identity, or another row, marks nothing | the ask with no token; then with `decision: backlog #6` | no `answered_by` |
 | 6.4 | both marks are drawn | 6.1 plus the row's status saying `DECIDED` after its marker | `flag` (settled) AND `answered_by` both on the page |
-| 6.5 | an unreadable answered read is NOT READ, whether or not the open read had problems (R2-CX-H2) | (a) a clean `docs/asks/` (the open read has NO problems, so `errors` has no `asks` key) and `read_answered_asks` raises; (b) the open read with one problem AND `read_answered_asks` raising | (a) collection completes (no `KeyError`); `needs_not_read` has an `asks:` line naming `answered asks`; `needs_state` is `not-read`. (b) ONE `asks:` line holding both messages and exactly one `— NOT READ`. (a) is RED against the round-1 draft's append |
+| 6.5 | an unreadable answered read is NOT READ, whether or not the open read had problems (R2-CX-H2) | (a) FIRST the control (R3-CL-L2): a fixture world in which the open read has no problems — a clean `docs/asks/`, a main checkout that can be named, no other-checkout copy — with `read_answered_asks` NOT raising; then the SAME world with it raising; (b) the open read with one problem AND `read_answered_asks` raising | (a) the control leaves `"asks" not in errors` (so the next line exercises the missing-key path); then collection completes (no `KeyError`), `needs_not_read` has an `asks:` line naming `answered asks`, `needs_state` is `not-read`. (b) ONE `asks:` line holding both messages and exactly one `— NOT READ`. (a) is RED against the round-1 draft's append |
 | 6.6 | the two readers split one directory | `check-ask-store.py` suite: one open, one answered ask | `read_asks` → the open; `read_answered_asks` → the answered |
 | 6.6b | `asked` stops at the answer line, by `answered`'s own rule | `check-ask-store.py` suite: `# Q?\nwhy\n## Answer\nyes\n`; then a body with a FENCED `## Answer` before the real one | `asked == "why"`; then `asked` holds the fenced block |
 | 6.7 | an answer that names another row does not unmark the asked one (R2-CX-M2) | 6.1's world, the ask's answer adding the line `decision: backlog #6 is the follow-up` | row 5's item has `answered_by == [stem]`. RED against `identity(question + body)` (two tokens → `None`) |
@@ -429,10 +429,10 @@ already blocking, so the owner is looking at it).
 **Files:**
 - Modify: `scripts/brief-compose.py` (`main`, and where `compose` builds the head), its manifest and pin
 - Modify: `.agents/skills/shared/explainer-delivery.md` (the one place the delivery loop is described)
-- Modify (R2-CX-H1 — each passes `--untyped`, no other change): `scripts/goal-tree.py` (where it builds the composer
-  `cmd`, and its suite's direct `brief-compose.py` call), `scripts/gen-backlog-page.py`, `scripts/gen-features-page.py`,
-  `scripts/gen-goals-page.py` (each where it runs `brief-compose.py`), `scripts/ask_answerer.py`
-  (`compose_with_brief_compose`, and its end-to-end fixture's `brief-compose.py` call)
+- Modify: `scripts/ask_answerer.py` (`Composer`, `compose_with_brief_compose`, `write_into_page`, the suite's
+  stand-in composers and its end-to-end fixture), its manifest and pin
+- NOT modified (Phase 6): `scripts/goal-tree.py`, `scripts/gen-backlog-page.py`, `scripts/gen-features-page.py`,
+  `scripts/gen-goals-page.py` — each already passes the `--slug` and `--out` rule 2 reads
 - Modify (R2-CO-1): `scripts/check-explain-wave1.py` (`FIRST_FRAGMENT` gains `<meta name="page-type"
   content="topic">` — it composes with NO `--out`, so the untyped refusal would otherwise red Target 16 and the
   acceptance script; both find the page by the suffix `first-page.html`, which `<date>-topic-first-page.html` keeps)
@@ -442,32 +442,52 @@ already blocking, so the owner is looking at it).
 - Produces: a composed page whose `<head>` carries the fragment's `page-type` meta, and its `walks` meta, exactly
   once each; the default name `<date>-<type>-<slug>.html`.
 
-Decisions: there is NO `--type` flag — the fragment is the one declaration. An untyped fragment is REFUSED (exit
-2, naming the two types and the meta line to add) whatever `--out` says, UNLESS the caller passes
-`--untyped generator` or `--untyped recompose` together with `--out`; then it composes exactly as today. A
-`walkthrough` fragment must also declare `walks`, naming a file that exists under `docs/` of the repository; a
-`topic` fragment must not declare `walks`.
+Decisions: there is NO `--type` flag — the fragment is the one declaration — and NO option by which a caller
+declares a fragment untyped (round 2's `--untyped` is withdrawn: Phase 6,
+`docs/reviews/architecture-review-2026-12-09-comp-suite-composer.md`). A `walkthrough` fragment must also declare
+`walks`, naming a file that exists under `docs/` of the repository; a `topic` fragment must not declare `walks`.
 
-- **Who may compose an untyped fragment (R2-CX-H1; round 1's rejection of R1-CL-M3 was WRONG).** The spec's words,
-  §5: *"A new hand-written page is given its type when it is composed, and nothing else the composer does today
-  changes. FAILS IF a new page is composed with no type, or the composer's own suite or any generator's composed
-  page changes otherwise."* It is a DECIDED clause, and §5's BOUND list does not name it, so the round-1 draft's
-  "`--out` exemption is a BOUND" accepted a hole the spec gates: a hand-written page composed with `--out` outside
-  the repository composed untyped. Round 1's measurement still stands against the reviewer's proposed RULE (no
-  file at the path): every generator's self-test composes with `--out` into a fresh temporary path. So the
-  distinction is made by the CALLER, explicitly, never inferred from the path: `--untyped
-  {generator,recompose}` (argparse `choices`). `generator`: `goal-tree.py`, `gen-backlog-page.py`,
-  `gen-features-page.py`, `gen-goals-page.py`. `recompose`: `ask_answerer.compose_with_brief_compose`, which
-  recomposes an EXISTING page (legacy or typed) into a temporary folder. Refused, exit 2, no file: `--untyped`
-  without `--out` (a default-named page is a new hand-written page by construction); `--untyped` with a typed
-  fragment (two answers to one question). `--reship-seed` writes `seed_now`, never a fragment, and is outside the
-  check. **Bytes:** the flag changes no composed byte (8.8). The composer's suite gains the flag on each untyped
-  `--out` call (enumerate them: `grep -n "main(\[" scripts/brief-compose.py | grep -- --out`) — an argv token
-  declaring what is composed, read as part of "given its type", never a change to a composed page. **Residue,
-  stated:** a hand-written compose that writes `--untyped generator` on its own command line passes — a declared
-  lie, visible in the command; if committed, Task 11 still fails it (11.3). A caller missing the flag is red at
-  once: `regen-pages.py --self-test` composes each generator's page, and `ask_answerer.py`'s end-to-end case
-  composes through the real composer (Step 3).
+- **Which compose may run — ONE rule in `brief-compose.main`, tried in this order; the first that holds decides.**
+  The spec's words, §5: *"A new hand-written page is given its type when it is composed, and nothing else the
+  composer does today changes. FAILS IF a new page is composed with no type, or the composer's own suite or any
+  generator's composed page changes otherwise."* It is a DECIDED clause (R2-CX-H1; round 1's rejection of
+  R1-CL-M3 was WRONG), and each rule reads a fact where it already lives — none is a caller's statement about the
+  fragment:
+  1. **The fragment declares a type** (`page_type(fragment)` is `topic` or `walkthrough`) → that type. Nothing
+     below is consulted, so no option can make a typed fragment fail (R3-CL-H1), and a recompose inherits the
+     type because it composes the fragment.
+  2. **Else `--slug` is a generated type and `--out` is given** → a generated page, composed exactly as today.
+     The generated types are `PAGE_TYPES` minus `HAND_TYPES` — spec §5's *four `REGENERABLE` keys* — and every
+     generator ALREADY passes its own: `goal-tree.write_page` `--slug goal-tree`, `gen-backlog-page.main` `--slug
+     backlog-table`, `gen-features-page.main` `--slug features`, `gen-goals-page.main` `--slug goals`, each with
+     `--out`. So NO generator is edited, its argv is today's, and there is no flag to forget (R3-CL-M1). With
+     `--out` the slug reaches no composed byte (measured in the review).
+  3. **Else a page exists at `--replaces`, and that page declares no type** → a recompose of an existing legacy
+     page, which is not a NEW page; composed as today. `--replaces PAGE` is a new option whose default is `--out`
+     (as `--exclude`'s is — backlog #847's lesson: what `--out` cannot mean for a caller composing into a private
+     file gets its OWN option). "Exists" is a regular file; its type is `page_type(<its text>)`. A replaced page
+     that DOES declare a type, or whose declaration `page_type` refuses, refuses the compose: a recompose never
+     drops a type.
+  4. **Else refused**, exit 2, naming the two types and the meta line to add, BEFORE anything is written (neither
+     the page nor the `.fragment.html` copy).
+  `--reship-seed` writes `seed_now`, never a fragment, and is outside the rule.
+- **The one caller that passes `--replaces`: `ask_answerer`.** `write_into_page` composes the edited fragment into
+  `<root>/.ask/tmp/<id>/` and then renames it over the real page, so `--out` is not the page being replaced.
+  `Composer` becomes `Callable[[pathlib.Path, str, pathlib.Path, pathlib.Path | None], tuple[int, str]]`;
+  `write_into_page` passes the `page` that `page_files` returned, and `compose_with_brief_compose` adds
+  `--replaces <page>` whenever it is not `None` — unconditionally, with no read of the fragment (the composer is
+  the one reader of the declaration). The suite's stand-in composers take the fourth argument.
+- **BOUNDS, each with what is observed instead:**
+  (a) a hand-written compose that names a generated type (`--slug goals --out x.html`) composes untyped — a wrong
+  statement visible in the command; a page committed that way is failed by Task 11 (11.3).
+  (b) Any untyped compose over a file that already exists is a recompose: a page whose content is swapped under a
+  legacy name is seen by no check here.
+  (c) A legacy fragment whose page is GONE is no longer recomposed by the answerer — nothing is replaced, so it is
+  a new page with no type. The answer stays in the ledger panel, reason `brief-compose exit 2` (case A3).
+  (d) A generator that later renames its `--slug` is refused in production: `gen-features-page.py` and
+  `gen-goals-page.py` then say `FAILED — brief-compose did not write`, `gen-backlog-page.py` writes its page
+  `WITHOUT the Ask tray` and exits 0. No suite composes those three through the real composer today
+  (`regen-pages.py --self-test` launches fakes), so Step 3 observes them once by hand; nothing guards it after.
 - **Which repository `walks` names a file in (R1-CL-M4):** `page_markup.walk_repo(<served root>, <cwd>)`, the
   served root being `brief-compose`'s own served-root reading (`EXPLAINER_SERVE_ROOT`, else `~/explainers`). So a
   page for another project, served from `<project>/docs/explainers`, resolves `walks` against `<project>`; a page
@@ -486,30 +506,55 @@ Decisions: there is NO `--type` flag — the fragment is the one declaration. An
 | 8.4 | a recompose leaves one declaration | compose 8.1's copied fragment again with `--out` | still exactly one of each meta |
 | 8.5 | two declarations are refused | fragment with both types | exit 2, both named, no file written |
 | 8.6 | an unknown type is refused | `page-type` `brief` | exit 2, no file written |
-| 8.7 | no type and no `--out` is refused | untyped fragment | exit 2; the message names the meta line |
-| 8.8 | no type with `--out` and `--untyped generator` is byte-identical to today | the suite's existing `--out` fixtures, each given the flag | unchanged bytes |
+| 8.7 | no type, no generated slug and no `--out` is refused | untyped fragment, `--slug x` | exit 2; the message names the meta line |
+| 8.8 | a generated page composes as today, for each generated type | untyped fragment, `--out <fresh>`, `--source` the tray fixture, `--slug` looped over the suite's OWN literal `("goal-tree", "backlog-table", "features", "goals")`; plus an identity assertion: the composer's generated set `== set(PAGE_TYPES) - set(HAND_TYPES) ==` that literal | exit 0 each; the four pages are byte-equal to each other once the build time is cut, and the page holds no `page-type` meta |
 | 8.9 | `--reship-seed` is unchanged | the existing case | `seed_now` bytes, as today |
 | 8.10 | a walkthrough with no `walks`, or a missing file, is refused | two fragments | exit 2 each |
 | 8.11 | `walks` resolves against the served project | two fixture repositories, each with `docs/superpowers/specs/x.md`, only the second's served root set; the file then deleted from the second only | composes; then exit 2 naming the second's path (the first's copy does not satisfy it) |
 | 8.12 | a fragment declaring one type twice in two places is refused | `page-type walkthrough` in the head and `page-type topic` after `</style>` | exit 2, both named, no file written |
-| 8.13 | a new hand-written page composed with `--out` and no type is refused (R2-CX-H1) | untyped fragment, `--out <tmp>/2026-12-09-x.html` in a temporary directory outside any repository, NO `--untyped`; then the same with `--untyped recompose` | exit 2, the message names the meta line, no file written; then exit 0 and the page written. RED against the round-1 draft (untyped + `--out` composed) |
-| 8.14 | `--untyped` is honoured only where it means something | untyped fragment with `--untyped generator` and no `--out`; a TYPED fragment with `--untyped generator --out <tmp>/x.html`; `--untyped other` | exit 2 each, no file written |
+| 8.13 | a new hand-written page composed with `--out` and no type is refused; over an existing untyped page it is a recompose (R2-CX-H1) | untyped fragment, `--slug x`, `--out <tmp>/2026-12-09-x.html` in a fresh temporary directory outside any repository, `--source` the suite's tray fixture (R3-CL-L1: with no tray source the compose fails for an unrelated reason); then the SAME argv once an untyped page exists at that path | exit 2, the message names the meta line, neither the page nor its `.fragment.html` copy written; then exit 0 and the page rewritten. RED against the round-1 draft (untyped + `--out` composed) |
+| 8.14 | a generated type with no `--out` is not a generated page | untyped fragment, `--slug goals`, no `--out`, `--source` the tray fixture | exit 2, no file written (a default-named page is a new hand-written page by construction) |
+| 8.15 | `--replaces` names the page a private-folder compose replaces | untyped fragment, `--slug x`, `--out <tmp>/private/p.html` (fresh), `--source` the tray fixture, `--replaces PAGE` with PAGE (a) missing, (b) an existing untyped page, (c) an existing page declaring `topic`; then a TYPED `topic` fragment with each of the three | (a) exit 2; (b) exit 0, the page written at `--out`, PAGE's bytes untouched; (c) exit 2, the message names `topic` (a recompose never drops a type), nothing written; the typed fragment: exit 0 all three times (R3-CL-H1 — no option makes a typed fragment fail) |
 
-- [ ] **Step 1: Write the failing cases** 8.1–8.14. The suite's `rootcase` and `first` cases compose with no
-  `--out`: give their fragments the `topic` declaration and assert `-topic-` (the one permitted change to
-  existing cases' fragments — backlog #813 item 2); each untyped `--out` case gains `--untyped generator` (R2-CX-H1). Run `python3 scripts/brief-compose.py --self-test`. Expected: FAIL.
-- [ ] **Step 2: Implement**, then add `--untyped generator` to the four generators' composer calls and `--untyped
-  recompose` to `ask_answerer`'s two, and the `topic` meta to `check-explain-wave1.FIRST_FRAGMENT`. **Step 3: Run**
-  the suite, then each generator's composed page through `python3 scripts/regen-pages.py --self-test`, then the
-  suites of `ask_answerer.py`, `goal-tree.py`, `gen-backlog-page.py` and `check-explain-wave1.py`, and the anchor
-  resolve over ALL manifests (six manifested scripts were edited). Expected: PASS, no generator case changed.
+`scripts/ask_answerer.py` suite — the recompose, through the REAL composer (R3-CL-H1):
+
+| # | Behavior | Trigger | Expected |
+|---|---|---|---|
+| A1 | an answer is written into a TYPED page | the end-to-end fixture (its `body.html` and `no-h2.html` now declare `topic`), `write_into_page` with `compose_with_brief_compose` | `written` is true; the page holds the answer and exactly one `page-type` meta. RED against the round-2 draft (`--untyped recompose` on a typed fragment exits 2) |
+| A2 | an answer is written into a LEGACY page | A1's composed page and fragment copied under another name with the meta line removed from BOTH files; the same call | `written` is true; the page has no `page-type` meta. RED if `--replaces` is not passed |
+| A3 | a legacy fragment whose page is gone is not recomposed | A2's fragment alone (`page_files` returns no page) | not written; the reason carries `brief-compose exit 2`; no page appears |
+
+- [ ] **Step 1: Write the failing cases** 8.1–8.15 and A1–A3. The composer suite's `rootcase` and `first` cases
+  compose with no `--out`: give their fragments the `topic` declaration and assert `-topic-` (backlog #813 item
+  2). Its THREE untyped `--out` calls (enumerate them: `grep -n "main(\[" scripts/brief-compose.py | grep -- --out`)
+  are each one of the three rules, and none gains an option: *main lifts from the OTHER page, not the one it is
+  overwriting* composes over a page that exists (rule 3, argv unchanged); the `--exclude` case models goal-tree's
+  private `--out`, so its `--slug` becomes `goal-tree` (rule 2); *following the remedy … --source the seed page* is
+  a new hand-written page, so its fragment gains the `topic` declaration (rule 1). These three and the two above
+  are the only permitted changes to existing cases. Run `python3 scripts/brief-compose.py --self-test` and
+  `python3 scripts/ask_answerer.py --self-test`. Expected: FAIL.
+- [ ] **Step 2: Implement** the rule in `brief-compose.main` and `--replaces` in `ask_answerer`; add the `topic`
+  meta to `check-explain-wave1.FIRST_FRAGMENT` and to `ask_answerer`'s end-to-end fixtures. No generator and no
+  line of `goal-tree.py` is edited.
+- [ ] **Step 3: Run** both suites, then the suites of `goal-tree.py` and `check-explain-wave1.py`, then EACH real
+  generator once through the real composer, since no suite does that for three of them (R3-CL-M1:
+  `regen-pages.py`'s suite launches fakes; `gen-features-page.py`'s and `gen-goals-page.py`'s never compose):
+  with `T=$(mktemp -d)` and `HOME` unchanged (so the served folder supplies the tray), run `python3
+  scripts/gen-features-page.py --out $T/f.html`, `python3 scripts/gen-goals-page.py --out $T/g.html` and `python3
+  scripts/gen-backlog-page.py --out $T/b.html`. Expected: exit 0 each; each page contains `id="qbox"`; the
+  backlog generator's output says `Ask tray lifted` and not `WITHOUT the Ask tray` (it exits 0 on a refused
+  compose, so the exit code alone proves nothing). If the served folder holds no tray page this run CANNOT RUN —
+  record it NOT RUN, never passed. Then the anchor resolve over ALL manifests. Expected: PASS, no generator case
+  changed. ⚠ This run is a one-time observation at build, not a standing guard (BOUND, above).
 - [ ] **Step 4: Edit `explainer-delivery.md`:** the fragment's first lines carry the type (and, for a
   walkthrough, the walked document); the compose command's default name. Run `python3
   scripts/check-explainer-delivery.py`.
-- [ ] **Step 5: Add 7 mutations** (the untyped refusal dropped; the name ignores the type; `compose`
-  adding a `page-type` meta of its own; `walks` not required; `walks` checked against the cwd instead of `walk_repo`;
-  `--out` alone admits an untyped fragment — the round-1 rule; `--untyped` honoured without `--out`) expecting 8.7,
-  8.1, 8.4, 8.10, 8.11, 8.13, 8.14; pin `brief-compose.py` at 150 + 7 = **157**; sweep.
+- [ ] **Step 5: Add mutations.** `brief-compose.json`, 8: the untyped refusal dropped; the name ignores the type;
+  `compose` adding a `page-type` meta of its own; `walks` not required; `walks` checked against the cwd instead of
+  `walk_repo`; ANY `--out` admits an untyped fragment (the round-1 rule); a generated slug admitted with no
+  `--out`; the replaced page's own type not read — expecting 8.7, 8.1, 8.4, 8.10, 8.11, 8.13, 8.14, 8.15; pin
+  `brief-compose.py` at 150 + 8 = **158**. `ask_answerer.json`, 1: `--replaces` not passed → A2; pin
+  `ask_answerer.py` at 66 + 1 = **67**. Sweep each script on its own.
 - [ ] **Step 6: Commit:** `Composer: a page takes its type from its fragment; walkthrough is a type (Q4-A)`.
 
 **FAILS IF:** spec §5 *owned by the Q4-A work* and §6.2 Q4-A; 8.8 or 8.9 is red.
@@ -582,8 +627,8 @@ the server):
 | 9.12 | the verdict reads the served project's document (R1-CL-M4) | `REPO` = fixture A, served root = `<B>/docs/explainers`; A and B each hold `docs/superpowers/specs/x.md`, A's approved, B's open | `open docs/superpowers/specs/x.md` (B's) |
 | 9.13 | a failed verdict fetch is NOT READ, never silence | the 9.8 stub with `fail=True` | `exApproval == 'unread'`; the warning banner names `the server did not answer` |
 | 9.14 | no answer is sent before the verdict, or after an approved one (R1-CX-H2, R1-CL-M2) | `brief-compose.py` suite, the EXTENDED `page()` harness (below — R2-CX-M1), running the script extracted from a page composed from a `walkthrough` fragment with one card: click with `exApproval` unset; set `'approved'`, click every button the box offers, then `✎ Other…` and submit | `posts` empty throughout; the box shows the checking text, then `closed — the document is approved` |
-| 9.15 | an open verdict sends, including one that arrives late | 9.14's page: click with `exApproval` unset (no post), then set `'open'` and click again; then `'unread'` and click | 0, then 1, then 2 posts |
-| 9.16 | an untyped page carries no gate | the same card in an untyped fragment, `--out --untyped generator`, its script extracted the same way | `exApproval` unset, click → 1 post; the extracted script equals today's `DECISION_JS` with the marker removed |
+| 9.15 | an open verdict sends, including one that arrives late | 9.14's page: click with `exApproval` unset (no post); set `'open'` and click again (1 post); the box now shows the sent answer and offers only `change` (`sent()` empties it), so tick, click `change`, set `'unread'`, and click a choice (R3-CL-L3) | 0, then 1, then 2 posts |
+| 9.16 | an untyped page carries no gate | the same card in an untyped fragment composed as a generated page: `--slug goal-tree --out <tmp>/g.html --source <the suite's tray fixture>` (Task 8's rule 2), its script extracted the same way | `exApproval` unset, click → 1 post; the extracted script equals today's `DECISION_JS` with the marker removed |
 | 9.17 | the walkthrough's script is the one under test (negative control, R2-CX-M1) | 9.14's script with the `WALK_GATE_JS` text removed (the splice undone), through the same harness | the pre-verdict click POSTs (1 post) — the case asserts that, so 9.14 cannot pass on a script that has no gate |
 
 **The harness for 9.14–9.17 (R2-CX-M1: today's `page(protocol, kids, store, status, tray)` runs the RAW `DECISION_JS`
@@ -612,8 +657,8 @@ harness reads by path. `node` absent is the existing `buttons: CANNOT RUN` failu
   9.8; a failed fetch leaves `exApproval` unset → 9.13. `brief-compose.json` (2): the gate's `'open'` test
   inverted (sends while undefined, refuses a late `'open'`) → 9.14 and 9.15; the marker replaced by the empty
   string for a walkthrough → 9.14 (a pre-verdict POST appears).
-  Pins: `check-goal-status.py` 17 + 2 = **19**, `explainer-serve.py` 257 + 8 = **265**, `brief-compose.py` 157 + 2
-  = **159**. Sweep each script on its own.
+  Pins: `check-goal-status.py` 17 + 2 = **19**, `explainer-serve.py` 257 + 8 = **265**, `brief-compose.py` 158 + 2
+  = **160**. Sweep each script on its own.
 - [ ] **Step 6: Commit:** `Walkthrough pages show APPROVED and refuse answers at the send, read from the Status line`.
 
 **FAILS IF:** a typed walkthrough whose document's Status paragraph carries the approval sentence is served with
@@ -825,8 +870,10 @@ inventory of the pages; an owner for them and a historical banner are still open
 **Decisions this plan made that the spec left open** — each is restated where it bites:
 1. Groups are the section's top level; decision/action becomes a word on each item (Task 5).
 2. A needs-you document is *blocking now* and its source is every living spec AND plan (Tasks 4, 5).
-3. The type is declared in the fragment; there is no `--type` flag; an untyped fragment is refused unless its caller
-   declares itself a generator or a recompose with `--untyped` and `--out` (Task 8, R2-CX-H1).
+3. The type is declared in the fragment; there is no `--type` flag and no option that declares a fragment untyped.
+   An untyped fragment composes only as a generated page (its `--slug` is a generated type) or over an existing
+   untyped page (`--replaces`, default `--out`) — the Phase 6 redesign
+   (`docs/reviews/architecture-review-2026-12-09-comp-suite-composer.md`; Task 8).
 4. Approval is read at view time by the server, in one fixed sentence form (Task 9).
 5. The legacy list is a file under `scripts/`, compared at the fork point (Task 11).
 6. The section check reads built pages and is not run in CI (Tasks 12, 13).

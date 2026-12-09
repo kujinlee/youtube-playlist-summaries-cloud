@@ -17,14 +17,14 @@ findings:
   - {id: R1-CL-H2, severity: High, aim: deliverable, fix_induced: false, component: answered-asks, disposition: fixed}
   - {id: R1-CL-M1, severity: Medium, aim: deliverable, fix_induced: false, component: approval-client, disposition: fixed}
   - {id: R1-CL-M2, severity: Medium, aim: deliverable, fix_induced: false, component: approval-client, disposition: fixed}
-  - {id: R1-CL-M3, severity: Medium, aim: deliverable, fix_induced: false, component: composer, disposition: rejected}
+  - {id: R1-CL-M3, severity: Medium, aim: deliverable, fix_induced: false, component: composer, disposition: refuted}
   - {id: R1-CL-M4, severity: Medium, aim: deliverable, fix_induced: false, component: composer, disposition: fixed}
   - {id: R1-CL-M5, severity: Medium, aim: deliverable, fix_induced: false, component: approval-reader, disposition: fixed}
   - {id: R1-CL-M6, severity: Medium, aim: deliverable, fix_induced: false, component: composer, disposition: fixed}
   - {id: R1-CL-L1, severity: Low, aim: deliverable, fix_induced: false, component: needs-reader, disposition: fixed}
   - {id: R1-CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: walkthrough-typing, disposition: fixed}
   - {id: R1-CL-L3, severity: Low, aim: deliverable, fix_induced: false, component: approval-reader, disposition: fixed}
-  - {id: R1-CL-L4, severity: Low, aim: deliverable, fix_induced: false, component: regen-pages, disposition: rejected}
+  - {id: R1-CL-L4, severity: Low, aim: deliverable, fix_induced: false, component: regen-pages, disposition: refuted}
 ```
 
 Subject: `docs/superpowers/plans/2026-12-09-comprehensibility-suite.md` at `0b0fe123` (reviewed); the fold is the
