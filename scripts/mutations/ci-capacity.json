@@ -5201,8 +5201,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if any(has_trigger(b) for b in skipped) and (ahead or not all(",
-        "    if any(has_trigger(b) for b in skipped) and (not all("
+        "skipped) and (ahead or not all(",
+        "skipped) and (not all("
       ]
     ],
     "expect": [
@@ -5323,8 +5323,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    return not has_trigger(s.text) and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)\n",
-        "    return not has_trigger(s.text) and _inert(ws[i:]) or _data(s)\n"
+        "and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)",
+        "and _inert(ws[i:]) or _data(s)"
       ]
     ],
     "expect": [
