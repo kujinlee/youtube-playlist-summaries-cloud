@@ -1,0 +1,41 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/land-1208-r6-claude.md": "100644 c7b42704220e089d928057ad4e7718dfd148d0a9"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "74d569d77d541e301cf09af8491816d46415c125",
+  "intrusions": [],
+  "loosening_answers": {
+    "086521c531df": "not a loosening",
+    "0f42de057223": "not a loosening",
+    "0fb250c27424": "not a loosening",
+    "1b0ee63dc27e": "not a loosening",
+    "310f0d015957": "not a loosening",
+    "33dc264f2c90": "not a loosening",
+    "37c10fd441c2": "not a loosening",
+    "41f5df146e3d": "not a loosening",
+    "8121e685925e": "not a loosening",
+    "817c64551d3b": "not a loosening",
+    "8215ba5b60e7": "not a loosening",
+    "91efcf007363": "not a loosening",
+    "a5a8bd115fd1": "not a loosening",
+    "aaf31c45917d": "not a loosening",
+    "b1d917b48070": "not a loosening",
+    "b64b7c1c6f0a": "not a loosening",
+    "c07b04ed90c7": "not a loosening",
+    "c699425e03de": "not a loosening",
+    "dc1aae130f8d": "not a loosening"
+  },
+  "model": null,
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-land-r6-claude.txt",
+  "reason": "claude half filed: 9494 chars, names 74d569d77d54",
+  "refused": false,
+  "review": "land-1208-r6-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/land-1208",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
