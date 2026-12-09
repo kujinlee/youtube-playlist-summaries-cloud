@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-881-scratch-path-r1-claude.md": "100644 c15bd20a811fd5233578b85b7da589d0fad19116",
+    "docs/reviews/codex/fix-881-scratch-path-r1-codex.md": "100644 e7d30ef403821b5c7a12832cfe400890605deb96",
+    "docs/reviews/verdicts/fix-881-scratch-path-r1-codex.verdict.json": "100644 9ab10dfbcccee8bdaa7f6cdf2de8817ff54cb21a"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "cf78c59ee20228da0fecd23fb02d460cbdb73dc7",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 10099 chars, names cf78c59ee202",
+  "refused": false,
+  "review": "fix-881-scratch-path-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-881-scratch-path",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
