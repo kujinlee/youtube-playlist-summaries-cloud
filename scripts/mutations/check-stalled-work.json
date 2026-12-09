@@ -942,7 +942,7 @@
       ]
     ],
     "expect": [
-      "note_lines: each code's text; the path in one is shaped; an unknown code is dropped"
+      "note_lines: each code's text; the path in one is shaped; an unknown code is printed, never dropped (#881)"
     ]
   },
   {
@@ -2722,12 +2722,12 @@
     ]
   },
   {
-    "name": "#811 T12 wiring: a recent-unread note code is dropped by note_lines",
+    "name": "#811 T12 wiring: a recent-unread note code is not recognised by note_lines (re-bound at backlog #881: it now prints only as an unnamed check, not dropped)",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "\"capacity-unread:\", \"recent-unread:\", \"builder-unread:\"))",
-        "\"capacity-unread:\", \"builder-unread:\"))"
+        "            if c.startswith(\"recent-unread:\")\n",
+        "            if c.startswith(\"recent-unread-x:\")\n"
       ]
     ],
     "expect": [
@@ -2771,6 +2771,85 @@
     ],
     "expect": [
       "811 T12 row 4: a PR's branch name is shaped"
+    ]
+  },
+  {
+    "name": "backlog #881: short_scratch_for drops the zero-padding, so a session whose id starts with 0 is looked for in a directory that does not exist",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        ".zfill(12) / \"scratchpad\"",
+        " / \"scratchpad\""
+      ]
+    ],
+    "expect": [
+      "⭐ #881 short_scratch_for reproduces a REAL session's scratchpad, leading zeros and all"
+    ]
+  },
+  {
+    "name": "backlog #881: short_scratch_for hashes the session id as given, not lower-cased",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "hashlib.sha256(session_id.lower().encode())",
+        "hashlib.sha256(session_id.encode())"
+      ]
+    ],
+    "expect": [
+      "#881 short_scratch_for: a second, different input; the id ignores case"
+    ]
+  },
+  {
+    "name": "backlog #881: pick_scratch prefers the short path whenever it exists, against the harness's order",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "return legacy if exists(legacy) else short",
+        "return short if exists(short) else legacy"
+      ]
+    ],
+    "expect": [
+      "⭐ #881 pick_scratch follows the harness: the project-slug path when it exists, else the short one"
+    ]
+  },
+  {
+    "name": "backlog #881: resolve_scratch never looks at the short layout (the R4-CL-M1 defect)",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "short_scratch_for(tmp, os.getuid(), session), os.path.lexists)",
+        "short_scratch_for(tmp, os.getuid(), session), lambda p: True)"
+      ]
+    ],
+    "expect": [
+      "⭐ #881 --hook reads a SHORT-layout scratchpad (claude-<uid>/s/<id>/scratchpad): its half is reported, and no scratchpad NOT CHECKED note"
+    ]
+  },
+  {
+    "name": "backlog #881 R4-CL-L1: a ledger worktree of null or \"\" is read as 'declares no worktree' and skipped in silence",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "        if \"worktree\" not in e:\n",
+        "        if not e.get(\"worktree\"):\n"
+      ]
+    ],
+    "expect": [
+      "#881 a ledger entry whose worktree is null or \"\" is a NOT READ note each, never skipped"
+    ]
+  },
+  {
+    "name": "backlog #881 R4-CL-L2: note_lines drops a note code it does not know",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "            for c in codes]",
+        "            for c in codes if c in text or c.startswith((\"agenda-unread:\", \"capacity-unread:\", \"recent-unread:\", \"builder-unread:\"))]"
+      ]
+    ],
+    "expect": [
+      "⭐ #881 an UNKNOWN note code still prints a NOT CHECKED note, and the hook's summary calls it an unnamed check",
+      "note_lines: each code's text; the path in one is shaped; an unknown code is printed, never dropped (#881)"
     ]
   }
 ]

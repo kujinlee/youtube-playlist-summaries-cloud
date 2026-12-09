@@ -138,7 +138,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 327 cases
+    python3 scripts/check-stalled-work.py --self-test  # 333 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -186,6 +186,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import importlib.util
 import json
 import os
@@ -308,6 +309,8 @@ HOOK_UNREAD = {AGENDA_UNREAD: "the stale-agenda check", CAPACITY_UNREAD: "the he
 # notes have no deadline share, so they are named here, not in HOOK_UNREAD
 SCRATCH_UNREAD = "review halves in the scratchpad NOT CHECKED"  # both scratchpad notes open with it
 MAINLINE_UNREAD = "origin/master not found"
+# backlog #881 R4-CL-L2: a note code `note_lines` has no text for; named nowhere, so the hook calls it "an unnamed check"
+UNKNOWN_UNREAD = "a check this script does not name NOT CHECKED"
 NOTE_NAMES = {**HOOK_UNREAD, SCRATCH_UNREAD: "the scratchpad review-half check",
               MAINLINE_UNREAD: "the merged-branch split"}
 UNSAFE_REF = "<ref name withheld: not [A-Za-z0-9_./-]{1,80}>"
@@ -985,14 +988,29 @@ def note_lines(codes: list[str], scratch: "Path | None") -> list[str]:
             else f"{BUILDER_UNREAD}: {shape(c.split(':', 1)[1], 'error', 500, free=True)}"  # r2: a count + 3 problems
             if c.startswith("builder-unread:")
             else f"{AGENDA_UNREAD}: {shape(c.split(':', 1)[1], 'error', 200, free=True)}"
-            for c in codes
-            if c in text or c.startswith(("agenda-unread:", "capacity-unread:", "recent-unread:", "builder-unread:"))]
+            if c.startswith("agenda-unread:")
+            # backlog #881 R4-CL-L2: a code no branch knows is a check that did not run — printed, never dropped
+            else f"{UNKNOWN_UNREAD}: {shape(c, 'error', 200, free=True)}"
+            for c in codes]
 
 
 def scratch_for(tmpdir: str, uid: int, project_dir: str, session_id: str) -> Path:
-    """PURE. The harness's session scratchpad: <tmpdir>/claude-<uid>/<slug>/<session>/scratchpad."""
+    """PURE. The harness's project-slug scratchpad: <tmpdir>/claude-<uid>/<slug>/<session>/scratchpad."""
     slug = re.sub(r"[^A-Za-z0-9]", "-", project_dir)
     return Path(tmpdir) / f"claude-{uid}" / slug / session_id / "scratchpad"
+
+
+def short_scratch_for(tmpdir: str, uid: int, session_id: str) -> Path:
+    """PURE. The harness's SHORT scratchpad (backlog #881): <tmpdir>/claude-<uid>/s/<id>/scratchpad, where <id> is
+    sha256(lower(session id))'s first 8 bytes, big-endian, mod 10**12, zero-padded to 12 digits (Claude Code 2.1.333)."""
+    digest = hashlib.sha256(session_id.lower().encode()).digest()
+    return Path(tmpdir) / f"claude-{uid}" / "s" / str(int.from_bytes(digest[:8], "big") % 10 ** 12).zfill(12) / "scratchpad"
+
+
+def pick_scratch(legacy: Path, short: Path, exists) -> Path:
+    """PURE given `exists`. The harness keeps the project-slug path when anything is there, else uses the short one —
+    so a session with neither is named by its short path, and reads as NOT CHECKED (not a directory), never a pass."""
+    return legacy if exists(legacy) else short
 
 
 def render(items: list[Item], counts: dict[str, int], notes: list[str]) -> tuple[int, list[str]]:
@@ -1498,7 +1516,8 @@ def resolve_scratch(a: argparse.Namespace, stdin_text: str) -> "Path | None":
         tmp = os.environ.get("CLAUDE_CODE_TMPDIR", "")
         project = os.environ.get("CLAUDE_PROJECT_DIR", "")
         if session and tmp and project:
-            scratch = scratch_for(tmp, os.getuid(), project, session)
+            scratch = pick_scratch(scratch_for(tmp, os.getuid(), project, session),
+                                   short_scratch_for(tmp, os.getuid(), session), os.path.lexists)
     return scratch
 
 
@@ -2051,6 +2070,22 @@ def _self_test_body() -> int:
           "/T/claude-501/-srv-k-code-a-b-c/abc-123/scratchpad")
     check("scratch_for: a second, different input",
           lambda: str(scratch_for("/tmp2", 7, "/p", "s")), "/tmp2/claude-7/-p/s/scratchpad")
+    # backlog #881 R4-CL-M1: the harness's SHORT layout, <tmp>/claude-<uid>/s/<12 digits>/scratchpad. The id is
+    # sha256(lower(session id)), its first 8 bytes big-endian, mod 10**12, zero-padded — read from the harness's own
+    # code and checked against a real session: 24da9b92-… has its scratchpad at claude-501/s/001930516083/scratchpad
+    check("⭐ #881 short_scratch_for reproduces a REAL session's scratchpad, leading zeros and all",
+          lambda: str(short_scratch_for("/T", 501, "24da9b92-6597-4350-af08-f7b090df154a")),
+          "/T/claude-501/s/001930516083/scratchpad")
+    check("#881 short_scratch_for: a second, different input; the id ignores case",
+          lambda: (str(short_scratch_for("/tmp2", 7, "sess-2")), short_scratch_for("/x", 1, "SESS-2").parent.name),
+          ("/tmp2/claude-7/s/312465613230/scratchpad", "312465613230"))
+    _lg881, _sh881 = Path("/L/scratchpad"), Path("/S/scratchpad")
+    check("⭐ #881 pick_scratch follows the harness: the project-slug path when it exists, else the short one",
+          lambda: (pick_scratch(_lg881, _sh881, lambda p: p == _lg881),
+                   pick_scratch(_lg881, _sh881, lambda p: p == _sh881),
+                   pick_scratch(_lg881, _sh881, lambda p: True),
+                   pick_scratch(_lg881, _sh881, lambda p: False)),
+          (_lg881, _sh881, _lg881, _sh881))
 
     # ── render + hook_block
     ST = Item("STALLED", "unpushed", 7200, "b @ w: 1 commit", "push it")
@@ -2261,10 +2296,11 @@ def _self_test_body() -> int:
     check("review_facts: an unfolded half is ONE fact — its round, writer, NEWEST copy and the latest fold",
           lambda: review_facts([("s-r2-codex.md", NOW - 60, "scratch"), ("s-r2-codex.md", NOW - 90, "wt-x")],
                                {"s": (1, "wt-1")}), [FH])
-    check("note_lines: each code's text; the path in one is shaped; an unknown code is dropped",
+    check("note_lines: each code's text; the path in one is shaped; an unknown code is printed, never dropped (#881)",
           lambda: note_lines(["no-scratch", "scratch-not-dir", "zz"], Path("/s/a b")),
           ["review halves in the scratchpad NOT CHECKED: no --scratch given",
-           "review halves in the scratchpad NOT CHECKED: <path withheld: not [A-Za-z0-9_./-]{1,400}> is not a directory"])
+           "review halves in the scratchpad NOT CHECKED: <path withheld: not [A-Za-z0-9_./-]{1,400}> is not a directory",
+           f"{UNKNOWN_UNREAD}: zz"])
     check("items_from: the stall limit is read — 25 min against 20 IS stalled",
           lambda: items_from([dict(FT, oldest=NOW - 1500)], NOW, 1200, 3600, None)[0].status, "STALLED")
     check("note_lines: a second set of codes, with no scratchpad",
@@ -2619,6 +2655,23 @@ def _self_test_body() -> int:
               lambda: any("zz r1 (codex)" in ln for ln in LH), True)
         check("hook_output derives the scratchpad from the hook JSON: it reads it and names it",
               lambda: ("zz r1 (codex)" in HO, HO.endswith(f"--scratch {hs}")), (True, True))
+        # backlog #881 R4-CL-M1: a session whose scratchpad has the SHORT layout (no project-slug directory) is read,
+        # never reported NOT CHECKED
+        hs2 = short_scratch_for(str(tmp / "T"), os.getuid(), "sess-2")
+        hs2.mkdir(parents=True)
+        (hs2 / "yy-r1-claude.md").write_text("x")
+        os.utime(hs2 / "yy-r1-claude.md", (NOW - 60, NOW - 60))
+        os.environ.update(hook_env)
+        try:
+            RS2, LS2 = run(["--repo", str(QUIET), "--hook"], stdin_text='{"session_id": "sess-2"}',
+                           runs=_no_runs, prs=lambda repo, b=None: [], now=NOW)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        check("⭐ #881 --hook reads a SHORT-layout scratchpad (claude-<uid>/s/<id>/scratchpad): its half is reported, "
+              "and no scratchpad NOT CHECKED note",
+              lambda: (any("yy r1 (claude)" in ln for ln in LS2), any(SCRATCH_UNREAD in ln for ln in LS2)),
+              (True, False))
         MH = _drive_main(["--repo", str(QUIET), "--scratch", str(scratch), "--hook"], "{}", fake, NOW)
         check("main --hook: something stalled prints ONE UserPromptSubmit JSON block and exits 0",
               lambda: (MH[0], json.loads(MH[1])["hookSpecificOutput"]["hookEventName"],
@@ -3222,6 +3275,12 @@ def _self_test_body() -> int:
                      dirty={"/w/g", "/w/x"}, gone={"/w/g"}),
           ([], ["builder-unread:entry None: its id or worktree is not a non-empty string (id NoneType, worktree "
                 "str), so it was not measured"]))
+    # backlog #881 R4-CL-L1: `null` and "" are the likeliest malformed values, and a "tidy" `not e.get("worktree")`
+    # would silently reclassify both as "not a builder"
+    check("#881 a ledger entry whose worktree is null or \"\" is a NOT READ note each, never skipped",
+          lambda: [n.split(":", 1)[0] for n in sf([{"id": "b", "worktree": None}, {"id": "c", "worktree": ""}],
+                                                   dirty=set())[1]],
+          ["builder-unread", "builder-unread"])
     check("#849 a relative worktree is read against the main checkout",
           lambda: [f["path"] for f in sf([{"id": "r", "worktree": "wt/r"}], dirty={"/m/wt/r"})[0]], ["/m/wt/r"])
     check("#849 an entry reached past the deadline is NOT READ, not measured",
@@ -3268,6 +3327,13 @@ def _self_test_body() -> int:
     check("#881 a NOT READ builder alone: the hook's summary names the stranded-builder check, never 'an unnamed check'",
           lambda: (hook_block(*render([], {}, _n849)) or "").split("\n")[-1].startswith(
               "stalled-work: 0 stalled; the stranded-builder check NOT RUN."), True)
+    # backlog #881 R4-CL-L2: a note code no branch knows was DROPPED, so a check that did not run said nothing
+    _u881 = note_lines(["tips-unread:git failed"], None)
+    check("⭐ #881 an UNKNOWN note code still prints a NOT CHECKED note, and the hook's summary calls it an unnamed check",
+          lambda: (len(_u881), "tips-unread" in _u881[0], "NOT CHECKED" in _u881[0],
+                   (hook_block(*render([], {}, _u881)) or "").split("\n")[-1].startswith(
+                       "stalled-work: 0 stalled; an unnamed check NOT RUN.")),
+          (1, True, True, True))
     check("#849 a NOT READ builder prints as a NOTE, and the hook prints it when nothing is stalled",
           lambda: (_n849, BUILDER_UNREAD in (hook_block(*render([], {}, _n849)) or "")),
           ([f"{BUILDER_UNREAD}: a at /w/a: OSError: x"], True))
