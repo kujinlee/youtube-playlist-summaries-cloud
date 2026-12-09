@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 735 cases
+    python3 scripts/goal-tree.py --self-test                 # 736 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -116,6 +116,7 @@ import time
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
+import ask_answerer  # noqa: E402
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
 import suite_stop  # noqa: E402
@@ -4374,7 +4375,9 @@ def page_fragment(log: list[dict], built: str, live: dict | None = None, answers
     # Every key left as TEXT (NEEDS YOU's prose, the lede) becomes a link too (backlog #470).
     body = page_markup.link_html(render_page(log, built, live, answers, answers_error, judge, nodes, open_rows),
                                  log[-1].get("repo"))
-    return (f"<title>{PAGE_TITLE}</title>"
+    # ⛔ backlog #851: the mark tells the Ask answerer this page is REBUILT on every Refresh, from the log and the
+    # answers file — never from this fragment — so it must not recompose it (~27 MB) or write an answer into it.
+    return (f"<title>{PAGE_TITLE}</title>{ask_answerer.regenerated_mark('goal-tree.py')}"
             f"<style>{CSS}\n{page_chrome.chrome_css()}</style>{body}"
             f"<script>{page_chrome.chrome_script()}</script>")
 
@@ -8851,6 +8854,13 @@ def _self_test_cases(st, *, outside: dict) -> None:
               (_D / "wrap.seen").is_file() and '<details class="snap">' not in _rt(_D / "wrap.seen"),
               _side.is_file() and _side.read_text() == _ref_frag.read_text()),
              ("", True, True, len(_small), True, True))
+        # ⛔ backlog #851: the fragment beside the page, and the page, each tell the Ask answerer that THIS script
+        # rebuilds them — so an ask on the goal tree never recomposes the whole fragment or writes an answer a Refresh
+        # would erase (the answerer's own suite holds what it does with the mark). Asked of the files written.
+        case("⛔ backlog #851: the fragment written beside the page, and the page, name goal-tree.py as their "
+             "generator to the Ask answerer",
+             (ask_answerer.regenerated_by(_side.read_text()), ask_answerer.regenerated_by(_split_out.read_text())),
+             ("goal-tree.py", "goal-tree.py"))
         case("⛔ backlog #847 R1-L3: the served page is never written in place — still the old page after brief-compose "
              "finished, then replaced by ONE rename (a new inode, the old file's mode kept), and no temp file is left beside it",
              (_rt(_D / "served-during"), _split_out.is_file() and _split_out.stat().st_ino != _ino,
