@@ -5149,7 +5149,7 @@
   {
     "name": "backlog #795: a table under the floor sends the run to round-robin again (sweep_costs_for drops it)",
     "file": "scripts/check-plan-code.py",
-    "edits": [["    return costs, cost_coverage(costs, muts)", "    why = cost_coverage(costs, muts)\n    return (None, why) if why else (costs, None)"]],
+    "edits": [["    if costs is None:\n        return None, why\n    return costs, cost_coverage(costs, muts)", "    if costs is None:\n        return None, why\n    why = cost_coverage(costs, muts)\n    return (None, why) if why else (costs, None)"]],
     "expect": "⛔ #795: the COMMITTED manifest with its largest target's row lost is UNDER THE FLOOR, and its run is still CUT BY THE TABLE — every shard the table's cut + deal, and its slowest shard under round-robin's"
   },
   {
