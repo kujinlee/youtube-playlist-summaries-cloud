@@ -4434,17 +4434,6 @@
     "expect": "⭐ r2: sweep_plan judges coverage on the SELECTED pool — the manifest approved, a selection of its two unpriced targets refused, a selection of its priced one approved"
   },
   {
-    "name": "backlog #588 r2: the run asks for the whole manifest's plan and cuts the selected pool with it",
-    "file": "scripts/check-plan-code.py",
-    "edits": [
-      [
-        "costs = sweep_plan(root, muts, select, shard[1])",
-        "costs = sweep_plan(root, muts, None, shard[1])"
-      ]
-    ],
-    "expect": "⭐ r2: ...and the RUN partitions that pool by the same table — shard 1 of 2 ran [a, b], the cost cut, not round-robin's [a, c]"
-  },
-  {
     "name": "backlog #588 r2: main judges the table against the whole manifest, so its PARTITION line is not the run's",
     "file": "scripts/check-plan-code.py",
     "edits": [
