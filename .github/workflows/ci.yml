@@ -1581,7 +1581,9 @@ jobs:
         # run; at 65 `--fit` is -1% on the schedule (7719 s against 7680 s), and 66 is the N it names.
         # ⟳ 2026-12-08, land-1208b (backlog #845 merge): 66 -> 68, the same rule: fix-845 adds 25 ci-capacity.py
         # mutations; at 66 `--fit` is -1% on the schedule (8090 s against 7980 s), and 68 is the N it names.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68]
+        # ⟳ 2026-12-09, PR #725 CI run 3: 68 -> 69, the same rule: goal-tree.py re-priced from its own CI timing (5.81 s a
+        # mutation, not 2.0 s; backlog #862 slowed the suite); at 68 `--fit` is -1% on the schedule (8090 s against 7980 s), 69 is the N it names.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69]
     steps:
       # ⛔ FIRST, BEFORE CHECKOUT — PR #538 r2 fold (backlog #558). `check-plan-code.ci_deadline` counts the
       # sweep's time budget from this epoch, so checkout, setup and `npm ci` are spent FROM the budget, not
