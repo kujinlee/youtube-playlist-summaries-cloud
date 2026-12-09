@@ -1,0 +1,19 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3267 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ac25f5278bf5ad41c094967469cc932d9a6fd02e",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-wave2-plan-r1-codex.txt",
+  "reason": "3267 chars",
+  "refused": false,
+  "review": "explain-wave2-plan-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/agent-a1d5a77f1719051b4"
+}
