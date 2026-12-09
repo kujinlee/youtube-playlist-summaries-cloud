@@ -2,7 +2,7 @@
 """A branch that changes CODE records a review round, or says in writing why it did not.
 
     python3 scripts/check-review-recorded.py --base origin/master --pr-body-file /tmp/pr-body.md
-    python3 scripts/check-review-recorded.py --self-test  # 363 cases
+    python3 scripts/check-review-recorded.py --self-test  # 365 cases
 
 WHY THIS EXISTS
 ---------------
@@ -1168,9 +1168,20 @@ def tail_verdict(tails: dict[str, list[str]], unusable: int = 0,
     # bytes and master changed the path under it. Saying "committed after" there is false.
     committed = [p for p in missed if not isinstance(p, MasterMoved)]
     under = [p for p in missed if isinstance(p, MasterMoved)]
-    msg = (f"{len(tails)} round(s) ran and guarded code was committed after every one of them.\n"
-           f"  The closest ({name}) never saw:\n    {shown(committed)}\n" if committed else
-           f"{len(tails)} round(s) ran and none saw the guarded code about to merge.\n")
+    # ⛔ R2-CX-M1: the headline counts EACH round's charges, not the closest's. A round whose only
+    # charges are master's moves had nothing committed after it, so "every one of them" is said
+    # only when every round holds a committed-after path.
+    after = sum(1 for ps in tails.values() if any(not isinstance(p, MasterMoved) for p in ps))
+    if after == len(tails):
+        msg = f"{len(tails)} round(s) ran and guarded code was committed after every one of them.\n"
+    elif after:
+        msg = (f"{len(tails)} round(s) ran and none saw the guarded code about to merge: guarded "
+               f"code was committed after {after} of them, and the other {len(tails) - after} "
+               f"lack only master's change since.\n")
+    else:
+        msg = f"{len(tails)} round(s) ran and none saw the guarded code about to merge.\n"
+    if committed:
+        msg += f"  The closest ({name}) never saw:\n    {shown(committed)}\n"
     if under:
         msg += (f"  Master changed this path since the round ({name}) and HEAD does not carry "
                  f"master's version — a revert of master's change that no round reviewed "
@@ -2808,6 +2819,15 @@ def _self_test_body() -> int:
     case("#883 R1-CL-M1: a mixed tail names both, each under its own wording",
          ("committed after" in _mmsg2, _mmsg2.index("lib/z.ts") < _mmsg2.index("Master changed"),
           _mmsg2.index("Master changed") < _mmsg2.index("lib/x.ts")), (True, True, True))
+    _mmsg3 = tail_verdict({"a": ["x"], "b": [MasterMoved("y")]})[1]
+    case("#883 R2-CX-M1 FAILS IF: a master-only round is counted as committed after",
+         ("every one of them" in _mmsg3, "committed after 1 of them" in _mmsg3,
+          "the other 1 lack only master's change" in _mmsg3, "never saw:\n    x\n" in _mmsg3),
+         (False, True, True, True))
+    _mmsg4 = tail_verdict({"a": ["x"], "b": [MasterMoved("y"), "z"]})[1]
+    case("#883 R2-CX-M1 control: a round with any committed-after path counts, so every one",
+         ("committed after every one of them" in _mmsg4, "of them, and the other" in _mmsg4),
+         (True, False))
 
     # ── backlog #870: an append-only log's lines, as MULTISETS against the merge base ──
     _ms = collections.Counter

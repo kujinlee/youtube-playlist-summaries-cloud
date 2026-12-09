@@ -1374,7 +1374,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-08, backlog #883, 121 -> 130: +9 for the paths master moved since a round (the
     #   candidate set, the overlay arm, both gatherer hand-offs, the three CANNOT RUN reads, the
     #   `diff_argv` end point, and the master-side diff's start).
-    "scripts/check-review-recorded.py": 144,
+    "scripts/check-review-recorded.py": 145,
     # ⟳ 2026-09-14, r11: this file JOINS the manifest — R4 widened-debt 8 -> 7, removed from
     # `WIDENED_MANIFEST_DEBT` in this same commit, which that rule requires as an identity and not
     # a ceiling. It is the producer half of the mechanism the file above consumes, and it had gone

@@ -1622,5 +1622,16 @@
       ]
     ],
     "expect": "#883 R1-CL-M1 FAILS IF: a master-only charge is not called a later commit"
+  },
+  {
+    "name": "backlog #883 R2-CX-M1: the headline counts only the closest round, so a master-only round reads as committed after",
+    "file": "scripts/check-review-recorded.py",
+    "edits": [
+      [
+        "after = sum(1 for ps in tails.values() if any(not isinstance(p, MasterMoved) for p in ps))",
+        "after = len(tails) if committed else 0"
+      ]
+    ],
+    "expect": "#883 R2-CX-M1 FAILS IF: a master-only round is counted as committed after"
   }
 ]
