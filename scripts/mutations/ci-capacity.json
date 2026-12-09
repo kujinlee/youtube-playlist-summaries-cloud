@@ -1392,7 +1392,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if cmd in _INTERPRETERS and \"$(\" not in body and \"`\" not in body:   #",
+        "            if cmd in _INTERPRETERS and (quoted or \"$(\" not in body and \"`\" not in body):   #",
         "            if True:   #"
       ]
     ],
@@ -1557,7 +1557,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    rule = all(_rule_holds(s) for s in every)",
+        "    rule = not ahead and all(_rule_holds(s) for s in every)",
         "    rule = True"
       ]
     ],
@@ -1570,8 +1570,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    rule = all(_rule_holds(s) for s in every)",
-        "    rule = {d: all(_rule_holds(s) for s in every if s.depth == d) for d in range(PARSE_DEPTH + 2)}"
+        "    rule = not ahead and all(_rule_holds(s) for s in every)",
+        "    rule = {d: not ahead and all(_rule_holds(s) for s in every if s.depth == d) for d in range(PARSE_DEPTH + 2)}"
       ],
       [
         "        if got is None and trig and not (rule and _proven(s)):\n",
@@ -1579,7 +1579,7 @@
       ]
     ],
     "expect": [
-      "row 42 (sixth command): an executor anywhere leaves no proof"
+      "row 42 (eleventh command): an executor anywhere leaves no proof"
     ]
   },
   {
@@ -1994,8 +1994,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "    if any(has_trigger(b) for b in skipped) and not all(",
-        "    if False and not all("
+        "    if any(has_trigger(b) for b in skipped) and (ahead or not all(",
+        "    if False and (ahead or not all("
       ]
     ],
     "expect": [
@@ -2046,8 +2046,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if cmd in _INTERPRETERS and \"$(\" not in body and",
-        "            if cmd in _INTERPRETERS and"
+        "(quoted or \"$(\" not in body and",
+        "(quoted or"
       ]
     ],
     "expect": [
@@ -2059,8 +2059,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "\"$(\" not in body and \"`\" not in body:",
-        "\"$(\" not in body:"
+        "\"$(\" not in body and \"`\" not in body):",
+        "\"$(\" not in body):"
       ]
     ],
     "expect": [
@@ -5124,6 +5124,343 @@
     ],
     "expect": [
       "T11 row 19 r4 fold (master's count restored): a launcher with a fourth git_clean only on the registry-FAILURE branch, which no ci-route world drives, is still seen: the observed term passes it (3 calls, 15 s) and master's site count reads 4, not 3"
+    ]
+  },
+  {
+    "name": "b845 a quoted heredoc delimiter no longer skips an interpreter body holding $(",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if cmd in _INTERPRETERS and (quoted or \"$(\" not in body",
+        "if cmd in _INTERPRETERS and (\"$(\" not in body"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (ninth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 a single-quoted word is not marked quoted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.chars.append(t[i + 1:j])\n                self.inword = self.quoted = True\n",
+        "                self.chars.append(t[i + 1:j])\n                self.inword = True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (ninth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 a double-quoted word is not marked quoted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        t = self.t\n        self.inword = self.quoted = True\n",
+        "        t = self.t\n        self.inword = True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (twelfth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 a backslash-escaped word is not marked quoted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                    self.chars.append(t[i + 1:i + 2] or \"\\\\\")\n                    self.inword = self.quoted = True\n",
+        "                    self.chars.append(t[i + 1:i + 2] or \"\\\\\")\n                    self.inword = True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (thirteenth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 awk system() is not a run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_AWK_RUNS = re.compile(r\"system|[|>@]\")",
+        "_AWK_RUNS = re.compile(r\"[|>@]\")"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (tenth command): still counts",
+      "backlog #845 negative (twenty-fifth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 an awk pipe is not a run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "system|[|>",
+        "system|[>"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (eleventh command): still counts"
+    ]
+  },
+  {
+    "name": "b845 an awk > write is not a write",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        ">@]\")\n_AWK_OPTS",
+        "@]\")\n_AWK_OPTS"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (twenty-seventh command): still counts"
+    ]
+  },
+  {
+    "name": "b845 any awk option is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if ws[i].lit[:2] not in _AWK_OPTS:\n            return False\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (twelfth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 awk is never inert",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if w == \"awk\":\n        return _awk_inert(ws[1:])\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #845 (second command): a read-only command starts nothing",
+      "backlog #845 (eighth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 an expanding heredoc body is data",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return not any(_EXPANDS.search(b) for b in s.bodies)\n",
+        "    return True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (twenty-first command): still counts"
+    ]
+  },
+  {
+    "name": "b845 any command's words are data",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if i >= len(s.words) or not _inert(s.words[i:]):\n        return False\n    return not any(",
+        "    if i >= len(s.words):\n        return False\n    return not any("
+      ]
+    ],
+    "expect": [
+      "row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read",
+      "row 29: gh api by method (POST counts as api; GET is a read; -X PUT on a merge is unread)"
+    ]
+  },
+  {
+    "name": "b845 the data proof does not hold the whole-command rule",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return not has_trigger(s.text) and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)\n",
+        "    return not has_trigger(s.text) and (_inert(ws[i:]) or _git_read(ws[i:]))\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (third command): a read-only command starts nothing",
+      "backlog #845 (fifth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 the data proof proves nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if _data(s):\n        return True\n    i = _skip(s.words)\n",
+        "    i = _skip(s.words)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (third command): a read-only command starts nothing",
+      "backlog #845 (fifth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 r1 an assignment ahead of a proof is not seen",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    ahead = _assigns_ahead(segs)  ",
+        "    ahead = False  "
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (seventh command): still counts",
+      "backlog #845 r1 negative (twenty-first command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 an assignment ahead does not reach the unread-body net",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "skipped) and (ahead or not all(",
+        "skipped) and (not all("
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (twenty-third command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 an assignment inside a substitution is not seen",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    for lst in [segs] + [sub for s in _walk(segs) for sub in s.subs]:",
+        "    for lst in [segs]:"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (twenty-fourth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 an assignment last in its list is refused too",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        for s in lst[:-1]:\n            k = 0\n",
+        "        for s in lst:\n            k = 0\n"
+      ]
+    ],
+    "expect": [
+      "row 39 (first command): the proof holds, no start"
+    ]
+  },
+  {
+    "name": "b845 r1 an assignment after then/do is not seen",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            while k < len(s.words) and s.words[k].lit in _SHELL_WORDS:\n                k += 1\n            if k < len(s.words) and all(_assign",
+        "            if k < len(s.words) and all(_assign"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (twenty-fifth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 any git subcommand is a read",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(ws) < 2 or ws[0].lit != \"git\" or ws[1].lit not in _GIT_READS:\n        return False\n    sub, allowed, ended = ws[1].lit, _GIT_READS[ws[1].lit], False\n",
+        "    if len(ws) < 2 or ws[0].lit != \"git\" or ws[1].lit is None:\n        return False\n    sub, allowed, ended = ws[1].lit, _GIT_READS.get(ws[1].lit, ()), False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (tenth command): still counts",
+      "backlog #845 r1 negative (seventeenth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 any git option is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            if a.split(\"=\", 1)[0] not in allowed and not (sub in",
+        "            if False and not (sub in"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (eighth command): still counts",
+      "backlog #845 r1 negative (ninth command): still counts",
+      "backlog #845 r1 negative (twelfth command): still counts",
+      "backlog #845 r1 negative (sixteenth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 the count pattern matches any option",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_GIT_COUNT = re.compile(r\"-n?\\d+\")",
+        "_GIT_COUNT = re.compile(r\"-.*\")"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (eighth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 a fetch operand may be any word",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        elif sub == \"fetch\" and not _GIT_FETCH_ARG.fullmatch(a):",
+        "        elif False:"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (thirteenth command): still counts",
+      "backlog #845 r1 negative (fourteenth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 a git word that is an expansion is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "            return False                                          # an expansion may spell any option",
+        "            continue                                              # an expansion may spell any option"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 negative (twenty-sixth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 r1 a git read never holds the rule",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "and (_inert(ws[i:]) or _git_read(ws[i:])) or _data(s)",
+        "and _inert(ws[i:]) or _data(s)"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (seventh command): a read-only command starts nothing",
+      "backlog #845 r1 (first command): a git read beside a proof starts nothing"
+    ]
+  },
+  {
+    "name": "b845 r1 -- does not end a git read's options",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if not ended and a == \"--\":\n            ended = True\n",
+        "        if not ended and a == \"--\":\n            ended = False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 r1 (second command): a git read beside a proof starts nothing"
     ]
   }
 ]
