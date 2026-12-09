@@ -1392,7 +1392,7 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if cmd in _INTERPRETERS and \"$(\" not in body and \"`\" not in body:   #",
+        "            if cmd in _INTERPRETERS and (quoted or \"$(\" not in body and \"`\" not in body):   #",
         "            if True:   #"
       ]
     ],
@@ -2046,8 +2046,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "            if cmd in _INTERPRETERS and \"$(\" not in body and",
-        "            if cmd in _INTERPRETERS and"
+        "(quoted or \"$(\" not in body and",
+        "(quoted or"
       ]
     ],
     "expect": [
@@ -2059,8 +2059,8 @@
     "file": "scripts/ci-capacity.py",
     "edits": [
       [
-        "\"$(\" not in body and \"`\" not in body:",
-        "\"$(\" not in body:"
+        "\"$(\" not in body and \"`\" not in body):",
+        "\"$(\" not in body):"
       ]
     ],
     "expect": [
@@ -5006,6 +5006,316 @@
     "expect": [
       "T12 r2 H1: an extra branch-prefix disjunct the grid never samples (batchx/z) is CannotRun",
       "T12 r2 H1: the batch/ arm given twice is CannotRun"
+    ]
+  },
+  {
+    "name": "b845 a quoted heredoc delimiter no longer skips an interpreter body holding $(",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "if cmd in _INTERPRETERS and (quoted or \"$(\" not in body",
+        "if cmd in _INTERPRETERS and (\"$(\" not in body"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (ninth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 a single-quoted word is not marked quoted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                self.chars.append(t[i + 1:j])\n                self.inword = self.quoted = True\n",
+        "                self.chars.append(t[i + 1:j])\n                self.inword = True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (ninth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 a double-quoted word is not marked quoted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        t = self.t\n        self.inword = self.quoted = True\n",
+        "        t = self.t\n        self.inword = True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (twelfth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 a backslash-escaped word is not marked quoted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "                    self.chars.append(t[i + 1:i + 2] or \"\\\\\")\n                    self.inword = self.quoted = True\n",
+        "                    self.chars.append(t[i + 1:i + 2] or \"\\\\\")\n                    self.inword = True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (thirteenth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 awk system() is not a run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "_AWK_RUNS = re.compile(r\"system|[|>@]\")",
+        "_AWK_RUNS = re.compile(r\"[|>@]\")"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (tenth command): still counts",
+      "backlog #845 negative (twenty-fifth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 an awk pipe is not a run",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "system|[|>",
+        "system|[>"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (eleventh command): still counts"
+    ]
+  },
+  {
+    "name": "b845 an awk > write is not a write",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        ">@]\")\n_AWK_OPTS",
+        "@]\")\n_AWK_OPTS"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (twenty-fourth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 any awk option is accepted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        if ws[i].lit[:2] not in _AWK_OPTS:\n            return False\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (twelfth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 awk is never inert",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if w == \"awk\":\n        return _awk_inert(ws[1:])\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #845 (second command): a read-only command starts nothing",
+      "backlog #845 (eighth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 an expanding heredoc body is data",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return not any(_EXPANDS.search(b) for b in s.bodies)\n",
+        "    return True\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (twenty-first command): still counts"
+    ]
+  },
+  {
+    "name": "b845 any command's words are data",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if i >= len(s.words) or not _inert(s.words[i:]):\n        return False\n    return not any(",
+        "    if i >= len(s.words):\n        return False\n    return not any("
+      ]
+    ],
+    "expect": [
+      "row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read",
+      "row 29: gh api by method (POST counts as api; GET is a read; -X PUT on a merge is unread)"
+    ]
+  },
+  {
+    "name": "b845 the data proof does not hold the whole-command rule",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return not has_trigger(s.text) and _inert(ws[i:]) or _data(s)\n",
+        "    return not has_trigger(s.text) and _inert(ws[i:])\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (third command): a read-only command starts nothing",
+      "backlog #845 (fifth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 the data proof proves nothing",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if _data(s):\n        return True\n    i = _skip(s.words)\n",
+        "    i = _skip(s.words)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 (third command): a read-only command starts nothing",
+      "backlog #845 (fifth command): a read-only command starts nothing"
+    ]
+  },
+  {
+    "name": "b845 a piped-into segment stands isolated",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if fed or s.paren or has_trigger(s.text)",
+        "    if s.paren or has_trigger(s.text)"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (sixth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 a parenthesised segment stands isolated",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "fed or s.paren or has",
+        "fed or has"
+      ]
+    ],
+    "expect": [
+      "row 42 (fourteenth command): an executor anywhere leaves no proof"
+    ]
+  },
+  {
+    "name": "b845 a triggered segment stands isolated",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if fed or s.paren or has_trigger(s.text) or _EXPANDS",
+        "    if fed or s.paren or _EXPANDS"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (twenty-sixth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 an expanding segment stands isolated",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "has_trigger(s.text) or _EXPANDS.search(s.text):\n        return False\n    i = _skip(s.words)\n",
+        "has_trigger(s.text):\n        return False\n    i = _skip(s.words)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (seventh command): still counts"
+    ]
+  },
+  {
+    "name": "b845 a builtin stands isolated",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if i >= len(s.words) or s.words[i].lit in _BUILTINS:\n",
+        "    if i >= len(s.words):\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (seventeenth command): still counts",
+      "backlog #845 negative (eighteenth command): still counts",
+      "backlog #845 negative (twenty-seventh command): still counts",
+      "backlog #845 negative (twenty-eighth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 batch-ci stands isolated",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    return not any(\"batch-ci\" in w.head for w in s.words)\n",
+        "    return True\n"
+      ]
+    ],
+    "expect": [
+      "row 38 (eighth command): a proof is narrow, so it counts",
+      "row 38 (ninth command): a proof is narrow, so it counts"
+    ]
+  },
+  {
+    "name": "b845 a compound command takes the isolated rule",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(every) != len(segs) or any(s.words and s.words[0].lit in _RESERVED for s in every):\n",
+        "    if len(every) != len(segs):\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (thirteenth command): still counts",
+      "backlog #845 negative (sixteenth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 a substitution takes the isolated rule",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    if len(every) != len(segs) or any(",
+        "    if any("
+      ]
+    ],
+    "expect": [
+      "row 40 (seventh command): the price of P18 is unread"
+    ]
+  },
+  {
+    "name": "b845 the pipe that feeds the next segment is not remembered",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "        fed = s.sep in _PIPES\n",
+        "        fed = False\n"
+      ]
+    ],
+    "expect": [
+      "backlog #845 negative (sixth command): still counts"
+    ]
+  },
+  {
+    "name": "b845 the isolated rule is never consulted",
+    "file": "scripts/ci-capacity.py",
+    "edits": [
+      [
+        "    rule = rule or _isolated_rule(segs, every)                    # backlog #845\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #845 (first command): a read-only command starts nothing",
+      "backlog #845 (seventh command): a read-only command starts nothing"
     ]
   }
 ]

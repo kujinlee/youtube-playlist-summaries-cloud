@@ -53,7 +53,7 @@ names GitHub's `mergeable` field.
     python3 scripts/ci-capacity.py --post-hook  # PostToolUse(Failure) JSON on stdin: cancel the run a LANDED push replaces
     python3 scripts/ci-capacity.py --overlap-verdict <log.jsonl>   # the probe's word (plan Task 10), its six
                                                 # timestamps and its shapes; rc 0 for any word, 2 for an unreadable log
-    python3 scripts/ci-capacity.py --self-test  # 822 cases
+    python3 scripts/ci-capacity.py --self-test  # 864 cases
 
 THE RESERVATION (Task 4). `<git common dir>/concurrency/ci-reservations.json`, read, decided and written under one
 `flock` on `concurrency/lock` (LOCK_DEADLINE_S, then CANNOT RUN naming the lock); GitHub is read under the lock.
@@ -1011,10 +1011,13 @@ def heavy_group_drift(ci_text: str, heavy: Callable = None) -> list:
 # form nobody listed costs a refusal, never an admission. Steps, as the plan numbers them:
 #   1-2. `_parse` splits the text into SEGMENTS (`&& || ; | &` and newline, outside quotes and substitutions) and
 #        reads each substitution body (`$(…)`, backticks, `<(…)`, `>(…)`) as a command of its own; a heredoc body is
-#        TEXT of the segment that holds its operator, except a body fed to an interpreter (§5.4's bound).
+#        TEXT of the segment that holds its operator, except a body fed to an interpreter (§5.4's bound) under a
+#        quoted delimiter or holding no `$(`/backtick (backlog #845: `<<'EOF'` expands nothing).
 #   3.   a segment matters only when `has_trigger` sees a start in its text.
 #   4.   `_read` gives a triggered segment its resolved `Start`s (a push, a `gh` start), or says it starts nothing.
-#   5.   a triggered segment that is not a start is proven only by proof (a) or (d) AND the whole-command rule.
+#   5.   a triggered segment that is not a start is proven only by proof (a), (d) or the DATA proof (backlog #845:
+#        an inert command's words, `grep 'gh run view' f`) AND the whole-command rule: every segment a proof shape
+#        or trigger-free inert, or (backlog #845, one flat list only) an ISOLATED opaque program no data reaches.
 #   6.   anything else is `unread`: counts, holds no reservation (Task 4).
 # Everything the reader cannot model (unbalanced quoting, nesting past PARSE_DEPTH, an unterminated heredoc) is one
 # `unread`, and so is a trigger in text no segment holds (a comment): the safety net in `classify`.
@@ -1133,7 +1136,7 @@ class _Lexer:
     def __init__(self, t: str, depth: int):
         self.t, self.depth, self.i = t, depth, 0
         self.segs, self.bad, self.skipped = [], False, []
-        self.pending = []                      # (segment, delimiter, dash) whose body follows the next newline
+        self.pending = []                      # (segment, delimiter, dash, quoted) whose body follows the next newline
         self._new_seg()
         self._new_word()
 
@@ -1142,6 +1145,7 @@ class _Lexer:
 
     def _new_word(self):
         self.chars, self.inword, self.nonlit, self.glob, self.head = [], False, False, False, ""
+        self.quoted = False                    # backlog #845: any part of the word was quoted or escaped
 
     def _expand(self):
         """The word holds an expansion from here on: it has no literal spelling."""
@@ -1152,7 +1156,7 @@ class _Lexer:
     def _flush(self):
         if not self.inword:
             return
-        lit = "".join(self.chars)
+        lit, quoted = "".join(self.chars), self.quoted
         w = _Word(None if self.nonlit else lit, self.glob, self.head if self.nonlit else lit)
         self._new_word()
         if self.redir is None:
@@ -1163,7 +1167,7 @@ class _Lexer:
             if w.lit is None:
                 self.bad = True
             else:
-                self.pending.append((self.seg, w.lit, op == "<<-"))
+                self.pending.append((self.seg, w.lit, op == "<<-", quoted))
         elif op in _WRITE_OPS and w.lit != "/dev/null" and not re.fullmatch(r"&(\d+|-)", w.lit or ""):
             self.seg.writes = True
         elif op == ">&" and not re.fullmatch(r"\d+|-", w.lit or ""):
@@ -1223,7 +1227,7 @@ class _Lexer:
     def _dq(self, i: int) -> int:
         """A double-quoted string whose body starts at i; returns the index after its closing quote."""
         t = self.t
-        self.inword = True
+        self.inword = self.quoted = True
         while i < len(t):
             c = t[i]
             if c == '"':
@@ -1255,7 +1259,7 @@ class _Lexer:
     def _bodies(self, i: int) -> int:
         """The heredoc bodies that follow the newline before i, in order; returns the index after the last."""
         t = self.t
-        for seg, delim, dash in self.pending:
+        for seg, delim, dash, quoted in self.pending:
             lines = []
             while True:
                 if i >= len(t):
@@ -1271,8 +1275,9 @@ class _Lexer:
                 lines.append(line)
             body = "\n".join(lines)
             cmd = seg.words[0].lit if seg.words else None
-            if cmd in _INTERPRETERS and "$(" not in body and "`" not in body:   # another language: §5.4's bound
-                # (r1 fold: a body holding `$(` or a backtick is read, since bash runs it under an unquoted delimiter)
+            if cmd in _INTERPRETERS and (quoted or "$(" not in body and "`" not in body):   # another language: §5.4
+                # (r1 fold: a body holding `$(` or a backtick is read, since bash runs it under an unquoted delimiter;
+                # backlog #845: under a QUOTED delimiter (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) bash expands nothing, so not)
                 self.skipped.append(body)
             else:
                 seg.bodies.append(body)
@@ -1289,7 +1294,7 @@ class _Lexer:
                     self.i = i + 2
                 else:
                     self.chars.append(t[i + 1:i + 2] or "\\")
-                    self.inword = True
+                    self.inword = self.quoted = True
                     self.i = i + 2
             elif c in " \t":
                 self._flush()
@@ -1307,7 +1312,7 @@ class _Lexer:
                     self.bad = True
                     break
                 self.chars.append(t[i + 1:j])
-                self.inword = True
+                self.inword = self.quoted = True
                 self.i = j + 1
             elif c == "$" and t[i + 1:i + 2] == "'":
                 j = _close_ansi(t, i + 2)
@@ -1318,7 +1323,7 @@ class _Lexer:
                 if "\\" in body:
                     self._expand()                              # a decoded escape: not compared literally
                 self.chars.append(body)
-                self.inword = True
+                self.inword = self.quoted = True
                 self.i = j + 1
             elif c == "$" and t[i + 1:i + 2] == '"':
                 self.i = self._dq(i + 2)
@@ -1978,10 +1983,25 @@ def _proof_d(ws: list) -> bool:
 _INERT = ("cd", "pwd", "sleep", "date", "true", "echo", "cat", "head", "tail", "wc", "cut", "grep", "egrep", "fgrep",
           "jq", "ls", "done", "fi", "}")
 _TEST_FLAGS = ("-z", "-n", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-f", "-d", "-e", "-s")
+# backlog #845: an awk program runs a command only through system(), a `|` pipe (`print | "sh"`, `"cmd" | getline`)
+# or a gawk `@` call or directive, and writes a file only through `>`; a program holding none of them, given by no
+# option but -F and -v, runs nothing and writes nothing (`-f`, `-E`, `-i`, `-l` and every other option: not inert).
+_AWK_RUNS = re.compile(r"system|[|>@]")
+_AWK_OPTS = ("-F", "-v")
+
+
+def _awk_inert(ws: list) -> bool:
+    """`awk` with only -F/-v options and one literal program that can neither run a command nor write a file."""
+    i = 0
+    while i < len(ws) and ws[i].lit is not None and ws[i].lit.startswith("-"):
+        if ws[i].lit[:2] not in _AWK_OPTS:
+            return False
+        i += 1 if len(ws[i].lit) > 2 else 2
+    return i < len(ws) and ws[i].lit is not None and not _AWK_RUNS.search(ws[i].lit)
 
 
 def _inert(ws: list) -> bool:
-    """A trigger-free INERT shape, from its command word."""
+    """An INERT shape, from its command word: it executes nothing it is given and writes no file of its own."""
     w = ws[0].lit
     if w in _INERT or w == "for":
         return True
@@ -1990,12 +2010,29 @@ def _inert(ws: list) -> bool:
         return not flags
     if w in ("[", "test"):
         return all(f in _TEST_FLAGS for f in flags)
+    if w == "awk":
+        return _awk_inert(ws[1:])
     return False
 
 
+_EXPANDS = re.compile(r"[$`]")
+
+
+def _data(s: _Seg) -> bool:
+    """backlog #845: a TRIGGERED segment whose command word is inert holds the start words as DATA (`grep 'gh run
+    view' f`, `echo 'see gh pr view'`): an inert command executes none of its words. Not a heredoc body holding `$`
+    or a backtick (bash expands it under an unquoted delimiter: `$(gh pr create)`). Its environment, writes and
+    parentheses are `_rule_holds`'s to refuse, and where the data then GOES is the whole-command rule's question."""
+    i = _skip(s.words)
+    if i >= len(s.words) or not _inert(s.words[i:]):
+        return False
+    return not any(_EXPANDS.search(b) for b in s.bodies)
+
+
 def _rule_holds(s: _Seg) -> bool:
-    """The whole-command rule for one segment: it is a proof shape or a trigger-free inert one, and it holds no
-    environment, no file write, no unquoted parenthesis and no command word that is an expansion."""
+    """The whole-command rule for one segment: it is a proof shape, a trigger-free inert one or an inert one whose
+    words are data (backlog #845), and it holds no environment, no file write, no unquoted parenthesis and no
+    command word that is an expansion."""
     if s.paren or s.writes:
         return False
     ws = s.words
@@ -2014,11 +2051,58 @@ def _rule_holds(s: _Seg) -> bool:
         return False                                              # the command word is an expansion
     if _proof_a(ws[i:]) or _proof_d(ws[i:]):
         return True
-    return not has_trigger(s.text) and _inert(ws[i:])
+    return not has_trigger(s.text) and _inert(ws[i:]) or _data(s)
+
+
+# backlog #845: the bash builtins and reserved words (bash 5.2 `compgen -b` and `compgen -k`, a superset of 3.2's).
+# A builtin runs IN the shell and can change what a later segment resolves (`export PATH=…`, `alias`, `source`,
+# `exec 3<…`, `read`); an external program cannot change its parent shell, so only it may stand isolated.
+_BUILTINS = (".", ":", "[", "[[", "alias", "bg", "bind", "break", "builtin", "caller", "cd", "command", "compgen", "complete",
+             "compopt", "continue", "declare", "dirs", "disown", "echo", "enable", "eval", "exec", "exit", "export",
+             "false", "fc", "fg", "getopts", "hash", "help", "history", "jobs", "kill", "let", "local", "logout",
+             "mapfile", "popd", "printf", "pushd", "pwd", "read", "readarray", "readonly", "return", "set", "shift",
+             "shopt", "source", "suspend", "test", "times", "trap", "true", "type", "typeset", "ulimit", "umask",
+             "unalias", "unset", "wait", "env")
+# The reserved words that open or close a compound command: one of them first in ANY segment keeps the strict rule,
+# because a loop, a brace group or an `if` hands one pipe's data to segments it does not sit beside (`| while read l;
+# do bash; done`, `| { cat; bash; }`).
+_RESERVED = ("if", "then", "else", "elif", "fi", "case", "esac", "for", "select", "while", "until", "do", "done", "in",
+             "function", "time", "{", "}", "!", "[[", "]]", "coproc")
+_PIPES = ("|", "|&")
+
+
+def _isolated(s: _Seg, fed: bool) -> bool:
+    """backlog #845: an opaque segment that no data in this command can reach: not fed by a pipe, no parenthesis,
+    its own text trigger-free (a triggered segment keeps `_rule_holds`'s no-environment) and free of `$` and
+    backticks (no variable, no `$_`; every word with no literal spelling holds one), and its command word, past
+    assignments and wrappers, an external program: a builtin runs IN the shell (`X=1 export PATH=…`). Never a word
+    naming batch-ci: proof (d) owns that program, and a shape it does not prove (`--push`, row 38) stays strict."""
+    if fed or s.paren or has_trigger(s.text) or _EXPANDS.search(s.text):
+        return False
+    i = _skip(s.words)
+    if i >= len(s.words) or s.words[i].lit in _BUILTINS:
+        return False
+    return not any("batch-ci" in w.head for w in s.words)
+
+
+def _isolated_rule(segs: list, every: list) -> bool:
+    """backlog #845: the whole-command rule, widened. Every segment holds the rule or stands isolated, in ONE flat
+    list: a substitution anywhere (it hands a proof's output to the segment holding it: row 40), or any compound
+    command, keeps the strict rule."""
+    if len(every) != len(segs) or any(s.words and s.words[0].lit in _RESERVED for s in every):
+        return False
+    fed = False
+    for s in segs:
+        if not (_rule_holds(s) or _isolated(s, fed)):
+            return False
+        fed = s.sep in _PIPES
+    return True
 
 
 def _proven(s: _Seg) -> bool:
-    """Proof (a) or (d) for a triggered segment that step 4 did not read as a start."""
+    """Proof (a), (d) or backlog #845's data proof for a triggered segment that step 4 did not read as a start."""
+    if _data(s):
+        return True
     i = _skip(s.words)
     return i < len(s.words) and (_proof_a(s.words[i:]) or _proof_d(s.words[i:]))
 
@@ -2128,6 +2212,7 @@ def classify(command: str, cwd: Optional[str], prs: list, runs: list, run: Run, 
     ctx = _Ctx(prs, runs, run, ci_yml, not any(s.words and s.words[0].lit in _LOOPS for s in every),
                cwd if start is None else start, home)
     rule = all(_rule_holds(s) for s in every)
+    rule = rule or _isolated_rule(segs, every)                    # backlog #845
     out, triggered = _starts(segs, cwd, ctx, resolve, rule)
     if not triggered:
         rest = command
@@ -4612,7 +4697,7 @@ def _task3_cases(case, part: str = "all") -> None:
         case("row 21: a push on a later line", cl("git add x\n" + push + " origin feat"), [P5])
         hd = "<<'EOF'\n" + push + " origin feat\nEOF"
         case("row 22: a heredoc body is its segment's text; a shell's body counts; an interpreter's is not read",
-             [cl("cat " + hd), cl("cat " + hd + "\n" + push + " origin feat"), cl("bash " + hd),
+             [cl("cat " + hd + " | sh"), cl("cat " + hd + "\n" + push + " origin feat"), cl("bash " + hd),
               cl("python3 - <<'EOF'\nsubprocess.run(['git','" + "pu" "sh'])\nEOF")],
              [[U], [U, P5], [U], []])
         case("row 23: & separates", cl("sleep 1 & " + push + " origin feat"), [P5])
@@ -4711,9 +4796,9 @@ def _task3_cases(case, part: str = "all") -> None:
         for i, c in enumerate(row39):
             case(f"row 39 ({_ORD[i]} command): the proof holds, no start", cl(c), [])
 
-        row40 = ["rg -n '" + push + "' docs", "grep '" + push + "' file", 'git commit -m "gh pr create later"',
-                 "git -c k=v commit -m '" + "pu" "sh fix'", "git stash " + "pu" "sh -m wip", "echo 'see gh pr view'",
-                 "python3 x.py --pr $(gh pr view 7 --json number -q .number)", "git fetch origin && gh pr view 7",
+        row40 = ["rg -n '" + push + "' docs", "sed -n p '" + push + " origin feat'", 'git commit -m "gh pr create later"',
+                 "git -c k=v commit -m '" + "pu" "sh fix'", "git stash " + "pu" "sh -m wip", "printf -v x 'see gh pr view'",
+                 "python3 x.py --pr $(gh pr view 7 --json number -q .number)", "git fetch $R && gh pr view 7",
                  "gh pr view 7 --json body > out.json", "gh issue create --body x", "gh pr comment 7 --body x",
                  "pgrep -f 'gh pr checks 7'", "cat > f <<'EOF'\n" + push + " origin feat\nEOF"]
         for i, c in enumerate(row40):
@@ -4741,6 +4826,43 @@ def _task3_cases(case, part: str = "all") -> None:
                  "gh repo clone o/r -- --upload-pack='" + push + " origin feat'"]
         for i, c in enumerate(row42):
             case(f"row 42 ({_ORD[i]} command): an executor anywhere leaves no proof", all_counts(cl(c)), True)
+
+        # backlog #845: read-only commands the hook refused while a heavy run was in flight (each a live repro), and
+        # the neighbours that must still count. Data proof: an inert command's words are data. Isolated rule: a
+        # trigger-free opaque segment no data reaches (no pipe into it, no compound command, no substitution, no
+        # expansion, no builtin) cannot make a proof elsewhere in the command start anything.
+        b845 = ["date; git log --oneline -3; python3 scripts/check-docs.py; gh run view 123 --json status,conclusion"
+                " --jq '.status+\" \"+.conclusion'",
+                "cat file | head; gh pr checks 724 | awk '{print $2}'", "grep -n 'gh run view' docs/backlog.md",
+                "grep '" + push + "' file", "echo 'see gh pr view'", "cat <<'EOF'\nreview: do not run gh pr create\nEOF",
+                "git log --oneline -3; gh pr view 7 --json state", "gh pr checks 724 | awk -F, -v n=1 '{print $n}'",
+                "python3 - <<'EOF'\nprint('$(gh pr view 7)')\nEOF",
+                "git status; python3 scripts/check-docs.py && gh pr view 7 --json state | jq .state",
+                "git fetch origin && gh pr view 7",
+                "python3 - <<\"EOF\"\nprint('$(gh pr view 7)')\nEOF", "python3 - <<\\EOF\nprint('$(gh pr view 7)')\nEOF"]
+        for i, c in enumerate(b845):
+            case(f"backlog #845 ({_ORD[i]} command): a read-only command starts nothing", cl(c), [])
+        gh_create = "gh pr create --fill"
+        b845n = [gh_create, push + " origin feat", "gh run rerun 1", "gh run rerun 2 --failed",
+                 "cat <<'EOF' | gh api -X POST repos/o/r/dispatches --input -\n{}\nEOF",
+                 "gh pr view 7 --json body -q .body | python3 x.py", "echo 'gh pr create'; python3 -c \"$_\"",
+                 "cat <<EOF\n$(gh pr create --fill)\nEOF", "X=$(gh pr view 7 -q .body); export X; python3 x.py",
+                 "gh pr checks 7 | awk '{system($0)}'", "gh pr checks 7 | awk '{print | \"sh\"}'",
+                 "gh pr checks 7 | awk -f prog.awk out.txt", "for x in gh pr create; do python3 y.py; done",
+                 "git log; gh pr view 7 --json body -q .body | sh",
+                 "gh pr view 7 --json body -q .body | while read l; do bash; done",
+                 "gh pr view 7 --json body -q .body | { cat; bash; }", "export PATH=/tmp/evil; gh pr view 7",
+                 "source ./env.sh; gh pr view 7",
+                 "python3 - <<'EOF'\nopen('x.sh','w').write('gh workflow run x')\nEOF\nbash x.sh",
+                 "cat > p.txt <<'EOF'\nreview: do not run gh pr create\nEOF", "cat <<EOF\ngh pr view $X\nEOF",
+                 "git log; " + gh_create, "python3 - <<EOF\nprint('$(gh pr create --fill)')\nEOF",
+                 "gh pr checks 7 | awk '{print > \"x.sh\"}'; bash x.sh",
+                 "gh pr checks 7 | awk -F : '{system($0)}'", "GH_PAGER=sh cat 'gh pr view 7'",
+                 "X=1 export PATH=/tmp/evil; gh pr view 7", "X=1 command export PATH=/tmp/evil; gh pr view 7"]
+        for i, c in enumerate(b845n):
+            case(f"backlog #845 negative ({_ORD[i]} command): still counts", all_counts(cl(c)), True)
+        case("backlog #845 negative: a workflow dispatch is still read as a start, not admitted as nothing",
+             [s.kind for s in cl("gh workflow run x")], ["dispatch"])
 
         row43 = [r"g\it " + P + " origin feat", r"g\h pr create --fill", "'g'it " + P + " origin feat",
                  '"g"h pr create --fill', "g''h pr create", "gi\\\nt " + P + " origin feat", "GIT " + P + " origin feat",
