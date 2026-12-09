@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/land-1208b-shards-r3-claude.md": "100644 405091d8c1a4e925f62736d8fcd7c734b636fb04"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "5000cb650d3e45e3cc8be3391b8bcb0138a2f33d",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6674 chars, names 5000cb650d3e",
+  "refused": false,
+  "review": "land-1208b-shards-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/land-1208b",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
