@@ -3,7 +3,9 @@
 > **Anchor:** `status-visibility` — **ADR:** 0010
 > **Goal:** A person who was away can see the current state, what changed, and what needs them — without reading the chat transcript.
 
-**Status:** 🟠 needs-you — walked through with the owner 2026-11-02 09:20–09:40 (every §8 choice answered); adversarial rounds 1–3 folded (19 + 4 + 4 findings, `docs/reviews/coordinator/comprehensibility-spec-r{1,2,3}-coordinator.md`; r3 after a Phase 6 review of the status facet); §10 Q1 answered (backlog #384, Phase 1). Nothing here is built yet.
+**Status:** ⛔ obsolete — superseded 2026-12-03 by `docs/superpowers/specs/2026-12-02-comprehensibility-suite-design.md`, which is the suite's current design; kept as history.
+
+History: 🟠 needs-you — walked through with the owner 2026-11-02 09:20–09:40 (every §8 choice answered); adversarial rounds 1–3 folded (19 + 4 + 4 findings, `docs/reviews/coordinator/comprehensibility-spec-r{1,2,3}-coordinator.md`; r3 after a Phase 6 review of the status facet); §10 Q1 answered (backlog #384, Phase 1). Nothing here is built yet.
 Every answer below was given by the owner on the roles review page
 (`docs/explainers/2026-10-28-topic-suite-roles-review.fragment.html`), 2026-10-28 and 2026-11-02 ~09:25.
 
