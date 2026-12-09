@@ -680,5 +680,49 @@
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+  },
+  {
+    "name": "backlog #851: a page its generator rebuilds is recomposed and written into again (the refusal removed)",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "        gen = regenerated_by(before)\n        if gen:",
+        "        gen = \"\"\n        if gen:"
+      ]
+    ],
+    "expect": "⛔ backlog #851: an ask on a page its generator rebuilds never recomposes it and writes neither file, and after the next Refresh the panel says the page is rebuilt (showing the answer, as the base also did)"
+  },
+  {
+    "name": "backlog #851: the mark is never read, so no page names a generator",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "    return m.group(1) if m else \"\"",
+        "    return \"\""
+      ]
+    ],
+    "expect": "backlog #851: the mark names its generator, a fragment without one names none, and a name that is not a bare script name is refused"
+  },
+  {
+    "name": "backlog #851: a generator name that is not a bare script name goes into the comment unrefused",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "    if not re.fullmatch(r\"[A-Za-z0-9_.-]+\", generator):",
+        "    if False:"
+      ]
+    ],
+    "expect": "backlog #851: the mark names its generator, a fragment without one names none, and a name that is not a bare script name is refused"
+  },
+  {
+    "name": "backlog #851 r1: the mark is honoured anywhere in the fragment again, not only right after the head's </title>",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "    m = _REGENERATED.match(fragment)",
+        "    m = re.search(_MARK, fragment)"
+      ]
+    ],
+    "expect": "⛔ backlog #851 r1: a mark QUOTED in the page (in a <pre> after the title, or in a section's body) is not honoured — the page is recomposed and written into — while the mark right after </title>, in the fragment or in brief-compose's composed head, is"
   }
 ]

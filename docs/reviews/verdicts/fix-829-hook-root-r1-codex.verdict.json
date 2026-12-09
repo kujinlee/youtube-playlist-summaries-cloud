@@ -1,0 +1,22 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1967 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3cad163a61e88441422a72e71342ea0f190cee77",
+  "intrusions": [],
+  "loosening_answers": {
+    "41f5df146e3d": "not a loosening",
+    "aaf31c45917d": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/001930516083/scratchpad/prompt-829-r1.txt",
+  "reason": "1967 chars",
+  "refused": false,
+  "review": "fix-829-hook-root-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-829-hook-root"
+}

@@ -1,0 +1,11 @@
+<!-- codex-review: model=gpt-6.1-terra -->
+
+- **BLOCKER — The sweep can make a dead watchdog count as live.** In [agent-watchdog.py](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-865-watchdog-sweep/scripts/agent-watchdog.py:632), the sweeper takes the exclusive lock *before* checking whether the heartbeat is young. During that interval, the Stop hook’s shared-lock probe reports the dead pair as held and can read its fresh heartbeat. I reproduced `fresh_watches` returning `{'/dead'}` while the sweeper held a dead pair’s lock; the sweep then left the pair because it was young. The 30-second margin cannot prevent this: the false probe happens before the margin check.
+
+- **MEDIUM — The bounded scan can stop making progress.** The sweep always starts at the beginning of the directory and stops after 1,024 entries in [agent-watchdog.py](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-865-watchdog-sweep/scripts/agent-watchdog.py:614). If those entries are retained—for example, unrelated entries or heartbeat files with no corresponding lock—later crashed pairs are never reached. They can continue to hide a live heartbeat from the Stop hook on every poll, contrary to the stated successive-sweep progress guarantee.
+
+- **LOW — The regression case simulates 300 watchdog pairs with four children.** [agent-watchdog.py](/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-865-watchdog-sweep/scripts/agent-watchdog.py:2325) has each child create and lock 75 pairs under synthetic PIDs, then kills four children. It exercises the directory and released-lock condition, but it does not create 300 watchdog processes or 300 PID-matched crashed children as the case description implies.
+
+Verification: both self-tests passed, **155/155** and **113/113**. The new regression case transplanted into an `origin/master` git-archive copy outside the repository failed as expected, with no live coverage and 600 leftover entries. All eight new mutations failed their named cases when applied individually in a scratch archive. The repository remained unchanged.
+
+VERDICT: NOT CONVERGED

@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-866-874-watchdog-lows-r1-claude.md": "100644 9b7a8d47bef31f9cf161b488d720d2f96e32c6ce",
+    "docs/reviews/codex/fix-866-874-watchdog-lows-r1-codex.md": "100644 9664dea3a71e242ac9475131721cb3aa091e20b7",
+    "docs/reviews/verdicts/fix-866-874-watchdog-lows-r1-codex.verdict.json": "100644 27924fd94f2a49e34a32ae0d330bfab77ae89f1c"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c4d6c2669f36f57ae1785fbe40998628e43f5e07",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7807 chars, names c4d6c2669f36",
+  "refused": false,
+  "review": "fix-866-874-watchdog-lows-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-866-874-watchdog-lows",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

@@ -663,5 +663,110 @@
     "expect": [
       "P17 r2 fold R2-CX-B1 (backlog #811): cwd at that scratch repository's root with CLAUDE_PROJECT_DIR=. (relative): exit 1, ONE stderr line, NOT RUN, stdout empty, the scratch copy not run"
     ]
+  },
+  {
+    "name": "land-1208 Phase 6 (R1-CX-H1): the corpus-wide invariant is never compared (no call is held to its bound)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "        if timed:\n            got, want = got + (call_faults(calls),), want + ([],)\n",
+        "        if False:\n            pass\n"
+      ]
+    ],
+    "expect": [
+      "mutant n4f the registry lookup is armed at 5 s (spends 5 s of check-idle-stop's 10 s before it starts) is killed"
+    ]
+  },
+  {
+    "name": "land-1208 Phase 6 (re-bound r4 fold): the `worktree list` call may read CLEAN_S (5 s), not only REGISTRY_S (1 s)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "secs != call_bound(argv)]",
+        "secs not in (call_bound(argv), CLEAN_S)]"
+      ]
+    ],
+    "expect": [
+      "mutant n4g the registry lookup goes through git_clean (the 5 s alarm) is killed"
+    ]
+  },
+  {
+    "name": "land-1208 Phase 6: the timer fake's own check never reports a fake that logs nothing (every world would read no call)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    if got != [[(3, \"--version\")], [(0, \"--version\")]]:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "Phase 6: the timer fake logs the alarm perl ARMED (3 s, 0 when ignored); a fake that never logs is a named fault"
+    ]
+  },
+  {
+    "name": "land-1208 Phase 6: a git call owed and never logged is counted as observed (CANNOT RUN becomes a short pass)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    return (calls if len(calls) >= owed else None), tries, res\n",
+        "    return calls, tries, res\n"
+      ]
+    ],
+    "expect": [
+      "Phase 6: a git call owed and never logged re-runs 3 times, then is CANNOT RUN (None); logged, it is read once; a 30 s reading is not re-run and is a fault"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L2: a call read at 2–4 s passes (CLEAN_FLOOR back: the bound is a range, not exact)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "if secs != call_bound(argv)]",
+        "if not min(2, call_bound(argv)) <= secs <= call_bound(argv)]"
+      ]
+    ],
+    "expect": [
+      "mutant p6i git_clean armed at 2 s (R4-CL-L2: a slow rev-parse ends the ci route in a non-blocking NOT RUN) is killed",
+      "r4 fold R4-CL-L2: a 5 s call read at 4 re-runs 3 times, then is returned and is a fault (the bound is exact); a 1 s `worktree list` read at 1 is none"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L2: a route is charged its calls' configured BOUNDS, not the seconds they READ",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    return sum(secs for secs, _ in calls)\n",
+        "    return sum(call_bound(a) for _, a in calls)\n"
+      ]
+    ],
+    "expect": [
+      "r4 fold R4-CL-L2: a route is charged the seconds its calls READ (a 2 s clean call and a 1 s registry call: 3 s; three 5 s calls: 15 s), never the configured bounds"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L2: a reading below its bound is not re-run (one slow exec is a red world)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "        if len(calls) >= owed and not low_reads(calls):\n",
+        "        if len(calls) >= owed:\n"
+      ]
+    ],
+    "expect": [
+      "r4 fold R4-CL-L2: a 5 s call read at 4 re-runs 3 times, then is returned and is a fault (the bound is exact); a 1 s `worktree list` read at 1 is none"
+    ]
+  },
+  {
+    "name": "land-1208 r4 fold R4-CL-L1: the owner-success (submodule) route world is never built (an ordinary checkout stands in)",
+    "file": "scripts/check-run-hook.py",
+    "edits": [
+      [
+        "    if layout == \"owner\":\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "Phase 6: the ci route in a --separate-git-dir project logs 3 calls armed 15 s in all; in an ordinary checkout 2 calls, 10 s; in a submodule (r4 fold R4-CL-L1) 3 calls, 15 s"
+    ]
   }
 ]

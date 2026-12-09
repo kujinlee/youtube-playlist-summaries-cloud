@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-883-restored-bytes-r3-claude.md": "100644 946ab73f22790ca071437c03523bf7f6ecd5c32d"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "70a82a1ecd8db82269839f4db94c90503acca627",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": "Round 3 Claude half: refute R2-CX-H1 acceptance, tail_verdict wording, R2-CX-M1 case+mutation, gates",
+  "reason": "claude half filed: 9413 chars, names 70a82a1ecd8d",
+  "refused": false,
+  "review": "fix-883-restored-bytes-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-883-restored-bytes",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

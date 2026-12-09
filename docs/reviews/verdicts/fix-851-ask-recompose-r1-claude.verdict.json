@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-851-ask-recompose-r1-claude.md": "100644 b0dd3d847e17fc0c5142b9aa9510e1aaf71dfd9c",
+    "docs/reviews/codex/fix-851-ask-recompose-r1-codex.md": "100644 fa0107a6ae4d54c1ba3f37545927051d80b7819d",
+    "docs/reviews/verdicts/fix-851-ask-recompose-r1-codex.verdict.json": "100644 e8df9a4c60395153bac6b393099507311321da74"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4a1dbdcf47b1bffbd1e28f7fcd24d5dbb24b3104",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 9579 chars, names 4a1dbdcf47b1",
+  "refused": false,
+  "review": "fix-851-ask-recompose-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-851-ask-recompose",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

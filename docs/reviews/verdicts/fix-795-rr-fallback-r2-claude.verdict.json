@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-795-rr-fallback-r2-claude.md": "100644 36bee7ce556ee6c3ea66b1dd377f394299bd4eb1"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4df7bb0d38e6a9041b57d65cdc044527fd0738d2",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6856 chars, names 4df7bb0d38e6",
+  "refused": false,
+  "review": "fix-795-rr-fallback-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-795-rr-fallback",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

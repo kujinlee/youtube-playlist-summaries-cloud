@@ -8920,5 +8920,16 @@
       ]
     ],
     "expect": "⭐ backlog #862 Phase 6 R3-4: this checkout's own read RAISING still shows the asks read elsewhere (a branch's, a detached worktree's), and names this checkout's read with 'NOT READ' said once"
+  },
+  {
+    "name": "backlog #851: goal-tree's fragment no longer tells the Ask answerer it is rebuilt",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{ask_answerer.regenerated_mark('goal-tree.py')}",
+        ""
+      ]
+    ],
+    "expect": "⛔ backlog #851: the fragment written beside the page, and the page, name goal-tree.py as their generator to the Ask answerer"
   }
 ]

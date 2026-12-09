@@ -1,0 +1,34 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/land-1208-r4-claude.md": "100644 354c40f1e187401cb24a35ce06e0c5ce13c1a085"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "398873037312c2e3dacd3cdf686c8b7495e8c149",
+  "intrusions": [],
+  "loosening_answers": {
+    "086521c531df": "not a loosening",
+    "0f42de057223": "not a loosening",
+    "310f0d015957": "not a loosening",
+    "41f5df146e3d": "not a loosening",
+    "8121e685925e": "finding",
+    "817c64551d3b": "not a loosening",
+    "8215ba5b60e7": "not a loosening",
+    "a5a8bd115fd1": "finding",
+    "aaf31c45917d": "not a loosening",
+    "b1d917b48070": "finding",
+    "c07b04ed90c7": "not a loosening",
+    "dc1aae130f8d": "not a loosening"
+  },
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 13037 chars, names 398873037312",
+  "refused": false,
+  "review": "land-1208-r4-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/land-1208",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
