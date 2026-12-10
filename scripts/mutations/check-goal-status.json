@@ -341,12 +341,12 @@
     ]
   },
   {
-    "name": "comp-suite S3 Phase 6 (one token): the date's end is not checked — `2026-12-031` reads as 2026-12-03",
+    "name": "comp-suite S3 Phase 6 (one token; re-anchored by the r4 fold on `_TOKEN_END`): the token's end is not checked — `2026-12-031` reads as 2026-12-03",
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "    r\"(?![\\w-])\")",
-        "    r\"\")"
+        "    + _TOKEN_END)",
+        "    )"
       ]
     ],
     "expect": [
@@ -364,6 +364,136 @@
     ],
     "expect": [
       "9.3b: a Status line below the first HEAD_LINES is not read; the same line on the last of them is"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L1): the date and time take any script's digits (`\\d`) — an Arabic-Indic date reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    r\"([0-9]{4})-([0-9]{2})-([0-9]{2})(?: ([0-9]{2}):([0-9]{2}))?\"",
+        "    r\"(\\d{4})-(\\d{2})-(\\d{2})(?: (\\d{2}):(\\d{2}))?\""
+      ]
+    ],
+    "expect": [
+      "9.7: CL4-L1 the date and the time are ASCII digits — Arabic-Indic or fullwidth digits, in the date or in the time, are not the token"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L2): any `.` ends the token — `2026-12-03.5` reads as 2026-12-03",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "_TOKEN_END = r\"(?=\\Z|[ \\t,;(—]|\\.(?:[ \\t]|\\Z))\"",
+        "_TOKEN_END = r\"(?=\\Z|[ \\t,;(—]|\\.)\""
+      ]
+    ],
+    "expect": [
+      "9.8: CL4-L2 the token ENDS — at the value's end, a space, a tab, `,` `;` `(` `—` or a sentence's `.`; `.5`, `/04`, `:00`, `)`, `*`, a quote or a letter run into the date or the time is not an end"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L2): a malformed time after the date is dropped as commentary — `2026-12-03 12:345` reads as 2026-12-03",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    r\"(?! \\d)\"   #",
+        "    r\"\"   #"
+      ]
+    ],
+    "expect": [
+      "9.8b: CL4-L2 a space and a digit after the date must be the whole time — `12:345`, `1:30`, `12` and `3 reviewers` void the token instead of being dropped as commentary; a word there is commentary"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L2): the date is not checked against the calendar — `2026-13-45` reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "        datetime.date(int(year), int(month), int(day))\n",
+        "        int(year)\n"
+      ]
+    ],
+    "expect": [
+      "9.9: CL4-L2 the date is a real calendar day — month 13, day 45, 30 February, a 29 February outside a leap year and year 0000 are not; 29 February 2028 is"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L2): the hour is not bounded — `24:00` reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "(int(hour) <= 23 and ",
+        "("
+      ]
+    ],
+    "expect": [
+      "9.9b: CL4-L2 the time is a real time, 00:00 to 23:59 — `25:99`, `24:00` and `12:60` void the token (the date is not read alone)"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L2): the minute is not bounded — `12:60` reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        " and int(minute) <= 59)",
+        ")"
+      ]
+    ],
+    "expect": [
+      "9.9b: CL4-L2 the time is a real time, 00:00 to 23:59 — `25:99`, `24:00` and `12:60` void the token (the date is not read alone)"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L3): the word after 🟠 is case-sensitive again — `🟠 CURRENT — APPROVED …`, a state to parse_status, reads open",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "(?i:{'|'.join(map(re.escape, ALIVE_WORDS))})",
+        "(?:{'|'.join(map(re.escape, ALIVE_WORDS))})"
+      ]
+    ],
+    "expect": [
+      "9.10: CL4-L3 the state word is read in any letter case, as `parse_status` reads it — every such Status is a state to `parse_status` AND approval here; the token's own words stay case-sensitive"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L3): the optional word after ✅ ⏸ ⛔ is case-sensitive again — `✅ SHIPPED — APPROVED …` reads open",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "(?i:{re.escape(word)})",
+        "(?:{re.escape(word)})"
+      ]
+    ],
+    "expect": [
+      "9.10: CL4-L3 the state word is read in any letter case, as `parse_status` reads it — every such Status is a state to `parse_status` AND approval here; the token's own words stay case-sensitive"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L4): STATUS_LINE crosses the newline again (`\\s*`) — a token on the line after a bare `**Status:**` reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "Status:\\*\\*[ \\t]*(",
+        "Status:\\*\\*\\s*("
+      ]
+    ],
+    "expect": [
+      "9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is not approval, and `parse_status` reads that Status as EMPTY (the two readers agree); spaces or a tab before the value on the line itself are read by both"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r4 fold (CL4-L4): a bare `**Status:**` line does not match at all (`(.+)`) — parse_status reads it ABSENT, not empty",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "(.*)$\", re.M)",
+        "(.+)$\", re.M)"
+      ]
+    ],
+    "expect": [
+      "9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is not approval, and `parse_status` reads that Status as EMPTY (the two readers agree); spaces or a tab before the value on the line itself are read by both"
     ]
   }
 ]
