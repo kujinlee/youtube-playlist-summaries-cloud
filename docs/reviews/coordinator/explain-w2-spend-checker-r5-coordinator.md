@@ -1,15 +1,15 @@
-# Round 5 — `explain-w2-spend-checker` — coordinator — Claude half; CONVERGED (the DST fold holds; 1 MEDIUM + 1 LOW filed)
+# Round 5 — `explain-w2-spend-checker` — coordinator — Claude half; the DST fold holds; CL5-M1 + CL5-L1 FIXED in the next fold
 
 ```yaml
 round: 5
-fixes_nontrivial: false
+fixes_nontrivial: true
 subject: explain-w2-spend-checker
 halves:
   claude: ran
   codex: gap
 findings:
-  - {id: CL5-M1, severity: Medium, aim: deliverable, fix_induced: true, component: typed-times, disposition: filed}
-  - {id: CL5-L1, severity: Low, aim: deliverable, fix_induced: true, component: typed-times, disposition: filed}
+  - {id: CL5-M1, severity: Medium, aim: deliverable, fix_induced: true, component: typed-times, disposition: fixed}
+  - {id: CL5-L1, severity: Low, aim: deliverable, fix_induced: true, component: typed-times, disposition: fixed}
 ```
 
 REVIEW GAP: codex — alternation (round 4 was the Codex half).
@@ -27,3 +27,11 @@ The subject is `git diff c9fc0721..ebda46cd`, the X4-H1 fold. The review is `doc
 - **CL5-L1:** a year-1 typed time is refused with Python's own text rather than a named field. Before the fold this was an uncaught crash.
 
 These are not thrashing: round 4's X4-H1 was not fix-induced, so this is the first fix-induced round in `typed-times` since the Phase 6 redesign.
+
+## ⟳ Superseded the same hour — FIXED, not filed
+
+`check-review-decision.py` counts `filed` as OPEN, since a deferral is not an answer about this branch. So filing both left convergence unreachable from the record. Both fixes are small and the review states them, so they are FIXED in the next fold:
+- CL5-M1: a machine-zone case run as a subprocess under `TZ=America/Los_Angeles`.
+- CL5-L1: the year-range refusal names the field.
+
+Round 6 is the Codex half and reviews only that fold.
