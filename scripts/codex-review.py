@@ -66,7 +66,7 @@ field), so it was not a cheaper version of this fix.
 Usage:
   scripts/codex-review.py --review-id <subject>-r<N>-codex --out "$(mktemp -d)/r.md" "<prompt>"
   scripts/codex-review.py --review-id <stem> --out <scratch> --prompt-file <file> [--timeout 900]
-  scripts/codex-review.py --self-test  # 240 cases
+  scripts/codex-review.py --self-test  # 247 cases
 
 Exit codes — what each MEANS. What to DO on each (fall back or not) is stated ONCE, in
 `docs/plugins.md`'s rc line; this block does not restate it (#793 r1 M1: a copy here said the
@@ -102,6 +102,7 @@ import importlib.util
 import sys
 import tempfile
 import unicodedata
+from datetime import datetime, timezone
 from importlib import import_module
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -830,7 +831,8 @@ def verdict_record(*, gate_ran: bool, exit_code: int, review_id: str, reason: st
                    head: "str | None" = None, dirty: "dict[str, str] | None" = None,
                    prompt: "str | None" = None, refused: bool = False,
                    tree: "str | None" = None,
-                   loosening_answers: "dict[str, str] | None" = None) -> dict:
+                   loosening_answers: "dict[str, str] | None" = None,
+                   started_at: "str | None" = None, ended_at: "str | None" = None) -> dict:
     """The testimony, as data. PURE — no clock, no filesystem, so a case can assert every field.
 
     `gate_ran` is the load-bearing field and is stated SEPARATELY from `exit_code`, not derived
@@ -899,7 +901,19 @@ def verdict_record(*, gate_ran: bool, exit_code: int, review_id: str, reason: st
     # backlog #508: present only when the review was read for answers, so an older record is unchanged.
     if loosening_answers is not None:
         rec["loosening_answers"] = dict(loosening_answers)
+    # wave 2 P-T (spec §7): WHEN the Codex run happened, taken by `main` around its loop over models.
+    # Each key only when passed, as above: a refusal before the loop ran nothing and has no span, and
+    # `record-review-verdict.py` (a Claude half) builds its record here and passes neither.
+    if started_at is not None:
+        rec["started_at"] = started_at
+    if ended_at is not None:
+        rec["ended_at"] = ended_at
     return rec
+
+
+def utc_stamp() -> str:
+    """Now, UTC, ISO 8601 to the second with a `Z` — the P-T fields' one format."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 # ── backlog #508: THE REVIEWER'S ANSWERS TO THE MERGE GATE'S FLAGGED LINES — the ONE parser ──────────
@@ -1588,10 +1602,15 @@ def main() -> int:
     # with `gate_ran: false`, then let the new join key accuse the review it had just destroyed the
     # evidence for. The choice is made by `testimony_path`, not by an `if` here, so a case can
     # drive both directions and a mutation can invert it.
+    # wave 2 P-T: the span of the Codex runs. Both stay `None` until the loop over models starts, so
+    # every `emit` reached before it (a refusal) records neither.
+    span = {"started_at": None, "ended_at": None}
+
     def emit(rc: int, *, gate_ran: bool, reason: str, model=None, attempts=None, hits=None,
              refused: bool = False, answers=None) -> int:
         rec = verdict_record(gate_ran=gate_ran, exit_code=rc, review_id=args.review_id,
                              reason=reason, refused=refused, loosening_answers=answers,
+                             started_at=span["started_at"], ended_at=span["ended_at"],
                              model=model, attempts=attempts,
                              head=head_at_dispatch, dirty=dirty_at_dispatch,
                              tree=tree_at_dispatch,
@@ -1631,9 +1650,11 @@ def main() -> int:
     print(f"[codex-review] candidates: {', '.join(models)}", file=sys.stderr)
 
     attempts = []
+    span["started_at"] = utc_stamp()   # before the FIRST run_codex call
     for slug in models:
         print(f"[codex-review] trying {slug} ...", file=sys.stderr)
         code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, cwd=tree_at_dispatch)
+        span["ended_at"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves
         # ⚠ THE SELF-REFERENCE CHECK IS GIVEN THE *PROMOTION* PATH, NOT `--out`. The tell it looks
         # for is a final message naming the file it is about to become — and the name an agent can
         # infer, and was measured inferring, is the durable `<subject>-r<N>-<writer>.md`, never the
@@ -3236,6 +3257,105 @@ def _self_test_body() -> int:
             (_rx508.returncode, _pr508.startswith("a prompt\n\n"), "MARK-508" in _pr508), (0, True, True))
         chk("⭐ #508 …and records the review's answer in the verdict file the merge gate reads",
             _v508.get("loosening_answers"), {"0123456789ab": "not a loosening"})
+        # ── wave 2 P-T (spec §7): the verdict says WHEN the Codex run happened ───────────────────
+        # `started_at` before the first `run_codex` call, `ended_at` after the last, both UTC to the
+        # second with a `Z`. Driven through the REAL CLI: `main` has no runner argument, so the seam
+        # is the stub `codex` on PATH, as everywhere above.
+        _stamp_re = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+        def _verdict_at(name: str) -> dict:
+            _p = os.path.join(_wa, "docs", "reviews", "verdicts", name)
+            return json.load(open(_p, encoding="utf-8")) if os.path.isfile(_p) else {}
+        _rpt1 = _drive4("pt-r1-codex", os.path.join(_scr, "pt1.md"), _wb)
+        _vpt1 = _verdict_at("pt-r1-codex.verdict.json")
+        chk("⭐ P-T a wrapper run records both started_at and ended_at, the start not after the end",
+            (_rpt1.returncode, "started_at" in _vpt1, "ended_at" in _vpt1,
+             str(_vpt1.get("started_at")) <= str(_vpt1.get("ended_at"))),
+            (0, True, True, True))
+        # Two candidates, no --model: the first fails, the second succeeds. EACH call sleeps past the
+        # next second boundary before it ends (r1 CL-M1: only the first did, so an `ended_at` taken
+        # before the LAST call, or after only the first, still equalled the second's end, and both
+        # mutants passed). So the second call starts in a later second than any stamp taken before the
+        # first ends, and ends in a later second than any stamp taken before it starts. The boundary,
+        # not a fixed second: the same separation for 0.05-1.05 s of sleep a call instead of 1 s. The
+        # stub logs each call's own start and end, so the span can be compared with the calls it covers.
+        _hpt = os.path.join(td3, "home-pt")
+        os.makedirs(os.path.join(_hpt, ".codex"))
+        with open(os.path.join(_hpt, ".codex", "models_cache.json"), "w", encoding="utf-8") as f:
+            json.dump({"models": [
+                {"slug": "pt-first", "priority": 1, "supported_in_api": True, "visibility": "list"},
+                {"slug": "pt-second", "priority": 2, "supported_in_api": True, "visibility": "list"}]}, f)
+        _binpt = os.path.join(td3, "bin-pt")
+        os.makedirs(_binpt)
+        with open(os.path.join(_binpt, "codex"), "w", encoding="utf-8") as f:
+            f.write(f"#!{sys.executable}\n"
+                    "import os, sys, time\n"
+                    "a = sys.argv[1:]\n"
+                    "o = a[a.index('-o') + 1] if '-o' in a else ''\n"
+                    "m = a[a.index('-m') + 1] if '-m' in a else '-'\n"
+                    "def log(what, t):\n"
+                    "    with open(os.environ['CR_LOG'], 'a') as f:\n"
+                    "        f.write(m + ' ' + what + ' ' + time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t)) + '\\n')\n"
+                    "t = time.time()\n"
+                    "log('start', t)\n"
+                    "time.sleep(max(0.0, int(t) + 1.05 - time.time()))   # past the next second boundary\n"
+                    "if m != 'pt-first':\n"
+                    "    open(o, 'w').write(os.environ['CR_REVIEW'] + '\\n')\n"
+                    "log('end', time.time())\n"
+                    "sys.exit(1 if m == 'pt-first' else 0)\n")
+        os.chmod(os.path.join(_binpt, "codex"), 0o755)
+        _logpt = os.path.join(td3, "pt-calls.log")
+        _rpt2 = subprocess.run(
+            [sys.executable, os.path.join(_was, "codex-review.py"), "--timeout", "20",
+             "--review-id", "pt-r2-codex", "--out", os.path.join(_scr, "pt2.md"), "a prompt"],
+            capture_output=True, text=True, cwd=_wb,
+            env=dict(_env3, PATH=_binpt + os.pathsep + os.environ.get("PATH", ""), HOME=_hpt,
+                     CR_LOG=_logpt, CR_REVIEW=_review))
+        _calls = {}
+        if os.path.isfile(_logpt):
+            for _ln in open(_logpt, encoding="utf-8").read().splitlines():
+                _m, _what, _when = _ln.split()
+                _calls[(_m, _what)] = _when
+        _vpt2 = _verdict_at("pt-r2-codex.verdict.json")
+        # A missing field compares as failing both ways: "~" sorts after every digit, "" before.
+        _s2, _e2 = _vpt2.get("started_at") or "~", _vpt2.get("ended_at") or ""
+        # The stub's own separation is asserted too (the second call ended in a later second than it
+        # started), so a stub that stopped sleeping reds here instead of letting the span pass vacuously.
+        chk("⭐ P-T the span covers every candidate model: started before the first run_codex call, "
+            "ended after the second",
+            (_rpt2.returncode, _vpt2.get("model"), len(_vpt2.get("attempts") or []),
+             _calls.get(("pt-second", "start"), "~") < _calls.get(("pt-second", "end"), ""),
+             _s2 <= _calls.get(("pt-first", "start"), ""),
+             _s2 < _calls.get(("pt-second", "start"), ""),
+             _e2 > _calls.get(("pt-second", "start"), "~"),
+             _e2 >= _calls.get(("pt-second", "end"), "~")),
+            (0, "pt-second", 2, True, True, True, True, True))
+        chk("P-T both fields are UTC ISO 8601 to the second with a Z, in every run",
+            [bool(_stamp_re.fullmatch(str(_v.get(_k)))) for _v in (_vpt1, _vpt2)
+             for _k in ("started_at", "ended_at")], [True] * 4)
+        chk("P-T (regression) verdict_record without started_at/ended_at writes neither key",
+            sorted(set(verdict_record(gate_ran=True, exit_code=0, review_id="x-r1-codex",
+                                      reason="r")) & {"started_at", "ended_at"}), [])
+        _rpt = verdict_record(gate_ran=True, exit_code=0, review_id="x-r1-codex", reason="r",
+                              started_at="2026-12-09T01:02:03Z", ended_at="2026-12-09T01:02:04Z")
+        chk("P-T verdict_record writes each passed value under its own key, unchanged",
+            (_rpt.get("started_at"), _rpt.get("ended_at")),
+            ("2026-12-09T01:02:03Z", "2026-12-09T01:02:04Z"))
+        # The Claude-half writer builds its record through the same function and passes neither.
+        _rrv = import_module("record-review-verdict")
+        _crec = _rrv.claude_record(review_id="x-r1-claude", head="0" * 40, dirty={}, tree="/t",
+                                   prompt=None, chars=900, verdict="CONVERGED")
+        chk("P-T (regression) a record-review-verdict record carries neither field",
+            (_crec.get("tool"), sorted(set(_crec) & {"started_at", "ended_at"})),
+            ("record-review-verdict", []))
+        # A refusal before any Codex run: no run, so no span.
+        with open(os.path.join(_scr, "pt6.md"), "w", encoding="utf-8") as f:
+            f.write("an earlier capture\n")
+        _rpt6 = _drive4("pt-r6-codex", os.path.join(_scr, "pt6.md"), _wb)
+        _vpt6 = _verdict_at("pt-r6-codex.refused.verdict.json")
+        chk("P-T (regression) a refusal before any Codex run carries neither field",
+            (_rpt6.returncode, _vpt6.get("refused"), sorted(set(_vpt6) & {"started_at", "ended_at"})),
+            (2, True, []))
         # ── r6 X1 (Codex), the reviewer's input: docs/reviews is ALREADY a symlink out of B ──────
         # `B/docs/reviews -> <tmp>/external/reviews`. The resolved --out is outside both checkouts,
         # so the identity rule alone passed it: rc 0, the filed review overwritten, no intrusion.

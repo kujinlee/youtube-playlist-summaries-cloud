@@ -1505,7 +1505,11 @@ EXPECTED_MUTATIONS = {
     #   ⟳ backlog #793: 95 -> 95 — the narrowed private copy LEFT with the copy (the shape is check-review-rounds'
     #   now, and its narrowing is that file's mutation); one new: the suggested name sliced from the basename again.
     #   ⟳ #793 r1 L-b: 95 -> 96 — an unwritable verdict after a FILED review told to re-run (rc-0 branch dropped).
-    "scripts/codex-review.py": 96,
+    #   ⟳ wave 2 P-T (verdict started_at/ended_at): 96 -> 101 — main's call drops both, keys written when not passed,
+    #   started_at defaulted to the clock, taken before the refusal checks, re-taken per candidate.
+    #   ⟳ P-T r1 (CL-M1, CL-L2): 101 -> 104 — ended_at stamped before each run_codex call, after the first candidate
+    #   only; ended_at's value written under started_at.
+    "scripts/codex-review.py": 104,
     # ⟳ new (review-round cap, 2026-10-31): a Claude half's verdict — one entry per refusal, plus the
     # three fields a consumer reads (gate_ran, the full head, the clean overlay). ⟳ PR #457 r2: 19 -> 21,
     # the fixed-position reads (the `\n` split, the unstripped first line); seven retargeted.
@@ -2851,6 +2855,32 @@ EXPECTED_MUTATIONS = {
     # entry (a fake printed line) is retired — nothing reads printed lines any more — and two are added: `hook_cases`
     # returning nothing (the `CASES[1:]` clause), and the drive of `main` skipped (the `None` default; r3 M1).
     "scripts/check-regen-features-hook.py": 5,
+    # ⟳ 2026-12-09 explain wave 2, plan Task 4: pinned in the commit that creates it (8) — one refusal removed each for
+    # behaviours 5, 6, 7, 8, 9 (no run line; absent section) and 12, and the unlisted listing made to change the rc (11).
+    # ⟳ 2026-12-09 its round-1 fold: 19 (8 + 11) — one each for a malformed row skipped, a duplicate keyed by cite
+    # text, prefix matching outside --legacy-columns, a blank typed time silencing the other, a future End, a time
+    # refused twice, a reversed transcript, an unparsable transcript timestamp, 02-29, the NOT RUN listing, and the
+    # coordinator estimate counting a text message.
+    # ⟳ 2026-12-09 its round-2 fold: 25 (19 + 6) — a malformed transcript timestamp's value echoed, a non-UTF-8
+    # transcript refused with the codec's byte report, a typed Start allowed a day into the future (the 12-31 year
+    # choice), a dropped coordinator record not counted, all-dropped read as "no needle", and a non-UTF-8 session
+    # file crashing the estimate.
+    # ⟳ 2026-12-09 its Phase 6 redesign fold (r3; the year of a typed time is no longer guessed): 35 (25 - 2 + 12).
+    # RETIRED 2, their anchors deleted with the year-picking loop: 02-29 read only in two years, and a typed Start
+    # allowed a day into the future. ADDED 7 for the one-plausible-year rule (two plausible years resolved to the
+    # earlier; to the later; the past-year bound including exactly a year ago; next year never tried; a 02-29
+    # within the past year for four years; a typed year ignored; the past-year bound applied to a typed year) and
+    # 5 for r3's LOWs (a string `message` crashing the estimate; an unreadable record naming a needle uncounted; an
+    # unparsable coordinator line skipped; an unparsable transcript line skipped; a non-string timestamp skipped).
+    # Three earlier ones were re-anchored (an End before its Start, a blank time silencing the other, a future End).
+    # ⟳ 2026-12-09 its round-4 fold (r4 X4-H1; a typed time is read in a zone, a span is a difference of UTC
+    # instants): 38 (35 + 3). ADDED: a time inside a clock change read at fold 0 instead of refused; a time in the
+    # skipped hour refused as one that occurs twice; a placed span left in the zone, so it subtracts as wall clock.
+    # Two re-anchored (two plausible years taken as the earlier; as the later): the line they mutate now converts.
+    # ⟳ 2026-12-09 its round-5 fold (r5 CL5-M1, CL5-L1): 41 (38 + 3). ADDED: on the machine-zone path the fold
+    # ignored; the clock-change refusal skipped on the machine-zone path (both killed by a child run under
+    # TZ=America/Los_Angeles); a year the conversion cannot hold not refused first.
+    "scripts/check-spend-log.py": 41,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
