@@ -1738,7 +1738,7 @@ EXPECTED_MUTATIONS = {
     # and `main`'s --jobs wiring and its refusal of 0.
     # ⟳ 2026-11-06 backlog #506 r2: 36 -> 34 — its three printed_total/RATIO entries moved to check-plan-code.json
     # with the rule (`summary_total`); one entry pins that printed_total still reads the borrowed rule.
-    "scripts/check-selftest-counts.py": 49,  # 40 -> 47 (backlog #869 r1: the node packages, not the directory; NODE_SUITES drift; the agreement line); 47 -> 49 (r2: the drift case's stale half; the probe is a FILE)
+    "scripts/check-selftest-counts.py": 57,  # 40 -> 47 (backlog #869 r1: the node packages, not the directory; NODE_SUITES drift; the agreement line); 47 -> 49 (r2: the drift case's stale half; the probe is a FILE); 49 -> 57 (backlog #802: the heartbeat that names a hung suite before a kill)
     "scripts/check-sentinel-meanings.py": 5,
     # ⟳ 2026-09-07. First of the four guards that PR #247 made stageable: their subjects
     # live outside scripts/, so before HARNESS_TREE their control could never be green.
