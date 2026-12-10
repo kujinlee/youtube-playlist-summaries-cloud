@@ -2024,8 +2024,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "heavy = cc.heavy_in_flight(runs(repo, b))",
-        "heavy = cc.in_flight(runs(repo, b))"
+        "heavy = cc.heavy_in_flight(cc._union(five, newest))",
+        "heavy = cc.in_flight(cc._union(five, newest))"
       ]
     ],
     "expect": [
@@ -2909,8 +2909,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "ci_capacity()._union(runs(repo, share), recent_future.result()[0])",
-        "runs(repo, share)"
+        ", ci_capacity().TABLE, lambda: recent_future.result()[0]))",
+        ", ci_capacity().TABLE))"
       ]
     ],
     "expect": [
@@ -2922,8 +2922,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "            return ci_capacity()._union(runs(repo, share), recent_future.result()[0])",
-        "            return runs(repo, share) + recent_future.result()[0]"
+        "heavy = cc.heavy_in_flight(cc._union(five, newest))",
+        "heavy = cc.heavy_in_flight(five + newest)"
       ]
     ],
     "expect": [
@@ -2941,6 +2941,123 @@
     ],
     "expect": [
       "#840: the heavy count adds the recent answer's runs, each once — a status word the five do not ask for is counted — and a recent answer that fails or is late loses none of the five's"
+    ]
+  },
+  {
+    "name": "backlog #840 r1 X1-M1: a run the five hold and the recent answer calls completed is not in doubt, so the line keeps it and names the live one for cancel",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if r.id in ended or (r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
+        "if r.id not in held and r.status in cc.IN_FLIGHT_STATUSES]"
+      ]
+    ],
+    "expect": [
+      "#840 r1: the five hold run 1 and the recent answer calls it completed — the count stays, nothing is named for cancel, run 1 is named to check; whether run 2 is in the recent answer alone or in both"
+    ]
+  },
+  {
+    "name": "backlog #840 r1 CL1-L1: a run only the recent answer holds, in a status the five ask for, is not in doubt",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if r.id in ended or (r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
+        "if r.id in ended]"
+      ]
+    ],
+    "expect": [
+      "#840 r1: a run ONLY the recent answer holds, in a status the five ask for, is a disagreement — for each of the five words"
+    ]
+  },
+  {
+    "name": "backlog #840 r1: EVERY recent-only run is in doubt, so a status word the five do not ask for loses the advice #840 added",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if r.id in ended or (r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
+        "if r.id in ended or r.id not in held]"
+      ]
+    ],
+    "expect": [
+      "#840 r1: reads that agree about every counted run keep the cancel advice, the line unchanged — a recent-only status word the five do not ask for, no recent answer and a light run in doubt are no disagreement"
+    ]
+  },
+  {
+    "name": "backlog #840 r1: the doubt is asked of every run in flight, not the counted ones, so a light run withholds the advice",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "\"unsure\": unsure_runs(five, newest, keep)",
+        "\"unsure\": unsure_runs(five, newest, cc._union(five, newest))"
+      ]
+    ],
+    "expect": [
+      "#840 r1: reads that agree about every counted run keep the cancel advice, the line unchanged — a recent-only status word the five do not ask for, no recent answer and a light run in doubt are no disagreement"
+    ]
+  },
+  {
+    "name": "backlog #840 r1: the advice ignores the runs in doubt and names one to cancel",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    if f[\"unsure\"]:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#840 r1: the five hold run 1 and the recent answer calls it completed — the count stays, nothing is named for cancel, run 1 is named to check; whether run 2 is in the recent answer alone or in both"
+    ]
+  },
+  {
+    "name": "backlog #840 r1 CL1-L2: the recent answer's copy of a run wins over the five's, so the count is not the gate's",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "heavy = cc.heavy_in_flight(cc._union(five, newest))",
+        "heavy = cc.heavy_in_flight(cc._union(newest, five))"
+      ]
+    ],
+    "expect": [
+      "#840: the heavy count adds the recent answer's runs, each once — a status word the five do not ask for is counted — and a recent answer that fails or is late loses none of the five's"
+    ]
+  },
+  {
+    "name": "backlog #840 r1 CL1-L2: a recent-only run joins the count only in a word the five do not ask for, so a run that moved between the five reads is lost",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "heavy = cc.heavy_in_flight(cc._union(five, newest))",
+        "heavy = cc.heavy_in_flight(cc._union(five, [r for r in newest if r.status not in cc.IN_FLIGHT_STATUSES]))"
+      ]
+    ],
+    "expect": [
+      "#840: the heavy count adds the recent answer's runs, each once — a status word the five do not ask for is counted — and a recent answer that fails or is late loses none of the five's"
+    ]
+  },
+  {
+    "name": "backlog #842 r1 CL1-L2: the line's age is since the NEWEST run in flight, not the (limit+1)-th oldest",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "sorted(r.created for r in heavy)[limit]",
+        "sorted(r.created for r in heavy)[-1]"
+      ]
+    ],
+    "expect": [
+      "811 T8 r1 L1: the line's age is since the (limit+1)-th oldest run in flight was created, and a future createdAt is 0"
+    ]
+  },
+  {
+    "name": "backlog #841 r1 X1-L1: the wait on the killed child is bounded, but at 999 s",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "p.wait(timeout=1)",
+        "p.wait(timeout=999)"
+      ]
+    ],
+    "expect": [
+      "#841: past the deadline the call never waits on the PIPES again (an escaped grandchild may hold them), only, bounded, on the killed child"
     ]
   }
 ]
