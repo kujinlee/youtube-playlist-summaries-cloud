@@ -3,7 +3,7 @@
 
     python3 scripts/gen-features-page.py              # -> ~/explainers/features.html, served at /features
     python3 scripts/gen-features-page.py --fragment-only <path>
-    python3 scripts/gen-features-page.py --self-test  # 78 cases
+    python3 scripts/gen-features-page.py --self-test  # 79 cases
 
 WHY THIS EXISTS
 ---------------
@@ -64,6 +64,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
+import ask_answerer  # noqa: E402  (backlog #886: the regenerated mark)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -1285,7 +1286,8 @@ def render(nodes: list[Node], fragments: dict, built_at: str = "",
                 "EMPTY BECAUSE NOTHING WAS MEASURED — not because nothing touched these "
                 "features. Treat that section as NOT RUN.</p>")
 
-    return f"""<title>Features — what this system does, and what it deliberately does not</title>
+    # ⛔ backlog #886: the head carries the mark that tells the Ask answerer this page is REBUILT on every Refresh.
+    return f"""{ask_answerer.regenerated_head("Features — what this system does, and what it deliberately does not", "gen-features-page.py")}
 <style>{CSS}
 {page_chrome.chrome_css()}</style>
 <div class="wrap">
@@ -2262,6 +2264,16 @@ def _self_test_body() -> int:
           "NO_AREA — at two distinct trees, so neither a fixed answer nor a second rule passes",
           (_cm1((_n768, _bl768), _fr768a), _cm1((_nk768, _bl768b), _fr768b)),
           ([("a", False, False), ("b", False, False)], [("a", False, False), ("k", False, False), ("n", True, True)]))
+
+    # ⛔ backlog #886: the fragment `main` writes beside the page (render, then link_html) tells the Ask answerer this
+    # script rebuilds the page, so an ask never reaches the composer and never writes an answer the next Refresh
+    # erases. From the other side: the SAME fragment unmarked still reaches it.
+    _ff = page_markup.link_html(render(nodes, {}), page_markup.REPO)
+    check("⛔ backlog #886: an ask on the features page never reaches the composer — its fragment names "
+          "gen-features-page.py as its generator — while the same fragment without the mark is recomposed as before",
+          (ask_answerer.regenerated_by(_ff), ask_answerer.composer_calls(_ff)[0],
+           ask_answerer.composer_calls(_ff.replace(ask_answerer.regenerated_mark("gen-features-page.py"), ""))[0]),
+          ("gen-features-page.py", 0, 1))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

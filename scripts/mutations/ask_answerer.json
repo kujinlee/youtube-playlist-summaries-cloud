@@ -724,5 +724,27 @@
       ]
     ],
     "expect": "⛔ backlog #851 r1: a mark QUOTED in the page (in a <pre> after the title, or in a section's body) is not honoured — the page is recomposed and written into — while the mark right after </title>, in the fragment or in brief-compose's composed head, is"
+  },
+  {
+    "name": "backlog #886: a title the mark cannot follow is written unrefused, a mark nobody honours",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "    if regenerated_by(head) != generator:",
+        "    if False:"
+      ]
+    ],
+    "expect": "backlog #886: `regenerated_head` writes the title and the mark where it is honoured and refuses a title it cannot follow; `composer_calls` counts 0 composes for that head and 1 for a plain title"
+  },
+  {
+    "name": "backlog #886: the probe never counts the composer, so a page that reaches it reads as one that does not",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "        calls.append(f.name)\n        return 1, \"stub composer: counted, wrote nothing\"",
+        "        return 1, \"stub composer: counted, wrote nothing\""
+      ]
+    ],
+    "expect": "backlog #886: `regenerated_head` writes the title and the mark where it is honoured and refuses a title it cannot follow; `composer_calls` counts 0 composes for that head and 1 for a plain title"
   }
 ]

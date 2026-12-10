@@ -1100,5 +1100,16 @@
    ]
   ],
   "expect": "backlog #768 r1 CM1: a no-area node is None (not counted) in open_rows_by_node exactly where its card says NO_AREA — at two distinct trees, so neither a fixed answer nor a second rule passes"
+ },
+ {
+  "name": "backlog #886: the features fragment opens with a plain <title> again, no regenerated mark, so an ask recomposes it",
+  "file": "scripts/gen-features-page.py",
+  "edits": [
+   [
+    "{ask_answerer.regenerated_head(\"Features — what this system does, and what it deliberately does not\", \"gen-features-page.py\")}",
+    "<title>Features — what this system does, and what it deliberately does not</title>"
+   ]
+  ],
+  "expect": "⛔ backlog #886: an ask on the features page never reaches the composer — its fragment names gen-features-page.py as its generator — while the same fragment without the mark is recomposed as before"
  }
 ]
