@@ -3,7 +3,8 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 607 cases
+    python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
+    python3 scripts/check-plan-code.py --self-test          # 614 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2305,6 +2306,51 @@ def anchor_problems(muts: list[dict], read) -> list[str]:
                 break
             src = src.replace(find, repl, 1)
     return out
+
+
+def anchors_main(root: pathlib.Path) -> int:
+    """`--anchors [ROOT]` (backlog #790): `anchor_problems` over EVERY manifest under ROOT, and nothing else.
+
+    No control run, no suite, no local-duration refusal — so it costs about a second and can sit in the fold
+    gate list and in `.githooks/pre-push`, where `--mutate` (which reaches the same pass only after staging a
+    tree) cannot. One line per unresolved anchor, prefixed by its manifest; rc 0 every anchor resolves exactly
+    once, rc 1 any does not (or a manifest `load_manifests` refuses), rc 2 CANNOT RUN: no manifest directory, no
+    manifest in it, or one that cannot be read. A resolve over nothing is never a pass.
+
+    What it does NOT check: `expect` and the counts against `EXPECTED_MUTATIONS` — the per-script sweep does.
+    """
+    d = root / MANIFEST_DIR
+    if not d.is_dir():
+        print(f"CANNOT RUN — no manifests: {d} is not a directory. NOTHING WAS RESOLVED.", file=sys.stderr)
+        return 2
+    files = sorted(d.glob("*.json"))
+    if not files:
+        print(f"CANNOT RUN — no manifests found in {d}. A resolve over nothing is not a pass.", file=sys.stderr)
+        return 2
+    try:
+        muts, problems = load_manifests(root)
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"CANNOT RUN — a manifest under {d} cannot be read: {exc}", file=sys.stderr)
+        return 2
+    texts: dict = {}
+
+    def _read(target: str):
+        if target not in texts:
+            try:
+                texts[target] = (root / target).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                texts[target] = None
+        return texts[target]
+    bad = list(problems)
+    for m in muts:   # `load_manifests` guarantees file == scripts/<manifest stem>.py
+        bad += [f"{pathlib.Path(m['file']).stem}.json: {p}" for p in anchor_problems([m], _read)]
+    if bad:
+        print("\n".join(bad))
+        print(f"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)")
+        return 1
+    print(f"anchors: every mutation anchor resolves exactly once — {len(files)} manifests, "
+          f"{len(muts)} entries read under {root}")
+    return 0
 
 
 def manifest_counts(muts: list) -> dict:
@@ -9820,6 +9866,65 @@ def _self_test_body() -> int:
              all("CANNOT RUN" in p for p in _probs) and any("supabase" in p for p in _probs),
              True)
 
+    # ── backlog #790: `--anchors`, the anchors-only command — every manifest's anchors, nothing run ──
+    # Each world is BUILT here, never this repository's tree: under the sweep a mutant of this file has
+    # unbound its own anchor, so a case over the real tree would go red for every mutant, attributed to none.
+    # `_go` is a thunk, so every case names its own call: four call `anchors_main` on a built world and
+    # case 4 goes through `main(["--anchors", ROOT])`, the command line CI and the pre-push hook use.
+    def _anchors_run(_go):
+        _o, _e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(_o), contextlib.redirect_stderr(_e):
+            _rc = _go()
+        return _rc, _o.getvalue() + _e.getvalue()
+
+    def _anchors_world(_td, _scripts, _manifests):
+        _r = pathlib.Path(_td) / "r"
+        (_r / MANIFEST_DIR).mkdir(parents=True)
+        for _stem, _text in _scripts.items():
+            (_r / "scripts" / f"{_stem}.py").write_text(_text, encoding="utf-8")
+        for _stem, _entries in _manifests.items():
+            (_r / MANIFEST_DIR / f"{_stem}.json").write_text(json.dumps(_entries), encoding="utf-8")
+        return _r
+
+    def _anc_entry(_stem, _name, _find):
+        return [{"name": _name, "file": f"scripts/{_stem}.py", "edits": [[_find, "return 2"]], "expect": "x"}]
+
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(
+            _td, {"am": "def f():\n    return 1\n", "an": "def g():\n    return 1\n"},
+            {"am": _anc_entry("am", "am returns two", "return 1"),
+             "an": _anc_entry("an", "an returns two", "return 1")})))
+        case("⭐ #790 1: every anchor resolves once -> rc 0, and the line counts the manifests it read",
+             (_rc, "2 manifests" in _out), (0, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(
+            _td, {"am": "def f():\n    return 1\n", "an": "def g():\n    return 1\n"},
+            {"am": _anc_entry("am", "am returns two", "return 1"),
+             "an": _anc_entry("an", "an anchor edited away", "return 9")})))
+        case("⭐ #790 2: an anchor that resolves NOWHERE -> rc 1, naming its manifest and its entry",
+             (_rc, "an.json" in _out, "an anchor edited away" in _out, "am.json" in _out), (1, True, True, False))
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(
+            _td, {"am": "def f():\n    return 1\n\ndef h():\n    return 1\n"},
+            {"am": _anc_entry("am", "am returns two", "return 1")})))
+        case("#790 3: an anchor that resolves TWICE -> rc 1",
+             (_rc, "matches 2 times" in _out), (1, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: main(["--anchors", _td]))
+        case("#790 4: a root with no scripts/mutations/ -> rc 2, CANNOT RUN",
+             (_rc, "CANNOT RUN" in _out), (2, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(_td, {}, {})))
+        case("#790 5: an EMPTY manifest directory -> rc 2: a resolve over nothing is not a pass",
+             (_rc, "CANNOT RUN" in _out), (2, True))
+    _repo790 = pathlib.Path(__file__).resolve().parent.parent
+    case("#790 W-1: ci.yml's verify job runs `python3 scripts/check-plan-code.py --anchors`",
+         "\n        run: python3 scripts/check-plan-code.py --anchors\n"
+         in (_repo790 / CI_WORKFLOW).read_text(encoding="utf-8"), True)
+    case("#790: .githooks/pre-push calls the anchors-only command before a push leaves",
+         "check-plan-code.py\" --anchors" in (_repo790 / ".githooks" / "pre-push").read_text(encoding="utf-8"),
+         True)
+
     _self_test_early_stop(case)   # backlog #481, plan Task 2
     print(f"\n{ok}/{ok+fail} passed")
     # The case count in the docstring is quoted in docs/dev-process.md. Derived, so
@@ -9844,6 +9949,9 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
                          "the mode that makes the evidence about the code that ships.")
     # ⚠ DERIVED from `SHARD_FLAGS`, never typed twice — round 7 H1. The dict is the single
     # declaration; this loop and the mode check in `main` are its only two readers.
+    ap.add_argument("--anchors", metavar="ROOT", nargs="?", const=".",
+                    help="Resolve every mutation anchor in ROOT/scripts/mutations (default ROOT: .) and run "
+                         "nothing else: rc 0 all resolve once, 1 any does not, 2 CANNOT RUN (backlog #790).")
     ap.add_argument("--only", metavar="SCRIPT", action="append",
                     help="With --mutate: run only the mutations targeting SCRIPT, written as the "
                          "manifest's `file` (e.g. scripts/check-x.py; repeatable). "
@@ -9906,6 +10014,8 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
         return 2
     if a.self_test:
         return _self_test()
+    if a.anchors is not None:
+        return anchors_main(pathlib.Path(a.anchors))
     # ⛔ PLAN MODE IS RETIRED (2026-09-08). Decided by the user after four adversarial review
     # rounds established that nothing exercises it: 0 of 92 plans and 0 of 93 specs on disk
     # reach the file path, and CI invokes this script only as `--mutate .` and `--self-test`.

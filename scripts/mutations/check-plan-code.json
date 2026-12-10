@@ -5141,5 +5141,17 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["            elif _cwhy:", "            elif False:"]],
     "expect": "⛔ #795: main() over a table UNDER THE FLOOR still CUTS by it — shard 1 of 2 ran [a, d], not round-robin's [a, c]; the PARTITION line says UNDER THE COVERAGE FLOOR and the annotation is on stdout"
+  },
+  {
+    "name": "backlog #790: --anchors drops its rc-1 return, so an unresolved anchor falls through to the all-clear",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        print(f\"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)\")\n        return 1\n", "        print(f\"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)\")\n"]],
+    "expect": "⭐ #790 2: an anchor that resolves NOWHERE -> rc 1, naming its manifest and its entry"
+  },
+  {
+    "name": "backlog #790: --anchors treats zero manifests as a pass",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["A resolve over nothing is not a pass.\", file=sys.stderr)\n        return 2\n", "A resolve over nothing is not a pass.\", file=sys.stderr)\n        return 0\n"]],
+    "expect": "#790 5: an EMPTY manifest directory -> rc 2: a resolve over nothing is not a pass"
   }
 ]

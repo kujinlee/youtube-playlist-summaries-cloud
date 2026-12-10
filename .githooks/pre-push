@@ -6,4 +6,19 @@
 # `scripts/check-plan-leak.py --pre-push`, which is tested there. git aborts the push on ANY non-zero exit,
 # so a crash of the checker blocks too. Escape: ALLOW_PLAN_LEAK=1 in the push's environment.
 here=$(cd "$(dirname "$0")/.." && pwd)
+# backlog #790: FIRST, every mutation anchor in the checkout being pushed must resolve exactly once
+# (`check-plan-code.py --anchors`, about a second, no suite run). Any non-zero blocks the push, a CANNOT RUN
+# included. ⚠ It reads the WORKING TREE of the checkout git runs this hook in, not the pushed commits: an
+# uncommitted fix can hide a committed unbound anchor (CI's W-1 step reads the commit). A checkout with no
+# `scripts/mutations/` has no anchors to resolve, so the step says so and steps aside — that is the
+# plan-leak suite's bare worlds, never this repository.
+top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+if [ -d "$top/scripts/mutations" ]; then
+  python3 "$here/scripts/check-plan-code.py" --anchors "$top" </dev/null >&2 || {
+    echo "pre-push: REFUSED — a mutation anchor does not resolve exactly once (backlog #790); re-bind it." >&2
+    exit 1
+  }
+else
+  echo "pre-push: no scripts/mutations/ in $top — no mutation anchors to resolve" >&2
+fi
 exec python3 "$here/scripts/check-plan-leak.py" --pre-push "$@"
