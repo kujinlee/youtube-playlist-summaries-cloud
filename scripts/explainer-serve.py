@@ -479,8 +479,7 @@ def register_pages(scripts: pathlib.Path = SCRIPTS) -> str | None:
 # a real file, as before: admitting "any directory" would let `docs` be declared and called covered. A directory
 # source's time is the newest of the directory itself (an ask added or removed) and its `*.md` children, one
 # level (an answer appended in place moves only the file) — see `source_mtime`.
-# backlog #901: the specs and plans, whose Status lines the goal tree's NEEDS YOU reads (one level, like its reader).
-DIR_SOURCES = frozenset({"docs/asks", "docs/superpowers/specs", "docs/superpowers/plans"})
+DIR_SOURCES = frozenset({"docs/asks"})
 
 
 def source_mtime(path: pathlib.Path, rel: str | None = None) -> tuple[int, str]:
