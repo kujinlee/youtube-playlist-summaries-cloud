@@ -2883,6 +2883,22 @@ EXPECTED_MUTATIONS = {
     # ignored; the clock-change refusal skipped on the machine-zone path (both killed by a child run under
     # TZ=America/Los_Angeles); a year the conversion cannot hold not refused first.
     "scripts/check-spend-log.py": 41,
+    # The page-type gate (backlog #479, comprehensibility suite plan Task 11). Pinned in the commit that creates it
+    # (25): at least one for each of the plan's rows 11.1-11.11, and one for each way an unread input or a skipped
+    # rule could count as a pass (undecodable bytes, a git failure, no page, an unexpected exception, no --base).
+    # ⟳ 2026-12-10 plan Task 12: 47 (25 + 22): at least one for each row 12.1-12.8, the rule's call site in the gate,
+    # and one for each unread input (a --built page absent or misnamed, the tree or backlog, a drawn number or node,
+    # goal-tree's own failed count, an absent read_open_rows).
+    # ⟳ 2026-12-10 its round-1 fold (X1-H1, CL1-M1, CL1-M2, CL1-L2, CL1-L3): 59 (47 + 12). ADDED: the section and the
+    # refresh button searched for as text; a class in capitals, written twice, on a self-closed tag, or only starting
+    # with the mark; unreadable tags taken as none; the legacy pages not judged; -BRIEF- in capitals; a link not
+    # refused, a link read as a page, a submodule not refused. Five re-anchored, one of them renamed.
+    # ⟳ 2026-12-10 its round-2 fold (X2-H1, X2-M1, X2-M2): 70 (59 + 11). ADDED: the parser asked where a section is; a
+    # section quoted in the goal tree taken as held; a class split at any Unicode space; a section tag cut at 4000
+    # characters, or at its first >; one that never ends, or holds ==, taken as read; a Unicode space left to
+    # html.parser; <sectionx, or a letter that folds to s, read as a section; <section/ not read. One re-anchored,
+    # two given their case's new name.
+    "scripts/check-page-types.py": 70,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

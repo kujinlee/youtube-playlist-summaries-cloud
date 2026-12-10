@@ -2727,6 +2727,15 @@ Plan `docs/superpowers/plans/2026-12-04-concurrency-capacity-gate.md`.
 - [ ] **S1b — GitHub's concurrency group behind the gate** (Tasks 10–12): Task 10 probe first.
   - S1b-2 (Task 12) BUILT 2026-12-07 on branch `build-811-s1b-t12`, not yet merged: the shared `ci-heavy` group in `ci.yml` (`cancel-in-progress: false`) and the cancelled-run OVER-CAPACITY line. Task 13 still to come — S1b stays unticked.
 
+## Comprehensibility suite — backlog #384 — anchor `comprehensibility-suite` — 🟡 THE PLAN'S FOUR SLICES BUILT 2026-12-10; backlog #384 stays open
+
+Plan `docs/superpowers/plans/2026-12-09-comprehensibility-suite.md`, spec
+`docs/superpowers/specs/2026-12-02-comprehensibility-suite-design.md`. What is left is listed in backlog #384's Status.
+
+- [x] **S1 — names and notes** (Tasks 1–3) and **S2 — NEEDS YOU in two groups** (Tasks 4–6, backlog #473): PR #729, `cb37d4c7`.
+- [x] **S3 — page types** (Tasks 7–10): the registry, the composer's type and default name, a walkthrough's approval state. PR #731.
+- [x] **S4 — the page-type gate** (Tasks 11–13, backlog #479): `scripts/check-page-types.py`, its CI steps, and the architecture review's *read the pages* items. Branch `comp-suite-s4-gate`, ticked in the slice's own pull request.
+
 ## Sequence & status
 **M1 → M2 → M3**, Parking Lot after. Within M1: 1.2 + 1.3 can proceed in parallel with 1.1; 1.4 needs all
 three. **M2 Sync is COMPLETE (PR #23 + #24, 2026-07-19).** **M1.1 is now DONE (2026-07-19).**

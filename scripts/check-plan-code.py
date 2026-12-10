@@ -6891,6 +6891,8 @@ def _self_test_body() -> int:
                                       "scripts/check-memory-shape.py",
                                       "scripts/check-merge-ready.py",
                                       "scripts/check-page-links.py",
+                                      # backlog #479: the page-type gate (comprehensibility suite, plan Task 11), with its manifest.
+                                      "scripts/check-page-types.py",
                                       "scripts/check-paid-caller-arrival.py",
                                       "scripts/check-plan-code.py",
                                       # ⟳ 2026-09-08: the plan-mode retirement's replacement

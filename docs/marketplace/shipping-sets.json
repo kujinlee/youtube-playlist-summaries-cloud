@@ -72,6 +72,7 @@
       "scripts/mutations/check-memory-shape.json",
       "scripts/mutations/check-merge-ready.json",
       "scripts/mutations/check-page-links.json",
+      "scripts/mutations/check-page-types.json",
       "scripts/mutations/check-paid-caller-arrival.json",
       "scripts/mutations/check-plan-code.json",
       "scripts/mutations/check-plan-file-tags.json",
@@ -141,7 +142,7 @@
       "scripts/mutations/sweep-red-alert.json",
       "scripts/mutations/transcript_browser.json"
      ],
-     "expected_count": 115
+     "expected_count": 116
     },
     "mutation-sweep-job": {
      "files": [
