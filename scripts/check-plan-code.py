@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 614 cases
+    python3 scripts/check-plan-code.py --self-test          # 627 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2314,8 +2314,9 @@ def anchors_main(root: pathlib.Path) -> int:
     No control run, no suite, no local-duration refusal — so it costs about a second and can sit in the fold
     gate list and in `.githooks/pre-push`, where `--mutate` (which reaches the same pass only after staging a
     tree) cannot. One line per unresolved anchor, prefixed by its manifest; rc 0 every anchor resolves exactly
-    once, rc 1 any does not (or a manifest `load_manifests` refuses), rc 2 CANNOT RUN: no manifest directory, no
-    manifest in it, or one that cannot be read. A resolve over nothing is never a pass.
+    once, rc 1 any does not (or a manifest `load_manifests` refuses, or a target cannot be read or decoded), rc 2
+    CANNOT RUN: no manifest directory, no manifest in it, or one that cannot be read. A resolve over nothing is
+    never a pass.
 
     What it does NOT check: `expect` and the counts against `EXPECTED_MUTATIONS` — the per-script sweep does.
     """
@@ -2333,17 +2334,29 @@ def anchors_main(root: pathlib.Path) -> int:
         print(f"CANNOT RUN — a manifest under {d} cannot be read: {exc}", file=sys.stderr)
         return 2
     texts: dict = {}
+    # ⛔ r1 X-H1: A TARGET THAT CANNOT BE READ IS A PROBLEM (rc 1), NEVER A SKIP. `anchor_problems` skips a `None`
+    # text ("refused by its own rule"), and in this command no such rule existed: a mode-000 or non-UTF-8 target
+    # printed the all-clear at rc 0. WHY rc 1 AND NOT rc 2 — it matches the mutation harness on the SAME target,
+    # measured: `--mutate` over a mode-000 target refuses at rc 1 (`mutate_delivered`'s home-escape loop: "CANNOT
+    # RUN — unreadable", a drift problem), and over a non-UTF-8 one it raises UnicodeDecodeError out of that loop,
+    # rc 1. Either way the run is refused, and the fix is the manifest's subject (its mode, or its bytes), which
+    # its owner makes — the same owner and the same rc as an anchor that matches nothing. rc 2 stays for what
+    # leaves this check NOTHING to resolve: no manifest directory, none in it, or a manifest it cannot read.
+    unreadable: dict = {}
 
     def _read(target: str):
         if target not in texts:
             try:
                 texts[target] = (root / target).read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
+            except (OSError, UnicodeDecodeError) as exc:
                 texts[target] = None
+                unreadable[target] = f"{type(exc).__name__}: {exc}"
         return texts[target]
     bad = list(problems)
     for m in muts:   # `load_manifests` guarantees file == scripts/<manifest stem>.py
         bad += [f"{pathlib.Path(m['file']).stem}.json: {p}" for p in anchor_problems([m], _read)]
+    bad += [f"{pathlib.Path(t).stem}.json: target {t} cannot be read ({why}), so its anchors were NOT resolved — "
+            f"the mutation harness refuses it too" for t, why in sorted(unreadable.items())]
     if bad:
         print("\n".join(bad))
         print(f"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)")
@@ -2351,6 +2364,49 @@ def anchors_main(root: pathlib.Path) -> int:
     print(f"anchors: every mutation anchor resolves exactly once — {len(files)} manifests, "
           f"{len(muts)} entries read under {root}")
     return 0
+
+
+ANCHORS_JOB = "verify"
+ANCHORS_RUN = "python3 scripts/check-plan-code.py --anchors"
+
+
+def _gates_for_pr():
+    """`gates-for-pr.py`, loaded by path once. Its `step_keys`, over `check-python-pin.py`'s `job_blocks` and
+    `_steps` (which it loads as `_pin()`), is the reader this repository already derives `verify`'s gate set
+    with — so the W-1 pin reads ci.yml the same way, never with a second parser (backlog #790 r1 X-M3)."""
+    name = "_cpc_gates_for_pr"
+    if name not in sys.modules:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(name, pathlib.Path(__file__).with_name("gates-for-pr.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
+
+
+def anchors_ci_problems(ci_text: str) -> list[str]:
+    """PURE over `ci_text` (the readers are loaded, not passed). What keeps CI's W-1 step (backlog #790) from
+    gating every push: `[]` when the `verify` job has exactly ONE step running `--anchors`, whose `run:` is
+    exactly `ANCHORS_RUN` (no `|| true`, no block scalar), with no `if:` and no `continue-on-error:`, and the job
+    itself carries neither. r1 X-M3: the old pin grepped for the `run:` line anywhere in the file, so the step
+    moved into `mutation-sweep` (skipped on master pushes), `if: false` or `continue-on-error: true` stayed green.
+    A shape the reader does not know is a problem, never a pass."""
+    g = _gates_for_pr()
+    pin = g._pin()
+    blocks = pin.job_blocks(ci_text)
+    if ANCHORS_JOB not in blocks:
+        return [f"ci.yml has no `{ANCHORS_JOB}` job"]
+    body = blocks[ANCHORS_JOB]
+    out = [f"the `{ANCHORS_JOB}` job itself carries `{ln.strip()}`, so the step can be skipped or made non-fatal"
+           for ln in body.split("\n") if re.match(r"^    (if|continue-on-error)\s*:", ln)]
+    steps = [g.step_keys(st) for st in pin._steps(body) if "--anchors" in "\n".join(st.body)]
+    if len(steps) != 1:
+        return out + [f"the `{ANCHORS_JOB}` job has {len(steps)} steps naming `--anchors`, not one"]
+    keys = steps[0]
+    if keys.get("run") != ANCHORS_RUN:
+        out.append(f"the step's `run:` is {keys.get('run')!r}, not exactly {ANCHORS_RUN!r}")
+    out += [f"the step carries `{k}: {keys[k]}`" for k in ("if", "continue-on-error") if k in keys]
+    return out
 
 
 def manifest_counts(muts: list) -> dict:
@@ -9917,13 +9973,129 @@ def _self_test_body() -> int:
         _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(_td, {}, {})))
         case("#790 5: an EMPTY manifest directory -> rc 2: a resolve over nothing is not a pass",
              (_rc, "CANNOT RUN" in _out), (2, True))
+    # ── r1 X-H1: a target the check cannot read or decode is a PROBLEM (rc 1), never skipped into the all-clear.
+    # Each anchor here WOULD resolve if the text were read, so only the unreadable rule can make the run red.
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
+        (_r / "scripts" / "am.py").write_bytes(b"def f():\n    return 1\n# \xff\n")
+        _rc, _out = _anchors_run(lambda: anchors_main(_r))
+        case("⭐ #790 r1 X-H1: a target that is NOT UTF-8 -> rc 1, naming it as unread; never the all-clear",
+             (_rc, "cannot be read" in _out, "UnicodeDecodeError" in _out, "resolves exactly once" in _out),
+             (1, True, True, False))
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
+        (_r / "scripts" / "am.py").chmod(0)
+        try:
+            _rc, _out = _anchors_run(lambda: anchors_main(_r))
+        finally:
+            (_r / "scripts" / "am.py").chmod(0o644)
+        _is_root = hasattr(os, "geteuid") and os.geteuid() == 0   # root reads a mode-000 file: the anchor resolves
+        case("⭐ #790 r1 X-H1: a target with mode 000 -> rc 1, naming it as unread (as root it reads, and passes)",
+             (_rc, "cannot be read" in _out), (0, False) if _is_root else (1, True))
+    # ── r1 CL-L2: what `load_manifests` refuses reaches the verdict, and an unreadable manifest is CANNOT RUN ──
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"},
+                            {"am": _anc_entry("am", "am returns two", "return 1"),
+                             "gone": _anc_entry("gone", "gone returns two", "return 1")})
+        _rc, _out = _anchors_run(lambda: anchors_main(_r))
+        case("#790 r1 CL-L2: a manifest whose target does NOT EXIST -> rc 1, naming it (load_manifests' problem)",
+             (_rc, "gone.json: target scripts/gone.py does not exist" in _out), (1, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
+        (_r / MANIFEST_DIR / "am.json").write_bytes(b"[\xff]")
+        _rc, _out = _anchors_run(lambda: anchors_main(_r))
+        case("#790 r1 CL-L2: a manifest that is NOT UTF-8 -> rc 2, CANNOT RUN: there is no anchor list to resolve",
+             (_rc, "CANNOT RUN" in _out, "cannot be read" in _out), (2, True, True))
+    # ── r1 CL-L3: `--anchors` runs on its own; with `--mutate` or `--only` it is refused, never silently the winner
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
+        _got = []
+        for _argv in (["--anchors", str(_r), "--mutate", str(_r)], ["--anchors", str(_r), "--only", "scripts/am.py"]):
+            _rc, _out = _anchors_run(lambda: main(_argv))
+            _got.append((_rc, "runs on its own" in _out, "resolves exactly once" in _out))
+        case("#790 r1 CL-L3: --anchors with --mutate, and with --only -> rc 2 and a message; nothing resolved",
+             _got, [(2, True, False), (2, True, False)])
+
+    # ── r1 X-M3, CI side: W-1 read STRUCTURALLY (`anchors_ci_problems`, gates-for-pr's reader), the real file and
+    # one fixture per clause. Each fixture is the real file with ONE change; a change that no longer applies
+    # leaves the fixture equal to the real file, and the case goes red on `changed`, never vacuous.
     _repo790 = pathlib.Path(__file__).resolve().parent.parent
-    case("#790 W-1: ci.yml's verify job runs `python3 scripts/check-plan-code.py --anchors`",
-         "\n        run: python3 scripts/check-plan-code.py --anchors\n"
-         in (_repo790 / CI_WORKFLOW).read_text(encoding="utf-8"), True)
-    case("#790: .githooks/pre-push calls the anchors-only command before a push leaves",
-         "check-plan-code.py\" --anchors" in (_repo790 / ".githooks" / "pre-push").read_text(encoding="utf-8"),
-         True)
+    _ci790 = (_repo790 / CI_WORKFLOW).read_text(encoding="utf-8")
+    case("⭐ #790 W-1: the REAL ci.yml — verify runs exactly `--anchors`, unconditional and fatal",
+         anchors_ci_problems(_ci790), [])
+    _step790 = ("      - name: check-plan-code anchors (every manifest)\n"
+                f"        run: {ANCHORS_RUN}\n")
+
+    def _ci_fx(_new):
+        return _ci790.replace(_step790, _new, 1)
+    _fx = {
+        "if": _ci_fx(_step790.replace("\n        run:", "\n        if: false\n        run:")),
+        "coe": _ci_fx(_step790.replace("\n        run:", "\n        continue-on-error: true\n        run:")),
+        "true": _ci_fx(_step790.replace("--anchors\n", "--anchors || true\n")),
+        "moved": _ci_fx("") + "\n" + _step790,   # out of verify, into the file's LAST job's steps
+    }
+    _ci_got = {_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx.items()}
+    case("#790 r1 X-M3: W-1 given `if: false` -> a problem naming it",
+         (_ci_got["if"][0], any("`if: false`" in _p for _p in _ci_got["if"][1])), (True, True))
+    case("#790 r1 X-M3: W-1 given `continue-on-error: true` -> a problem naming it",
+         (_ci_got["coe"][0], any("continue-on-error" in _p for _p in _ci_got["coe"][1])), (True, True))
+    case("#790 r1 X-M3: W-1's run made non-fatal (`|| true`) -> a problem: the run is not exactly ANCHORS_RUN",
+         (_ci_got["true"][0], any("not exactly" in _p for _p in _ci_got["true"][1])), (True, True))
+    case("#790 r1 X-M3: W-1 MOVED out of verify (its run line still in the file) -> a problem: verify has none",
+         (_ci_got["moved"][0], _ci_got["moved"][1]), (True, ["the `verify` job has 0 steps naming `--anchors`, not one"]))
+
+    # ── r1 X-M3 + X-H2, hook side: the REAL `.githooks/pre-push`, run as git runs it (argv remote url, stdin the ref
+    # lines), against temporary git repositories. ALLOW_PLAN_LEAK=1 steps its plan-leak half aside, so each rc is
+    # the anchors half's. `here` is this file's own checkout, so the checker it runs is the one under test.
+    _git_env = {_k: _v for _k, _v in os.environ.items() if not _k.startswith("GIT_")}
+    _git_env["ALLOW_PLAN_LEAK"] = "1"
+
+    def _hook790(_cwd, **_extra):
+        _p = subprocess.run(["bash", str(_repo790 / ".githooks" / "pre-push"), "origin", "unused"], cwd=_cwd,
+                            env={**_git_env, **_extra}, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            timeout=60)
+        return _p.returncode, _p.stdout + _p.stderr
+
+    def _git790(*_args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *_args], env=_git_env,
+                       check=True, capture_output=True, timeout=60)
+
+    def _hook_world(_td, _find):
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", _find)})
+        _git790("init", "-q", str(_r))
+        return _r
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _hook_world(_td, "return 9")
+        _rc_in = _hook790(_r)
+        _rc_out = _hook790(_td, GIT_DIR=str(_r / ".git"))
+        case("⭐ #790 r1 X-M3: the REAL hook over a repo whose anchor resolves nowhere BLOCKS (rc != 0, REFUSED)",
+             (_rc_in[0] != 0, "REFUSED" in _rc_in[1]), (True, True))
+        case("⭐ #790 r1 X-H2: ...and still blocks for `git --git-dir=… push` run from OUTSIDE the tree",
+             (_rc_out[0] != 0, "REFUSED" in _rc_out[1]), (True, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _hook_world(_td, "return 1")
+        case("#790 r1 X-M3: the REAL hook over a repo whose every anchor resolves once lets the push go (rc 0)",
+             _hook790(_r)[0], 0)
+        (_r / MANIFEST_DIR / "am.json").unlink()
+        (_r / MANIFEST_DIR).rmdir()
+        _rc, _out = _hook790(_r)
+        case("⛔ #790 r1 X-H2: the REAL hook over this repository's feature with NO scripts/mutations/ REFUSES, never "
+             "steps aside", (_rc != 0, "CANNOT RUN" in _out, "REFUSED" in _out), (True, True, True))
+    with tempfile.TemporaryDirectory() as _td:
+        # A LINKED worktree whose anchors resolve, beside a main checkout whose anchor does not, pushed with
+        # `--git-dir` from a third directory: rc 0 only if the hook read the worktree, not the cwd or the main tree.
+        _r = _hook_world(_td, "return 1")
+        _git790("-C", str(_r), "add", "-A")
+        _git790("-C", str(_r), "commit", "-q", "-m", "w")
+        _git790("-C", str(_r), "worktree", "add", "-q", str(pathlib.Path(_td) / "wt"))
+        (_r / "scripts" / "am.py").write_text("def f():\n    return 3\n", encoding="utf-8")
+        _wgd = pathlib.Path(_td) / "r" / ".git" / "worktrees" / "wt"
+        _out_dir = pathlib.Path(_td) / "elsewhere"
+        _out_dir.mkdir()
+        _rc_wt = _hook790(_out_dir, GIT_DIR=str(_wgd))
+        _rc_main = _hook790(_out_dir, GIT_DIR=str(_r / ".git"))
+        case("#790 r1 X-H2: --git-dir of a LINKED worktree from outside reads THAT worktree (rc 0), the main one "
+             "still blocks", (_rc_wt[0], _rc_main[0] != 0), (0, True))
 
     _self_test_early_stop(case)   # backlog #481, plan Task 2
     print(f"\n{ok}/{ok+fail} passed")
@@ -10015,6 +10187,19 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
     if a.self_test:
         return _self_test()
     if a.anchors is not None:
+        # backlog #790 r1 CL-L3: `--anchors` is a mode of its own. Combined with another it used to WIN in silence —
+        # `--mutate . --anchors` resolved anchors, mutated nothing and exited 0 — so a combination is refused.
+        # `--self-test` is not listed: it is dispatched above, first, as for every other flag, and backlog #481's
+        # `stop_routing` reads that dispatch only in its plain form, so `a.self_test` is read nowhere else.
+        _with = [_f for _f, _v in (("--mutate", a.mutate), ("--only", a.only), ("--seeds", a.seeds),
+                                   ("--event", a.event), ("--changed", a.changed), ("--sample-key", a.sample_key),
+                                   ("--record", a.record), ("--allow-long-local", a.allow_long_local),
+                                   ("--evidence", a.evidence), ("--verify-evidence", a.verify_evidence),
+                                   ("--compare", a.compare), ("a plan path", a.plan)) if _v]
+        if _with:
+            print(f"CANNOT RUN — --anchors runs on its own; it was given with {', '.join(_with)}. "
+                  f"NOTHING WAS RESOLVED.", file=sys.stderr)
+            return 2
         return anchors_main(pathlib.Path(a.anchors))
     # ⛔ PLAN MODE IS RETIRED (2026-09-08). Decided by the user after four adversarial review
     # rounds established that nothing exercises it: 0 of 92 plans and 0 of 93 specs on disk

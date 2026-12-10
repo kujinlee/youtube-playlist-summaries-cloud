@@ -161,7 +161,11 @@ something, and the table is the reason this is a condition and not a preference:
    manifest in about a second, runs no suite, and exits 1 naming the manifest and entry of any anchor
    that matches 0 or 2+ times (2, CANNOT RUN, when it reads no manifest). `.githooks/pre-push` runs it
    over the checkout being pushed, and CI's `verify` job runs it on every push. ⚠ The hook reads the
-   working tree, not the pushed commits; CI reads the commit.
+   working tree, not the pushed commits; CI reads the commit. Both directions: an uncommitted fix can
+   hide a committed unbound anchor (CI catches it), and an uncommitted manifest or target edit that does
+   not resolve yet BLOCKS a push of commits that are clean. Remedy: commit the work in progress (or set it
+   aside as a temporary WIP commit on another branch), push, then restore it. `ALLOW_PLAN_LEAK=1` does
+   NOT skip this step. A tree with no `scripts/mutations/` is REFUSED, never stepped around.
 5. **The next round goes to Codex**, the half that did not author the fold — the coordinator IS
    the Claude side, so a Claude half reviewing a coordinator fold is not the independent reader
    the alternation rule exists to supply.
