@@ -3272,9 +3272,13 @@ def _self_test_body() -> int:
             (_rpt1.returncode, "started_at" in _vpt1, "ended_at" in _vpt1,
              str(_vpt1.get("started_at")) <= str(_vpt1.get("ended_at"))),
             (0, True, True, True))
-        # Two candidates, no --model: the first fails AFTER a 1 s sleep (so the second call starts in
-        # a later second than any start taken before the first), the second succeeds. The stub logs
-        # each call's own start and end, so the span can be compared with the calls it must cover.
+        # Two candidates, no --model: the first fails, the second succeeds. EACH call sleeps past the
+        # next second boundary before it ends (r1 CL-M1: only the first did, so an `ended_at` taken
+        # before the LAST call, or after only the first, still equalled the second's end, and both
+        # mutants passed). So the second call starts in a later second than any stamp taken before the
+        # first ends, and ends in a later second than any stamp taken before it starts. The boundary,
+        # not a fixed second: the same separation for 0.05-1.05 s of sleep a call instead of 1 s. The
+        # stub logs each call's own start and end, so the span can be compared with the calls it covers.
         _hpt = os.path.join(td3, "home-pt")
         os.makedirs(os.path.join(_hpt, ".codex"))
         with open(os.path.join(_hpt, ".codex", "models_cache.json"), "w", encoding="utf-8") as f:
@@ -3284,13 +3288,21 @@ def _self_test_body() -> int:
         _binpt = os.path.join(td3, "bin-pt")
         os.makedirs(_binpt)
         with open(os.path.join(_binpt, "codex"), "w", encoding="utf-8") as f:
-            f.write('#!/bin/sh\no=""; m=""; prev=""\nfor a in "$@"; do [ "$prev" = "-o" ] && o="$a"; '
-                    '[ "$prev" = "-m" ] && m="$a"; prev="$a"; done\n'
-                    'echo "$m start $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$CR_LOG"\n'
-                    'if [ "$m" = "pt-first" ]; then sleep 1; '
-                    'echo "$m end $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$CR_LOG"; exit 1; fi\n'
-                    'printf "%s\\n" "$CR_REVIEW" > "$o"\n'
-                    'echo "$m end $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$CR_LOG"\nexit 0\n')
+            f.write(f"#!{sys.executable}\n"
+                    "import os, sys, time\n"
+                    "a = sys.argv[1:]\n"
+                    "o = a[a.index('-o') + 1] if '-o' in a else ''\n"
+                    "m = a[a.index('-m') + 1] if '-m' in a else '-'\n"
+                    "def log(what, t):\n"
+                    "    with open(os.environ['CR_LOG'], 'a') as f:\n"
+                    "        f.write(m + ' ' + what + ' ' + time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t)) + '\\n')\n"
+                    "t = time.time()\n"
+                    "log('start', t)\n"
+                    "time.sleep(max(0.0, int(t) + 1.05 - time.time()))   # past the next second boundary\n"
+                    "if m != 'pt-first':\n"
+                    "    open(o, 'w').write(os.environ['CR_REVIEW'] + '\\n')\n"
+                    "log('end', time.time())\n"
+                    "sys.exit(1 if m == 'pt-first' else 0)\n")
         os.chmod(os.path.join(_binpt, "codex"), 0o755)
         _logpt = os.path.join(td3, "pt-calls.log")
         _rpt2 = subprocess.run(
@@ -3307,13 +3319,17 @@ def _self_test_body() -> int:
         _vpt2 = _verdict_at("pt-r2-codex.verdict.json")
         # A missing field compares as failing both ways: "~" sorts after every digit, "" before.
         _s2, _e2 = _vpt2.get("started_at") or "~", _vpt2.get("ended_at") or ""
+        # The stub's own separation is asserted too (the second call ended in a later second than it
+        # started), so a stub that stopped sleeping reds here instead of letting the span pass vacuously.
         chk("⭐ P-T the span covers every candidate model: started before the first run_codex call, "
             "ended after the second",
             (_rpt2.returncode, _vpt2.get("model"), len(_vpt2.get("attempts") or []),
+             _calls.get(("pt-second", "start"), "~") < _calls.get(("pt-second", "end"), ""),
              _s2 <= _calls.get(("pt-first", "start"), ""),
              _s2 < _calls.get(("pt-second", "start"), ""),
+             _e2 > _calls.get(("pt-second", "start"), "~"),
              _e2 >= _calls.get(("pt-second", "end"), "~")),
-            (0, "pt-second", 2, True, True, True))
+            (0, "pt-second", 2, True, True, True, True, True))
         chk("P-T both fields are UTC ISO 8601 to the second with a Z, in every run",
             [bool(_stamp_re.fullmatch(str(_v.get(_k)))) for _v in (_vpt1, _vpt2)
              for _k in ("started_at", "ended_at")], [True] * 4)

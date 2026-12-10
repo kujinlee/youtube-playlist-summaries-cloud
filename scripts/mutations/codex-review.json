@@ -1180,5 +1180,38 @@
       ]
     ],
     "expect": "⭐ P-T the span covers every candidate model: started before the first run_codex call, ended after the second"
+  },
+  {
+    "name": "P-T r1 CL-M1: ended_at is stamped BEFORE each run_codex call, so the span misses the last call",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, cwd=tree_at_dispatch)\n        span[\"ended_at\"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves\n",
+        "        span[\"ended_at\"] = utc_stamp()\n        code, stdout, message, timed_out = run_codex(slug, prompt, args.timeout, cwd=tree_at_dispatch)\n"
+      ]
+    ],
+    "expect": "⭐ P-T the span covers every candidate model: started before the first run_codex call, ended after the second"
+  },
+  {
+    "name": "P-T r1 CL-M1: ended_at is stamped after the FIRST candidate only",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "        span[\"ended_at\"] = utc_stamp()   # after each call, so after the LAST one when the loop leaves\n",
+        "        if span[\"ended_at\"] is None:\n            span[\"ended_at\"] = utc_stamp()\n"
+      ]
+    ],
+    "expect": "⭐ P-T the span covers every candidate model: started before the first run_codex call, ended after the second"
+  },
+  {
+    "name": "P-T r1 CL-L2: verdict_record writes ended_at's value under started_at",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "        rec[\"started_at\"] = started_at\n",
+        "        rec[\"started_at\"] = ended_at\n"
+      ]
+    ],
+    "expect": "P-T verdict_record writes each passed value under its own key, unchanged"
   }
 ]

@@ -1498,7 +1498,11 @@ EXPECTED_MUTATIONS = {
     #   ⟳ backlog #793: 95 -> 95 — the narrowed private copy LEFT with the copy (the shape is check-review-rounds'
     #   now, and its narrowing is that file's mutation); one new: the suggested name sliced from the basename again.
     #   ⟳ #793 r1 L-b: 95 -> 96 — an unwritable verdict after a FILED review told to re-run (rc-0 branch dropped).
-    "scripts/codex-review.py": 101,
+    #   ⟳ wave 2 P-T (verdict started_at/ended_at): 96 -> 101 — main's call drops both, keys written when not passed,
+    #   started_at defaulted to the clock, taken before the refusal checks, re-taken per candidate.
+    #   ⟳ P-T r1 (CL-M1, CL-L2): 101 -> 104 — ended_at stamped before each run_codex call, after the first candidate
+    #   only; ended_at's value written under started_at.
+    "scripts/codex-review.py": 104,
     # ⟳ new (review-round cap, 2026-10-31): a Claude half's verdict — one entry per refusal, plus the
     # three fields a consumer reads (gate_ran, the full head, the clean overlay). ⟳ PR #457 r2: 19 -> 21,
     # the fixed-position reads (the `\n` split, the unstripped first line); seven retargeted.
