@@ -1179,8 +1179,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    hunts = itertools.accumulate(not r.get(\"recheck\") for r in rounds)",
-        "    hunts = [sum(not r.get(\"recheck\") for r in rounds)] * len(rounds)"
+        "    return [round_blocker(r, n) for r, n in zip(rounds, hunts)]",
+        "    return [round_blocker(r, n) for r, n in zip(rounds, [*hunts][-1:] * len(rounds))]"
       ]
     ],
     "expect": [
