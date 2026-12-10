@@ -2,16 +2,22 @@
 """The publishability scan (marketplace-inventory plan, Tasks 8-12; spec §5): for every component of the map,
 what in its shipping set couples it to this repository.
 
-    python3 scripts/check-publishability.py --self-test  # 178 cases
+    python3 scripts/check-publishability.py --self-test  # 190 cases
     python3 scripts/check-publishability.py [--map P] [--sets P] [--out P]
 
 It EVALUATES and never repairs: no file of a component is written. One line per component is printed, then a
 summary line; `--out P` also writes the report as JSON. rc 0 when every component was scanned, rc 2 (CANNOT RUN)
 when any was not: a component that could not be scanned has NO score, and a missing score is never a clean one.
 
-THE REPORT is `{"measured_at": <commit>, "components": {id: entry}}`. A scanned entry is
+THE REPORT is `{"measured_at": <commit>, "components": {id: entry}, "tool_list": age}`. A scanned entry is
 `{"status": "scanned", "findings": [...], "mentions": [...]}`; one that could not be scanned is
 `{"status": "CANNOT RUN", "why": <reason>}` and nothing else, so no reader can take an absent list for zero.
+
+THE AGE OF THE TOOL LIST detector 4 reads (backlog #895): its `claude --version` header is compared with the
+installed `claude`, and `tool_list` records `current`, `stale` or `not checked`. `stale` prints a WARNING. No
+usable answer from `claude`, or a list without exactly one such header above its names, prints NOT CHECKED. Neither
+changes the rc. `claude` releases often and CI's runner has none, so a refusal would stop scans whose findings are
+sound; what is never done is to call such a list current.
 
 THE FILE SET of a component (`resolve`) is what the map lists, with every symlink resolved: a directory entry is
 the tracked files under the REAL directory, so a set reached through `.claude/skills/x -> .agents/skills/x` is
@@ -71,6 +77,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -942,6 +949,11 @@ def _self_test_and_docs(files: list, base: Path, roles) -> list:
     return out
 
 
+def _names_a_tool(line: str) -> bool:
+    """Whether a line of the list at `TOOLS` is a tool name: it is not blank and does not start with `#`."""
+    return bool(line.strip()) and not line.startswith("#")
+
+
 def harness_tools(root: Path = REPO) -> frozenset:
     """The harness tool names detector 4 reports: the hand-written list at `TOOLS`, one name per line under `#`
     header lines. A list with no date or no `claude --version` header is of unknown age and is CANNOT RUN, and
@@ -956,10 +968,68 @@ def harness_tools(root: Path = REPO) -> frozenset:
             and any(re.match(r"#\s*claude --version:\s*\d+\.\d+", ln) for ln in head)):
         raise CannotRun(f"{TOOLS} has no date or no `claude --version` header: a tool list of unknown age is "
                         f"not read")
-    names = frozenset(ln.strip() for ln in lines if ln.strip() and not ln.startswith("#"))
+    names = frozenset(ln.strip() for ln in lines if _names_a_tool(ln))
     if not names:
         raise CannotRun(f"{TOOLS} names no tool")
     return names
+
+
+# Every part has a length limit, so a line that prints a version stays short.
+VERSION_RE = re.compile(r"([0-9]{1,9}(?:\.[0-9]{1,9}){2}(?:[-+][0-9A-Za-z.+-]{1,64})?)(?: \(Claude Code\))?")
+VERSION_LINE_RE = re.compile(r"claude\s+--version\s*:", re.I)      # looser than the header, to see a second one
+ASK_LIMIT = 20      # seconds `claude --version` may take
+
+
+def listed_version(root: Path = REPO) -> tuple[str, str]:
+    """`(the text of the tool list's `claude --version` header, "")`, or `("", why no header counts)`. It counts when
+    it is the file's only `claude --version:` line, in any spelling `VERSION_LINE_RE` finds, and stands above the
+    first tool name. BOUND: a version stated in another form (with no colon, or in a `source` note) is not seen."""
+    lines = (Path(root) / TOOLS).read_text().splitlines()
+    at = [i for i, ln in enumerate(lines) if VERSION_LINE_RE.search(ln)]
+    if len(at) != 1:
+        return "", f"it has {len(at) or 'no'} `claude --version:` line" + ("s, not one" if at else "")
+    header = re.match(r"#[ \t]*claude --version:(.*)", lines[at[0]])
+    if header is None or any(_names_a_tool(ln) for ln in lines[:at[0]]):
+        return "", "its `claude --version:` line is not a header above the first tool name"
+    return header.group(1), ""
+
+
+def installed_claude(limit: float = ASK_LIMIT) -> tuple[str, str]:
+    """`(what the installed claude --version printed, "")`, or `("", why there is no answer)`.
+    BOUND: the wait is limited, the size of the output is not: the program asked is the user's own `claude`."""
+    try:
+        r = subprocess.run(["claude", "--version"], stdin=subprocess.DEVNULL, capture_output=True, timeout=limit)
+    except FileNotFoundError:
+        return "", "no `claude` on PATH could be started (it, or the interpreter it names, is missing)"
+    except subprocess.TimeoutExpired:
+        return "", f"`claude --version` did not finish in {limit} s"
+    except OSError as e:
+        return "", f"`claude --version` could not be run: {e}"
+    if r.returncode != 0:
+        return "", f"`claude --version` exited {r.returncode}"
+    return r.stdout.decode(errors="replace"), ""
+
+
+def tool_list_age(listed: str, installed: str) -> dict:
+    """The tool list's header text against the output of `claude --version`: `{"status", "listed", "installed"}`.
+    A text that is not exactly one version is None, and then the status is `not checked`, never `current`."""
+    a, b = (m.group(1) if m else None for m in (VERSION_RE.fullmatch(t.strip()) for t in (listed, installed)))
+    status = "not checked" if a is None or b is None else "current" if a == b else "stale"
+    return {"status": status, "listed": a, "installed": b}
+
+
+def age_lines(age: dict, why: str) -> list[str]:
+    """What the CLI prints for `age`: nothing when current, else one line. `why` is the reason from
+    `listed_version` or `installed_claude`, "" when both gave a text."""
+    if age["status"] == "current":
+        return []
+    if age["status"] == "stale":
+        return [f"WARNING: {TOOLS} was taken from claude {age['listed']} and claude {age['installed']} is installed: "
+                f"a tool added since is not reported by detector 4. To refresh: replace its names with the tool list "
+                f"of a session on {age['installed']}, then its `date`, `claude --version` and `source` headers"]
+    why = why or ("its `claude --version` header is not one version" if age["listed"] is None else
+                  "`claude --version` printed something that is not one version")
+    return [f"NOT CHECKED: whether {TOOLS} (claude {age['listed'] or 'version unreadable'}) matches the installed claude: {why}"]
 
 
 GUARD_RE = re.compile(r"(?<![\w/.-])check-[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])")     # bare: no directory before it
@@ -1316,17 +1386,22 @@ def main(argv=None, root: Path = REPO) -> int:
     except CannotRun as e:
         print(f"{CANNOT_RUN}: {e}")
         return 2
-    print("\n".join(render(report)))
+    (listed, unread), (installed, why) = listed_version(root), installed_claude()
+    report["tool_list"] = tool_list_age(listed, installed)
+    print("\n".join(render(report) + age_lines(report["tool_list"], unread or why)))
     if a.out:
         (root / a.out).write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     return 2 if any(e["status"] != SCANNED for e in report["components"].values()) else 0
 
 
 def _self_test() -> int:
-    """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382)."""
+    """The suite, inside `fixture_git.isolated()`: every `--self-test` runs isolated (backlog #382). A directory
+    holding a fake `claude` leads PATH throughout, so no case reads the one installed on this machine (#895)."""
     import fixture_git
-    with fixture_git.isolated():
-        return _self_test_body()
+    with fixture_git.isolated():                     # restores the whole environment, PATH included
+        fake = tempfile.mkdtemp(prefix="publishability-claude-")
+        os.environ["PATH"] = fake + os.pathsep + os.environ.get("PATH", os.defpath)
+        return _self_test_body(Path(fake) / "claude")
 
 
 def _raised(exc: BaseException) -> str:
@@ -1337,7 +1412,7 @@ def _raised(exc: BaseException) -> str:
     return fixture_git.raised(exc)
 
 
-def _self_test_body() -> int:
+def _self_test_body(claude: Path) -> int:
     import contextlib
     import inspect
     import io
@@ -1395,6 +1470,13 @@ def _self_test_body() -> int:
         if origin:
             subprocess.run(git + ["remote", "add", "origin", origin], check=True)
         return root
+
+    def fake_claude(body: str) -> None:
+        """Make the `claude` that leads PATH a shell script running `body`."""
+        claude.write_text("#!/bin/sh\n" + body + "\n")
+        claude.chmod(0o755)
+
+    fake_claude("echo '2.1.323 (Claude Code)'")      # the version `tool_list` names
 
     def comp(cid: str, files: list, package: str = "pk", roles=("entry-point",)) -> dict:
         return {"id": cid, "effort": 3, "roles": list(roles), "phase": "1", "package": package, "files": files}
@@ -1896,6 +1978,118 @@ def _self_test_body() -> int:
                   tools_refused("# date: 2026-11-17\n# claude --version: 2.1.323\n# TaskList\n\n",
                                 f"RAISED CannotRun: {TOOLS} names no tool")],
          [f"RAISED CannotRun: {TOOLS} cannot be read", f"RAISED CannotRun: {TOOLS} names no tool"])
+    # --- backlog #895: the list's `claude --version` header against the installed `claude` ---------------------
+    w_age = put(world({"scripts/safe.py": safe}), [comp("c", ["scripts/safe.py"], roles=("library",))],
+                {"c": ["scripts/safe.py"]})[0].parent
+
+    def aged(body: str, listed: str = "2.1.323", text: str = tool_list) -> tuple:
+        """The CLI with `body` as the installed `claude` and `listed` in the header of the tool list `text`: `(rc,
+        the lines after the summary, the report's tool_list)`."""
+        fake_claude(body)
+        (w_age / TOOLS).write_text(text.replace("2.1.323", listed))
+        try:
+            rc, lines = out(lambda: main(["--map", "map.json", "--sets", "sets.json", "--out", "age.json"],
+                                         root=w_age))
+        finally:
+            fake_claude("echo '2.1.323 (Claude Code)'")
+        return rc, lines[2:], json.loads((w_age / "age.json").read_text()).get("tool_list")
+
+    case("CLI: a tool list from another claude version is a WARNING naming both versions and the refresh, rc 0, "
+         "and the report says stale",
+         lambda: [(rc, [(ln.startswith("WARNING: "), "2.1.323" in ln, new in ln, "To refresh" in ln, TOOLS in ln)
+                        for ln in lines], rec and (rec["status"], rec["listed"], rec["installed"]))
+                  for new in ("2.1.340", "2.2.0")
+                  for rc, lines, rec in [aged(f"echo '{new} (Claude Code)'")]],
+         [(0, [(True,) * 5], ("stale", "2.1.323", new)) for new in ("2.1.340", "2.2.0")])
+    case("CLI: a tool list from the installed claude version prints no warning, and the report says current",
+         lambda: [aged(f"echo '{v} (Claude Code)'", v) for v in ("2.1.323", "3.0.1")],
+         [(0, [], {"status": "current", "listed": v, "installed": v}) for v in ("2.1.323", "3.0.1")])
+    case("CLI: no version from claude, or none in the header, is NOT CHECKED with its reason, rc 0, and the report "
+         "never says current",
+         lambda: [(rc, [(ln.split(": ")[0], ln.split(": ")[-1]) for ln in lines], rec) for rc, lines, rec in (
+             aged("echo '2.1.323 (Claude Code)'; exit 3"), aged("echo hello"), aged("echo 2.1.323", "2.1"))],
+         [(0, [("NOT CHECKED", why)], {"status": "not checked", "listed": a, "installed": b}) for why, a, b in (
+             ("`claude --version` exited 3", "2.1.323", None),
+             ("`claude --version` printed something that is not one version", "2.1.323", None),
+             ("its `claude --version` header is not one version", None, "2.1.323"))])
+    V323, V340 = "# claude --version: 2.1.323 (Claude Code)\n", "# claude --version: 2.1.340 (Claude Code)\n"
+    TWO, LATE = ("it has 2 `claude --version:` lines, not one",
+                 "its `claude --version:` line is not a header above the first tool name")
+    case("CLI: a tool list with two version headers, agreeing or not, or one below the first name, is NOT CHECKED "
+         "with that reason, rc 0",
+         lambda: [(rc, [(ln.split(": ")[0], ln.split(": ")[-1]) for ln in lines], rec) for rc, lines, rec in (
+             aged("echo 2.1.323", text="# date: 2026-11-17\n" + t) for t in (
+                 V323 + V323 + "TaskList\n", V323 + V340 + "TaskList\n", V340 + V323 + "TaskList\n",
+                 V323 + "TaskList\n" + V340, "TaskList\n" + V323 + "TaskCreate\n"))],
+         [(0, [("NOT CHECKED", why)], {"status": "not checked", "listed": None, "installed": "2.1.323"})
+          for why in (TWO, TWO, TWO, TWO, LATE)])
+
+    def header(text: str):
+        (w_age / TOOLS).write_text(text)
+        return listed_version(w_age)
+
+    case("the version header: one, on one line, above the first name, with notes and blank lines allowed",
+         lambda: [header(t) for t in (
+             V323 + "TaskList\n", "# a note on claude --version\n\n#\tclaude --version: 2.1.340\n\nTaskList\n",
+             "TaskList\n", "#\nclaude --version: 2.1.323\nTaskList\n", "#\n" + V323[2:] + V323 + "TaskList\n")]
+         + [listed_version(w_b)],                    # another tree, read while `w_age` holds two
+         [(" 2.1.323 (Claude Code)", ""), (" 2.1.340", ""), ("", "it has no `claude --version:` line"), ("", LATE),
+          ("", TWO), (" 2.1.323 (Claude Code)", "")])
+    case("the version header: a second version line in another spelling, or not a comment, still makes two",
+         lambda: [header(V323 + t) for t in (
+             "## claude --version: 2.1.340\nTaskList\n", "# Claude  --version : 2.1.340\nTaskList\n",
+             "# before: claude --version: 2.1.340\nTaskList\n", "TaskList\nclaude --version: 2.1.340\n")],
+         [("", TWO)] * 4)
+    case("a version: each number has at most 9 digits and the suffix at most 64 characters",
+         lambda: [tool_list_age(v, v)["status"] for v in (
+             "2.1.323-" + "a" * 64, "2.1.323-" + "a" * 65, "9" * 9 + ".1.323", "9" * 10 + ".1.323",
+             "2." + "9" * 9 + ".3", "2." + "9" * 10 + ".3", "2.1." + "9" * 9, "2.1." + "9" * 10)],
+         ["current", "not checked"] * 4)
+    case("the comparison: only two whole, equal versions are current; text around, a part of or beside a version "
+         "is not checked",
+         lambda: [age["status"] for age in (
+             tool_list_age("2.1.323", "2.1.323 (Claude Code)\n"), tool_list_age("2.1.32", "2.1.323"),
+             tool_list_age("2.1.323", "2.1.323-beta.1"),
+             tool_list_age("2.1.323", "2.1.323 (Claude Code)\nupdate available: 2.1.340"),
+             tool_list_age("2.1.323", "error near 2.1.323"), tool_list_age("2.1.323", ""),
+             tool_list_age("2.1", "2.1"), tool_list_age("", ""))],
+         ["current", "stale", "stale"] + ["not checked"] * 5)
+
+    def asked(body: str | None, ask=installed_claude, mode: int = 0o755, first: str = ""):
+        """`ask()` with `body` as `claude`, or with a PATH holding none. A `mode`, or a `first` line, that cannot be
+        run gets a PATH of that one directory, or the search would go on to this machine's `claude`."""
+        before = os.environ["PATH"]
+        fake_claude(body or "exit 0")
+        try:
+            if body is None:
+                os.environ["PATH"] = str(w_age / "scripts")
+            elif first or mode != 0o755:
+                claude.write_text((first or "#!/bin/sh") + "\n" + body + "\n")
+                claude.chmod(mode)
+                os.environ["PATH"] = str(claude.parent)
+            return ask()
+        finally:
+            os.environ["PATH"] = before
+            fake_claude("echo '2.1.323 (Claude Code)'")
+
+    GONE = "no `claude` on PATH could be started (it, or the interpreter it names, is missing)"
+    case("asking claude: its output on rc 0, and no output but a reason when it is absent or fails",
+         lambda: [asked("echo '9.8.7 (Claude Code)'"), asked(None), asked("echo 9.8.7; exit 3")],
+         [("9.8.7 (Claude Code)\n", ""), ("", GONE), ("", "`claude --version` exited 3")])
+    case("asking claude: one whose interpreter is missing is not said to be absent",
+         lambda: asked("echo 9.8.7", first="#!/nonexistent/node"), ("", GONE))
+    case("asking claude: one that may not be executed is a reason, not a crash",
+         lambda: [t[:len("`claude --version` could not be run")] for t in asked("echo 9.8.7", mode=0o644)],
+         ["", "`claude --version` could not be run"])
+    # The fake's own child outlives the kill and holds stdout open for 6 s; the answer must not wait for it.
+    def timed(ask) -> tuple:
+        t0 = time.monotonic()
+        return ask(), time.monotonic() - t0 < 5
+
+    case("asking claude: one that does not answer is given up at the limit, even when its child holds the output",
+         lambda: [asked("echo 2.1.323; sleep 6 & wait", ask) for ask in (
+             lambda: timed(lambda: installed_claude(0.5)), lambda: timed(lambda: installed_claude(0.25)))],
+         [(("", f"`claude --version` did not finish in {n} s"), True) for n in (0.5, 0.25)])
     case("the tool list is read from the file: a name it gains is found, and one it loses is not",
          lambda: [n for n in names(world({N: "Call `TaskList`, then `SessionStart`.\n", TOOLS: tool_list.replace(
              "TaskList", "SessionStart")}), {"n": [N]}, "n")],
