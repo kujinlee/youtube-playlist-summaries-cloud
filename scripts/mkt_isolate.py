@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 72 cases
+    python3 scripts/mkt_isolate.py --self-test  # 73 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -282,6 +282,10 @@ def preflight(world: World, port: int | None = None) -> list[str]:
         reasons.append(f"world bindir {world.bindir} is not a directory")
     reasons += measured(world)
     port = explainer_port(world.env) if port is None else port
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+        # backlog #789 (architecture review 2026-12-02 §4 S4): the socket raises on this one; a reason, never a raise.
+        reasons.append(f"port {port} is outside 1-65535")
+        return reasons
     with socket.socket() as s:
         s.settimeout(1.0)
         if s.connect_ex(("127.0.0.1", port)) == 0:
@@ -706,6 +710,10 @@ def _self_test_body() -> int:
             s.close()
     case("preflight refuses when the explainer port is already listening",
          listening, [True])
+    case("backlog #789: preflight returns a reason for a port outside 1-65535 (65536, 0, -1) — never a raise",
+         lambda: (lambda w: [[r for r in preflight(w, port=p) if "outside 1-65535" in r]
+                             for p in (65536, 0, -1)])(fresh()),
+         [[f"port {p} is outside 1-65535"] for p in (65536, 0, -1)])
 
     def repo_command():
         exe = next(p.name for p in sorted((REPO / "scripts").iterdir())

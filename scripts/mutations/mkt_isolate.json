@@ -592,5 +592,16 @@
    ]
   ],
   "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+ },
+ {
+  "name": "backlog #789: preflight lets a port outside 1-65535 reach the socket, which raises",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:\n",
+    "    if isinstance(port, bool) or not isinstance(port, int):\n"
+   ]
+  ],
+  "expect": "backlog #789: preflight returns a reason for a port outside 1-65535 (65536, 0, -1) — never a raise"
  }
 ]

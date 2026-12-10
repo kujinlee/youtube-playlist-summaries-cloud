@@ -379,7 +379,7 @@
     ],
     "expect": [
       "behaviour 9: a driver that skips --stop and says its wait succeeded is step 4 NOT MET from the outside check alone, naming pid and port; the server is gone when acceptance returns",
-      "behaviour 9 (stub): a pid alive after the driver is NOT MET from the outside check alone, and is gone when acceptance returns"
+      "backlog #789 case 9: _kill signals only a pid the instrument itself started — a live pid the subject NAMED (no event of it in the world's audit log) is step 4 NOT MET, said, and left unsignalled"
     ]
   },
   {
@@ -481,48 +481,29 @@
     "expect": "the base-prefix probe printing a path but exiting 1 is rc 2, CANNOT RUN — never a base_prefix (S7 r1, Claude L4)"
   },
   {
-    "name": "acceptance lets the map reader's CannotRun escape as a traceback (S7 r1, Codex H2)",
+    "name": "acceptance lets the map reader's CannotRun escape as a traceback (S7 r1, Codex H2; the conversion moved to wave1_tree's seam, backlog #789)",
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "OSError, *((_CSS.CannotRun,) if _CSS is not None else ())) as e:",
-        "OSError) as e:"
+        "    except (css.Refused, css.CannotRun) as e:",
+        "    except css.Refused as e:"
       ]
     ],
-    "expect": "acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no traceback (S7 r1, Codex H2)"
+    "expect": [
+      "backlog #789 case 1: wave1_tree converts the map reader's CannotRun to NotRun at the seam (an unreadable map) — no traceback",
+      "acceptance over a source tree that is not a git checkout is rc 2, CANNOT RUN naming git ls-files — no traceback (S7 r1, Codex H2)"
+    ]
   },
   {
     "name": "acceptance lets an OSError in the world escape as a traceback (S7 r1, Codex H2, Claude L5)",
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "iso.CannotRun, OSError, *(",
-        "iso.CannotRun, *("
+        "iso.CannotRun, OSError) as e:",
+        "iso.CannotRun) as e:"
       ]
     ],
     "expect": "an OSError from the world's setup is rc 2, CANNOT RUN naming it — no traceback (S7 r1, Codex H2, Claude L5)"
-  },
-  {
-    "name": "the refusal handler loads the map reader again, so a missing reader turns a refusal into a traceback (S7 r2, Codex M1)",
-    "file": "scripts/check-explain-wave1.py",
-    "edits": [
-      [
-        "*((_CSS.CannotRun,) if _CSS is not None else ()))",
-        "_css().CannotRun)"
-      ]
-    ],
-    "expect": "a refusal with the map reader missing is still rc 2 CANNOT RUN, never a traceback"
-  },
-  {
-    "name": "accept_main passes an out-of-range --port through to the socket (S7 r2, Codex M2)",
-    "file": "scripts/check-explain-wave1.py",
-    "edits": [
-      [
-        "    if port is not None and not 0 < port < 65536:",
-        "    if False:"
-      ]
-    ],
-    "expect": "accept_main: a --port outside 1-65535 is rc 2 before any world is built (Codex r2)"
   },
   {
     "name": "the RUNNER prints a raise with its got-delimiter unbroken, moving the harness's split (backlog #798 r1 M2)",
@@ -534,5 +515,115 @@
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+  },
+  {
+    "name": "backlog #789 case 2: a non-UTF-8 contract byte escapes the contract read as a traceback",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "except (OSError, UnicodeDecodeError, css.CannotRun) as e:",
+        "except (OSError, css.CannotRun) as e:"
+      ]
+    ],
+    "expect": "backlog #789 case 2: a contract holding a non-UTF-8 byte (0xFF) is step 5 NOT MET, saying it cannot be read — no traceback"
+  },
+  {
+    "name": "backlog #789 case 3: the pid --status printed is used unvalidated",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        pid = said_pid if _usable_pid(said_pid) else None\n",
+        "        pid = said_pid\n"
+      ]
+    ],
+    "expect": "backlog #789 case 3: a --status pid of 2**70 is step 4 NOT MET, naming it, and no signal is sent to it — no traceback"
+  },
+  {
+    "name": "backlog #789 case 3: a usable pid has no upper bound, so 2**70 reaches os.kill",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "not isinstance(pid, bool) and 1 < pid <= PID_MAX\n",
+        "not isinstance(pid, bool) and 1 < pid\n"
+      ]
+    ],
+    "expect": "backlog #789 case 3: a --status pid of 2**70 is step 4 NOT MET, naming it, and no signal is sent to it — no traceback"
+  },
+  {
+    "name": "backlog #789 case 4: drive.py's pages are used without checking they are a list of names",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "(isinstance(pages, list) and all(isinstance(p, str) for p in pages)\n                   and len(pages) == 1",
+        "(len(pages) == 1"
+      ]
+    ],
+    "expect": "backlog #789 case 4: drive.py saying pages [5], or pages {\"a\": 1}, is step 3 NOT MET; a record whose step is not a string is no record — no traceback"
+  },
+  {
+    "name": "backlog #789 case 4: a drive record's step is used as a key without checking it is a name",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "if isinstance(d, dict) and isinstance(d.get(\"step\"), str):",
+        "if isinstance(d, dict) and \"step\" in d:"
+      ]
+    ],
+    "expect": "backlog #789 case 4: drive.py saying pages [5], or pages {\"a\": 1}, is step 3 NOT MET; a record whose step is not a string is no record — no traceback"
+  },
+  {
+    "name": "backlog #789 case 6: the stand-in iso's names are not checked before the clause that reads iso.CannotRun",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    missing = [n for n in ISO_NAMES if not hasattr(iso, n)]\n",
+        "    missing = []\n"
+      ]
+    ],
+    "expect": "backlog #789 case 6: a stand-in iso with no CannotRun (and a bare object) is rc 2, a refusal naming each missing name — no traceback"
+  },
+  {
+    "name": "backlog #789 case 7: accept_main's not-a-number refusal goes back to stderr, a second channel",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        print(f\"CANNOT RUN: --port {opts['--port']!r} is not a number\")\n",
+        "        print(f\"CANNOT RUN: --port {opts['--port']!r} is not a number\", file=sys.stderr)\n"
+      ]
+    ],
+    "expect": "backlog #789 case 7: accept_main's refusals and acceptance's print on ONE channel, stdout — a --port that is no number, the usage, and port 7391"
+  },
+  {
+    "name": "backlog #789 case 9: _kill signals the pid the subject named, started here or not",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if ours:                    # never a pid the subject only named",
+        "        if True:                    # never a pid the subject only named"
+      ]
+    ],
+    "expect": "backlog #789 case 9: _kill signals only a pid the instrument itself started — a live pid the subject NAMED (no event of it in the world's audit log) is step 4 NOT MET, said, and left unsignalled"
+  },
+  {
+    "name": "backlog #789 case 9: a named pid left alive is not said to be left unsignalled",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            if _pid_alive(pid) and not ours:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "backlog #789 case 9: _kill signals only a pid the instrument itself started — a live pid the subject NAMED (no event of it in the world's audit log) is step 4 NOT MET, said, and left unsignalled"
+  },
+  {
+    "name": "backlog #789 case 9's other side: the server this run started is never recognised as ours, so it survives",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        ours = _started_here(world, pid, getattr(iso, \"AUDIT_LOG\", None))\n",
+        "        ours = False\n"
+      ]
+    ],
+    "expect": "behaviour 9: a driver that skips --stop and says its wait succeeded is step 4 NOT MET from the outside check alone, naming pid and port; the server is gone when acceptance returns"
   }
 ]

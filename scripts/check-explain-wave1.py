@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 134 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 141 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -179,8 +179,8 @@ def wave1_tree(src: Path, dst: Path, extra=(), drop=(), files=None) -> Path:
             raise NotRun(f"the map {MAP} declares no subset {SUBSET!r}")
         by_id = {c["id"]: c for c in m.components}
         rels = set().union(*(css.component_files(m, by_id[cid], src) for cid in m.subsets[SUBSET]["components"]))
-    except css.Refused as e:
-        raise NotRun(f"the map {MAP} is refused: {e}") from e
+    except (css.Refused, css.CannotRun) as e:     # backlog #789: BOTH become NotRun here, at the seam
+        raise NotRun(f"the map {MAP} is refused or cannot be read: {e}") from e
     return _copy(src, dst, (rels | set(extra)) - set(drop), files)
 
 
@@ -830,6 +830,36 @@ def _not_run_diff(out: str, names) -> tuple[list, list]:
     return missing, extra
 
 
+ISO_NAMES = ("build_world", "preflight", "run_isolated", "foreign_paths", "CannotRun", "ALWAYS")
+# The largest pid `os.kill` accepts (a C int): a pid the subject printed outside 2..PID_MAX is no pid (backlog #789).
+PID_MAX = 2 ** 31 - 1
+
+
+def _usable_pid(pid) -> bool:
+    return isinstance(pid, int) and not isinstance(pid, bool) and 1 < pid <= PID_MAX
+
+
+def _started_here(world, pid, log_name) -> bool:
+    """True when `pid` wrote an event to the world's audit log (`<world.hookdir>/<log_name>`, `iso.AUDIT_LOG`): a
+    process one of this run's own `run_isolated` calls started, or forked from one. A pid the subject only NAMED (a
+    stale pidfile, a reused pid) has no event there, and `_kill` is never sent to it (backlog #789, the plan's
+    choice). Bound: a pid that wrote an event, exited, and was reused within the run reads as started here. A world
+    with no audit log (a stand-in) starts nothing."""
+    hookdir = getattr(world, "hookdir", None)
+    if hookdir is None or not log_name or not _usable_pid(pid):
+        return False
+    try:
+        text = (Path(hookdir) / log_name).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    for raw in text.splitlines():
+        with contextlib.suppress(ValueError):
+            ev = json.loads(raw)
+            if isinstance(ev, dict) and ev.get("pid") == pid:
+                return True
+    return False
+
+
 def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isolate, find_port=None,
                timeout=900) -> Accepted:
     """The acceptance run (wave-1 plan Task 11; spec §6). `tree(dst)` writes the repository at `dst` and returns it;
@@ -843,6 +873,11 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         iso = load() if iso is None else iso
     except NotRun as e:
         return Accepted(2, [f"CANNOT RUN: {e}"], [])
+    # backlog #789 (review 2026-12-02 §4 S5): every name this run reads of `iso`, checked BEFORE the `try` whose
+    # except clause names `iso.CannotRun` — a stand-in lacking one is a refusal naming it, never an AttributeError.
+    missing = [n for n in ISO_NAMES if not hasattr(iso, n)]
+    if missing:
+        return Accepted(2, [f"CANNOT RUN: the isolation module lacks {', '.join(missing)}"], [])
 
     def step(n, name, observed, expected, ok, detail=(), word="rc"):
         say(f"STEP {n} {name}: {word} {observed} (expected {expected}) — {'MET' if ok else 'NOT MET'}")
@@ -850,7 +885,7 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         if not ok:
             not_met.append(n)
 
-    pid = None
+    pid, ours = None, False         # `ours`: the pid is one this run started (`_started_here`); only then is it killed
     try:
         port = (find_port or port_finder)() if port is None else port
         if port == LIVE_PORT:
@@ -895,16 +930,20 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         for l in r.stdout.splitlines():
             with contextlib.suppress(ValueError):
                 d = json.loads(l)
-                if isinstance(d, dict) and "step" in d:
+                if isinstance(d, dict) and isinstance(d.get("step"), str):     # backlog #789: a step is a name
                     said[d["step"]] = d
+        # What drive.py printed comes from inside the world: validated before use, anything else is NOT MET (#789).
         comp = said.get("compose", {})
         pages = comp.get("pages") or []
-        page_ok = len(pages) == 1 and (repo / PAGE_ROOT / pages[0]).is_file()
+        page_ok = (isinstance(pages, list) and all(isinstance(p, str) for p in pages)
+                   and len(pages) == 1 and (repo / PAGE_ROOT / pages[0]).is_file())
         step(3, "compose with --source the seed page", comp.get("rc"), 0, comp.get("rc") == 0 and page_ok,
              ([] if page_ok else [f"the page under {PAGE_ROOT}: {pages or 'none'}"])
              + ([f"tail: {_tail(comp.get('tail', ''))}"] if comp.get("rc") else [])
              + ([] if comp else [f"drive.py said nothing of the compose (rc {r.rc}): {_tail(r.stdout + r.stderr)}"]))
-        pid = said.get("status", {}).get("pid")
+        said_pid = said.get("status", {}).get("pid")
+        pid = said_pid if _usable_pid(said_pid) else None
+        ours = _started_here(world, pid, getattr(iso, "AUDIT_LOG", None))
         start, get, stop = said.get("start", {}), said.get("get", {}), said.get("stop", {})
         detail = []
         if start.get("rc") != 0:
@@ -913,17 +952,22 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
             detail.append(f"GET of the page: status {get.get('status')}")
         if not get.get("qbox"):
             detail.append('the page served holds no id="qbox"')
-        if not isinstance(pid, int):
+        if said_pid is None:
             detail.append("no server pid from --status")
+        elif pid is None:
+            detail.append(f"no usable server pid from --status: {said_pid!r}")
         if _pid_alive(pid) or socket_answers(port):       # from OUTSIDE the world: drive.py's own word is not read
             detail.append(f"server outlived the driver: pid {pid}, port {port}")
+            if _pid_alive(pid) and not ours:
+                detail.append(f"pid {pid} is not one this run started (no event of it in the world's audit log): "
+                              f"never signalled")
         step(4, "serve, GET, --stop", stop.get("rc"), 0, stop.get("rc") == 0 and not detail, detail)
 
         css = _css()
         try:
             text = (repo / CONTRACT).read_text(encoding="utf-8")
             resolved = css.exec_edges(repo, CONTRACT)
-        except (OSError, css.CannotRun) as e:
+        except (OSError, UnicodeDecodeError, css.CannotRun) as e:    # #789: an undecodable byte is NOT MET
             text, resolved = "", set()
             say(f"    the contract {CONTRACT} cannot be read: {e}")
         named = {os.path.normpath(m.group(1)) for m in css.EXEC_RE.finditer(text)}
@@ -955,15 +999,16 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         for label, rec in records:
             lines.extend(f"    unobservable ({label}): {u}" for u in rec.unobservable)
         lines.extend(ACCEPT_BOUNDS)
-    except (NotRun, iso.CannotRun, OSError, *((_CSS.CannotRun,) if _CSS is not None else ())) as e:
-        # The map reader's CannotRun is named only once it is loaded: loading it HERE could itself raise (Codex r2).
-        # A precondition, never a bug: a refusal of ours, of mkt_isolate, of the map reader (`component_files` ->
-        # `tracked()` outside a git checkout), or an I/O fault in the world. Anything else still crashes (Codex H2).
+    except (NotRun, iso.CannotRun, OSError) as e:
+        # A precondition, never a bug: a refusal of ours (the map reader's CannotRun included — `wave1_tree` converts
+        # it to NotRun at the seam, backlog #789), of mkt_isolate, or an I/O fault in the world. The clause loads
+        # nothing, so it cannot itself raise (Codex r2). Anything else still crashes (Codex H2).
         lines.append(f"CANNOT RUN: {type(e).__name__ + ': ' if isinstance(e, OSError) else ''}{e}")
         lines.extend(getattr(iso, "ALWAYS", ()))
         return Accepted(2, lines, records)
     finally:
-        _kill(pid)
+        if ours:                    # never a pid the subject only named (backlog #789)
+            _kill(pid)
     lines.extend(iso.ALWAYS)
     rc = 1 if not_met else 0
     lines.append(f"acceptance: rc {rc} — " + (f"NOT MET: step {', '.join(map(str, sorted(set(not_met))))}"
@@ -972,18 +1017,17 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
 
 
 def accept_main(argv) -> int:
-    """`--acceptance --world <dir> [--port <n>]`."""
+    """`--acceptance --world <dir> [--port <n>]`. Every refusal prints on stdout, where `acceptance` prints its own:
+    one channel holds both layers (backlog #789). The port's range is `mkt_isolate.preflight`'s alone — one bound,
+    one place; only the not-a-number refusal is here, which `preflight` cannot see."""
     opts = dict(zip(argv[::2], argv[1::2]))
     if len(argv) % 2 or set(opts) - {"--world", "--port"} or "--world" not in opts:
-        print(__doc__.strip().splitlines()[-1].strip(), file=sys.stderr)
+        print(__doc__.strip().splitlines()[-1].strip())
         return 2
     try:
         port = int(opts["--port"]) if "--port" in opts else None
     except ValueError:
-        print(f"CANNOT RUN: --port {opts['--port']!r} is not a number", file=sys.stderr)
-        return 2
-    if port is not None and not 0 < port < 65536:
-        print(f"CANNOT RUN: --port {port} is outside 1-65535", file=sys.stderr)
+        print(f"CANNOT RUN: --port {opts['--port']!r} is not a number")
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
     with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
@@ -1883,11 +1927,19 @@ def _self_test_body() -> int:
                  {"start": {"rc": 1}}, {"get": {"status": 500}}, {"get": {"qbox": False}}, {"stop": {"rc": 1}},
                  {"status": {"pid": None}}))], [(1, ["NOT MET"])] * 5)
         live = orphan()
-        case("behaviour 9 (stub): a pid alive after the driver is NOT MET from the outside check alone, and is gone "
-             "when acceptance returns",
-             lambda: (lambda g: (g.rc, [l.strip() for l in g.lines if "outlived" in l], _pid_alive(live)))(
-                 stub_run(Stub(drive={"status": {"pid": live}}), port=50998)[0]),
-             (1, [f"server outlived the driver: pid {live}, port 50998"], False))
+
+        def named_not_started():
+            try:
+                g = stub_run(Stub(drive={"status": {"pid": live}}), port=50998)[0]
+                return g.rc, [l.strip() for l in g.lines if "outlived" in l or "never signalled" in l], _pid_alive(live)
+            finally:
+                _kill(live)                 # the case's OWN orphan: this case started it, so this case reaps it
+        case("backlog #789 case 9: _kill signals only a pid the instrument itself started — a live pid the subject "
+             "NAMED (no event of it in the world's audit log) is step 4 NOT MET, said, and left unsignalled",
+             named_not_started,
+             (1, [f"server outlived the driver: pid {live}, port 50998",
+                  f"pid {live} is not one this run started (no event of it in the world's audit log): never "
+                  f"signalled"], True))
         case("step 5: a contract running a command the set lacks is NOT MET naming it; all present is MET (Codex)",
              lambda: [(g.rc, verdicts(g, 5), [l.strip() for l in g.lines if "does not resolve" in l]) for g in (
                  stub_run(tree=stub_tree(contract + "Then `sh scripts/never-shipped.sh`.\n"))[0],
@@ -1921,10 +1973,6 @@ def _self_test_body() -> int:
         case("accept_main: a missing --world, an odd argument and a --port that is no number are each rc 2",
              lambda: [_quiet(accept_main, a) for a in ([], ["--world"], ["--world", str(work), "--port", "x"])],
              [2, 2, 2])
-        case("accept_main: a --port outside 1-65535 is rc 2 before any world is built (Codex r2)",
-             lambda: [_quiet(accept_main, ["--world", str(work / f"bad-port-{a}"), "--port", a]) for a in ("65536", "-1")]
-             + [(work / "bad-port-65536").exists()],
-             [2, 2, False])
 
         def _refused_without_the_reader():
             # A refusal raised before the map reader is ever loaded must stay CANNOT RUN even when the reader is
@@ -1939,6 +1987,119 @@ def _self_test_body() -> int:
                 _CSS, SCRIPTS = saved
         case("a refusal with the map reader missing is still rc 2 CANNOT RUN, never a traceback",
              _refused_without_the_reader, (2, True))
+
+        # --- backlog #789: the seam, and the five constructed inputs of architecture review 2026-12-02 §4 ----------
+        def _io(fn, *a):
+            """(rc, stdout, stderr) of `fn(*a)`, each stream captured on its own."""
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = fn(*a)
+            return rc, out.getvalue(), err.getvalue()
+
+        def unreadable_map_src():
+            """A source tree whose map cannot be read (it is a directory): `load_map` raises the reader's CannotRun."""
+            src = work / "seam-nomap-src"
+            (src / MAP).mkdir(parents=True, exist_ok=True)
+            return src
+
+        def seam_1():
+            try:
+                wave1_tree(unreadable_map_src(), work / "seam-1")
+            except NotRun as e:
+                return "NotRun", "cannot read the map" in str(e)
+            return "returned", None
+        case("backlog #789 case 1: wave1_tree converts the map reader's CannotRun to NotRun at the seam (an unreadable "
+             "map) — no traceback", seam_1, ("NotRun", True))
+
+        def bad_contract(dst):
+            stub_tree()(dst)
+            (dst / CONTRACT).write_bytes(contract.encode() + b"\xff\n")
+            return dst
+        g789_2 = None
+
+        def seam_2():
+            nonlocal g789_2
+            g789_2 = stub_run(tree=bad_contract)[0]
+            return (g789_2.rc, verdicts(g789_2, 5),
+                    [l.strip().split(":")[0] for l in g789_2.lines if "cannot be read" in l])
+        case("backlog #789 case 2: a contract holding a non-UTF-8 byte (0xFF) is step 5 NOT MET, saying it cannot be "
+             "read — no traceback", seam_2, (1, ["NOT MET"], [f"the contract {CONTRACT} cannot be read"]))
+
+        g789_3 = None
+
+        def seam_3():
+            nonlocal g789_3
+            real, sent = os.kill, []
+
+            def recording_kill(pid, sig):
+                if pid == 2 ** 70:
+                    sent.append(sig)
+                return real(pid, sig)
+            os.kill = recording_kill
+            try:
+                g789_3 = stub_run(Stub(drive={"status": {"pid": 2 ** 70}}))[0]
+            finally:
+                os.kill = real
+            return g789_3.rc, verdicts(g789_3, 4), [l.strip() for l in g789_3.lines if "pid from --status" in l], sent
+        case("backlog #789 case 3: a --status pid of 2**70 is step 4 NOT MET, naming it, and no signal is sent to it "
+             "— no traceback", seam_3,
+             (1, ["NOT MET"], [f"no usable server pid from --status: {2 ** 70!r}"], []))
+
+        g789_4 = []
+
+        def seam_4():
+            g789_4[:] = [stub_run(Stub(drive={"compose": {"pages": p}}))[0] for p in ([5], {"a": 1})]
+            unhashable = stub_run(Stub(answers={"drive": rec(out=Stub().drive + '\n{"step": ["compose"]}\n')}))[0]
+            return [(g.rc, verdicts(g, 3)) for g in g789_4] + [(unhashable.rc, verdicts(unhashable, 3))]
+        case("backlog #789 case 4: drive.py saying pages [5], or pages {\"a\": 1}, is step 3 NOT MET; a record whose "
+             "step is not a string is no record — no traceback", seam_4,
+             [(1, ["NOT MET"]), (1, ["NOT MET"]), (0, ["MET"])])
+
+        o789_5 = {}
+
+        def seam_5():
+            for a in ("65536", "-1"):
+                o789_5[a] = _io(accept_main, ["--world", str(work / f"seam-port-{a}"), "--port", a])
+            return [(rc, [l for l in out.splitlines() if l.startswith("CANNOT RUN")], err)
+                    for rc, out, err in o789_5.values()]
+        case("backlog #789 case 5: --port 65536 and --port -1 are refused by mkt_isolate.preflight's reason, rc 2 — "
+             "the one bound; accept_main holds no second copy of it", seam_5,
+             [(2, [f"CANNOT RUN: the world's preflight refused it: port {a} is outside 1-65535"], "")
+              for a in ("65536", "-1")])
+
+        g789_6 = []
+
+        def seam_6():
+            s = Stub()
+            no_cannot_run = types.SimpleNamespace(build_world=s.build_world, preflight=s.preflight,
+                                                  run_isolated=s.run_isolated, foreign_paths=s.foreign_paths,
+                                                  ALWAYS=s.ALWAYS)
+            g789_6[:] = [acceptance(stub_tree(), work / "seam-6a", port=LIVE_PORT, load=lambda: no_cannot_run),
+                         acceptance(stub_tree(), work / "seam-6b", port=LIVE_PORT, load=lambda: object())]
+            return [(g.rc, g.lines) for g in g789_6]
+        case("backlog #789 case 6: a stand-in iso with no CannotRun (and a bare object) is rc 2, a refusal naming "
+             "each missing name — no traceback", seam_6,
+             [(2, ["CANNOT RUN: the isolation module lacks CannotRun"]),
+              (2, ["CANNOT RUN: the isolation module lacks build_world, preflight, run_isolated, foreign_paths, "
+                   "CannotRun, ALWAYS"])])
+        case("backlog #789 case 7: accept_main's refusals and acceptance's print on ONE channel, stdout — a --port "
+             "that is no number, the usage, and port 7391",
+             lambda: [(lambda r: (r[0], r[2], bool(r[1].strip())))(_io(accept_main, a)) for a in (
+                 ["--world", str(work / "seam-7"), "--port", "x"], [],
+                 ["--world", str(work / "seam-7"), "--port", str(LIVE_PORT)])],
+             [(2, "", True)] * 3)
+
+        def seam_8():
+            met = lambda g: [l for l in g.lines if l.endswith("— MET")]  # noqa: E731
+            g1 = stub_run(tree=lambda dst: wave1_tree(unreadable_map_src(), dst))[0]
+            return {1: (g1.rc, met(g1)), 2: (g789_2.rc, verdicts(g789_2, 5)), 3: (g789_3.rc, verdicts(g789_3, 4)),
+                    4: [(g.rc, verdicts(g, 3)) for g in g789_4],
+                    5: [(rc, [l for l in out.splitlines() if l.endswith("— MET")]) for rc, out, _ in o789_5.values()],
+                    6: [(g.rc, met(g)) for g in g789_6]}
+        case("backlog #789 case 8: none of inputs 1-6 is a false MET — a refusal shows no MET step, and each "
+             "defective step reads NOT MET", seam_8,
+             {1: (2, []), 2: (1, ["NOT MET"]), 3: (1, ["NOT MET"]), 4: [(1, ["NOT MET"]), (1, ["NOT MET"])],
+              5: [(2, []), (2, [])], 6: [(2, []), (2, [])]})
 
         # The small world: the real mkt_isolate, a real world, and a tree of tiny scripts.
         flip = str(REPO / "scripts" / "check-explain-wave1.py")[::-1]   # reversed: no copied file holds the path
@@ -2062,6 +2223,8 @@ sock.serve_forever()
              lambda: (g9.rc, [l.strip() for l in g9.lines if "outlived" in l], _pid_alive(pid9),
                       socket_answers(sport)),
              (1, [f"server outlived the driver: pid {pid9}, port {sport}"], False, False))
+        if _pid_alive(pid9):        # a defect left it running: this case's own run started it, so the case reaps it
+            _kill(pid9)
         case("premise 2: the record does NOT name the surviving server — no 'outlived the record' entry",
              lambda: [u for u in dict(g9.records)["steps 3-4 drive.py"].unobservable
                       if u.startswith("outlived the record")], [])
