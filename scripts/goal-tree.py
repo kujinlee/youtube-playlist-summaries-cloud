@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 772 cases
+    python3 scripts/goal-tree.py --self-test                 # 773 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1610,8 +1610,10 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     pu, cu = {u["pr"] for u in prev["undeclared"]}, {u["pr"] for u in cur["undeclared"]}
     out += [f"undeclared PR #{n} appeared" for n in sorted(cu - pu)]
     out += [f"undeclared PR #{n} is gone" for n in sorted(pu - cu)]
-    pn = {(n["source"], n["ref"]) for n in needs_items(prev) or []}
-    cn = {(n["source"], n["ref"]) for n in needs_items(cur) or []}
+    # needs-lows r1 CL1-L1: an unreadable side is NOT READ, so nothing can be said to be new or cleared against it
+    known = needs_items(prev) is not None and needs_items(cur) is not None
+    pn = {(n["source"], n["ref"]) for n in needs_items(prev) or []} if known else set()
+    cn = {(n["source"], n["ref"]) for n in needs_items(cur) or []} if known else set()
     out += [f"needs you, new: {r} ({s})" for s, r in sorted(cn - pn)]
     out += [f"needs you, cleared: {r} ({s})" for s, r in sorted(pn - cn)]
     pp = {_plan_id(p): p for p in prev.get("plans") or []}
@@ -8741,6 +8743,10 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("needs are reported in the timeline as new and as cleared",
          (changes(_ns, _nd)[0], changes(_nd, _ns)[0]),
          ("needs you, new: backlog #5 (backlog)", "needs you, cleared: backlog #5 (backlog)"))
+    case("...and a snapshot whose needs were not a list clears nothing and adds nothing (needs-lows r1 CL1-L1)",
+         [[c for s in ((_nd, {**_nd, "needs": v}), ({**_nd, "needs": v}, _nd)) for c in changes(*s) if "needs you" in c]
+          for v in (None, "x", {"a": 1}, 5)] + [[c for c in changes(_nd, {**_nd, "needs": []}) if "needs you" in c]],
+         [[]] * 4 + [["needs you, cleared: backlog #5 (backlog)"]])
     case("a list with items says how many", needs_lines(_nd)[:3],
          ["NEEDS YOU — blocking now: nothing", "NEEDS YOU — waiting until picked: 1",
           "└─ decision · [backlog] backlog #5 · t"])

@@ -394,6 +394,19 @@
     ]
   },
   {
+    "name": "an unreadable needs list reads as empty in the timeline, so every ask is reported cleared",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    known = needs_items(prev) is not None and needs_items(cur) is not None",
+        "    known = True"
+      ]
+    ],
+    "expect": [
+      "...and a snapshot whose needs were not a list clears nothing and adds nothing (needs-lows r1 CL1-L1)"
+    ]
+  },
+  {
     "name": "a new decision waiting on the owner is not reported in the timeline",
     "file": "scripts/goal-tree.py",
     "edits": [
