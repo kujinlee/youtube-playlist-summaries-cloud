@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/comp-suite-s3-types-r2-claude.md": "100644 c3a6df664a9fa64e9690ec710c3fc6f2f6d443ac"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "78d884045bb86388f5675bd60b58936bf58b7e6c",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 12090 chars, names 78d884045bb8",
+  "refused": false,
+  "review": "comp-suite-s3-types-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/comp-suite-s3-types",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
