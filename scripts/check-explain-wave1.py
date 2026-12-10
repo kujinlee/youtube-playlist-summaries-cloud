@@ -686,11 +686,11 @@ def main(argv=None, root: Path = REPO, targets=None) -> int:
 
 # ------------------------------------------------------------------------------------ the acceptance run (plan Task 11)
 
-# The world's ten programs, each one a wave-1 suite starts by name. `true` and `pgrep` are explainer-serve.py's: four of
-# its self-test cases launch `true` as a process that ends at once, and one asks `pgrep` for a shell's child; without
-# them step 1 fails 5 of its cases (backlog #789 r2 CL2-M4, measured in a live world). It grows by one named program,
-# never a directory.
-ACCEPT_ALLOW = ("python3", "git", "node", "sh", "lsof", "ps", "sleep", "mktemp", "true", "pgrep")
+# The world's eleven programs, each one a wave-1 suite starts by name. `true`, `false` and `pgrep` are
+# explainer-serve.py's: four of its self-test cases launch `true` as a process that ends at once, one of them `false`
+# too (an exit status of 1), and one asks `pgrep` for a shell's child; without them step 1 fails 5 of its cases (backlog
+# #789 r2 CL2-M4, measured in a live world). It grows by one named program, never a directory.
+ACCEPT_ALLOW = ("python3", "git", "node", "sh", "lsof", "ps", "sleep", "mktemp", "true", "false", "pgrep")
 # The ONE path step 7 exempts from `foreign_paths`: `detach_streams` and the suites open it. It grows by one named path
 # in a reviewed change, never by a directory.
 EXEMPT = frozenset({os.devnull})
@@ -2848,19 +2848,29 @@ def _self_test_body() -> int:
                   "start would answer"], [], 0))
 
         def launched():
-            """The programs the suites start by name: the first word of each literal argv given to a subprocess call."""
+            """The programs the suites start by name: the first word of each literal argv given to a subprocess call, or
+            to a function that hands that parameter to one (`false` reaches Popen only so). One hand-off deep."""
             names = set()
+
+            def argvs(tree):
+                return [n.args[0] for n in ast.walk(tree) if isinstance(n, ast.Call) and n.args
+                        and isinstance(n.func, ast.Attribute)
+                        and n.func.attr in ("run", "Popen", "call", "check_call", "check_output")]
             for s in (*STEP1_SUITES, *STEP2_NOT_RUN):
-                for n in ast.walk(ast.parse((REPO / s).read_text(encoding="utf-8"))):
-                    if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.args
-                            and n.func.attr in ("run", "Popen", "call", "check_call", "check_output")
-                            and isinstance(n.args[0], ast.List) and n.args[0].elts
-                            and isinstance(n.args[0].elts[0], ast.Constant)):
-                        names.add(n.args[0].elts[0].value)
+                tree = ast.parse((REPO / s).read_text(encoding="utf-8"))
+                given, handed = argvs(tree), {}
+                for f in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+                    used = {a.id for a in argvs(f) if isinstance(a, ast.Name)}
+                    handed.setdefault(f.name, set()).update(i for i, p in enumerate(f.args.args) if p.arg in used)
+                for n in ast.walk(tree):
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+                        given += [a for i, a in enumerate(n.args) if i in handed.get(n.func.id, ())]
+                names |= {a.elts[0].value for a in given if isinstance(a, ast.List) and a.elts
+                          and isinstance(a.elts[0], ast.Constant)}
             return names
-        case("backlog #789 r2 CL2-M4: every program the suites start by name is one the world allows (true and pgrep were "
-             "not)", lambda: (sorted(p for p in launched() if "/" not in p and p not in ACCEPT_ALLOW),
-                              {"git", "node", "ps"} <= launched()), ([], True))
+        case("backlog #789 r2 CL2-M4: every program the suites start by name is one the world allows (true, false and "
+             "pgrep were not)", lambda: (sorted(p for p in launched() if "/" not in p and p not in ACCEPT_ALLOW),
+                              {"git", "node", "ps", "false"} <= launched()), ([], True))
 
         # The small world: the real mkt_isolate, a real world, and a tree of tiny scripts.
         flip = str(REPO / "scripts" / "check-explain-wave1.py")[::-1]   # reversed: no copied file holds the path
