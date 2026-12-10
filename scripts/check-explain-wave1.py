@@ -2324,12 +2324,14 @@ def _self_test_body() -> int:
             d.rmdir()
 
         def cwd_replaced(world, port, pids):
-            """An outsider whose directory is deleted, with a link into the world left at its name."""
+            """An outsider whose directory is deleted, with a link into the world left at its name: at BOTH names the OS
+            can give it, the old one (macOS) and the old one with ` (deleted)` after it (Linux)."""
             d = world.root.parent / "elsewhere"
             d.mkdir()
             pids["SERVER"] = listener(port, d)
             d.rmdir()
-            d.symlink_to(world.root)
+            for name in (d.name, d.name + " (deleted)"):
+                (d.parent / name).symlink_to(world.root)
         case("backlog #789 r2 CL2-M1, CL2-L1: a listener whose working directory was deleted, and one whose deleted "
              "directory left a link into the world at its name: not signalled, rc 2, CANNOT RUN saying the OS could not "
              "be asked", lambda: [unasked_of(cwd_gone), unasked_of(cwd_replaced)],
