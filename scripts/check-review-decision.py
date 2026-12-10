@@ -2476,9 +2476,10 @@ def _self_test_body() -> int:
           for r in (_nt(4, _f924("fixed", "High")), _r924(4, _f924("fixed", "High")))], [("HOLD", True), ("STOP", False)])
     case("#924 a HOLD exits 1", exit_code_for("HOLD"), 1)
     case("#924 mark_kinds marks what the rule named, and a round it did not name is undecidable",
-         _try(lambda: mark_kinds([_r924(n) for n in (1, 2, 3, 4)],
-                                 {1: ("hunt", ""), 2: ("recheck", ""), 3: ("undecidable", "")})),
-         [_r924(1), _r924(2, recheck=True), _u924(3), _u924(4)])
+         [_try(lambda: mark_kinds([_r924(n) for n in (1, 2, 3, 4)],
+                                  {1: ("hunt", ""), 2: ("recheck", ""), 3: ("undecidable", "")})),
+          _try(lambda: mark_kinds([_u924(1), _r924(2, recheck=True)], {1: ("recheck", ""), 2: ("hunt", "")}))],
+         [[_r924(1), _r924(2, recheck=True), _u924(3), _u924(4)], [_r924(1, recheck=True), _r924(2)]])
     _hid = lambda prev, r2: _w924(prev, "edited", query=lambda *a: hidden_rounds(*a), extra=lambda a, b, v: {
         "docs/reviews/coordinator/s-r2-coordinator.md": r2})
     case("#924 hidden_rounds asks the git it is given: a clean hunt is seen, and one git cannot judge is left out",

@@ -1554,5 +1554,18 @@
     "expect": [
       "⭐ #924 r1 X1-H3 a Blocking FILED and never closed is never outwaited: r1 files it, then clean rounds"
     ]
+  },
+  {
+    "name": "backlog #924: a mark the round already carries is kept, so a header could claim a re-check",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        " if k not in (\"recheck\", \"undecidable\")}",
+        "}"
+      ]
+    ],
+    "expect": [
+      "#924 mark_kinds marks what the rule named, and a round it did not name is undecidable"
+    ]
   }
 ]
