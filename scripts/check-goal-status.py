@@ -77,6 +77,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import re
+import string
 import sys
 from pathlib import Path
 
@@ -1048,11 +1049,23 @@ def _self_test_body() -> int:
           _ap("**Status:** 🟠 CURRENT — Approved By The Owner 2026-12-03\n")),
          ([("current", "2026-12-03"), ("needs-you", "2026-12-03"), ("shipped", "2026-12-03"),
            ("parked", "2026-12-03"), ("obsolete", "2026-12-03")], None))
+    # ⛔ The lookalikes are ENUMERATED independently of the code: every non-ASCII code point that Python's
+    # Unicode case-insensitive match equates to an ASCII letter (today ſ, K, İ, ı), substituted for each letter it
+    # stands for in every state word. A word re-spelled with ANY of them must void the token.
+    _look = [(c, l) for c in map(chr, range(128, 0x110000)) for l in string.ascii_lowercase
+             if re.fullmatch(f"(?i:{l})", c)]
+    _spoof = sorted({w[:k] + c + w[k + 1:] for c, l in _look
+                     for w in (*ALIVE_WORDS, *STATES.values()) for k in range(len(w)) if w[k].lower() == l})
     case("9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, "
          "long s; `K`, the Kelvin sign) is not the word, so it voids the token",
-         [_ap(f"**Status:** {h} APPROVED by the owner 2026-12-03\n") for h in
-          ("🟠 needs-you —", "🟠 needſ-you —", "✅ ſhipped —", "⏸ par\u212aed —")],
-         ["2026-12-03", None, None, None])
+         ([_ap(f"**Status:** {h} APPROVED by the owner 2026-12-03\n") for h in
+           ("🟠 needs-you —", "🟠 needſ-you —", "✅ ſhipped —", "⏸ par\u212aed —")],
+          len(_look) >= 4 and len(_spoof) > 0,
+          [w for w in _spoof
+           for m, sw in STATES.items() if w.lower().translate({0x17f: "s", 0x212a: "k", 0x131: "i", 0x130: "i"})
+           in (*ALIVE_WORDS, sw)
+           if _ap(f"**Status:** {m} {w} — APPROVED by the owner 2026-12-03\n") is not None]),
+         (["2026-12-03", None, None, None], True, []))
     _next = "# X\n\n**Status:**\n✅ APPROVED by the owner 2026-12-03\n"
     _next2 = "# X\n\n**Status:**  \n\n🟠 current — APPROVED by the owner 2026-12-03\n"
     case("9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is "

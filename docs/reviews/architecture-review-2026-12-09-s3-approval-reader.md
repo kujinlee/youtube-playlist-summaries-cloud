@@ -169,3 +169,21 @@ an unapproved document read as approved, or an approved one read as not, on the 
   field voids the whole token. A reader that drops the bad part and keeps the rest is guessing at intent.
 - When two readers read one line, they share the object that finds the line, and any difference between them
   is stated with its direction.
+
+## ⟳ Round 5 — the failure condition above was met, by the regex engine and not by a prose rule
+
+Codex r5 (X5-L1) found an input that reads APPROVED and is not the grammar: `🟠 needſ-you — APPROVED …`, with a long s.
+`check-review-decision.py` answers ARCHITECTURE_REVIEW, because rounds 4 and 5 both carry fix-induced findings in
+`approval-reader`.
+
+**Can a redesign remove it?** Rounds 4 and 5 found one class: Python's Unicode semantics leaking into a grammar
+that is stated as ASCII.
+- r4 found `\d` matching any script's digits.
+- r5 found `(?i:` case-folding `ſ`, `K` (the Kelvin sign), `İ` and `ı` onto ASCII letters.
+
+Neither is a rule about what prose means, so the strict-token design stands. The class is closed at its source:
+- **ASCII matching:** every class in the grammar is an explicit ASCII range or a literal, and the only case-insensitive groups are `(?ai:`.
+- **An independent check:** case 9.10b ENUMERATES every non-ASCII code point that Python's case-insensitive match equates to an ASCII letter. It does not use the code's own pattern to find them. It spells every state word with each one and requires the token to be void.
+- **Control:** with `(?i:` restored and the case's four hand-picked words neutralised, the enumeration alone goes red and names `needſ-you`, `obſolete`, `parKed`, `shıpped` and `ſhipped`.
+
+**What would refute this:** a later round finding a third Unicode-semantics hole in this grammar, such as `\s`, `\w` or a word boundary, would mean the grammar must be compiled with `re.ASCII` as a whole, and not one group at a time.
