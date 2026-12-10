@@ -15,6 +15,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 #   * an uncommitted manifest or target edit that does not resolve yet BLOCKS a push of commits that are clean.
 #     Remedy: commit the work in progress (or set it aside, e.g. a temporary WIP commit on another branch),
 #     push, then restore it. ALLOW_PLAN_LEAK=1 does NOT skip this step; it escapes the plan-leak scan only.
+#   * BOUND (land-1210c r1 CL1-L2): this holds for a push that only DELETES a remote ref, though it sends no commit.
 #
 # WHICH TREE (r3 fold, Phase 6 short form + the amended rule): `top=$(git rev-parse --show-toplevel)`, ACCEPTED
 # ONLY IF git, run in `top` with GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR cleared, resolves the same

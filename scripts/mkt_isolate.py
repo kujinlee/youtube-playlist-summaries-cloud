@@ -414,7 +414,9 @@ def _python_leaks(world: World, name: str, timeout: float, machine: list[str]) -
     or the interpreter's stdlib (inside `sys.base_prefix` with no `site-packages`/`dist-packages` component), and
     every installed distribution. A probe that cannot run, or answers anything but the probe's three values, is a
     refusal, never a pass (backlog #789 r2 CL2-M3). It runs in `hook`, whose names `boundary` holds exact: Python
-    imports from the cwd first, and in the root a subject's own `email.py` ran here, after `boundary` (r4)."""
+    imports from the cwd first, and in the root a subject's own `email.py` ran here, after `boundary` (r4).
+    BOUND (land-1210c r1 CL1-L3): so a distribution lying in the root is not seen here, and a program run from the
+    root can import it."""
     try:
         p = subprocess.run([name, "-c", _PY_PROBE], executable=str(world.bindir / name), env=world.env,
                            cwd=world.hookdir, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
