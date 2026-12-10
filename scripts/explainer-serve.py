@@ -8845,33 +8845,43 @@ def _self_test_body(shard: "str | None" = None) -> int:
              "two limits",
              lambda: _equal_or_say([_ports_under_fd_limit(20), _ports_under_fd_limit(30)], ["True EMFILE"] * 2))
 
-        def _ports_a_forked_server_keeps():
-            """Two ports reserved, then a fork as `start` makes one; the case's block ends while that child lives. The
+        def _ports_a_forked_server_keeps(fork):
+            """Two ports reserved, then `fork()` as `start` makes one; the case's block ends while that child lives. The
             child says when it is past `fork_claimed`, and ends by itself if this process dies first."""
             r, w = os.pipe()
             pid = 0
             try:
                 with case_ports():
                     ports = [suite_port(), suite_port()]
-                    pid, _why = fork_claimed(None, "tk-878")
+                    pid, why = fork()
                     if pid == 0:
                         try:
                             os.write(w, b"x")
                             time.sleep(60)
                         finally:
                             os._exit(0)     # never back into the suite
+                    if why:
+                        pid = 0     # `claim_child` already reaped it: never signal that number
+                        return why
                     if not select.select([r], [], [], 30)[0]:
                         return "the child never said it was up"
                     while_open = _given_again(ports)
                 return while_open, _given_again(ports), pid_alive(pid)
             finally:
-                if pid:
-                    reap_child(pid)
+                if pid:     # our own unreaped child, so the number is still its
+                    os.kill(pid, signal.SIGKILL)
+                    os.waitpid(pid, 0)
                 os.close(r)
                 os.close(w)
+
+        def _ports_after_both_forks():
+            """A start with no claim to write, and one that writes its claim."""
+            with tempfile.TemporaryDirectory() as td:
+                return [_ports_a_forked_server_keeps(lambda: fork_claimed(None, "tk-878a")),
+                        _ports_a_forked_server_keeps(lambda: fork_claimed(os.path.join(td, "claim"), "tk-878b"))]
         case("#878 r1 (X1-L1) a forked server keeps none of the suite's port reservations: they hold while the case runs, "
              "and are free once it ends though the server lives on",
-             lambda: _equal_or_say(_ports_a_forked_server_keeps(), (["reserved"] * 2, ["free"] * 2, True)))
+             lambda: _equal_or_say(_ports_after_both_forks(), [(["reserved"] * 2, ["free"] * 2, True)] * 2))
 
         class _Listener:
             """A listener on an ephemeral port. `body=None`: a silent TCP socket that never answers; else a
@@ -10425,9 +10435,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                                    (lns[2], _N, 4.0, lambda: 0.0)):
                     allowed = []
 
-                    def ask(host, port, per, n):
+                    def ask(_host, port, per, n):
                         allowed.append(per)
-                        return listener_identity(host, port, per, n)
+                        return listener_identity(HOST, port, per, n)
                     began = time.monotonic()
                     got = patient_identity(HOST, ln.port, nonce, patience, ask=ask, clock=clock)
                     out.append((got, allowed, ln is lns[2] or time.monotonic() - began >= 0.9 * patience))
