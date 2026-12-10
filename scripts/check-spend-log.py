@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade every run line of one spend-log section from the harness record it cites (explain wave 2, plan Task 4).
 
-    python3 scripts/check-spend-log.py --self-test  # 36 cases
+    python3 scripts/check-spend-log.py --self-test  # 40 cases
     python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)" [--transcripts DIR] [--verdicts DIR]
         [--spend-log FILE] [--sessions ID,ID] [--coordinator NEEDLE,NEEDLE] [--legacy-columns] [--no-descriptions]
 
@@ -49,7 +49,8 @@ EXIT CODES
      has no typed Start and End; a typed Start or End is unparsable (each is read on its own); an End precedes
      its Start; a line typed without a year that two years, or none, could hold (below); an End typed with its
      Start's year that is later than a day after now; a placed Start or End that the zone's clock change makes
-     ambiguous (the fall-back hour occurs twice) or nonexistent (the spring-forward gap)
+     ambiguous (the fall-back hour occurs twice) or nonexistent (the spring-forward gap); a placed Start or End
+     in a year outside 2 to 9998
   2  CANNOT RUN, never a pass: the transcript folder or the verdicts directory is unreadable, the spend log is
      unreadable, or the section is absent or holds no run line (nothing was graded)
 
@@ -104,8 +105,13 @@ SPAN_GAP = dt.timedelta(minutes=5)
 TYPED = re.compile(r"^(?:(\d{4})-)?(\d\d)-(\d\d) (\d\d):(\d\d)(?: \(:(\d\d)\))?$")
 END_SLACK = dt.timedelta(days=1)
 FULL_DATE = "type the full date, `YYYY-MM-DD HH:MM`"
-CLOCK_CHANGE = ("type a time outside the hour the clock repeats or skips (split the run there), or cite the run's "
-                "record so it is measured")
+CLOCK_CHANGE = ("type a time outside the stretch the clock repeats or skips (split the run there), or cite the "
+                "run's record so it is measured")
+# A placed year the conversion can hold in every zone: year 1 or 9999 shifted by a zone offset, or by the machine
+# zone's probe a day either side, leaves the years `datetime` holds (r5 CL5-L1).
+READABLE_YEARS = range(2, 9999)
+FAR_YEAR = (f"is a date in a year this checker cannot read (it reads {READABLE_YEARS[0]} to {READABLE_YEARS[-1]}), "
+            f"so its minutes cannot be known — {FULL_DATE}")
 VERDICT_TIME = "%Y-%m-%dT%H:%M:%SZ"
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 CI_STEP = "python3 scripts/check-spend-log.py --self-test"
@@ -250,7 +256,10 @@ def _instant(t: dt.datetime, tz: dt.tzinfo | None, label: str) -> dt.datetime:
     NONEXISTENT (the spring-forward gap) is never guessed: the zone gives it a different UTC offset at `fold=0`
     and `fold=1`, and it is refused (ValueError naming the field and the fix, never the typed text). Every
     accepted span is then a difference of UTC instants, so a span across a clock change counts the minutes
-    that elapsed, not the wall-clock difference."""
+    that elapsed, not the wall-clock difference. A year outside `READABLE_YEARS` is refused first, in this
+    script's words naming the field (r5 CL5-L1): converting it raised Python's own error, or escaped the line."""
+    if t.year not in READABLE_YEARS:
+        raise ValueError(f"{label} {FAR_YEAR}")
     two = [t.replace(fold=f, tzinfo=tz) if tz is not None else t.replace(fold=f).astimezone() for f in (0, 1)]
     if two[0].utcoffset() == two[1].utcoffset():
         return two[0].astimezone(dt.timezone.utc)
@@ -1349,6 +1358,65 @@ def _self_test_body() -> int:
                 place("03-14 01:40", "03-14 03:20", (2027, 3, 14, 4, 0), la))
     check_case("a span across a clock change with unambiguous ends counts the elapsed minutes (210 and 40, not 150 "
                "and 100)", safe(c36), (0, True, 0, True, "2027-03-14 01:40 → 2027-03-14 03:20"))
+
+    # 37–38 — r5 CL5-M1: cases 34–36 inject a zone, so they drive only the injected branch of `_instant`; real use
+    # passes none and takes the MACHINE-zone branch. These run THIS FILE as a child under `TZ=America/Los_Angeles`
+    # through `main()` (no `tz`, no `--now`: every line carries its year, so the real clock places it), so the
+    # machine branch is witnessed whatever zone CI itself runs in. A child whose zone did not take reads 40 minutes
+    # for the fall line and refuses nothing, so it goes red, never green.
+    def machine_zone():
+        w = world()
+        log = w / "spend-log.md"
+        log.write_text("# log\n\n## Wave T\n\nCoordinating sessions: none yet.\n\n" + HEADER
+                       + line("fall", "zzz7", "2026-11-01 01:10", "2026-11-01 01:50")
+                       + line("spring", "zzz8", "2026-03-08 01:40", "2026-03-08 02:20")
+                       + line("across", "zzz9", "2026-11-01 00:30", "2026-11-01 03:00") + "\n## Next\n")
+        r = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--wave", "Wave T",
+                            "--spend-log", str(log), "--transcripts", str(w / "projects"),
+                            "--verdicts", str(w / "verdicts")],
+                           env={**os.environ, "TZ": "America/Los_Angeles"}, capture_output=True, text=True,
+                           timeout=120)
+        return r.returncode, r.stdout
+
+    machine: list = []
+
+    def c37():
+        machine.append(machine_zone())
+        rc, out = machine[0]
+        refused = [ln for ln in out.splitlines() if ln.startswith("REFUSED:")]
+        return rc, refused, " 40.0 min" in out, any(s in "".join(refused) for s in ("01:10", "01:50", "02:20"))
+    check_case("in the MACHINE zone (TZ=America/Los_Angeles, no injected zone) a time the clock repeats or skips is "
+               "refused (rc 1)", safe(c37),
+               (1, [f"REFUSED: line 9 (fall): Start {twice}{CLOCK_CHANGE}; End {twice}{CLOCK_CHANGE}",
+                    f"REFUSED: line 10 (spring): End {skipped}{CLOCK_CHANGE}"], False, False))
+
+    def c38():
+        _, out = machine[0] if machine else machine_zone()
+        return "reconstructed   210.0 min  [R]  across" in out
+    check_case("in the MACHINE zone a span across the clock change counts the elapsed minutes (210, not 150)",
+               safe(c38), True)
+
+    # 39–40 — r5 CL5-L1: a typed year the conversion cannot hold (year 1: its UTC instant, or the machine zone's
+    # probe a day either side, falls in year 0) is refused with THIS script's words naming the field, never
+    # Python's text, never the typed text, rc 1. In the machine zone that was a `ValueError` naming no field; with
+    # a zone east of UTC it was an `OverflowError` that escaped the line.
+    far = "is a date in a year this checker cannot read (it reads 2 to 9998), so its minutes cannot be known — " \
+          + FULL_DATE
+
+    def c39():
+        rc, out = _run(line("ancient", "zzz9", "0001-01-01 00:10", "0001-01-01 00:20"), world=world())
+        refused = [ln for ln in out.splitlines() if ln.startswith("REFUSED:")]
+        return rc, refused, "0001" in "".join(refused)
+    check_case("a year-1 typed time in the machine zone is refused naming Start and End, not in Python's words",
+               safe(c39), (1, [f"REFUSED: line 9 (ancient): Start {far}; End {far}"], False))
+
+    def c40():
+        rc, out = _run(line("ancient", "zzz9", "0001-01-01 00:10", "0001-01-01 00:20"), world=world(),
+                       tz=ZoneInfo("Asia/Tokyo"))
+        refused = [ln for ln in out.splitlines() if ln.startswith("REFUSED:")]
+        return rc, refused, "0001" in "".join(refused)
+    check_case("a year-1 typed time in a zone east of UTC is refused naming Start and End, never an OverflowError",
+               safe(c40), (1, [f"REFUSED: line 9 (ancient): Start {far}; End {far}"], False))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

@@ -9,7 +9,9 @@
 # other line, each graded minute and the 0 refusals are byte-identical — no wave-1 line is ambiguous under the new
 # rule, and no wave-1 transcript holds a line the stricter transcript reading (r3 CL3-L2) refuses. Re-run 2026-12-09
 # 20:03 after the round-4 fold (r4 X4-H1: a typed time inside a clock change is refused; a span is a difference of
-# UTC instants): byte-identical — no wave-1 typed time falls in or across a clock change. The command,
+# UTC instants): byte-identical — no wave-1 typed time falls in or across a clock change. Re-run 2026-12-09 20:28
+# after the round-5 fold (r5 CL5-M1, CL5-L1: a typed year outside 2 to 9998 is refused naming its field):
+# byte-identical. The command,
 # whose whole output follows below the blank line:
 #
 #   python3 scripts/check-spend-log.py --wave "Wave 1 (explain plugin)" --legacy-columns --no-descriptions \

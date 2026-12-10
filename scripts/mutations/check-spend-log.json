@@ -416,5 +416,38 @@
       ]
     ],
     "expect": "a span across a clock change with unambiguous ends counts the elapsed minutes (210 and 40, not 150 and 100)"
+  },
+  {
+    "name": "r5 CL5-M1: on the MACHINE-zone path the fold is ignored, so a time inside a clock change is never seen as ambiguous",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "else t.replace(fold=f).astimezone() for f in (0, 1)]",
+        "else t.astimezone() for f in (0, 1)]"
+      ]
+    ],
+    "expect": "in the MACHINE zone (TZ=America/Los_Angeles, no injected zone) a time the clock repeats or skips is refused (rc 1)"
+  },
+  {
+    "name": "r5 CL5-M1: the clock-change refusal is skipped on the MACHINE-zone path, the one real use takes",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if two[0].utcoffset() == two[1].utcoffset():",
+        "    if tz is None or two[0].utcoffset() == two[1].utcoffset():"
+      ]
+    ],
+    "expect": "in the MACHINE zone (TZ=America/Los_Angeles, no injected zone) a time the clock repeats or skips is refused (rc 1)"
+  },
+  {
+    "name": "r5 CL5-L1: a year the conversion cannot hold is not refused first, so Python's own error names no field",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if t.year not in READABLE_YEARS:\n        raise ValueError",
+        "    if False:\n        raise ValueError"
+      ]
+    ],
+    "expect": "a year-1 typed time in the machine zone is refused naming Start and End, not in Python's words"
   }
 ]

@@ -2870,7 +2870,10 @@ EXPECTED_MUTATIONS = {
     # instants): 38 (35 + 3). ADDED: a time inside a clock change read at fold 0 instead of refused; a time in the
     # skipped hour refused as one that occurs twice; a placed span left in the zone, so it subtracts as wall clock.
     # Two re-anchored (two plausible years taken as the earlier; as the later): the line they mutate now converts.
-    "scripts/check-spend-log.py": 38,
+    # ⟳ 2026-12-09 its round-5 fold (r5 CL5-M1, CL5-L1): 41 (38 + 3). ADDED: on the machine-zone path the fold
+    # ignored; the clock-change refusal skipped on the machine-zone path (both killed by a child run under
+    # TZ=America/Los_Angeles); a year the conversion cannot hold not refused first.
+    "scripts/check-spend-log.py": 41,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
