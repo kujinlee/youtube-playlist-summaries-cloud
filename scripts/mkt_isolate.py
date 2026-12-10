@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 83 cases
+    python3 scripts/mkt_isolate.py --self-test  # 89 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -40,7 +40,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 # The world's whole environment: built from nothing, so a key outside this set is a leak (preflight refuses it).
 ENV_KEYS = frozenset({"HOME", "TMPDIR", "PATH", "LANG", "PYTHONPATH", "GIT_CONFIG_NOSYSTEM"})
-# The world's directories, by field and name under the root. `boundary` refuses a World whose fields differ.
+# The world's directories, by field and name under the root. `boundary` refuses a World whose fields differ, or whose
+# root does not hold a real directory at each name.
 LAYOUT = (("home", "home"), ("bindir", "bin"), ("tmpdir", "tmp"), ("hookdir", "hook"))
 # r1 Codex 2: a `pyvenv.cfg` at the world root makes a Python started as `<root>/bin/python3` a virtual environment
 # with NO system site-packages — the caller's installed packages and their `.pth` files are not on `sys.path`. It
@@ -115,6 +116,9 @@ def _put(rec):
 _put({"ev": "start", "exe": _sys.executable})
 _sys.addaudithook(_hook)
 """
+# The files `build_world` writes that a run relies on, by name under the root. A hook with other text can report no
+# open; a pyvenv.cfg with a `home` of its own gives a Linux Python another stdlib (both measured, backlog #789 r3).
+PLACED = (("hook/sitecustomize.py", SITECUSTOMIZE), (VENV_CFG, VENV_TEXT))
 
 
 class CannotRun(Exception):
@@ -239,9 +243,41 @@ def _checkouts(repo: Path = REPO) -> list[Path]:
     return tops
 
 
+def _misplaced(root: Path) -> list[str]:
+    """What is AT the world's own names, one reason per fault: the root and each LAYOUT directory must be a real
+    directory, and each PLACED file a regular file with the text it was built with. No link is followed at any of
+    these names (backlog #789 r3 X3-H1: a linked `hook` had its log written outside the world); a link ABOVE the root
+    is the machine's (macOS's /var) and is fine."""
+    def is_real(path, kind):
+        try:
+            return kind(os.lstat(path).st_mode)
+        except OSError:
+            return False
+
+    def holds(path, text):
+        try:
+            with path.open("rb") as fh:
+                return fh.read(len(text) + 1) == text
+        except OSError as e:
+            if _machines(e):
+                raise CannotRun(f"{path}: {type(e).__name__}: {e}") from None
+            return False
+    no_dir = "is not a real directory in its place (a link, a file, or missing)"
+    if not is_real(root, stat.S_ISDIR):
+        return [f"world root {root} {no_dir}"]
+    gone = [name for _, name in LAYOUT if not is_real(root / name, stat.S_ISDIR)]
+    return [f"world directory {root / name} {no_dir}" for name in gone] + [
+        f"{root / name} is not the file this world was built with" for name, text in PLACED
+        if name.split("/")[0] not in gone
+        and not (is_real(root / name, stat.S_ISREG) and holds(root / name, text.encode()))]
+
+
 def boundary(world: World) -> list[str]:
-    """PURE of subprocesses: every way the World's own fields and env differ from the world under its root. Run by
-    `preflight` AND by `run_isolated` (r1 Codex 4: a check only a caller runs is a check a caller can skip)."""
+    """PURE of subprocesses: every way the World's own fields and env, and what is at its own names (`_misplaced`),
+    differ from the world under its root. Run by `preflight` AND by `run_isolated`, before either starts anything (r1
+    Codex 4: a check only a caller runs is a check a caller can skip). Bound: a swap made after this check, during the
+    run, is not covered; the process making it runs as the same OS user and could write outside the world directly.
+    Nor is a file ADDED beside the world's own, such as a `hook/sitecustomize/` package, which Python imports first."""
     reasons = []
     for top in _checkouts():
         if _reaches(world.root, top):
@@ -256,7 +292,7 @@ def boundary(world: World) -> list[str]:
     for key in sorted(ENV_KEYS):
         if world.env.get(key) != want[key]:
             reasons.append(f"world env {key}={world.env.get(key)!r} is not the world's own ({want[key]!r})")
-    return reasons
+    return reasons + _misplaced(Path(world.root))
 
 
 @functools.lru_cache(maxsize=1)
@@ -281,25 +317,25 @@ def explainer_port(env: dict[str, str]) -> int:
 
 
 def preflight(world: World, port: int | None = None) -> list[str]:
-    """Every reason the world leaks the author's, empty = clear (Review Focus 3). `port` defaults to the explainer
-    server's port in the world's env; the self-test passes an ephemeral one."""
+    """Every reason the world leaks the author's, empty = clear (Review Focus 3); in a world that fails `boundary`, only
+    that and the port. `port` defaults to the explainer server's port in the world's env; the self-test passes an
+    ephemeral one."""
     reasons = boundary(world)       # the env, key by key and value by value, PATH included
-    if world.home.is_dir():
+    if not reasons:                 # as in `run_isolated`: its entries are read and started only in a world that holds
         for entry in sorted(world.home.iterdir()):
             if any(_reaches(entry, top) for top in _checkouts()):
                 reasons.append(f"HOME/{entry.name} resolves inside the repository ({entry.resolve()})")
-    else:
-        reasons.append(f"world HOME {world.home} is not a directory")
-    if world.bindir.is_dir():
         for entry in sorted(world.bindir.iterdir()):
             if entry.name not in world.allow:
                 reasons.append(f"bindir entry {entry.name} is not on the allow-list {list(world.allow)}")
             if any(_reaches(entry, top) for top in _checkouts()):
                 reasons.append(f"allow-listed command {entry.name} resolves inside the repository "
                                f"({entry.resolve()})")
-    else:
-        reasons.append(f"world bindir {world.bindir} is not a directory")
-    reasons += measured(world)
+        try:
+            with _audit_log(world, os.O_CREAT):
+                reasons += measured(world)
+        except WorldFault as e:
+            reasons.append(str(e))
     port = explainer_port(world.env) if port is None else port
     why = port_reason(port)
     if why:
@@ -495,8 +531,8 @@ def _alive(pid: int) -> bool:
 @contextlib.contextmanager
 def _audit_log(world: World, flags: int = 0):
     """The world's audit log, open to read, as (file, its stat). Whatever ran in the world can put anything in its
-    place, so only a regular file at that name, opened without following a link and without waiting on a FIFO, is the
-    log; anything else is a WorldFault (backlog #789 r2 CL2-M3)."""
+    place, so only a regular file at that name and no other, opened without following a link and without waiting on a
+    FIFO, is the log; anything else is a WorldFault (backlog #789 r2 CL2-M3)."""
     log = world.hookdir / AUDIT_LOG
     try:
         fd = os.open(log, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | flags, 0o600)
@@ -506,6 +542,8 @@ def _audit_log(world: World, flags: int = 0):
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise WorldFault(f"the audit log {log} is not a regular file")
+        if st.st_nlink > 1:
+            raise WorldFault(f"the audit log {log} is a hard link: the file has another name, maybe outside the world")
         yield fh, st
 
 
@@ -850,9 +888,6 @@ def _self_test_body() -> int:
          lambda: (lambda w: [("PATH" in r) for r in preflight(
              dataclasses.replace(w, env={**w.env, "PATH": f"{w.bindir}{os.pathsep}/usr/bin"}), port=free_port())])(
              fresh(("cat",))), [True])
-    case("preflight refuses a world whose HOME or bindir is not a directory",
-         lambda: [len([r for r in tampered(**{k: Path(tempfile.mkdtemp(prefix="mkt-gone-")) / "gone"})
-                       if "not a directory" in r]) for k in ("home", "bindir")], [1, 1])
 
     def extra_bin():
         w = fresh(("cat",))
@@ -885,11 +920,16 @@ def _self_test_body() -> int:
     case("the world's Python has no site-packages on sys.path and no installed distribution",
          lambda: py_paths(fresh()), ([], []))
 
-    def site_back():
+    def no_venv():
+        """A world whose files are all its own and whose python3 starts the caller's, so `pyvenv.cfg` never acts."""
         w = fresh()
-        (w.root / VENV_CFG).unlink()
-        return any("sys.path" in r and "site-packages" in r for r in preflight(w, port=free_port()))
-    case("preflight refuses a world whose Python sees site-packages (pyvenv.cfg removed)", site_back, True)
+        exe, real = w.bindir / "python3", os.readlink(w.bindir / "python3")
+        exe.unlink()
+        exe.write_text(f'#!/bin/sh\nexec "{real}" "$@"\n')
+        exe.chmod(0o755)
+        return w
+    case("preflight refuses a world whose Python sees site-packages (its python3 starts the caller's)",
+         lambda: any("sys.path" in r and "site-packages" in r for r in preflight(no_venv(), port=free_port())), True)
     case("foreign_paths: site-packages and dist-packages INSIDE the prefix are foreign; the stdlib, the world and "
          "the cwd are not", lambda: foreign_paths(
              ["", "/pfx/lib/python3.12", "/pfx/lib/python3.12/site-packages", "/pfx/lib/python3/dist-packages",
@@ -940,8 +980,7 @@ def _self_test_body() -> int:
     # r2 Codex 4: what preflight MEASURES in the world, run_isolated measures too — a caller cannot skip it.
     def run_unmeasured(kind):
         if kind == "python":
-            w = fresh()
-            (w.root / VENV_CFG).unlink()
+            w = no_venv()
             return raises(lambda: run(w, ["python3", "-c", "print(1)"]))
         w = fresh(("git", "cat"))
         (w.home / ".gitconfig").write_text("[credential]\n\thelper = store\n")
@@ -1216,6 +1255,106 @@ def _self_test_body() -> int:
         return got
     case("backlog #789 r2: adjacent: a run or a probe past its timeout, and a machine with no process to give, are plain "
          "CannotRun — the instrument's, never a WorldFault", instruments, ["CannotRun"] * 3)
+
+    # --- backlog #789 r3 X3-H1: what is AT the world's own names, asked before anything is launched ----------------
+    def swapped(name, how):
+        """(a world whose `name` was swapped `how`, the swapped-out original's new place outside the world)."""
+        w = fresh()
+        (w.hookdir / AUDIT_LOG).write_text("")
+        at, out = w.root / name, Path(tempfile.mkdtemp(prefix="mkt-outside-")) / "moved"
+        if how != "intact":
+            shutil.move(str(at), str(out))
+        if how == "link":
+            at.symlink_to(out)
+        elif how == "file":
+            at.write_text("x")
+        elif how == "directory":
+            at.mkdir()
+        return w, out
+
+    def both(w):
+        """What `preflight` and `run_isolated` each say of `w`: the reasons, and (exception class, message)."""
+        return preflight(w, port=free_port()), kind(lambda: run(w, ["python3", "-c", "pass"]))
+
+    def refused(name, how, why):
+        w, _ = swapped(name, how)
+        want = why.format(w.root / name)
+        got = both(w)
+        return got == ([want], ("WorldFault", f"the world's boundary does not hold: {want}")) or got
+
+    def clear(w):
+        return (lambda pre, ran: (pre, ran[0]))(*both(w))
+    NO_DIR = "{} is not a real directory in its place (a link, a file, or missing)"
+    NO_FILE = "{} is not the file this world was built with"
+    case("backlog #789 r3 X3-H1: each of the world's directories (home, bin, tmp, hook) swapped for a link to itself, "
+         "for a file, or missing is refused by preflight and, as a WorldFault, by run_isolated, with ONE message; "
+         "the intact world is clear",
+         lambda: [refused(n, how, "world directory " + NO_DIR) for n in ("home", "bin", "tmp", "hook")
+                  for how in ("link", "file", "gone")] + [clear(swapped("hook", "intact")[0])],
+         [True] * 12 + [([], "RETURNED")])
+    case("backlog #789 r3 X3-H1: the world's root itself swapped for a link, for a file, or missing is refused, with "
+         "ONE message", lambda: [refused("", how, "world root " + NO_DIR) for how in ("link", "file", "gone")],
+         [True] * 3)
+
+    def outside_bytes(name, log):
+        got = []
+        for call in (lambda w: preflight(w, port=free_port()), lambda w: kind(lambda: run(w, ["python3", "-c", "pass"]))):
+            w, out = swapped(name, "link")
+            (out / log).write_text("BEFORE\n")
+            call(w)
+            got.append((out / log).read_text())
+        return got
+    case("backlog #789 r3 X3-H1: a hook directory, or a root, swapped for a link to one outside the world: the audit "
+         "log outside is byte for byte what it was, after preflight and after run_isolated",
+         lambda: [outside_bytes("hook", AUDIT_LOG), outside_bytes("", f"hook/{AUDIT_LOG}")], [["BEFORE\n"] * 2] * 2)
+
+    def above():
+        d = Path(tempfile.mkdtemp(prefix="mkt-above-"))
+        (d / "real").mkdir()
+        (d / "link").symlink_to(d / "real")
+        return clear(build_world(d / "link" / "world", ["python3"]))
+    case("backlog #789 r3: adjacent: a world whose root is reached through a link ABOVE it is clear and runs (macOS's "
+         "/var is one)", above, ([], "RETURNED"))
+
+    def other_text(name, edit):
+        w = fresh()
+        f = w.root / name
+        f.write_text(edit(f.read_text()))
+        return both(w) == ([NO_FILE.format(f)],
+                           ("WorldFault", f"the world's boundary does not hold: {NO_FILE.format(f)}")) or both(w)
+    case("backlog #789 r3: the audit hook or pyvenv.cfg with other text (a hook that reports no open, a venv with "
+         "another home), swapped for a link or a directory, or missing is refused before anything runs, with ONE message",
+         lambda: [other_text("hook/sitecustomize.py", lambda t: t.replace("_sys.addaudithook(_hook)", "")),
+                  other_text("pyvenv.cfg", lambda t: "home = /elsewhere/bin\n" + t)]
+         + [refused(n, how, NO_FILE) for n in ("hook/sitecustomize.py", "pyvenv.cfg")
+            for how in ("link", "directory", "gone")], [True] * 8)
+
+    def linked_log(link):
+        got = []
+        for call in (lambda w: len(preflight(w, port=free_port())),
+                     lambda w: kind(lambda: run(w, ["python3", "-c", "pass"]))[0]):
+            w, out = fresh(), Path(fixture("BEFORE\n"))
+            link(out, w.hookdir / AUDIT_LOG)
+            got += [call(w), out.read_text()]
+        return got
+    case("backlog #789 r3: an audit log that is a link to a file outside the world, symbolic or hard, is one reason of "
+         "preflight's and a WorldFault of run_isolated's, and the file outside is unchanged",
+         lambda: [linked_log(os.symlink), linked_log(os.link)], [[1, "BEFORE\n", "WorldFault", "BEFORE\n"]] * 2)
+
+    def no_descriptor():
+        w, real = fresh(), Path.open
+
+        def full(self, *a, **kw):
+            if self.name == "sitecustomize.py":
+                raise OSError(errno.EMFILE, "Too many open files")
+            return real(self, *a, **kw)
+        Path.open = full
+        try:
+            return kind(lambda: run(w, ["python3", "-c", "pass"]))[0]
+        finally:
+            Path.open = real
+    case("backlog #789 r3: adjacent: a machine with no descriptor left to read the world's files is a plain CannotRun",
+         no_descriptor, "CannotRun")
 
     def odd_paths():
         w = fresh()

@@ -132,17 +132,6 @@
   "expect": "preflight refuses a HOME whose explainers dir resolves into the repo"
  },
  {
-  "name": "preflight accepts a missing HOME or bindir",
-  "file": "scripts/mkt_isolate.py",
-  "edits": [
-   [
-    "        reasons.append(f\"world HOME {world.home} is not a directory\")",
-    "        pass"
-   ]
-  ],
-  "expect": "preflight refuses a world whose HOME or bindir is not a directory"
- },
- {
   "name": "preflight accepts a bindir entry off the allow-list",
   "file": "scripts/mkt_isolate.py",
   "edits": [
@@ -393,7 +382,7 @@
     "            pass\n"
    ]
   ],
-  "expect": "preflight refuses a world whose Python sees site-packages (pyvenv.cfg removed)"
+  "expect": "preflight refuses a world whose Python sees site-packages (its python3 starts the caller's)"
  },
  {
   "name": "the site-packages exclusion is dropped from the stdlib allowance",
@@ -774,5 +763,137 @@
    ]
   ],
   "expect": "backlog #789 r2 CL2-M3: a run that removes the world's python3, or leaves one that is no program, makes the next run a WorldFault; so is a run of a file that is no program"
+ },
+ {
+  "name": "backlog #789 r3: the world's directories are not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    gone = [name for _, name in LAYOUT if not is_real(root / name, stat.S_ISDIR)]",
+    "    gone = []"
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: each of the world's directories (home, bin, tmp, hook) swapped for a link to itself, for a file, or missing is refused by preflight and, as a WorldFault, by run_isolated, with ONE message; the intact world is clear"
+ },
+ {
+  "name": "backlog #789 r3: the world's own root is not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if not is_real(root, stat.S_ISDIR):",
+    "    if False:"
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: the world's root itself swapped for a link, for a file, or missing is refused, with ONE message"
+ },
+ {
+  "name": "backlog #789 r3: a link at one of the world's names is followed",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "return kind(os.lstat(path).st_mode)",
+    "return kind(os.stat(path).st_mode)"
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: a hook directory, or a root, swapped for a link to one outside the world: the audit log outside is byte for byte what it was, after preflight and after run_isolated"
+ },
+ {
+  "name": "backlog #789 r3: a link above the root is refused",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    no_dir = \"is not a real directory in its place (a link, a file, or missing)\"\n",
+    "    no_dir = \"is not a real directory in its place (a link, a file, or missing)\"\n    if os.path.realpath(root.parent) != str(root.parent):\n        return [f\"world root {root} {no_dir}\"]\n"
+   ]
+  ],
+  "expect": "backlog #789 r3: adjacent: a world whose root is reached through a link ABOVE it is clear and runs (macOS's /var is one)"
+ },
+ {
+  "name": "backlog #789 r3: a placed file's text is not compared",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "return fh.read(len(text) + 1) == text",
+    "return True"
+   ]
+  ],
+  "expect": "backlog #789 r3: the audit hook or pyvenv.cfg with other text (a hook that reports no open, a venv with another home), swapped for a link or a directory, or missing is refused before anything runs, with ONE message"
+ },
+ {
+  "name": "backlog #789 r3: a placed file is read through a link",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "and not (is_real(root / name, stat.S_ISREG) and holds(",
+    "and not (holds("
+   ]
+  ],
+  "expect": "backlog #789 r3: the audit hook or pyvenv.cfg with other text (a hook that reports no open, a venv with another home), swapped for a link or a directory, or missing is refused before anything runs, with ONE message"
+ },
+ {
+  "name": "backlog #789 r3: a file under a swapped directory is a second message",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        if name.split(\"/\")[0] not in gone\n        and not (",
+    "        if not ("
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: each of the world's directories (home, bin, tmp, hook) swapped for a link to itself, for a file, or missing is refused by preflight and, as a WorldFault, by run_isolated, with ONE message; the intact world is clear"
+ },
+ {
+  "name": "backlog #789 r3: a machine that cannot read a placed file is the world's fault",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "                raise CannotRun(f\"{path}: {type(e).__name__}: {e}\") from None\n",
+    "                pass\n"
+   ]
+  ],
+  "expect": "backlog #789 r3: adjacent: a machine with no descriptor left to read the world's files is a plain CannotRun"
+ },
+ {
+  "name": "backlog #789 r3: preflight starts the commands of a world that does not hold",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if not reasons:                 # as in `run_isolated`",
+    "    if True:                 # as in `run_isolated`"
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: a hook directory, or a root, swapped for a link to one outside the world: the audit log outside is byte for byte what it was, after preflight and after run_isolated"
+ },
+ {
+  "name": "backlog #789 r3: preflight starts a Python before it has looked at the audit log",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "            with _audit_log(world, os.O_CREAT):\n                reasons += measured(world)",
+    "            if True:\n                reasons += measured(world)"
+   ]
+  ],
+  "expect": "backlog #789 r3: an audit log that is a link to a file outside the world, symbolic or hard, is one reason of preflight's and a WorldFault of run_isolated's, and the file outside is unchanged"
+ },
+ {
+  "name": "backlog #789 r3: preflight raises on a bad audit log",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        except WorldFault as e:\n            reasons.append(str(e))",
+    "        except ZeroDivisionError as e:\n            reasons.append(str(e))"
+   ]
+  ],
+  "expect": "backlog #789 r3: an audit log that is a link to a file outside the world, symbolic or hard, is one reason of preflight's and a WorldFault of run_isolated's, and the file outside is unchanged"
+ },
+ {
+  "name": "backlog #789 r3: an audit log with another name is written to",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        if st.st_nlink > 1:",
+    "        if False:"
+   ]
+  ],
+  "expect": "backlog #789 r3: an audit log that is a link to a file outside the world, symbolic or hard, is one reason of preflight's and a WorldFault of run_isolated's, and the file outside is unchanged"
  }
 ]
