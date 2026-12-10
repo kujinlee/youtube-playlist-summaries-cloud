@@ -792,7 +792,7 @@
   "edits": [
    [
     "return kind(os.lstat(path).st_mode)",
-    "return kind(os.stat(path).st_mode)"
+    "return kind((os.lstat if kind is stat.S_ISLNK else os.stat)(path).st_mode)"
    ]
   ],
   "expect": "backlog #789 r3 X3-H1: a hook directory, or a root, swapped for a link to one outside the world: the audit log outside is byte for byte what it was, after preflight and after run_isolated"
