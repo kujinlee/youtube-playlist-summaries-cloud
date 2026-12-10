@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2310 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T12:49:55Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "0c374fc6d86c9985f2b356b64a333db465dd1156",
+  "intrusions": [],
+  "loosening_answers": {
+    "69cbec3b63d0": "not a loosening",
+    "be9f7eea1822": "not a loosening",
+    "c121c404dc1d": "not a loosening",
+    "ca2995261953": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-787-r2-codex.txt",
+  "reason": "2310 chars",
+  "refused": false,
+  "review": "fix-787-brief-compose-seed-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T12:43:37Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-787-brief-compose-seed"
+}

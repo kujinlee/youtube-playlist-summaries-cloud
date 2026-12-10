@@ -642,5 +642,174 @@
     "expect": [
       "⭐ a `package.json` that is a DIRECTORY counts as MISSING: the node suite is NOT RUN (backlog #869 r2)"
     ]
+  },
+  {
+    "name": "backlog #802: no heartbeat thread, so a killed run names nothing",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    heart = threading.Thread(target=beat, daemon=True)\n",
+        "    heart = threading.Thread(target=done.wait, daemon=True)\n"
+      ]
+    ],
+    "expect": [
+      "⭐ a run KILLED while a late-starting suite hangs has already printed its name, and its last line names no finished suite (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802: the heartbeat beats once, so a suite that starts later is never named",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        while not done.wait(HEARTBEAT):\n",
+        "        if not done.wait(HEARTBEAT):\n"
+      ]
+    ],
+    "expect": [
+      "⭐ a run KILLED while a late-starting suite hangs has already printed its name, and its last line names no finished suite (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802: the heartbeat goes to stdout, whose buffer dies with a killed run",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            print(still_running(dict(started), time.monotonic()), file=sys.stderr)\n",
+        "            print(still_running(dict(started), time.monotonic()))\n"
+      ]
+    ],
+    "expect": [
+      "⭐ a run KILLED while a late-starting suite hangs has already printed its name, and its last line names no finished suite (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802: a finished suite stays listed as running",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            del started[name]\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ a run KILLED while a late-starting suite hangs has already printed its name, and its last line names no finished suite (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802: the heartbeat lists the newest suite first",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "key=lambda kv: kv[1]))\n",
+        "key=lambda kv: -kv[1]))\n"
+      ]
+    ],
+    "expect": [
+      "the heartbeat line names every suite in flight with its age, the OLDEST first (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802: the heartbeat interval is a suite's whole 600 s",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "HEARTBEAT = 30.0\n",
+        "HEARTBEAT = 600.0\n"
+      ]
+    ],
+    "expect": [
+      "the heartbeat is rare enough for a normal log and far inside CI's 15-minute step cap (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802: the heartbeat thread outlives its run",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        done.set()\n        heart.join(HEARTBEAT_JOIN)\n",
+        "        pass\n"
+      ]
+    ],
+    "expect": [
+      "a run shorter than one heartbeat prints no heartbeat line, and its heartbeat thread ENDS (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802: the heartbeat does not wait first, so a short run prints lines",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        while not done.wait(HEARTBEAT):\n            print(still_running(dict(started), time.monotonic()), file=sys.stderr)\n",
+        "        while True:\n            print(still_running(dict(started), time.monotonic()), file=sys.stderr)\n            if done.wait(HEARTBEAT):\n                break\n"
+      ]
+    ],
+    "expect": [
+      "a run shorter than one heartbeat prints no heartbeat line, and its heartbeat thread ENDS (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: the heartbeat is stopped only when no job raised past the pool",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    finally:   # whatever a job raised, SystemExit included\n",
+        "    except ArithmeticError:\n        raise\n    else:\n"
+      ]
+    ],
+    "expect": [
+      "a job that raises SystemExit still propagates it, and no heartbeat thread is left (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: the heartbeat is stopped but not joined, so its line can follow the report",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        heart.join(HEARTBEAT_JOIN)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "a heartbeat line being written when the last suite ends is finished BEFORE run_suites returns (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: the join has no bound, so a stuck stderr holds the run",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "(HEARTBEAT_JOIN)\n",
+        "()\n"
+      ]
+    ],
+    "expect": [
+      "⭐ a heartbeat STUCK writing does not hold run_suites: the join gives up (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: the join's bound is a suite's whole 600 s",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "HEARTBEAT_JOIN = 10.0\n",
+        "HEARTBEAT_JOIN = 600.0\n"
+      ]
+    ],
+    "expect": [
+      "the real join waits long enough for a slow write and far less than CI's step cap (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: a suite named twice is run twice under one entry",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    if twice:   #",
+        "    if False:   #"
+      ]
+    ],
+    "expect": [
+      "a suite named TWICE is refused by name before any suite runs (backlog #802 r1)"
+    ]
   }
 ]

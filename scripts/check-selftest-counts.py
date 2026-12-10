@@ -93,13 +93,25 @@ at once. It still RE-RUNS every suite — reusing `verify`'s results would cost 
 script exists for (backlog #69). Each suite gets its OWN temp HOME, the report is in name order
 whatever finished first, and a worker that raises or a suite that times out is CANNOT RUN.
 
+A HUNG SUITE IS NAMED BEFORE THE REPORT (backlog #802)
+-------------------------------------------------------
+Each suite may take 600 s and CI's step cap is 15 min, so a suite that hangs late is killed with the
+whole run before it has a verdict. So every `HEARTBEAT` seconds one stderr line names the suites in
+flight, oldest first: `still running: check-x.py (212 s), check-y.py (3 s)`. In a killed log, the last
+such line names what was running then, and a suite that had already timed out is in the earlier
+lines, aged up to 600 s. A run shorter than one heartbeat prints none.
+⚠ STATED BOUNDS: a suite that starts after the last heartbeat before the kill is not named. If stderr's reader
+has GONE, a green run that printed a heartbeat exits 120 (Python's failed flush at exit): a false red, and CI
+sends both streams to one log. If stderr is FULL and never read, `run_suites` still returns after
+`HEARTBEAT_JOIN`, but the process does not end: Python's flush at exit waits for a reader.
+
 Usage:
     python3 scripts/check-selftest-counts.py                       # every pinned suite (CI)
     python3 scripts/check-selftest-counts.py --changed             # the local gate
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 78 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 87 cases
 """
 from __future__ import annotations
 
@@ -113,6 +125,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -567,6 +580,18 @@ def pool_size(requested: int | None, cpus: int | None) -> int:
     return max(1, min(want, cpus or 1))
 
 
+# One line per 30 s is about ten in CI's normal run (max 292 s over 159 jobs, `ci.yml`) and at most 30 under its cap.
+HEARTBEAT = 30.0
+# How long `run_suites` waits for a heartbeat line that is mid-write. Only a stderr that accepts nothing outlasts it.
+HEARTBEAT_JOIN = 10.0
+
+
+def still_running(started: dict[str, float], now: float) -> str:
+    """The heartbeat line: each suite in flight and its age, the OLDEST first, since a hung one ages."""
+    return "still running: " + ", ".join(
+        f"{name} ({int(now - at)} s)" for name, at in sorted(started.items(), key=lambda kv: kv[1]))
+
+
 def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]:
     """`job(name)` for every name, at most `jobs` at once; the outcomes IN THE ORDER OF `names`.
 
@@ -575,17 +600,47 @@ def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]
 
     ⛔ A WORKER THAT RAISES IS CANNOT RUN, NEVER A PASS. Before the pool an exception in the loop
     crashed the whole script loudly; inside a pool a future's exception is only seen if someone
-    asks for it, so a dropped one would read as a suite with nothing wrong."""
+    asks for it, so a dropped one would read as a suite with nothing wrong.
+
+    ⚠ A HEARTBEAT, NOT A LINE AT COMPLETION (backlog #802): a suite killed with the run never completes.
+    It goes to stderr, which Python line-buffers even into a file, so a SIGKILL cannot lose a printed line.
+    It is stopped and joined however the pool ends, so no line follows the report, unless a write is stuck for
+    longer than `HEARTBEAT_JOIN`: then `run_suites` returns anyway.
+
+    ⛔ A name given twice is refused: both outcomes would be one entry."""
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:   # `outcomes` and `started` are keyed by name
+        raise ValueError(f"run_suites: named more than once: {', '.join(twice)}")
     outcomes: dict[str, tuple[str, str] | None] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(job, name): name for name in names}
-        for fut in concurrent.futures.as_completed(futures):
-            name = futures[fut]
-            try:
-                outcomes[name] = fut.result()
-            except Exception as exc:  # noqa: BLE001 — reported as CANNOT RUN, by name
-                outcomes[name] = ("cannot", f"{name}: the check itself crashed "
-                                            f"({type(exc).__name__}: {exc}). NOT CHECKED.")
+    started: dict[str, float] = {}
+    done = threading.Event()
+
+    def timed(name: str) -> tuple[str, str] | None:
+        started[name] = time.monotonic()
+        try:
+            return job(name)
+        finally:
+            del started[name]
+
+    def beat() -> None:
+        while not done.wait(HEARTBEAT):
+            print(still_running(dict(started), time.monotonic()), file=sys.stderr)
+
+    heart = threading.Thread(target=beat, daemon=True)
+    heart.start()
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            futures = {pool.submit(timed, name): name for name in names}
+            for fut in concurrent.futures.as_completed(futures):
+                name = futures[fut]
+                try:
+                    outcomes[name] = fut.result()
+                except Exception as exc:  # noqa: BLE001 — reported as CANNOT RUN, by name
+                    outcomes[name] = ("cannot", f"{name}: the check itself crashed "
+                                                f"({type(exc).__name__}: {exc}). NOT CHECKED.")
+    finally:   # whatever a job raised, SystemExit included
+        done.set()
+        heart.join(HEARTBEAT_JOIN)
     return [outcomes[name] for name in names]
 
 
@@ -1144,8 +1199,6 @@ def _self_test_body() -> int:
     # `b` was collected first only by luck — the completion-order mutant SURVIVED two CI runs of PR #489. Now the event
     # is set by the collector itself (`collecting`, wrapping `as_completed`), AFTER it has taken `b`, so `a`
     # cannot finish before `b` is collected: the completion order is b, a on every run.
-    import threading
-
     def ordered(wait: float):
         consumed = threading.Event()
 
@@ -1203,6 +1256,129 @@ def _self_test_body() -> int:
     check("a worker that RAISES is CANNOT RUN, never a pass",
           got[0] is not None and got[0][0] == "cannot" and "worker died" in got[0][1], True)
     check("…and the other suites are still checked", got[1], None)
+
+    # ── backlog #802: a run KILLED before its report has already named the suite that hung ──
+    check("the heartbeat line names every suite in flight with its age, the OLDEST first (backlog #802)",
+          (still_running({"a.py": 95.0, "b.py": 40.0}, 100.0), still_running({"c.py": 7.0}, 8.5)),
+          ("still running: b.py (60 s), a.py (5 s)", "still running: c.py (1 s)"))
+    check("the heartbeat is rare enough for a normal log and far inside CI's 15-minute step cap (backlog #802)",
+          20 <= HEARTBEAT <= 60, True)
+    with tempfile.TemporaryDirectory() as td:
+        # A REAL `main` in a child, one suite at a time: `a_quick.py` finishes, then `b_hangs.py` starts LATE and
+        # hangs. The child is SIGKILLed long before b's own 600 s, as a step cap would, so no verdict and no report
+        # is ever printed. ⛔ stdout and stderr go to ONE FILE and the child is not unbuffered: a line left in a
+        # buffer is lost with the process, which is what CI would see.
+        root = Path(td)
+        (root / "scripts").mkdir()
+        decl = '"""x\n\n    --self-test  # 1 cases\n"""\nimport os, time\n'
+        pidfile, log = root / "b.pid", root / "log"
+        (root / "scripts/a_quick.py").write_text(decl + 'time.sleep(0.5)\nprint("1/1 passed")\n')
+        (root / "scripts/b_hangs.py").write_text(
+            decl + f"open({str(pidfile)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+        driver = (
+            "import importlib.util, sys\nfrom pathlib import Path\n"
+            f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+            f"spec = importlib.util.spec_from_file_location('counts', {str(Path(__file__).resolve())!r})\n"
+            "m = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(m)\n"
+            f"m.ROOT, m.HEARTBEAT = Path({str(root)!r}), 0.2\n"
+            "m.POPULATION = frozenset({'a_quick.py', 'b_hangs.py'})\n"
+            "sys.exit(m.main(['--jobs', '1']))\n")
+        with log.open("w") as sink:
+            child = subprocess.Popen([sys.executable, "-c", driver], stdout=sink, stderr=sink,
+                                     env={k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"})
+            try:
+                # Up to 30 s for b to start, then up to 10 s for a line naming it: ticks are 0.2 s apart.
+                deadline, hung_at = time.monotonic() + 30, None
+                while child.poll() is None and time.monotonic() < deadline:
+                    if hung_at is None and pidfile.exists() and pidfile.read_text():
+                        hung_at = time.monotonic()
+                        deadline = hung_at + 10
+                    if hung_at is not None and "b_hangs.py" in log.read_text():
+                        break
+                    time.sleep(0.05)
+            finally:
+                child.kill()
+                child.wait()
+                if pidfile.exists() and pidfile.read_text():   # the hung suite has its own session
+                    try:
+                        os.kill(int(pidfile.read_text()), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+        last = (log.read_text().splitlines() or [""])[-1]
+        check("⭐ a run KILLED while a late-starting suite hangs has already printed its name, and its last line "
+              "names no finished suite (backlog #802)",
+              (child.returncode, re.sub(r"\d+ s", "N s", last)), (-signal.SIGKILL, "still running: b_hangs.py (N s)"))
+    # The other half: a run that finishes inside one heartbeat says nothing, and leaves no heartbeat thread behind.
+    import contextlib
+    import io
+    quiet, threads = io.StringIO(), threading.active_count()
+    with contextlib.redirect_stderr(quiet):
+        run_suites(["x", "y"], lambda n: None, 2)
+        until = time.monotonic() + 5
+        while threading.active_count() > threads and time.monotonic() < until:
+            time.sleep(0.02)
+    check("a run shorter than one heartbeat prints no heartbeat line, and its heartbeat thread ENDS (backlog #802)",
+          (quiet.getvalue(), threading.active_count() > threads), ("", False))
+
+    # ── #802 r1: the heartbeat ends WITH `run_suites`, however it ends ──
+    def exiting_job(name: str):
+        raise SystemExit(f"{name} left")
+
+    threads = threading.active_count()
+    try:
+        left = str(run_suites(["x"], exiting_job, 1))
+    except SystemExit as exc:
+        left = str(exc)
+    check("a job that raises SystemExit still propagates it, and no heartbeat thread is left (backlog #802 r1)",
+          (left, threading.active_count() - threads), ("x left", 0))
+
+    class HeldStderr(io.StringIO):
+        """A stderr whose heartbeat write is held until `let_go` is set, or for `hold` seconds."""
+        def __init__(self, hold: float):
+            super().__init__()
+            self.hold, self.writing, self.let_go = hold, threading.Event(), threading.Event()
+            self.released: bool | None = None   # None: still held. Else: was `let_go` set, or did `hold` run out?
+
+        def write(self, text: str) -> int:
+            if not self.writing.is_set():
+                self.writing.set()
+                self.released = self.let_go.wait(self.hold)
+            return super().write(text)
+
+    def held_run(hold: float, join: float) -> tuple[bool, bool | None, str]:
+        """A run whose job ends only once the heartbeat is INSIDE a write: (that happened, `released` and the text
+        at the moment `run_suites` returned). `let_go` is set only after it returned."""
+        err, saved = HeldStderr(hold), (HEARTBEAT, HEARTBEAT_JOIN)
+        before = threading.active_count()
+        globals()["HEARTBEAT"], globals()["HEARTBEAT_JOIN"] = 0.05, join
+        try:
+            with contextlib.redirect_stderr(err):
+                run_suites(["x"], lambda n: err.writing.wait(15) and None, 1)
+                seen = (err.writing.is_set(), err.released, err.getvalue()[:14])
+        finally:
+            globals()["HEARTBEAT"], globals()["HEARTBEAT_JOIN"] = saved
+            err.let_go.set()
+            until = time.monotonic() + 5
+            while threading.active_count() > before and time.monotonic() < until:
+                time.sleep(0.02)
+        return seen
+
+    # The write takes 1 s and the join may take 60, so load cannot redden this: only returning DURING the write can.
+    check("a heartbeat line being written when the last suite ends is finished BEFORE run_suites returns "
+          "(backlog #802 r1)", held_run(1, 60), (True, False, "still running:"))
+    # The write is stuck for 15 s and the join gives up after 0.2, so `released` is None: it was still stuck.
+    check("⭐ a heartbeat STUCK writing does not hold run_suites: the join gives up (backlog #802 r1)",
+          held_run(15, 0.2), (True, None, ""))
+    check("the real join waits long enough for a slow write and far less than CI's step cap (backlog #802 r1)",
+          5 <= HEARTBEAT_JOIN <= 60, True)
+
+    ran: list[str] = []
+    try:
+        twice = str(run_suites(["x", "y", "x"], ran.append, 2))
+    except ValueError as exc:
+        twice = str(exc)
+    check("a suite named TWICE is refused by name before any suite runs (backlog #802 r1)",
+          (twice, ran), ("run_suites: named more than once: x", []))
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)

@@ -346,7 +346,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    return \"not-read\" if snap.get(\"needs_not_read\") or \"needs\" not in snap else \"none\"",
+        "    return \"not-read\" if snap.get(\"needs_not_read\") or items is None else \"none\"",
         "    return \"none\""
       ]
     ],
@@ -391,6 +391,19 @@
     ],
     "expect": [
       "⛔ the log is written to the MAIN checkout's git-ignored .claude/, never the root's"
+    ]
+  },
+  {
+    "name": "an unreadable needs list reads as empty in the timeline, so every ask is reported cleared",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    known = needs_items(prev) is not None and needs_items(cur) is not None",
+        "    known = True"
+      ]
+    ],
+    "expect": [
+      "...and a snapshot whose needs were not a list clears nothing and adds nothing (needs-lows r1 CL1-L1)"
     ]
   },
   {
@@ -8924,7 +8937,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        return [], [f\"the specs and plans NOT READ ({_SS.clean(exc, 160)})\"]",
+        "        return [], problems + [f\"the specs and plans NOT READ ({_SS.clean(exc, 160)})\"]",
         "        return [], []"
       ]
     ],
@@ -9041,25 +9054,26 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        extra = [f\"answered asks NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})\"]",
-        "        extra = []"
+        "        errors[ANSWERED_KEY] = f\"{type(exc).__name__}: {_SS.clean(exc, 120)}\"\n",
+        "        pass\n"
       ]
     ],
     "expect": [
-      "⛔ comp-suite 6.5(a): an unreadable answered read is NOT READ when the open read had no problems (the control first: no asks error), never a KeyError"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
     ]
   },
   {
-    "name": "comp-suite Task 6: the open read's message overwritten instead of kept",
+    "name": "comp-suite Task 6, backlog #900: the answered read's failure written over the open read's error, so both groups are NOT READ and the open read's message is lost",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"; \".join(([prior.removesuffix(\" — NOT READ\")] if prior else []) + extra)",
-        "\"; \".join(extra)"
+        "        errors[ANSWERED_KEY] = f\"{type(exc)",
+        "        errors[\"asks\"] = f\"{type(exc)"
       ]
     ],
     "expect": [
-      "⛔ comp-suite 6.5(b): with an open-read problem too, ONE asks line holds both messages and one NOT READ"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)",
+      "⛔ comp-suite 6.5(b), backlog #900: with an OPEN-read problem too, both groups are NOT READ, the asks line holds the open read's message alone, and the mark keeps its own line"
     ]
   },
   {
@@ -9080,8 +9094,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    unread = set(NEEDS_GROUPS) if \"needs\" not in snap else groups_not_read(snap.get(\"needs_not_read\"))",
-        "    unread = groups_not_read(snap.get(\"needs_not_read\"))"
+        "    unread = set(NEEDS_GROUPS) if items is None else groups_not_read(",
+        "    unread = groups_not_read("
       ]
     ],
     "expect": [
@@ -9099,6 +9113,290 @@
     ],
     "expect": [
       "backlog #496 clause 1: `**not** DECIDED` and `not *answered by the owner*` do not flag (comp-suite S3 r1)"
+    ]
+  },
+  {
+    "name": "backlog #900: the answered read's failure left out of `cannot`, so a snapshot without its marks is logged",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "sorted(src[\"errors\"].items()) if v]} | _priority_fact(src)",
+        "sorted(src[\"errors\"].items()) if v and k != ANSWERED_KEY]} | _priority_fact(src)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: ...and the snapshot still records it, so one whose marks were not read is never logged"
+    ]
+  },
+  {
+    "name": "backlog #900: the answered asks read BEFORE the open ones, so a slow answered read costs the open read its answer",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            own_asks[\"got\"] = needs_from_asks(root / ASKS_REL)\n",
+        "            own_asks[\"answered\"] = _sibling(\"check-ask-store\").read_answered_asks(root / ASKS_REL)\n            own_asks[\"got\"] = needs_from_asks(root / ASKS_REL)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that hangs past the shared budget does not cost the open read its answer — the open ask is listed, neither group is NOT READ, and the mark's line says the budget"
+    ]
+  },
+  {
+    "name": "backlog #900: the mark's NOT READ line dropped from --print when nothing waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "were all read)\"] + mark_lines(snap)\n",
+        "were all read)\"]\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+    ]
+  },
+  {
+    "name": "backlog #900: the mark's NOT READ line dropped from --print when something waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return out + mark_lines(snap)\n",
+        "    return out\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+    ]
+  },
+  {
+    "name": "backlog #900: the mark's NOT READ line dropped from the page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for ln in mark_lines(snap)]\n    parts.append(\"</section>\")",
+        "for ln in []]\n    parts.append(\"</section>\")"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+    ]
+  },
+  {
+    "name": "backlog #903: a problem only the answered read saw is dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        late = [p for p in aproblems if p not in open_problems]\n",
+        "        late = []\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #903, needs-lows CL3-L1: an ask file only the answered read found unreadable makes the asks NOT READ, never an all-clear over a mark's line; one the open read named too is said once"
+    ]
+  },
+  {
+    "name": "backlog #903: a problem the open read already named is said again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for p in aproblems if p not in open_problems]",
+        "for p in aproblems]"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #903, needs-lows CL3-L1: an ask file only the answered read found unreadable makes the asks NOT READ, never an all-clear over a mark's line; one the open read named too is said once"
+    ]
+  },
+  {
+    "name": "backlog #904: any `needs` value is taken as the list when the key is there",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return items if isinstance(items, list) else None\n",
+        "    return items if \"needs\" in snap else None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #904: a `needs` that is not a list (None, {}, a filled dict, text, 0) draws BOTH groups NOT READ, never nothing; an empty list is still nothing"
+    ]
+  },
+  {
+    "name": "backlog #904: the timeline reads a logged `needs` that is not a list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    known = needs_items(prev) is not None and needs_items(cur) is not None",
+        "    known = True"
+      ],
+      [
+        "needs_items(prev) or []}",
+        "prev.get(\"needs\") or []}"
+      ],
+      [
+        "needs_items(cur) or []}",
+        "cur.get(\"needs\") or []}"
+      ]
+    ],
+    "expect": [
+      "backlog #904: the timeline reads a logged `needs` by the same rule — text or a dict holds no items, and raises nothing, on either side"
+    ]
+  },
+  {
+    "name": "backlog #907: the malformed-Status re-read splits on Unicode separators again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"\\n\".join(cgs.head_lines(text, cgs.HEAD_LINES))",
+        "\"\\n\".join(text.splitlines()[:cgs.HEAD_LINES])"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #907: a malformed Status naming needs-you AFTER a Unicode line separator is NOT READ naming the file, never the all-clear"
+    ]
+  },
+  {
+    "name": "backlog #907: a needs-you document's heading read by splitlines again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for ln in cgs.head_lines(text, len(text) + 1) if",
+        "for ln in text.splitlines() if"
+      ]
+    ],
+    "expect": [
+      "backlog #907: a needs-you document's title is its first heading by the Markdown line rule — `# ` after a Unicode separator is not one"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-L1: a file problem only the answered read saw goes back to the mark's line, under a standing all-clear",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            errors[\"asks\"] = \"; \".join(open_problems + late) + \" — NOT READ\"\n",
+        "            errors[ANSWERED_KEY] = \"; \".join(late)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #903, needs-lows CL3-L1: an ask file only the answered read found unreadable makes the asks NOT READ, never an all-clear over a mark's line; one the open read named too is said once"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-L2: the mark's NOT READ line drawn on the page without escaping",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(ln)}</p>' for ln in mark_lines(snap)]",
+        "{ln}</p>' for ln in mark_lines(snap)]"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: a directory that refuses its listing is no problem",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return f\"could not be listed ({exc.strerror})\"\n",
+        "        return None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a specs or plans directory that cannot be listed (modes 000 and 100) is a problem naming it, beside the other's document; 000 or 400 on their parent names both (the control first)",
+      "⛔ needs-lows CL3-M1: another worktree's docs/asks that cannot be listed, or is a dangling link, is NOT READ, named; one that is truly missing (a branch from before the store) is no problem"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: the listing asked only of a path that tests as a directory, so an unreadable parent hides it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        os.listdir(directory)\n    except FileNotFoundError:",
+        "        os.path.isdir(directory) and os.listdir(directory)\n    except FileNotFoundError:"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a specs or plans directory that cannot be listed (modes 000 and 100) is a problem naming it, beside the other's document; 000 or 400 on their parent names both (the control first)",
+      "⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that is truly missing, or a link to a readable one, is none"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: a listing called missing is never looked at for a dangling link",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return dangling(directory)\n",
+        "        return None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that is truly missing, or a link to a readable one, is none"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: a truly missing directory, its parent there, is taken for a dangling link",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if near and not os.path.exists(near) else None",
+        "if near else None"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that is truly missing, or a link to a readable one, is none"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: only the path itself is looked at for a dangling link, never its parents",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for p in (path, *path.parents) if os.path.lexists(p)",
+        "for p in (path,) if os.path.lexists(p)"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that is truly missing, or a link to a readable one, is none",
+      "⛔ needs-lows CL3-M1: a dangling link at the specs directory, or at the ledger's, makes that source NOT READ, never the all-clear; the same directory truly missing holds nothing"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: the specs directory is asked for its listing, the plans directory is not",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for sub in cgs.SUBDIRS if (why := unlisted(",
+        "for sub in cgs.SUBDIRS[:1] if (why := unlisted("
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a specs or plans directory that cannot be listed (modes 000 and 100) is a problem naming it, beside the other's document; 000 or 400 on their parent names both (the control first)"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: another worktree's docs/asks is never asked for its listing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        why = None if here else unlisted(d)\n",
+        "        why = None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: another worktree's docs/asks that cannot be listed, or is a dangling link, is NOT READ, named; one that is truly missing (a branch from before the store) is no problem"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: a ledger missing through a dangling link reads as an empty ledger",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if data == b\"\" and (link := dangling(main / _SS.LEDGER_REL)):",
+        "        if (link := None):"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a dangling link at the specs directory, or at the ledger's, makes that source NOT READ, never the all-clear; the same directory truly missing holds nothing"
     ]
   }
 ]

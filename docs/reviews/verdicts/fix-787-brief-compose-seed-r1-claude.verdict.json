@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-787-brief-compose-seed-r1-claude.md": "100644 cbf94bc9979b09b58e80c80ee07acd3c4d6e7d04",
+    "docs/reviews/codex/fix-787-brief-compose-seed-r1-codex.md": "100644 0f8c1bb9e0925ed44b45f681d49e6e550d5bb106",
+    "docs/reviews/verdicts/fix-787-brief-compose-seed-r1-codex.verdict.json": "100644 db8acae45b355718983bd3a8483f5380e794229c"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "b57490b9a919697e1c33976446824f048be25407",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7134 chars, names b57490b9a919",
+  "refused": false,
+  "review": "fix-787-brief-compose-seed-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-787-brief-compose-seed",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

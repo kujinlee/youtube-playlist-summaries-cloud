@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 765 cases
+    python3 scripts/goal-tree.py --self-test                 # 777 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -52,7 +52,10 @@ dashboard-retire S2: the old dashboard store is no longer read — an ask is a f
 "Nothing waits on you" is said only when ALL FOUR were read; a source that cannot be read — or that holds
 even one record it cannot read (a truncated ledger line, an ask file the reader names, a refused backlog
 line) — is NOT READ, its readable items are still shown, and the snapshot is not logged, like any other
-CANNOT RUN (round 1 X1). Each item names its kind, decision or ACTION (X4: `NEEDS-OWNER-ACTION`,
+CANNOT RUN (round 1 X1). The ANSWERED asks are a second read, behind one mark (a row an ask already answered); when
+it fails, the mark's own line says so and no group is NOT READ (backlog #900); an ask file only it found unreadable
+is an asks problem like any other.
+Each item names its kind, decision or ACTION (X4: `NEEDS-OWNER-ACTION`,
 `WAITS-ON-OWNER: ACTION:`), inside its group. ⛔ ROUND 2 REDESIGN: no meaning is read out of prose —
 items merge only on a DECLARED identity (`decision: backlog #N` / `action: backlog #N`, row AND kind),
 each merged source keeping its own text, link and count; a count comes only from `(answers-open: N)`
@@ -141,6 +144,9 @@ WORK_LINES_ARCHIVE = "/work-lines-archive"
 # The four sources of the NEEDS YOU list; "nothing waits on you" is said only when ALL were read. comprehensibility-suite
 # Task 4: `documents` — a spec or plan whose Status says `status: needs-you` (`needs_from_documents`).
 NEEDS_SOURCES = ("asks", "ledger", "backlog", "documents")
+# backlog #900: the `errors` key of the ANSWERED-ask read. Not a NEEDS source: it adds no item, only the mark on a row an
+# ask has answered, so its failure is a line of its own (`_mark_fact`) and leaves no group NOT READ.
+ANSWERED_KEY = "answered asks"
 DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goal-tree.html"
 RELATIONS = ("fix", "blocker", "bookkeeping", "side")
 OPEN_LIMIT = 100
@@ -1515,7 +1521,14 @@ def derive(goals: list[dict], src: dict, now: str) -> dict:
             "ledger_problems": list(src.get("ledger_problems") or []) + thread_problems + ref_problems,
             "plans": list(src.get("plans") or []), "plan_notes": list(src.get("plan_notes") or []),
             "cannot": [f"{k}: {v}" for k, v in sorted(src["errors"].items()) if v]} | _priority_fact(src) \
-        | _done_open_fact(out_goals, src.get("nodes"))
+        | _done_open_fact(out_goals, src.get("nodes")) | _mark_fact(src)
+
+
+def _mark_fact(src: dict) -> dict:
+    """backlog #900: why the answered-ask mark was NOT READ. The key is set only when it was not, so a tree whose marks
+    were read fingerprints as before."""
+    why = src["errors"].get(ANSWERED_KEY)
+    return {"needs_mark_not_read": why} if why else {}
 
 
 def _priority_fact(src: dict) -> dict:
@@ -1598,8 +1611,10 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     pu, cu = {u["pr"] for u in prev["undeclared"]}, {u["pr"] for u in cur["undeclared"]}
     out += [f"undeclared PR #{n} appeared" for n in sorted(cu - pu)]
     out += [f"undeclared PR #{n} is gone" for n in sorted(pu - cu)]
-    pn = {(n["source"], n["ref"]) for n in prev.get("needs") or []}
-    cn = {(n["source"], n["ref"]) for n in cur.get("needs") or []}
+    # needs-lows r1 CL1-L1: an unreadable side is NOT READ, so nothing can be said to be new or cleared against it
+    known = needs_items(prev) is not None and needs_items(cur) is not None
+    pn = {(n["source"], n["ref"]) for n in needs_items(prev) or []} if known else set()
+    cn = {(n["source"], n["ref"]) for n in needs_items(cur) or []} if known else set()
     out += [f"needs you, new: {r} ({s})" for s, r in sorted(cn - pn)]
     out += [f"needs you, cleared: {r} ({s})" for s, r in sorted(pn - cn)]
     pp = {_plan_id(p): p for p in prev.get("plans") or []}
@@ -1754,6 +1769,25 @@ def answered_waits(asks: list[dict], items: list[dict]) -> dict[int, list[str]]:
             if ident and ident[0] == row:
                 out.setdefault(row, []).append(a["stem"])
     return out
+
+
+def dangling(path: pathlib.Path) -> str | None:
+    """For a path an open or a listing called MISSING: the link to nothing that hides it — itself or the nearest parent
+    that is there — or None when it is truly missing (needs-lows r3 CL3-M1)."""
+    near = next((p for p in (path, *path.parents) if os.path.lexists(p)), None)
+    return f"{near} is a dangling link" if near and not os.path.exists(near) else None
+
+
+def unlisted(directory: pathlib.Path) -> str | None:
+    """Why `directory` could not be listed; None when it was, or when it is truly missing. ⛔ It ASKS for the listing:
+    `is_dir`, `exists` and `glob` answer "nothing" for a directory, or a parent, this user may not read."""
+    try:
+        os.listdir(directory)
+    except FileNotFoundError:
+        return dangling(directory)
+    except OSError as exc:
+        return f"could not be listed ({exc.strerror})"
+    return None
 
 
 def needs_from_asks(directory: pathlib.Path) -> tuple[list[dict], list[str]]:
@@ -1943,7 +1977,10 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
             if got[2] == "missing on disk":
                 continue                   # deleted in this worktree: a deleted ask is absent
             files.append((name, got, name in changed))
-        return {"where": where, "files": files, "problems": []}
+        # needs-lows r3 CL3-M1: `git status` exits 0 over a directory it may not list, and names no untracked ask in it
+        why = None if here else unlisted(d)
+        return {"where": where, "files": files,
+                "problems": [f"{where}: {ASKS_REL}/ NOT READ ({_SS.clean(why, 160)})"] if why else []}
 
     def walk() -> None:
         me = os.path.realpath(root)
@@ -2142,20 +2179,21 @@ def needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]:
     The text is the document's first `# ` line (`living_documents` returns no heading, so the file is read once
     more for it — a heading read, not a second Status parse), else the file's name.
 
-    PROBLEMS (the caller makes the source NOT READ): `living_documents` raising (caught HERE — the whole NEEDS YOU
-    block must not fall), a needs-you file that cannot be re-read, and a MALFORMED Status (state None with a `why`)
-    whose `**Status:**` text, over the first `HEAD_LINES`, names the owner's wait (`NEEDS_WORDS`). A malformed Status
-    that does not (`**Status:** Approved` — a different field under the same name) is not a problem.
+    PROBLEMS (the caller makes the source NOT READ): a specs or plans directory that is there and cannot be listed
+    (`unlisted`; `living_documents` skips it in silence — the other's documents are still shown), `living_documents`
+    raising (caught HERE — the whole NEEDS YOU block must not fall), a needs-you file that cannot be re-read, and a
+    MALFORMED Status (state None with a `why`) whose `**Status:**` text, over the first `HEAD_LINES`, names the
+    owner's wait (`NEEDS_WORDS`). A malformed Status that does not (`**Status:** Approved` — a different field under the same name) is not a problem.
     ⚠ BOUND: a malformed needs-you declaration written in OTHER words is missed, and so is one whose line does not
     match `STATUS_LINE` at all (`**Status: 🟠 needs-you` with the bold unclosed is an ABSENT status, not a problem —
     comp-suite S2 r1 Claude L4; none in the corpus 2026-12-09)."""
     cgs = _CHECK_GOAL_STATUS
+    problems = [f"docs/{sub}: {_SS.clean(why, 160)}" for sub in cgs.SUBDIRS if (why := unlisted(repo / "docs" / sub))]
     try:
         docs = cgs.living_documents(repo)
-    except ValueError as exc:
-        return [], [f"the specs and plans NOT READ ({_SS.clean(exc, 160)})"]
+    except (OSError, ValueError) as exc:          # OSError: before Python 3.14 `is_dir` raises under an unreadable parent
+        return [], problems + [f"the specs and plans NOT READ ({_SS.clean(exc, 160)})"]
     items: list[dict] = []
-    problems: list[str] = []
     for d in docs:
         state, why = d.get("state"), d.get("why")
         if state != "needs-you" and not (state is None and why):
@@ -2171,7 +2209,8 @@ def needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]:
                 problems.append(f"{d['rel']}: its Status names the owner's wait but does not parse "
                                 f"({_SS.clean(why, 160)})")
             continue
-        head = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), "")
+        # backlog #907: every line, by the Status's own line rule (a text has at most len + 1 lines)
+        head = next((ln[2:].strip() for ln in cgs.head_lines(text, len(text) + 1) if ln.startswith("# ")), "")
         items.append(_item("decision", "documents", d["name"], f"/src/{d['rel']}",
                            _SS.clean(head, 160) if head else d["name"]))
     return items, problems
@@ -2414,6 +2453,8 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         errors["ledger"] = why
     else:
         data, why = _SS._read_whole(main / _SS.LEDGER_REL)
+        if data == b"" and (link := dangling(main / _SS.LEDGER_REL)):   # "missing" through a dangling `.claude`
+            data, why = None, f"{_SS.LEDGER_REL} NOT READ ({_SS.clean(link, 160)})"
         if data is None:
             errors["ledger"] = why
         else:
@@ -2521,8 +2562,10 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     src["nodes"] = nodes
     src["needs"] = consolidate(needs)
     # comprehensibility-suite Task 6: an answered ask whose backlog row still waits is SAID on that row (`answered_by`,
-    # never `flag`, which `settled_in_prose` owns). Unreadable is NOT READ, never "nothing marked" (R2-CX-H2: the open
-    # read sets errors["asks"] only when it had problems, so the key may be absent — its message is kept, one suffix).
+    # never `flag`, which `settled_in_prose` owns). Unreadable is NOT READ, never "nothing marked" — under its OWN key
+    # (backlog #900): the open read finished first and its answer stands, so `errors["asks"]` is not touched. A FILE
+    # PROBLEM this read returned is another matter: that file may be an open ask, so one the open read did not name
+    # joins `errors["asks"]` (needs-lows r3 CL3-L1), and one it did is not said twice (backlog #903).
     try:
         if "answered_exc" in own:
             raise own["answered_exc"]
@@ -2533,12 +2576,11 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         for it in src["needs"]:
             if it.get("row") in waits:
                 it["answered_by"] = waits[it["row"]]
-        extra = [p for p in aproblems if p not in open_problems]
+        late = [p for p in aproblems if p not in open_problems]
+        if late:
+            errors["asks"] = "; ".join(open_problems + late) + " — NOT READ"
     except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "nothing marked"
-        extra = [f"answered asks NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"]
-    if extra:
-        prior = errors.get("asks")
-        errors["asks"] = "; ".join(([prior.removesuffix(" — NOT READ")] if prior else []) + extra) + " — NOT READ"
+        errors[ANSWERED_KEY] = f"{type(exc).__name__}: {_SS.clean(exc, 120)}"
     # backlog #484: which rows are SUPERSEDED or WITHDRAWN. Unread (or partly unread) leaves `fates` None,
     # and every thread naming a backlog row then says CANNOT RUN.
     src["fates"], src["fates_error"] = None, None
@@ -3657,12 +3699,27 @@ def tree_lines(snap: dict, at=None, nodes=None, open_rows=None) -> list[str]:
     return _flat(tree_blocks(snap, at, nodes, open_rows))
 
 
+def needs_items(snap: dict) -> list[dict] | None:
+    """PURE. The snapshot's NEEDS YOU items, or None when it holds no list of them — the key absent, or any value that is
+    not a list (backlog #904). None is NOT READ; only an empty LIST is "nothing"."""
+    items = snap.get("needs")
+    return items if isinstance(items, list) else None
+
+
 def needs_state(snap: dict) -> str:
     """PURE. "items", "none" (every source read, nothing found) or "not-read" (empty, and at
     least one source was NOT READ — which is never reported as nothing)."""
-    if snap.get("needs"):
+    items = needs_items(snap)
+    if items:
         return "items"
-    return "not-read" if snap.get("needs_not_read") or "needs" not in snap else "none"
+    return "not-read" if snap.get("needs_not_read") or items is None else "none"
+
+
+def mark_lines(snap: dict) -> list[str]:
+    """PURE. backlog #900: the answered-ask mark's own NOT READ line, drawn in every state — none when it was read."""
+    why = snap.get("needs_mark_not_read")
+    return [f"⚠ the answered-ask mark NOT READ — a row an ask already answered may still be listed as waiting: {why}"] \
+        if why else []
 
 
 def _item_line(n: dict) -> str:
@@ -3787,9 +3844,11 @@ def needs_groups(snap: dict) -> list[tuple[str, str, list[dict]]]:
     """PURE. `(group, heading, items)` for each of NEEDS_GROUPS, in order — the ONE reading `needs_lines` and
     `needs_html` both draw (so --print and the page cannot disagree). Inside a group, today's order: decisions,
     then actions, each in `consolidate`'s order. An empty group that a NOT READ source leaves unknown says NOT READ,
-    never nothing — and a snapshot with no `needs` key at all (`needs_state` calls it not-read) leaves BOTH unknown."""
-    items = snap.get("needs") or []
-    unread = set(NEEDS_GROUPS) if "needs" not in snap else groups_not_read(snap.get("needs_not_read"))
+    never nothing — and a snapshot with no list of needs (`needs_items`; `needs_state` calls it not-read) leaves BOTH
+    unknown."""
+    items = needs_items(snap)
+    unread = set(NEEDS_GROUPS) if items is None else groups_not_read(snap.get("needs_not_read"))
+    items = items or []
     out = []
     for g in NEEDS_GROUPS:
         title = f"NEEDS YOU — {NEEDS_GROUP_TITLES[g]}"
@@ -3815,7 +3874,7 @@ def needs_lines(snap: dict) -> list[str]:
     st = needs_state(snap)
     if st == "none":
         return ["NEEDS YOU — nothing waits on you (ask files, the in-flight ledger, the backlog and the specs' and "
-                "plans' Status lines were all read)"]
+                "plans' Status lines were all read)"] + mark_lines(snap)
     out = []
     if st == "not-read":
         out.append("NEEDS YOU — NOT KNOWN: a source was NOT READ, so an empty list here is not an "
@@ -3827,7 +3886,7 @@ def needs_lines(snap: dict) -> list[str]:
             out.append(("└─ " if last else "├─ ") + n.get("kind", "decision") + " · " + _item_line(n))
             out += [("     " if last else "│    ") + d for d in _item_details(n)]
     out += [f"⚠ NOT READ — {w}" for w in snap.get("needs_not_read") or []]
-    return out
+    return out + mark_lines(snap)
 
 
 def _ref_html(source: str, ref: str, href: str | None, where: str | None = None) -> str:
@@ -3896,6 +3955,7 @@ def needs_html(snap: dict) -> str:
         parts.append("</ul>")
     parts += [f'<p class="warn">⚠ NOT READ — {html.escape(w)}</p>'
               for w in snap.get("needs_not_read") or []]
+    parts += [f'<p class="warn">{html.escape(ln)}</p>' for ln in mark_lines(snap)]
     parts.append("</section>")
     return "".join(parts)
 
@@ -6332,6 +6392,24 @@ def _cases_862_r1(case) -> None:
              "still NOT READ, named",
              (".DS_Store" in err, f"{ASKS_REL}/notes.txt: the name is not" in err and "in worktree wt3" in err),
              (False, True))
+        # needs-lows r3 CL3-M1: `git status` exits 0 over a directory it may not list, so an untracked ask there was lost
+        _wa, _wl = wt3 / ASKS_REL, []
+        _wa.chmod(0o100)
+        try:
+            os.listdir(_wa)
+            _wl.append("CANNOT RUN: chmod 100 refused this user nothing (root?)")
+        except PermissionError:
+            _wl.append(f"in worktree wt3: {ASKS_REL}/ NOT READ (could not be listed" in read(m, fake_net())[1])
+        finally:
+            _wa.chmod(0o755)
+        _wa.rename(wt3 / "away")
+        for _link in (True, False):
+            if _link:
+                _wa.symlink_to("nowhere")
+            _wl.append(f"in worktree wt3: {ASKS_REL}/ NOT READ" in read(m, fake_net())[1])
+            _wa.unlink(missing_ok=True)
+        case("⛔ needs-lows CL3-M1: another worktree's docs/asks that cannot be listed, or is a dangling link, is NOT READ, "
+             "named; one that is truly missing (a branch from before the store) is no problem", _wl, [True, True, False])
         git("update-ref", "-d", "refs/remotes/origin/master", cwd=m)
         _shown, err = read(m, fake_net())
         case("backlog #862: with no origin/master to read, its asks are NOT READ, named — never 'nothing waits on you'",
@@ -8687,6 +8765,50 @@ def _self_test_cases(st, *, outside: dict) -> None:
              (_nyi if isinstance(_nyi, str) else (_nyi[0], [p.split(" (", 1)[0] for p in _nyi[1]])),
              ([], ["docs/superpowers/specs/2026-10-19-x-design.md: its Status names the owner's wait but does "
                    "not parse"]))
+        # needs-lows r3 CL3-M1: `is_dir` and `glob` answer "nothing" for a directory they may not read. One needs-you
+        # document in EACH directory, so a fault in one still shows the other's. `_faulted` answers, per directory,
+        # whether a problem names it, and the items still shown.
+        _nx.write_text("# S\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+        (_npl / "2026-12-01-p.md").write_text("# P\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+
+        def _faulted():
+            items, probs = _ndr(_nr)
+            return ([any(q.startswith(f"docs/superpowers/{d_}: ") for q in probs) for d_ in ("specs", "plans")],
+                    [n["text"] for n in items])
+
+        def _denied(path, mode):
+            path.chmod(mode)
+            try:
+                try:
+                    os.listdir(path if path != _nsp.parent else _nsp)
+                    # root is refused nothing, so the case goes RED with this sentence; it never passes unexercised
+                    return f"CANNOT RUN: chmod {mode:03o} refused this user nothing (root?)"
+                except PermissionError:
+                    return _faulted()
+            finally:
+                path.chmod(0o755)
+
+        def _moved(path, target):     # `path` moved away, and a link to `target` (None: nothing) left in its place
+            away = path.with_name("away")
+            path.rename(away)
+            try:
+                if target:
+                    path.symlink_to(target)
+                return _faulted()
+            finally:
+                path.unlink(missing_ok=True)
+                away.rename(path)
+        case("⛔ needs-lows CL3-M1: a specs or plans directory that cannot be listed (modes 000 and 100) is a problem "
+             "naming it, beside the other's document; 000 or 400 on their parent names both (the control first)",
+             [_faulted()] + [_denied(d_, m_) for d_ in (_nsp, _npl) for m_ in (0, 0o100)]
+             + [_denied(_nsp.parent, m_) for m_ in (0, 0o400)],
+             [([False, False], ["S", "P"])] + [([True, False], ["P"])] * 2 + [([False, True], ["S"])] * 2
+             + [([True, True], [])] * 2)
+        case("⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that "
+             "is truly missing, or a link to a readable one, is none",
+             [_moved(d_, t_) for t_ in ("nowhere", None, "away") for d_ in (_nsp, _npl, _nsp.parent)],
+             [([True, False], ["P"]), ([False, True], ["S"]), ([True, True], []),
+              ([False, False], ["P"]), ([False, False], ["S"]), ([False, False], [])] + [([False, False], ["S", "P"])] * 3)
     case("comp-suite 4.10: goal-tree's NEGATED IS check-goal-status's (one object, never a copy)",
          NEGATED is getattr(globals().get("_CHECK_GOAL_STATUS"), "NEGATED", object()), True)
     _ask = dict(_item("decision", "asks", "2026-11-25-x", None, "Pick <b>?"),
@@ -8710,6 +8832,16 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("needs are reported in the timeline as new and as cleared",
          (changes(_ns, _nd)[0], changes(_nd, _ns)[0]),
          ("needs you, new: backlog #5 (backlog)", "needs you, cleared: backlog #5 (backlog)"))
+
+    def _needs_moved(*sides):
+        try:
+            return [c for s in sides for c in changes(*s) if "needs you" in c]
+        except Exception as exc:  # noqa: BLE001 - the case reports it; raised here it would end the suite
+            return f"{type(exc).__name__}: {exc}"
+    case("...and a snapshot whose needs were not a list clears nothing and adds nothing (needs-lows r1 CL1-L1)",
+         [_needs_moved((_nd, {**_nd, "needs": v}), ({**_nd, "needs": v}, _nd)) for v in (None, "x", {"a": 1}, 5)]
+         + [_needs_moved((_nd, {**_nd, "needs": []}))],
+         [[]] * 4 + [["needs you, cleared: backlog #5 (backlog)"]])
     case("a list with items says how many", needs_lines(_nd)[:3],
          ["NEEDS YOU — blocking now: nothing", "NEEDS YOU — waiting until picked: 1",
           "└─ decision · [backlog] backlog #5 · t"])
@@ -8811,6 +8943,29 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("⛔ comp-suite R1-CL-L1: a snapshot with no `needs` key draws BOTH groups NOT READ, never nothing",
          (len(_h8b), all("NOT READ" in h and not h.endswith("nothing") for h in _h8b),
           needs_html({}).count("NOT READ — a source it depends on")), (2, True, 2))
+    # backlog #904: a `needs` that is not a LIST was not read either — falsy or not, whatever its type. The control is
+    # the empty list, the one value that says "read, and nothing waits".
+    def _drawn904(v):
+        s_ = {"needs": v, "needs_not_read": []}
+        try:
+            heads = [ln for ln in needs_lines(s_) if ln.startswith((_BH, _WH))]
+            return (needs_state(s_), len(heads), all("NOT READ" in h for h in heads),
+                    needs_html(s_).count("NOT READ — a source it depends on"))
+        except Exception as exc:  # noqa: BLE001 - the case reports it
+            return f"{type(exc).__name__}: {exc}"
+    case("⛔ backlog #904: a `needs` that is not a list (None, {}, a filled dict, text, 0) draws BOTH groups NOT READ, "
+         "never nothing; an empty list is still nothing",
+         [_drawn904(v) for v in (None, {}, {"a": 1}, "", "x", 0, [])],
+         [("not-read", 2, True, 2)] * 6 + [("none", 0, True, 0)])
+
+    def _moved904(prev, cur):
+        try:
+            return changes(dict(_ns, needs=prev), dict(_ns, needs=cur))
+        except Exception as exc:  # noqa: BLE001 - the case reports it
+            return f"{type(exc).__name__}: {exc}"
+    case("backlog #904: the timeline reads a logged `needs` by the same rule — text or a dict holds no items, and raises "
+         "nothing, on either side", [_moved904(*p) for p in (("x", []), ([], "x"), ({"a": 1}, []), ([], {"a": 1}))],
+         [_moved904([], [])] * 4)
     _s9 = {"needs": consolidate(_a5), "needs_not_read": ["backlog: z — NOT READ"]}
     _l9 = needs_lines(_s9)
     case("⛔ comp-suite 5.9: an unreadable backlog makes only waiting NOT READ; blocking shows the open ask",
@@ -9522,6 +9677,28 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⛔ comp-suite 4.6: an unreadable document tree is NOT READ, never nothing — the line names documents",
              (bool(_d6["errors"].get("documents")), needs_state(_d6n),
               any(ln.startswith("⚠ NOT READ — documents: ") for ln in needs_lines(_d6n))), (True, "not-read", True))
+        # needs-lows r3 CL3-M1, through collect: a dangling link, which root cannot read through either
+        _dsnap("🟠 needs-you — x")
+        _led_dir = r / "main" / ".claude"
+        _dang = []
+        for _dp in (_dsp, _led_dir):
+            _dp.rename(_dp.with_name("away"))
+            try:
+                for _link in (True, False):
+                    if _link:
+                        _dp.symlink_to("nowhere")
+                    _dgs = collect(r, run_ok)
+                    _dgn = derive(goals, dict(_dgs, needs=[]), "t")
+                    _dang.append((sorted(k for k in _dgs["errors"] if k in NEEDS_SOURCES), needs_state(_dgn),
+                                  "nothing waits on you" in render_text(_dgn)))
+                    _dp.unlink(missing_ok=True)
+            finally:
+                _dp.unlink(missing_ok=True)
+                _dp.with_name("away").rename(_dp)
+        case("⛔ needs-lows CL3-M1: a dangling link at the specs directory, or at the ledger's, makes that source NOT READ, "
+             "never the all-clear; the same directory truly missing holds nothing",
+             _dang, [(["documents"], "not-read", False), ([], "none", True),
+                     (["ledger"], "not-read", False), ([], "none", True)])
         _d8a, _d8an = _dsnap("🟠 needs you — x")
         _d8b, _d8bn = _dsnap("Approved")
         case("⛔ comp-suite 4.8: ONE file — a malformed Status naming `needs you` is NOT READ naming the file (never the "
@@ -9530,6 +9707,18 @@ def _self_test_cases(st, *, outside: dict) -> None:
               needs_state(_d8an), "nothing waits on you" in render_text(_d8an),
               _d8b["errors"].get("documents"), needs_state(_d8bn)),
              (0, True, "not-read", False, None, "none"))
+        # backlog #907 (CL8-L1, CL8-I2): a Unicode separator is not a Markdown line end, in the Status or the heading
+        _d7 = [_dsnap(f"🟠 waiting{sep}needs-you on the owner") for sep in ("\u2028", "\x0c", "\x85")]
+        case("⛔ backlog #907: a malformed Status naming needs-you AFTER a Unicode line separator is NOT READ naming the "
+             "file, never the all-clear",
+             [("2026-10-19-x-design.md: its Status names the owner's wait" in (s_["errors"].get("documents") or ""),
+               needs_state(n_)) for s_, n_ in _d7], [(True, "not-read")] * 3)
+        _t7 = []
+        for _first in ("Intro\u2028# Not a heading", "# The first heading"):
+            _ddoc.write_text(f"{_first}\n\n# The real heading\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+            _t7 += [n["text"] for n in collect(r, run_ok)["needs"]]
+        case("backlog #907: a needs-you document's title is its first heading by the Markdown line rule — `# ` after a "
+             "Unicode separator is not one", _t7, ["The real heading", "The first heading"])
         _ddoc.unlink()
         (r / BACKLOG_REL).write_text(_saved_bl)
         (r / "main" / ".claude" / "inflight.jsonl").write_text(_saved_led)
@@ -9573,25 +9762,51 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _real_ra = getattr(_gate6, "read_answered_asks", None)
 
         def _ra_raises(directory):
-            raise ValueError("fixture: the answered asks could not be read")
+            raise ValueError("fixture: the answered asks <b>could not</b> be read")   # CL3-L2: escaping changes it
 
         def _asks_lines(sn):
             return [ln for ln in sn.get("needs_not_read") or [] if ln.startswith("asks: ")]
+
+        def _unread6(sn):    # the groups drawn NOT READ, then the mark's own lines: in --print, and on the page
+            mark = [ln for ln in needs_lines(sn) if ln.startswith("⚠ the answered-ask mark NOT READ")]
+            return ([g for g in NEEDS_GROUPS if any(ln.startswith(f"NEEDS YOU — {NEEDS_GROUP_TITLES[g]}") and
+                                                    "NOT READ" in ln for ln in needs_lines(sn))], mark,
+                    [f'<p class="warn">{html.escape(ln)}</p>' in needs_html(sn) for ln in mark])
         (r / BACKLOG_REL).write_text("# B\n", encoding="utf-8")
         _saved_led6 = (r / "main" / ".claude" / "inflight.jsonl").read_text()
         (r / "main" / ".claude" / "inflight.jsonl").write_text('{"id": "build-12", "what": "w"}\n')
         _a6.unlink()
         _s65c = collect(r, run_ok)
+        _real_copies6, _real_budget6, _go6 = globals()["ask_copies"], ASKS_BUDGET_S, threading.Event()
         try:
             _gate6.read_answered_asks = _ra_raises
+            _s65an = derive(goals, collect(r, run_ok), "t")
+            (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE, encoding="utf-8")
+            _s900 = derive(goals, collect(r, run_ok), "t")
+            (r / BACKLOG_REL).write_text("# B\n", encoding="utf-8")
+            # the REAL answered read, over a file that arrived after the open read
+            _gate6.read_answered_asks = lambda directory: (_bad6.write_text("# Q?\n", encoding="utf-8"),
+                                                           _real_ra(directory))[1]
+            _s903 = derive(goals, collect(r, run_ok), "t")
+            _bad6.unlink()
+            # the answered read HANGS past the budget (0.5 s); `ask_copies` is stubbed, so only this checkout's own two
+            # reads are on the clock, and an open ask is there to lose
+            _open6 = r / ASKS_REL / "2026-12-09-open.md"
+            _open6.write_text("# Pick the open one?\n\n" + ASK_BODY, encoding="utf-8")
             try:
-                _s65a = collect(r, run_ok)
-                _s65an = derive(goals, _s65a, "t")
-                _got65a = (_asks_lines(_s65an), needs_state(_s65an))
-            except KeyError as exc:
-                _got65a = f"KeyError {exc}"
+                globals()["ask_copies"], globals()["ASKS_BUDGET_S"] = (lambda *a, **k: ({}, [])), 0.5
+                _gate6.read_answered_asks = lambda directory: (_go6.wait(5), ([], []))[1]
+                _s900s = derive(goals, collect(r, run_ok), "t")
+            finally:
+                _go6.set()
+                globals()["ask_copies"], globals()["ASKS_BUDGET_S"] = _real_copies6, _real_budget6
+                _open6.unlink()
             _bad6.write_text("# Q?\n", encoding="utf-8")
+            _gate6.read_answered_asks = _ra_raises
             _s65bn = derive(goals, collect(r, run_ok), "t")
+            if _real_ra is not None:
+                _gate6.read_answered_asks = _real_ra
+            _s903b = derive(goals, collect(r, run_ok), "t")
         finally:
             _bad6.unlink(missing_ok=True)
             (r / "main" / ".claude" / "inflight.jsonl").write_text(_saved_led6)
@@ -9599,15 +9814,34 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 delattr(_gate6, "read_answered_asks")
             else:
                 _gate6.read_answered_asks = _real_ra
-        case("⛔ comp-suite 6.5(a): an unreadable answered read is NOT READ when the open read had no problems (the "
-             "control first: no asks error), never a KeyError",
-             ("asks" not in _s65c["errors"],
-              _got65a if isinstance(_got65a, str) else
-              ([("answered asks" in ln, ln.count("— NOT READ")) for ln in _got65a[0]], _got65a[1])),
-             (True, ([(True, 1)], "not-read")))
-        _l65b = _asks_lines(_s65bn)
-        case("⛔ comp-suite 6.5(b): with an open-read problem too, ONE asks line holds both messages and one NOT READ",
-             [("Bad.md" in ln, "answered asks" in ln, ln.count("— NOT READ")) for ln in _l65b], [(True, True, 1)])
+        _why6 = "ValueError: fixture: the answered asks <b>could not</b> be read"
+        _u65a, _u900 = _unread6(_s65an), _unread6(_s900)
+        case("⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print "
+             "and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control "
+             "first: no error, no line)",
+             (_s65c["errors"], _unread6(derive(goals, _s65c, "t")),
+              [(needs_state(s_), s_["needs_not_read"], u[0], [_why6 in ln for ln in u[1]], u[2])
+               for s_, u in ((_s65an, _u65a), (_s900, _u900))]),
+             ({}, ([], [], []), [("none", [], [], [True], [True]), ("items", [], [], [True], [True])]))
+        case("⛔ backlog #900: ...and the snapshot still records it, so one whose marks were not read is never logged",
+             [_why6 in c for c in _s65an["cannot"]], [True])
+        _u900s = _unread6(_s900s)
+        case("⛔ backlog #900: an answered read that hangs past the shared budget does not cost the open read its answer — "
+             "the open ask is listed, neither group is NOT READ, and the mark's line says the budget",
+             ([n["ref"] for n in _s900s["needs"]], _s900s["needs_not_read"], _u900s[0],
+              ["not read within 0.5 s" in ln for ln in _u900s[1]]), (["2026-12-09-open"], [], [], [True]))
+        _u65b = _unread6(_s65bn)
+        case("⛔ comp-suite 6.5(b), backlog #900: with an OPEN-read problem too, both groups are NOT READ, the asks line "
+             "holds the open read's message alone, and the mark keeps its own line",
+             ([("Bad.md" in ln, "answered" in ln, ln.count("— NOT READ")) for ln in _asks_lines(_s65bn)], _u65b[0],
+              [(_why6 in ln, "Bad.md" in ln) for ln in _u65b[1]]),
+             ([(True, False, 1)], ["blocking", "waiting"], [(True, False)]))
+        _u903, _u903b = _unread6(_s903), _unread6(_s903b)
+        case("⛔ backlog #903, needs-lows CL3-L1: an ask file only the answered read found unreadable makes the asks NOT "
+             "READ, never an all-clear over a mark's line; one the open read named too is said once",
+             [(needs_state(s_), u[0], u[1], [ln.count("Bad.md") for ln in _asks_lines(s_)])
+              for s_, u in ((_s903, _u903), (_s903b, _u903b))],
+             [("not-read", ["blocking", "waiting"], [], [1])] * 2)
         (r / BACKLOG_REL).write_text(_saved_bl)
 
         # ── main, end to end over the fixture world ─────────────────────────────────────────

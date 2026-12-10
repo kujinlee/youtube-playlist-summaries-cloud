@@ -168,6 +168,9 @@ PAGE_SOURCES = {
     # The declared threads only: the snapshot log is git-ignored, and the STATES move with gh and git, which no
     # file carries. The answers file too (PR #558 r1 F), and the ask files (dashboard-retire S1 Task 5) — a
     # DIRECTORY, admitted by name in the server's DIR_SOURCES.
+    # BOUND (backlog #901): NEEDS YOU also reads docs/backlog.md and each spec's and plan's Status, as of the last
+    # rebuild, and an edit to one marks nothing. `/_stale` watches the server's own checkout, and the edits are made in
+    # worktrees; updating that checkout after a merge would light the banner over content the page already holds.
     "goal-tree": ["docs/goal-threads.md", "docs/goal-tree-answers.json", "docs/asks"],
 }
 # A page whose rebuild is pressed while the owner watches gets a tighter bound than the server's default.
