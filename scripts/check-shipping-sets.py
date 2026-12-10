@@ -865,13 +865,20 @@ def exec_edges(root: Path, rel: str) -> set[str]:
         text = path.read_text(errors="replace")
     except OSError as e:
         raise CannotRun(f"cannot read {rel}: {e}") from e
+    return exec_edges_text(root, rel, text)
+
+
+def exec_edges_text(root: Path, rel: str, text: str) -> set[str]:
+    """`exec_edges` over `text`, the content of `rel` as its caller read it ONCE: a caller that also scans that text
+    (check-explain-wave1's acceptance, backlog #789 r1) derives both from one decoding, never two."""
     outs: set[str] = set()
     if rel.endswith(".py"):
         outs |= python_loads(rel, text)[0]
     elif rel.endswith((".md", ".sh")):
         for m in EXEC_RE.finditer(text):
             outs.add(os.path.normpath(m.group(1)))
-    return {o for o in outs if not o.startswith(("..", "/")) and (root / o).is_file()}
+    # `os.path.isfile`, not `Path.is_file`: that one raises OSError on an over-long name on Python 3.12 (#789 r2 CL2-M2).
+    return {o for o in outs if not o.startswith(("..", "/")) and os.path.isfile(root / o)}
 
 
 def registered_hooks(root: Path) -> set[str]:

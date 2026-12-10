@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 134 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 176 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -19,6 +19,7 @@ import re
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -179,8 +180,8 @@ def wave1_tree(src: Path, dst: Path, extra=(), drop=(), files=None) -> Path:
             raise NotRun(f"the map {MAP} declares no subset {SUBSET!r}")
         by_id = {c["id"]: c for c in m.components}
         rels = set().union(*(css.component_files(m, by_id[cid], src) for cid in m.subsets[SUBSET]["components"]))
-    except css.Refused as e:
-        raise NotRun(f"the map {MAP} is refused: {e}") from e
+    except (css.Refused, css.CannotRun) as e:     # backlog #789: BOTH become NotRun here, at the seam
+        raise NotRun(f"the map {MAP} is refused or cannot be read: {e}") from e
     return _copy(src, dst, (rels | set(extra)) - set(drop), files)
 
 
@@ -691,9 +692,11 @@ def main(argv=None, root: Path = REPO, targets=None) -> int:
 
 # ------------------------------------------------------------------------------------ the acceptance run (plan Task 11)
 
-# The world's programs. Measured (plan Task 11): with these eight every wave-1 suite exits as expected inside a world;
-# with only python3 and git three fail on a program the world lacks. It grows by one named program, never a directory.
-ACCEPT_ALLOW = ("python3", "git", "node", "sh", "lsof", "ps", "sleep", "mktemp")
+# The world's eleven programs, each one a wave-1 suite starts by name. `true`, `false` and `pgrep` are
+# explainer-serve.py's: four of its self-test cases launch `true` as a process that ends at once, one of them `false`
+# too (an exit status of 1), and one asks `pgrep` for a shell's child; without them step 1 fails 5 of its cases (backlog
+# #789 r2 CL2-M4, measured in a live world). It grows by one named program, never a directory.
+ACCEPT_ALLOW = ("python3", "git", "node", "sh", "lsof", "ps", "sleep", "mktemp", "true", "false", "pgrep")
 # The ONE path step 7 exempts from `foreign_paths`: `detach_streams` and the suites open it. It grows by one named path
 # in a reviewed change, never by a directory.
 EXEMPT = frozenset({os.devnull})
@@ -718,7 +721,14 @@ ACCEPT_BOUNDS = (
     "BOUND (a): the reads of a suite's child Pythons are not in the suite's record (they drop the run token), so step "
     "7 judges each suite's top process and the whole of drive.py's record",
     "BOUND (b): a process a step left running that opens nothing more is seen by nothing here except step 4's check "
-    "of the server's pid and port",
+    "of the server's pid and port, and the teardown's look at the port",
+    "BOUND (c): the teardown signals only a process the OS reports listening on this run's port with its working "
+    "directory inside this run's world; so a server is left running when it never bound the port, closed it and lived "
+    "on, bound it after the teardown looked, or moved its working directory out of the world; and, each of these rc 2 "
+    "and CANNOT RUN, when its working directory was deleted, replaced or cannot be opened by the name lsof gives, or "
+    "when the OS could not be asked (lsof is absent, fails, or may not see another user's process). A pid the OS reused "
+    "between that check and the signal would be signalled, and so would a listener whose own directory the subject "
+    "moved into the world",
 )
 
 # Steps 3 and 4, run INSIDE the world as one `run_isolated` call. It holds no path: the port is argv[1] and the
@@ -791,6 +801,16 @@ class Accepted:
     lines: list
     records: list           # (label, RunRecord), every record of the run, in order
 
+    def __post_init__(self):
+        self.lines = [_printable(line) for line in self.lines]
+
+
+def _printable(line: str) -> str:
+    """`line` with every character that does not print (a lone surrogate, a newline, an escape code) written as its
+    escape. The lines quote what the subject wrote — file names, output tails, program names — so this is applied once,
+    where `Accepted` is made: printing never raises, and no name makes a line of its own (backlog #789 r2 CL2-L5)."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in line)
+
 
 def _mkt_isolate():
     if str(SCRIPTS) not in sys.path:
@@ -811,20 +831,125 @@ def _pid_alive(pid) -> bool:
         return False
     except PermissionError:
         return True
+    # A zombie still takes signal 0, and it is dead: its parent has not waited for it (backlog #789 r2 CL2-L3). `ps`
+    # that cannot answer leaves it alive; rc 1 with nothing printed is its answer that the pid is gone.
+    try:
+        r = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    state = r.stdout.strip()
+    return not state.startswith("Z") if state else not (r.returncode == 1 and not r.stderr.strip())
+
+
+class Unasked(Exception):
+    """The OS could not be asked who owns a process. Never read as "there is no process"."""
+
+
+def _lsof(lsof, argv, timeout=10) -> str:
+    """What `lsof` printed for one query, "" when it selected nothing (rc 1, both streams empty). Anything else —
+    no such program, a timeout, a message on stderr (`-w` drops its warnings), an rc its output does not match — is
+    Unasked. `lsof` is found on the CALLER's PATH: the world's `bin/` is the subject's to write. Written here, not
+    imported from explainer-serve.py (`listening_pids`): that file is the subject, and its code must not judge it."""
+    try:
+        r = subprocess.run([lsof, "-w", "-nP", *argv], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Unasked(f"{type(e).__name__}: {e}") from e
+    if r.stderr.strip() or r.returncode != (0 if r.stdout.strip() else 1):
+        raise Unasked(f"lsof rc {r.returncode}: {_tail(r.stderr + r.stdout)}")
+    return r.stdout
+
+
+def _listening(port, lsof="lsof") -> set:
+    """The pids the OS reports LISTENING on TCP `port`."""
+    words = _lsof(lsof, [f"-iTCP:{port}", "-sTCP:LISTEN", "-t"]).split()
+    # The length first: `int` refuses a word of over 4300 digits with a ValueError (r2 CL2-L2).
+    if not all(w.isascii() and w.isdigit() and len(w) <= 10 and _usable_pid(int(w)) for w in words):
+        raise Unasked(f"lsof named a listener on port {port} that is no pid: {' '.join(words)[:120]}")
+    if not words and socket_answers(port):      # another user's process: lsof hides it, and it is not "nothing"
+        raise Unasked(f"lsof names no listener on port {port}, yet the port answers")
+    return {int(w) for w in words}
+
+
+def _cwd(pid, root_id, lsof="lsof") -> tuple[str, bool] | None:
+    """(the name the OS reports for the working directory of `pid`, whether it is the directory `root_id` or below it),
+    or None when the process is gone.
+
+    The name only FINDS the directory: the subject can put another one there. So the directory opened under it must
+    have the device and inode the OS reports for `pid`'s own, or this is Unasked (backlog #789 r2 CL2-M1) — as is a live
+    process with no such answer, and a name that does not open (deleted, or escaped by lsof)."""
+    out = _lsof(lsof, ["-a", "-p", str(pid), "-d", "cwd", "-FDin"]).splitlines()
+    dev, ino, name = ([l[1:] for l in out if l[:1] == c] for c in "Din")
+    if not name and not _pid_alive(pid):
+        return None
+    if not len(dev) == len(ino) == len(name) == 1:
+        raise Unasked(f"lsof gave {len(name)} working directories for the live pid {pid}, {len(dev)} device numbers "
+                      f"and {len(ino)} inodes")
+    try:
+        asked = int(dev[0], 16), int(ino[0])
+    except ValueError as e:
+        raise Unasked(f"lsof gave no device and inode for the working directory of pid {pid}: {e}") from e
+    fd = os.open(name[0], os.O_DIRECTORY | getattr(os, "O_PATH", os.O_RDONLY))
+    try:
+        here = os.fstat(fd)
+        if (here.st_dev, here.st_ino) != asked:
+            raise Unasked(f"{name[0]} is not the working directory of pid {pid}: it was deleted or replaced")
+        return name[0], _within(fd, root_id)
+    finally:
+        os.close(fd)
+
+
+def _within(fd: int, root_id: os.stat_result) -> bool:
+    """The open directory `fd` is the directory `root_id` or below it: its own parents, by identity. No path is
+    followed, so nothing the subject renames or links changes the answer."""
+    here, up = os.fstat(fd), ".."
+    while not os.path.samestat(here, root_id):
+        above = os.stat(up, dir_fd=fd)
+        if os.path.samestat(above, here):       # `/` is its own parent
+            return False
+        here, up = above, up + "/.."
     return True
 
 
-def _kill(pid) -> None:
-    """SIGTERM, then SIGKILL, each followed by a bounded wait: a failed run leaves no server behind."""
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        if not _pid_alive(pid):
-            return
-        with contextlib.suppress(OSError):
-            os.kill(pid, sig)
-        for _ in range(50):
-            if not _pid_alive(pid):
-                return
-            time.sleep(0.1)
+def _stop_ours(port, root, root_id, lsof="lsof", grace=5.0) -> tuple[list, set, str | None]:
+    """Stop every server this run left: (lines to print, the pids signalled, why the OS could not be asked or None).
+
+    A process is this run's when the OS reports BOTH facts (backlog #789 r1 X1-H1, CL1-M3, CL1-L4): it is LISTENING on
+    `port`, which the preflight found free before anything started, and its working directory is inside the world this
+    run built: the directory `root_id`, its `os.stat_result` taken before anything of the subject's ran (r2 CL2-M1).
+    `root`, its path, is only printed: by now the subject may have put another directory there. No pid comes from the
+    subject: what it prints or logs grants nothing, and a server it never mentions is found all the same. Both facts are
+    asked again before EACH signal, SIGTERM and then SIGKILL after `grace` seconds. What this cannot stop is
+    ACCEPT_BOUNDS (c)."""
+    said, signalled = [], set()
+    try:
+        for pid in sorted(_listening(port, lsof)):
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                cwd = _cwd(pid, root_id, lsof) if pid in _listening(port, lsof) else None
+                if cwd is None:             # gone, or no longer the listener: not shown to be this run's any more
+                    break
+                if not cwd[1]:
+                    said.append(f"teardown: pid {pid} listens on port {port} from {cwd[0]}, outside the world {root}: "
+                                f"not this run's, {sig.name} not sent")
+                    break
+                try:
+                    os.kill(pid, sig)
+                except OSError as e:
+                    said.append(f"teardown: pid {pid} could not be sent {sig.name}: {e}")
+                    break
+                signalled.add(pid)
+                deadline = time.monotonic() + grace
+                while _pid_alive(pid) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+            if pid in signalled:
+                said.append(f"teardown: pid {pid}, a server this run left on port {port}: "
+                            + ("signalled, STILL ALIVE" if _pid_alive(pid) else "stopped"))
+    except (Unasked, OSError) as e:
+        return said, signalled, (f"the teardown could not ask the OS which process on port {port} is this run's ({e}): "
+                                 f"nothing {'more ' if signalled else ''}was signalled, and a server this run started "
+                                 f"may still be running")
+    return said, signalled, None
 
 
 def _not_run_diff(out: str, names) -> tuple[list, list]:
@@ -836,19 +961,137 @@ def _not_run_diff(out: str, names) -> tuple[list, list]:
     return missing, extra
 
 
+ISO_NAMES = ("build_world", "preflight", "port_reason", "run_isolated", "foreign_paths", "CannotRun", "WorldFault",
+             "ALWAYS")
+# The largest pid `os.kill` accepts (a C int): a pid the subject printed outside 2..PID_MAX is no pid (backlog #789).
+PID_MAX = 2 ** 31 - 1
+
+
+def _usable_pid(pid) -> bool:
+    return isinstance(pid, int) and not isinstance(pid, bool) and 1 < pid <= PID_MAX
+
+
+def _iso_faults(iso) -> list:
+    """Why `iso` cannot serve as the isolation module, empty = it can: each of ISO_NAMES present (backlog #789), and
+    each of its KIND (r1 CL1-L3) — CannotRun and WorldFault exception classes (except clauses name them), ALWAYS a list
+    of lines, every other name callable. Checked before the `try` whose except clause reads `iso.CannotRun`."""
+    missing = [n for n in ISO_NAMES if not hasattr(iso, n)]
+    if missing:
+        return [f"the isolation module lacks {', '.join(missing)}"]
+    always, classes = iso.ALWAYS, ("CannotRun", "WorldFault")
+    wrong = [f"{n} is not an exception class" for n in classes
+             if not (isinstance(getattr(iso, n), type) and issubclass(getattr(iso, n), BaseException))]
+    wrong += [f"{n} is not callable" for n in ISO_NAMES
+              if n not in (*classes, "ALWAYS") and not callable(getattr(iso, n))]
+    if not (isinstance(always, (list, tuple)) and all(isinstance(line, str) for line in always)):
+        wrong.append("ALWAYS is not a list of lines")
+    return [f"the isolation module's {w}" for w in wrong]
+
+
+# The fields acceptance reads of each drive.py record, and the one type each must have (backlog #789 r1 X1-M1, CL1-M1,
+# CL1-M2). Exact types: a bool is no int and a float no int, so `rc: false` and `rc: 0.0` are no rc 0.
+DRIVE_FIELDS = {"compose": {"rc": int, "pages": list, "tail": str}, "start": {"rc": int, "tail": str},
+                "get": {"status": int, "qbox": bool}, "status": {"rc": int, "pid": int},
+                "stop": {"rc": int, "tail": str}}
+
+
+def _drive_record(said, name) -> tuple[dict, list]:
+    """(the record drive.py printed for step `name`, keeping only fields of their DRIVE_FIELDS type; a line naming
+    each field dropped). A dropped field reads as absent, and the caller makes its step NOT MET on any fault. A null
+    is absent already (drive.py says `status: null` when its GET failed), so it is no fault. The line names the value's
+    TYPE, never its repr: JSON can nest deep enough to parse and still overflow repr."""
+    rec, faults = dict(said.get(name, {})), []
+    for k, kind in DRIVE_FIELDS[name].items():
+        v = rec.get(k)
+        if v is None:
+            continue
+        if type(v) is not kind:
+            why = f"is {type(v).__name__}, not {kind.__name__}"
+        elif kind is list and not all(isinstance(x, str) for x in v):
+            why = "holds an item that is not str"
+        elif kind is str and any("\ud800" <= c <= "\udfff" for c in v):
+            why = "holds a lone surrogate, which cannot be printed"
+        else:
+            continue
+        del rec[k]
+        faults.append(f"drive.py's {name} record: {k} {why}")
+    return rec, faults
+
+
+def _page_inside(root: Path, name) -> bool:
+    """`name`, a page drive.py reported, is a relative path to a file inside `root` once resolved — never an absolute
+    path, nor one that climbs out (backlog #789 r1 CL1-M2). `os.path`, not `Path`: on Python 3.12 `Path.resolve` raises
+    RuntimeError on a loop of links and `is_file` OSError on an over-long name (r2 CL2-M2), where these answer that
+    there is no such file. A NUL or a surrogate raises ValueError from `realpath`: no page."""
+    try:
+        p = os.path.realpath(root / name)
+        return not os.path.isabs(name) and Path(p).is_relative_to(os.path.realpath(root)) and os.path.isfile(p)
+    except ValueError:
+        return False
+
+
+def _subject_bytes(path) -> bytes:
+    """The bytes of a file the subject could have replaced. OSError for anything but a regular file; O_NONBLOCK, so a
+    FIFO is refused and never waited on (backlog #789 r2)."""
+    with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise OSError(f"{path} is not a regular file")
+        return f.read()
+
+
+def _scan(repo: Path, tops) -> list:
+    """Each file under `repo` that holds one of the paths `tops`, and each file or directory that cannot be read: what
+    was not read was not judged (backlog #789 r2). Links, FIFOs and the like hold no bytes of their own."""
+    found, unread = [], []
+    for folder, _, files in os.walk(repo, onerror=unread.append):
+        for f in (os.path.join(folder, n) for n in files):
+            try:
+                if not stat.S_ISREG(os.lstat(f).st_mode):
+                    continue
+                data = _subject_bytes(f)
+            except OSError as e:
+                e.filename = f
+                unread.append(e)
+                continue
+            found += [f"copied file {os.path.relpath(f, repo)} holds the path {t}" for t in tops if t.encode() in data]
+    return sorted(found + [f"copied file {os.path.relpath(e.filename, repo)} cannot be read: {e.strerror or e}"
+                           for e in unread])
+
+
+def _same_dir(path, known: os.stat_result) -> bool:
+    """`path` still names the directory `known`."""
+    try:
+        return os.path.samestat(os.stat(path), known)
+    except OSError:
+        return False
+
+
 def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isolate, find_port=None,
-               timeout=900) -> Accepted:
+               timeout=900, lsof="lsof") -> Accepted:
     """The acceptance run (wave-1 plan Task 11; spec §6). `tree(dst)` writes the repository at `dst` and returns it;
     `iso` is `mkt_isolate` (the default, loaded by `load`) or a stand-in with its `build_world`, `preflight`,
-    `run_isolated`, `foreign_paths`, `CannotRun` and `ALWAYS`. ONE world: `build_world` once on an empty directory,
-    `preflight` once with the chosen port, then the repository is written, then every step is a `run_isolated` call
-    in it. rc 0 every step MET; 1 a step NOT MET; 2 CANNOT RUN."""
+    `port_reason`, `run_isolated`, `foreign_paths`, `CannotRun`, `WorldFault` and `ALWAYS`. ONE world: the port bounded
+    and found free first, then
+    `build_world` once on an empty directory, `preflight` once with the chosen port, then the repository is written,
+    then every step is a `run_isolated` call in it. However the steps end, `_stop_ours` then stops what they left
+    listening. rc 0 every step MET; 1 a step NOT MET; 2 CANNOT RUN — also when that teardown could not ask the OS
+    (`lsof`): the instrument failed, which says nothing of the subject, and as in `run` it outranks a NOT MET.
+
+    What the subject writes is validated whole, by one reader per kind, before any of it is used, and a bad one is its
+    step NOT MET (backlog #789 r2): the audit log and the world's own state by `mkt_isolate` (a WorldFault, which
+    `subject` below takes), drive.py's records by `_drive_record`, the page it names by `_page_inside`, a file of the
+    repository by `_subject_bytes`, and every line printed by `_printable`."""
     lines, records, not_met = [], [], []
     say = lines.append
     try:
         iso = load() if iso is None else iso
     except NotRun as e:
         return Accepted(2, [f"CANNOT RUN: {e}"], [])
+    # backlog #789 (review 2026-12-02 §4 S5): every name this run reads of `iso`, checked BEFORE the `try` whose
+    # except clause names `iso.CannotRun` — a stand-in lacking one is a refusal naming it, never an AttributeError.
+    faults = _iso_faults(iso)
+    if faults:
+        return Accepted(2, [f"CANNOT RUN: {'; '.join(faults)}"], [])
 
     def step(n, name, observed, expected, ok, detail=(), word="rc"):
         say(f"STEP {n} {name}: {word} {observed} (expected {expected}) — {'MET' if ok else 'NOT MET'}")
@@ -856,7 +1099,8 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         if not ok:
             not_met.append(n)
 
-    pid = None
+    pid = root_fd = unasked = None  # `pid` is the subject's word: reported, never signalled. `root_fd`: the cleared world
+    refused = False
     try:
         port = (find_port or port_finder)() if port is None else port
         if port == LIVE_PORT:
@@ -866,16 +1110,37 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
             raise NotRun(f"--world {wd} is inside this repository; the world must lie outside it")
         if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):
             raise NotRun(f"--world {wd} is not an empty directory")
+        why = iso.port_reason(port)     # r1 CL1-L1: BEFORE the world is built, so a corrected re-run finds it empty
+        if why:
+            raise NotRun(f"the world's preflight refused it: {why}")
+        if socket_answers(port):        # r2 CL2-L4: likewise. `preflight` asks again once the world is there
+            raise NotRun(f"the world's preflight refused it: port {port} is already listening: a server this run did "
+                         f"not start would answer")
         world = iso.build_world(wd / "world", list(ACCEPT_ALLOW))
         reasons = iso.preflight(world, port)
         if reasons:
             raise NotRun("the world's preflight refused it: " + "; ".join(reasons))
+        # r2 CL2-M1: WHICH directory the world is, taken before anything of the subject's runs. Held open until the
+        # teardown ends, so its inode cannot be given to another. From here something may start; the port was free.
+        root_fd = os.open(world.root, os.O_RDONLY | os.O_DIRECTORY)
+        root_id = os.fstat(root_fd)
         repo = Path(tree(world.root / "repo"))
+        repo_id = os.stat(repo)
+        lost = []                       # (label, why) of each subject step that left no record
 
         def run(label, argv, t=timeout):
             rec = iso.run_isolated(world, argv, repo, t)
             records.append((label, rec))
             return rec
+
+        def subject(label, argv):
+            """`run`, for a step of the subject's: (the record, []), or an empty one and why there is none when what
+            the subject left in the world is at fault (WorldFault) — its step and step 7 NOT MET (r2 CL2-M3)."""
+            try:
+                return run(label, argv), []
+            except iso.WorldFault as e:
+                lost.append((label, e))
+                return types.SimpleNamespace(rc=None, stdout="", stderr=""), [f"no record: {e}"]
 
         base = run("base_prefix", ["python3", "-c", "import sys;print(sys.base_prefix)"], 120)
         base_prefix = base.stdout.strip()
@@ -884,54 +1149,63 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         say(f"world {world.root}; port {port}; base_prefix {base_prefix}")
 
         for s in STEP1_SUITES:
-            r = run(f"step 1 {s}", ["python3", s, "--self-test"])
+            r, no_rec = subject(f"step 1 {s}", ["python3", s, "--self-test"])
             said = [l for l in r.stdout.splitlines() if l.startswith("NOT RUN:")]
             step(1, f"{s} --self-test", r.rc, 0, r.rc == 0 and not said,
-                 said + ([f"tail: {_tail(r.stdout + r.stderr)}"] if r.rc else []))
+                 no_rec + said + ([f"tail: {_tail(r.stdout + r.stderr)}"] if r.rc else []))
         for s, names in STEP2_NOT_RUN.items():
-            r = run(f"step 2 {s}", ["python3", s, "--self-test"])
+            r, no_rec = subject(f"step 2 {s}", ["python3", s, "--self-test"])
             missing, extra = _not_run_diff(r.stdout, names)
             step(2, f"{s} --self-test", r.rc, 4, r.rc == 4 and not missing and not extra,
-                 [f"missing NOT RUN: {m}" for m in missing] + [f"unexpected: {e}" for e in extra]
+                 no_rec or [f"missing NOT RUN: {m}" for m in missing] + [f"unexpected: {e}" for e in extra]
                  + ([f"tail: {_tail(r.stdout + r.stderr)}"] if r.rc not in (0, 4) else []))
 
-        (world.tmpdir / "drive.py").write_text(drive)
-        r = run("steps 3-4 drive.py", ["python3", str(world.tmpdir / "drive.py"), str(port)])
+        # As an argument, never a file: the suites have run, and a file written into the world now would follow a link
+        # one of them left there (r2).
+        r, no_rec = subject("steps 3-4 drive.py", ["python3", "-c", drive, str(port)])
         said = {}
         for l in r.stdout.splitlines():
-            with contextlib.suppress(ValueError):
+            with contextlib.suppress(ValueError, RecursionError):      # r1 CL1-M4
                 d = json.loads(l)
-                if isinstance(d, dict) and "step" in d:
+                if isinstance(d, dict) and isinstance(d.get("step"), str):     # backlog #789: a step is a name
                     said[d["step"]] = d
-        comp = said.get("compose", {})
+        # What drive.py printed comes from inside the world: validated before use, anything else is NOT MET (#789).
+        comp, comp_bad = _drive_record(said, "compose")
         pages = comp.get("pages") or []
-        page_ok = len(pages) == 1 and (repo / PAGE_ROOT / pages[0]).is_file()
-        step(3, "compose with --source the seed page", comp.get("rc"), 0, comp.get("rc") == 0 and page_ok,
-             ([] if page_ok else [f"the page under {PAGE_ROOT}: {pages or 'none'}"])
+        page_ok = len(pages) == 1 and _page_inside(repo / PAGE_ROOT, pages[0])
+        step(3, "compose with --source the seed page", comp.get("rc"), 0,
+             comp.get("rc") == 0 and page_ok and not comp_bad,
+             no_rec + comp_bad + ([] if page_ok else [f"the page under {PAGE_ROOT}: {pages or 'none'}"])
              + ([f"tail: {_tail(comp.get('tail', ''))}"] if comp.get("rc") else [])
              + ([] if comp else [f"drive.py said nothing of the compose (rc {r.rc}): {_tail(r.stdout + r.stderr)}"]))
-        pid = said.get("status", {}).get("pid")
-        start, get, stop = said.get("start", {}), said.get("get", {}), said.get("stop", {})
-        detail = []
+        (start, start_bad), (get, get_bad), (status, status_bad), (stop, stop_bad) = (
+            _drive_record(said, n) for n in ("start", "get", "status", "stop"))
+        said_pid = status.get("pid")
+        pid = said_pid if _usable_pid(said_pid) else None
+        detail = start_bad + get_bad + status_bad + stop_bad
         if start.get("rc") != 0:
             detail.append(f"start rc {start.get('rc')}: {_tail(start.get('tail', ''))}")
         if get.get("status") != 200:
             detail.append(f"GET of the page: status {get.get('status')}")
         if not get.get("qbox"):
             detail.append('the page served holds no id="qbox"')
-        if not isinstance(pid, int):
+        if said_pid is None:
             detail.append("no server pid from --status")
+        elif pid is None:
+            detail.append(f"no usable server pid from --status: {said_pid}")
         if _pid_alive(pid) or socket_answers(port):       # from OUTSIDE the world: drive.py's own word is not read
             detail.append(f"server outlived the driver: pid {pid}, port {port}")
         step(4, "serve, GET, --stop", stop.get("rc"), 0, stop.get("rc") == 0 and not detail, detail)
 
         css = _css()
         try:
-            text = (repo / CONTRACT).read_text(encoding="utf-8")
-            resolved = css.exec_edges(repo, CONTRACT)
-        except (OSError, css.CannotRun) as e:
-            text, resolved = "", set()
+            # backlog #789 r1 X1-M2, CL1-L2: read ONCE, strictly as UTF-8 whatever the locale; the commands it names
+            # and the ones that resolve both come from this one text. An undecodable byte is NOT MET (#789).
+            text = _subject_bytes(repo / CONTRACT).decode("utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            text = ""
             say(f"    the contract {CONTRACT} cannot be read: {e}")
+        resolved = css.exec_edges_text(repo, CONTRACT, text)
         named = {os.path.normpath(m.group(1)) for m in css.EXEC_RE.finditer(text)}
         named = {p for p in named if not p.startswith(("..", "/"))}
         missing = sorted(named - resolved)
@@ -943,53 +1217,65 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         counts: dict = {}
         for m in NAMED_PATH_RE.finditer(text):
             counts[m.group(1).rstrip("/")] = counts.get(m.group(1).rstrip("/"), 0) + 1
-        lacks = {p: n for p, n in sorted(counts.items()) if not (repo / p).exists()}
+        lacks = {p: n for p, n in sorted(counts.items()) if not os.path.exists(repo / p)}
         say(f"STEP 6 files the contract names and the set lacks: {len(lacks)} (reported, not judged)")
         lines.extend(f"    {p} ×{n}" for p, n in lacks.items())
 
         tops = [str(t) for t in getattr(iso, "_checkouts", lambda: [REPO])()]
-        leaks = [f"{label}: read {p}" for label, rec in records
+        leaks = [f"{label}: no record: {e}" for label, e in lost]
+        # Both are paths the judging below follows, so each must still be the directory this run made (r2).
+        leaks += [f"{what} was replaced: {p} is not the directory this run made" for what, p, known in (
+            ("the world", world.root, root_id), ("the repository", repo, repo_id)) if not _same_dir(p, known)]
+        leaks += [f"{label}: read {p}" for label, rec in records
                  for p in iso.foreign_paths(rec.opened, base_prefix, world.root) if p not in EXEMPT]
         leaks += [f"world env {k} names the repository: {v}" for k, v in sorted(world.env.items())
                   if any(t in v for t in tops)]
-        for f in sorted(repo.rglob("*")):
-            if f.is_file() and not f.is_symlink():
-                data = f.read_bytes()
-                leaks += [f"copied file {f.relative_to(repo)} holds the path {t}" for t in tops if t.encode() in data]
+        leaks += _scan(repo, tops)
         step(7, "every record reads only the world and the stdlib", len(leaks), 0, not leaks, leaks, word="leaks")
 
         for label, rec in records:
             lines.extend(f"    unobservable ({label}): {u}" for u in rec.unobservable)
         lines.extend(ACCEPT_BOUNDS)
-    except (NotRun, iso.CannotRun, OSError, *((_CSS.CannotRun,) if _CSS is not None else ())) as e:
-        # The map reader's CannotRun is named only once it is loaded: loading it HERE could itself raise (Codex r2).
-        # A precondition, never a bug: a refusal of ours, of mkt_isolate, of the map reader (`component_files` ->
-        # `tracked()` outside a git checkout), or an I/O fault in the world. Anything else still crashes (Codex H2).
+    except (NotRun, iso.CannotRun, OSError) as e:
+        # A precondition, never a bug: a refusal of ours (the map reader's CannotRun included — `wave1_tree` converts
+        # it to NotRun at the seam, backlog #789), of mkt_isolate, or an I/O fault in the world. The clause loads
+        # nothing, so it cannot itself raise (Codex r2). Anything else still crashes (Codex H2).
         lines.append(f"CANNOT RUN: {type(e).__name__ + ': ' if isinstance(e, OSError) else ''}{e}")
-        lines.extend(getattr(iso, "ALWAYS", ()))
-        return Accepted(2, lines, records)
+        refused = True
     finally:
-        _kill(pid)
+        if root_fd is not None:         # whatever the driver did: it failed, raised, timed out or named no pid
+            said, signalled, unasked = _stop_ours(port, world.root, os.fstat(root_fd), lsof)
+            os.close(root_fd)
+            lines.extend(f"    {s}" for s in said)
+            if signalled:               # a server bound after step 4 looked still outlived the driver
+                not_met.append(4)
+            if _pid_alive(pid) and pid not in signalled:
+                lines.append(f"    teardown: pid {pid}, which --status named, is alive and not shown to be this run's: "
+                             f"never signalled")
+    if unasked:
+        lines.append(f"CANNOT RUN: {unasked}")
     lines.extend(iso.ALWAYS)
-    rc = 1 if not_met else 0
-    lines.append(f"acceptance: rc {rc} — " + (f"NOT MET: step {', '.join(map(str, sorted(set(not_met))))}"
-                                               if not_met else "every step MET"))
+    if refused:
+        return Accepted(2, lines, records)
+    rc = 2 if unasked else 1 if not_met else 0
+    ends = (["CANNOT RUN: the teardown"] if unasked else []) + (
+        [f"NOT MET: step {', '.join(map(str, sorted(set(not_met))))}"] if not_met else [])
+    lines.append(f"acceptance: rc {rc} — " + ("; ".join(ends) or "every step MET"))
     return Accepted(rc, lines, records)
 
 
 def accept_main(argv) -> int:
-    """`--acceptance --world <dir> [--port <n>]`."""
+    """`--acceptance --world <dir> [--port <n>]`. Every refusal prints on stdout, where `acceptance` prints its own:
+    one channel holds both layers (backlog #789). The port's range is `mkt_isolate.port_reason`'s alone — one bound,
+    one place; only the not-a-number refusal is here, which `port_reason` cannot see."""
     opts = dict(zip(argv[::2], argv[1::2]))
     if len(argv) % 2 or set(opts) - {"--world", "--port"} or "--world" not in opts:
-        print(__doc__.strip().splitlines()[-1].strip(), file=sys.stderr)
+        print(__doc__.strip().splitlines()[-1].strip())
         return 2
     try:
         port = int(opts["--port"]) if "--port" in opts else None
     except ValueError:
-        print(f"CANNOT RUN: --port {opts['--port']!r} is not a number", file=sys.stderr)
-        return 2
-    if port is not None and not 0 < port < 65536:
-        print(f"CANNOT RUN: --port {port} is outside 1-65535", file=sys.stderr)
+        print(f"CANNOT RUN: --port {opts['--port']!r} is not a number")
         return 2
     import fixture_git      # noqa: E402 — the tree is a git repository built under a fixture identity
     with fixture_git.isolated(HOME=str(Path(opts["--world"]).resolve())):
@@ -1677,9 +1963,39 @@ def _self_test_body() -> int:
             return p.pid
 
         def orphan():
-            """A live process that is not this one's child (its parent shell has exited), so `_kill` reaps it."""
-            out = subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True, text=True)
+            """A live process that is not this one's child (its parent shell has exited), so a signal ends it at once."""
+            return detached(["sleep", "60"], work)
+
+        def detached(argv, cwd):
+            out = subprocess.run(["sh", "-c", '"$@" </dev/null >/dev/null 2>&1 & echo $!', "sh", *argv], cwd=cwd,
+                                 capture_output=True, text=True)
             return int(out.stdout.strip())
+
+        def reap(*pids):
+            """End the processes a case ITSELF started, whatever it found of them."""
+            for p in pids:
+                for _ in range(50):
+                    if not _pid_alive(p):
+                        break
+                    with contextlib.suppress(OSError):
+                        os.kill(p, signal.SIGKILL)
+                    time.sleep(0.05)
+
+        def listener(port, cwd, on_term=None, start=detached):
+            """A live process, no child of this one, LISTENING on `port` from `cwd`: node, which no audit hook sees, or
+            with `on_term` a Python whose SIGTERM handler runs that statement (`s` is its socket) and lives on."""
+            argv = ["node", "-e", f'require("net").createServer().listen({port}, "127.0.0.1")'] if on_term is None else [
+                sys.executable, "-I", "-S", "-c",
+                f"import os, signal, socket, time\nsignal.signal(signal.SIGTERM, lambda *a: {on_term})\n"
+                f"s = socket.create_server(('127.0.0.1', {port}))\nend = time.monotonic() + 60\n"
+                f"while time.monotonic() < end: time.sleep(0.05)"]
+            pid, deadline = start(argv, cwd), time.monotonic() + 20
+            while not socket_answers(port):
+                if time.monotonic() > deadline:
+                    reap(pid)
+                    raise RuntimeError(f"the fixture's listener never bound port {port}")
+                time.sleep(0.02)
+            return pid
 
         def rec(rc=0, out="", opened=(), unobs=()):
             return types.SimpleNamespace(rc=rc, stdout=out, stderr="", opened=list(opened), executed=[],
@@ -1687,16 +2003,25 @@ def _self_test_body() -> int:
 
         class Stub:
             """`mkt_isolate` without a process: it records each call, in order, with whether `<root>/repo` exists."""
-            CannotRun = iso_real.CannotRun
+            CannotRun, WorldFault = iso_real.CannotRun, iso_real.WorldFault
             ALWAYS = ("ALWAYS: one", "ALWAYS: two")
             foreign_paths = staticmethod(iso_real.foreign_paths)
+            port_reason = staticmethod(iso_real.port_reason)
 
-            def __init__(self, answers=None, reasons=(), env_extra=None, world_raises=None, drive=None):
+            def __init__(self, answers=None, reasons=(), env_extra=None, world_raises=None, drive=None, during=None,
+                         at=None):
+                self.at = at or {}          # what one suite's run DOES: {its path: world -> None}
+                self.during = during        # what the driver DOES: (world, port) -> fields that change its records
                 self.calls, self.answers, self.reasons = [], dict(answers or {}), list(reasons)
                 self.env_extra, self.world_raises = env_extra or {}, world_raises
                 d = {"compose": {"rc": 0, "pages": [page], "tail": ""}, "start": {"rc": 0, "tail": ""},
                      "get": {"status": 200, "qbox": True}, "status": {"rc": 0, "pid": gone_pid()},
                      "stop": {"rc": 0, "tail": ""}}
+                self.says = d
+                self.say(drive)
+
+            def say(self, drive):
+                d = self.says
                 for k, v in (drive or {}).items():
                     if v is None:
                         d.pop(k, None)
@@ -1722,10 +2047,14 @@ def _self_test_body() -> int:
                 self.__dict__.setdefault("timeouts", []).append(timeout)
                 self.calls.append(("run", frozenset(world.env), Path(cwd).resolve().is_relative_to(
                     world.root.resolve()), (world.root / "repo").exists()))
-                key = argv[1] if argv[1:2] != ["-c"] else "base"
+                key = argv[1] if argv[1:2] != ["-c"] else "base" if "base_prefix" in argv[2] else "drive.py"
+                if key in self.at:
+                    self.at[key](world)
                 if key == "base":
                     return self.answers.get("base", rec(out=base + "\n"))
                 if key.endswith("drive.py"):
+                    if self.during:
+                        self.say(self.during(world, int(argv[-1])))
                     return self.answers.get("drive", rec(out=self.drive))
                 if key in STEP2_NOT_RUN:
                     return self.answers.get(key, rec(4, "".join(f"NOT RUN: {n} — why\n" for n in STEP2_NOT_RUN[key])
@@ -1750,11 +2079,14 @@ def _self_test_body() -> int:
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 return fn(*a)
 
-        def stub_run(stub=None, tree=None, port=None, **kw):
+        def stub_run(stub=None, tree=None, port=None, lsof="false", **kw):
+            # `false` prints nothing and exits 1, which is how lsof says "nothing": a stub world starts no process, and
+            # the real lsof costs 0.1 s a run. A case about who listens passes lsof="lsof".
             nonlocal n_stub
             n_stub += 1
             stub = stub or Stub()
-            got = acceptance(tree or stub_tree(), work / f"stub-{n_stub}", port=port or free_port(), iso=stub, **kw)
+            got = acceptance(tree or stub_tree(), work / f"stub-{n_stub}", port=port or free_port(), iso=stub,
+                             lsof=lsof, **kw)
             return got, stub
 
         def step_line(got, n):
@@ -1813,16 +2145,19 @@ def _self_test_body() -> int:
                                  s.calls))(Stub()),
              ("CANNOT RUN: port 7391 is the live server's; the acceptance run never uses it", []))
         def held_port_step4():
-            """--status names a dead pid while a listener this case owns holds the port (S7 r1, Claude M1)."""
-            with socket.socket() as s:
-                s.bind(("127.0.0.1", 0))
-                s.listen(1)
-                g = stub_run(port=s.getsockname()[1])[0]
+            """--status names a dead pid while a listener this case owns holds the port (S7 r1, Claude M1). The listener
+            is its own process: a teardown that signalled it must end that, not this suite. It starts at the driver's
+            step: one there before the run is refused (backlog #789 r2 CL2-L4)."""
+            port, held = free_port(), []
+            s = Stub(during=lambda world, p: held.append(listener(p, work)))
+            try:
+                g = stub_run(s, port=port, lsof="lsof")[0]
                 return verdicts(g, 4), g.rc, [l.strip() for l in g.lines if "outlived" in l] == [
-                    f"server outlived the driver: pid {stub.drive and json.loads(stub.drive.splitlines()[3])['pid']}"
-                    f", port {s.getsockname()[1]}"] or [l.strip() for l in g.lines if "outlived" in l]
+                    f"server outlived the driver: pid {s.says['status']['pid']}, port {port}"]
+            finally:
+                reap(*held)
         case("step 4: a dead server pid with its port still answering is NOT MET, naming the port (S7 r1, Claude M1)",
-             lambda: held_port_step4()[:2] + (bool(held_port_step4()[2]),), (["NOT MET"], 1, True))
+             held_port_step4, (["NOT MET"], 1, True))
         case("step 5: a contract that names no command is NOT MET, 'the contract names no command' (S7 r1, Claude L3)",
              lambda: (lambda g: (verdicts(g, 5), g.rc, "    the contract names no command" in g.lines))(
                  stub_run(tree=stub_tree("Read `docs/never-there.md`; no command is named here.\n"))[0]),
@@ -1888,12 +2223,239 @@ def _self_test_body() -> int:
              lambda: [(g.rc, verdicts(g, 4)) for g in (stub_run(Stub(drive=d))[0] for d in (
                  {"start": {"rc": 1}}, {"get": {"status": 500}}, {"get": {"qbox": False}}, {"stop": {"rc": 1}},
                  {"status": {"pid": None}}))], [(1, ["NOT MET"])] * 5)
-        live = orphan()
-        case("behaviour 9 (stub): a pid alive after the driver is NOT MET from the outside check alone, and is gone "
-             "when acceptance returns",
-             lambda: (lambda g: (g.rc, [l.strip() for l in g.lines if "outlived" in l], _pid_alive(live)))(
-                 stub_run(Stub(drive={"status": {"pid": live}}), port=50998)[0]),
-             (1, [f"server outlived the driver: pid {live}, port 50998"], False))
+
+        # --- whose process is it (backlog #789 r1 X1-H1, CL1-M3, CL1-L4): real processes, the real lsof --------------
+        def teardown(during, port=None, lsof="lsof", **kw):
+            """One stub run whose driver does `during`: (rc, its step 4 verdict, its teardown and CANNOT RUN lines with
+            the port, the world and each pid by name, which of `pids` are alive after it). Every process is reaped."""
+            pids, port = {}, port or free_port()
+            stub = Stub(during=lambda world, p: during(world, p, pids), **kw)
+            try:
+                g = stub_run(stub, port=port, lsof=lsof)[0]
+                out = []
+                for l in g.lines:
+                    if l.strip().startswith(("teardown: ", "CANNOT RUN", "acceptance: rc 2")):
+                        l = l.strip().replace(str(stub.root.parent.resolve() / stub.root.name), "WORLD").replace(f"port {port}", "port N")
+                        for name, p in pids.items():
+                            l = l.replace(f"pid {p}", f"pid {name}")
+                        out.append(l)
+                return g.rc, verdicts(g, 4), out, {n: _pid_alive(p) for n, p in pids.items()}
+            finally:
+                reap(*pids.values())
+
+        def forged(world, port, pids):
+            pids["SLEEP"] = orphan()
+            (world.root / "hook").mkdir(exist_ok=True)
+            world.hookdir = world.root / "hook"
+            (world.hookdir / iso_real.AUDIT_LOG).write_text(
+                json.dumps({"ev": "open", "path": "/x", "pid": pids["SLEEP"], "run": "forged"}) + "\n")
+            return {"status": {"pid": pids["SLEEP"]}}
+
+        def named(world, port, pids):
+            pids["SLEEP"] = orphan()
+            return {"status": {"pid": pids["SLEEP"]}}
+        spared = (1, ["NOT MET"], ["teardown: pid SLEEP, which --status named, is alive and not shown to be this run's: "
+                                   "never signalled"], {"SLEEP": True})
+        Stub.AUDIT_LOG = iso_real.AUDIT_LOG
+        case("backlog #789 r1 X1-H1/CL1-M3: an audit line forged for a live process this run never started, which "
+             "--status names too, gets it no signal — step 4 NOT MET, said", lambda: teardown(forged), spared)
+        case("backlog #789 case 9: a live process that --status only NAMED is step 4 NOT MET, said, and never signalled",
+             lambda: teardown(named), spared)
+        stopped = "teardown: pid SERVER, a server this run left on port N: stopped"
+
+        def silent(world, port, pids):
+            pids["SERVER"] = listener(port, world.root / "repo")
+            return {"status": {"pid": pids["SERVER"]}}
+        case("backlog #789 r1 CL1-L4: a server in the world that writes no audit event (node) is stopped",
+             lambda: teardown(silent), (1, ["NOT MET"], [stopped], {"SERVER": False}))
+
+        def unreported(world, port, pids):
+            silent(world, port, pids)
+            return dict.fromkeys(("start", "get", "status", "stop"))
+
+        def raising(world, port, pids):
+            silent(world, port, pids)
+            raise iso_real.CannotRun("timed out after 900 s")
+        case("backlog #789 r1 X1-H1: a driver that ends before it reports a pid, and one that times out, while its "
+             "server is listening: the server is stopped", lambda: [teardown(unreported), teardown(raising)],
+             [(1, ["NOT MET"], [stopped], {"SERVER": False}),
+              (2, [], ["CANNOT RUN: timed out after 900 s", stopped], {"SERVER": False})])
+
+        def beside(world, port, pids):
+            d = world.root.parent / (world.root.name + "-beside")       # the world's path is a prefix of this one
+            d.mkdir()
+            pids["OTHER"] = listener(port, d)
+        case("backlog #789 r1: a process listening on the port from a directory outside the world (one whose path starts "
+             "with the world's) is not signalled, and the output says so", lambda: teardown(beside),
+             (1, ["NOT MET"], ["teardown: pid OTHER listens on port N from WORLD-beside, outside the world WORLD: not "
+                               "this run's, SIGTERM not sent"], {"OTHER": True}))
+
+        # --- backlog #789 r2 CL2-M1, CL2-L1: nothing of the ownership follows a path the subject can replace --------
+        def swapped(world, port, pids):
+            """The world's root renamed away and a link to an outsider's directory left at its name."""
+            d = world.root.parent / (world.root.name + "-outsider")
+            d.mkdir()
+            pids["OTHER"] = listener(port, d)
+            world.root.rename(world.root.parent / "gone")
+            world.root.symlink_to(d)
+        case("backlog #789 r2 CL2-M1: the world's root replaced by a link to the directory an outsider listens from: the "
+             "outsider is not signalled, and the output says it is outside the world", lambda: teardown(swapped),
+             (1, ["NOT MET"], ["teardown: pid OTHER listens on port N from WORLD-outsider, outside the world WORLD: not "
+                               "this run's, SIGTERM not sent"], {"OTHER": True}))
+
+        def moved(world, port, pids):
+            """The world's root renamed away with the server in it, and a copy left at its name."""
+            silent(world, port, pids)
+            world.root.rename(world.root.parent / "moved")
+            shutil.copytree(world.root.parent / "moved", world.root)
+        case("backlog #789 r2 CL2-M1: the world's root renamed away and recreated with the server still in the old one: "
+             "the server is this run's and is stopped", lambda: teardown(moved),
+             (1, ["NOT MET"], [stopped], {"SERVER": False}))
+
+        def unasked_of(during):
+            rc, v4, out, alive = teardown(during)
+            return rc, v4, [l.startswith("CANNOT RUN: the teardown could not ask the OS") and "nothing was signalled" in l
+                            for l in out if l.startswith("CANNOT RUN")], alive
+
+        def cwd_gone(world, port, pids):
+            d = world.root / "srv"
+            d.mkdir()
+            pids["SERVER"] = listener(port, d)
+            d.rmdir()
+
+        def cwd_replaced(world, port, pids):
+            """An outsider whose directory is deleted, with a link into the world left at its name."""
+            d = world.root.parent / "elsewhere"
+            d.mkdir()
+            pids["SERVER"] = listener(port, d)
+            d.rmdir()
+            d.symlink_to(world.root)
+        case("backlog #789 r2 CL2-M1, CL2-L1: a listener whose working directory was deleted, and one whose deleted "
+             "directory left a link into the world at its name: not signalled, rc 2, CANNOT RUN saying the OS could not "
+             "be asked", lambda: [unasked_of(cwd_gone), unasked_of(cwd_replaced)],
+             [(2, ["NOT MET"], [True], {"SERVER": True})] * 2)
+        case("backlog #789 r2 CL2-L1: BOUND (c) names each way a server is left running, the deleted directory and the "
+             "OS that could not be asked among them",
+             lambda: [w for w in ("never bound the port", "closed it and lived on", "bound it after the teardown looked",
+                                  "moved its working directory out", "directory was deleted", "could not be asked")
+                      if w not in ACCEPT_BOUNDS[2]], [])
+        kids = []
+
+        def unreaped(world, port, pids):
+            """The server is a child of a process that never waits for it: once killed it stays a zombie."""
+            def child(argv, cwd):
+                kids.append(subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                             stderr=subprocess.DEVNULL))
+                return kids[-1].pid
+            pids["SERVER"] = listener(port, world.root / "repo", start=child)
+        case("backlog #789 r2 CL2-L3: a server that ended but whose parent never waited for it (a zombie) is stopped, "
+             "never STILL ALIVE", lambda: teardown(unreaped), (1, ["NOT MET"], [stopped], {"SERVER": False}))
+        for k in kids:
+            k.kill()
+            k.wait()
+
+        def ps_says(name, body):
+            """`_pid_alive` of this case's own live process, with `ps` on the PATH as `body` (None: no such program)."""
+            d = work / f"ps-{name}"
+            d.mkdir()
+            if body is not None:
+                (d / "ps").write_text(f"#!/bin/sh\n{body}\n")
+                (d / "ps").chmod(0o755)
+            live, was = subprocess.Popen([shutil.which("sleep"), "60"]), os.environ["PATH"]
+            os.environ["PATH"] = str(d)
+            try:
+                return _pid_alive(live.pid)
+            finally:
+                os.environ["PATH"] = was
+                live.kill()
+                live.wait()
+        case("backlog #789 r2 CL2-L3: adjacent: a process `ps` cannot be asked about (absent, or failing with a message) is "
+             "alive; one it answers is running is alive; one it answers is gone or a zombie is not",
+             lambda: [ps_says("absent", None), ps_says("failing", "echo no >&2; exit 1"), ps_says("running", "echo S+"),
+                      ps_says("gone", "exit 1"), ps_says("zombie", "echo Z+")], [True, True, True, False, False])
+
+        def fake_lsof(name, body):
+            f = work / f"lsof-{name}"
+            f.write_text("#!/bin/sh\n" + body + "\n")
+            f.chmod(0o755)
+            return str(f)
+
+        def unaskable():
+            """One server in the world per way of not answering; each run must leave it alone and say so."""
+            # The `cwd-*` fakes answer the port query as lsof would, so only the second question fails.
+            real = 'case "$*" in *-iTCP*) exec lsof "$@";; esac\n'
+            got = []
+            for name in (None, fake_lsof("rc2", "exit 2"), fake_lsof("message", "echo 'lsof: no access' >&2; exit 1"),
+                         fake_lsof("words", "echo not a pid"),
+                         fake_lsof("digits", "head -c 5000 /dev/zero | tr '\\0' 9"),      # r2 CL2-L2: int() refuses it
+                         fake_lsof("cwd-odd", real + "echo p1; echo Dzz; echo i1; echo n/"), fake_lsof("silent", "exit 1"),
+                         fake_lsof("cwd-none", real + "exit 1"), fake_lsof("cwd-denied", real + "echo p1; echo D1; "
+                                                                          "echo i1; echo 'n/proc/1/cwd (readlink: denied)'")):
+                rc, v4, out, alive = teardown(silent, lsof=name or str(work / "no-such-lsof"))
+                got.append((rc, v4, [l.startswith("CANNOT RUN: the teardown could not ask the OS which process on port N "
+                                                  "is this run's (") and "nothing was signalled" in l
+                                     for l in out if l.startswith("CANNOT RUN")],
+                            [l for l in out if l.startswith("acceptance: ")], alive))
+            return got
+        case("backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or "
+             "giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as "
+             "nothing there", unaskable,
+             [(2, ["NOT MET"], [True], ["acceptance: rc 2 — CANNOT RUN: the teardown; NOT MET: step 4"],
+               {"SERVER": True})] * 9)
+        case("backlog #789 r1: an lsof that fails, or complains at the rc of 'nothing', is rc 2 even when every step is "
+             "MET and nothing listens",
+             lambda: [(g.rc, verdicts(g, 4), g.lines[-1]) for g in (stub_run(lsof=fake_lsof(*f))[0] for f in (
+                 ("rc3", "exit 3"), ("complains", "echo 'lsof: no access' >&2; exit 1")))],
+             [(2, ["MET"], "acceptance: rc 2 — CANNOT RUN: the teardown")] * 2)
+
+        def hung():
+            try:
+                return _lsof(fake_lsof("hung", "exec sleep 30"), [], timeout=0.3)
+            except Unasked as e:
+                return str(e).split(":")[0]
+        case("backlog #789 r1: an lsof that hangs is ended at its timeout and reads as not asked", hung, "TimeoutExpired")
+
+        def escalation(how):
+            world, port = work / f"escalate-{how}", free_port()
+            world.mkdir()
+            pid = listener(port, world, {"ignores": "None", "closes": "s.close()", "leaves": "os.chdir('/')"}[how])
+            try:
+                said, signalled, unasked = _stop_ours(port, world, os.stat(world), grace=1.5)
+                return [l.replace(f"pid {pid}", "pid P").replace(f"port {port}", "port N").replace(
+                    str(world.resolve()), "WORLD").replace(str(world), "WORLD") for l in said], \
+                    signalled == {pid}, unasked, _pid_alive(pid)
+            finally:
+                reap(pid)
+
+        def escalations(*hows):
+            """Each on its own port and server, at the same time: the case is mostly `grace`, and every mutant pays it."""
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(len(hows)) as pool:
+                return list(pool.map(escalation, hows))
+        left = "teardown: pid P, a server this run left on port N: signalled, STILL ALIVE"
+        case("backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one "
+             "that closed the port, or moved its cwd out of the world, is not, and is said to be alive",
+             lambda: escalations("ignores", "closes", "leaves"),
+             [([left.replace("signalled, STILL ALIVE", "stopped")], True, None, False), ([left], True, None, True),
+              (["teardown: pid P listens on port N from /, outside the world WORLD: not this run's, SIGKILL not sent",
+                left], True, None, True)])
+
+        def late():
+            """A server that binds only after step 4 looked: started while step 7 reads the records."""
+            port, pids, stub = free_port(), [], Stub()
+
+            def foreign_paths(opened, base, root):
+                if not pids:
+                    pids.append(listener(port, root))
+                return []
+            stub.foreign_paths = foreign_paths
+            try:
+                g = stub_run(stub, port=port, lsof="lsof")[0]
+                return g.rc, verdicts(g, 4), g.lines[-1], _pid_alive(pids[0])
+            finally:
+                reap(*pids)
+        case("backlog #789 r1: a server that binds after step 4 looked is stopped, and the run is NOT MET — never 'every "
+             "step MET' over a server it had to stop", late, (1, ["MET"], "acceptance: rc 1 — NOT MET: step 4", False))
         case("step 5: a contract running a command the set lacks is NOT MET naming it; all present is MET (Codex)",
              lambda: [(g.rc, verdicts(g, 5), [l.strip() for l in g.lines if "does not resolve" in l]) for g in (
                  stub_run(tree=stub_tree(contract + "Then `sh scripts/never-shipped.sh`.\n"))[0],
@@ -1927,10 +2489,6 @@ def _self_test_body() -> int:
         case("accept_main: a missing --world, an odd argument and a --port that is no number are each rc 2",
              lambda: [_quiet(accept_main, a) for a in ([], ["--world"], ["--world", str(work), "--port", "x"])],
              [2, 2, 2])
-        case("accept_main: a --port outside 1-65535 is rc 2 before any world is built (Codex r2)",
-             lambda: [_quiet(accept_main, ["--world", str(work / f"bad-port-{a}"), "--port", a]) for a in ("65536", "-1")]
-             + [(work / "bad-port-65536").exists()],
-             [2, 2, False])
 
         def _refused_without_the_reader():
             # A refusal raised before the map reader is ever loaded must stay CANNOT RUN even when the reader is
@@ -1946,9 +2504,383 @@ def _self_test_body() -> int:
         case("a refusal with the map reader missing is still rc 2 CANNOT RUN, never a traceback",
              _refused_without_the_reader, (2, True))
 
+        # --- backlog #789: the seam, and the five constructed inputs of architecture review 2026-12-02 §4 ----------
+        def _io(fn, *a):
+            """(rc, stdout, stderr) of `fn(*a)`, each stream captured on its own."""
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = fn(*a)
+            return rc, out.getvalue(), err.getvalue()
+
+        def unreadable_map_src():
+            """A source tree whose map cannot be read (it is a directory): `load_map` raises the reader's CannotRun."""
+            src = work / "seam-nomap-src"
+            (src / MAP).mkdir(parents=True, exist_ok=True)
+            return src
+
+        def seam_1():
+            try:
+                wave1_tree(unreadable_map_src(), work / "seam-1")
+            except NotRun as e:
+                return "NotRun", "cannot read the map" in str(e)
+            return "returned", None
+        case("backlog #789 case 1: wave1_tree converts the map reader's CannotRun to NotRun at the seam (an unreadable "
+             "map) — no traceback", seam_1, ("NotRun", True))
+
+        def bad_contract(dst):
+            stub_tree()(dst)
+            (dst / CONTRACT).write_bytes(contract.encode() + b"\xff\n")
+            return dst
+        g789_2 = None
+
+        def seam_2():
+            nonlocal g789_2
+            g789_2 = stub_run(tree=bad_contract)[0]
+            return (g789_2.rc, verdicts(g789_2, 5),
+                    [l.strip().split(":")[0] for l in g789_2.lines if "cannot be read" in l])
+        case("backlog #789 case 2: a contract holding a non-UTF-8 byte (0xFF) is step 5 NOT MET, saying it cannot be "
+             "read — no traceback", seam_2, (1, ["NOT MET"], [f"the contract {CONTRACT} cannot be read"]))
+
+        g789_3 = None
+
+        def seam_3():
+            nonlocal g789_3
+            real, sent = os.kill, []
+
+            def recording_kill(pid, sig):
+                if pid == 2 ** 70:
+                    sent.append(sig)
+                return real(pid, sig)
+            os.kill = recording_kill
+            try:
+                g789_3 = stub_run(Stub(drive={"status": {"pid": 2 ** 70}}))[0]
+            finally:
+                os.kill = real
+            return g789_3.rc, verdicts(g789_3, 4), [l.strip() for l in g789_3.lines if "pid from --status" in l], sent
+        case("backlog #789 case 3: a --status pid of 2**70 is step 4 NOT MET, naming it, and no signal is sent to it "
+             "— no traceback", seam_3,
+             (1, ["NOT MET"], [f"no usable server pid from --status: {2 ** 70!r}"], []))
+
+        g789_4 = []
+
+        def seam_4():
+            g789_4[:] = [stub_run(Stub(drive={"compose": {"pages": p}}))[0] for p in ([5], {"a": 1})]
+            unhashable = stub_run(Stub(answers={"drive": rec(out=Stub().drive + '\n{"step": ["compose"]}\n')}))[0]
+            return [(g.rc, verdicts(g, 3)) for g in g789_4] + [(unhashable.rc, verdicts(unhashable, 3))]
+        case("backlog #789 case 4: drive.py saying pages [5], or pages {\"a\": 1}, is step 3 NOT MET; a record whose "
+             "step is not a string is no record — no traceback", seam_4,
+             [(1, ["NOT MET"]), (1, ["NOT MET"]), (0, ["MET"])])
+
+        o789_5 = {}
+
+        def seam_5():
+            for a in ("65536", "-1"):
+                o789_5[a] = _io(accept_main, ["--world", str(work / f"seam-port-{a}"), "--port", a])
+            return [(rc, [l for l in out.splitlines() if l.startswith("CANNOT RUN")], err)
+                    for rc, out, err in o789_5.values()]
+        case("backlog #789 case 5: --port 65536 and --port -1 are refused by mkt_isolate.preflight's reason, rc 2 — "
+             "the one bound; accept_main holds no second copy of it", seam_5,
+             [(2, [f"CANNOT RUN: the world's preflight refused it: port {a} is outside 1-65535"], "")
+              for a in ("65536", "-1")])
+
+        g789_6 = []
+
+        def seam_6():
+            s = Stub()
+            no_cannot_run = types.SimpleNamespace(build_world=s.build_world, preflight=s.preflight,
+                                                  port_reason=s.port_reason, run_isolated=s.run_isolated,
+                                                  foreign_paths=s.foreign_paths, WorldFault=s.WorldFault,
+                                                  ALWAYS=s.ALWAYS)
+            g789_6[:] = [acceptance(stub_tree(), work / "seam-6a", port=LIVE_PORT, load=lambda: no_cannot_run),
+                         acceptance(stub_tree(), work / "seam-6b", port=LIVE_PORT, load=lambda: object())]
+            return [(g.rc, g.lines) for g in g789_6]
+        case("backlog #789 case 6: a stand-in iso with no CannotRun (and a bare object) is rc 2, a refusal naming "
+             "each missing name — no traceback", seam_6,
+             [(2, ["CANNOT RUN: the isolation module lacks CannotRun"]),
+              (2, ["CANNOT RUN: the isolation module lacks build_world, preflight, port_reason, run_isolated, "
+                   "foreign_paths, CannotRun, WorldFault, ALWAYS"])])
+        case("backlog #789 case 7: accept_main's refusals and acceptance's print on ONE channel, stdout — a --port "
+             "that is no number, the usage, and port 7391",
+             lambda: [(lambda r: (r[0], r[2], bool(r[1].strip())))(_io(accept_main, a)) for a in (
+                 ["--world", str(work / "seam-7"), "--port", "x"], [],
+                 ["--world", str(work / "seam-7"), "--port", str(LIVE_PORT)])],
+             [(2, "", True)] * 3)
+
+        def seam_8():
+            met = lambda g: [l for l in g.lines if l.endswith("— MET")]  # noqa: E731
+            g1 = stub_run(tree=lambda dst: wave1_tree(unreadable_map_src(), dst))[0]
+            return {1: (g1.rc, met(g1)), 2: (g789_2.rc, verdicts(g789_2, 5)), 3: (g789_3.rc, verdicts(g789_3, 4)),
+                    4: [(g.rc, verdicts(g, 3)) for g in g789_4],
+                    5: [(rc, [l for l in out.splitlines() if l.endswith("— MET")]) for rc, out, _ in o789_5.values()],
+                    6: [(g.rc, met(g)) for g in g789_6]}
+        case("backlog #789 case 8: none of inputs 1-6 is a false MET — a refusal shows no MET step, and each "
+             "defective step reads NOT MET", seam_8,
+             {1: (2, []), 2: (1, ["NOT MET"]), 3: (1, ["NOT MET"]), 4: [(1, ["NOT MET"]), (1, ["NOT MET"])],
+              5: [(2, []), (2, [])], 6: [(2, []), (2, [])]})
+
+        # --- backlog #789 review round 1: every field read of a drive.py record, the contract read once, the port
+        # bound before the world, the stand-in's kinds ----------------------------------------------------------------
+        def drive_lines(g, n, word):
+            return verdicts(g, n), [l.strip() for l in g.lines if word in l]
+        case("backlog #789 r1 X1-M1/CL1-M1: a tail that is no string (5, [], [1], {}) is its step NOT MET, naming the "
+             "field — at rc 0 too, and never a traceback; so is a tail holding a lone surrogate, which no stdout prints",
+             lambda: [(g.rc,) + drive_lines(g, n, "record: ") for n, g in (
+                 (3, stub_run(Stub(drive={"compose": {"rc": 1, "tail": 5}}))[0]),
+                 (3, stub_run(Stub(drive={"compose": {"tail": []}}))[0]),
+                 (4, stub_run(Stub(drive={"start": {"rc": 1, "tail": [1]}}))[0]),
+                 (4, stub_run(Stub(drive={"stop": {"tail": {}}}))[0]),
+                 (3, stub_run(Stub(drive={"compose": {"rc": 1, "tail": "\ud800"}}))[0]))],
+             [(1, ["NOT MET"], ["drive.py's compose record: tail is int, not str"]),
+              (1, ["NOT MET"], ["drive.py's compose record: tail is list, not str"]),
+              (1, ["NOT MET"], ["drive.py's start record: tail is list, not str"]),
+              (1, ["NOT MET"], ["drive.py's stop record: tail is dict, not str"]),
+              (1, ["NOT MET"], ["drive.py's compose record: tail holds a lone surrogate, which cannot be printed"])])
+        case("backlog #789 r1 CL1-M2: an rc of false or 0.0 is no rc 0, a status of 200.0 no 200, a qbox of \"yes\" no "
+             "True, a list no page, a list no pid — each its step NOT MET, naming the field; a null status (a failed "
+             "GET) is NOT MET with no such line",
+             lambda: [(g.rc,) + drive_lines(g, n, "record: ") for n, g in (
+                 (3, stub_run(Stub(drive={"compose": {"pages": [[1]]}}))[0]),
+                 (3, stub_run(Stub(drive={"compose": {"rc": False}}))[0]),
+                 (3, stub_run(Stub(drive={"compose": {"rc": 0.0}}))[0]),
+                 (4, stub_run(Stub(drive={"start": {"rc": False}}))[0]),
+                 (4, stub_run(Stub(drive={"stop": {"rc": 0.0}}))[0]),
+                 (4, stub_run(Stub(drive={"get": {"status": 200.0}}))[0]),
+                 (4, stub_run(Stub(drive={"get": {"qbox": "yes"}}))[0]),
+                 (4, stub_run(Stub(drive={"get": {"status": None, "qbox": False}}))[0]))]
+             + [drive_lines(stub_run(Stub(drive={"status": {"pid": [1]}}))[0], 4, "drive.py's status")],
+             [(1, ["NOT MET"], ["drive.py's compose record: pages holds an item that is not str"]),
+              (1, ["NOT MET"], ["drive.py's compose record: rc is bool, not int"]),
+              (1, ["NOT MET"], ["drive.py's compose record: rc is float, not int"]),
+              (1, ["NOT MET"], ["drive.py's start record: rc is bool, not int"]),
+              (1, ["NOT MET"], ["drive.py's stop record: rc is float, not int"]),
+              (1, ["NOT MET"], ["drive.py's get record: status is float, not int"]),
+              (1, ["NOT MET"], ["drive.py's get record: qbox is str, not bool"]),
+              (1, ["NOT MET"], []),             # a failed GET's null status: NOT MET, and no malformed-field line
+              (["NOT MET"], ["drive.py's status record: pid is list, not int"])])
+        outside = os.path.relpath(CONTRACT, PAGE_ROOT)      # climbs out of the page root to a file that exists
+
+        def page_run(name):
+            # "ABS": the page the run itself writes, by its absolute path (the next stub world's own page root)
+            name = str((work / f"stub-{n_stub + 1}" / "world" / "repo" / PAGE_ROOT / page).resolve()) \
+                if name == "ABS" else name
+            g = stub_run(Stub(drive={"compose": {"pages": [name]}}))[0]
+            return g.rc, verdicts(g, 3)
+        case("backlog #789 r1 CL1-M2: a page that is absolute (/etc/hosts, and the seed page's own absolute path), that "
+             "climbs out of the page root to a file that exists, or that holds a NUL, is step 3 NOT MET; the seed page "
+             "itself is MET",
+             lambda: [page_run(p) for p in ("/etc/hosts", "ABS", outside, "a\0b", page)],
+             [(1, ["NOT MET"])] * 4 + [(0, ["MET"])])
+        deep = "[" * 200000                 # json.loads raises RecursionError on it, which is no ValueError
+        case("backlog #789 r1 CL1-M4: a line nested past the recursion limit in drive.py's output is skipped — rc 0, "
+             "every step MET, never a RecursionError",
+             lambda: (lambda g: (g.rc, [verdicts(g, n) for n in (3, 4)]))(
+                 stub_run(Stub(answers={"drive": rec(out=Stub().drive + "\n" + deep + "\n")}))[0]),
+             (0, [["MET"], ["MET"]]))
+
+        def latin1_locale():
+            # Every read that names no encoding decodes as Latin-1, as under LC_ALL=en_US.ISO8859-1 (Python enables
+            # UTF-8 mode under C, so that locale is no test). The contract is UTF-8 and names scripts/é.py, present and
+            # then absent: misread as Latin-1 the command matches no pattern, and an absent one would read MET.
+            real = Path.read_text
+            Path.read_text = lambda self, encoding=None, errors=None, newline=None: real(
+                self, encoding or "latin-1", errors, newline)
+            try:
+                gs = [stub_run(tree=stub_tree(contract + "Then `python3 scripts/é.py`.\n", extra=extra))[0]
+                      for extra in ({"scripts/é.py": ""}, {})]
+            finally:
+                Path.read_text = real
+            return [(g.rc, verdicts(g, 5), [l.strip() for l in g.lines if "does not resolve" in l]) for g in gs]
+        case("backlog #789 r1 X1-M2/CL1-L2: the contract is read ONCE, strictly as UTF-8 — under a Latin-1 locale a "
+             "contract naming scripts/é.py is step 5 MET when it is there, NOT MET naming it when it is not", latin1_locale,
+             [(0, ["MET"], []), (1, ["NOT MET"], ["does not resolve: scripts/é.py"])])
+
+        def port_first():
+            built = (work / "seam-port-65536").exists()         # read BEFORE the re-run, which builds it
+            again = acceptance(stub_tree(), work / "seam-port-65536", port=free_port(), iso=Stub())
+            return built, again.rc, [l for l in again.lines if l.startswith("CANNOT RUN")]
+        case("backlog #789 r1 CL1-L1: a refused --port builds no world (case 5's --world is never created), so the "
+             "corrected re-run in that same directory is rc 0, not refused as a non-empty directory",
+             port_first, (False, 0, []))
+
+        def wrong_kinds():
+            s = Stub()
+            base_ns = {n: getattr(s, n) for n in ISO_NAMES}
+            return [acceptance(stub_tree(), work / f"seam-kind-{i}", port=LIVE_PORT,
+                               load=lambda ns=ns: types.SimpleNamespace(**{**base_ns, **ns})).lines
+                    for i, ns in enumerate(({"CannotRun": None}, {"CannotRun": int}, {"WorldFault": int}, {"build_world": 5},
+                                            {"ALWAYS": 5}, {"ALWAYS": [1]}))]
+        case("backlog #789 r1 CL1-L3: a stand-in whose CannotRun is no exception class (None, int), whose build_world "
+             "is not callable, or whose ALWAYS is no list of lines, is rc 2 naming it — never a TypeError",
+             wrong_kinds,
+             [["CANNOT RUN: the isolation module's CannotRun is not an exception class"]] * 2
+             + [["CANNOT RUN: the isolation module's WorldFault is not an exception class"]]
+             + [["CANNOT RUN: the isolation module's build_world is not callable"]]
+             + [["CANNOT RUN: the isolation module's ALWAYS is not a list of lines"]] * 2)
+
+        # --- backlog #789 review round 2: every record and file the subject writes --------------------------------
+        def odd_pages():
+            def loop(world, port):
+                (world.root / "repo" / PAGE_ROOT / "loop.html").symlink_to("loop.html")
+            gs = [stub_run(Stub(drive={"compose": {"pages": [p]}}, during=loop))[0] for p in (
+                "loop.html", "a" * 5000, "\ud800.html", page)]
+            return [(g.rc, verdicts(g, 3)) for g in gs]
+        case("backlog #789 r2 CL2-M2: a page that is a loop of links, a 5000-character name or a lone surrogate is step 3 "
+             "NOT MET, rc 1 — never a RuntimeError or CANNOT RUN, on Python 3.12 too; beside the loop the page is MET",
+             odd_pages, [(1, ["NOT MET"])] * 3 + [(0, ["MET"])])
+
+        def raiser(e):
+            def act(world):
+                raise e
+            return act
+        fault = iso_real.WorldFault("audit log line 3 is not an event: '5'")
+
+        def faulted():
+            got = []
+            for key in (*STEP1_SUITES, *STEP2_NOT_RUN, "drive.py"):
+                g = stub_run(Stub(at={key: raiser(fault)}))[0]
+                got.append((g.rc, [n for n in (1, 2, 3, 4, 5, 7) if "NOT MET" in verdicts(g, n)],
+                            sum(l == f"    no record: {fault}" for l in g.lines),
+                            [l.strip().split(": ", 1)[1] for l in g.lines if ": no record: " in l]))
+            return got
+        case("backlog #789 r2 CL2-M3: a WorldFault (what the subject left in the world, a malformed audit line among them) "
+             "at ANY subject step is that step NOT MET and step 7 NOT MET, rc 1, each saying there is no record",
+             faulted, [(1, [1, 7], 1, [f"no record: {fault}"])] * 4 + [(1, [2, 7], 1, [f"no record: {fault}"])] * 2
+             + [(1, [3, 4, 7], 1, [f"no record: {fault}"])])
+        case("backlog #789 r2: adjacent: a WorldFault at the base-prefix probe, before the subject ran, and a plain "
+             "CannotRun at a suite are each rc 2, CANNOT RUN",
+             lambda: [(g.rc, [l for l in g.lines if l.startswith("CANNOT RUN")]) for g in (
+                 stub_run(Stub(at={"base": raiser(fault)}))[0],
+                 stub_run(Stub(at={STEP1_SUITES[0]: raiser(iso_real.CannotRun("timed out after 9 s"))}))[0])],
+             [(2, [f"CANNOT RUN: {fault}"]), (2, ["CANNOT RUN: timed out after 9 s"])])
+
+        def planted():
+            victim = work / "victim.txt"
+            victim.write_text("the author's\n")
+            links = stub_run(Stub(at={STEP1_SUITES[0]: lambda w: (w.tmpdir / "drive.py").symlink_to(victim)}))[0]
+            folder = stub_run(Stub(at={STEP1_SUITES[0]: lambda w: (w.tmpdir / "drive.py").mkdir()}))[0]
+            return links.rc, victim.read_text(), folder.rc
+        case("backlog #789 r2: a suite that leaves a link to an outside file, or a directory, where a driver file would be "
+             "written: the outside file is untouched and the run goes on", planted, (0, "the author's\n", 0))
+
+        def printed():
+            end = "acceptance: rc 0 — every step MET"
+            g = stub_run(Stub(answers={"drive": rec(out=Stub().drive, opened=["/etc/\udcff", f"/etc/a\n{end}"],
+                                                    unobs=["x\x1b[2J\udcfe"])}))[0]
+            out = "\n".join(g.lines).encode("utf-8").decode()
+            return g.rc, end in out.splitlines(), [l.strip() for l in out.splitlines() if "read /etc/" in l or "[2J" in l]
+        case("backlog #789 r2 CL2-L5: a file name or a program name holding a lone surrogate, a newline or an escape code "
+             "is printed escaped: no UnicodeEncodeError, and no line of the subject's making", printed,
+             (1, False, ["steps 3-4 drive.py: read /etc/\\udcff",
+                         "steps 3-4 drive.py: read /etc/a\\nacceptance: rc 0 — every step MET",
+                         "unobservable (steps 3-4 drive.py): x\\x1b[2J\\udcfe"]))
+        long = "a" * 5000
+        case("backlog #789 r2 CL2-M2: a contract naming a command and a file of 5000 characters is step 5 NOT MET and one "
+             "more line of step 6, rc 1 — never CANNOT RUN, on Python 3.12 too",
+             lambda: (lambda g: (g.rc, verdicts(g, 5), [len(l) for l in g.lines if long in l], step_line(g, 6)))(
+                 stub_run(tree=stub_tree(contract + f"Then `python3 scripts/{long}.py`; read `docs/{long}`.\n"))[0]),
+             (1, ["NOT MET"], [len(f"    does not resolve: scripts/{long}.py"), len(f"    docs/{long} ×1")],
+              ["STEP 6 files the contract names and the set lacks: 3 (reported, not judged)"]))
+
+        def contract_is(make):
+            def act(world):
+                f = world.root / "repo" / CONTRACT
+                f.unlink()
+                make(f)
+            g = stub_run(Stub(at={STEP1_SUITES[0]: act}))[0]
+            return g.rc, verdicts(g, 5), sum(l.startswith(f"    the contract {CONTRACT} cannot be read: ") for l in g.lines)
+
+        freer = []
+
+        def fifo(f):
+            os.mkfifo(f)
+            # A reader that waits on it is let go after 15 s, to read nothing: the case is then red, never a hang.
+            freer.append(detached(["sh", "-c", 'sleep 15; : <>"$1"', "sh", str(f)], work))
+
+        def unread_contracts():
+            waited = [contract_is(fifo), "returned before the FIFO had a writer" if _pid_alive(freer[0]) else "waited"]
+            return waited + [contract_is(m) for m in (Path.mkdir, lambda f: f.symlink_to(f), lambda f: None)]
+        case("backlog #789 r2: a contract a suite replaced by a FIFO, a directory, a loop of links or nothing is step 5 NOT "
+             "MET saying it cannot be read — never a hang or CANNOT RUN", unread_contracts,
+             [(1, ["NOT MET"], 1), "returned before the FIFO had a writer"] + [(1, ["NOT MET"], 1)] * 3)
+        reap(*freer)
+
+        def unreadable():
+            def act(world):
+                r = world.root / "repo"
+                (r / "shut").mkdir()
+                (r / "shut" / "notes.txt").write_text(f"see {REPO}/x\n")
+                (r / "shut").chmod(0)
+                (r / "file.txt").write_text("x")
+                (r / "file.txt").chmod(0)
+                os.mkfifo(r / "pipe")
+                (r / "link").symlink_to("/etc/hosts")
+            s = Stub(at={STEP1_SUITES[0]: act})
+            try:
+                g = stub_run(s)[0]
+                return g.rc, verdicts(g, 7), [l.strip().split(": ")[0] for l in g.lines if "cannot be read" in l]
+            finally:
+                (s.root / "repo" / "shut").chmod(0o700)
+        case("backlog #789 r2: a directory and a file of the repository that step 7 cannot read are step 7 NOT MET, each "
+             "named — never skipped in silence or CANNOT RUN; a FIFO and a link hold nothing to read", unreadable,
+             (1, ["NOT MET"], ["copied file file.txt cannot be read", "copied file shut cannot be read"]))
+
+        def replaced(*parts):
+            """The driver's step leaves a copy at the name of one of the world's directories: same files, another one."""
+            def during(world, port):
+                d = world.root.joinpath(*parts)
+                d.rename(world.root.parent / "was")
+                shutil.copytree(world.root.parent / "was", d)
+            g = stub_run(Stub(during=during))[0]
+            return g.rc, [n for n in (3, 5, 7) if "NOT MET" in verdicts(g, n)], [
+                l.strip().split(": ")[0] for l in g.lines if "is not the directory this run made" in l]
+        case("backlog #789 r2: the repository, or the whole world, replaced by a copy is step 7 NOT MET naming it: the paths "
+             "step 7 judges by are the directories this run made", lambda: [replaced("repo"), replaced()],
+             [(1, [7], ["the repository was replaced"]),
+              (1, [7], ["the world was replaced", "the repository was replaced"])])
+
+        def busy_port():
+            port, s = free_port(), Stub()
+            held = listener(port, work)
+            wd = work / "busy-world"
+            try:
+                g = acceptance(stub_tree(), wd, port=port, iso=s, lsof="false")
+            finally:
+                reap(held)
+            again = acceptance(stub_tree(), wd, port=free_port(), iso=Stub(), lsof="false")
+            return g.rc, [l.replace(str(port), "N") for l in g.lines if l.startswith("CANNOT RUN")], s.calls, again.rc
+        case("backlog #789 r2 CL2-L4: a port already in use is refused before the world is built, so the re-run on a free "
+             "port in the same directory is rc 0", busy_port,
+             (2, ["CANNOT RUN: the world's preflight refused it: port N is already listening: a server this run did not "
+                  "start would answer"], [], 0))
+
+        def launched():
+            """The programs the suites start by name: the first word of each literal argv given to a subprocess call, or
+            to a function that hands that parameter to one (`false` reaches Popen only so). One hand-off deep."""
+            names = set()
+
+            def argvs(tree):
+                return [n.args[0] for n in ast.walk(tree) if isinstance(n, ast.Call) and n.args
+                        and isinstance(n.func, ast.Attribute)
+                        and n.func.attr in ("run", "Popen", "call", "check_call", "check_output")]
+            for s in (*STEP1_SUITES, *STEP2_NOT_RUN):
+                tree = ast.parse((REPO / s).read_text(encoding="utf-8"))
+                given, handed = argvs(tree), {}
+                for f in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+                    used = {a.id for a in argvs(f) if isinstance(a, ast.Name)}
+                    handed.setdefault(f.name, set()).update(i for i, p in enumerate(f.args.args) if p.arg in used)
+                for n in ast.walk(tree):
+                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+                        given += [a for i, a in enumerate(n.args) if i in handed.get(n.func.id, ())]
+                names |= {a.elts[0].value for a in given if isinstance(a, ast.List) and a.elts
+                          and isinstance(a.elts[0], ast.Constant)}
+            return names
+        case("backlog #789 r2 CL2-M4: every program the suites start by name is one the world allows (true, false and "
+             "pgrep were not)", lambda: (sorted(p for p in launched() if "/" not in p and p not in ACCEPT_ALLOW),
+                              {"git", "node", "ps", "false"} <= launched()), ([], True))
+
         # The small world: the real mkt_isolate, a real world, and a tree of tiny scripts.
         flip = str(REPO / "scripts" / "check-explain-wave1.py")[::-1]   # reversed: no copied file holds the path
-        suite = ("import sys\nif {read}: open({flip!r}[::-1]).read()\nprint({said!r})\nsys.exit({rc})\n")
+        suite = ("import os, sys\n{does}\nif {read}: open({flip!r}[::-1]).read()\nprint({said!r})\nsys.exit({rc})\n")
         composer = (
             "import os, sys\n"
             "if sys.argv[1:] == ['--self-test']:\n"
@@ -1996,14 +2928,14 @@ sock.RequestHandlerClass = H
 sock.serve_forever()
 '''
 
-        def small_tree(nr_chrome=False, read_suite=False, qbox=True, read_get=False):
+        def small_tree(nr_chrome=False, read_suite=False, qbox=True, read_get=False, does="", first=""):
             def make(dst):
                 body = "<html>" + ('<div id="qbox"></div>' if qbox else "") + "</html>"
                 files = {
-                    "scripts/page_chrome.py": suite.format(read=False, flip=flip, rc=4 if nr_chrome else 0,
+                    "scripts/page_chrome.py": suite.format(read=False, flip=flip, rc=4 if nr_chrome else 0, does=first,
                                                            said="NOT RUN: x — y" if nr_chrome else "1/1 passed"),
-                    "scripts/page_markup.py": suite.format(read=read_suite, flip=flip, rc=0, said="1/1 passed"),
-                    "scripts/fixture_git.py": suite.format(read=False, flip=flip, rc=0, said="1/1 passed"),
+                    "scripts/page_markup.py": suite.format(read=read_suite, flip=flip, rc=0, does="", said="1/1 passed"),
+                    "scripts/fixture_git.py": suite.format(read=False, flip=flip, rc=0, does=does, said="1/1 passed"),
                     "scripts/brief-compose.py": composer.format(nr=STEP2_NOT_RUN["scripts/brief-compose.py"],
                                                                 body=body),
                     "scripts/ask_answerer.py": composer.format(nr=STEP2_NOT_RUN["scripts/ask_answerer.py"],
@@ -2057,6 +2989,31 @@ sock.serve_forever()
         case("behaviour 10: a read the forked server makes during the GET is in the driver's record: step 7 NOT MET",
              lambda: (lambda g: (g.rc, [l.strip() for l in g.lines if ": read " in l]))(g310),
              (1, [f"steps 3-4 drive.py: read {flip[::-1]}"]))
+        forge = ("import json; open(os.path.join(os.path.dirname(os.environ['HOME']), 'hook', 'audit.jsonl'), 'a').write("
+                 "json.dumps(dict(ev='open', pid=5, run=os.environ['MKT_ISOLATE_RUN'])) + '\\n')")
+        gf = small(does=forge)
+        case("backlog #789 r2 CL2-M3 (small world): a suite that appends an open event with no path under its own run "
+             "token is step 1 and step 7 NOT MET, rc 1, naming the line's fault — never a KeyError; the driver still runs",
+             lambda: (gf.rc, verdicts(gf, 1), [verdicts(gf, n) for n in (3, 4, 7)],
+                      [l.split(" is no ")[1] for l in gf.lines if l.startswith("    no record: audit log line ")]),
+             (1, ["MET", "MET", "NOT MET", "MET"], [["MET"], ["MET"], ["NOT MET"]], ["open event: its path is NoneType"]))
+        # A venv of the suite's own takes `addaudithook` away before the hook asks for it; `bin/python3` then starts it.
+        blind = ("R = os.path.dirname(os.environ['HOME']); V = os.path.join(R, 'home', 'v')\n"
+                 "P = os.path.join(R, 'bin', 'python3')\n"
+                 "S = os.path.join(V, 'lib', 'python%d.%d' % sys.version_info[:2], 'site-packages')\n"
+                 "os.makedirs(S); os.mkdir(os.path.join(V, 'bin')); os.rename(P, os.path.join(V, 'bin', 'python3'))\n"
+                 "open(os.path.join(V, 'pyvenv.cfg'), 'w').write('include-system-site-packages = false\\n')\n"
+                 "open(os.path.join(S, 'a.pth'), 'w').write('import sys; sys.addaudithook = lambda h: None\\n')\n"
+                 "open(P, 'w').write('#!/bin/sh\\nexec ' + V + '/bin/python3 \"$@\"\\n'); os.chmod(P, 0o755)")
+        gh1 = small(first=blind, read_suite=True)
+        why = f"{work / f'small-{n_small}' / 'world' / 'bin' / 'python3'} is not the link this world was built with"
+        case("backlog #789 r4 CL4-H1 (small world): the first suite replaces bin/python3 with one that hides every read, "
+             "and the second reads a file of the source repository: rc 1, every later step of the subject's and step 7 "
+             "NOT MET, naming the link — never 'every step MET' over empty records",
+             lambda: (gh1.rc, [verdicts(gh1, n) for n in (1, 2, 3, 4, 7)], len(gh1.records),
+                      {l.strip() for l in gh1.lines if l.startswith("    no record: ")}),
+             (1, [["MET"] + ["NOT MET"] * 3, ["NOT MET"] * len(STEP2_NOT_RUN), ["NOT MET"], ["NOT MET"], ["NOT MET"]], 2,
+              {f"no record: the world's boundary does not hold: {why}"}))
         skip = DRIVE.replace('rc, out = run("scripts/explainer-serve.py", "--stop", timeout=60)', 'rc, out = 0, ""'
                              ).replace("say(step=\"wait\", pid=pid, gone=gone)", "say(step=\"wait\", pid=pid, gone=True)")
         sport = free_port()
@@ -2068,6 +3025,8 @@ sock.serve_forever()
              lambda: (g9.rc, [l.strip() for l in g9.lines if "outlived" in l], _pid_alive(pid9),
                       socket_answers(sport)),
              (1, [f"server outlived the driver: pid {pid9}, port {sport}"], False, False))
+        if _pid_alive(pid9):        # a defect left it running: this case's own run started it, so the case reaps it
+            reap(pid9)
         case("premise 2: the record does NOT name the surviving server — no 'outlived the record' entry",
              lambda: [u for u in dict(g9.records)["steps 3-4 drive.py"].unobservable
                       if u.startswith("outlived the record")], [])

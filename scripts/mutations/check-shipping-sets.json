@@ -103,7 +103,7 @@
     "file": "scripts/check-shipping-sets.py",
     "edits": [
       [
-        " and (root / o).is_file()}",
+        " and os.path.isfile(root / o)}",
         "}"
       ]
     ],
