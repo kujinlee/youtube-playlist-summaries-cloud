@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 71 cases
+    python3 scripts/check-goal-status.py --self-test  # 72 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -412,11 +412,12 @@ def main(argv: list[str], *, repo: Path | None = None,
 # to decide whether free prose ASSERTS approval (negations, quotes, code spans, struck text, retraction words,
 # paragraph bounds) and each patch opened the next hole; a position has no such question. ⟳ S3 r4 (Claude
 # CL4-L1..L4): the token's own edges are exact too — ASCII digits, a real date and time, a stated end, a state
-# word in any case (`docs/reviews/architecture-review-2026-12-09-s3-approval-reader.md`). The grammar is stated in
+# word in any ASCII case (r5 X5-L1: `(?ai:` — Unicode case folding let `needſ-you` and a Kelvin-sign `parKed` in)
+# (`docs/reviews/architecture-review-2026-12-09-s3-approval-reader.md`). The grammar is stated in
 # full in `approval`'s docstring; `docs/process-checklists.md` (*Spec content requirements*) is the writer's rule.
 _APPROVAL_HEAD = "|".join(
-    re.escape(mark) + "\ufe0f?" + (f" (?i:{'|'.join(map(re.escape, ALIVE_WORDS))}) —" if mark == "🟠"
-                                    else f"(?: (?i:{re.escape(word)}) —)?")
+    re.escape(mark) + "\ufe0f?" + (f" (?ai:{'|'.join(map(re.escape, ALIVE_WORDS))}) —" if mark == "🟠"
+                                    else f"(?: (?ai:{re.escape(word)}) —)?")
     for mark, word in STATES.items())
 # What may follow the token: the end of the value, a space or a tab, one of `,` `;` `(` `—`, or a `.` that ends a
 # sentence (the value's end, a space or a tab after it). `2026-12-03.5`, `/04`, `:00`, `-rc` and a further digit
@@ -1047,6 +1048,11 @@ def _self_test_body() -> int:
           _ap("**Status:** 🟠 CURRENT — Approved By The Owner 2026-12-03\n")),
          ([("current", "2026-12-03"), ("needs-you", "2026-12-03"), ("shipped", "2026-12-03"),
            ("parked", "2026-12-03"), ("obsolete", "2026-12-03")], None))
+    case("9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, "
+         "long s; `K`, the Kelvin sign) is not the word, so it voids the token",
+         [_ap(f"**Status:** {h} APPROVED by the owner 2026-12-03\n") for h in
+          ("🟠 needs-you —", "🟠 needſ-you —", "✅ ſhipped —", "⏸ par\u212aed —")],
+         ["2026-12-03", None, None, None])
     _next = "# X\n\n**Status:**\n✅ APPROVED by the owner 2026-12-03\n"
     _next2 = "# X\n\n**Status:**  \n\n🟠 current — APPROVED by the owner 2026-12-03\n"
     case("9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is "

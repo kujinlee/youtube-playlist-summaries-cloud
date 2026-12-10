@@ -449,7 +449,7 @@
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "(?i:{'|'.join(map(re.escape, ALIVE_WORDS))})",
+        "(?ai:{'|'.join(map(re.escape, ALIVE_WORDS))})",
         "(?:{'|'.join(map(re.escape, ALIVE_WORDS))})"
       ]
     ],
@@ -462,7 +462,7 @@
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "(?i:{re.escape(word)})",
+        "(?ai:{re.escape(word)})",
         "(?:{re.escape(word)})"
       ]
     ],
@@ -494,6 +494,32 @@
     ],
     "expect": [
       "9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is not approval, and `parse_status` reads that Status as EMPTY (the two readers agree); spaces or a tab before the value on the line itself are read by both"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r5 fold (X5-L1): the 🟠 state word case-folds by Unicode again — `🟠 needſ-you — APPROVED …` reads approved while parse_status refuses it",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "f\" (?ai:{'|'.join(map(re.escape, ALIVE_WORDS))}) —\"",
+        "f\" (?i:{'|'.join(map(re.escape, ALIVE_WORDS))}) —\""
+      ]
+    ],
+    "expect": [
+      "9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, long s; `K`, the Kelvin sign) is not the word, so it voids the token"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r5 fold (X5-L1): the optional ✅ ⏸ ⛔ state word case-folds by Unicode again — `✅ ſhipped — APPROVED …` reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "f\"(?: (?ai:{re.escape(word)}) —)?\"",
+        "f\"(?: (?i:{re.escape(word)}) —)?\""
+      ]
+    ],
+    "expect": [
+      "9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, long s; `K`, the Kelvin sign) is not the word, so it voids the token"
     ]
   }
 ]
