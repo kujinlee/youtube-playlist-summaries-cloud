@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 773 cases
+    python3 scripts/goal-tree.py --self-test                 # 777 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -53,7 +53,8 @@ dashboard-retire S2: the old dashboard store is no longer read — an ask is a f
 even one record it cannot read (a truncated ledger line, an ask file the reader names, a refused backlog
 line) — is NOT READ, its readable items are still shown, and the snapshot is not logged, like any other
 CANNOT RUN (round 1 X1). The ANSWERED asks are a second read, behind one mark (a row an ask already answered); when
-it fails, the mark's own line says so and no group is NOT READ (backlog #900).
+it fails, the mark's own line says so and no group is NOT READ (backlog #900); an ask file only it found unreadable
+is an asks problem like any other.
 Each item names its kind, decision or ACTION (X4: `NEEDS-OWNER-ACTION`,
 `WAITS-ON-OWNER: ACTION:`), inside its group. ⛔ ROUND 2 REDESIGN: no meaning is read out of prose —
 items merge only on a DECLARED identity (`decision: backlog #N` / `action: backlog #N`, row AND kind),
@@ -1770,6 +1771,25 @@ def answered_waits(asks: list[dict], items: list[dict]) -> dict[int, list[str]]:
     return out
 
 
+def dangling(path: pathlib.Path) -> str | None:
+    """For a path an open or a listing called MISSING: the link to nothing that hides it — itself or the nearest parent
+    that is there — or None when it is truly missing (needs-lows r3 CL3-M1)."""
+    near = next((p for p in (path, *path.parents) if os.path.lexists(p)), None)
+    return f"{near} is a dangling link" if near and not os.path.exists(near) else None
+
+
+def unlisted(directory: pathlib.Path) -> str | None:
+    """Why `directory` could not be listed; None when it was, or when it is truly missing. ⛔ It ASKS for the listing:
+    `is_dir`, `exists` and `glob` answer "nothing" for a directory, or a parent, this user may not read."""
+    try:
+        os.listdir(directory)
+    except FileNotFoundError:
+        return dangling(directory)
+    except OSError as exc:
+        return f"could not be listed ({exc.strerror})"
+    return None
+
+
 def needs_from_asks(directory: pathlib.Path) -> tuple[list[dict], list[str]]:
     """(items, problems). The OPEN asks in `docs/asks/`, by the gate's `read_asks` — the ONE reader of that
     directory (spec §2.3); this never lists it or parses a file itself. Each item carries its `options` (each
@@ -1957,7 +1977,10 @@ def ask_copies(cwd: pathlib.Path, root: pathlib.Path, checkouts, checkouts_why, 
             if got[2] == "missing on disk":
                 continue                   # deleted in this worktree: a deleted ask is absent
             files.append((name, got, name in changed))
-        return {"where": where, "files": files, "problems": []}
+        # needs-lows r3 CL3-M1: `git status` exits 0 over a directory it may not list, and names no untracked ask in it
+        why = None if here else unlisted(d)
+        return {"where": where, "files": files,
+                "problems": [f"{where}: {ASKS_REL}/ NOT READ ({_SS.clean(why, 160)})"] if why else []}
 
     def walk() -> None:
         me = os.path.realpath(root)
@@ -2156,20 +2179,21 @@ def needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]:
     The text is the document's first `# ` line (`living_documents` returns no heading, so the file is read once
     more for it — a heading read, not a second Status parse), else the file's name.
 
-    PROBLEMS (the caller makes the source NOT READ): `living_documents` raising (caught HERE — the whole NEEDS YOU
-    block must not fall), a needs-you file that cannot be re-read, and a MALFORMED Status (state None with a `why`)
-    whose `**Status:**` text, over the first `HEAD_LINES`, names the owner's wait (`NEEDS_WORDS`). A malformed Status
-    that does not (`**Status:** Approved` — a different field under the same name) is not a problem.
+    PROBLEMS (the caller makes the source NOT READ): a specs or plans directory that is there and cannot be listed
+    (`unlisted`; `living_documents` skips it in silence — the other's documents are still shown), `living_documents`
+    raising (caught HERE — the whole NEEDS YOU block must not fall), a needs-you file that cannot be re-read, and a
+    MALFORMED Status (state None with a `why`) whose `**Status:**` text, over the first `HEAD_LINES`, names the
+    owner's wait (`NEEDS_WORDS`). A malformed Status that does not (`**Status:** Approved` — a different field under the same name) is not a problem.
     ⚠ BOUND: a malformed needs-you declaration written in OTHER words is missed, and so is one whose line does not
     match `STATUS_LINE` at all (`**Status: 🟠 needs-you` with the bold unclosed is an ABSENT status, not a problem —
     comp-suite S2 r1 Claude L4; none in the corpus 2026-12-09)."""
     cgs = _CHECK_GOAL_STATUS
+    problems = [f"docs/{sub}: {_SS.clean(why, 160)}" for sub in cgs.SUBDIRS if (why := unlisted(repo / "docs" / sub))]
     try:
         docs = cgs.living_documents(repo)
-    except ValueError as exc:
-        return [], [f"the specs and plans NOT READ ({_SS.clean(exc, 160)})"]
+    except (OSError, ValueError) as exc:          # OSError: before Python 3.14 `is_dir` raises under an unreadable parent
+        return [], problems + [f"the specs and plans NOT READ ({_SS.clean(exc, 160)})"]
     items: list[dict] = []
-    problems: list[str] = []
     for d in docs:
         state, why = d.get("state"), d.get("why")
         if state != "needs-you" and not (state is None and why):
@@ -2429,6 +2453,8 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         errors["ledger"] = why
     else:
         data, why = _SS._read_whole(main / _SS.LEDGER_REL)
+        if data == b"" and (link := dangling(main / _SS.LEDGER_REL)):   # "missing" through a dangling `.claude`
+            data, why = None, f"{_SS.LEDGER_REL} NOT READ ({_SS.clean(link, 160)})"
         if data is None:
             errors["ledger"] = why
         else:
@@ -2537,8 +2563,9 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     src["needs"] = consolidate(needs)
     # comprehensibility-suite Task 6: an answered ask whose backlog row still waits is SAID on that row (`answered_by`,
     # never `flag`, which `settled_in_prose` owns). Unreadable is NOT READ, never "nothing marked" — under its OWN key
-    # (backlog #900): the open read finished first and its answer stands, so `errors["asks"]` is not touched. A problem
-    # the open read named too is not said twice; one only this read saw is said here (backlog #903).
+    # (backlog #900): the open read finished first and its answer stands, so `errors["asks"]` is not touched. A FILE
+    # PROBLEM this read returned is another matter: that file may be an open ask, so one the open read did not name
+    # joins `errors["asks"]` (needs-lows r3 CL3-L1), and one it did is not said twice (backlog #903).
     try:
         if "answered_exc" in own:
             raise own["answered_exc"]
@@ -2549,11 +2576,11 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
         for it in src["needs"]:
             if it.get("row") in waits:
                 it["answered_by"] = waits[it["row"]]
-        extra = [p for p in aproblems if p not in open_problems]
+        late = [p for p in aproblems if p not in open_problems]
+        if late:
+            errors["asks"] = "; ".join(open_problems + late) + " — NOT READ"
     except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "nothing marked"
-        extra = [f"{type(exc).__name__}: {_SS.clean(exc, 120)}"]
-    if extra:
-        errors[ANSWERED_KEY] = "; ".join(extra)
+        errors[ANSWERED_KEY] = f"{type(exc).__name__}: {_SS.clean(exc, 120)}"
     # backlog #484: which rows are SUPERSEDED or WITHDRAWN. Unread (or partly unread) leaves `fates` None,
     # and every thread naming a backlog row then says CANNOT RUN.
     src["fates"], src["fates_error"] = None, None
@@ -6365,6 +6392,24 @@ def _cases_862_r1(case) -> None:
              "still NOT READ, named",
              (".DS_Store" in err, f"{ASKS_REL}/notes.txt: the name is not" in err and "in worktree wt3" in err),
              (False, True))
+        # needs-lows r3 CL3-M1: `git status` exits 0 over a directory it may not list, so an untracked ask there was lost
+        _wa, _wl = wt3 / ASKS_REL, []
+        _wa.chmod(0o100)
+        try:
+            os.listdir(_wa)
+            _wl.append("CANNOT RUN: chmod 100 refused this user nothing (root?)")
+        except PermissionError:
+            _wl.append(f"in worktree wt3: {ASKS_REL}/ NOT READ (could not be listed" in read(m, fake_net())[1])
+        finally:
+            _wa.chmod(0o755)
+        _wa.rename(wt3 / "away")
+        for _link in (True, False):
+            if _link:
+                _wa.symlink_to("nowhere")
+            _wl.append(f"in worktree wt3: {ASKS_REL}/ NOT READ" in read(m, fake_net())[1])
+            _wa.unlink(missing_ok=True)
+        case("⛔ needs-lows CL3-M1: another worktree's docs/asks that cannot be listed, or is a dangling link, is NOT READ, "
+             "named; one that is truly missing (a branch from before the store) is no problem", _wl, [True, True, False])
         git("update-ref", "-d", "refs/remotes/origin/master", cwd=m)
         _shown, err = read(m, fake_net())
         case("backlog #862: with no origin/master to read, its asks are NOT READ, named — never 'nothing waits on you'",
@@ -8720,6 +8765,50 @@ def _self_test_cases(st, *, outside: dict) -> None:
              (_nyi if isinstance(_nyi, str) else (_nyi[0], [p.split(" (", 1)[0] for p in _nyi[1]])),
              ([], ["docs/superpowers/specs/2026-10-19-x-design.md: its Status names the owner's wait but does "
                    "not parse"]))
+        # needs-lows r3 CL3-M1: `is_dir` and `glob` answer "nothing" for a directory they may not read. One needs-you
+        # document in EACH directory, so a fault in one still shows the other's. `_faulted` answers, per directory,
+        # whether a problem names it, and the items still shown.
+        _nx.write_text("# S\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+        (_npl / "2026-12-01-p.md").write_text("# P\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+
+        def _faulted():
+            items, probs = _ndr(_nr)
+            return ([any(q.startswith(f"docs/superpowers/{d_}: ") for q in probs) for d_ in ("specs", "plans")],
+                    [n["text"] for n in items])
+
+        def _denied(path, mode):
+            path.chmod(mode)
+            try:
+                try:
+                    os.listdir(path if path != _nsp.parent else _nsp)
+                    # root is refused nothing, so the case goes RED with this sentence; it never passes unexercised
+                    return f"CANNOT RUN: chmod {mode:03o} refused this user nothing (root?)"
+                except PermissionError:
+                    return _faulted()
+            finally:
+                path.chmod(0o755)
+
+        def _moved(path, target):     # `path` moved away, and a link to `target` (None: nothing) left in its place
+            away = path.with_name("away")
+            path.rename(away)
+            try:
+                if target:
+                    path.symlink_to(target)
+                return _faulted()
+            finally:
+                path.unlink(missing_ok=True)
+                away.rename(path)
+        case("⛔ needs-lows CL3-M1: a specs or plans directory that cannot be listed (modes 000 and 100) is a problem "
+             "naming it, beside the other's document; 000 or 400 on their parent names both (the control first)",
+             [_faulted()] + [_denied(d_, m_) for d_ in (_nsp, _npl) for m_ in (0, 0o100)]
+             + [_denied(_nsp.parent, m_) for m_ in (0, 0o400)],
+             [([False, False], ["S", "P"])] + [([True, False], ["P"])] * 2 + [([False, True], ["S"])] * 2
+             + [([True, True], [])] * 2)
+        case("⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that "
+             "is truly missing, or a link to a readable one, is none",
+             [_moved(d_, t_) for t_ in ("nowhere", None, "away") for d_ in (_nsp, _npl, _nsp.parent)],
+             [([True, False], ["P"]), ([False, True], ["S"]), ([True, True], []),
+              ([False, False], ["P"]), ([False, False], ["S"]), ([False, False], [])] + [([False, False], ["S", "P"])] * 3)
     case("comp-suite 4.10: goal-tree's NEGATED IS check-goal-status's (one object, never a copy)",
          NEGATED is getattr(globals().get("_CHECK_GOAL_STATUS"), "NEGATED", object()), True)
     _ask = dict(_item("decision", "asks", "2026-11-25-x", None, "Pick <b>?"),
@@ -9582,6 +9671,28 @@ def _self_test_cases(st, *, outside: dict) -> None:
         case("⛔ comp-suite 4.6: an unreadable document tree is NOT READ, never nothing — the line names documents",
              (bool(_d6["errors"].get("documents")), needs_state(_d6n),
               any(ln.startswith("⚠ NOT READ — documents: ") for ln in needs_lines(_d6n))), (True, "not-read", True))
+        # needs-lows r3 CL3-M1, through collect: a dangling link, which root cannot read through either
+        _dsnap("🟠 needs-you — x")
+        _led_dir = r / "main" / ".claude"
+        _dang = []
+        for _dp in (_dsp, _led_dir):
+            _dp.rename(_dp.with_name("away"))
+            try:
+                for _link in (True, False):
+                    if _link:
+                        _dp.symlink_to("nowhere")
+                    _dgs = collect(r, run_ok)
+                    _dgn = derive(goals, dict(_dgs, needs=[]), "t")
+                    _dang.append((sorted(k for k in _dgs["errors"] if k in NEEDS_SOURCES), needs_state(_dgn),
+                                  "nothing waits on you" in render_text(_dgn)))
+                    _dp.unlink(missing_ok=True)
+            finally:
+                _dp.unlink(missing_ok=True)
+                _dp.with_name("away").rename(_dp)
+        case("⛔ needs-lows CL3-M1: a dangling link at the specs directory, or at the ledger's, makes that source NOT READ, "
+             "never the all-clear; the same directory truly missing holds nothing",
+             _dang, [(["documents"], "not-read", False), ([], "none", True),
+                     (["ledger"], "not-read", False), ([], "none", True)])
         _d8a, _d8an = _dsnap("🟠 needs you — x")
         _d8b, _d8bn = _dsnap("Approved")
         case("⛔ comp-suite 4.8: ONE file — a malformed Status naming `needs you` is NOT READ naming the file (never the "
@@ -9645,7 +9756,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _real_ra = getattr(_gate6, "read_answered_asks", None)
 
         def _ra_raises(directory):
-            raise ValueError("fixture: the answered asks could not be read")
+            raise ValueError("fixture: the answered asks <b>could not</b> be read")   # CL3-L2: escaping changes it
 
         def _asks_lines(sn):
             return [ln for ln in sn.get("needs_not_read") or [] if ln.startswith("asks: ")]
@@ -9661,15 +9772,17 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _a6.unlink()
         _s65c = collect(r, run_ok)
         _real_copies6, _real_budget6, _go6 = globals()["ask_copies"], ASKS_BUDGET_S, threading.Event()
-        _late6 = "docs/asks/2026-12-09-late.md: fixture, seen by the second read alone"
         try:
             _gate6.read_answered_asks = _ra_raises
             _s65an = derive(goals, collect(r, run_ok), "t")
             (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE, encoding="utf-8")
             _s900 = derive(goals, collect(r, run_ok), "t")
             (r / BACKLOG_REL).write_text("# B\n", encoding="utf-8")
-            _gate6.read_answered_asks = lambda directory: ([], [_late6])
+            # the REAL answered read, over a file that arrived after the open read
+            _gate6.read_answered_asks = lambda directory: (_bad6.write_text("# Q?\n", encoding="utf-8"),
+                                                           _real_ra(directory))[1]
             _s903 = derive(goals, collect(r, run_ok), "t")
+            _bad6.unlink()
             # the answered read HANGS past the budget (0.5 s); `ask_copies` is stubbed, so only this checkout's own two
             # reads are on the clock, and an open ask is there to lose
             _open6 = r / ASKS_REL / "2026-12-09-open.md"
@@ -9695,7 +9808,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 delattr(_gate6, "read_answered_asks")
             else:
                 _gate6.read_answered_asks = _real_ra
-        _why6 = "ValueError: fixture: the answered asks could not be read"
+        _why6 = "ValueError: fixture: the answered asks <b>could not</b> be read"
         _u65a, _u900 = _unread6(_s65an), _unread6(_s900)
         case("⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print "
              "and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control "
@@ -9718,10 +9831,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
               [(_why6 in ln, "Bad.md" in ln) for ln in _u65b[1]]),
              ([(True, False, 1)], ["blocking", "waiting"], [(True, False)]))
         _u903, _u903b = _unread6(_s903), _unread6(_s903b)
-        case("⛔ backlog #903: a problem only the answered read names reaches the mark's line and no group; one the open "
-             "read named too is said once, by the open read",
-             (_u903[0], [_late6 in ln for ln in _u903[1]], _u903b[0], _u903b[1], len(_asks_lines(_s903b))),
-             ([], [True], ["blocking", "waiting"], [], 1))
+        case("⛔ backlog #903, needs-lows CL3-L1: an ask file only the answered read found unreadable makes the asks NOT "
+             "READ, never an all-clear over a mark's line; one the open read named too is said once",
+             [(needs_state(s_), u[0], u[1], [ln.count("Bad.md") for ln in _asks_lines(s_)])
+              for s_, u in ((_s903, _u903), (_s903b, _u903b))],
+             [("not-read", ["blocking", "waiting"], [], [1])] * 2)
         (r / BACKLOG_REL).write_text(_saved_bl)
 
         # ── main, end to end over the fixture world ─────────────────────────────────────────

@@ -8937,7 +8937,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        return [], [f\"the specs and plans NOT READ ({_SS.clean(exc, 160)})\"]",
+        "        return [], problems + [f\"the specs and plans NOT READ ({_SS.clean(exc, 160)})\"]",
         "        return [], []"
       ]
     ],
@@ -9054,8 +9054,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        extra = [f\"{type(exc).__name__}: {_SS.clean(exc, 120)}\"]\n    if extra:",
-        "        extra = []\n    if extra:"
+        "        errors[ANSWERED_KEY] = f\"{type(exc).__name__}: {_SS.clean(exc, 120)}\"\n",
+        "        pass\n"
       ]
     ],
     "expect": [
@@ -9067,8 +9067,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        errors[ANSWERED_KEY] = \"; \".join(extra)\n",
-        "        errors[\"asks\"] = \"; \".join(extra) + \" — NOT READ\"\n"
+        "        errors[ANSWERED_KEY] = f\"{type(exc)",
+        "        errors[\"asks\"] = f\"{type(exc)"
       ]
     ],
     "expect": [
@@ -9185,25 +9185,25 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        extra = [p for p in aproblems if p not in open_problems]\n",
-        "        extra = []\n"
+        "        late = [p for p in aproblems if p not in open_problems]\n",
+        "        late = []\n"
       ]
     ],
     "expect": [
-      "⛔ backlog #903: a problem only the answered read names reaches the mark's line and no group; one the open read named too is said once, by the open read"
+      "⛔ backlog #903, needs-lows CL3-L1: an ask file only the answered read found unreadable makes the asks NOT READ, never an all-clear over a mark's line; one the open read named too is said once"
     ]
   },
   {
-    "name": "backlog #903: a problem the open read already named is said again on the mark's line",
+    "name": "backlog #903: a problem the open read already named is said again",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    open_problems = list(problems)\n",
-        "    open_problems = []\n"
+        "for p in aproblems if p not in open_problems]",
+        "for p in aproblems]"
       ]
     ],
     "expect": [
-      "⛔ backlog #903: a problem only the answered read names reaches the mark's line and no group; one the open read named too is said once, by the open read"
+      "⛔ backlog #903, needs-lows CL3-L1: an ask file only the answered read found unreadable makes the asks NOT READ, never an all-clear over a mark's line; one the open read named too is said once"
     ]
   },
   {
@@ -9260,6 +9260,139 @@
     ],
     "expect": [
       "backlog #907: a needs-you document's title is its first heading by the Markdown line rule — `# ` after a Unicode separator is not one"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-L1: a file problem only the answered read saw goes back to the mark's line, under a standing all-clear",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            errors[\"asks\"] = \"; \".join(open_problems + late) + \" — NOT READ\"\n",
+        "            errors[ANSWERED_KEY] = \"; \".join(late)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #903, needs-lows CL3-L1: an ask file only the answered read found unreadable makes the asks NOT READ, never an all-clear over a mark's line; one the open read named too is said once"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-L2: the mark's NOT READ line drawn on the page without escaping",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "{html.escape(ln)}</p>' for ln in mark_lines(snap)]",
+        "{ln}</p>' for ln in mark_lines(snap)]"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: a directory that refuses its listing is no problem",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return f\"could not be listed ({exc.strerror})\"\n",
+        "        return None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a specs or plans directory that cannot be listed (modes 000 and 100) is a problem naming it, beside the other's document; 000 or 400 on their parent names both (the control first)",
+      "⛔ needs-lows CL3-M1: another worktree's docs/asks that cannot be listed, or is a dangling link, is NOT READ, named; one that is truly missing (a branch from before the store) is no problem"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: the listing asked only of a path that tests as a directory, so an unreadable parent hides it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        os.listdir(directory)\n    except FileNotFoundError:",
+        "        os.path.isdir(directory) and os.listdir(directory)\n    except FileNotFoundError:"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a specs or plans directory that cannot be listed (modes 000 and 100) is a problem naming it, beside the other's document; 000 or 400 on their parent names both (the control first)",
+      "⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that is truly missing, or a link to a readable one, is none"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: a listing called missing is never looked at for a dangling link",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        return dangling(directory)\n",
+        "        return None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that is truly missing, or a link to a readable one, is none"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: a truly missing directory, its parent there, is taken for a dangling link",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if near and not os.path.exists(near) else None",
+        "if near else None"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that is truly missing, or a link to a readable one, is none"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: only the path itself is looked at for a dangling link, never its parents",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for p in (path, *path.parents) if os.path.lexists(p)",
+        "for p in (path,) if os.path.lexists(p)"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a dangling link at specs, at plans or at their parent is a problem; a directory that is truly missing, or a link to a readable one, is none",
+      "⛔ needs-lows CL3-M1: a dangling link at the specs directory, or at the ledger's, makes that source NOT READ, never the all-clear; the same directory truly missing holds nothing"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: the specs directory is asked for its listing, the plans directory is not",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for sub in cgs.SUBDIRS if (why := unlisted(",
+        "for sub in cgs.SUBDIRS[:1] if (why := unlisted("
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a specs or plans directory that cannot be listed (modes 000 and 100) is a problem naming it, beside the other's document; 000 or 400 on their parent names both (the control first)"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: another worktree's docs/asks is never asked for its listing",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        why = None if here else unlisted(d)\n",
+        "        why = None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: another worktree's docs/asks that cannot be listed, or is a dangling link, is NOT READ, named; one that is truly missing (a branch from before the store) is no problem"
+    ]
+  },
+  {
+    "name": "needs-lows CL3-M1: a ledger missing through a dangling link reads as an empty ledger",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if data == b\"\" and (link := dangling(main / _SS.LEDGER_REL)):",
+        "        if (link := None):"
+      ]
+    ],
+    "expect": [
+      "⛔ needs-lows CL3-M1: a dangling link at the specs directory, or at the ledger's, makes that source NOT READ, never the all-clear; the same directory truly missing holds nothing"
     ]
   }
 ]
