@@ -8847,8 +8847,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _ports_a_forked_server_keeps(fork):
             """Two ports reserved, then `fork()` as `start` makes one; the case's block ends while that child lives. The
-            child says when it is past `fork_claimed`, and ends by itself if this process dies first."""
-            r, w = os.pipe()
+            child says on `up` when it is past `fork_claimed`, and leaves when `stay` closes — at this function's end,
+            or with this process — so nothing here signals a pid."""
+            up_r, up_w = os.pipe()
+            stay_r, stay_w = os.pipe()
             pid = 0
             try:
                 with case_ports():
@@ -8856,23 +8858,24 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     pid, why = fork()
                     if pid == 0:
                         try:
-                            os.write(w, b"x")
-                            time.sleep(60)
+                            os.close(stay_w)     # its own copy would keep `stay` open
+                            os.write(up_w, b"x")
+                            select.select([stay_r], [], [], 60)
                         finally:
                             os._exit(0)     # never back into the suite
                     if why:
-                        pid = 0     # `claim_child` already reaped it: never signal that number
+                        pid = 0     # `claim_child` already reaped it
                         return why
-                    if not select.select([r], [], [], 30)[0]:
+                    if not select.select([up_r], [], [], 30)[0]:
                         return "the child never said it was up"
                     while_open = _given_again(ports)
-                return while_open, _given_again(ports), pid_alive(pid)
+                return while_open, _given_again(ports), os.waitpid(pid, os.WNOHANG) == (0, 0)
             finally:
-                if pid:     # our own unreaped child, so the number is still its
-                    os.kill(pid, signal.SIGKILL)
-                    os.waitpid(pid, 0)
-                os.close(r)
-                os.close(w)
+                for fd in (up_r, up_w, stay_r, stay_w):
+                    os.close(fd)
+                if pid:
+                    with contextlib.suppress(ChildProcessError):     # it had ended, and the line above reaped it
+                        os.waitpid(pid, 0)
 
         def _ports_after_both_forks():
             """A start with no claim to write, and one that writes its claim."""
