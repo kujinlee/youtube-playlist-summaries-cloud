@@ -706,10 +706,12 @@ def regenerated_by(fragment: str) -> str:
 
 
 def regenerated_head(title: str, generator: str) -> str:
-    """PURE. backlog #886: the `<title>` a generated page's fragment opens with, its mark right after it — the ONE
-    place the head is written, beside the ONE reader of it (`regenerated_by`), so the backlog-table, goals and
-    features generators cannot each place the mark a little differently. A title the reader would not match there
-    (one holding `<`) is refused, never written as a mark nobody honours."""
+    """PURE. backlog #886: the `<title>` a generated page's fragment opens with, its mark right after it — the one
+    place the backlog-table, goals and features generators write that head, beside the ONE reader of it
+    (`regenerated_by`), so those three cannot each place the mark a little differently. ⚠ BOUND (r1 CL-L1):
+    goal-tree.py still writes its own head (`page_fragment`, backlog #851), unrefused here; its own case reads the
+    written fragment back through `regenerated_by`. A title the reader would not match there (one holding `<`) is
+    refused, never written as a mark nobody honours."""
     head = f"<title>{title}</title>{regenerated_mark(generator)}"
     if regenerated_by(head) != generator:
         raise ValueError(f"a title the mark cannot follow: {title!r}")
@@ -1961,11 +1963,13 @@ sys.exit(mode.get("rc", 0))
         except ValueError:
             head_refused = "ValueError"
         _head = regenerated_head("Backlog — every item", "gen-x.py")
+        # r1 fold (check-fixture-variation): a second generator name, so the mark names the generator it is GIVEN.
         check("backlog #886: `regenerated_head` writes the title and the mark where it is honoured and refuses a title "
               "it cannot follow; `composer_calls` counts 0 composes for that head and 1 for a plain title",
-              (regenerated_by(_head + "<p>x</p>"), head_refused, composer_calls(_head + FRAG)[0],
+              (regenerated_by(_head + "<p>x</p>"), regenerated_by(regenerated_head("Goals", "gen-y_2.py")),
+               head_refused, composer_calls(_head + FRAG)[0],
                composer_calls("<title>Backlog — every item</title>" + FRAG)[0]),
-              ("gen-x.py", "ValueError", 0, 1))
+              ("gen-x.py", "gen-y_2.py", "ValueError", 0, 1))
         # ⛔ backlog #851 r1 (R1-CX-M1, R1-CL-L2): the mark is honoured ONLY where a generator writes it — right after
         # the head's `</title>` (`goal-tree.page_fragment`; brief-compose keeps it there, after a newline). A page that
         # merely QUOTES it (a log line in a `<pre>`, a brief about the mark) is an ordinary page: written into, the

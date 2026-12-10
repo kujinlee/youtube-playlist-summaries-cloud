@@ -1689,12 +1689,17 @@ def _self_test_body() -> int:
     # ⛔ backlog #886: the fragment `main` writes beside the page (build, then link_html) tells the Ask answerer this
     # script rebuilds the page, so an ask never reaches the composer (backlog-table measured 23.6 s) and never writes
     # an answer the next Refresh erases. From the other side: the SAME fragment unmarked still reaches it.
+    # r1 fold (check-fixture-variation): built at TWO distinct inputs — no cards and a busy card, two shas, two stamps,
+    # with and without a provenance line — since the head must not depend on what the page holds.
     _gf = page_markup.link_html(build([], "sha", "2026-01-01"), page_markup.REPO)
+    _gf2 = page_markup.link_html(build([_busy], "abc1234", "2026-02-02", "generated 2026-02-02 10:00"),
+                                 page_markup.REPO)
     eq("⛔ backlog #886: an ask on the goals page never reaches the composer — its fragment names gen-goals-page.py "
        "as its generator — while the same fragment without the mark is recomposed as before",
-       (ask_answerer.regenerated_by(_gf), ask_answerer.composer_calls(_gf)[0],
-        ask_answerer.composer_calls(_gf.replace(ask_answerer.regenerated_mark("gen-goals-page.py"), ""))[0]),
-       ("gen-goals-page.py", 0, 1))
+       [(ask_answerer.regenerated_by(f_), ask_answerer.composer_calls(f_)[0],
+         ask_answerer.composer_calls(f_.replace(ask_answerer.regenerated_mark("gen-goals-page.py"), ""))[0])
+        for f_ in (_gf, _gf2)],
+       [("gen-goals-page.py", 0, 1)] * 2)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
