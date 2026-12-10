@@ -1235,7 +1235,15 @@ EXPECTED_MUTATIONS = {
     #   NAMES a field set twice in one finding (1); nothing retired, nothing re-pointed.
     # ⟳ 2026-11-21, backlog #680 (2) r3 C2: 32 -> 33 — `parse_round` finds the findings key by its NORMALISED
     #   name (1); nothing retired; ONE RE-BOUND — r2 X1's key-count anchor, onto `len(fk)`.
-    "scripts/check-review-decision.py": 62,  # backlog #661 + #656: +7 (severity scale aliases, --subject resolution); Phase 6 round ownership: +10 (round_owner refusals, suffix exemption, candidate scoping, comment strip, recorded_subjects by owner), -1 (the r1 directory-loop mutation: its loop no longer exists); r4: +1 (an unreadable round file refuses for its own candidates)
+    # ⟳ 2026-12-10, backlog #924: 62 -> 88. Re-checks: what makes one (15), what they do to thrashing, the
+    #   convergence window and the cap (10), and main()'s wiring (1). None retired; TWO RE-BOUND (the `disposition`
+    #   rendering's new wording, and #318's, whose anchor a new clause split).
+    # ⟳ 2026-12-10, backlog #924 again: 88 -> 90. `filed` answers by bug hunts, not by round number: a re-check is not
+    #   counted (1), nor is a hunt held after the filing (1). None retired; THREE RE-BOUND onto `round_blockers`' callers
+    #   and the new wording.
+    # ⟳ 2026-12-10, backlog #924 review round 1: 90 -> 119 (the 119th: a mark a round already carries is dropped). Measured from the last bug hunt (4), evidence that must
+    # exist (6), the undecidable kind (8), what `filed` and a last fix mean at the cap (8), a rename and a lost document (2).
+    "scripts/check-review-decision.py": 119,  # backlog #661 + #656: +7 (severity scale aliases, --subject resolution); Phase 6 round ownership: +10 (round_owner refusals, suffix exemption, candidate scoping, comment strip, recorded_subjects by owner), -1 (the r1 directory-loop mutation: its loop no longer exists); r4: +1 (an unreadable round file refuses for its own candidates)
     # ⟳ 2026-10-23: check-decision-scheme 86 -> 106. Trigger 3 changed its question (route
     # collapse -> a lost bet whose next route was never logged) and the `missed-escalation`
     # acknowledgment row joined. TWO entries RETIRED WITH THEIR SUBJECT — the collapse floor and
@@ -1282,7 +1290,9 @@ EXPECTED_MUTATIONS = {
     # mutated: the closed unit's first row is never after its own closing row, so it was dead.
     # ⟳ 2026-10-25: 125 -> 129 — trigger 4 SUSPENDED to a WARN by the owner pending backlog #327;
     #   four entries: back on the FAIL list, suffix dropped, "NOT a pass" dropped, discarded. None retired.
-    "scripts/check-decision-scheme.py": 129,
+    # ⟳ 2026-12-10, backlog #924: 129 -> 134. Counted in bug hunts: the corpus (1), the shared rule by default (1),
+    #   the log's round numbers (1), triggers 4 and 9 (2). None retired; TWO RE-BOUND (both triggers read `hunted`).
+    "scripts/check-decision-scheme.py": 134,
     # ⟳ 2026-11-24, goal node tree Task 9: 7 -> 10. The armed set is DERIVED: the subtraction of
     # UNARMED, the stale-exemption report, and main deriving rather than naming the set (+3).
     # ⟳ 2026-11-24, PR #637 r1 fold: 10 -> 12. A misnamed anchor fails with naming advice, and
@@ -2351,7 +2361,10 @@ EXPECTED_MUTATIONS = {
     # and retired with `NO-ENTRY:` (2 gone); INVISIBLE RE-BOUND onto the loop's new first `if`.
     # dashboard-retire S2 r1 fold F2: 212 -> 213 — the replay of C1 (`gen-dashboard.py --assert-no-open-asks`).
     # ⟳ dashboard-retire S3 Task 15: 213 -> 212 — C1 left with its generator, so its replay entry went too.
-    "scripts/check-merge-ready.py": 212,
+    # ⟳ 2026-12-10, backlog #924: 212 -> 214. An empty re-check is not one of the last two rounds (1); the skipped
+    #   rounds cross the seam as exact ints (1). None retired.
+    # ⟳ 2026-12-10, backlog #924 review round 1: 214 -> 215. A round this gate cannot read is never left out (1).
+    "scripts/check-merge-ready.py": 215,
     "scripts/check-paid-caller-arrival.py": 6,
     "scripts/check-vocabulary-collisions.py": 5,
     # ⟳ 2026-09-29, backlog #191: the LLM recall matcher joins the manifest in the commit that

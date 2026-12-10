@@ -16,7 +16,9 @@
   "hand-timed:scripts/goal-tree.py@PR #725 CI shard 65 (run 48326542691, job 148383118561: control 12.2 s, 665 goal-tree mutations in 3864 s = 5.81 s each, median 5.15 s; the shard ran out of its time budget with 136 mutations not reached, and master's nightly run 48156560736 shard 63 overran the same way, 696 not reached. The suite slowed with backlog #862 (da063978, 12-08): 26.6 s locally on master, against the table's 2.2 s control and 2.0 s a mutation from nightlies that predate it)",
   "hand-timed:scripts/codex-review.py@branch explain-w2-pt (wave 2 P-T, plan 2026-12-09-explain-plugin-wave-2 Task 3, review r1 CL-M2: the nightlies' 2.086 s control, 1.955 s re-control and 1.85 s a mutation predate the P-T cases, which add three stubbed CLI runs to the suite every mutant runs, one of them two stub calls that each sleep past the next second boundary (0.05-1.05 s each, mean 0.55). The P-T block alone, timed inside the suite on a copy, ran 2.80 / 2.45 / 2.23 / 2.91 / 3.25 s locally after the r1 fold (median 2.80 s; load average 11 falling to 7), so 2.80 s is added to each of the three prices: 4.886 / 4.755 / 4.65 s. NOT scaled to CI: the nightly ran the 240-case suite in 2.086 s where it runs 6.3-14.3 s locally (median 8.0), so the CLI-run part is over-priced on purpose and the sleeps, which do not scale, are covered; an estimate from a local timing, not a CI timing. Drop with a nightly that postdates the merge)",
   "hand-timed:scripts/page_markup.py@branch land-1209b (the document-Status grammar and its 40 cases moved here from check-goal-status.py, 232 -> 272 cases; the nightlies' 0.05 s control and re-control and 0.056 s a mutation predate them. Nine local runs each, load average about 9: the suite before the move ran 0.137 s at its fastest (the rest were noisy, median 0.385), after it 0.288-0.339 s, median 0.307. The difference from the FASTEST earlier run, 0.17 s, is the moved cases — case 9.10b scans every code point — and rounded up to 0.2 s it is added to each of the three prices: 0.25 / 0.25 / 0.256 s. An estimate from a local timing, not a CI timing. check-goal-status.py got faster and its row is left as the nightlies measured it. Drop with a nightly that postdates the merge)",
-  "hand-timed:scripts/check-plan-code.py@PR #734 CI shard 16 (run 48613999053, job 149394013939: control 35 s, then 115 mutations in 3981 s = 34.6 s each, and the shard's time budget ran out one mutation short; backlog #790 added self-test cases that run the real .githooks/pre-push in temp git repos, 607 -> 636 cases, and the nightly price of 15.338 s predates them; re-priced 15.338 -> 35 s for control, re-control and each mutation, the CI timing taken whole as for explainer-serve.py)"
+  "hand-timed:scripts/check-plan-code.py@PR #734 CI shard 16 (run 48613999053, job 149394013939: control 35 s, then 115 mutations in 3981 s = 34.6 s each, and the shard's time budget ran out one mutation short; backlog #790 added self-test cases that run the real .githooks/pre-push in temp git repos, 607 -> 636 cases, and the nightly price of 15.338 s predates them; re-priced 15.338 -> 35 s for control, re-control and each mutation, the CI timing taken whole as for explainer-serve.py)",
+  "hand-timed:scripts/check-review-decision.py@branch fix-924-recheck-rounds (backlog #924: the nightlies' 0.073 s control, 0.075 s re-control and 0.074 s a mutation predate its re-check cases, which ask a real repository. Five runs each, interleaved, load average about 8: master 0.51 / 0.46 / 0.52 / 0.56 / 0.44 s, median 0.51; this branch 1.75 / 1.62 / 1.56 / 1.62 / 1.82 s, median 1.62. The difference, 1.11 s, rounded up to 1.2 s, is added to each of the three prices: 1.273 / 1.275 / 1.274 s, every mutant running the whole suite. Its review-round-1 cases, five more interleaved runs, load average about 7: before 1.87 / 1.98 / 1.73 / 1.53 / 1.45 s, median 1.73; after 2.99 / 3.55 / 2.98 / 2.99 / 2.92 s, median 2.99. The difference, 1.26 s, rounded up to 1.3 s, is added again: 2.573 / 2.575 / 2.574 s. NOT scaled to CI: the nightly ran master's suite faster than this Mac does. An estimate from a local timing, not a CI timing. Drop with a nightly that postdates the merge)",
+  "hand-timed:scripts/check-merge-ready.py@branch fix-924-recheck-rounds (backlog #924: the nightlies' 24.952 s control, 23.806 s re-control and 22.984 s a mutation predate its three real-git re-check cases and the record reads its older thrashing cases now make. Timed inside one local run of 98.4 s: the three cases 3.71 s, the 45 other `hidden_rounds` calls 4.60 s, together 8.31 s on the remaining 90.1 s = 9.2%. 9.2% of 22.984 s is 2.12, rounded up to 2.2 s and added to each of the three prices: 27.152 / 26.006 / 25.184 s. Its six review-round-1 cases took 2.22 s of one local run of 125.4 s = 1.8%; 1.8% of 25.184 s is 0.45, rounded up to 0.5 s and added again: 27.652 / 26.506 / 25.684 s. Scaled by share because CI runs this suite about four times faster than this Mac did. An estimate from a local timing, not a CI timing. Drop with a nightly that postdates the merge)"
  ],
  "defaults": {
   "mutation": 11.454,
@@ -339,9 +341,9 @@
    "mutations": 306
   },
   "scripts/check-merge-ready.py": {
-   "control": 24.952,
-   "recontrol": 23.806,
-   "mutation": 22.984,
+   "control": 27.652,
+   "recontrol": 26.506,
+   "mutation": 25.684,
    "samples": 16,
    "mutations": 637
   },
@@ -458,9 +460,9 @@
    "mutations": 30
   },
   "scripts/check-review-decision.py": {
-   "control": 0.073,
-   "recontrol": 0.075,
-   "mutation": 0.074,
+   "control": 2.573,
+   "recontrol": 2.575,
+   "mutation": 2.574,
    "samples": 3,
    "mutations": 99
   },

@@ -3,7 +3,7 @@
 
     python3 scripts/check-decision-scheme.py              # fire the triggers
     python3 scripts/check-decision-scheme.py --rederive   # recompute the pinned baseline
-    python3 scripts/check-decision-scheme.py --self-test  # 274 cases
+    python3 scripts/check-decision-scheme.py --self-test  # 282 cases
 
 WHAT THE MECHANISM IS
 ---------------------
@@ -1474,14 +1474,15 @@ def main(argv: list[str], *, baseline_path: Path | None = None,
     # ENDS — trigger 4 goes back on the FAIL list above, is rewritten, or is retired with the scheme.
     # ⛔ NOTHING ENFORCES THAT (r1 Claude M1, r1 Codex): no check reads #327's status, and closing it
     # turns nothing red. It is a MANUAL follow-up; the suffix only keeps it visible on every run.
-    t4 = t4_no_improvement(rows, pinned_rounds["median"])
+    hunted = in_bug_hunts(rows, now.get("rechecks") or {})
+    t4 = t4_no_improvement(hunted, pinned_rounds["median"])
     for name, result in (
         ("4 NO IMPROVEMENT", t4 and (t4 + T4_SUSPENDED)),
         ("6 DENOMINATOR MOVED", t6_denominator_moved(
             now, pinned_rounds, now_corpus=now, pinned_corpus=pinned.get("corpus", {}))),
         ("7 SAMPLE REACHED", t7_sample_reached(rows)),
         ("8 HINDSIGHT ONLY", t8_hindsight_only(rows, starved_subjects)),
-        ("9 DEFERRAL COMPOSED", t9_deferral_composed(rows, pinned_rounds["median"])),
+        ("9 DEFERRAL COMPOSED", t9_deferral_composed(hunted, pinned_rounds["median"])),
         ("10 PRE-TRIGGER LOST BET", t10_pre_trigger_lost_bet(rows, pins)),
         ("11 LADDER EXHAUSTED, CLOSED", t11_ladder_exhausted_closed(rows)),
         ("12 LADDER RESTARTED", t12_ladder_restarted(rows)),
@@ -1513,8 +1514,40 @@ def main(argv: list[str], *, baseline_path: Path | None = None,
     return 0
 
 
-def _corpus_now(reviews: Path | None = None) -> dict:
+def _recheck_rounds(reviews: Path, subjects, git=None) -> "dict[str, list[int]]":
+    """`{subject: [its re-check rounds]}` by `check-review-decision.subject_kinds`, the ONE rule (backlog #924).
+
+    An undecidable round stays counted. Threads, because the rule builds a git merge per candidate round."""
+    import importlib.util
+    from concurrent.futures import ThreadPoolExecutor
+    spec = importlib.util.spec_from_file_location("_crd924", REPO / "scripts" / "check-review-decision.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    mod._review_recorded()                             # loaded once, here, never by two threads at once
+    paths = mod.review_paths(reviews)
+    read = lambda p: (reviews / p[len("docs/reviews/"):]).read_text(encoding="utf-8")
+    ordered = sorted(subjects)
+    with ThreadPoolExecutor(8) as pool:
+        kinds = list(pool.map(lambda s: mod.subject_kinds(s, paths, read, git), ordered))
+    found = {s: [n for n, k in ks.items() if k[0] == mod.RECHECK] for s, ks in zip(ordered, kinds)}
+    return {s: ns for s, ns in found.items() if ns}
+
+
+def in_bug_hunts(rows: list[dict], rechecks: "dict[str, list[int]]") -> list[dict]:
+    """PURE. `rows` with `rounds_at_termination` (an authored round NUMBER) counted in bug hunts, as the corpus and
+    the pinned median are: the subject's re-checks up to that round come off."""
+    return [{**r, "rounds_at_termination": r["rounds_at_termination"] - sum(
+                n <= r["rounds_at_termination"] for n in rechecks.get(r.get("subject"), []))}
+            if isinstance(r.get("rounds_at_termination"), int) else r for r in rows]
+
+
+def _corpus_now(reviews: Path | None = None, rechecks=None) -> dict:
     """Today's corpus figures, for trigger 6. Derived, never recalled.
+
+    ⟳ backlog #924: every figure counts BUG HUNTS; `rechecks(reviews, subjects)` names the rounds that are not
+    (None: the shared rule). ⚠ A clone without the reviewed commits (CI) calls old re-checks undecidable, so its figures
+    can be a little higher than a working checkout's. Only WARNs read them.
 
     ⟳ 2026-10-20, backlog #328: the walk MOVED to `check-review-rounds.corpus`, the module that
     owns the filename grammar, because this file carried TWO copies of it and they had drifted —
@@ -1532,6 +1565,8 @@ def _corpus_now(reviews: Path | None = None) -> dict:
         if why:
             raise OSError(why)
         by_subject = mod.by_subject_rounds(rows)
+        skipped = (rechecks or _recheck_rounds)(mod.REVIEWS if reviews is None else reviews, by_subject)
+        by_subject = {s: r - set(skipped.get(s, ())) for s, r in by_subject.items()}
         counts = [len(r) for r in by_subject.values() if len(r) >= 2]
         # ⛔ EMITTED UNDER THE NAMES `baseline.json` PINS, not under new ones. Trigger 6 compares
         # these to the pinned `corpus` block, and a key that does not match is skipped SILENTLY —
@@ -1540,7 +1575,7 @@ def _corpus_now(reviews: Path | None = None) -> dict:
         # proves what the function does to the FIXTURE, not what the caller hands it.
         extra = {"rounds_total": sum(len(r) for r in by_subject.values()),
                  "subjects_with_any_round": len(by_subject),
-                 "subjects_with_ge2_rounds": len(counts)}
+                 "subjects_with_ge2_rounds": len(counts), "rechecks": skipped}
     except (OSError, AttributeError, ImportError) as exc:
         # ⟳ THE COMMENT THAT WAS HERE WAS FALSE AND IS DELETED RATHER THAN REWORDED. It said
         # "⛔ NOT a fail-open: the caller prints these as None and trigger 6 is skipped, which is
@@ -2258,7 +2293,7 @@ def _self_test_body() -> int:
     # the INTERFACE between the two instead: the producer must speak the pinned vocabulary.
     _pinned_keys = {"rounds_total", "subjects_with_any_round", "subjects_with_ge2_rounds"}
     case("⭐ _corpus_now emits the keys baseline.json pins, or trigger 6 compares nothing",
-         _pinned_keys <= set(_try(lambda: _corpus_now()) or {}), True)
+         _pinned_keys <= set(_try(lambda: _corpus_now(rechecks=lambda _d, _s: {})) or {}), True)
     # ── backlog #328: the COUNTS, which this trigger could not see until 2026-10-20 ──
     _pc = {"rounds_total": 392, "subjects_with_any_round": 105, "subjects_with_ge2_rounds": 81}
     case("⭐ a corpus that GREW past the count tolerance now fires — it did not before",
@@ -2762,6 +2797,52 @@ def _self_test_body() -> int:
         case("the corpus it is GIVEN is the one it reads",
              (_corpus_now(Path(_cd2) / "real2").get("median"),
               _corpus_now(Path(_cd2) / "two").get("median")), (3, 2))
+        # ── backlog #924: the corpus is counted in BUG HUNTS. The rule is check-review-decision's; this asserts
+        # that its answer reaches every figure, at two answers, and that the real one is what runs by default.
+        _c924 = lambda m: (lambda d: [d.get(k) for k in ("median", "subjects", "rounds_total",
+                                                         "subjects_with_any_round", "rechecks")])(
+            _corpus_now(Path(_cd2) / "real2", rechecks=lambda _d, _s: m))
+        case("#924 a re-check is not counted: z's three rounds are two bug hunts when r3 is a re-check",
+             _try(lambda: (_c924({"z": [3]}), _c924({}))),
+             ([2, 1, 2, 1, {"z": [3]}], [3, 1, 3, 1, {}]))
+        _seen924 = []
+        case("#924 the rule is asked about the corpus directory and the subjects that were read",
+             (_try(lambda: _corpus_now(Path(_cd2) / "two",
+                                       rechecks=lambda d, s: _seen924.append((d.name, sorted(s))) or {}).get("median")),
+              _seen924), (2, [("two", ["y"])]))
+        # Two identical reviewed commits and a newly answered flagged line: a re-check, where git has that commit.
+        _sh = Path(_cd2) / "shared"
+        (_sh / "coordinator").mkdir(parents=True)
+        (_sh / "verdicts").mkdir()
+        for _n, _disp in ((1, "fixed"), (2, None), (3, None)):
+            _fs = f"\n  - {{id: A, severity: Low, aim: instrument, fix_induced: false, component: c, disposition: {_disp}}}"
+            (_sh / "coordinator" / f"q-r{_n}-coordinator.md").write_text(
+                f"```yaml\nsubject: q\nround: {_n}\nfixes_nontrivial: false\nfindings:{_fs if _disp else ' []'}\n```\n")
+            (_sh / "verdicts" / f"q-r{_n}-codex.verdict.json").write_text(json.dumps(
+                {"gate_ran": True, "head": "a" * 40, "dirty": {}, "loosening_answers": {f"0f{_n}": "x"}}))
+        def _git924(rc):
+            """The corpus as counted by default, in a checkout whose git answers every question with exit code `rc`."""
+            import subprocess
+            real = _recheck_rounds
+            answer = subprocess.CompletedProcess([], rc, "false\n", "")
+            globals()["_recheck_rounds"] = lambda d, s: real(d, s, lambda *a: answer)
+            try:
+                return _corpus_now(_sh)
+            finally:
+                globals()["_recheck_rounds"] = real
+        case("⭐ #924 by default the SHARED rule counts: r2 follows a fold (counted), r3 does not (a re-check)",
+             _try(lambda: [(lambda d: (d.get("rechecks"), d.get("rounds_total"), d.get("error")))(_git924(rc))
+                           for rc in (0, 128)]), [({"q": [3]}, 2, None), ({}, 3, None)])
+        case("#924 a shared rule that cannot be asked is an ERROR, never a count without it",
+             _try(lambda: bool(_corpus_now(_sh, rechecks=lambda _d, _s: (_ for _ in ()).throw(OSError("gone")))
+                               .get("error"))), True)
+    _h924 = [{"subject": "q", "outcome": "stopped", "rounds_at_termination": 4},
+             {"subject": "w", "outcome": "stopped", "rounds_at_termination": 4}, {"subject": "q", "outcome": "continued"}]
+    case("#924 a log row's rounds_at_termination is read in bug hunts: its subject's re-checks up to it come off",
+         _try(lambda: [r.get("rounds_at_termination") for r in in_bug_hunts(_h924, {"q": [2, 4, 5]})]), [2, 4, None])
+    case("#924 ...and a log of subjects with no re-check is read as it was written",
+         _try(lambda: in_bug_hunts(_h924[1:], {"other": [2]})), _h924[1:])
+    case("#924 ...and the rows it was given are unchanged", [r.get("rounds_at_termination") for r in _h924], [4, 4, None])
 
     # ── read_log: an unreadable file is CANNOT RUN, not an empty log ──────────────────────────
     with _tf.TemporaryDirectory() as _pd:
@@ -2955,7 +3036,7 @@ def _self_test_body() -> int:
         # ⛔ TRIGGER 3 AND ITS WARN HALF, WIRE-TESTED — the same lesson as trigger 8 and 9 above:
         # a pure-function case proves the rule computes, never that its verdict REACHES a reader.
         # The pins arrive through the BASELINE, the way `main()` reads them.
-        def _run_log(tag, log_rows, pins=None):
+        def _run_log(tag, log_rows, pins=None, rechecks=None):
             _bp = Path(_wd) / f"{tag}-baseline.json"
             _bp.write_text(_json.dumps({**_ARMED, **({PRE_TRIGGER_PINS: pins}
                                                      if pins is not None else {})}))
@@ -2965,7 +3046,7 @@ def _self_test_body() -> int:
             with contextlib.redirect_stdout(_b2):
                 _r = _try(lambda: main([], baseline_path=_bp, log_path=_lp,
                                        corpus=lambda: {"median": 4, "mean": 4.6,
-                                                       "subjects": 57},
+                                                       "subjects": 57, "rechecks": rechecks},
                                        starved=lambda since, **_: ([], None)))
             return _r, _b2.getvalue()
         _rc, _o = _run_log("lost", [_b("lost", "u", "accrete", "continued")])
@@ -3011,6 +3092,14 @@ def _self_test_body() -> int:
                                        rounds_at_termination=3) for i in range(5)])
         case("...and at median 3, below the baseline, trigger 4 says nothing at all",
              (_rc, "trigger 4" in _o), (0, False))
+        # backlog #924, at the CLI: the log's round numbers are read in bug hunts by triggers 4 AND 9.
+        _skip = {"skipped": ["accrete", "redesign", "split"], "why_skipped": "filed"}
+        _w924 = [_b(f"h{i}", "u", "defer" if i < 2 else "accrete", "stopped", rounds_at_termination=4,
+                    **(_skip if i < 2 else {})) for i in range(5)]
+        case("⭐ #924 five subjects ending at r4 with one re-check each ended after 3 bug hunts: trigger 4 quiet, 9 speaks",
+             [(lambda o: (o[0], "trigger 4" in o[1], "trigger 9" in o[1]))(_run_log(t, _w924, rechecks=k))
+              for t, k in (("h924", {f"h{i}": [3] for i in range(5)}), ("n924", {}))],
+             [(0, False, True), (0, True, False)])
         # ⛔ r4 Codex Low, at the CLI: a PRESENT null is CANNOT RUN, not "no pins" — measured
         # before the fix, it exited 0 "all triggers quiet" over an empty log.
         _bp_null = Path(_wd) / "nullpin2-baseline.json"
