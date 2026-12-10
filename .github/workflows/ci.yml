@@ -1363,6 +1363,8 @@ jobs:
       # `sweep-costs.py --fit`; the wave arithmetic above is from a lighter manifest). Every other event keeps today's behaviour: 256 is GitHub's
       # matrix maximum, so it caps nothing. `strategy` accepts the `github` context (GitHub's documented context
       # availability for `jobs.<job_id>.strategy`: github, needs, vars, inputs).
+      # ⟳ 2026-12-09: the wave arithmetic above stops at 63; at 80 shards (the matrix note) it is 80 / 12 = 7 waves
+      # (ceil 6.67; 73 is the first count past 72 = 6 x 12). The cap and its 8 free slots for PR CI are unchanged.
       max-parallel: ${{ github.event_name == 'schedule' && 12 || 256 }}
       matrix:
         # ⛔ ONLY THE LENGTH OF THIS LIST MATTERS. The step below takes I from
@@ -1583,7 +1585,14 @@ jobs:
         # mutations; at 66 `--fit` is -1% on the schedule (8090 s against 7980 s), and 68 is the N it names.
         # ⟳ 2026-12-09, PR #725 CI run 3: 68 -> 69, the same rule: goal-tree.py re-priced from its own CI timing (5.81 s a
         # mutation, not 2.0 s; backlog #862 slowed the suite); at 68 `--fit` is -1% on the schedule (8090 s against 7980 s), 69 is the N it names.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69]
+        # ⟳ 2026-12-09, backlog #754 headroom: 69 -> 80. At 69 `--fit` FITS with 0% to spare on the schedule (7958 s
+        # against 7980 s), and the first in-flight branch (+312 s of mutations) was reported not to (7994 s). 80 is the smallest N
+        # that keeps ~600 s (7.5%) on the schedule after +1000 s of assumed growth, MODELLED with this table three ways:
+        # spread over every target 7277 s (703 s spare), all on codex-review.py 7354 s (626), all on ci-capacity.py 7241 s
+        # (739); 79 left 552-591 s. Without the growth, 80 is 7241 s (739 s, 9.3%). 80 / 12 slots = 7 waves (ceil 6.67;
+        # 73 is the first count past 72 = 6 x 12), but the run's total work barely moves (priced 129,225 s at 69,
+        # 130,769 s at 80), so its wall time is about the same; each shard is shorter.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80]
     steps:
       # ⛔ FIRST, BEFORE CHECKOUT — PR #538 r2 fold (backlog #558). `check-plan-code.ci_deadline` counts the
       # sweep's time budget from this epoch, so checkout, setup and `npm ci` are spent FROM the budget, not

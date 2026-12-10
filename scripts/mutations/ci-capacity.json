@@ -74,7 +74,7 @@
       ]
     ],
     "expect": [
-      "row 9: a shard added to ci.yml's list is drift on the 70"
+      "row 9: a shard added to ci.yml's list is drift on the 81"
     ]
   },
   {
