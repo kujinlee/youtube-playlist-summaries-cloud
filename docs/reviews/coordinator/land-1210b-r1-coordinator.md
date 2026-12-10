@@ -21,4 +21,7 @@ Codex read `df552e42`. Claude read `70483e8a`, which adds only the Codex review'
 **The finding, CL1-L1:** backlog #919 named a heredoc form that the CI capacity hook already counts. The form it misses has a
 `gh` read in the same command. Fixed in the row.
 
-**Next:** nothing. No script changed after the round, so the PR can land when its CI is green.
+**Also in this fold:** backlog #915 is closed WON'T FIX. No script changed after the round.
+
+**Next:** round 2, the Codex half: a change of this size owes two rounds. It reads the two edited rows and runs
+what round 1 did not.
