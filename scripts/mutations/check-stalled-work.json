@@ -2024,8 +2024,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "heavy = cc.heavy_in_flight(cc._union(five, newest))",
-        "heavy = cc.in_flight(cc._union(five, newest))"
+        "heavy = cc.heavy_in_flight(cc._union(",
+        "heavy = cc.in_flight(cc._union("
       ]
     ],
     "expect": [
@@ -2922,8 +2922,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "heavy = cc.heavy_in_flight(cc._union(five, newest))",
-        "heavy = cc.heavy_in_flight(five + newest)"
+        "heavy_in_flight(cc._union(five, newest))",
+        "heavy_in_flight(five + newest)"
       ]
     ],
     "expect": [
@@ -2961,8 +2961,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "if r.id in ended or (r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
-        "if r.id in ended]"
+        " or (r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
+        "]"
       ]
     ],
     "expect": [
@@ -2974,8 +2974,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "if r.id in ended or (r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
-        "if r.id in ended or r.id not in held]"
+        "(r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
+        "r.id not in held]"
       ]
     ],
     "expect": [
@@ -3013,8 +3013,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "heavy = cc.heavy_in_flight(cc._union(five, newest))",
-        "heavy = cc.heavy_in_flight(cc._union(newest, five))"
+        "_flight(cc._union(five, newest))",
+        "_flight(cc._union(newest, five))"
       ]
     ],
     "expect": [
