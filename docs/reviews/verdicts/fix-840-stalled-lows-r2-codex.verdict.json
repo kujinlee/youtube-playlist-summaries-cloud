@@ -1,0 +1,26 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3981 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T15:09:39Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "45f040995d7e948cb7f3fe0cb2d03c3b0cd9563b",
+  "intrusions": [],
+  "loosening_answers": {
+    "30f34806ee7f": "not a loosening",
+    "5a3131553b32": "not a loosening",
+    "6c547e42750f": "not a loosening",
+    "c3facdd688b1": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-840-r2-codex.txt",
+  "reason": "3981 chars",
+  "refused": false,
+  "review": "fix-840-stalled-lows-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T15:04:55Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-840-stalled-lows"
+}
