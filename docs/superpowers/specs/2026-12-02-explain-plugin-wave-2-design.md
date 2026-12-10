@@ -3,10 +3,10 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** 0015
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status: APPROVED by the owner 2026-12-03 20:41 on the walkthrough page, each of Q1–Q11 answered with its
+**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:41 on the walkthrough page, each of Q1–Q11 answered with its
 recommended option (§8 records the answers). Written 2026-12-02 while the owner was away; review rounds 1, 2 and 3 folded the same day
 (`docs/reviews/coordinator/explain-w2-spec-r1-coordinator.md`, `…-r2-coordinator.md`, `…-r3-coordinator.md`), and
-round 3's Phase 6 review of §7 applied (`docs/reviews/coordinator/architecture-review-2026-12-02-w2-spec-timing.md`). Nothing is implemented.**
+round 3's Phase 6 review of §7 applied (`docs/reviews/coordinator/architecture-review-2026-12-02-w2-spec-timing.md`). Nothing is implemented.
 Every open decision is a question in §8, each with options, a recommended option and its cost. Where a recorded
 wave-1 decision's own text settles a question, §8 marks it **DECIDED** with its citation instead of asking it.
 The owner decides the rest on a walkthrough page built from this document. Until then no plan is written.

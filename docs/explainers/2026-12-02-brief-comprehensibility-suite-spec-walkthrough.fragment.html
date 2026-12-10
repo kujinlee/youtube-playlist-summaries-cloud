@@ -1,3 +1,5 @@
+<meta name="page-type" content="walkthrough">
+<meta name="walks" content="docs/superpowers/specs/2026-12-02-comprehensibility-suite-design.md">
 <title>Comprehensibility suite spec walkthrough</title>
 <style>
 :root{--bg:#fbfaf7;--fg:#1d1f23;--fg2:#30343b;--fg3:#6a6f78;--rule:#d9d6cf;--accent:#8a5a2b;--link:#1f5d8c;--em:#2d4a7c;--mono:ui-monospace,Menlo,monospace;--good:#2f7a4a;--ink:#1d1f23;--ink-soft:#30343b;--ink-faint:#6a6f78;--structure:#d9d6cf;
@@ -139,7 +141,7 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 
 <h2>4. Q1 — which document is the suite's design?</h2>
 <p>Two documents now describe the suite: the 11-02 spec (walked through with you, two notes on top, body not rewritten) and this one. To learn which pages exist from the 11-02 spec, a reader has to apply both notes in their head.</p>
-<div class="decision" id="q1" data-short="which document is the suite's design"><p data-decision data-decision-label="Q1" data-decision-options="A — this one; the 11-02 spec is kept as history|B — the 11-02 spec, with a third note|C — neither changes; this is a status note" data-decision-rec="A — this one; the 11-02 spec is kept as history">Which document is the suite's current design?</p>
+<div class="decision" id="q1" data-short="which document is the suite's design"><p data-decision="A — this one; the 11-02 spec is kept as history (recommended) — owner, 12-03 20:43–20:44 (spec §6)" data-decision-label="Q1" data-decision-options="A — this one; the 11-02 spec is kept as history|B — the 11-02 spec, with a third note|C — neither changes; this is a status note" data-decision-rec="A — this one; the 11-02 spec is kept as history">Which document is the suite's current design?</p>
 <p class="rec"><b>Recommended: A.</b> One current document. The 11-02 spec gets one line at its top pointing here and stays as the record of what you decided that day.</p>
 <p class="alt">B keeps the walked-through document as the authority, at the price of a third note on a body that no longer matches the pages. C leaves two descriptions standing.</p></div>
 
@@ -151,25 +153,25 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 <tr><td>Waiting until picked</td><td>backlog rows marked needs-you that no live ledger entry points at</td></tr>
 <tr><td>Backlog #473</td><td>rewritten to this</td><td>closed</td></tr>
 </table></div>
-<div class="decision" id="q2" data-short="NEEDS YOU: two groups or one list"><p data-decision data-decision-label="Q2" data-decision-options="A — two groups, re-sourced|B — one list, as built|C — leave backlog #473 as written, decide at its build" data-decision-rec="A — two groups, re-sourced">NEEDS YOU on the goal tree: the two groups you asked for, or the one list that was built?</p>
+<div class="decision" id="q2" data-short="NEEDS YOU: two groups or one list"><p data-decision="A — two groups, re-sourced (recommended) — owner, 12-03 20:43–20:44 (spec §6)" data-decision-label="Q2" data-decision-options="A — two groups, re-sourced|B — one list, as built|C — leave backlog #473 as written, decide at its build" data-decision-rec="A — two groups, re-sourced">NEEDS YOU on the goal tree: the two groups you asked for, or the one list that was built?</p>
 <p class="rec"><b>Recommended: A.</b> The two concerns were your own distinction. Only the sources moved when the dashboard retired.</p>
 <p class="alt">B is less work and matches the page as it is. C postpones: the row's text names a dashboard step that no longer exists, so it would be built from a stale description.</p></div>
 
 <h2>6. Q3 — may a page show a number another page owns?</h2>
 <p>The 11-02 spec says a page must not show a count that another page owns. On 11-30 you asked why the goal tree makes a quiet goal look finished, and backlog #768 was filed: under each goal, one line "N open backlog rows not shown here", linking to that goal on <code>/features</code>, with N taken from the same function <code>/features</code> uses. That is a count on a second page. The two need reconciling.</p>
-<div class="decision" id="q3" data-short="a number another page owns"><p data-decision data-decision-label="Q3" data-decision-options="A — yes, when the same function computes it and it is a link to the owner page|B — no; a link with no number|C — no rule; judge each case" data-decision-rec="A — yes, when the same function computes it and it is a link to the owner page">May a page show a number that another page owns?</p>
+<div class="decision" id="q3" data-short="a number another page owns"><p data-decision="A — yes, when the same function computes it and it is a link to the owner page (recommended) — owner, 12-03 20:43–20:44 (spec §6)" data-decision-label="Q3" data-decision-options="A — yes, when the same function computes it and it is a link to the owner page|B — no; a link with no number|C — no rule; judge each case" data-decision-rec="A — yes, when the same function computes it and it is a link to the owner page">May a page show a number that another page owns?</p>
 <p class="rec"><b>Recommended: A.</b> It is what you asked for on 11-30, and "same function, drawn as a link" can be checked by a script, so it can join the gate in section 9.</p>
 <p class="alt">B keeps the 11-02 rule pure, and backlog #768 loses its number: the quiet goal still looks finished until you click. C leaves the next case to argument.</p></div>
 
 <h2>7. Q4 — what is a spec walkthrough page?</h2>
 <p>You dropped the brief skill on 11-23. Pages like this one are still composed by <code>brief-compose.py</code> and named <code>-brief-</code>: 19 of the 39 page fragments in <code>docs/explainers/</code> carry that name. A walkthrough has a different reader moment from a topic page: you are deciding, not learning.</p>
-<div class="decision" id="q4" data-short="what a walkthrough page is"><p data-decision data-decision-label="Q4" data-decision-options="A — its own page type, named walkthrough|B — a kind of topic page; one type|C — keep calling it brief" data-decision-rec="A — its own page type, named walkthrough">What is a spec walkthrough page?</p>
+<div class="decision" id="q4" data-short="what a walkthrough page is"><p data-decision="A — its own page type, named walkthrough (recommended) — owner, 12-03 20:43–20:44 (spec §6)" data-decision-label="Q4" data-decision-options="A — its own page type, named walkthrough|B — a kind of topic page; one type|C — keep calling it brief" data-decision-rec="A — its own page type, named walkthrough">What is a spec walkthrough page?</p>
 <p class="rec"><b>Recommended: A.</b> Its own type with its own question ("what must I decide to approve this?"). New files are named <code>-walkthrough-</code>; old files keep their names.</p>
 <p class="alt">B means one hand-written type with two reader moments. C keeps a retired skill's name on live pages.</p></div>
 
 <h2>8. Q5 — the name <code>dashboard-decisions</code></h2>
 <p>The tree in <code>docs/features.md</code> has a node <code>dashboard-decisions</code>: "Shows the owner every decision waiting on them, and what each one is." The dashboard page is gone; the decisions are now the NEEDS YOU section of the goal tree, fed by the ask files. Names in the tree are yours to pick.</p>
-<div class="decision" id="q5" data-short="the node name dashboard-decisions"><p data-decision data-decision-label="Q5" data-decision-options="A — rename to needs-you, old name kept as was|B — keep the name|C — merge the node into goal-tree" data-decision-rec="A — rename to needs-you, old name kept as was">The node name <code>dashboard-decisions</code>: rename, keep, or merge?</p>
+<div class="decision" id="q5" data-short="the node name dashboard-decisions"><p data-decision="A — rename to needs-you, old name kept as was (recommended) — owner, 12-03 20:43–20:44 (spec §6)" data-decision-label="Q5" data-decision-options="A — rename to needs-you, old name kept as was|B — keep the name|C — merge the node into goal-tree" data-decision-rec="A — rename to needs-you, old name kept as was">The node name <code>dashboard-decisions</code>: rename, keep, or merge?</p>
 <p class="rec"><b>Recommended: A.</b> "Needs you" is what the page says. The old name stays resolvable through the tree's <code>was:</code> field, so history and old links keep landing.</p>
 <p class="alt">B costs nothing and leaves a name pointing at a retired page. C folds its threads under <code>goal-tree</code>, which then means both the page and the asks.</p></div>
 
@@ -180,7 +182,7 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 <tr><td colspan="3"><i>This table is filled in by the page's script from the cards above. With JavaScript off, read each card's tag instead: yellow = open, green = answered.</i></td></tr>
 </table></div>
 <p><b>What approving commits you to:</b> the page roles in section 3 as the suite's design; the answers above; adversarial review of the spec, then a plan. <b>What it does not:</b> building any open row, any new page, any change to the explain-plugin waves.</p>
-<div class="decision" id="approve" data-short="approve the spec"><p data-decision data-decision-label="APPROVE" data-decision-options="Approve with my answers above|Not yet" data-decision-rec="Approve with my answers above">Approve the spec with the answers above, or not yet?</p>
+<div class="decision" id="approve" data-short="approve the spec"><p data-decision="Approved with the answers above — owner, 12-03 20:44 (spec §6)" data-decision-label="APPROVE" data-decision-options="Approve with my answers above|Not yet" data-decision-rec="Approve with my answers above">Approve the spec with the answers above, or not yet?</p>
 <p class="rec"><b>Recommended: approve with your answers.</b> Every card you leave open takes its recommendation.</p>
 <p class="alt">"Not yet": say which card or section is the problem. The spec is revised and this page is rebuilt.</p></div>
 

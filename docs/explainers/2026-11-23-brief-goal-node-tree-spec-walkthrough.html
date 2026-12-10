@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Node tree spec walkthrough</title>
+<meta name="page-type" content="walkthrough">
+<meta name="walks" content="docs/superpowers/specs/2026-11-23-goal-node-tree-design.md">
 
 <style>
 :root{--bg:#fbfaf7;--fg:#1d1f23;--fg2:#30343b;--fg3:#6a6f78;--rule:#d9d6cf;--accent:#8a5a2b;--link:#1f5d8c;--em:#2d4a7c;--mono:ui-monospace,Menlo,monospace;--good:#2f7a4a;--ink:#1d1f23;--ink-soft:#30343b;--ink-faint:#6a6f78;--structure:#d9d6cf;
@@ -85,7 +87,10 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
             `--structure` already has a light and a dark value, so accent parity is a
             consequence rather than a second thing to keep in sync. `--em` has no existing
             source and therefore needs an explicit pair -- see the dark block. */
-         --accent: var(--structure, #33607a); --em: #2d4a7c; }
+         --accent: var(--structure, #33607a); --em: #2d4a7c;
+         /* `--mono`: the tray's mode chip reads it, and a project's FIRST fragment (explain
+            wave 1 Task 10, composed from the seed page) need not declare a font stack. */
+         --mono: ui-monospace, Menlo, monospace; }
   /* ⛔ `--em`'s SECOND HALF IS KEYED ON THE THEME ATTRIBUTE, NOT ON THE MEDIA QUERY, and
      that placement is the whole point. Putting it in the OS-dark block made the compose
      fail immediately and correctly: a media query contributes NO specificity, so a page
@@ -192,10 +197,12 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
   .ex-pick button { font: inherit; padding: .05em .7em; border-radius: 4px; cursor: pointer;
          border: 1px solid var(--decide-br); background: transparent; color: inherit; }
   .ex-pick button:hover { background: var(--decide-bg); color: var(--decide); }
+  .ex-pick button:disabled { opacity: .55; cursor: progress; }
   .ex-pick input { font: inherit; padding: .05em .4em; min-width: 16em; }
   .ex-pick .ex-pick-sent { padding: .05em .6em; border: 1px solid var(--decided-br);
          border-radius: 4px; background: var(--decided-bg); color: var(--decided); }
-  .ex-pick .ex-pick-err { color: #c0392b; }
+  .ex-pick .ex-pick-err { padding: .05em .6em; border: 1px dashed var(--decide-br); border-radius: 4px;
+         background: var(--decide-bg); color: var(--decide); }
   .ex-decision-count a { color: inherit; }
 </style>
 </head>
@@ -203,7 +210,7 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 
 <main class="ex-body">
 <h1>One tree of names: the walkthrough for your approval</h1>
-<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-11-23 21:22 · e8eab72e · uncommitted changes</time></span></div></div>
+<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-09 17:32 · 94708e4f · uncommitted changes</time></span></div></div>
 <div class="ex-decision-count all-done" role="status">✍ <b>28</b> decisions on this page · <b>0</b> remaining · all answered</div>
 <p class="reading"><b>What this page is for:</b> the spec <code>docs/superpowers/specs/2026-11-23-goal-node-tree-design.md</code> (with <code>docs/adr/0016-names-live-in-one-node-tree.md</code>) waits on you. It folds the three lists of names into one tree. You settled the direction at 16:02–16:38 today. What is left is <b>27 judgment calls</b> in the spec: 14 mapping rows and 13 open questions. Then there is one approval. Each one is a ✍ card below, and the recommended answer comes first on each card. <b>As of</b> branch <code>goal-node-tree-spec</code> at <code>263888f6</code> (draft PR #625), 11-23 17:49. The spec has had three review rounds, converged at round 3, and its migration was redesigned by an architecture review.</p>
 
@@ -514,6 +521,192 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 </main>
 
 <script>/*yps-chrome-v1*/(function(){var K='yps-theme',A='data-theme',R=document.documentElement;function cur(){return R.getAttribute(A)||(window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');}try{var s=localStorage.getItem(K);if(s==='dark'||s==='light')R.setAttribute(A,s);}catch(e){}var b=document.getElementById('chrome-theme');if(b){b.setAttribute('aria-pressed',String(cur()==='dark'));b.addEventListener('click',function(){var n=cur()==='dark'?'light':'dark';R.setAttribute(A,n);b.setAttribute('aria-pressed',String(n==='dark'));try{localStorage.setItem(K,n);}catch(e){}});}var TK='explainer-scheme',TA='data-scheme',TD='3';var box=document.getElementById('schemer');if(box){function sset(s){if(s===TD){R.removeAttribute(TA);try{localStorage.removeItem(TK);}catch(e){}}else{R.setAttribute(TA,s);try{localStorage.setItem(TK,s);}catch(e){}}var bs=box.querySelectorAll('button[data-s]');for(var i=0;i<bs.length;i++){var on=bs[i].getAttribute('data-s')===s;bs[i].className=on?'on':'';bs[i].setAttribute('aria-pressed',String(on));}}box.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button[data-s]'):null;if(b)sset(b.getAttribute('data-s'));});var sv=null;try{sv=localStorage.getItem(TK);}catch(e){}sset(sv==='1'||sv==='2'?sv:TD);}var r=document.getElementById('chrome-refresh'),say=document.getElementById('chrome-refresh-say');function tell(m){if(say){say.textContent=m;say.setAttribute('data-refresh',m);}}if(r){r.addEventListener('click',function(){if(location.protocol==='file:'){tell('opened as a file \u2014 no server to rebuild it; run the generator');return;}r.disabled=true;tell('rebuilding\u2026');fetch('/regenerate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page:r.getAttribute('data-page')})}).then(function(x){if(!x.ok)return x.text().then(function(t){throw new Error(t);});return x.json();}).then(function(j){if(j&&j.warning){tell('rebuilt WITH A WARNING: '+j.warning);return;}location.reload();}).catch(function(e){r.disabled=false;tell('could not rebuild: '+e.message);});});}var bars=document.querySelectorAll('.chrome-slot .chrome');var slot=null,bar=null;for(var bi=0;bi<bars.length;bi++){if(bars[bi].querySelector('#chrome-theme,#schemer')){bar=bars[bi];slot=bar.closest('.chrome-slot');break;}}if(!bar&&bars.length){bar=bars[0];slot=bar.closest('.chrome-slot');}var sch=document.getElementById('schemer');if(bar&&sch&&!bar.contains(sch))bar.appendChild(sch);if(bar&&bar.querySelector('#chrome-theme,#schemer')){var tailPx=0;var ctls=bar.querySelectorAll('#chrome-theme,#schemer');var pin=function(on){if(bar.classList.contains('chrome-pinned')===on)return;bar.classList.toggle('chrome-pinned',on);if(!on)sync();};var io=null;var arm=function(){if(!window.IntersectionObserver)return;if(io)io.disconnect();io=new IntersectionObserver(function(es){pin(!es[0].isIntersecting);},{rootMargin:(-tailPx)+'px 0px 0px 0px'});io.observe(slot);};var sync=function(){if(bar.classList.contains('chrome-pinned'))return;var h=bar.getBoundingClientRect().height;slot.style.minHeight=h+'px';document.documentElement.style.setProperty('--chrome-h',h+'px');var sb=slot.getBoundingClientRect().bottom,m=Infinity;for(var i=0;i<ctls.length;i++){var b=ctls[i].getBoundingClientRect().bottom;if(b<m)m=b;}tailPx=(m===Infinity?0:Math.max(0,sb-m));arm();};sync();if(window.ResizeObserver){new ResizeObserver(sync).observe(bar);}else{window.addEventListener('resize',sync);}if(!window.IntersectionObserver){var fb=function(){var r=slot.getBoundingClientRect();pin(r.bottom-tailPx<=0||r.top>=(window.innerHeight||document.documentElement.clientHeight));};fb();window.addEventListener('scroll',fb);window.addEventListener('resize',fb);}}})();</script>
+<script>
+(function(){
+  var LIVE = /^https?:$/.test(location.protocol);
+  var DOC = location.pathname.replace(/^\//, '') || 'latest';
+  function norm(t){ return String(t || '').replace(/\s+/g, ' ').trim(); }
+  function hash(t){
+    for (var h = 2166136261, i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h.toString(16);
+  }
+  // ⟳ r1 (Codex 3): the label is ONE line, or the three-line shape breaks.
+  function labelOf(tag){ return norm(tag.textContent).replace(/^\S+\s+\S+\s+/, ''); }
+  function done(tag){ return tag.classList.contains('ex-decision-done'); }
+  // ⟳ r2 (Codex 2): the question is the host's text with the tag and EVERY control removed — our
+  // `.ex-pick`, the tray's `.askbtn` (appended to h2/h3 AFTER this script ran) and any button — at any
+  // depth, so a heading reads the same at load and at click and the quote never ends in "ask".
+  function textOf(n, tag){
+    if (n === tag) return '';
+    if (n.nodeType === 3) return n.textContent;
+    if (n.nodeType !== 1 || n.tagName === 'BUTTON' || n.classList.contains('ex-pick')
+        || n.classList.contains('askbtn')) return '';
+    var out = '';
+    Array.prototype.forEach.call(n.childNodes, function(c){ out += textOf(c, tag); });
+    return out;
+  }
+  function questionOf(tag){ return norm(textOf(tag.parentNode, tag)); }
+  // ⟳ r1 (Codex 1, Claude F2): keyed by WHICH decision it is (page, the label without its ordinal, a
+  // hash of the question), never by `ex-decision-<n>`, so a renumbered page cannot show one card's
+  // answer on another. ⟳ r2 (Codex 1): the hash is of the FULL question (it was cut at 400).
+  // ⟳ r4 (Codex BLOCKER): two decisions with the same label and question are REFUSED at compose time
+  // (`render_decisions`), so this key is unique on a page — the occurrence suffix r2 and r3 patched is
+  // gone. Computed ONCE, before anything else edits the page.
+  // ⟳ r3 (Claude F1): a DONE tag's label is the open one plus `— ANSWERED: <value>`; that tail goes first,
+  // so a decision has ONE key whether it is open or done — which is what lets the load forget it.
+  function baseKey(tag){
+    var l = labelOf(tag);
+    if (done(tag)) l = l.replace(/^([\s\S]*?DECISION \d+ of \d+) — ANSWERED: [\s\S]*$/, '$1');
+    return 'ex-pick:' + DOC + ':' + l.replace(/\s*(—\s*)?DECISION \d+ of \d+$/, '')
+      + ':' + hash(questionOf(tag));
+  }
+  function key(tag){
+    if (!tag.exKey) tag.exKey = baseKey(tag);
+    return tag.exKey;
+  }
+  function load(tag){ try { return localStorage.getItem(key(tag)); } catch (e) { return null; } }
+  function save(tag, v){ try { localStorage.setItem(key(tag), v); } catch (e) {} }
+  function forget(tag){ try { localStorage.removeItem(key(tag)); } catch (e) {} }
+  function button(text, fn){
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = text;
+    b.addEventListener('click', fn); return b;
+  }
+  function busy(box, on){
+    box.exBusy = on;
+    Array.prototype.forEach.call(box.querySelectorAll('button, input'), function(c){ c.disabled = on; });
+  }
+  // ⟳ r1 (Claude F2): "sent" is not final — `change` offers the buttons again. ⟳ r3 (Claude F4): it does NOT
+  // forget what was sent — that answer IS in questions.md until a new one replaces it (`save` on the next send),
+  // so an abandoned `change` or a reload still shows it.
+  function sent(tag, box, answer){
+    box.innerHTML = '';
+    var s = document.createElement('span');
+    s.className = 'ex-pick-sent';
+    s.textContent = '✓ sent: ' + answer + ' — the page updates when the session records it';
+    box.appendChild(s);
+    box.appendChild(button('change', function(){ offer(tag, box); }));
+  }
+  function fail(box, msg){
+    var e = box.querySelector('.ex-pick-err') || document.createElement('span');
+    e.className = 'ex-pick-err'; e.textContent = msg; box.appendChild(e);
+  }
+  function send(tag, box, answer){
+    if (box.exBusy) return;                  // ⟳ r1 (Claude F6): a double click sends ONE entry
+    if (LIVE && globalThis.exApproval !== 'open' && globalThis.exApproval !== 'unread') { fail(box, globalThis.exApproval === undefined ? '⚠ checking whether the document is approved — try again in a moment' : 'closed — the document is ' + globalThis.exApproval); return; }
+    var body = '**' + labelOf(tag) + '**\n   > ' + questionOf(tag).slice(0, 400) + '\n   Q: ANSWER: ' + answer;
+    if (!LIVE){
+      if (navigator.clipboard) navigator.clipboard.writeText(body).then(function(){
+        sent(tag, box, answer + ' (copied — paste it into the session)'); }, function(){
+        fail(box, '⚠ could not copy'); });
+      else fail(box, '⚠ no server and no clipboard — type the answer in the session');
+      return;
+    }
+    busy(box, true);
+    fetch('/questions', { method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ doc: DOC, text: body }) }).then(function(r){
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      busy(box, false); save(tag, answer); sent(tag, box, answer);
+    }).catch(function(e){ busy(box, false); fail(box, '⚠ send failed (' + e.message + ')'); });
+  }
+  // The page's own recommendation (owner 11-23 21:08), from the next `.rec` after the tag's element and
+  // before the next decision. ⟳ r1 (Codex 2, Claude F3): the bold is used only when it OPENS the
+  // paragraph; otherwise the text, less a `Recommend:` / `Recommended:` lead, up to its first sentence end.
+  var LEAD = /^\s*Recommend(?:ed|ation)?\b\s*:?\s*/i;
+  function opening(s){
+    for (var i = 0; i < s.childNodes.length; i++) {
+      var n = s.childNodes[i];
+      if (n.nodeType === 8) continue;
+      if (n.nodeType === 3) { if (n.textContent.replace(LEAD, '').trim() === '') continue; return null; }
+      return (n.nodeType === 1 && /^(B|STRONG)$/.test(n.tagName)) ? n : null;
+    }
+    return null;
+  }
+  function recOf(host){
+    for (var s = host.nextElementSibling; s; s = s.nextElementSibling) {
+      if (s.querySelector && s.querySelector('.ex-decision')) return '';
+      if (s.classList && s.classList.contains('rec')) {
+        var b = opening(s), t = b ? norm(b.textContent).replace(LEAD, '') : '';
+        if (!t) {
+          t = norm(s.textContent).replace(LEAD, '');
+          var m = t.match(/^[\s\S]*?[.!?](?=\s|$)/);
+          if (m) t = m[0];
+        }
+        return t.replace(/[.!?\s]+$/, '').slice(0, 200);
+      }
+    }
+    return '';
+  }
+  // ⟳ 2026-11-24 (owner): a mark that DECLARES its choices gets one button per choice, the recommended one
+  // marked ★, and no Yes / No — `render_decisions` validated the list and wrote it on the tag.
+  function offerChoices(tag, box, opts){
+    var rec = tag.getAttribute('data-ex-rec') || '';
+    opts.forEach(function(o){
+      box.appendChild(button((o === rec ? '★ ' : '') + o, function(){ send(tag, box, o); }));
+    });
+  }
+  function offer(tag, box){
+    box.innerHTML = '';
+    var declared = tag.getAttribute('data-ex-options');
+    if (declared) offerChoices(tag, box, declared.split('|'));
+    else {
+      var rec = recOf(box.exHost);
+      if (rec) box.appendChild(button('★ Recommended: ' + (rec.length > 40 ? rec.slice(0, 40) + '…' : rec),
+        function(){ send(tag, box, 'recommended (' + rec + ')'); }));
+      box.appendChild(button('✔ Yes', function(){ send(tag, box, 'yes'); }));
+      box.appendChild(button('✖ No', function(){ send(tag, box, 'no'); }));
+    }
+    box.appendChild(button('✎ Other…', function(){
+      box.innerHTML = '';
+      var inp = document.createElement('input'); inp.type = 'text';
+      inp.placeholder = 'your answer, then Enter';
+      inp.addEventListener('keydown', function(e){
+        // ⟳ r1 (Claude F6): the Enter that commits an IME composition is not a send.
+        if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && inp.value.trim())
+          send(tag, box, inp.value.trim());
+      });
+      box.appendChild(inp);
+      box.appendChild(button('Send', function(){ if (inp.value.trim()) send(tag, box, inp.value.trim()); }));
+      box.appendChild(button('Cancel', function(){ offer(tag, box); }));
+      inp.focus();
+    }));
+  }
+  // ⟳ r3 (Claude F2): a decision that is done at load has its key forgotten — the session recorded it, so
+  // the browser's "sent" is spent, and a later re-opening starts clean. ⟳ r4 (Codex Minor): the script is
+  // emitted on an ALL-DONE page too, so this runs there. Every key is computed here, before any box exists.
+  // ⟳ r5 (Claude F1, BLOCKER): THE PAGE IS THE AUTHORITY ON ITS OWN KEYS. The compose-time twin refusal
+  // re-derives this script's question from the source and can disagree with the DOM (an omitted `</li>`,
+  // `</td>`, `</dd>`, an entity, ...), so it is only the early warning. Here every key is counted first; a key
+  // on two or more tags gets NO buttons and never reads its stored state (a done tag still forgets its key,
+  // as r3 has it: the session recorded it), and each such card, open or done, shows why.
+  var all = document.querySelectorAll('.ex-decision'), byKey = {};
+  Array.prototype.forEach.call(all, function(tag){
+    var k = key(tag); (byKey.hasOwnProperty(k) ? byKey[k] : (byKey[k] = [])).push(tag);
+  });
+  function twinsOf(tag){ var g = byKey[key(tag)]; return g.length > 1 ? g : null; }
+  function twinMsg(g){
+    var ns = g.map(function(t){ var m = /^ex-decision-(\d+)$/.exec(t.id || ''); return m ? m[1] : '?'; });
+    return '⚠ decisions ' + ns.slice(0, -1).join(', ') + ' and ' + ns[ns.length - 1]
+      + ' are identical (the same label and question), so this card has no buttons'
+      + ' — give one a distinct data-decision-label';
+  }
+  Array.prototype.forEach.call(all, function(tag){
+    if (done(tag)) forget(tag);
+  });
+  Array.prototype.forEach.call(all, function(tag){
+    var twins = twinsOf(tag);
+    if (done(tag) && !twins) return;
+    var host = tag.parentNode;
+    var box = document.createElement('span'); box.className = 'ex-pick';
+    // ⟳ r1 (Claude F5): on a heading the box goes AFTER it, so the tray's heading text never reads the buttons.
+    box.exHost = host;
+    if (/^H[1-6]$/.test(host.tagName || '')) host.parentNode.insertBefore(box, host.nextSibling);
+    else host.insertBefore(box, tag.nextSibling);
+    if (twins) { fail(box, twinMsg(twins)); return; }
+    var prior = load(tag);
+    if (prior) sent(tag, box, prior); else offer(tag, box);
+  });
+})();
+</script>
 <div id="tray"><div class="in">
   <div id="qt"></div>
   <textarea id="qbox" placeholder="Ask about this section — it goes straight to the session."></textarea>
