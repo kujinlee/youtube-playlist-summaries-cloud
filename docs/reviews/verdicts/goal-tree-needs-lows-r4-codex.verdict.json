@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2518 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T12:16:55Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8af3980d24965d4093ca36c2e4b8e6a0bede3cae",
+  "intrusions": [],
+  "loosening_answers": {
+    "899175edf2d9": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-goal-tree-needs-lows-r4-codex.txt",
+  "reason": "2518 chars",
+  "refused": false,
+  "review": "goal-tree-needs-lows-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T12:13:06Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/goal-tree-needs-lows"
+}
