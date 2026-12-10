@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test
+    python3 scripts/page_markup.py --self-test  # 272 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown

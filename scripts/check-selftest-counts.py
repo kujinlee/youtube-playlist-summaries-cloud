@@ -353,6 +353,7 @@ POPULATION: frozenset[str] = frozenset({
     "check-page-links.py",        # backlog #470, pinned on arrival
     "regen-pages.py",             # backlog #363 / owner decision D3, pinned on arrival
     "page_chrome.py",
+    "page_markup.py",             # land-1209b r1 CL1-L1: the Status cases moved here from a pinned suite
     "peer-sites.py",
     # ⟳ 2026-09-07 — THE FOURTEEN, added together, and the reason is worth more than the names.
     # Paying down the R4 mutation-manifest debt kept hitting output contracts with
@@ -683,6 +684,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "gen-goals-page.py": f"{_NOT_ARGV} — a goal-tree node key",
     "goal-tree.py": f"{_NOT_ARGV} — a goal-tree node key",
     "page_chrome.py": _BINARY,
+    "page_markup.py": f"{_NOT_ARGV} — a goal-tree node key",
     "push-command.py": f"{_NOT_ARGV} — an interpreter-name list",
     "strace_reads.py": f"{_EXCLUDES} — a path inside a fixture trace line",
 }
