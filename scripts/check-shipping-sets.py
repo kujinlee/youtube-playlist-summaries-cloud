@@ -3577,7 +3577,11 @@ def _self_test_body() -> int:
         # Lost: 0.
         # ⟳ 2026-12-09 land-1209b (merge of explain-w2-spend-checker): 406 + 3 = 409, the union of comp-suite S3 (+2) and
         # explain wave 2 (+3; its 403 above was measured on its own base of 400). Lost: 0.
-        pinned = (409, "882f76545e0e583c")
+        # ⟳ 2026-12-09 land-1209b (the Status grammar moved into page_markup.py): 409 -> 409, a NEW digest. Gained
+        # `check-goal-status.py` -> `page_markup.py` (it imports the grammar back); gone is S3's own
+        # `explainer-serve.py` -> `check-goal-status.py`, which no merged master ever had, so this case's diagnostic
+        # against the merge base with origin/master names the gain and lists nothing lost.
+        pinned = (409, "038eb2c1714dc909")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

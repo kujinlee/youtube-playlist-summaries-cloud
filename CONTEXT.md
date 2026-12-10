@@ -110,7 +110,8 @@ the product.
   five generators. Underscored because it is a **library** meant to be imported by name; the
   hyphenated `scripts/*.py` files are executables and are not importable. It is a **peer** of the
   generators, never a gate: the documented generator → gate arrow governs a page importing the guard
-  that checks it, and a renderer checks nothing.
+  that checks it, and a renderer checks nothing. The same module also defines the document-**Status**
+  grammar (`parse_status`, `approval`), which `check-goal-status.py` and `explainer-serve.py` import.
 - **One behaviour** — the decision (2026-08-30) that every page renders inline markup identically,
   rather than each declaring its own feature subset. The behaviour is the *union* of what the four
   supported at the time, carried by the *single left-to-right scan* that only one of them had.

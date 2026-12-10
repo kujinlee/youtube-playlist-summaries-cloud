@@ -537,24 +537,6 @@ def stale_verdict(built_ns: int, newest_source_ns: int) -> str:
     return "stale" if newest_source_ns > built_ns else "fresh"
 
 
-_GOAL_STATUS = None
-
-
-def _goal_status():
-    """check-goal-status, loaded by path from this server's own scripts and memoised: its `parse_status` and
-    `approval` are THE readers of a document's Status, imported rather than restated (one grammar). Raises on a
-    load failure; `approval_verdict` turns that into an `unread` answer naming it."""
-    global _GOAL_STATUS
-    if _GOAL_STATUS is None:
-        spec = importlib.util.spec_from_file_location("_cgs_serve", SCRIPTS / "check-goal-status.py")
-        if spec is None or spec.loader is None:
-            raise ImportError(f"no loader for {SCRIPTS / 'check-goal-status.py'}")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        _GOAL_STATUS = mod
-    return _GOAL_STATUS
-
-
 def approval_verdict(page_html: str, repo: pathlib.Path | None, page: str = "the page", read=None) -> str:
     """The approval state a walkthrough page shows, read from the Status line of the document it WALKS
     (comprehensibility suite Task 9). One line: `none` | `unread <path>: <why>` | `obsolete <path>` |
@@ -594,17 +576,13 @@ def approval_verdict(page_html: str, repo: pathlib.Path | None, page: str = "the
             text = doc.read_text(encoding="utf-8")
     except (OSError, ValueError) as exc:
         return f"unread {walked}: {exc}"
-    try:
-        cgs = _goal_status()
-    except Exception as exc:  # noqa: BLE001 — any load failure is reported, never a state
-        return f"unread {walked}: CANNOT RUN — check-goal-status did not load ({exc})"
-    state, why = cgs.parse_status(text)
+    state, why = page_markup.parse_status(text)   # THE Status grammar, in a module this server ships with
     if state is None:
         return (f"unread {walked}: Status not readable "
-                f"({why or f'no **Status:** line in the first {cgs.HEAD_LINES} lines'})")
+                f"({why or f'no **Status:** line in the first {page_markup.HEAD_LINES} lines'})")
     if state == "obsolete":
         return f"obsolete {walked}"
-    when = cgs.approval(text)
+    when = page_markup.approval(text)
     return f"approved {when} {walked}" if when else f"open {walked}"
 
 

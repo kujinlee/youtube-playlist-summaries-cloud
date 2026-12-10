@@ -783,13 +783,13 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
         "parse_plan.text",
         "parse_plan.touched",
     ),
-    # The status grammar and its verdict. `main.argv` is exempted above (its second value
+    # The status guard's verdict. ⟳ 2026-12-09: `parse_status.text` left with the grammar, for page_markup.py's
+    # entry below, where its cases now call it. `main.argv` is exempted above (its second value
     # re-enters the suite); everything else is varied by a case.
     "check-goal-status.py": (
         "main.argv",
         "main.armed_override",
         "main.repo",
-        "parse_status.text",
         "verdict.armed",
         "verdict.docs",
     ),
@@ -1505,10 +1505,11 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
         'parse_hunks.diff', 'report.src', 'report.touched',),
     # ⟳ backlog #470: + the key-link functions, re-derived by running `analyse()`.
     # ⟳ review round 1: + `page_tokens`, `render_unlinked`, `use_rows`, re-derived.
+    # ⟳ 2026-12-09: + the document-Status grammar moved from check-goal-status.py (`parse_status`, `head_lines`).
     'page_markup.py': (
-        'escape.s', 'key_link.key', 'key_link.kind', 'key_link.repo', 'key_segments.repo',
+        'escape.s', 'head_lines.n', 'head_lines.text', 'key_link.key', 'key_link.kind', 'key_link.repo', 'key_segments.repo',
         'key_segments.text', 'link_html.page', 'link_html.repo', 'link_keys.repo', 'link_keys.text',
-        'page_tokens.page', 'render_unlinked.s', 'repo_from_remote.url', 'safe_href.url', 'scan.keys',
+        'page_tokens.page', 'parse_status.text', 'render_unlinked.s', 'repo_from_remote.url', 'safe_href.url', 'scan.keys',
         'scan.s', 'thread_id.key', 'trim_url_tail.url', 'use_repo.repo', 'use_rows.rows',),
     'prior-art.py': (
         'search.show_all', 'search.terms',),
