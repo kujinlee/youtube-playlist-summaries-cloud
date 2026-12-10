@@ -967,6 +967,13 @@ Each is this plan's choice and can be overturned in Phase 2 review.
     place), because transcripts are private to the machine that ran the work and no text of theirs enters the
     repository; ids, times and the log's own run names still print. Run without the flag on that machine to see
     them. *Structural:* it fixes what a committed check can show a reader.
+16. **The spend-log checker also reads a typed time WITH its year, `YYYY-MM-DD HH:MM`** (Task 4; Phase 6 redesign
+    after r3). The format this plan documents, `date '+%m-%d %H:%M'`, is unchanged and stays the default. Rounds
+    1–3 each replaced one rule for guessing the missing year with another, and each misplaced a different
+    boundary, so the checker no longer guesses: a line typed without a year is placed only when exactly ONE year
+    puts its Start within the past year and its End no later than a day after now, and is refused otherwise (two
+    years fit every Start in the day after now; none fits a `02-29` with no leap year near). The refusal names the
+    fix, the full date (`date '+%Y-%m-%d %H:%M'`), and the fix has to be typeable. *Structural.*
 
 ## Self-review notes
 

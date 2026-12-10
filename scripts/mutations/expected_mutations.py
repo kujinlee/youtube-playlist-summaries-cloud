@@ -2858,7 +2858,15 @@ EXPECTED_MUTATIONS = {
     # transcript refused with the codec's byte report, a typed Start allowed a day into the future (the 12-31 year
     # choice), a dropped coordinator record not counted, all-dropped read as "no needle", and a non-UTF-8 session
     # file crashing the estimate.
-    "scripts/check-spend-log.py": 25,
+    # ⟳ 2026-12-09 its Phase 6 redesign fold (r3; the year of a typed time is no longer guessed): 35 (25 - 2 + 12).
+    # RETIRED 2, their anchors deleted with the year-picking loop: 02-29 read only in two years, and a typed Start
+    # allowed a day into the future. ADDED 7 for the one-plausible-year rule (two plausible years resolved to the
+    # earlier; to the later; the past-year bound including exactly a year ago; next year never tried; a 02-29
+    # within the past year for four years; a typed year ignored; the past-year bound applied to a typed year) and
+    # 5 for r3's LOWs (a string `message` crashing the estimate; an unreadable record naming a needle uncounted; an
+    # unparsable coordinator line skipped; an unparsable transcript line skipped; a non-string timestamp skipped).
+    # Three earlier ones were re-anchored (an End before its Start, a blank time silencing the other, a future End).
+    "scripts/check-spend-log.py": 35,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

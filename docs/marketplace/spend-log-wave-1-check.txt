@@ -3,8 +3,12 @@
 # Taken 2026-12-09 17:42 local, on branch explain-w2-spend-checker (stacked on explain-w2-pt at 9f4d7278), on the
 # owner's machine, where the transcripts are; re-run after the round-1 fold of the checker, and the output below
 # was byte-identical; re-run 2026-12-09 19:03 after the round-2 fold, which changed ONE line, the coordinator row,
-# now stating its 222 attributed records and 0 dropped (r2 X2-M3). The command, whose whole output follows below
-# the blank line:
+# now stating its 222 attributed records and 0 dropped (r2 X2-M3); re-run 2026-12-09 19:27 after the Phase 6 redesign
+# of the typed-time year rule (r3), which again changed ONE line, the same coordinator row, and only its WORDING:
+# "dropped" now also names a record that cannot be read (r3 CL3-L1/L3); its numbers (127 min, 222, 0) and every
+# other line, each graded minute and the 0 refusals are byte-identical — no wave-1 line is ambiguous under the new
+# rule, and no wave-1 transcript holds a line the stricter transcript reading (r3 CL3-L2) refuses. The command,
+# whose whole output follows below the blank line:
 #
 #   python3 scripts/check-spend-log.py --wave "Wave 1 (explain plugin)" --legacy-columns --no-descriptions \
 #     --sessions ca92d502-e60f-45ae-8940-518395e3c285 \
@@ -145,6 +149,6 @@ unlisted runs in sessions ca92d502 inside the window (a listing, not a check): 1
   ca92d502/agent-asweep662-r2-claude-4efa779c3b184704  11-30 13:18Z → 11-30 13:21Z  3.0 min  — (description withheld: --no-descriptions)
 
 coordinator row (estimated, never added to a ratio):
-  ca92d502: 127 min attributed, from 222 attributed records; 0 dropped (timestamp missing, unparsable or zoneless — not placed)
+  ca92d502: 127 min attributed, from 222 attributed records; 0 dropped (record unreadable, or its timestamp missing, unparsable or zoneless — not placed)
 
 0 refusals; rc 0

@@ -81,8 +81,8 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "    if b < a:\n        raise ValueError(f\"End {run.end!r} precedes Start {run.start!r}\")",
-        "    if False:\n        raise ValueError(f\"End {run.end!r} precedes Start {run.start!r}\")"
+        "    ordered = [(a, b) for a, b in spans if a <= b]\n",
+        "    ordered = spans\n"
       ]
     ],
     "expect": "an End before its Start, or an unparsable time, is refused (rc 1) naming the line"
@@ -125,8 +125,8 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "    faults, a, end = [], None, None\n",
-        "    if _blank(run.start) or _blank(run.end):\n        return None\n    faults, a, end = [], None, None\n"
+        "    faults: list[str] = []\n    got: dict",
+        "    if _blank(run.start) or _blank(run.end):\n        return None\n    faults: list[str] = []\n    got: dict"
       ]
     ],
     "expect": "a blank Start or End does not silence the other: an unparsable one is refused (rc 1)"
@@ -136,8 +136,8 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "    if b > now + dt.timedelta(days=1):\n        raise ValueError(f\"End {run.end!r} is later",
-        "    if False:\n        raise ValueError(f\"End {run.end!r} is later"
+        "_a_year_after(a) > now) and b <= now + END_SLACK]",
+        "_a_year_after(a) > now)]"
       ]
     ],
     "expect": "an End before its Start across the year, or an End in the future, is refused (rc 1)"
@@ -173,18 +173,7 @@
         "            pass\n"
       ]
     ],
-    "expect": "an unparsable transcript timestamp is a named refusal; 02-29 resolves to a leap year"
-  },
-  {
-    "name": "r1 CL-L4: a 02-29 typed time is read only in this year or the last, so a non-leap reading refuses it",
-    "file": "scripts/check-spend-log.py",
-    "edits": [
-      [
-        "    for year in range(now.year, now.year - 9, -1):\n",
-        "    for year in range(now.year, now.year - 2, -1):\n"
-      ]
-    ],
-    "expect": "an unparsable transcript timestamp is a named refusal; 02-29 resolves to a leap year"
+    "expect": "an unparsable transcript timestamp is a named refusal, not a traceback"
   },
   {
     "name": "r1 CL-M5: with no typed window the unlisted listing reports 0 instead of NOT RUN",
@@ -231,17 +220,6 @@
     "expect": "a malformed transcript timestamp is never echoed: the run and the field are named, not the value"
   },
   {
-    "name": "r2 X2-M2: a typed Start may fall up to a day after now, so a 12-31 crossing read on the next 12-31 takes the year ahead",
-    "file": "scripts/check-spend-log.py",
-    "edits": [
-      [
-        "        if t <= now:\n            return t",
-        "        if t <= now + dt.timedelta(days=1):\n            return t"
-      ]
-    ],
-    "expect": "a 12-31 → 01-01 line read on the next 12-31 is the crossing just past, early or late that day"
-  },
-  {
     "name": "r2 X2-M3: an attributed record with a bad timestamp is dropped without being counted",
     "file": "scripts/check-spend-log.py",
     "edits": [
@@ -273,5 +251,137 @@
       ]
     ],
     "expect": "the coordinator estimate counts and prints dropped records; all dropped is NOT RUN, never 0"
+  },
+  {
+    "name": "Phase 6 (r3 CL3-M1): two plausible years are not refused — the EARLIER is taken, so a Start a minute after now is placed a year early",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if len(plausible) == 1:\n        return plausible[0]\n",
+        "    if plausible:\n        return plausible[0]\n"
+      ]
+    ],
+    "expect": "a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)"
+  },
+  {
+    "name": "Phase 6 (r2 X2-M2): two plausible years are not refused — the LATER is taken, so a 12-31 crossing read late on the next 12-31 is placed a year late",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if len(plausible) == 1:\n        return plausible[0]\n",
+        "    if plausible:\n        return plausible[-1]\n"
+      ]
+    ],
+    "expect": "a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)"
+  },
+  {
+    "name": "Phase 6: the past-year bound includes exactly one year ago, so a Start typed exactly at now is ambiguous",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "_a_year_after(a) > now) and b",
+        "_a_year_after(a) >= now) and b"
+      ]
+    ],
+    "expect": "a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)"
+  },
+  {
+    "name": "Phase 6: next year is never tried, so a 01-01 Start read late on 12-31 is placed a year early instead of refused",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "(now.year - 1, now.year, now.year + 1)",
+        "(now.year - 1, now.year)"
+      ]
+    ],
+    "expect": "a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)"
+  },
+  {
+    "name": "Phase 6: a 02-29 Start stays 'within the past year' for four years",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "or dt.datetime(t.year + 1, 3, 1, t.hour",
+        "or dt.datetime(t.year + 4, 3, 1, t.hour"
+      ]
+    ],
+    "expect": "a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)"
+  },
+  {
+    "name": "Phase 6: a typed year is ignored — the Start is still tried in three years, so the full date does not settle an ambiguous line",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    years = (sy,) if sy is not None else ",
+        "    years = (sy,) if False else "
+      ]
+    ],
+    "expect": "a time typed with its year is taken as typed: the line a refusal sends back is placed"
+  },
+  {
+    "name": "Phase 6: the past-year bound is applied to a Start typed with its year, so a year-old line cannot be logged",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "if (sy is not None or _a_year_after(a) > now) and b",
+        "if _a_year_after(a) > now and b"
+      ]
+    ],
+    "expect": "a time typed with its year is taken as typed: the line a refusal sends back is placed"
+  },
+  {
+    "name": "r3 CL3-L1: a coordinator record whose message is a string crashes the estimate (AttributeError)",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "or not isinstance(msg, (dict, type(None))):",
+        "or False:"
+      ]
+    ],
+    "expect": "a coordinator record whose message is not an object is counted as dropped, never a traceback"
+  },
+  {
+    "name": "r3 CL3-L1/L3: an unreadable coordinator record naming a needle is passed over uncounted",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "                    dropped += 1              # unreadable and naming a needle: COUNTED (r3 CL3-L1/L3)\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": "a coordinator record whose message is not an object is counted as dropped, never a traceback"
+  },
+  {
+    "name": "r3 CL3-L3: a coordinator line that does not parse is skipped before its needle is looked for",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "                rec = None\n            is_call = isinstance",
+        "                continue\n            is_call = isinstance"
+      ]
+    ],
+    "expect": "a truncated coordinator line naming a needle is counted as dropped, not read as no tool call"
+  },
+  {
+    "name": "r3 CL3-L2: a transcript line that does not parse is skipped, so the timestamp it held is lost",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "                rec = None\n            if not isinstance(rec, dict):     # r3",
+        "                continue\n            if not isinstance(rec, dict):     # r3"
+      ]
+    ],
+    "expect": "a transcript line that is no JSON object, or a non-string timestamp, is refused, never skipped"
+  },
+  {
+    "name": "r3 CL3-L2: a transcript timestamp that is present and not a string is skipped, not refused",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "malformed, not absent\n                raise ValueError(f\"unparsable `timestamp` (record {n}: not a string)\")",
+        "malformed, not absent\n                continue"
+      ]
+    ],
+    "expect": "a transcript line that is no JSON object, or a non-string timestamp, is refused, never skipped"
   }
 ]

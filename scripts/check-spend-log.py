@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade every run line of one spend-log section from the harness record it cites (explain wave 2, plan Task 4).
 
-    python3 scripts/check-spend-log.py --self-test  # 29 cases
+    python3 scripts/check-spend-log.py --self-test  # 33 cases
     python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)" [--transcripts DIR] [--verdicts DIR]
         [--spend-log FILE] [--sessions ID,ID] [--coordinator NEEDLE,NEEDLE] [--legacy-columns] [--no-descriptions]
 
@@ -44,9 +44,11 @@ EXIT CODES
   0  every line graded, no refusal
   1  a refusal, each named by its line: a run-table row has the wrong number of cells; two lines cite one
      record (compared after a cite is resolved, so two legacy prefixes of one transcript are one record); an
-     agent id matches two transcript files; a cited transcript's timestamp does not parse, or its last precedes
-     its first; a `reconstructed` line has no typed Start and End; a typed Start or End is unparsable (each is
-     read on its own); an End precedes its Start, or is later than a day after now
+     agent id matches two transcript files; a cited transcript holds a line that is no JSON object, or a
+     `timestamp` that is not a string or does not parse, or its last precedes its first; a `reconstructed` line
+     has no typed Start and End; a typed Start or End is unparsable (each is read on its own); an End precedes
+     its Start; a line typed without a year that two years, or none, could hold (below); an End typed with its
+     Start's year that is later than a day after now
   2  CANNOT RUN, never a pass: the transcript folder or the verdicts directory is unreadable, the spend log is
      unreadable, or the section is absent or holds no run line (nothing was graded)
 
@@ -58,10 +60,18 @@ FAILS IF
 
 BOUNDS — what this does not prove: that every run of the wave is listed, or that a listed run is the wave's
 (both are the coordinator's declaration; the listing is the audit aid); that a span holds no idle time; that a
-committed verdict was not edited afterwards. Typed times are local clock times (`date '+%m-%d %H:%M'`) with no
-year: a Start takes the latest year that holds its date and puts it no later than now (so `02-29` read in a
-non-leap year is the last leap year's); its End is read in the Start's year, or the next when a December Start
-has a January End, and is refused when later than a day after now (the day is slack for the End only). With no line carrying both typed times the unlisted listing says NOT RUN.
+committed verdict was not edited afterwards; that a typed run of up to a year (`01-01` → `12-31`) is real.
+
+TYPED TIMES — the year is never guessed (Phase 6 redesign after rounds 1–3). A typed time is a local clock time,
+`MM-DD HH:MM` (`date '+%m-%d %H:%M'`) or, with its year, `YYYY-MM-DD HH:MM` (`date '+%Y-%m-%d %H:%M'`). A Start
+typed without a year is tried in last year, this year and next; a year is plausible when it puts the Start within
+the past year and the End no later than a day after now (the End is read in its Start's year, or the next when a
+December Start has a January End). Exactly ONE plausible year places the line. Two refuse it as ambiguous — that
+is every Start in the day after now, which is also the same date a year ago: clock, zone or clocks-back skew, or
+a year-old line — and none refuses it too (`02-29` with no leap year near; an End past the slack). The refusal
+names the fix, the full date; a typed year is taken as typed, and is the only way to log a line over a year old.
+A line older than a year typed WITHOUT its year is not detectable. With no line carrying both typed times, or
+none that can be placed, the unlisted listing says NOT RUN.
 """
 from __future__ import annotations
 
@@ -84,7 +94,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 COLUMNS = ("Run", "Task", "Kind", "Cites (agent id or review id)", "Start", "End", "Row")
 LEGACY_COLUMNS = ("Run", "Task", "Kind (build / fold / review)", "Start", "End", "Minutes", "Source")
 SPAN_GAP = dt.timedelta(minutes=5)
-TYPED = re.compile(r"^(\d\d)-(\d\d) (\d\d):(\d\d)(?: \(:(\d\d)\))?$")
+TYPED = re.compile(r"^(?:(\d{4})-)?(\d\d)-(\d\d) (\d\d):(\d\d)(?: \(:(\d\d)\))?$")
+END_SLACK = dt.timedelta(days=1)
+FULL_DATE = "type the full date, `YYYY-MM-DD HH:MM`"
 VERDICT_TIME = "%Y-%m-%dT%H:%M:%SZ"
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 CI_STEP = "python3 scripts/check-spend-log.py --self-test"
@@ -195,65 +207,77 @@ def _blank(s: str) -> bool:
     return s.strip() in ("", "—", "-")
 
 
-def _typed_fields(s: str) -> tuple[int, int, int, int, int]:
+def _at(year: int, fields: tuple[int, ...]) -> dt.datetime | None:
+    """The typed fields (month, day, hour, minute, second) in `year`; None when that year holds no such date."""
+    try:
+        return dt.datetime(year, *fields)
+    except ValueError:
+        return None
+
+
+def _typed_fields(s: str) -> tuple[int | None, tuple[int, ...]]:
+    """(the typed year, or None; (month, day, hour, minute, second)). ValueError when the text does not parse or
+    is a date in no year (2000 is a leap year, so a bare `02-29` is a date)."""
     m = TYPED.match(s.strip())
     if not m:
         raise ValueError(f"unparsable time {s!r}")
-    mo, d, h, mi, sec = (int(g) if g else 0 for g in m.groups())
-    return mo, d, h, mi, sec
+    year = int(m.group(1)) if m.group(1) else None
+    fields = tuple(int(g) if g else 0 for g in m.groups()[1:])
+    if _at(2000 if year is None else year, fields) is None:
+        raise ValueError(f"unparsable time {s!r} (no such date)")
+    return year, fields
 
 
-def typed_time(s: str, now: dt.datetime) -> dt.datetime:
-    """A typed `MM-DD HH:MM` (wave 1 may add ` (:SS)`) as a naive LOCAL time, in the latest year that holds the
-    date and puts it no later than now (so `02-29` read in a non-leap year is the last leap year's); ValueError
-    when unparsable or no such date. ⛔ r2 X2-M2: NOW, not a day after it — a Start is typed when its run begins,
-    so it is never in the future; with a day's slack a 12-31 23:50 Start read on the next 12-31 took the year
-    ahead, and its 01-01 End was then refused (read at 00:00) or the run placed a year late (read at 23:00)."""
-    mo, d, h, mi, sec = _typed_fields(s)
-    for year in range(now.year, now.year - 9, -1):
-        try:
-            t = dt.datetime(year, mo, d, h, mi, sec)
-        except ValueError:
-            continue
-        if t <= now:
-            return t
-    raise ValueError(f"unparsable time {s!r} (no such date)")
+def _a_year_after(t: dt.datetime) -> dt.datetime:
+    """The same clock time one calendar year on; 03-01 for a 02-29, which the next year does not hold."""
+    return (_at(t.year + 1, (t.month, t.day, t.hour, t.minute, t.second))
+            or dt.datetime(t.year + 1, 3, 1, t.hour, t.minute, t.second))
 
 
 def typed_span(run: Run, now: dt.datetime) -> tuple[dt.datetime, dt.datetime] | None:
     """The line's typed (start, end), local and naive; None when either is blank. Start and End are each parsed
-    on their own, so a blank one never silences the other. The Start takes the latest year that puts it no later
-    than now; the End is read in the Start's year (the next one when a December Start has a January End). ValueError, ONE per line naming every fault, on a bad time, an End
-    before its Start, or an End later than a day after now."""
-    faults, a, end = [], None, None
+    on their own, so a blank one never silences the other. ValueError, ONE per line naming every fault.
+
+    ⛔ THE YEAR IS NEVER GUESSED (Phase 6 redesign after r1–r3, each of which replaced one year-picking rule with
+    another that misplaced a different boundary). A Start typed without a year is tried in last year, this year
+    and next; a year is PLAUSIBLE when the Start is within the past year (a calendar year after it is later than
+    now) and the End is no later than a day after now. Exactly one plausible year places the line. Two — a Start
+    in the day after now is also the same date a year ago — or none refuse it, and the refusal names the fix: type
+    the full date. A typed year is taken as typed. Whatever the year, the End is read in its Start's year (the
+    next when a December Start has a January End) unless it carries its own."""
+    faults: list[str] = []
+    got: dict[str, tuple[int | None, tuple[int, ...]]] = {}
     for label, s in (("Start", run.start), ("End", run.end)):
         if _blank(s):
             continue
         try:
-            t = typed_time(s, now)
+            got[label] = _typed_fields(s)
         except ValueError as e:
             faults.append(str(e))
-            continue
-        if label == "Start":
-            a = t
-        else:
-            end = t
     if faults:
         raise ValueError("; ".join(faults))
-    if a is None or end is None:
+    if len(got) < 2:
         return None
-    mo, d, h, mi, sec = _typed_fields(run.end)
-    try:
-        b = dt.datetime(a.year, mo, d, h, mi, sec)
-    except ValueError:
-        raise ValueError(f"End {run.end!r} is no date in {a.year}, its Start's year") from None
-    if b < a and a.month == 12 and b.month == 1:
-        b = b.replace(year=a.year + 1)
-    if b < a:
+    (sy, sf), (ey, ef) = got["Start"], got["End"]
+    wrap = 1 if ef < sf and sf[0] == 12 and ef[0] == 1 else 0
+    years = (sy,) if sy is not None else (now.year - 1, now.year, now.year + 1)
+    spans = [(a, b) for a, b in ((_at(y, sf), _at(y + wrap if ey is None else ey, ef)) for y in years) if a and b]
+    ordered = [(a, b) for a, b in spans if a <= b]
+    if spans and not ordered:
         raise ValueError(f"End {run.end!r} precedes Start {run.start!r}")
-    if b > now + dt.timedelta(days=1):
-        raise ValueError(f"End {run.end!r} is later than a day after now")
-    return a, b
+    plausible = [(a, b) for a, b in ordered
+                 if (sy is not None or _a_year_after(a) > now) and b <= now + END_SLACK]
+    if len(plausible) == 1:
+        return plausible[0]
+    if plausible:
+        raise ValueError(f"ambiguous: {' and '.join(str(a.year) for a, _ in plausible)} each place this Start "
+                         f"within the past year and its End no later than a day after now — {FULL_DATE}")
+    if sy is None:
+        raise ValueError("no year places this Start within the past year with its End no later than a day after "
+                         f"now — if the line is right, {FULL_DATE}")
+    if not spans:
+        raise ValueError(f"End {run.end!r} is no date in {sy}, its Start's year")
+    raise ValueError(f"End {run.end!r} is later than a day after now")
 
 
 def _ts(s: str) -> dt.datetime:
@@ -272,7 +296,8 @@ def transcript_index(transcripts: pathlib.Path) -> dict[str, list[pathlib.Path]]
 
 def transcript_span(path: pathlib.Path) -> tuple[dt.datetime, dt.datetime] | None:
     """First and last `timestamp` of the transcript's records, in file order (UTC); None when it holds none.
-    ValueError when a timestamp does not parse or carries no zone, or the file is not UTF-8. ⛔ r2 X2-H1: the
+    ValueError when a line is not a JSON object, a `timestamp` is not a string, does not parse or carries no zone,
+    or the file is not UTF-8. ⛔ r2 X2-H1: the
     message names the FIELD and the record's line number, never the value — a transcript is private, and its
     text must not reach output that is committed (nor does the codec's report of the bytes it choked on)."""
     first = last = None
@@ -287,17 +312,22 @@ def transcript_span(path: pathlib.Path) -> tuple[dt.datetime, dt.datetime] | Non
             try:
                 rec = json.loads(ln)
             except json.JSONDecodeError:
+                rec = None
+            if not isinstance(rec, dict):     # r3 CL3-L2: REFUSED — skipped, it could hide the first timestamp
+                raise ValueError(f"unparsable record (record {n})")
+            if "timestamp" not in rec:
                 continue
-            ts = rec.get("timestamp") if isinstance(rec, dict) else None
-            if isinstance(ts, str):
-                try:
-                    t = _ts(ts)
-                except ValueError:
-                    raise ValueError(f"unparsable `timestamp` (record {n})") from None
-                if t.tzinfo is None:
-                    raise ValueError(f"unparsable `timestamp` (record {n}: no zone)")
-                first = first or t
-                last = t
+            ts = rec["timestamp"]
+            if not isinstance(ts, str):       # r3 CL3-L2: present and not a string is malformed, not absent
+                raise ValueError(f"unparsable `timestamp` (record {n}: not a string)")
+            try:
+                t = _ts(ts)
+            except ValueError:
+                raise ValueError(f"unparsable `timestamp` (record {n})") from None
+            if t.tzinfo is None:
+                raise ValueError(f"unparsable `timestamp` (record {n}: no zone)")
+            first = first or t
+            last = t
     return (first, last) if first else None
 
 
@@ -458,20 +488,28 @@ def coordinator_minutes(session_file: pathlib.Path, worktrees: set[str]) -> tupl
     names a needle; consecutive attributed records less than 5 minutes apart form one span; the sum of spans.
     Returns (minutes, placed, dropped): minutes is None when no attributed record could be placed. ⛔ r2 X2-M3:
     an attributed record whose timestamp is missing, unparsable or zoneless is DROPPED and COUNTED, never lost in
-    silence — the caller prints the count, and says NOT RUN when every attributed record was dropped."""
+    silence — the caller prints the count, and says NOT RUN when every attributed record was dropped. ⛔ r3
+    CL3-L1/L3: so is a record that cannot be READ and whose line names a needle — a line that is no JSON object
+    (a truncated tool call), or an assistant record whose `message` is not an object."""
     times: list[dt.datetime] = []
     dropped = 0
     # errors="replace": a byte that is not UTF-8 must not crash the estimate with a traceback quoting it (r2
-    # X2-H1's sweep); the record it sits in still parses, or is skipped like any other unparsable line.
+    # X2-H1's sweep); the record it sits in still parses, or is unreadable like any other unparsable line.
     with session_file.open(encoding="utf-8", errors="replace") as fh:
         for ln in fh:
             try:
                 rec = json.loads(ln)
             except json.JSONDecodeError:
+                rec = None
+            is_call = isinstance(rec, dict) and rec.get("type") == "assistant"
+            msg = rec.get("message") if is_call else None
+            if not isinstance(rec, dict) or not isinstance(msg, (dict, type(None))):
+                if any(n in ln for n in worktrees):
+                    dropped += 1              # unreadable and naming a needle: COUNTED (r3 CL3-L1/L3)
                 continue
-            if not isinstance(rec, dict) or rec.get("type") != "assistant":
+            if not is_call:
                 continue
-            content = (rec.get("message") or {}).get("content")
+            content = msg.get("content") if msg else None
             if not isinstance(content, list):
                 continue
             calls = [json.dumps(c.get("input"), ensure_ascii=False) for c in content
@@ -575,10 +613,10 @@ def check(text: str, section: str, transcripts: pathlib.Path, verdicts: pathlib.
             got, placed, dropped = coordinator_minutes(f, needles)
             if got is not None:
                 print(f"  {sid[:8]}: {got} min attributed, from {placed} attributed records; {dropped} dropped "
-                      f"(timestamp missing, unparsable or zoneless — not placed)")
+                      f"(record unreadable, or its timestamp missing, unparsable or zoneless — not placed)")
             elif dropped:
-                print(f"  {sid[:8]}: estimate NOT RUN — all {dropped} attributed records have a missing, "
-                      f"unparsable or zoneless timestamp, so none could be placed")
+                print(f"  {sid[:8]}: estimate NOT RUN — all {dropped} attributed records are unreadable or have "
+                      f"a missing, unparsable or zoneless timestamp, so none could be placed")
             else:
                 print(f"  {sid[:8]}: not recorded — no tool call in it names a needle")
 
@@ -823,7 +861,8 @@ def _self_test_body() -> int:
         w = world()
         rc_order, out_order = _run(line("backwards", "zzz9", "06-01 10:30", "06-01 10:00"), world=w)
         rc_bad, out_bad = _run(line("garbled", "zzz9", "6/1 10am", "06-01 10:00"), world=w)
-        return rc_order, "(backwards)" in out_order, rc_bad, "(garbled)" in out_bad
+        return (rc_order, "(backwards): End '06-01 10:00' precedes Start '06-01 10:30'" in out_order, rc_bad,
+                "(garbled)" in out_bad)
     check_case("an End before its Start, or an unparsable time, is refused (rc 1) naming the line",
                safe(c12), (1, True, 1, True))
 
@@ -965,17 +1004,20 @@ def _self_test_body() -> int:
                safe(c21), (1, True, 0, 1, True))
 
     # 22 — r1 CL-H1: an End before its Start is refused even when the months straddle the reading date (no
-    # year-roll turns it into a year-long run), and an End later than a day after now is refused.
+    # year-roll turns it into a year-long run), and an End later than a day after now is refused: no year places
+    # the line when its year is not typed, and the End is named when it is.
     def c22():
         w = world()
         jan = dt.datetime(2032, 1, 2, 9, 0)
         rc_swap, out_swap = _run(line("swapped", "zzz9", "01-01 00:10", "12-31 23:50"), world=w, now=jan)
         jun = dt.datetime(2031, 6, 15, 9, 0)
         rc_fut, out_fut = _run(line("future", "zzz9", "06-01 10:00", "07-01 10:00"), world=w, now=jun)
-        return (rc_swap, "(swapped): End '12-31 23:50'" in out_swap and "527" not in out_swap,
-                rc_fut, "(future)" in out_fut and "later than a day after now" in out_fut)
+        rc_typed, out_typed = _run(line("future", "zzz9", "2031-06-01 10:00", "07-01 10:00"), world=w, now=jun)
+        return (rc_swap, "(swapped): no year places" in out_swap and "527" not in out_swap,
+                rc_fut, "(future): no year places" in out_fut,
+                rc_typed, "(future): End '07-01 10:00' is later than a day after now" in out_typed)
     check_case("an End before its Start across the year, or an End in the future, is refused (rc 1)",
-               safe(c22), (1, True, 1, True))
+               safe(c22), (1, True, 1, True, 1, True))
 
     # 23 — r1 CL-L1: one bad typed time is ONE refusal, not two.
     def c23():
@@ -994,20 +1036,18 @@ def _self_test_body() -> int:
                safe(c24), (1, False, True))
 
     # 25 — r1 CL-L4: a transcript timestamp that does not parse (or carries no zone) is a refusal naming the run,
-    # not a traceback; a `02-29` typed time read in a non-leap year resolves to the last leap year.
+    # not a traceback.
     def c25():
         w = world()
         _transcript(w / "projects", SID, "bad", ["not-a-time", "2031-06-01T10:00:00Z"], "b")
         _transcript(w / "projects", SID, "naive", ["2031-06-01T10:00:00", "2031-06-01T10:05:00"], "n")
         rc, out = _run(line("garbled", "bad"), world=w)
         rc_n, out_n = _run(line("zoneless", "naive"), world=w)
-        rc_leap, out_leap = _run(line("leap", "zzz9", "02-29 10:00", "02-29 10:30"), world=w)
         return (rc, "(garbled): transcript agent-bad has an unparsable `timestamp` (record 1)" in out,
                 _any_measured(out),
-                rc_n, "(zoneless): transcript agent-naive has an unparsable `timestamp` (record 1: no zone)" in out_n,
-                rc_leap, "reconstructed    30.0 min" in out_leap)
-    check_case("an unparsable transcript timestamp is a named refusal; 02-29 resolves to a leap year",
-               safe(c25), (1, True, False, 1, True, 0, True))
+                rc_n, "(zoneless): transcript agent-naive has an unparsable `timestamp` (record 1: no zone)" in out_n)
+    check_case("an unparsable transcript timestamp is a named refusal, not a traceback",
+               safe(c25), (1, True, False, 1, True))
 
     # 26 — r1 CL-M5: with no line carrying both typed times there is no window, and the listing says it did NOT
     # run — never `0`, which reads as "looked, found none".
@@ -1051,22 +1091,50 @@ def _self_test_body() -> int:
     check_case("a malformed transcript timestamp is never echoed: the run and the field are named, not the value",
                safe(c27), ([1, 1], False, False, False, True, True, True))
 
-    # 28 — r2 X2-M2: a 12-31 → 01-01 line read on 12-31 of the FOLLOWING year is last year's crossing, at the
-    # start of that day and late in it, never refused and never placed a year late. Control: a line typed earlier
-    # the same 12-31 is this year's.
+    # 28 — Phase 6 redesign (r1 CL-H1/CL-L4, r2 X2-M2, r3 CL3-M1): the year of a typed time is never guessed. ONE
+    # rule answers every counterexample of rounds 1–3: a line is placed when exactly one year puts its Start within
+    # the past year and its End no later than a day after now, and refused as ambiguous (two years) or as
+    # unplaceable (none) otherwise. Each row: Start, End, now → the placed span, or the refusal's kind.
+    def place(start, end, now):
+        try:
+            a, b = typed_span(Run(9, "x", "1", "build", "", start, end, "R"), dt.datetime(*now))
+        except ValueError as e:
+            return str(e).split(":")[0].split(" this Start")[0]
+        return f"{a:%Y-%m-%d %H:%M} → {b:%Y-%m-%d %H:%M}"
+
     def c28():
-        ny = Run(9, "new year", "1", "build", "", "12-31 23:50", "01-01 00:10", "R")
-        today = Run(9, "today", "1", "build", "", "12-31 10:00", "12-31 10:30", "R")
-        got = []
-        for now in (dt.datetime(2032, 12, 31, 0, 0), dt.datetime(2032, 12, 31, 23, 0)):
-            got.append(typed_span(ny, now) == (dt.datetime(2031, 12, 31, 23, 50), dt.datetime(2032, 1, 1, 0, 10)))
-        got.append(typed_span(today, dt.datetime(2032, 12, 31, 23, 0))[0].year)
+        ny = ("12-31 23:50", "01-01 00:10")
+        leap = ("02-29 10:00", "02-29 10:30")
+        rows = [
+            (("12-09 19:13", "12-09 19:40"), (2026, 12, 9, 19, 13), "2026-12-09 19:13 → 2026-12-09 19:40"),  # Start = now
+            (("12-09 19:14", "12-09 19:40"), (2026, 12, 9, 19, 13), "ambiguous"),           # CL3-M1: a minute after now
+            (("06-20 12:01", "06-20 12:30"), (2031, 6, 20, 12, 0), "ambiguous"),            # CL3-M1's own input
+            (("06-20 11:59", "06-20 12:30"), (2031, 6, 20, 12, 0), "2031-06-20 11:59 → 2031-06-20 12:30"),
+            (("11-01 01:30", "11-01 01:50"), (2026, 11, 1, 1, 10), "ambiguous"),            # the clocks-back hour
+            (("02-28 23:50", "02-29 00:10"), (2032, 2, 28, 23, 45), "2032-02-28 23:50 → 2032-02-29 00:10"),
+            (leap, (2032, 3, 1, 0, 0), "2032-02-29 10:00 → 2032-02-29 10:30"),
+            (leap, (2033, 2, 28, 23, 0), "2032-02-29 10:00 → 2032-02-29 10:30"),            # under a year ago
+            (leap, (2033, 6, 20, 12, 0), "no year places"),                                 # over a year ago
+            (leap, (2031, 6, 20, 12, 0), "no year places"),                                 # r1 CL-L4: no leap year near
+            (ny, (2033, 1, 1, 0, 0), "2032-12-31 23:50 → 2033-01-01 00:10"),                # read as the End falls
+            (ny, (2033, 1, 1, 0, 20), "2032-12-31 23:50 → 2033-01-01 00:10"),
+            (ny, (2032, 12, 31, 0, 0), "2031-12-31 23:50 → 2032-01-01 00:10"),              # X2-M2, read at 00:00
+            (ny, (2032, 12, 31, 23, 0), "ambiguous"),                                       # X2-M2, read at 23:00
+            (("12-31 10:00", "12-31 10:30"), (2032, 12, 31, 23, 0), "2032-12-31 10:00 → 2032-12-31 10:30"),
+            (("01-01 00:05", "01-01 00:30"), (2033, 1, 1, 0, 40), "2033-01-01 00:05 → 2033-01-01 00:30"),
+            (("01-01 00:05", "01-01 00:30"), (2032, 12, 31, 23, 50), "ambiguous"),          # next year's 01-01, or last
+        ]
+        wrong = [(args, now, place(*args, now)) for args, now, want in rows if place(*args, now) != want]
         w = world()
-        rc, out = _run(line("new year", "zzz9", "12-31 23:50", "01-01 00:10"), world=w,
-                       now=dt.datetime(2032, 12, 31, 0, 0))
-        return got, rc, "reconstructed    20.0 min" in out
-    check_case("a 12-31 → 01-01 line read on the next 12-31 is the crossing just past, early or late that day",
-               safe(c28), ([True, True, 2032], 0, True))
+        rc, out = _run(line("ahead", "zzz9", "06-20 12:01", "06-20 12:30"), world=w)
+        rc_none, out_none = _run(line("leap", "zzz9", *leap), world=w)
+        # a Start that WOULD be ambiguous, beside a blank End: there is no span to place, so nothing is refused
+        half = typed_span(Run(9, "half", "1", "build", "", "06-20 12:01", "—", "R"), NOW)
+        return (wrong, half, rc, "(ahead): ambiguous: 2030 and 2031 each place" in out, FULL_DATE in out,
+                rc_none, "(leap): no year places" in out_none, FULL_DATE in out_none, "reconstructed" in out,
+                "REFUSED:" in out.split("\nrows (")[0])
+    check_case("a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)",
+               safe(c28), ([], None, 1, True, True, 1, True, True, True, False))
 
     # 29 — r2 X2-M3: the coordinator estimate never drops a record in silence. An attributed tool call whose
     # timestamp is unparsable, zoneless or missing is COUNTED and printed as dropped; when every attributed
@@ -1098,6 +1166,107 @@ def _self_test_body() -> int:
                 coordinator_minutes(binary, {"worktrees/wave-x-s1"}))
     check_case("the coordinator estimate counts and prints dropped records; all dropped is NOT RUN, never 0",
                safe(c29), ((2, 2, 3), (None, 0, 2), 0, True, True, False, False, (0, 1, 0)))
+
+    # 30 — the fix a refusal names WORKS: a Start typed with its year is taken as typed, never tried in another
+    # year, so each ambiguous line of case 28 is placed; a year-old line is placed in its year; an End still may
+    # not be later than a day after now. End to end, CL3-M1's own world: a Start one minute after now is refused
+    # and its window is NOT RUN (never placed a year early, where the listing read 0), and with the full date
+    # the listing finds the stray run inside the window.
+    def c30():
+        rows = [
+            (("2031-06-20 12:01", "06-20 12:30"), (2031, 6, 20, 12, 0), "2031-06-20 12:01 → 2031-06-20 12:30"),
+            (("2030-06-20 12:01", "06-20 12:30"), (2031, 6, 20, 12, 0), "2030-06-20 12:01 → 2030-06-20 12:30"),
+            (("2026-11-01 01:30", "11-01 01:50"), (2026, 11, 1, 1, 10), "2026-11-01 01:30 → 2026-11-01 01:50"),
+            (("2032-12-31 23:50", "01-01 00:10"), (2032, 12, 31, 23, 0), "2032-12-31 23:50 → 2033-01-01 00:10"),
+            (("2031-12-31 23:50", "2032-01-01 00:10"), (2032, 12, 31, 23, 0), "2031-12-31 23:50 → 2032-01-01 00:10"),
+            (("2028-02-29 10:00", "02-29 10:30"), (2031, 6, 20, 12, 0), "2028-02-29 10:00 → 2028-02-29 10:30"),
+            (("2031-06-25 10:00", "06-25 10:30"), (2031, 6, 20, 12, 0), "End '06-25 10"),
+            (("2031-02-28 23:50", "02-29 00:10"), (2031, 6, 20, 12, 0), "End '02-29 00"),
+            (("2031-02-29 10:00", "03-01 10:00"), (2031, 6, 20, 12, 0), "unparsable time '2031-02-29 10"),
+        ]
+        wrong = [(args, now, place(*args, now)) for args, now, want in rows if place(*args, now) != want]
+        w = world()
+        p = w / "projects"
+        _transcript(p, SID, "main", ["2031-06-20T19:01:00Z", "2031-06-20T19:30:00Z"], "m")
+        _transcript(p, SID, "stray", ["2031-06-20T19:05:00Z", "2031-06-20T19:10:00Z"], "s")
+        start, end = _local("2031-06-20T19:01:00Z"), _local("2031-06-20T19:30:00Z")
+        now = _ts("2031-06-20T19:00:00Z").astimezone().replace(tzinfo=None)       # one minute before the Start
+        rc, out = _run(line("ahead", "main", start, end), world=w, sessions_line=f"`{SID}`", now=now)
+        rc_full, out_full = _run(line("ahead", "main", f"{now.year}-{start}", end), world=w,
+                                 sessions_line=f"`{SID}`", now=now)
+        return (wrong, rc, "(ahead): ambiguous" in out, "listing NOT RUN" in out,
+                "(a listing, not a check): 0" in out, rc_full, "(a listing, not a check): 1" in out_full,
+                "agent-stray" in out_full)
+    check_case("a time typed with its year is taken as typed: the line a refusal sends back is placed",
+               safe(c30), ([], 1, True, True, False, 0, True, True))
+
+    # 31 — r3 CL3-L1: a coordinator record whose `message` is not an object does not crash the estimate. Naming a
+    # needle it is counted as dropped; naming none it is passed over; nothing of it is printed.
+    def c31():
+        w = world()
+        p = w / "projects"
+        good = json.dumps({"type": "assistant", "timestamp": "2031-06-01T10:00:00Z", "message": {"content": [
+            {"type": "tool_use", "input": {"command": "cd worktrees/wave-x-s1"}}]}}) + "\n"
+
+        def odd(message):
+            return json.dumps({"type": "assistant", "timestamp": "2031-06-01T10:01:00Z", "message": message}) + "\n"
+        f = p / f"{SID}.jsonl"
+        f.write_text(good + odd("PRIVATE cd worktrees/wave-x-s1") + odd("PRIVATE elsewhere") + odd(7) + odd(None)
+                     + odd(["worktrees/wave-x-s1"]))
+        rc, out = _run(line("x", "zzz9"), world=w, sessions_line=f"`{SID}`", needles={"worktrees/wave-x-s1"})
+        return (coordinator_minutes(f, {"worktrees/wave-x-s1"}), rc,
+                f"{SID[:8]}: 0 min attributed, from 1 attributed records; 2 dropped (record unreadable" in out,
+                "PRIVATE" in out)
+    check_case("a coordinator record whose message is not an object is counted as dropped, never a traceback",
+               safe(c31), ((0, 1, 2), 0, True, False))
+
+    # 32 — r3 CL3-L2: in a cited transcript, a line that is no JSON object, or a `timestamp` that is present and
+    # not a string, is REFUSED naming the record — never skipped, which shrank the measure (90 → 10 min) when the
+    # skipped record held the first timestamp. Nothing of the record is printed. Control: a record with NO
+    # timestamp key is passed over, and the run is measured.
+    def c32():
+        w = world()
+        d = w / "projects" / SID / "subagents"
+        d.mkdir(parents=True)
+        tail = ('{"timestamp": "2031-06-01T10:20:00Z"}\n{"timestamp": "2031-06-01T10:30:00Z"}\n')
+        (d / "agent-cut.jsonl").write_text('{"timestamp": "2031-06-01T09:00:00Z", "x": "PRIVATE\n' + tail)
+        (d / "agent-num.jsonl").write_text('{"timestamp": 1900000000}\n' + tail)
+        (d / "agent-null.jsonl").write_text(tail + '{"timestamp": null, "x": "PRIVATE"}\n')
+        (d / "agent-list.jsonl").write_text(tail + '["PRIVATE"]\n')
+        (d / "agent-fine.jsonl").write_text('{"type": "attachment"}\n\n' + tail)
+        got = []
+        for rid, want in (("cut", "unparsable record (record 1)"),
+                          ("num", "unparsable `timestamp` (record 1: not a string)"),
+                          ("null", "unparsable `timestamp` (record 3: not a string)"),
+                          ("list", "unparsable record (record 3)")):
+            rc, out = _run(line("r", rid), world=w)
+            got.append((rc, f"(r): transcript agent-{rid} has an {want}" in out, _any_measured(out),
+                        "PRIVATE" in out or "1900000000" in out))
+        rc_fine, out_fine = _run(line("r", "fine"), world=w)
+        return got, rc_fine, "measured         10.0 min" in out_fine
+    check_case("a transcript line that is no JSON object, or a non-string timestamp, is refused, never skipped",
+               safe(c32), ([(1, True, False, False)] * 4, 0, True))
+
+    # 33 — r3 CL3-L3: a coordinating-session line that does not parse (a truncated tool call) and names a needle
+    # is counted as dropped, so the row never reads "no tool call names a needle"; one naming no needle is not.
+    def c33():
+        w = world()
+        p = w / "projects"
+        cut = '{"type":"assistant","timestamp":"2031-06-01T10:00:00Z","message":{"content":[{"type":"tool_use",' \
+              '"input":{"command":"cd worktrees/wave-x-s1"\n'
+        other = '{"type":"assistant","message":{"content":[{"type":"tool_use","input":{"command":"ls elsewhere"\n'
+        f = p / f"{SID}.jsonl"
+        f.write_text(cut + other + "\n")
+        clean = SID.replace("1", "8")
+        (p / f"{clean}.jsonl").write_text(other)
+        rc, out = _run(line("x", "zzz9"), world=w, sessions_line=f"`{SID}`, `{clean}`",
+                       needles={"worktrees/wave-x-s1"})
+        return (coordinator_minutes(f, {"worktrees/wave-x-s1"}), coordinator_minutes(p / f"{clean}.jsonl",
+                                                                                     {"worktrees/wave-x-s1"}),
+                rc, f"{SID[:8]}: estimate NOT RUN — all 1 attributed records are unreadable or" in out,
+                f"{SID[:8]}: not recorded" in out, f"{clean[:8]}: not recorded — no tool call" in out)
+    check_case("a truncated coordinator line naming a needle is counted as dropped, not read as no tool call",
+               safe(c33), ((None, 0, 1), (None, 0, 0), 0, True, False, True))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
