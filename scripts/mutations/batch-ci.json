@@ -1663,8 +1663,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        _release_at_exit(run, root, out, rid)\n        raise\n",
-        "        if isinstance(sys.exc_info()[1], CannotRun):\n            _release_at_exit(run, root, out, rid)\n        raise\n"
+        "        _release_at_exit(run, root, out, rid)\n        raise\n    out(f\"pushed {branch}: CI runs the FULL sweep. Then: python3 scripts/batch-ci.py status {branch}\")\n",
+        "        if isinstance(sys.exc_info()[1], CannotRun):\n            _release_at_exit(run, root, out, rid)\n        raise\n    out(f\"pushed {branch}: CI runs the FULL sweep. Then: python3 scripts/batch-ci.py status {branch}\")\n"
       ]
     ],
     "expect": [
@@ -1992,8 +1992,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt)\n",
-        "            members.append((n, head))\n    except CannotRun:\n        raise\n    else:\n        _drop_worktree(run, root, wt)\n"
+        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt)\n    for n, why in held:\n",
+        "            members.append((n, head))\n    except CannotRun:\n        raise\n    else:\n        _drop_worktree(run, root, wt)\n    for n, why in held:\n"
       ]
     ],
     "expect": [
@@ -2097,8 +2097,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            _require_merge(run, wt, n, head)\n",
-        "            if _git(run, wt, \"rev-parse\", \"--verify\", \"MERGE_HEAD\").strip() != head:\n                raise CannotRun(f\"PR #{n}: nothing merged\")\n"
+        "            _require_merge(run, wt, n, head)\n            tree = _git(run, wt, \"write-tree\").strip()\n",
+        "            if _git(run, wt, \"rev-parse\", \"--verify\", \"MERGE_HEAD\").strip() != head:\n                raise CannotRun(f\"PR #{n}: nothing merged\")\n            tree = _git(run, wt, \"write-tree\").strip()\n"
       ]
     ],
     "expect": [
@@ -2123,8 +2123,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    if found != [head.encode()]:\n",
-        "    if head.encode() not in found:\n"
+        "    if found != [head.encode()]:\n        raise CannotRun(f\"PR #{n}: the merge in progress is not of its head {head[:12]} alone\")\n",
+        "    if head.encode() not in found:\n        raise CannotRun(f\"PR #{n}: the merge in progress is not of its head {head[:12]} alone\")\n"
       ]
     ],
     "expect": [
@@ -2162,8 +2162,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            _release_at_exit(run, root, out, rid)\n\n\ndef _land_steps",
-        "            _settle(run, root, out, \"--release\", rid)\n\n\ndef _land_steps"
+        "            _release_at_exit(run, root, out, rid)\n\n\ndef _land_steps(run, root, branch: str, members: list, trees: list, k: int, master: str, out, renew,\n",
+        "            _settle(run, root, out, \"--release\", rid)\n\n\ndef _land_steps(run, root, branch: str, members: list, trees: list, k: int, master: str, out, renew,\n"
       ]
     ],
     "expect": [
