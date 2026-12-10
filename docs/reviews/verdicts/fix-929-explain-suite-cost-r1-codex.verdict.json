@@ -1,0 +1,37 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1759 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T19:23:09Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2ca380762716d210d039ff47c685a0c24b996e3f",
+  "intrusions": [],
+  "loosening_answers": {
+    "2c6140bd11ed": "not a loosening",
+    "30e7ce5e23bf": "not a loosening",
+    "42a54197537c": "not a loosening",
+    "4530c4de920a": "not a loosening",
+    "4edff20cde59": "not a loosening",
+    "6aceefee1ffc": "not a loosening",
+    "710153e6d071": "not a loosening",
+    "8b9a269aec8f": "not a loosening",
+    "aab544d46eff": "not a loosening",
+    "b25ac3356b45": "not a loosening",
+    "c05abe7c5fd1": "not a loosening",
+    "d2f3d794ba83": "not a loosening",
+    "e08221a77eb7": "not a loosening",
+    "e3a500d3caf8": "not a loosening",
+    "e83c2f21b281": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-929-r1-codex.txt",
+  "reason": "1759 chars",
+  "refused": false,
+  "review": "fix-929-explain-suite-cost-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T19:19:18Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-929-explain-suite-cost"
+}
