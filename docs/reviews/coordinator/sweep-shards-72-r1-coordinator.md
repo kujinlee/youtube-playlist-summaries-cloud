@@ -1,4 +1,4 @@
-# Round 1 — `sweep-shards-72` — coordinator — CONVERGED (five LOWs: two filed or accepted, three no change)
+# Round 1 — `sweep-shards-72` — coordinator — CONVERGED (five LOWs: one filed, four no change)
 
 The first Codex attempt was a silent no-op on every model (rc 1); the Claude half ran as the adversarial fallback per
 `docs/plugins.md`. The re-attempt ran (gpt-5.6-luna, rc 0, `docs/reviews/codex/sweep-shards-72-r1-codex.md`) and is
