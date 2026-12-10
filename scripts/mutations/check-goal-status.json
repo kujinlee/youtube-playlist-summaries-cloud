@@ -267,7 +267,7 @@
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "        if not _not_an_assertion(paragraph[:m.start()]):\n",
+        "        if not _not_an_assertion(paragraph[:m.start()], paragraph[m.end():], paragraph):\n",
         "        if True:\n"
       ]
     ],
@@ -293,7 +293,7 @@
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "before.count('\"') % 2 or before.count(\"“\") > before.count(\"”\")",
+        "_enclosed(before, after, '\"', '\"') or _enclosed(before, after, \"“\", \"”\")",
         "False"
       ]
     ],
@@ -306,8 +306,8 @@
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "    if before.count(\"`\") % 2 or ",
-        "    if "
+        "    if (_in_code_span(before, after) or ",
+        "    if ("
       ]
     ],
     "expect": [
@@ -319,12 +319,90 @@
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "    return negated(before) or RETRACTED.search(",
-        "    return negated(before) or False and RETRACTED.search("
+        "    return negated(before) or _retracted(before, paragraph)",
+        "    return negated(before) or False and _retracted(before, paragraph)"
       ]
     ],
     "expect": [
       "9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters closed before it, or wrapping an assertion, still are"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r2 (CL2-M2): a bare `was` retracts again — `This spec was APPROVED by the owner …` reads open",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    return m is not None and (m.group(1) is not None or RETRACTION.search(paragraph) is not None)",
+        "    return m is not None"
+      ]
+    ],
+    "expect": [
+      "9.4d: `This spec was APPROVED by the owner …` is approval; `WITHDRAWN (was APPROVED …)`, `was APPROVED …, then reopened` and `previously APPROVED …` are not"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r2 (CL2-L3): a `\"` before the sentence counts as a quotation though nothing closes it after",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "        return before.count(opener) % 2 == 1 and closer in after",
+        "        return before.count(opener) % 2 == 1"
+      ]
+    ],
+    "expect": [
+      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r2 (CL2-L3): backticks counted, not paired by run length — a closed ``a`b`` span blocks a real approval",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "_in_code_span(before, after) or _enclosed(before, after, '\"', '\"')",
+        "(before.count(\"`\") % 2 == 1 and \"`\" in after) or _enclosed(before, after, '\"', '\"')"
+      ]
+    ],
+    "expect": [
+      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r2 (CL2-L3): `~~struck~~` approval text is read as approval",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "            or _enclosed(before, after, \"~~\", \"~~\")):",
+        "            ):"
+      ]
+    ],
+    "expect": [
+      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r2 (CL2-L3): `isn't` / glued `un-` before the sentence no longer negate it",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    if NEGATED_MORE.search(EMPHASIS.sub(\" \", prefix)):\n        return True\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r2 (CL2-L3): brackets or a dash between the negation and the sentence hide it (`not (yet)`, `NOT —`)",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    prefix = NEG_PUNCT.sub(\" \", prefix)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
     ]
   }
 ]

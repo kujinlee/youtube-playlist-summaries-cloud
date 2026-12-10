@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 303 cases
+    python3 scripts/brief-compose.py --self-test  # 304 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -1532,6 +1532,8 @@ def _foreign_refusal(tag: str) -> str:
 # the POST is not seen; and a server-read `unread` (the document's Status not readable) still sends, by design.
 # ⟳ 2026-12-09 S3 r1 (Claude CL-L5): no verdict WALK_VERDICT_WAIT_MS after load means the server never sent one —
 # the likely cause is a server started before this gate existed — so the card says to restart it (still closed).
+# ⟳ 2026-12-09 S3 r2 (Claude CL2-L4): the re-read carries the page's own `?source=local`, so an asked-local page is
+# judged by the working tree's document — the one its body shows.
 # ⚠ BOUND: a page opened from a file (`LIVE` false) has no server and no gate; it copies to the clipboard as before.
 WALK_GATE_MARKER = "/*EX-WALK-GATE*/"
 WALK_VERDICT_WAIT_MS = 15000
@@ -1544,7 +1546,9 @@ WALK_GATE_JS = ("if (LIVE && !box.exGated) {"
                 " is probably older than this page: restart explainer-serve.py, then reload (nothing was sent)'"
                 " : '⚠ checking whether the document is approved — try again in a moment'); return; }"
                 " busy(box, true);"
-                " fetch('/_approval?p=' + encodeURIComponent(location.pathname), { cache: 'no-store' })"
+                " fetch('/_approval?p=' + encodeURIComponent(location.pathname)"
+                " + (/(?:^|[?&])source=local(?:&|$)/.test(String(location.search || '')) ? '&source=local' : ''),"
+                " { cache: 'no-store' })"
                 ".then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })"
                 ".then(function (v) { var k = String(v).trim().split(' ')[0]; globalThis.exApproval = k;"
                 " busy(box, false);"
@@ -3744,7 +3748,7 @@ function page(protocol, kids, store, status, tray, script){
   const labels = b => b.childNodes.map(c => c.tagName === 'INPUT' ? '<input>' : c.textContent);
   const click = (b, text) => { const x = b.childNodes.find(c => c.textContent.endsWith(text)); if (x) x.handlers.click(); else out_missing.push(text); };
   return {posts, gets, body, boxes, labels, click, verdict: v => { ctx.exApproval = v; },
-    server: v => { apAnswer = v; }, clock: ms => { now = ms; }};
+    server: v => { apAnswer = v; }, clock: ms => { now = ms; }, search: q => { ctx.location.search = q; }};
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 const key = (n, ev) => (n && n.handlers.keydown) ? n.handlers.keydown(ev) : out_missing.push('keydown');
@@ -3898,6 +3902,11 @@ const out = {};
     z.clock(1000); z.click(z.boxes[0], 'Yes'); await tick(); const z1 = err(z.boxes[0]);
     z.clock(20000); z.click(z.boxes[0], 'Yes'); await tick();
     out.w20 = [z1, err(z.boxes[0]), z.posts.length, z.gets.length];
+    // 9.22 (CL2-L4): a page opened with ?source=local re-reads with `&source=local`; one without, without.
+    const q = page('http:', wq(), {}, 0, false, rd(process.argv[4]));
+    q.verdict('open'); q.search('?source=local'); q.click(q.boxes[0], 'Yes'); await tick(); await tick();
+    q.click(q.boxes[0], 'change'); q.search(''); q.click(q.boxes[0], 'No'); await tick(); await tick();
+    out.w22 = [q.gets.slice(), q.posts.length];
   }
   if (process.argv[5]) {
     const u = page('http:', wq(), {}, 0, false, rd(process.argv[5]));
@@ -4108,6 +4117,9 @@ const out = {};
              "probably older than the page and needs a restart — and still sends nothing",
              (_o.get("w20") or [None] * 4)[0] == _chk9 and "restart" in str((_o.get("w20") or [None] * 4)[1])
              and (_o.get("w20") or [None] * 4)[2:] == [0, 0])
+        case("comp-suite 9.22 (CL2-L4): the send's re-read carries the page's `?source=local` (`&source=local`), and a "
+             "page without it does not — both clicks post",
+             _o.get("w22") == [["/_approval?p=%2Fpage.html&source=local", "/_approval?p=%2Fpage.html"], 2])
         case("comp-suite 9.16: an UNTYPED page (composed through main as goal-tree) carries DECISION_JS with the "
              "marker removed and no gate — a click before any verdict posts once",
              _s16 == DECISION_JS.replace(_marker, "") and _marker in DECISION_JS and _o.get("w16_posts") == 1)

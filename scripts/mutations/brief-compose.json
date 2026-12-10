@@ -2078,5 +2078,18 @@
     "expect": [
       "comp-suite 9.20 (CL-L5): no verdict 1 s after load says checking; 20 s after load it says the server is probably older than the page and needs a restart — and still sends nothing"
     ]
+  },
+  {
+    "name": "comp-suite S3 r2 (CL2-L4): the send's re-read drops the page's `?source=local`",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                \" + (/(?:^|[?&])source=local(?:&|$)/.test(String(location.search || '')) ? '&source=local' : ''),\"\n",
+        "                \",\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.22 (CL2-L4): the send's re-read carries the page's `?source=local` (`&source=local`), and a page without it does not — both clicks post"
+    ]
   }
 ]
