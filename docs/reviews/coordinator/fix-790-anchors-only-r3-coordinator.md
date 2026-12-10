@@ -45,3 +45,26 @@ Thrashing: `pre-push-hook` and `wiring-cases` carried fix-induced findings in r2
 - **Where it cannot help:** the reader still cannot check what GitHub itself does. The `on:` triggers the gate must cover are named in the case, and that bound is stated.
 
 These two redesigns are folded as the r3 fix. Round 4 reviews the fold under the cap (§0 Q4c): only a BLOCKER gets fixed after that.
+
+## ⟳ The premise was REFUTED in one layout, and the hook rule is amended
+
+Before building anything, the fold agent tested the premise against real pushes under git 2.49.0.
+- **Where it holds:** `--show-toplevel` names the pushed tree in every layout but one.
+- **Where it fails:** a push given a git dir and no work tree (`git --git-dir=X`, or `GIT_DIR=X`). Git documents this case: it takes the current directory as the top, and `rev-parse` succeeds. So the refusal condition as written ("fails or is empty") never fires.
+- **Why it matters:** run from inside ANOTHER checkout, the hook would read that checkout's anchors. That reopens r1's X-H2.
+
+**The amended rule:** accept `top=$(git rev-parse --show-toplevel)` only if git, run in `top` with `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR` cleared, resolves the same `--absolute-git-dir` as the hook does. The two are compared as physical paths, and any mismatch refuses. Git does all the resolving, so no `gitdir` file or recorded path is parsed.
+
+**Verified against real pushes:**
+- **Reads the right tree:**
+  - the main checkout, and a subdirectory of it;
+  - a linked worktree;
+  - both halves of X3-H1;
+  - a relative-paths worktree;
+  - a separate-git-dir checkout;
+  - `--git-dir` plus a `--work-tree` that names the right tree.
+- **Refuses:**
+  - `--git-dir` from outside any tree;
+  - `--git-dir` from inside another checkout;
+  - `--git-dir` plus a `--work-tree` that names the wrong tree.
+- **Evidence:** `f790-r3fold/premise.sh` and `premise2.sh` in the session scratchpad, with their logs.
