@@ -1895,5 +1895,109 @@
     "expect": [
       "⛔ backlog #847: --exclude is honoured when --out is elsewhere (the tray comes from the OTHER page)"
     ]
+  },
+  {
+    "name": "comp-suite Task 8: the untyped refusal dropped — a new hand-written page with no type composes as a recompose",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    return None, (f\"brief-compose: this fragment declares no page type, so it would be a new hand-written page with \"\n",
+        "    return \"recompose\", \"\"\n    return None, (f\"brief-compose: this fragment declares no page type, so it would be a new hand-written page with \"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.7: an untyped fragment with no generated slug and no --out is refused, exit 2, the message naming the meta line to add"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: the default name ignores the declared type (every page is <date>-brief-<slug>.html)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    named = kind if kind in page_markup.HAND_TYPES else \"brief\"\n",
+        "    named = \"brief\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.1: a walkthrough's default name is <date>-walkthrough-<slug>.html, never -brief-"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: compose writes a page-type meta of its own beside the fragment's",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        \"<!doctype html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n\"\n",
+        "        \"<!doctype html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n<meta name=\\\"page-type\\\" content=\\\"walkthrough\\\">\\n\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.4: recomposing the copied fragment leaves exactly one page-type and one walks meta"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: a walkthrough is admitted with no walks meta",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if walked is None:\n            return None, (f\"brief-compose: a walkthrough names the document it walks",
+        "        if walked is None:\n            return kind, \"\"\n        if walked is None:\n            return None, (f\"brief-compose: a walkthrough names the document it walks"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.10: a walkthrough with no walks, or one naming a missing document, is refused, exit 2 each"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: walks resolved against the cwd, not the served project (walk_repo)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                                 page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd()))\n",
+        "                                 pathlib.Path.cwd())\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.11: walks resolves against the served project — composes, then refused naming that project's path once its copy is gone (the cwd's copy does not satisfy it)"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: ANY --out admits an untyped fragment (the round-1 rule), not only a generated slug's",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if slug in GENERATED_TYPES and out is not None:\n",
+        "    if out is not None:\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.13: an untyped fragment with --out naming a new page is refused (exit 2, the meta line named, neither the page nor its fragment copy written); over an existing untyped page it recomposes"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: a generated slug is admitted with no --out",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if slug in GENERATED_TYPES and out is not None:\n        return \"generated\", \"\"\n",
+        "    if slug in GENERATED_TYPES:\n        return \"generated\", \"\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.14: a generated slug with no --out is refused, exit 2, nothing written"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: the replaced page's own type is not read — an untyped fragment recomposes over a typed page",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if had is None:\n            return \"recompose\", \"\"\n",
+        "        if True:\n            return \"recompose\", \"\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.15: --replaces — untyped over a missing page refused, over an untyped page composed (the page untouched), over a topic page refused naming topic; a typed fragment composes all three times"
+    ]
   }
 ]

@@ -724,5 +724,16 @@
       ]
     ],
     "expect": "⛔ backlog #851 r1: a mark QUOTED in the page (in a <pre> after the title, or in a section's body) is not honoured — the page is recomposed and written into — while the mark right after </title>, in the fragment or in brief-compose's composed head, is"
+  },
+  {
+    "name": "comp-suite Task 8: the answerer's composer never passes --replaces, so a legacy (untyped) page cannot be recomposed through its private file",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "                           + ([\"--replaces\", str(replaces)] if replaces is not None else []),\n",
+        "                           + [],\n"
+      ]
+    ],
+    "expect": "comp-suite A2: an answer is written into a LEGACY page (the composer is told the page it replaces), and the page holds no page-type meta"
   }
 ]

@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 281 cases
+    python3 scripts/brief-compose.py --self-test  # 296 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -73,6 +73,7 @@ import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
+import page_markup  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 # The first page in a project has no page to lift a tray from; this one ships with the skill
@@ -1979,6 +1980,67 @@ def compose(content: str, title: str, css: str, markup: str, script: str,
     return doc
 
 
+# ── COMPREHENSIBILITY SUITE Task 8 (Q4-A; backlog #813 item 2): A PAGE TAKES ITS TYPE FROM ITS FRAGMENT ──────────
+# The fragment is the ONE declaration (`<meta name="page-type">`, read by `page_markup.page_type`); there is no
+# `--type` flag and no option by which a caller declares a fragment untyped. `compose` writes no meta: the
+# declaration passes through in the fragment's head text, so a page holds exactly what its fragment holds.
+# The generated types are the registry's types minus the hand-written ones — spec §5's four `REGENERABLE` keys —
+# and every generator already passes its own as `--slug`, with `--out`.
+GENERATED_TYPES = tuple(t for t in page_markup.PAGE_TYPES if t not in page_markup.HAND_TYPES)
+TYPE_LINE = f'<meta name="{page_markup.TYPE_META}" content="topic">'
+
+
+def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pathlib.Path | None,
+                 repo: pathlib.Path) -> tuple[str | None, str]:
+    """(kind, "") or (None, why-refused). Which compose may run — ONE rule, tried in order; the first that holds
+    decides (spec §5: "FAILS IF a new page is composed with no type"):
+      1. the fragment declares a type → that type (`topic` or `walkthrough`); nothing below is consulted, so no
+         option can make a typed fragment fail. A walkthrough must declare `walks`, naming a file under `docs/` of
+         `repo`; a topic must not declare `walks`;
+      2. else `slug` is a generated type and `out` is given → `generated`, composed exactly as today;
+      3. else a regular file exists at `replaces` and it declares no type → `recompose` of a legacy page. A
+         replaced page that declares a type, or whose declaration is refused, is refused: a recompose never drops
+         a type;
+      4. else refused, naming the two types and the meta line to add.
+    BOUNDS: a hand-written compose naming a generated slug with `--out` composes untyped (the wrong statement is in
+    the command); any untyped compose over an existing untyped file is a recompose."""
+    try:
+        kind = page_markup.page_type(content)
+        walked = page_markup.walks(content) if kind else None
+    except ValueError as exc:
+        return None, f"brief-compose: the fragment's declaration is refused — {exc}"
+    if kind == "walkthrough":
+        if walked is None:
+            return None, (f"brief-compose: a walkthrough names the document it walks — add "
+                          f'<meta name="{page_markup.WALKS_META}" content="docs/…/<document>.md"> to the fragment')
+        doc = repo / walked
+        if not (walked.startswith("docs/") and doc.is_file() and doc.resolve().is_relative_to(repo.resolve())):
+            return None, (f"brief-compose: the walkthrough walks {walked!r}, but {doc} is not a file under "
+                          f"{repo / 'docs'} — fix the {page_markup.WALKS_META} meta, or compose from that project")
+        return kind, ""
+    if kind == "topic":
+        if walked is not None:
+            return None, (f"brief-compose: a topic page declares no {page_markup.WALKS_META} meta (it names "
+                          f"{walked!r}) — only a walkthrough walks a document")
+        return kind, ""
+    if slug in GENERATED_TYPES and out is not None:
+        return "generated", ""
+    if replaces is not None and replaces.is_file():
+        try:
+            had = page_markup.page_type(replaces.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError) as exc:
+            return None, f"brief-compose: the page this compose replaces ({replaces}) cannot be read as typed — {exc}"
+        if had is None:
+            return "recompose", ""
+        return None, (f"brief-compose: {replaces} declares the page type {had!r} and this fragment declares none — "
+                      f"a recompose never drops a type; add <meta name=\"{page_markup.TYPE_META}\" content=\"{had}\"> "
+                      "to the fragment")
+    return None, (f"brief-compose: this fragment declares no page type, so it would be a new hand-written page with "
+                  f"no type. Add one line to the fragment's head: {TYPE_LINE} — or content=\"walkthrough\" with "
+                  f'<meta name="{page_markup.WALKS_META}" content="docs/…/<document>.md">. The two hand-written '
+                  f"types are {' and '.join(page_markup.HAND_TYPES)}.")
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--content", help="HTML fragment: <title>, <style>…</style>, then body markup")
@@ -1986,10 +2048,14 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--title", default="Brief", help="document title")
     ap.add_argument("--source", help="explainer to lift the tray from (default: newest with one)")
     ap.add_argument("--out", help="the file to write, and only that (default: <EXPLAINER_SERVE_ROOT, else "
-                                  "~/explainers>/<date>-brief-<slug>.html); the fragment is copied beside it")
+                                  "~/explainers>/<date>-<type>-<slug>.html, the type the fragment declares); the "
+                                  "fragment is copied beside it")
     ap.add_argument("--exclude", help="the page the tray-source search skips (default: --out). A caller that "
                                       "composes into a private file and renames it over a served page names "
                                       "that page here (backlog #847)")
+    ap.add_argument("--replaces", help="the page this compose replaces (default: --out). An untyped fragment "
+                                       "composes only over an existing untyped page; a caller that composes into a "
+                                       "private file and renames it over a served page names that page here")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--reship-seed", action="store_true",
                     help=f"rewrite {SEED_PAGE} (or --out) as the page the current composer emits for the seed")
@@ -2011,18 +2077,26 @@ def main(argv: list[str]) -> int:
     # ⚠ `out` is resolved BEFORE the source scan, because the scan needs to exclude it —
     # a page that lifts from itself pins its tray to its own copy for good (backlog #106).
     root = served_root()
+    # ⚠ The fragment is read BEFORE the tray is extracted: an UNMARKED source is scanned by
+    # selector, and the scan needs the fragment's own CSS to tell a page-specific `#tray …`
+    # override from a real tray rule (r1 Codex). A MARKED source ignores it entirely — that
+    # region is taken verbatim. ⟳ Comprehensibility suite Task 8: it is read before the source scan
+    # too, because which compose may run is decided first — a refusal writes nothing.
+    content = pathlib.Path(a.content).expanduser().read_text(encoding="utf-8")
+    replaces = pathlib.Path(a.replaces or a.out).expanduser() if (a.replaces or a.out) else None
+    kind, refusal = compose_kind(content, a.slug, pathlib.Path(a.out).expanduser() if a.out else None, replaces,
+                                 page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd()))
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 2
+    named = kind if kind in page_markup.HAND_TYPES else "brief"
     out = pathlib.Path(a.out).expanduser() if a.out else (
-        root / f"{_dt.date.today():%Y-%m-%d}-brief-{a.slug}.html"
+        root / f"{_dt.date.today():%Y-%m-%d}-{named}-{a.slug}.html"
     )
     # ⛔ backlog #847 (Phase 6): the page to skip is its OWN option. `--out` used to mean it too, and a caller that
     # pointed `--out` at a private file (goal-tree, to replace its served page by one rename) silently lost the skip.
     exclude = pathlib.Path(a.exclude).expanduser() if a.exclude else out
     src = find_source(a.source, root=root, exclude=exclude)
-    # ⚠ The fragment is read BEFORE the tray is extracted: an UNMARKED source is scanned by
-    # selector, and the scan needs the fragment's own CSS to tell a page-specific `#tray …`
-    # override from a real tray rule (r1 Codex). A MARKED source ignores it entirely — that
-    # region is taken verbatim.
-    content = pathlib.Path(a.content).expanduser().read_text(encoding="utf-8")
     src_text = src.read_text(encoding="utf-8")
     for warning in decision_warnings(content):
         print(warning, file=sys.stderr)
@@ -3170,7 +3244,9 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
     with tempfile.TemporaryDirectory() as _td:
         _d = pathlib.Path(_td)
         _frag = _d / "frag.html"
-        _frag.write_text(good, encoding="utf-8")
+        # Comprehensibility suite Task 8: a NEW hand-written page declares its type (rule 1).
+        _typed_good = '<meta name="page-type" content="topic">' + good
+        _frag.write_text(_typed_good, encoding="utf-8")
         _src = _d / "src.html"
         _src.write_text(good, encoding="utf-8")
         _page = _d / "2026-09-04-brief-x.html"
@@ -3184,7 +3260,7 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
         # which requires the sibling to be usable as `--content` — byte-identical
         # to what was composed from, not a re-extraction of the rendered page.
         case("...byte-identical to the fragment that built the page",
-             _sib.read_text(encoding="utf-8") == good)
+             _sib.read_text(encoding="utf-8") == _typed_good)
         # And it must actually re-compose: a fragment that no longer satisfies
         # `--content`'s contract would pass the two cases above and still be useless.
         _page2 = _d / "again.html"
@@ -3491,7 +3567,8 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
             _away = pathlib.Path(_elsewhere) / "composed.html"
             os.environ["EXPLAINER_SERVE_ROOT"] = str(_r)
             try:
-                _rc_x = main(["--content", str(_frag), "--slug", "z", "--out", str(_away), "--exclude", str(_self)])
+                _rc_x = main(["--content", str(_frag), "--slug", "goal-tree", "--out", str(_away),
+                              "--exclude", str(_self)])
             except SystemExit as _e:
                 _rc_x = f"refused: {_e}"
             finally:
@@ -4210,14 +4287,16 @@ const out = {};
         (_root / "a.html").write_text(good, encoding="utf-8")
         (_home / "explainers" / "b.html").write_text(good.replace("#tray{a:1}", "#tray{zz:9}"), encoding="utf-8")
         _f = _t / "f.html"
-        _f.write_text(content, encoding="utf-8")
+        # Comprehensibility suite Task 8 (backlog #813 item 2): these compose NEW hand-written pages, so the fragment
+        # declares `topic` and the default name carries it.
+        _f.write_text('<meta name="page-type" content="topic">' + content, encoding="utf-8")
         _before = sorted(p.name for p in (_home / "explainers").iterdir())
         # A CHILD with HOME inside the temp dir: `Path.home()` is read in the child, so even a composer
         # that ignores the variable writes into the temp HOME, never the reader's real one.
         _rc = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--content", str(_f),
                               "--slug", "rootcase"], capture_output=True, text=True, timeout=120,
                              env={**os.environ, "HOME": str(_home), "EXPLAINER_SERVE_ROOT": str(_root)}).returncode
-        _made = sorted(_root.glob("*-brief-rootcase.html"))
+        _made = sorted(_root.glob("*-topic-rootcase.html"))
         case("⭐ EXPLAINER_SERVE_ROOT roots the composer: the page is written under it, its tray is lifted "
              "from it, and nothing under ~/explainers is read or written (explain wave 1 Task 10)",
              _rc == 0 and len(_made) == 1 and "#tray{a:1}" in _made[0].read_text(encoding="utf-8")
@@ -4247,7 +4326,7 @@ const out = {};
                                   "--slug", "first", "--source", str(REPO / SEED_PAGE)],
                                  cwd=_proj, capture_output=True, text=True, timeout=120,
                                  env={**os.environ, "HOME": str(_home), "EXPLAINER_SERVE_ROOT": str(_proj / _r)})
-            _fresh_runs.append((_cp.returncode, len(list((_proj / _r).glob("*-brief-first.html")))
+            _fresh_runs.append((_cp.returncode, len(list((_proj / _r).glob("*-topic-first.html")))
                                 if (_proj / _r).is_dir() else "absent", "EXPLAINER_SERVE_ROOT" in _cp.stderr))
         case("⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one "
              "letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)",
@@ -4378,6 +4457,183 @@ const out = {};
             case(_name_reship, _rc7 == 0 and _reshipped.is_file()
                  and _reshipped.read_text(encoding="utf-8") == seed_now(REPO))
 
+
+    # ── COMPREHENSIBILITY SUITE Task 8 (Q4-A; backlog #813 item 2): THE COMPOSER READS THE TYPE ─────────────────
+    # `compose_kind`'s four rules, each driven through `main` in-process, with the served root and the cwd (the
+    # repository `walks` falls back to) both inside a temporary directory — never the reader's ~/explainers.
+    import page_markup as _pm
+    with tempfile.TemporaryDirectory() as _td8:
+        _t8 = pathlib.Path(_td8)
+        _today = f"{_dt.date.today():%Y-%m-%d}"
+        _tray8 = _t8 / "tray.html"
+        _tray8.write_text(good, encoding="utf-8")
+        _cwd8 = _t8 / "cwd-repo"
+        (_cwd8 / "docs" / "superpowers" / "specs").mkdir(parents=True)
+        (_cwd8 / "docs" / "superpowers" / "specs" / "x.md").write_text("# x\n", encoding="utf-8")
+        _TOPIC = '<meta name="page-type" content="topic">'
+        _WALKS = '<meta name="walks" content="docs/superpowers/specs/x.md">'
+        _WALK = '<meta name="page-type" content="walkthrough">' + _WALKS
+        _n8 = [0]
+
+        def _dir8(stem: str = "d") -> pathlib.Path:
+            _n8[0] += 1
+            d = _t8 / f"{stem}{_n8[0]}"
+            d.mkdir()
+            return d
+
+        def _frag8(head: str, tail: str = "") -> pathlib.Path:
+            f = _dir8("frag") / "f.html"
+            f.write_text(head + content + tail, encoding="utf-8")
+            return f
+
+        def _main8(argv: list[str], root: pathlib.Path, cwd: pathlib.Path = _cwd8) -> tuple[object, str]:
+            """(rc or the refusal text, stderr): main() with cwd and EXPLAINER_SERVE_ROOT set, then restored."""
+            err = io.StringIO()
+            old_cwd, old_root = os.getcwd(), os.environ.get("EXPLAINER_SERVE_ROOT")
+            os.chdir(cwd)
+            os.environ["EXPLAINER_SERVE_ROOT"] = str(root)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    try:
+                        rc: object = main(argv)
+                    except SystemExit as _e:
+                        rc = f"refused: {_e}"
+            finally:
+                os.chdir(old_cwd)
+                if old_root is None:
+                    os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                else:
+                    os.environ["EXPLAINER_SERVE_ROOT"] = old_root
+            return rc, err.getvalue()
+
+        def _ls(d: pathlib.Path) -> list[str]:
+            return sorted(q.name for q in d.iterdir()) if d.is_dir() else []
+
+        def _metas(text: str) -> tuple[int, int]:
+            return len(_pm._meta_contents(text, _pm.TYPE_META)), len(_pm._meta_contents(text, _pm.WALKS_META))
+
+        _src8 = ["--source", str(_tray8)]
+        # 8.1 / 8.2: the default name carries the type
+        _r1 = _dir8("served")
+        _rc1, _ = _main8(["--content", str(_frag8(_WALK)), "--slug", "x"] + _src8, _r1)
+        _p1 = _r1 / f"{_today}-walkthrough-x.html"
+        case("comp-suite 8.1: a walkthrough's default name is <date>-walkthrough-<slug>.html, never -brief-",
+             _rc1 == 0 and _p1.is_file() and not any("-brief-" in n for n in _ls(_r1)))
+        _r2 = _dir8("served")
+        _rc2, _ = _main8(["--content", str(_frag8(_TOPIC)), "--slug", "x"] + _src8, _r2)
+        case("comp-suite 8.2: a topic's default name is <date>-topic-<slug>.html",
+             _rc2 == 0 and (_r2 / f"{_today}-topic-x.html").is_file() and not any("-brief-" in n for n in _ls(_r2)))
+        # 8.3: the page carries the fragment's declaration, once
+        _p1_text = _p1.read_text(encoding="utf-8") if _p1.is_file() else ""
+        case("comp-suite 8.3: the composed page declares walkthrough, and walks the fragment's document",
+             # the count first: page_type RAISES on a doubled declaration, which would abort the suite, not fail this
+             _p1.is_file() and _metas(_p1_text) == (1, 1) and _pm.page_type(_p1_text) == "walkthrough"
+             and _pm.walks(_p1_text) == "docs/superpowers/specs/x.md")
+        # 8.4: a recompose of the copied fragment still holds one of each
+        _again = _dir8("again") / "again.html"
+        _sib1 = _r1 / f"{_today}-walkthrough-x.fragment.html"
+        _rc4, _ = _main8(["--content", str(_sib1), "--slug", "x", "--out", str(_again)] + _src8, _r1)
+        case("comp-suite 8.4: recomposing the copied fragment leaves exactly one page-type and one walks meta",
+             _rc4 == 0 and _again.is_file() and _metas(_again.read_text(encoding="utf-8")) == (1, 1))
+
+        def _refused8(head: str, tail: str = "", extra: list[str] | None = None) -> tuple[object, str, list[str]]:
+            r = _dir8("served")
+            rc, err = _main8(["--content", str(_frag8(head, tail)), "--slug", "x"] + _src8 + (extra or []), r)
+            return rc, err, _ls(r)
+        # 8.5 / 8.6 / 8.12: a declaration page_type refuses is refused before anything is written
+        _rc5, _err5, _ls5 = _refused8(_TOPIC + '<meta name="page-type" content="walkthrough">')
+        case("comp-suite 8.5: a fragment declaring two types is refused, exit 2, naming both, nothing written",
+             (_rc5, "topic" in _err5 and "walkthrough" in _err5, _ls5) == (2, True, []))
+        _rc6, _err6, _ls6 = _refused8('<meta name="page-type" content="brief">')
+        case("comp-suite 8.6: an unknown type is refused, exit 2, naming it, nothing written",
+             (_rc6, "'brief'" in _err6, _ls6) == (2, True, []))
+        _rc12, _err12, _ls12 = _refused8('<meta name="page-type" content="walkthrough">' + _WALKS, _TOPIC)
+        case("comp-suite 8.12: walkthrough in the head and topic after </style> is refused, both named, nothing written",
+             (_rc12, "topic" in _err12 and "walkthrough" in _err12, _ls12) == (2, True, []))
+        # 8.7: untyped, no generated slug, no --out
+        _rc7, _err7, _ls7 = _refused8("")
+        case("comp-suite 8.7: an untyped fragment with no generated slug and no --out is refused, exit 2, the message "
+             "naming the meta line to add",
+             (_rc7, _TOPIC in _err7, _ls7) == (2, True, []))
+        # 8.8: a generated page composes as today, for each generated type (the suite's OWN literal)
+        _GEN8 = ("goal-tree", "backlog-table", "features", "goals")
+        case("comp-suite 8.8 (identity): the composer's generated types are PAGE_TYPES minus HAND_TYPES, and the "
+             "suite's own four",
+             set(GENERATED_TYPES) == set(_pm.PAGE_TYPES) - set(_pm.HAND_TYPES) == set(_GEN8))
+        _untyped8 = _frag8("")
+        _gen_pages, _gen_rcs = [], []
+        for _slug8 in _GEN8:
+            _o8 = _dir8("gen") / "page.html"
+            _rc8, _ = _main8(["--content", str(_untyped8), "--slug", _slug8, "--out", str(_o8)] + _src8,
+                             _dir8("served"))
+            _gen_rcs.append(_rc8)
+            _gen_pages.append(re.sub(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", "",
+                                     _o8.read_text(encoding="utf-8")) if _o8.is_file() else None)
+        case("comp-suite 8.8: an untyped fragment with --out and each generated slug composes, the four pages are "
+             "byte-equal once the build time is cut, and none holds a page-type meta",
+             _gen_rcs == [0, 0, 0, 0] and None not in _gen_pages and len(set(_gen_pages)) == 1
+             and _metas(_gen_pages[0] or "") == (0, 0))
+        # 8.10: a walkthrough with no walks, or a walks naming a missing file
+        _rc10a, _, _ls10a = _refused8('<meta name="page-type" content="walkthrough">')
+        _rc10b, _, _ls10b = _refused8('<meta name="page-type" content="walkthrough">'
+                                      '<meta name="walks" content="docs/superpowers/specs/missing.md">')
+        case("comp-suite 8.10: a walkthrough with no walks, or one naming a missing document, is refused, exit 2 each",
+             (_rc10a, _ls10a, _rc10b, _ls10b) == (2, [], 2, []))
+        # 8.11: walks resolves against the served project, never the cwd
+        _ra, _rb = _t8 / "repo-a", _t8 / "repo-b"
+        for _rr in (_ra, _rb):
+            (_rr / "docs" / "superpowers" / "specs").mkdir(parents=True)
+            (_rr / "docs" / "superpowers" / "specs" / "x.md").write_text("# x\n", encoding="utf-8")
+        (_rb / "docs" / "explainers").mkdir()
+        _rc11a, _ = _main8(["--content", str(_frag8(_WALK)), "--slug", "x", "--out", str(_dir8("o") / "p.html")]
+                           + _src8, _rb / "docs" / "explainers", cwd=_ra)
+        (_rb / "docs" / "superpowers" / "specs" / "x.md").unlink()
+        _o11 = _dir8("o") / "p.html"
+        _rc11b, _err11 = _main8(["--content", str(_frag8(_WALK)), "--slug", "x", "--out", str(_o11)] + _src8,
+                                _rb / "docs" / "explainers", cwd=_ra)
+        case("comp-suite 8.11: walks resolves against the served project — composes, then refused naming that "
+             "project's path once its copy is gone (the cwd's copy does not satisfy it)",
+             (_rc11a, _rc11b, str(_rb / "docs" / "superpowers" / "specs" / "x.md") in _err11, _o11.exists())
+             == (0, 2, True, False))
+        # 8.13: a new hand-written page with --out and no type is refused; over an existing untyped page it recomposes
+        _d13 = _dir8("fresh")
+        _o13 = _d13 / "2026-12-09-x.html"
+        _argv13 = ["--content", str(_untyped8), "--slug", "x", "--out", str(_o13)] + _src8
+        _rc13a, _err13 = _main8(_argv13, _dir8("served"))
+        _ls13a = _ls(_d13)
+        _o13.write_text(good, encoding="utf-8")
+        _rc13b, _ = _main8(_argv13, _dir8("served"))
+        _t13 = _o13.read_text(encoding="utf-8")
+        case("comp-suite 8.13: an untyped fragment with --out naming a new page is refused (exit 2, the meta line "
+             "named, neither the page nor its fragment copy written); over an existing untyped page it recomposes",
+             (_rc13a, _TOPIC in _err13, _ls13a, _rc13b, _t13 != good and has_tray(_t13))
+             == (2, True, [], 0, True))
+        # 8.14: a generated slug with no --out is a new hand-written page
+        _r14 = _dir8("served")
+        _rc14, _ = _main8(["--content", str(_untyped8), "--slug", "goals"] + _src8, _r14)
+        case("comp-suite 8.14: a generated slug with no --out is refused, exit 2, nothing written",
+             (_rc14, _ls(_r14)) == (2, []))
+        # 8.15: --replaces names the page a private-folder compose replaces
+        _legacy = _t8 / "legacy.html"
+        _legacy.write_text(good, encoding="utf-8")
+        _typedp = _t8 / "typed.html"
+        _typedp.write_text(_TOPIC + good, encoding="utf-8")
+        _missing = _t8 / "no-such-page.html"
+        _res15 = []
+        for _fr in (_untyped8, _frag8(_TOPIC)):
+            for _pg in (_missing, _legacy, _typedp):
+                _priv = _dir8("private")
+                _o15 = _priv / "p.html"
+                _before15 = _pg.read_bytes() if _pg.is_file() else None
+                _rc15, _err15 = _main8(["--content", str(_fr), "--slug", "x", "--out", str(_o15),
+                                        "--replaces", str(_pg)] + _src8, _dir8("served"))
+                _after15 = _pg.read_bytes() if _pg.is_file() else None
+                _res15.append((_rc15, _o15.is_file(), _before15 == _after15,
+                               "'topic'" in _err15 if _pg == _typedp and _rc15 else None))
+        case("comp-suite 8.15: --replaces — untyped over a missing page refused, over an untyped page composed (the "
+             "page untouched), over a topic page refused naming topic; a typed fragment composes all three times",
+             _res15 == [(2, False, True, None), (0, True, True, None), (2, False, True, True),
+                        (0, True, True, None), (0, True, True, None), (0, True, True, None)])
 
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s
     # harness attributes a kill with `startswith("[FAIL] ")` then `[7:]`. This printed
