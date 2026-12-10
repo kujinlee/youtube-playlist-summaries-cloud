@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 141 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 148 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -830,7 +830,7 @@ def _not_run_diff(out: str, names) -> tuple[list, list]:
     return missing, extra
 
 
-ISO_NAMES = ("build_world", "preflight", "run_isolated", "foreign_paths", "CannotRun", "ALWAYS")
+ISO_NAMES = ("build_world", "preflight", "port_reason", "run_isolated", "foreign_paths", "CannotRun", "ALWAYS")
 # The largest pid `os.kill` accepts (a C int): a pid the subject printed outside 2..PID_MAX is no pid (backlog #789).
 PID_MAX = 2 ** 31 - 1
 
@@ -839,12 +839,69 @@ def _usable_pid(pid) -> bool:
     return isinstance(pid, int) and not isinstance(pid, bool) and 1 < pid <= PID_MAX
 
 
+def _iso_faults(iso) -> list:
+    """Why `iso` cannot serve as the isolation module, empty = it can: each of ISO_NAMES present (backlog #789), and
+    each of its KIND (r1 CL1-L3) — CannotRun an exception class (the except clause names it), ALWAYS a list of lines,
+    every other name callable. Checked before the `try` whose except clause reads `iso.CannotRun`."""
+    missing = [n for n in ISO_NAMES if not hasattr(iso, n)]
+    if missing:
+        return [f"the isolation module lacks {', '.join(missing)}"]
+    exc, always = iso.CannotRun, iso.ALWAYS
+    wrong = [] if isinstance(exc, type) and issubclass(exc, BaseException) else ["CannotRun is not an exception class"]
+    wrong += [f"{n} is not callable" for n in ISO_NAMES
+              if n not in ("CannotRun", "ALWAYS") and not callable(getattr(iso, n))]
+    if not (isinstance(always, (list, tuple)) and all(isinstance(line, str) for line in always)):
+        wrong.append("ALWAYS is not a list of lines")
+    return [f"the isolation module's {w}" for w in wrong]
+
+
+# The fields acceptance reads of each drive.py record, and the one type each must have (backlog #789 r1 X1-M1, CL1-M1,
+# CL1-M2). Exact types: a bool is no int and a float no int, so `rc: false` and `rc: 0.0` are no rc 0.
+DRIVE_FIELDS = {"compose": {"rc": int, "pages": list, "tail": str}, "start": {"rc": int, "tail": str},
+                "get": {"status": int, "qbox": bool}, "stop": {"rc": int, "tail": str}}
+
+
+def _drive_record(said, name) -> tuple[dict, list]:
+    """(the record drive.py printed for step `name`, keeping only fields of their DRIVE_FIELDS type; a line naming
+    each field dropped). A dropped field reads as absent, and the caller makes its step NOT MET on any fault. A null
+    is absent already (drive.py says `status: null` when its GET failed), so it is no fault. The line names the value's
+    TYPE, never its repr: JSON can nest deep enough to parse and still overflow repr."""
+    rec, faults = dict(said.get(name, {})), []
+    for k, kind in DRIVE_FIELDS[name].items():
+        v = rec.get(k)
+        if v is None:
+            continue
+        if type(v) is not kind:
+            why = f"is {type(v).__name__}, not {kind.__name__}"
+        elif kind is list and not all(isinstance(x, str) for x in v):
+            why = "holds an item that is not str"
+        elif kind is str and any("\ud800" <= c <= "\udfff" for c in v):
+            why = "holds a lone surrogate, which cannot be printed"
+        else:
+            continue
+        del rec[k]
+        faults.append(f"drive.py's {name} record: {k} {why}")
+    return rec, faults
+
+
+def _page_inside(root: Path, name) -> bool:
+    """`name`, a page drive.py reported, is a relative path to a file inside `root` once resolved — never an absolute
+    path, nor one that climbs out (backlog #789 r1 CL1-M2). A NUL in it raises ValueError from `resolve`: no page."""
+    try:
+        p = (root / name).resolve()
+        return not Path(name).is_absolute() and p.is_relative_to(root.resolve()) and p.is_file()
+    except ValueError:
+        return False
+
+
 def _started_here(world, pid, log_name) -> bool:
     """True when `pid` wrote an event to the world's audit log (`<world.hookdir>/<log_name>`, `iso.AUDIT_LOG`): a
     process one of this run's own `run_isolated` calls started, or forked from one. A pid the subject only NAMED (a
     stale pidfile, a reused pid) has no event there, and `_kill` is never sent to it (backlog #789, the plan's
     choice). Bound: a pid that wrote an event, exited, and was reused within the run reads as started here. A world
-    with no audit log (a stand-in) starts nothing."""
+    with no audit log (a stand-in) starts nothing. OPEN (review r1 X1-H1, CL1-M3): the subject can WRITE this log, so a
+    forged event makes any pid read as started here, and a server that logs nothing is never stopped. The driver's
+    process group cannot replace it alone: the server calls `os.setsid()` and leaves that group."""
     hookdir = getattr(world, "hookdir", None)
     if hookdir is None or not log_name or not _usable_pid(pid):
         return False
@@ -853,7 +910,7 @@ def _started_here(world, pid, log_name) -> bool:
     except OSError:
         return False
     for raw in text.splitlines():
-        with contextlib.suppress(ValueError):
+        with contextlib.suppress(ValueError, RecursionError):      # r1 CL1-M4: deep nesting is no ValueError
             ev = json.loads(raw)
             if isinstance(ev, dict) and ev.get("pid") == pid:
                 return True
@@ -864,9 +921,9 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
                timeout=900) -> Accepted:
     """The acceptance run (wave-1 plan Task 11; spec §6). `tree(dst)` writes the repository at `dst` and returns it;
     `iso` is `mkt_isolate` (the default, loaded by `load`) or a stand-in with its `build_world`, `preflight`,
-    `run_isolated`, `foreign_paths`, `CannotRun` and `ALWAYS`. ONE world: `build_world` once on an empty directory,
-    `preflight` once with the chosen port, then the repository is written, then every step is a `run_isolated` call
-    in it. rc 0 every step MET; 1 a step NOT MET; 2 CANNOT RUN."""
+    `port_reason`, `run_isolated`, `foreign_paths`, `CannotRun` and `ALWAYS`. ONE world: the port bounded first, then
+    `build_world` once on an empty directory, `preflight` once with the chosen port, then the repository is written,
+    then every step is a `run_isolated` call in it. rc 0 every step MET; 1 a step NOT MET; 2 CANNOT RUN."""
     lines, records, not_met = [], [], []
     say = lines.append
     try:
@@ -875,9 +932,9 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         return Accepted(2, [f"CANNOT RUN: {e}"], [])
     # backlog #789 (review 2026-12-02 §4 S5): every name this run reads of `iso`, checked BEFORE the `try` whose
     # except clause names `iso.CannotRun` — a stand-in lacking one is a refusal naming it, never an AttributeError.
-    missing = [n for n in ISO_NAMES if not hasattr(iso, n)]
-    if missing:
-        return Accepted(2, [f"CANNOT RUN: the isolation module lacks {', '.join(missing)}"], [])
+    faults = _iso_faults(iso)
+    if faults:
+        return Accepted(2, [f"CANNOT RUN: {'; '.join(faults)}"], [])
 
     def step(n, name, observed, expected, ok, detail=(), word="rc"):
         say(f"STEP {n} {name}: {word} {observed} (expected {expected}) — {'MET' if ok else 'NOT MET'}")
@@ -895,6 +952,9 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
             raise NotRun(f"--world {wd} is inside this repository; the world must lie outside it")
         if wd.exists() and (not wd.is_dir() or any(wd.iterdir())):
             raise NotRun(f"--world {wd} is not an empty directory")
+        why = iso.port_reason(port)     # r1 CL1-L1: BEFORE the world is built, so a corrected re-run finds it empty
+        if why:
+            raise NotRun(f"the world's preflight refused it: {why}")
         world = iso.build_world(wd / "world", list(ACCEPT_ALLOW))
         reasons = iso.preflight(world, port)
         if reasons:
@@ -928,24 +988,25 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         r = run("steps 3-4 drive.py", ["python3", str(world.tmpdir / "drive.py"), str(port)])
         said = {}
         for l in r.stdout.splitlines():
-            with contextlib.suppress(ValueError):
+            with contextlib.suppress(ValueError, RecursionError):      # r1 CL1-M4
                 d = json.loads(l)
                 if isinstance(d, dict) and isinstance(d.get("step"), str):     # backlog #789: a step is a name
                     said[d["step"]] = d
         # What drive.py printed comes from inside the world: validated before use, anything else is NOT MET (#789).
-        comp = said.get("compose", {})
+        comp, comp_bad = _drive_record(said, "compose")
         pages = comp.get("pages") or []
-        page_ok = (isinstance(pages, list) and all(isinstance(p, str) for p in pages)
-                   and len(pages) == 1 and (repo / PAGE_ROOT / pages[0]).is_file())
-        step(3, "compose with --source the seed page", comp.get("rc"), 0, comp.get("rc") == 0 and page_ok,
-             ([] if page_ok else [f"the page under {PAGE_ROOT}: {pages or 'none'}"])
+        page_ok = len(pages) == 1 and _page_inside(repo / PAGE_ROOT, pages[0])
+        step(3, "compose with --source the seed page", comp.get("rc"), 0,
+             comp.get("rc") == 0 and page_ok and not comp_bad,
+             comp_bad + ([] if page_ok else [f"the page under {PAGE_ROOT}: {pages or 'none'}"])
              + ([f"tail: {_tail(comp.get('tail', ''))}"] if comp.get("rc") else [])
              + ([] if comp else [f"drive.py said nothing of the compose (rc {r.rc}): {_tail(r.stdout + r.stderr)}"]))
         said_pid = said.get("status", {}).get("pid")
         pid = said_pid if _usable_pid(said_pid) else None
         ours = _started_here(world, pid, getattr(iso, "AUDIT_LOG", None))
-        start, get, stop = said.get("start", {}), said.get("get", {}), said.get("stop", {})
-        detail = []
+        (start, start_bad), (get, get_bad), (stop, stop_bad) = (
+            _drive_record(said, n) for n in ("start", "get", "stop"))
+        detail = start_bad + get_bad + stop_bad
         if start.get("rc") != 0:
             detail.append(f"start rc {start.get('rc')}: {_tail(start.get('tail', ''))}")
         if get.get("status") != 200:
@@ -955,7 +1016,8 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
         if said_pid is None:
             detail.append("no server pid from --status")
         elif pid is None:
-            detail.append(f"no usable server pid from --status: {said_pid!r}")
+            detail.append("no usable server pid from --status: "
+                          + (str(said_pid) if isinstance(said_pid, int) else f"a {type(said_pid).__name__}"))
         if _pid_alive(pid) or socket_answers(port):       # from OUTSIDE the world: drive.py's own word is not read
             detail.append(f"server outlived the driver: pid {pid}, port {port}")
             if _pid_alive(pid) and not ours:
@@ -965,11 +1027,13 @@ def acceptance(tree, world_dir, port=None, iso=None, drive=DRIVE, load=_mkt_isol
 
         css = _css()
         try:
-            text = (repo / CONTRACT).read_text(encoding="utf-8")
-            resolved = css.exec_edges(repo, CONTRACT)
-        except (OSError, UnicodeDecodeError, css.CannotRun) as e:    # #789: an undecodable byte is NOT MET
-            text, resolved = "", set()
+            # backlog #789 r1 X1-M2, CL1-L2: read ONCE, strictly as UTF-8 whatever the locale; the commands it names
+            # and the ones that resolve both come from this one text. An undecodable byte is NOT MET (#789).
+            text = (repo / CONTRACT).read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            text = ""
             say(f"    the contract {CONTRACT} cannot be read: {e}")
+        resolved = css.exec_edges_text(repo, CONTRACT, text)
         named = {os.path.normpath(m.group(1)) for m in css.EXEC_RE.finditer(text)}
         named = {p for p in named if not p.startswith(("..", "/"))}
         missing = sorted(named - resolved)
@@ -1728,6 +1792,7 @@ def _self_test_body() -> int:
             CannotRun = iso_real.CannotRun
             ALWAYS = ("ALWAYS: one", "ALWAYS: two")
             foreign_paths = staticmethod(iso_real.foreign_paths)
+            port_reason = staticmethod(iso_real.port_reason)
 
             def __init__(self, answers=None, reasons=(), env_extra=None, world_raises=None, drive=None):
                 self.calls, self.answers, self.reasons = [], dict(answers or {}), list(reasons)
@@ -2072,16 +2137,16 @@ def _self_test_body() -> int:
         def seam_6():
             s = Stub()
             no_cannot_run = types.SimpleNamespace(build_world=s.build_world, preflight=s.preflight,
-                                                  run_isolated=s.run_isolated, foreign_paths=s.foreign_paths,
-                                                  ALWAYS=s.ALWAYS)
+                                                  port_reason=s.port_reason, run_isolated=s.run_isolated,
+                                                  foreign_paths=s.foreign_paths, ALWAYS=s.ALWAYS)
             g789_6[:] = [acceptance(stub_tree(), work / "seam-6a", port=LIVE_PORT, load=lambda: no_cannot_run),
                          acceptance(stub_tree(), work / "seam-6b", port=LIVE_PORT, load=lambda: object())]
             return [(g.rc, g.lines) for g in g789_6]
         case("backlog #789 case 6: a stand-in iso with no CannotRun (and a bare object) is rc 2, a refusal naming "
              "each missing name — no traceback", seam_6,
              [(2, ["CANNOT RUN: the isolation module lacks CannotRun"]),
-              (2, ["CANNOT RUN: the isolation module lacks build_world, preflight, run_isolated, foreign_paths, "
-                   "CannotRun, ALWAYS"])])
+              (2, ["CANNOT RUN: the isolation module lacks build_world, preflight, port_reason, run_isolated, "
+                   "foreign_paths, CannotRun, ALWAYS"])])
         case("backlog #789 case 7: accept_main's refusals and acceptance's print on ONE channel, stdout — a --port "
              "that is no number, the usage, and port 7391",
              lambda: [(lambda r: (r[0], r[2], bool(r[1].strip())))(_io(accept_main, a)) for a in (
@@ -2100,6 +2165,115 @@ def _self_test_body() -> int:
              "defective step reads NOT MET", seam_8,
              {1: (2, []), 2: (1, ["NOT MET"]), 3: (1, ["NOT MET"]), 4: [(1, ["NOT MET"]), (1, ["NOT MET"])],
               5: [(2, []), (2, [])], 6: [(2, []), (2, [])]})
+
+        # --- backlog #789 review round 1: every field read of a drive.py record, the contract read once, the port
+        # bound before the world, the stand-in's kinds ----------------------------------------------------------------
+        def drive_lines(g, n, word):
+            return verdicts(g, n), [l.strip() for l in g.lines if word in l]
+        case("backlog #789 r1 X1-M1/CL1-M1: a tail that is no string (5, [], [1], {}) is its step NOT MET, naming the "
+             "field — at rc 0 too, and never a traceback; so is a tail holding a lone surrogate, which no stdout prints",
+             lambda: [(g.rc,) + drive_lines(g, n, "record: ") for n, g in (
+                 (3, stub_run(Stub(drive={"compose": {"rc": 1, "tail": 5}}))[0]),
+                 (3, stub_run(Stub(drive={"compose": {"tail": []}}))[0]),
+                 (4, stub_run(Stub(drive={"start": {"rc": 1, "tail": [1]}}))[0]),
+                 (4, stub_run(Stub(drive={"stop": {"tail": {}}}))[0]),
+                 (3, stub_run(Stub(drive={"compose": {"rc": 1, "tail": "\ud800"}}))[0]))],
+             [(1, ["NOT MET"], ["drive.py's compose record: tail is int, not str"]),
+              (1, ["NOT MET"], ["drive.py's compose record: tail is list, not str"]),
+              (1, ["NOT MET"], ["drive.py's start record: tail is list, not str"]),
+              (1, ["NOT MET"], ["drive.py's stop record: tail is dict, not str"]),
+              (1, ["NOT MET"], ["drive.py's compose record: tail holds a lone surrogate, which cannot be printed"])])
+        case("backlog #789 r1 CL1-M2: an rc of false or 0.0 is no rc 0, a status of 200.0 no 200, a qbox of \"yes\" no "
+             "True, a list no page, a list no pid — each its step NOT MET, naming the field; a null status (a failed "
+             "GET) is NOT MET with no such line",
+             lambda: [(g.rc,) + drive_lines(g, n, "record: ") for n, g in (
+                 (3, stub_run(Stub(drive={"compose": {"pages": [[1]]}}))[0]),
+                 (3, stub_run(Stub(drive={"compose": {"rc": False}}))[0]),
+                 (3, stub_run(Stub(drive={"compose": {"rc": 0.0}}))[0]),
+                 (4, stub_run(Stub(drive={"start": {"rc": False}}))[0]),
+                 (4, stub_run(Stub(drive={"stop": {"rc": 0.0}}))[0]),
+                 (4, stub_run(Stub(drive={"get": {"status": 200.0}}))[0]),
+                 (4, stub_run(Stub(drive={"get": {"qbox": "yes"}}))[0]),
+                 (4, stub_run(Stub(drive={"get": {"status": None, "qbox": False}}))[0]))]
+             + [drive_lines(stub_run(Stub(drive={"status": {"pid": [1]}}))[0], 4, "no usable server pid")],
+             [(1, ["NOT MET"], ["drive.py's compose record: pages holds an item that is not str"]),
+              (1, ["NOT MET"], ["drive.py's compose record: rc is bool, not int"]),
+              (1, ["NOT MET"], ["drive.py's compose record: rc is float, not int"]),
+              (1, ["NOT MET"], ["drive.py's start record: rc is bool, not int"]),
+              (1, ["NOT MET"], ["drive.py's stop record: rc is float, not int"]),
+              (1, ["NOT MET"], ["drive.py's get record: status is float, not int"]),
+              (1, ["NOT MET"], ["drive.py's get record: qbox is str, not bool"]),
+              (1, ["NOT MET"], []),             # a failed GET's null status: NOT MET, and no malformed-field line
+              (["NOT MET"], ["no usable server pid from --status: a list"])])
+        outside = os.path.relpath(CONTRACT, PAGE_ROOT)      # climbs out of the page root to a file that exists
+
+        def page_run(name):
+            # "ABS": the page the run itself writes, by its absolute path (the next stub world's own page root)
+            name = str((work / f"stub-{n_stub + 1}" / "world" / "repo" / PAGE_ROOT / page).resolve()) \
+                if name == "ABS" else name
+            g = stub_run(Stub(drive={"compose": {"pages": [name]}}))[0]
+            return g.rc, verdicts(g, 3)
+        case("backlog #789 r1 CL1-M2: a page that is absolute (/etc/hosts, and the seed page's own absolute path), that "
+             "climbs out of the page root to a file that exists, or that holds a NUL, is step 3 NOT MET; the seed page "
+             "itself is MET",
+             lambda: [page_run(p) for p in ("/etc/hosts", "ABS", outside, "a\0b", page)],
+             [(1, ["NOT MET"])] * 4 + [(0, ["MET"])])
+        deep = "[" * 200000                 # json.loads raises RecursionError on it, which is no ValueError
+
+        class AuditStub(Stub):
+            """A Stub whose world has an audit log holding one line `deep`."""
+            AUDIT_LOG = "audit.jsonl"
+
+            def build_world(self, root, allow):
+                w = super().build_world(root, allow)
+                (root / "hook").mkdir()
+                (root / "hook" / self.AUDIT_LOG).write_text(deep + "\n")
+                return types.SimpleNamespace(**vars(w), hookdir=root / "hook")
+        case("backlog #789 r1 CL1-M4: a line nested past the recursion limit in drive.py's output, or in the world's "
+             "audit log, is skipped — rc 0, every step MET, never a RecursionError",
+             lambda: [(g.rc, [verdicts(g, n) for n in (3, 4)]) for g in (
+                 stub_run(Stub(answers={"drive": rec(out=Stub().drive + "\n" + deep + "\n")}))[0],
+                 stub_run(AuditStub())[0])],
+             [(0, [["MET"], ["MET"]])] * 2)
+
+        def latin1_locale():
+            # Every read that names no encoding decodes as Latin-1, as under LC_ALL=en_US.ISO8859-1 (Python enables
+            # UTF-8 mode under C, so that locale is no test). The contract is UTF-8 and names scripts/é.py, present and
+            # then absent: misread as Latin-1 the command matches no pattern, and an absent one would read MET.
+            real = Path.read_text
+            Path.read_text = lambda self, encoding=None, errors=None, newline=None: real(
+                self, encoding or "latin-1", errors, newline)
+            try:
+                gs = [stub_run(tree=stub_tree(contract + "Then `python3 scripts/é.py`.\n", extra=extra))[0]
+                      for extra in ({"scripts/é.py": ""}, {})]
+            finally:
+                Path.read_text = real
+            return [(g.rc, verdicts(g, 5), [l.strip() for l in g.lines if "does not resolve" in l]) for g in gs]
+        case("backlog #789 r1 X1-M2/CL1-L2: the contract is read ONCE, strictly as UTF-8 — under a Latin-1 locale a "
+             "contract naming scripts/é.py is step 5 MET when it is there, NOT MET naming it when it is not", latin1_locale,
+             [(0, ["MET"], []), (1, ["NOT MET"], ["does not resolve: scripts/é.py"])])
+
+        def port_first():
+            built = (work / "seam-port-65536").exists()         # read BEFORE the re-run, which builds it
+            again = acceptance(stub_tree(), work / "seam-port-65536", port=free_port(), iso=Stub())
+            return built, again.rc, [l for l in again.lines if l.startswith("CANNOT RUN")]
+        case("backlog #789 r1 CL1-L1: a refused --port builds no world (case 5's --world is never created), so the "
+             "corrected re-run in that same directory is rc 0, not refused as a non-empty directory",
+             port_first, (False, 0, []))
+
+        def wrong_kinds():
+            s = Stub()
+            base_ns = {n: getattr(s, n) for n in ISO_NAMES}
+            return [acceptance(stub_tree(), work / f"seam-kind-{i}", port=LIVE_PORT,
+                               load=lambda ns=ns: types.SimpleNamespace(**{**base_ns, **ns})).lines
+                    for i, ns in enumerate(({"CannotRun": None}, {"CannotRun": int}, {"build_world": 5},
+                                            {"ALWAYS": 5}, {"ALWAYS": [1]}))]
+        case("backlog #789 r1 CL1-L3: a stand-in whose CannotRun is no exception class (None, int), whose build_world "
+             "is not callable, or whose ALWAYS is no list of lines, is rc 2 naming it — never a TypeError",
+             wrong_kinds,
+             [["CANNOT RUN: the isolation module's CannotRun is not an exception class"]] * 2
+             + [["CANNOT RUN: the isolation module's build_world is not callable"]]
+             + [["CANNOT RUN: the isolation module's ALWAYS is not a list of lines"]] * 2)
 
         # The small world: the real mkt_isolate, a real world, and a tree of tiny scripts.
         flip = str(REPO / "scripts" / "check-explain-wave1.py")[::-1]   # reversed: no copied file holds the path

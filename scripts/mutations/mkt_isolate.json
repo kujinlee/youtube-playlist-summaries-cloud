@@ -603,5 +603,27 @@
    ]
   ],
   "expect": "backlog #789: preflight returns a reason for a port outside 1-65535 (65536, 0, -1) — never a raise"
+ },
+ {
+  "name": "backlog #789 r1 CL1-L1: port_reason takes a bool for a port",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if isinstance(port, bool) or not isinstance(port, int) or",
+    "    if not isinstance(port, int) or"
+   ]
+  ],
+  "expect": "backlog #789 r1 CL1-L1: port_reason is the one bound, pure (no world) — 65536, 0, -1, True, '80' and None each a reason; 1 and 65535 none"
+ },
+ {
+  "name": "backlog #789 r1 CL1-M4: a deep-nested audit line escapes read_audit as a RecursionError",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "except (ValueError, RecursionError):",
+    "except ValueError:"
+   ]
+  ],
+  "expect": "backlog #789 r1 CL1-M4: a line nested past the recursion limit is CANNOT RUN, never a RecursionError"
  }
 ]

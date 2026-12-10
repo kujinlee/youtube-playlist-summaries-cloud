@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 73 cases
+    python3 scripts/mkt_isolate.py --self-test  # 75 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -282,15 +282,24 @@ def preflight(world: World, port: int | None = None) -> list[str]:
         reasons.append(f"world bindir {world.bindir} is not a directory")
     reasons += measured(world)
     port = explainer_port(world.env) if port is None else port
-    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+    why = port_reason(port)
+    if why:
         # backlog #789 (architecture review 2026-12-02 §4 S4): the socket raises on this one; a reason, never a raise.
-        reasons.append(f"port {port} is outside 1-65535")
+        reasons.append(why)
         return reasons
     with socket.socket() as s:
         s.settimeout(1.0)
         if s.connect_ex(("127.0.0.1", port)) == 0:
             reasons.append(f"port {port} is already listening: a server the stranger did not start would answer")
     return reasons
+
+
+def port_reason(port) -> str | None:
+    """PURE. Why `port` is no TCP port (an int, not a bool, in 1-65535), or None. The one bound: `preflight` asks it,
+    and so does a caller that must refuse a port BEFORE it builds a world (backlog #789 r1 CL1-L1)."""
+    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+        return f"port {port} is outside 1-65535"
+    return None
 
 
 def measured(world: World, timeout: float = 60) -> list[str]:
@@ -378,7 +387,7 @@ def read_audit(text: str, top: str, run: str | None = None, alive=None) -> tuple
             continue
         try:
             ev = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):    # backlog #789 r1 CL1-M4: a deep nesting is RecursionError, no ValueError
             raise CannotRun(f"audit log line {n} does not parse: {raw[:80]!r}") from None
         if not isinstance(ev, dict) or ev.get("ev") not in ("start", "open", "exec"):
             raise CannotRun(f"audit log line {n} is not an event: {raw[:80]!r}")
@@ -714,6 +723,11 @@ def _self_test_body() -> int:
          lambda: (lambda w: [[r for r in preflight(w, port=p) if "outside 1-65535" in r]
                              for p in (65536, 0, -1)])(fresh()),
          [[f"port {p} is outside 1-65535"] for p in (65536, 0, -1)])
+    case("backlog #789 r1 CL1-L1: port_reason is the one bound, pure (no world) — 65536, 0, -1, True, '80' and None "
+         "each a reason; 1 and 65535 none",
+         lambda: [port_reason(65536), port_reason(0), port_reason(-1), port_reason(True), port_reason("80"),
+                  port_reason(None), port_reason(1), port_reason(65535)],
+         [f"port {p} is outside 1-65535" for p in (65536, 0, -1, True, "80", None)] + [None, None])
 
     def repo_command():
         exe = next(p.name for p in sorted((REPO / "scripts").iterdir())
@@ -1029,6 +1043,9 @@ def _self_test_body() -> int:
     case("read_audit: a line that does not parse is CANNOT RUN, never skipped",
          lambda: raises(lambda: read_audit("{not json", PY)).startswith("CANNOT RUN: audit log"), True)
 
+    case("backlog #789 r1 CL1-M4: a line nested past the recursion limit is CANNOT RUN, never a RecursionError",
+         lambda: raises(lambda: read_audit("[" * 200000, PY)).startswith("CANNOT RUN: audit log line 1 does not parse"),
+         True)
     case("read_audit: a JSON line that is not an event is CANNOT RUN, never skipped",
          lambda: raises(lambda: read_audit(line(ev="close", pid=1), "/bin/cat")).startswith("CANNOT RUN: audit log"),
          True)
