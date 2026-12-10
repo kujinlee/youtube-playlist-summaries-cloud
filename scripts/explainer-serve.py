@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 525 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 531 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -1833,6 +1833,32 @@ SUITE_STOP_WAIT = 5.0         # seconds a server gets to end itself after its si
 LEAK_CASE = ("#863 no server this self-test started is still alive at its end — every start is stopped on a pass, "
              "a failure or a raise")
 
+# backlog #878: the port a case gives a real server. Each case took one from bind(0) and RELEASED it before its server
+# bound it, and the OS hands a released port to anyone: MEASURED on Linux, other processes binding port 0 were handed
+# 8 of 2,920 such ports within 0.2 s. `start` then rightly refuses (rc 3, "NOT this server"), and the case is red.
+# So a port comes from below every default ephemeral range (Linux from 32768, macOS from 49152), where no bind(0) and
+# no outgoing connection lands, and it is RESERVED for this process's life by holding the UDP socket of the same
+# number: TCP and UDP ports are separate, so the server can still bind it, and another shard (or another suite on this
+# machine) cannot reserve it. BOUND: a program that asks for one of these numbers by name can still take it.
+SUITE_PORTS = range(20000, 30000)
+_SUITE_PORT_HOLDS: dict = {}     # port -> the UDP socket that reserves it
+
+
+def suite_port(ports: range = SUITE_PORTS) -> int:
+    """A TCP port of `ports` that nothing holds, reserved for this process until it exits. Raises when none is left."""
+    for port in secrets.SystemRandom().sample(ports, len(ports)):
+        hold = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            hold.bind((HOST, port))
+            with socket.socket() as s:
+                s.bind((HOST, port))
+        except OSError:     # reserved by another suite, or a program holds it: try the next
+            hold.close()
+            continue
+        _SUITE_PORT_HOLDS[port] = hold
+        return port
+    raise RuntimeError(f"no free port in {ports}")
+
 
 class Server(NamedTuple):
     """One server a start made, as its parent claimed it at the fork: immutable, never re-read from a record."""
@@ -2354,18 +2380,25 @@ WHOAMI_PATIENCE = 5.0
 WHOAMI_TRY = 1.5
 
 
-def patient_identity(host: str, port: int, nonce: str, patience: float | None = None) -> object:
+def patient_identity(host: str, port: int, nonce: str, patience: float | None = None, *,
+                     ask: Callable = listener_identity, clock: Callable = time.monotonic) -> object:
     """`listener_identity`, asked again while each try stays silent to its end, until `patience` (default
-    WHOAMI_PATIENCE) is spent. Returns the first answer, or None. Never raises."""
-    deadline = time.monotonic() + (WHOAMI_PATIENCE if patience is None else patience)
+    WHOAMI_PATIENCE) is spent. Returns the first answer, or None. Never raises.
+    ⟳ backlog #914: a silent try is charged the time it was ALLOWED, never the time the clock says it took. When the
+    whole machine pauses, this process and the server stop together: MEASURED, a 5 s pause inside the first try spent
+    all of the patience on that one try, and our own server was judged "NOT this server". The number of tries is
+    therefore fixed by `patience` alone, so a listener that never answers is still None.
+    `ask` and `clock` are the test seam (as `reap_child`'s): every caller in the server leaves them alone."""
+    left = WHOAMI_PATIENCE if patience is None else patience
     while True:
-        began = time.monotonic()
-        per = max(min(WHOAMI_TRY, deadline - began), 0.01)
-        answer = listener_identity(host, port, per, nonce)
-        silent = time.monotonic() - began >= 0.9 * per
+        began = clock()
+        per = max(min(WHOAMI_TRY, left), 0.01)
+        answer = ask(host, port, per, nonce)
+        silent = clock() - began >= 0.9 * per
         if answer is not None or not silent:      # an answer, or a quick failure: asking again changes nothing
             return answer
-        if time.monotonic() >= deadline - 0.05:   # silent until the patience ran out
+        left -= per
+        if left <= 0.05:                          # silent until the patience ran out
             return None
 
 
@@ -4033,18 +4066,12 @@ def _copy_guard_cases(case) -> None:
     `regen-pages.py` serves `GET /`; behaviour 4 — the copy guard's flag (`_COPY_IN_SUITE`) and the fetcher
     guard's flag (`_IN_SUITE`) are two, so disarming either leaves the other refusing."""
     import http.client
-    import socket as _so
     import tempfile as _tf
     import urllib.error
     import urllib.request
 
-    def _port():
-        with _so.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            return s.getsockname()[1]
-
     def _no_runner_get_root():
-        port = _port()
+        port = suite_port()
         with _tf.TemporaryDirectory() as td:
             t = pathlib.Path(td)
             sc, served = t / "scripts", t / "explainers"
@@ -5545,11 +5572,6 @@ def _registration_cases(case) -> None:
          and REGEN_TIMEOUT <= REGEN_TIMEOUT_MAX <= threading.TIMEOUT_MAX)
 
     # ── the same registrations through a real `start` (and, for 11/12, a real running server) ──────────────
-    def _port():
-        with _so.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            return s.getsockname()[1]
-
     def _tree(t: pathlib.Path, **kw) -> pathlib.Path:
         sc = _pages_dir(t, **kw)
         for name in (SCRIPT_FILE.name, "ask_answerer.py", "page_chrome.py", "page_markup.py"):
@@ -5568,7 +5590,7 @@ def _registration_cases(case) -> None:
     def _server(**kw):
         """A real server started over `_tree(**kw)`: yields (tree, port, start rc, start output); stopped after."""
         with _tf.TemporaryDirectory() as td:
-            t, port = pathlib.Path(td), _port()
+            t, port = pathlib.Path(td), suite_port()
             _tree(t, **kw)
             with suite_servers() as start:     # backlog #863: the start INSIDE the block, stopped on every exit
                 rc, out = start(lambda: _cli(t, port), t / "explainers", port)
@@ -8706,10 +8728,48 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#631 r1 X2 lsof_pids: pids, nothing, or None for output that is not pids",
              lambda: (lsof_pids("123\n456\n"), lsof_pids(""), lsof_pids("COMMAND PID\n")) == ({123, 456}, set(), None))
 
-        def _free_port():
+        # ── backlog #878: a port the suite will start a server on is nobody else's until this process exits ──────────
+        def _port_reserved():
+            """What a second request for a port it gave answers, at two ports; each is then bound as a server would."""
+            out = []
+            for port in (suite_port(), suite_port()):
+                try:
+                    out.append(suite_port(range(port, port + 1)))
+                except RuntimeError:
+                    out.append("reserved")
+                with socket.socket() as s:
+                    s.bind((HOST, port))     # raises, and the case is red, if the reservation blocked the server
+            return out
+        case("#878 suite_port: a port it gave is not given again while this process lives, and a server can bind it",
+             lambda: _equal_or_say(_port_reserved(), ["reserved"] * 2))
+
+        def _port_held_by_a_program():
+            """A program listens on the port and nothing reserves it: the TCP bind alone must refuse it. The listener
+            is up BEFORE the reservation is dropped, so no other suite can be handed the port in between."""
+            port = suite_port()
             with socket.socket() as s:
-                s.bind((HOST, 0))
-                return s.getsockname()[1]
+                s.bind((HOST, port))
+                s.listen(1)
+                _SUITE_PORT_HOLDS.pop(port).close()
+                try:
+                    return suite_port(range(port, port + 1))
+                except RuntimeError as e:
+                    return str(e) == f"no free port in {range(port, port + 1)}"
+        case("#878 suite_port: a port a program already listens on is never given",
+             lambda: _equal_or_say(_port_held_by_a_program(), True))
+
+        def _handed_out(n):
+            """`n` ports as the OS hands them to bind(0), all held at once."""
+            with contextlib.ExitStack() as held:
+                socks = [held.enter_context(socket.socket()) for _ in range(n)]
+                for s in socks:
+                    s.bind((HOST, 0))
+                return {s.getsockname()[1] for s in socks}
+        case("#878 SUITE_PORTS lies below every default ephemeral range, holds neither 7391 nor a port bind(0) hands "
+             "out here, and is where suite_port picks",
+             lambda: _equal_or_say((SUITE_PORTS.stop <= 32768, 7391 in SUITE_PORTS,
+                                    _handed_out(50) & set(SUITE_PORTS), suite_port() in SUITE_PORTS),
+                                   (True, False, set(), True)))
 
         class _Listener:
             """A listener on an ephemeral port. `body=None`: a silent TCP socket that never answers; else a
@@ -8823,7 +8883,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 ln.close()
         case("#631 listener_identity: a silent listener, a non-JSON answer and a closed port are NO answer, never a raise",
              lambda: (_identity_of(_Listener()), _identity_of(_Listener(b"<html>not json")),
-                      listener_identity(HOST, _free_port(), 0.5)) == (None, None, None))
+                      listener_identity(HOST, suite_port(), 0.5)) == (None, None, None))
 
         # ── r1 X8: a listener that drip-feeds bytes cannot hold the identity probe past its deadline ─────
         # MEASURED on 2651c160: a byte every 0.5 s held `start` past a 20 s harness timeout.
@@ -8971,7 +9031,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
             p = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 with tempfile.TemporaryDirectory() as t:
-                    port = _free_port()
+                    port = suite_port()
                     pidfile_for(pathlib.Path(t), port).write_text(str(p.pid))
                     rc, out = _cli(port, t, "--stop")
                     time.sleep(0.2)
@@ -9001,7 +9061,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                      stderr=subprocess.DEVNULL)
                 try:
                     time.sleep(0.2)
-                    port = ln.port if ln else _free_port()
+                    port = ln.port if ln else suite_port()
                     pidfile_for(pathlib.Path(t), port).write_text(str(p.pid))
                     [(rc, _out)] = _as_script(script, t, port, "stop")
                     time.sleep(0.2)
@@ -9055,7 +9115,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # cases would go red. `pidname` is which file records its pid: the per-port pidfile (stop 3, left alone), or
         # only the legacy `.serve.pid` an older start wrote, which nothing reads (no record: stop 0 "not running").
         def _older(relative, pidname):
-            port = _free_port()
+            port = suite_port()
             with tempfile.TemporaryDirectory() as t:
                 script = pathlib.Path(t) / "scripts" / SCRIPT_FILE.name
                 p = _stand_in_file(script, port, cwd=t if relative else None,
@@ -9094,7 +9154,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # ── r3 Z1: identity belongs to the ROOT and PORT, never to the script file. A CURRENT server started from a
         # sibling checkout's copy of `scripts/` is ours by its token, from this copy, and the reverse.
         def _sibling_cycle():
-            port = _free_port()
+            port = suite_port()
             with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as co:
                 sib = pathlib.Path(co) / "scripts"
                 sib.mkdir()
@@ -9139,7 +9199,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # A foreign listener, its pid in the per-port pidfile, managed through the REAL CLI (SCRIPT_FILE = this file).
         def _foreign_named(start_proc):
-            port = _free_port()
+            port = suite_port()
             with tempfile.TemporaryDirectory() as t:
                 p = start_proc(port, t)
                 try:
@@ -9227,7 +9287,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
             try:
                 with tempfile.TemporaryDirectory() as t:
                     _wait_until(lambda: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
-                    globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = pathlib.Path(t), _free_port(), 10.0
+                    globals()["ROOT"], globals()["PORT"], globals()["AFTER_FORK_WAIT"] = pathlib.Path(t), suite_port(), 10.0
                     import io as _io, contextlib as _ctx
                     buf = _io.StringIO()
                     began = time.monotonic()
@@ -9279,7 +9339,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _after_fork_auto_reaped(status):
             with tempfile.TemporaryDirectory() as t:
-                r = subprocess.run([sys.executable, "-c", _ECHILD_PROBE, str(SCRIPT_FILE), t, str(_free_port()),
+                r = subprocess.run([sys.executable, "-c", _ECHILD_PROBE, str(SCRIPT_FILE), t, str(suite_port()),
                                     str(status)], capture_output=True, text=True, timeout=60,
                                    env={**os.environ, "EXPLAINER_SERVE_ROOT": t})
                 return r.stdout.strip() or f"rc {r.returncode}: {r.stderr.strip()[-160:]}"
@@ -9311,7 +9371,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
              == ((1, True), (1, False)))
 
         def _own_server_cycle():
-            port = _free_port()
+            port = suite_port()
             with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863
                 rc1, _o1 = _start(start, port, t)
                 pid = read_pid(pidfile_for(pathlib.Path(t), port))
@@ -9328,7 +9388,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # exits. The refusal is made AT THE DECISION — an injected `ask` that answers "refused" — never by rewriting a
         # record (R3-2): what is asserted is that the block asked exactly once and then ended the server's group.
         def _refused_stop_still_ends():
-            port, answers, reg = _free_port(), [], []
+            port, answers, reg = suite_port(), [], []
             with tempfile.TemporaryDirectory() as t:
                 try:
                     with suite_servers(ask=lambda s: answers.append("refused") or "refused", registry=reg) as start:
@@ -9374,7 +9434,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # and a launch that starts nothing, must track nothing and signal nothing. ⟳ r2 G1: neither forks, so neither
         # writes a claim — and the claim is the only thing `suite_servers()` tracks.
         def _foreign_not_claimed(with_record):
-            port, reg = _free_port(), []
+            port, reg = suite_port(), []
             with tempfile.TemporaryDirectory() as t:
                 tr = pathlib.Path(t)
                 prog = tr / "scripts" / (SCRIPT_FILE.name + ".foreign")
@@ -9398,7 +9458,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # server AND stops it before the block reads the claim still tracks a stamped server — a stamp read when the
         # claim is read would be "" here, the server being gone.
         def _stamp_at_fork():
-            port, reg = _free_port(), []
+            port, reg = suite_port(), []
             with tempfile.TemporaryDirectory() as t:
                 def launch():
                     rc, _o = _cli(port, t)
@@ -9418,7 +9478,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # ── backlog #863 Phase 6 (I2): a CLAIMED start whose `ps` cannot stamp its child FAILS — rc 1, its child reaped,
         # nothing tracked, nothing listening. An in-process start, so `process_stamp` answering "" reaches its parent.
         def _unstampable_start_fails():
-            port, reg = _free_port(), []
+            port, reg = suite_port(), []
             with tempfile.TemporaryDirectory() as t:
                 g = globals()
                 real = g["process_stamp"]
@@ -9497,7 +9557,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # must be tracked and ended by ITS signed stop, under the token its spawn captured. The group end is swapped
         # for a recorder, so a stop that needed it (a re-read token is refused) shows, and nothing is signalled.
         def _record_replaced_not_claimed():
-            port, reg = _free_port(), []
+            port, reg = suite_port(), []
             with tempfile.TemporaryDirectory() as t:
                 tr, g = pathlib.Path(t), globals()
                 q = subprocess.Popen(["sleep", "60"], start_new_session=True)
@@ -9532,7 +9592,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # in-process start whose `after_fork` raises at once; its child (a fork of this case) writes its record late,
         # so nothing on disk names it when the launch raises — only the claim does.
         def _launch_raises_after_fork():
-            port, reg = _free_port(), []
+            port, reg = suite_port(), []
             with tempfile.TemporaryDirectory() as t:
                 tr, g = pathlib.Path(t), globals()
                 real, forked, raised = (g["after_fork"], g["write_identity"]), [], None
@@ -10031,7 +10091,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # the signal is lost — and without the deferral the KeyboardInterrupt lands in that wait, before the step's
         # real work.
         # Each runs in a CHILD PROCESS (E2's pattern), so this shard's own handler is never touched and the signal
-        # reaches that process alone; its root is a temp dir and its port a free ephemeral one, never 7391. Every
+        # reaches that process alone; its root is a temp dir and its port one of SUITE_PORTS, never 7391. Every
         # process a probe starts is its own child, and the probe ends and waits for any still running before it exits.
         # `state`: "reaped" — exited and waited for by the code under test; "exited" — dead, not waited for; "alive".
         _DEFERRAL_PROBE = ("import contextlib, json, os, pathlib, signal, subprocess, sys, time, importlib.util\n"
@@ -10127,7 +10187,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _deferral_probe(mode):
             with tempfile.TemporaryDirectory() as t:
-                env = {**os.environ, "EXPLAINER_SERVE_ROOT": t, "EXPLAINER_SERVE_PORT": str(_free_port())}
+                env = {**os.environ, "EXPLAINER_SERVE_ROOT": t, "EXPLAINER_SERVE_PORT": str(suite_port())}
                 env.pop(CLAIMS_ROOT_ENV, None)
                 env.pop(CLAIM_ENV, None)
                 r = subprocess.run([sys.executable, "-c", _DEFERRAL_PROBE, str(pathlib.Path(__file__).resolve()), mode,
@@ -10224,7 +10284,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
             os.kill(pid, signal.SIGCONT)
 
         def _stalled_own_server():
-            port = _free_port()
+            port = suite_port()
             with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863
                 out = []
                 rc1, _o1 = _start(start, port, t)
@@ -10270,6 +10330,34 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#861 r1 (R1-1) patient_identity: a silent listener is None after the WHOLE patience (2 s, 3 s), a non-JSON "
              "answer is None at once",
              lambda: _equal_or_say(_patience_spent(), [(None, 2), (None, 3), (None, 0), [True, True]]))
+
+        # ── backlog #914: a pause of the WHOLE machine costs one try, not the patience. The clock is a model: each
+        # try moves it by what that try "took", so a 60 s pause needs no waiting.
+        def _paused(patience, took):
+            """patient_identity over a listener whose i-th try takes `took[i]` s (None: silent for what it was allowed)
+            and which answers only after them all: (the answer, what each try was allowed)."""
+            now, allowed = [100.0], []
+
+            def ask(_host, _port, per, nonce):
+                allowed.append(per)
+                if len(allowed) > len(took):
+                    return {"answered": nonce}
+                spent = took[len(allowed) - 1]
+                now[0] += per if spent is None else spent
+                return None
+            return patient_identity(HOST, 9914, _N, patience, ask=ask, clock=lambda: now[0]), allowed
+        case("#914 patient_identity: a pause longer than the whole patience, inside one try, costs that ONE try — the "
+             "server is asked again and its answer returned (5 s paused 6 s; 2 s paused 60 s)",
+             lambda: _equal_or_say([_paused(None, [6.0]), _paused(2.0, [60.0])],
+                                   [({"answered": _N}, [1.5, 1.5]), ({"answered": _N}, [1.5, 0.5])]))
+        case("#914 patient_identity: a listener that never answers is still None after the tries its patience holds, "
+             "paused in every one of them or in none",
+             lambda: _equal_or_say([_paused(None, [None] * 9), _paused(None, [6.0] * 9), _paused(2.0, [None] * 9)],
+                                   [(None, [1.5, 1.5, 1.5, 0.5])] * 2 + [(None, [1.5, 0.5])]))
+        case("#914 patient_identity: a QUICK failure is final — asked once, never again — as the first try and after a "
+             "silent one",
+             lambda: _equal_or_say([_paused(None, [0.0]), _paused(None, [None, 0.2])],
+                                   [(None, [1.5]), (None, [1.5, 1.5])]))
 
         # ── backlog #748: the signed stop — single-use, bound to ONE server instance, and checked in constant time ──
         _T = "tok-748"
@@ -10321,7 +10409,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _replay_to_a_later_server():
             """Capture the request that stops server A, then replay it to server B — same root, same port."""
-            port = _free_port()
+            port = suite_port()
             with tempfile.TemporaryDirectory() as t, suite_servers() as start:     # backlog #863: A and B both
                 tr = pathlib.Path(t)
                 rc_a, _o = _start(start, port, t)
@@ -10625,7 +10713,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # Reproduced on 1745c1b9: the parent raised on the write (a traceback, no FAIL line) while its forked child
         # bound the port and kept serving with no usable record.
         def _record_write_fails(which):
-            port = _free_port()
+            port = suite_port()
             with tempfile.TemporaryDirectory() as t:
                 tr = pathlib.Path(t)
                 (tokenfile_for if which == "token" else pidfile_for)(tr, port).mkdir()
@@ -10650,7 +10738,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # the starts can serialise (measured 1 in 8, r3), and that run still proves the invariant. The LOSING-start
         # rule itself is carried deterministically by the r2 Y4 "a LOSING start writes no record" case above.
         def _concurrent_starts():
-            port = _free_port()
+            port = suite_port()
             with tempfile.TemporaryDirectory() as t:
                 tr = pathlib.Path(t)
                 res = []
@@ -10676,7 +10764,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # ── r1 X6: one root on TWO ports — each is stopped through its own record, and the other survives ──
         def _two_ports_one_root():
-            pa, pb = _free_port(), _free_port()
+            pa, pb = suite_port(), suite_port()
             with tempfile.TemporaryDirectory() as t:
                 pids = []
                 with suite_servers() as start:     # backlog #863: both ports' servers stopped on every exit
