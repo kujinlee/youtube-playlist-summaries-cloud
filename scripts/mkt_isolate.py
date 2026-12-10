@@ -2,11 +2,11 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 89 cases
+    python3 scripts/mkt_isolate.py --self-test  # 94 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
-command, nothing else), hook/sitecustomize.py. Its env is built from nothing (ENV_KEYS). preflight(world, port)
+command, nothing else), hook/ (the audit hook, its log, nothing else). Its env is built from nothing (ENV_KEYS). preflight(world, port)
 returns every reason the author's environment would leak in (root or a HOME entry inside the repository, an env key
 or PATH beyond the world's, a bindir entry off the allow-list or resolving into the repo, the explainer port already
 listening; what `measured` reads from the world's own Python and git); empty means clear. "Inside the repository"
@@ -118,7 +118,11 @@ _sys.addaudithook(_hook)
 """
 # The files `build_world` writes that a run relies on, by name under the root. A hook with other text can report no
 # open; a pyvenv.cfg with a `home` of its own gives a Linux Python another stdlib (both measured, backlog #789 r3).
-PLACED = (("hook/sitecustomize.py", SITECUSTOMIZE), (VENV_CFG, VENV_TEXT))
+# The empty FILE named `__pycache__` leaves Python nowhere to read or write bytecode for the hook: bytecode there with
+# the source's own header runs in the hook's place (measured, same round).
+PLACED = (("hook/sitecustomize.py", SITECUSTOMIZE), ("hook/__pycache__", ""), (VENV_CFG, VENV_TEXT))
+# Every name the hook directory may hold. Python imports from it first, so anything else there can run before the hook.
+HOOK_NAMES = frozenset({AUDIT_LOG} | {name[len("hook/"):] for name, _ in PLACED if name.startswith("hook/")})
 
 
 class CannotRun(Exception):
@@ -196,7 +200,7 @@ def _inside(path: Path, top: Path) -> bool:
 
 def build_world(root: Path, allow: list[str]) -> World:
     """A fresh world under `root` (absent or empty): `home/`, `tmp/`, `bin/` (one symlink per allow-listed command,
-    to its absolute path on the CALLER's PATH) and `hook/sitecustomize.py`. The env is built from nothing."""
+    to its absolute path on the CALLER's PATH), `hook/` and the PLACED files. The env is built from nothing."""
     root = Path(root).absolute()
     for c in allow:
         if not c or "/" in c or c in (".", ".."):
@@ -214,8 +218,8 @@ def build_world(root: Path, allow: list[str]) -> World:
         d.mkdir(parents=True, exist_ok=True)
     for c, p in found.items():
         (bindir / c).symlink_to(p)
-    (hookdir / "sitecustomize.py").write_text(SITECUSTOMIZE)
-    (root / VENV_CFG).write_text(VENV_TEXT)
+    for name, text in PLACED:
+        (root / name).write_text(text)
     return World(root, home, bindir, tmpdir, hookdir, tuple(allow), world_env(root))
 
 
@@ -245,28 +249,42 @@ def _checkouts(repo: Path = REPO) -> list[Path]:
 
 def _misplaced(root: Path) -> list[str]:
     """What is AT the world's own names, one reason per fault: the root and each LAYOUT directory must be a real
-    directory, and each PLACED file a regular file with the text it was built with. No link is followed at any of
-    these names (backlog #789 r3 X3-H1: a linked `hook` had its log written outside the world); a link ABOVE the root
-    is the machine's (macOS's /var) and is fine."""
+    directory, each PLACED file a regular file with the text it was built with, and `hook` must hold no name outside
+    HOOK_NAMES. No link is followed at any of these names (backlog #789 r3 X3-H1: a linked `hook` had its log written
+    outside the world); a link ABOVE the root is the machine's (macOS's /var) and is fine."""
     def is_real(path, kind):
         try:
             return kind(os.lstat(path).st_mode)
         except OSError:
             return False
 
-    def holds(path, text):
+    def ask(path, read):
+        """`read(path)`, or None where the world's own files forbid it."""
         try:
-            with path.open("rb") as fh:
-                return fh.read(len(text) + 1) == text
+            return read(path)
         except OSError as e:
             if _machines(e):
                 raise CannotRun(f"{path}: {type(e).__name__}: {e}") from None
-            return False
+            return None
+
+    def holds(path, text):
+        def same(path):
+            with path.open("rb") as fh:
+                return fh.read(len(text) + 1) == text
+        return ask(path, same)
     no_dir = "is not a real directory in its place (a link, a file, or missing)"
     if not is_real(root, stat.S_ISDIR):
         return [f"world root {root} {no_dir}"]
     gone = [name for _, name in LAYOUT if not is_real(root / name, stat.S_ISDIR)]
-    return [f"world directory {root / name} {no_dir}" for name in gone] + [
+    added = []
+    if "hook" not in gone:
+        names = ask(root / "hook", os.listdir)
+        if names is None:
+            added = [f"world directory {root / 'hook'} cannot be listed"]
+        elif set(names) - HOOK_NAMES:
+            added = [f"world directory {root / 'hook'} holds what this world was not built with: "
+                     f"{sorted(set(names) - HOOK_NAMES)}"]
+    return [f"world directory {root / name} {no_dir}" for name in gone] + added + [
         f"{root / name} is not the file this world was built with" for name, text in PLACED
         if name.split("/")[0] not in gone
         and not (is_real(root / name, stat.S_ISREG) and holds(root / name, text.encode()))]
@@ -277,7 +295,8 @@ def boundary(world: World) -> list[str]:
     differ from the world under its root. Run by `preflight` AND by `run_isolated`, before either starts anything (r1
     Codex 4: a check only a caller runs is a check a caller can skip). Bound: a swap made after this check, during the
     run, is not covered; the process making it runs as the same OS user and could write outside the world directly.
-    Nor is a file ADDED beside the world's own, such as a `hook/sitecustomize/` package, which Python imports first."""
+    Nor is a file added elsewhere under the root: a `.pth` in the root's own `lib/pythonX.Y/site-packages` runs before
+    the hook and can blind it (measured, backlog #789 r3)."""
     reasons = []
     for top in _checkouts():
         if _reaches(world.root, top):
@@ -1355,6 +1374,80 @@ def _self_test_body() -> int:
             Path.open = real
     case("backlog #789 r3: adjacent: a machine with no descriptor left to read the world's files is a plain CannotRun",
          no_descriptor, "CannotRun")
+
+    # --- backlog #789 r3: the hook directory holds what the world was built with, its log, and nothing else --------
+    def hook_says(w, why):
+        """True when both callers refuse `w` with the ONE message `why`, or what they said."""
+        got = both(w)
+        return got == ([why], ("WorldFault", f"the world's boundary does not hold: {why}")) or got
+
+    def used():
+        w = fresh()
+        run(w, ["python3", "-c", "import json"])
+        return clear(w), sorted(os.listdir(w.hookdir)), (w.hookdir / "__pycache__").read_bytes()
+    case("backlog #789 r3: a world that has already run a Python is clear and runs again, and its hook directory holds "
+         "the hook, the log and an empty file where Python would keep bytecode",
+         used, (([], "RETURNED"), ["__pycache__", "audit.jsonl", "sitecustomize.py"], b""))
+
+    def add(w, name, text):
+        at = w.hookdir / name
+        at.parent.mkdir(exist_ok=True)
+        at.write_text(text)
+
+    def added(name):
+        w = fresh()
+        add(w, name, "")
+        return hook_says(w, f"world directory {w.hookdir} holds what this world was not built with: "
+                            f"{[name.split('/')[0]]}")
+    case("backlog #789 r3: a package, a module or a file that is no Python ADDED to the hook directory is refused by "
+         "preflight and, as a WorldFault, by run_isolated, with ONE message naming it",
+         lambda: [added(n) for n in ("sitecustomize/__init__.py", "json.py", "notes.txt")], [True] * 3)
+
+    def bytecode(w, text):
+        """`hook/__pycache__` as a directory holding the world's Python's own bytecode of `text` for the hook."""
+        (w.hookdir / "__pycache__").unlink(missing_ok=True)
+        src = fixture(text)
+        subprocess.run([w.bindir / "python3", "-S", "-c", "import sys, py_compile as c, importlib.util as u; c.compile("
+                        "sys.argv[1], u.cache_from_source(sys.argv[2]), doraise=True, "
+                        "invalidation_mode=c.PycInvalidationMode.UNCHECKED_HASH)", src, w.hookdir / "sitecustomize.py"],
+                       check=True, capture_output=True)
+
+    def cached():
+        w = fresh()
+        bytecode(w, SITECUSTOMIZE.replace("_sys.addaudithook(_hook)", ""))
+        return hook_says(w, NO_FILE.format(w.hookdir / "__pycache__"))
+    case("backlog #789 r3: a __pycache__ directory holding other bytecode for the hook is refused, with ONE message",
+         cached, True)
+
+    def planted(plant):
+        """(the planted code ran under preflight or run_isolated, it runs in a Python started with the world's env)"""
+        w, mark = fresh(), Path(tempfile.mkdtemp(prefix="mkt-mark-")) / "ran"
+        plant(w, f"open({str(mark)!r}, 'w').close()\n")
+        both(w)
+        ran = mark.exists()
+        subprocess.run([w.bindir / "python3", "-c", "pass"], env=w.env, capture_output=True)
+        return ran, mark.exists()
+    case("backlog #789 r3: code added to the hook directory as a package, as a stdlib module's name or as bytecode never "
+         "runs under preflight or run_isolated; the same world's Python, started without them, does run it",
+         lambda: [planted(lambda w, code: add(w, "sitecustomize/__init__.py", code)),
+                  planted(lambda w, code: add(w, "json.py", code)), planted(bytecode)], [(False, True)] * 3)
+
+    def unlisted(give):
+        """What run_isolated raises when the hook directory cannot be listed, for the OSError `give`."""
+        w, real = fresh(), os.listdir
+
+        def no_list(path="."):
+            if Path(path) == w.hookdir:
+                raise OSError(give, os.strerror(give))
+            return real(path)
+        os.listdir = no_list
+        try:
+            return kind(lambda: run(w, ["python3", "-c", "pass"]))[0]
+        finally:
+            os.listdir = real
+    case("backlog #789 r3: a hook directory that cannot be listed is a WorldFault where the world forbids it and a plain "
+         "CannotRun where the machine has no descriptor left",
+         lambda: [unlisted(errno.EACCES), unlisted(errno.EMFILE)], ["WorldFault", "CannotRun"])
 
     def odd_paths():
         w = fresh()

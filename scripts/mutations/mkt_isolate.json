@@ -367,8 +367,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "    (root / VENV_CFG).write_text(VENV_TEXT)\n",
-    "    pass\n"
+    "        (root / name).write_text(text)\n",
+    "        if name != VENV_CFG:\n            (root / name).write_text(text)\n"
    ]
   ],
   "expect": "the world's Python has no site-packages on sys.path and no installed distribution"
@@ -895,5 +895,38 @@
    ]
   ],
   "expect": "backlog #789 r3: an audit log that is a link to a file outside the world, symbolic or hard, is one reason of preflight's and a WorldFault of run_isolated's, and the file outside is unchanged"
+ },
+ {
+  "name": "backlog #789 r3: a name added to the hook directory is not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        elif set(names) - HOOK_NAMES:",
+    "        elif False:"
+   ]
+  ],
+  "expect": "backlog #789 r3: a package, a module or a file that is no Python ADDED to the hook directory is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
+ },
+ {
+  "name": "backlog #789 r3: Python may keep bytecode beside the hook",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "(\"hook/__pycache__\", \"\"), ",
+    ""
+   ]
+  ],
+  "expect": "backlog #789 r3: a world that has already run a Python is clear and runs again, and its hook directory holds the hook, the log and an empty file where Python would keep bytecode"
+ },
+ {
+  "name": "backlog #789 r3: a hook directory that cannot be listed is accepted",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "            added = [f\"world directory {root / 'hook'} cannot be listed\"]",
+    "            added = []"
+   ]
+  ],
+  "expect": "backlog #789 r3: a hook directory that cannot be listed is a WorldFault where the world forbids it and a plain CannotRun where the machine has no descriptor left"
  }
 ]
