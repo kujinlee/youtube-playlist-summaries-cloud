@@ -257,8 +257,8 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "    if len(plausible) == 1:\n        return plausible[0]\n",
-        "    if plausible:\n        return plausible[0]\n"
+        "    if len(plausible) == 1:\n        got_at: list[dt.datetime] = []\n        for label, t in zip((\"Start\", \"End\"), plausible[0]):",
+        "    if plausible:\n        got_at: list[dt.datetime] = []\n        for label, t in zip((\"Start\", \"End\"), plausible[0]):"
       ]
     ],
     "expect": "a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)"
@@ -268,8 +268,8 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "    if len(plausible) == 1:\n        return plausible[0]\n    if plausible:\n",
-        "    if plausible:\n        return plausible[-1]\n    if plausible:\n"
+        "    if len(plausible) == 1:\n        got_at: list[dt.datetime] = []\n        for label, t in zip((\"Start\", \"End\"), plausible[0]):\n            try:",
+        "    if plausible:\n        got_at: list[dt.datetime] = []\n        for label, t in zip((\"Start\", \"End\"), plausible[-1]):\n            try:"
       ]
     ],
     "expect": "a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)"
@@ -383,5 +383,38 @@
       ]
     ],
     "expect": "a transcript line that is no JSON object, or a non-string timestamp, is refused, never skipped"
+  },
+  {
+    "name": "r4 X4-H1: a typed time the clock change makes ambiguous or nonexistent is read at fold 0, never refused",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if two[0].utcoffset() == two[1].utcoffset():\n        return two[0].astimezone(dt.timezone.utc)",
+        "    if True:\n        return two[0].astimezone(dt.timezone.utc)"
+      ]
+    ],
+    "expect": "a typed time in the hour the clock repeats is refused, never read as 40 of 100 minutes (rc 1)"
+  },
+  {
+    "name": "r4 X4-H1: a typed time in the hour the clock skips is refused as one that occurs twice",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    what = \"occurs twice\" if back == t else \"does not exist\"",
+        "    what = \"occurs twice\""
+      ]
+    ],
+    "expect": "a typed time in the hour the clock skips is refused (rc 1), never read as a 40-minute run"
+  },
+  {
+    "name": "r4 X4-H1: a placed span is left in the zone, so its two ends subtract as wall clock (150 min, not 210)",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        return two[0].astimezone(dt.timezone.utc)\n    back",
+        "        return two[0]\n    back"
+      ]
+    ],
+    "expect": "a span across a clock change with unambiguous ends counts the elapsed minutes (210 and 40, not 150 and 100)"
   }
 ]

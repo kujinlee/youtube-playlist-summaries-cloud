@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade every run line of one spend-log section from the harness record it cites (explain wave 2, plan Task 4).
 
-    python3 scripts/check-spend-log.py --self-test  # 33 cases
+    python3 scripts/check-spend-log.py --self-test  # 36 cases
     python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)" [--transcripts DIR] [--verdicts DIR]
         [--spend-log FILE] [--sessions ID,ID] [--coordinator NEEDLE,NEEDLE] [--legacy-columns] [--no-descriptions]
 
@@ -48,7 +48,8 @@ EXIT CODES
      `timestamp` that is not a string or does not parse, or its last precedes its first; a `reconstructed` line
      has no typed Start and End; a typed Start or End is unparsable (each is read on its own); an End precedes
      its Start; a line typed without a year that two years, or none, could hold (below); an End typed with its
-     Start's year that is later than a day after now
+     Start's year that is later than a day after now; a placed Start or End that the zone's clock change makes
+     ambiguous (the fall-back hour occurs twice) or nonexistent (the spring-forward gap)
   2  CANNOT RUN, never a pass: the transcript folder or the verdicts directory is unreadable, the spend log is
      unreadable, or the section is absent or holds no run line (nothing was graded)
 
@@ -60,7 +61,11 @@ FAILS IF
 
 BOUNDS — what this does not prove: that every run of the wave is listed, or that a listed run is the wave's
 (both are the coordinator's declaration; the listing is the audit aid); that a span holds no idle time; that a
-committed verdict was not edited afterwards; that a typed run of up to a year (`01-01` → `12-31`) is real.
+committed verdict was not edited afterwards; that a typed run of up to a year (`01-01` → `12-31`) is real. A
+typed time is read in the MACHINE'S zone at the time of the check (the self-test injects one): a line typed in
+another zone, or before the machine's zone changed, is read wrong and not detected. A typed time inside a clock
+change (the fall-back hour that occurs twice, the spring-forward hour that does not exist) is REFUSED, never
+guessed (r4 X4-H1), so a run that only such a time can describe can be logged only by citing its record.
 
 TYPED TIMES — the year is never guessed (Phase 6 redesign after rounds 1–3). A typed time is a local clock time,
 `MM-DD HH:MM` (`date '+%m-%d %H:%M'`) or, with its year, `YYYY-MM-DD HH:MM` (`date '+%Y-%m-%d %H:%M'`). A Start
@@ -70,8 +75,10 @@ December Start has a January End). Exactly ONE plausible year places the line. T
 is every Start in the day after now, which is also the same date a year ago: clock, zone or clocks-back skew, or
 a year-old line — and none refuses it too (`02-29` with no leap year near; an End past the slack). The refusal
 names the fix, the full date; a typed year is taken as typed, and is the only way to log a line over a year old.
-A line older than a year typed WITHOUT its year is not detectable. With no line carrying both typed times, or
-none that can be placed, the unlisted listing says NOT RUN.
+A line older than a year typed WITHOUT its year is not detectable. Once placed, each end is made a UTC instant in
+the zone, and the span is their difference, so a span across a clock change counts the minutes that elapsed; an
+end inside the change (the hour repeated or skipped) is refused instead (r4 X4-H1). With no line carrying both
+typed times, or none that can be placed, the unlisted listing says NOT RUN.
 """
 from __future__ import annotations
 
@@ -97,6 +104,8 @@ SPAN_GAP = dt.timedelta(minutes=5)
 TYPED = re.compile(r"^(?:(\d{4})-)?(\d\d)-(\d\d) (\d\d):(\d\d)(?: \(:(\d\d)\))?$")
 END_SLACK = dt.timedelta(days=1)
 FULL_DATE = "type the full date, `YYYY-MM-DD HH:MM`"
+CLOCK_CHANGE = ("type a time outside the hour the clock repeats or skips (split the run there), or cite the run's "
+                "record so it is measured")
 VERDICT_TIME = "%Y-%m-%dT%H:%M:%SZ"
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 CI_STEP = "python3 scripts/check-spend-log.py --self-test"
@@ -234,8 +243,26 @@ def _a_year_after(t: dt.datetime) -> dt.datetime:
             or dt.datetime(t.year + 1, 3, 1, t.hour, t.minute, t.second))
 
 
-def typed_span(run: Run, now: dt.datetime) -> tuple[dt.datetime, dt.datetime] | None:
-    """The line's typed (start, end), local and naive; None when either is blank. Start and End are each parsed
+def _instant(t: dt.datetime, tz: dt.tzinfo | None, label: str) -> dt.datetime:
+    """The typed local wall time `t` in the zone `tz` (None: the machine's own), as a UTC instant.
+
+    ⛔ r4 X4-H1: a wall time the zone's clock change makes AMBIGUOUS (the fall-back hour, which occurs twice) or
+    NONEXISTENT (the spring-forward gap) is never guessed: the zone gives it a different UTC offset at `fold=0`
+    and `fold=1`, and it is refused (ValueError naming the field and the fix, never the typed text). Every
+    accepted span is then a difference of UTC instants, so a span across a clock change counts the minutes
+    that elapsed, not the wall-clock difference."""
+    two = [t.replace(fold=f, tzinfo=tz) if tz is not None else t.replace(fold=f).astimezone() for f in (0, 1)]
+    if two[0].utcoffset() == two[1].utcoffset():
+        return two[0].astimezone(dt.timezone.utc)
+    back = two[0].astimezone(dt.timezone.utc).astimezone(tz).replace(tzinfo=None)
+    what = "occurs twice" if back == t else "does not exist"
+    raise ValueError(f"{label} is a local time that {what} where the clock changes, so its minutes cannot be "
+                     f"known — {CLOCK_CHANGE}")
+
+
+def typed_span(run: Run, now: dt.datetime, tz: dt.tzinfo | None = None) -> tuple[dt.datetime, dt.datetime] | None:
+    """The line's typed (start, end) as UTC instants, read in the zone `tz` (None: the machine's own) and placed
+    against `now`, a naive local time; None when either is blank. Start and End are each parsed
     on their own, so a blank one never silences the other. ValueError, ONE per line naming every fault.
 
     ⛔ THE YEAR IS NEVER GUESSED (Phase 6 redesign after r1–r3, each of which replaced one year-picking rule with
@@ -244,7 +271,8 @@ def typed_span(run: Run, now: dt.datetime) -> tuple[dt.datetime, dt.datetime] | 
     now) and the End is no later than a day after now. Exactly one plausible year places the line. Two — a Start
     in the day after now is also the same date a year ago — or none refuse it, and the refusal names the fix: type
     the full date. A typed year is taken as typed. Whatever the year, the End is read in its Start's year (the
-    next when a December Start has a January End) unless it carries its own."""
+    next when a December Start has a January End) unless it carries its own. A placed Start or End the zone's clock
+    change makes ambiguous or nonexistent is refused (`_instant`, r4 X4-H1)."""
     faults: list[str] = []
     got: dict[str, tuple[int | None, tuple[int, ...]]] = {}
     for label, s in (("Start", run.start), ("End", run.end)):
@@ -268,7 +296,15 @@ def typed_span(run: Run, now: dt.datetime) -> tuple[dt.datetime, dt.datetime] | 
     plausible = [(a, b) for a, b in ordered
                  if (sy is not None or _a_year_after(a) > now) and b <= now + END_SLACK]
     if len(plausible) == 1:
-        return plausible[0]
+        got_at: list[dt.datetime] = []
+        for label, t in zip(("Start", "End"), plausible[0]):
+            try:
+                got_at.append(_instant(t, tz, label))
+            except ValueError as e:
+                faults.append(str(e))
+        if faults:
+            raise ValueError("; ".join(faults))
+        return got_at[0], got_at[1]
     if plausible:
         raise ValueError(f"ambiguous: {' and '.join(str(a.year) for a, _ in plausible)} each place this Start "
                          f"within the past year and its End no later than a day after now — {FULL_DATE}")
@@ -340,7 +376,8 @@ def description(path: pathlib.Path) -> str | None:
 
 
 def grade(run: Run, transcripts: pathlib.Path, verdicts: pathlib.Path, *, legacy: bool = False,
-          index: dict[str, list[pathlib.Path]] | None = None, now: dt.datetime | None = None) -> Graded:
+          index: dict[str, list[pathlib.Path]] | None = None, now: dt.datetime | None = None,
+          tz: dt.tzinfo | None = None) -> Graded:
     """Grade one run from the one record its line cites, else from its typed times."""
     now = now or dt.datetime.now()
     idx = transcript_index(transcripts) if index is None else index
@@ -352,7 +389,7 @@ def grade(run: Run, transcripts: pathlib.Path, verdicts: pathlib.Path, *, legacy
     typed: tuple[dt.datetime, dt.datetime] | None = None
     typed_bad = False
     try:
-        typed = typed_span(run, now)
+        typed = typed_span(run, now, tz)
     except ValueError as e:
         errors.append(f"{where}: {e}")
         typed_bad = True
@@ -437,30 +474,29 @@ def duplicates(graded: list[Graded]) -> list[str]:
     return out
 
 
-def window(runs: list[Run], now: dt.datetime) -> tuple[dt.datetime, dt.datetime] | None:
+def window(runs: list[Run], now: dt.datetime, tz: dt.tzinfo | None = None) -> tuple[dt.datetime, dt.datetime] | None:
     """The earliest typed Start to the latest typed End, as UTC; None when no line has both."""
     spans = []
     for r in runs:
         try:
-            s = typed_span(r, now)
+            s = typed_span(r, now, tz)
         except ValueError:
             continue
         if s:
             spans.append(s)
     if not spans:
         return None
-    return (min(a for a, _ in spans).astimezone(dt.timezone.utc),
-            max(b for _, b in spans).astimezone(dt.timezone.utc))
+    return min(a for a, _ in spans), max(b for _, b in spans)
 
 
 def unlisted(runs: list[Run], sessions: list[str], transcripts: pathlib.Path, *,
              cited: set[str] | None = None, now: dt.datetime | None = None,
-             descriptions: bool = True) -> list[str] | None:
+             descriptions: bool = True, tz: dt.tzinfo | None = None) -> list[str] | None:
     """Every subagent run in the sessions' folders that no line cites and whose first record falls inside the
     window of the lines' typed times, with its description and span. A listing, never a check. None when no line
     has both typed times, so there is no window and the listing did NOT run (r1 CL-M5)."""
     now = now or dt.datetime.now()
-    win = window(runs, now)
+    win = window(runs, now, tz)
     if win is None:
         return None
     cited = set(cited or ()) | {r.cite for r in runs if r.cite}
@@ -553,7 +589,7 @@ def _readable_dir(p: pathlib.Path) -> bool:
 
 def check(text: str, section: str, transcripts: pathlib.Path, verdicts: pathlib.Path, *, legacy: bool = False,
           sessions: list[str] | None = None, needles: set[str] | None = None,
-          now: dt.datetime | None = None, descriptions: bool = True) -> int:
+          now: dt.datetime | None = None, descriptions: bool = True, tz: dt.tzinfo | None = None) -> int:
     now = now or dt.datetime.now()
     for label, d in (("transcript folder", transcripts), ("verdicts directory", verdicts)):
         if not _readable_dir(d):
@@ -570,7 +606,7 @@ def check(text: str, section: str, transcripts: pathlib.Path, verdicts: pathlib.
         print(f"CANNOT RUN: `## {section}` holds no run line — nothing was graded; treat this as NOT RUN")
         return 2
     idx = transcript_index(transcripts)
-    graded = [grade(r, transcripts, verdicts, legacy=legacy, index=idx, now=now) for r in runs]
+    graded = [grade(r, transcripts, verdicts, legacy=legacy, index=idx, now=now, tz=tz) for r in runs]
     errors = malformed + duplicates(graded) + [e for g in graded for e in g.errors]
 
     print(f"spend log `## {section}`: {len(runs)} run lines{' (legacy columns)' if legacy else ''}")
@@ -593,7 +629,8 @@ def check(text: str, section: str, transcripts: pathlib.Path, verdicts: pathlib.
         print(f"  {row}: measured {mm:.1f} min ({len(m)} runs), reconstructed {rm:.1f} min ({len(r)} runs) — {verdict}")
 
     cited = {g.record for g in graded if g.record}
-    listing = unlisted(runs, sess, transcripts, cited=cited, now=now, descriptions=descriptions)
+    listing = unlisted(runs, sess, transcripts, cited=cited, now=now, descriptions=descriptions,
+                       tz=tz)
     named = ', '.join(s[:8] for s in sess) or '(none named)'
     if listing is None:
         print(f"\nunlisted runs in sessions {named}: listing NOT RUN — no line has a typed Start and End, so "
@@ -682,13 +719,14 @@ def _local(utc: str) -> str:
 
 def _run(lines: str, *, world: pathlib.Path, section: str = "Wave T", sessions_line: str = "none yet.",
          legacy: bool = False, needles: set[str] | None = None, descriptions: bool = True,
-         sessions: list[str] | None = None, now: dt.datetime = NOW) -> tuple[int, str]:
+         sessions: list[str] | None = None, now: dt.datetime = NOW,
+         tz: dt.tzinfo | None = None) -> tuple[int, str]:
     text = (f"# log\n\n## {section}\n\nCoordinating sessions: {sessions_line}\n\n"
             f"{LEGACY_HEADER if legacy else HEADER}{lines}\n## Next\n")
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         rc = check(text, section, world / "projects", world / "verdicts", legacy=legacy, needles=needles,
-                   now=now, descriptions=descriptions, sessions=sessions)
+                   now=now, descriptions=descriptions, sessions=sessions, tz=tz)
     return rc, buf.getvalue()
 
 
@@ -1095,12 +1133,14 @@ def _self_test_body() -> int:
     # rule answers every counterexample of rounds 1–3: a line is placed when exactly one year puts its Start within
     # the past year and its End no later than a day after now, and refused as ambiguous (two years) or as
     # unplaceable (none) otherwise. Each row: Start, End, now → the placed span, or the refusal's kind.
-    def place(start, end, now):
+    # The rows are read in UTC, which has no clock change, so they test the YEAR rule on any machine (a row on the
+    # US clocks-back day would otherwise be refused for its hour on a machine in a US zone; r4 X4-H1, cases 34–36).
+    def place(start, end, now, tz=dt.timezone.utc):
         try:
-            a, b = typed_span(Run(9, "x", "1", "build", "", start, end, "R"), dt.datetime(*now))
+            a, b = typed_span(Run(9, "x", "1", "build", "", start, end, "R"), dt.datetime(*now), tz)
         except ValueError as e:
             return str(e).split(":")[0].split(" this Start")[0]
-        return f"{a:%Y-%m-%d %H:%M} → {b:%Y-%m-%d %H:%M}"
+        return f"{a.astimezone(tz):%Y-%m-%d %H:%M} → {b.astimezone(tz):%Y-%m-%d %H:%M}"
 
     def c28():
         ny = ("12-31 23:50", "01-01 00:10")
@@ -1267,6 +1307,48 @@ def _self_test_body() -> int:
                 f"{SID[:8]}: not recorded" in out, f"{clean[:8]}: not recorded — no tool call" in out)
     check_case("a truncated coordinator line naming a needle is counted as dropped, not read as no tool call",
                safe(c33), ((None, 0, 1), (None, 0, 0), 0, True, False, True))
+
+    # 34–36 — r4 X4-H1: a typed time is read in a ZONE, injected here (America/Los_Angeles, never the machine's), and
+    # the minutes are the difference of two UTC instants. Codex's input: a run from the first 01:10 to the second
+    # 01:50 of the US clocks-back day read 40 minutes when it lasted 100; a wall time in the hour the clock repeats
+    # cannot say which, so it is REFUSED (rc 1, the line and the field named, the fix named). So is one in the hour
+    # the clock skips. A span ACROSS the change whose ends are each unambiguous counts the elapsed minutes.
+    from zoneinfo import ZoneInfo
+    la = ZoneInfo("America/Los_Angeles")
+
+    twice = "is a local time that occurs twice where the clock changes, so its minutes cannot be known — "
+    skipped = "is a local time that does not exist where the clock changes, so its minutes cannot be known — "
+
+    def c34():
+        w = world()
+        rc, out = _run(line("fall", "zzz9", "11-01 01:10", "11-01 01:50"), world=w,
+                       now=dt.datetime(2026, 11, 1, 2, 30), tz=la)
+        refused = [ln for ln in out.splitlines() if ln.startswith("REFUSED:")]
+        return (rc, refused, " 40.0 min" in out, "01:10" in "".join(refused),
+                place("11-01 01:10", "11-01 02:10", (2026, 11, 1, 2, 30), la))
+    check_case("a typed time in the hour the clock repeats is refused, never read as 40 of 100 minutes (rc 1)",
+               safe(c34), (1, [f"REFUSED: line 9 (fall): Start {twice}{CLOCK_CHANGE}; End {twice}{CLOCK_CHANGE}"],
+                           False, False, f"Start {twice}{CLOCK_CHANGE}"))
+
+    def c35():
+        w = world()
+        rc, out = _run(line("spring", "zzz9", "2027-03-14 01:40", "03-14 02:20"), world=w,
+                       now=dt.datetime(2027, 3, 14, 4, 0), tz=la)
+        refused = [ln for ln in out.splitlines() if ln.startswith("REFUSED:")]
+        return rc, refused, " 40.0 min" in out, "02:20" in "".join(refused)
+    check_case("a typed time in the hour the clock skips is refused (rc 1), never read as a 40-minute run",
+               safe(c35), (1, [f"REFUSED: line 9 (spring): End {skipped}{CLOCK_CHANGE}"], False, False))
+
+    def c36():
+        w = world()
+        rc, out = _run(line("across", "zzz9", "11-01 00:30", "11-01 03:00"), world=w,
+                       now=dt.datetime(2026, 11, 1, 3, 30), tz=la)
+        rc_spring, spring = _run(line("across", "zzz9", "03-14 01:40", "03-14 03:20"), world=w,
+                                 now=dt.datetime(2027, 3, 14, 4, 0), tz=la)
+        return (rc, "reconstructed   210.0 min" in out, rc_spring, "reconstructed    40.0 min" in spring,
+                place("03-14 01:40", "03-14 03:20", (2027, 3, 14, 4, 0), la))
+    check_case("a span across a clock change with unambiguous ends counts the elapsed minutes (210 and 40, not 150 "
+               "and 100)", safe(c36), (0, True, 0, True, "2027-03-14 01:40 → 2027-03-14 03:20"))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

@@ -2866,7 +2866,11 @@ EXPECTED_MUTATIONS = {
     # 5 for r3's LOWs (a string `message` crashing the estimate; an unreadable record naming a needle uncounted; an
     # unparsable coordinator line skipped; an unparsable transcript line skipped; a non-string timestamp skipped).
     # Three earlier ones were re-anchored (an End before its Start, a blank time silencing the other, a future End).
-    "scripts/check-spend-log.py": 35,
+    # ⟳ 2026-12-09 its round-4 fold (r4 X4-H1; a typed time is read in a zone, a span is a difference of UTC
+    # instants): 38 (35 + 3). ADDED: a time inside a clock change read at fold 0 instead of refused; a time in the
+    # skipped hour refused as one that occurs twice; a placed span left in the zone, so it subtracts as wall clock.
+    # Two re-anchored (two plausible years taken as the earlier; as the later): the line they mutate now converts.
+    "scripts/check-spend-log.py": 38,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

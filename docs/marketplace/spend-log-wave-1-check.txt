@@ -7,7 +7,9 @@
 # of the typed-time year rule (r3), which again changed ONE line, the same coordinator row, and only its WORDING:
 # "dropped" now also names a record that cannot be read (r3 CL3-L1/L3); its numbers (127 min, 222, 0) and every
 # other line, each graded minute and the 0 refusals are byte-identical — no wave-1 line is ambiguous under the new
-# rule, and no wave-1 transcript holds a line the stricter transcript reading (r3 CL3-L2) refuses. The command,
+# rule, and no wave-1 transcript holds a line the stricter transcript reading (r3 CL3-L2) refuses. Re-run 2026-12-09
+# 20:03 after the round-4 fold (r4 X4-H1: a typed time inside a clock change is refused; a span is a difference of
+# UTC instants): byte-identical — no wave-1 typed time falls in or across a clock change. The command,
 # whose whole output follows below the blank line:
 #
 #   python3 scripts/check-spend-log.py --wave "Wave 1 (explain plugin)" --legacy-columns --no-descriptions \
