@@ -1,0 +1,28 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3935 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T18:26:27Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ac9157b50315c9a4664ae0c2b0952648aa26b869",
+  "intrusions": [],
+  "loosening_answers": {
+    "08af6dd5797d": "not a loosening",
+    "130a6b31c135": "not a loosening",
+    "30368e27af1a": "not a loosening",
+    "59a65ed97834": "not a loosening",
+    "6414d2c20a3b": "not a loosening",
+    "bcee5ee0e3bb": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-924-r1-codex.txt",
+  "reason": "3935 chars",
+  "refused": false,
+  "review": "fix-924-recheck-rounds-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T18:22:45Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-924-recheck-rounds"
+}
