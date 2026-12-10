@@ -2896,8 +2896,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "            for pipe in (p.stdin, p.stdout, p.stderr):\n",
-        "            try:\n                p.communicate(timeout=1)\n            except subprocess.TimeoutExpired:\n                pass\n            for pipe in (p.stdin, p.stdout, p.stderr):\n"
+        "            for pipe in (p.stdin, p.stdout, p.stderr):\n                if pipe is not None:\n                    pipe.close()\n",
+        "            try:\n                p.communicate(timeout=1)\n            except subprocess.TimeoutExpired:\n                pass\n            for pipe in (p.stdin, p.stdout, p.stderr):\n                if pipe is not None:\n                    pipe.close()\n"
       ]
     ],
     "expect": [
@@ -2922,8 +2922,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "ci_capacity()._union(runs(repo, share), recent_future.result()[0])",
-        "runs(repo, share) + recent_future.result()[0]"
+        "            return ci_capacity()._union(runs(repo, share), recent_future.result()[0])",
+        "            return runs(repo, share) + recent_future.result()[0]"
       ]
     ],
     "expect": [
