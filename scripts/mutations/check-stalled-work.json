@@ -2944,42 +2944,56 @@
     ]
   },
   {
-    "name": "backlog #840 r1 X1-M1: a run the five hold and the recent answer calls completed is not in doubt, so the line keeps it and names the live one for cancel",
+    "name": "backlog #840 r2 X2-M1 + r1 X1-M1: the status word is not compared, only the id, so a run queued in one read and running (or completed) in the other is not in doubt",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "if r.id in ended or (r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
-        "if r.id not in held and r.status in cc.IN_FLIGHT_STATUSES]"
+        "    both = {(r.id, r.status) for r in five} & {(r.id, r.status) for r in newest}\n    return [r.id for r in counted if newest and (r.id, r.status) not in both]",
+        "    both = {r.id for r in five} & {r.id for r in newest}\n    return [r.id for r in counted if newest and r.id not in both]"
       ]
     ],
     "expect": [
-      "#840 r1: the five hold run 1 and the recent answer calls it completed — the count stays, nothing is named for cancel, run 1 is named to check; whether run 2 is in the recent answer alone or in both"
+      "#840 r2 X2-M1: both reads hold a run in flight, queued in one and in_progress in the other — it is in doubt, whichever read says running",
+      "#840 r1: the five hold run 1 and the recent answer calls it completed — the count stays, nothing is named for cancel, run 1 is named to check; run 2 too when the recent answer alone holds it"
     ]
   },
   {
-    "name": "backlog #840 r1 CL1-L1: a run only the recent answer holds, in a status the five ask for, is not in doubt",
+    "name": "backlog #840 r2 X2-M2: the id is not compared, only the status word, so a run one read does not hold is not in doubt",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        " or (r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
-        "]"
+        "both = {(r.id, r.status) for r in five} & {(r.id, r.status) for r in newest}\n    return [r.id for r in counted if newest and (r.id, r.status) not in both]",
+        "both = {r.status for r in five} & {r.status for r in newest}\n    return [r.id for r in counted if newest and r.status not in both]"
       ]
     ],
     "expect": [
-      "#840 r1: a run ONLY the recent answer holds, in a status the five ask for, is a disagreement — for each of the five words"
+      "#840 r2 X2-M2: a run only the five hold, beside a recent answer that holds the other run in the same word, is in doubt"
     ]
   },
   {
-    "name": "backlog #840 r1: EVERY recent-only run is in doubt, so a status word the five do not ask for loses the advice #840 added",
+    "name": "backlog #840 r1 CL1-L1: the five's read is not asked, so a run only the recent answer holds is not in doubt",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "(r.id not in held and r.status in cc.IN_FLIGHT_STATUSES)]",
-        "r.id not in held]"
+        "both = {(r.id, r.status) for r in five} & {",
+        "both = {"
       ]
     ],
     "expect": [
-      "#840 r1: reads that agree about every counted run keep the cancel advice, the line unchanged — a recent-only status word the five do not ask for, no recent answer and a light run in doubt are no disagreement"
+      "#840 r1: a run ONLY the recent answer holds is in doubt — for each of the five words, and for one the five do not ask for"
+    ]
+  },
+  {
+    "name": "backlog #840 r2: an empty recent answer is compared too, so a failed or late one withholds the cancel advice",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if newest and (r.id, r.status)",
+        "if (r.id, r.status)"
+      ]
+    ],
+    "expect": [
+      "#840 r2: an EMPTY recent answer (failed, late or really empty) leaves nothing to compare — the cancel advice is unchanged"
     ]
   },
   {
@@ -2992,7 +3006,7 @@
       ]
     ],
     "expect": [
-      "#840 r1: reads that agree about every counted run keep the cancel advice, the line unchanged — a recent-only status word the five do not ask for, no recent answer and a light run in doubt are no disagreement"
+      "#840 r1: reads that agree about every counted run keep the cancel advice, the line unchanged — a light run they differ about is not counted, so not in doubt"
     ]
   },
   {
@@ -3005,7 +3019,7 @@
       ]
     ],
     "expect": [
-      "#840 r1: the five hold run 1 and the recent answer calls it completed — the count stays, nothing is named for cancel, run 1 is named to check; whether run 2 is in the recent answer alone or in both"
+      "#840 r1: the five hold run 1 and the recent answer calls it completed — the count stays, nothing is named for cancel, run 1 is named to check; run 2 too when the recent answer alone holds it"
     ]
   },
   {
