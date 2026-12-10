@@ -37,8 +37,8 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "page_markup.PAGE_TYPES, page_markup.HAND_TYPES, generated_types(repo))",
-        "page_markup.PAGE_TYPES, (), generated_types(repo))"
+        "page_markup.PAGE_TYPES, page_markup.HAND_TYPES, generated)",
+        "page_markup.PAGE_TYPES, (), generated)"
       ]
     ],
     "expect": "11.2 a hand-written type with no declared question fails, naming it"
@@ -273,5 +273,247 @@
       ]
     ],
     "expect": "without --base the SINCE rules are NOT CHECKED, and the last line says so"
+  },
+  {
+    "name": "12.1: the built pages are not judged",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "**({} if built is None else built_pages(built, generated))}",
+        "**({} if built is None else {k: v for k, v in built_pages(built, generated).items() if k == GOAL_TREE})}"
+      ]
+    ],
+    "expect": "12.1 a built page other than the goal tree holding NEEDS YOU fails, naming page and mark"
+  },
+  {
+    "name": "12.2: the typed hand-written pages are not judged",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "section_problems({**typed, **",
+        "section_problems({**"
+      ]
+    ],
+    "expect": "12.2 a typed hand-written page holding either section fails, with no --built, naming page and mark"
+  },
+  {
+    "name": "12.2: only the first mark is looked for",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for mark in SECTION_MARKS:",
+        "for mark in SECTION_MARKS[:1]:"
+      ]
+    ],
+    "expect": "12.2 a typed hand-written page holding either section fails, with no --built, naming page and mark"
+  },
+  {
+    "name": "12.3: a mark goal-tree.py does not draw",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "'<section class=\"agenda')\n",
+        "'<section class=\"agenda-')\n"
+      ]
+    ],
+    "expect": "12.3 goal-tree's own needs_html and agenda_html, in every state they draw, hold both marks and pass there alone"
+  },
+  {
+    "name": "12.3: a goal tree without the section passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if name == GOAL_TREE and mark not in text:",
+        "if False:"
+      ]
+    ],
+    "expect": "12.3 a goal tree whose section element was renamed fails: its mark would find nothing on any page"
+  },
+  {
+    "name": "an absent --built page is skipped",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "            raise CannotRun(f\"--built: {path} was not read ({type(exc).__name__})\") from None",
+        "            continue"
+      ]
+    ],
+    "expect": "--built without one of the generated pages is CANNOT RUN, naming the page"
+  },
+  {
+    "name": "a --built file is taken by its name alone",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if f'data-page=\"{name}\"' not in out[name]:",
+        "if False:"
+      ]
+    ],
+    "expect": "a file in --built that is not the page it is named for (empty, or another page) is CANNOT RUN"
+  },
+  {
+    "name": "12.4: the owner's count is goal-tree's own",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for slug, gaps in owned.items()}",
+        "for slug, gaps in rows[\"by_node\"].items()}"
+      ]
+    ],
+    "expect": "12.4 the numbers agree at 2 and 5 rows; a row gone from the /features side alone fails, naming node and numbers"
+  },
+  {
+    "name": "12.4: the gate does not call the rule",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    out += owned_number_problems(repo)\n",
+        ""
+      ]
+    ],
+    "expect": "12.4 the whole gate applies the rule to the repository it judges"
+  },
+  {
+    "name": "12.4: no node has a thread, so a total less the threads agrees",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for e in (owned[n.slug] or [])[:1]]}",
+        "for e in (owned[n.slug] or [])[:0]]}"
+      ]
+    ],
+    "expect": "12.4 a total that leaves out the rows already drawn as threads fails"
+  },
+  {
+    "name": "12.5: any one link will do",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "or links != [href])",
+        "or len(links) != 1)"
+      ]
+    ],
+    "expect": "12.5 a number drawn with no link, linked elsewhere, or only partly inside its link fails"
+  },
+  {
+    "name": "12.5: text outside the link is not seen",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "(outside.strip() or links != [href])",
+        "(links != [href])"
+      ]
+    ],
+    "expect": "12.5 a number drawn with no link, linked elsewhere, or only partly inside its link fails"
+  },
+  {
+    "name": "12.6: a node drawn nowhere is never a problem",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if not drawn[slug] and (goals or count):",
+        "if not drawn[slug] and goals:"
+      ]
+    ],
+    "expect": "12.6 a section's zero line is compared as 0, and a QUIET node with no line is skipped only when it has no row"
+  },
+  {
+    "name": "12.6: a QUIET node with no row must draw a line",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        " and (goals or count):",
+        ":"
+      ]
+    ],
+    "expect": "12.6 a section's zero line is compared as 0, and a QUIET node with no line is skipped only when it has no row"
+  },
+  {
+    "name": "not counted compares equal to 0",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "                if number != count:",
+        "                if (number or 0) != (count or 0):"
+      ]
+    ],
+    "expect": "a 0 drawn for a node /features does not count fails: not counted is not zero"
+  },
+  {
+    "name": "a line with no readable number counts as not counted",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if number is None and said != fp.NO_AREA:",
+        "if False:"
+      ]
+    ],
+    "expect": "a drawn line whose number cannot be read is CANNOT RUN, quoting it"
+  },
+  {
+    "name": "a line under no node is skipped",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "                raise CannotRun(f\"goal-tree.py draws {text!r} {place}, under no node of the tree\")",
+        "                continue"
+      ]
+    ],
+    "expect": "a drawn line under no node of the tree is CANNOT RUN"
+  },
+  {
+    "name": "goal-tree's failed count is taken as clean",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"goal-tree.py counted no open rows: {rows.get('error')}\")",
+        "        return out"
+      ]
+    ],
+    "expect": "a backlog or a tree that cannot be read is CANNOT RUN, and so is goal-tree's own failed count"
+  },
+  {
+    "name": "an unread tree or backlog is taken as clean",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"the open rows /features counts were not read from {BACKLOG_REL} and the tree: {exc}\") from None",
+        "        return out"
+      ]
+    ],
+    "expect": "a backlog or a tree that cannot be read is CANNOT RUN, and so is goal-tree's own failed count"
+  },
+  {
+    "name": "12.7: the source is not asked who counts",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "return [] if \"open_rows_by_node\" in found[0] else [",
+        "return [] if found[0] else ["
+      ]
+    ],
+    "expect": "12.7 read_open_rows counting for itself fails though every number agrees"
+  },
+  {
+    "name": "12.7: an absent function is taken as clean",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"goal-tree.py defines read_open_rows {len(found)} times, not once\")",
+        "        return []"
+      ]
+    ],
+    "expect": "12.7 a goal-tree.py that defines no read_open_rows is CANNOT RUN"
+  },
+  {
+    "name": "12.8: an omitted --built is not said",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if args.built is None:\n        pages",
+        "    if False:\n        pages"
+      ]
+    ],
+    "expect": "12.8 without --built the last line names every generated page NOT CHECKED, and --base alone adds nothing else"
   }
 ]

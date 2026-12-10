@@ -2886,7 +2886,10 @@ EXPECTED_MUTATIONS = {
     # The page-type gate (backlog #479, comprehensibility suite plan Task 11). Pinned in the commit that creates it
     # (25): at least one for each of the plan's rows 11.1-11.11, and one for each way an unread input or a skipped
     # rule could count as a pass (undecodable bytes, a git failure, no page, an unexpected exception, no --base).
-    "scripts/check-page-types.py": 25,
+    # ⟳ 2026-12-10 plan Task 12: 47 (25 + 22): at least one for each row 12.1-12.8, the rule's call site in the gate,
+    # and one for each unread input (a --built page absent or misnamed, the tree or backlog, a drawn number or node,
+    # goal-tree's own failed count, an absent read_open_rows).
+    "scripts/check-page-types.py": 47,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

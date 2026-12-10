@@ -3587,7 +3587,10 @@ def _self_test_body() -> int:
         # measured with the new script tracked. Gained: `check-page-types.py` -> `explainer-serve.py` (the one reader of
         # the registration), -> `page_markup.py` (the registry) and -> `fixture_git.py` (its self-test's isolation), and
         # `check-selftest-counts.py` -> `check-page-types.py` (its pinned count). Lost: 0.
-        pinned = (414, "2775b9cb0a1b5a28")
+        # ⟳ 2026-12-10 comprehensibility suite plan Task 12 (same branch): 414 + 2 = 416. Gained: `check-page-types.py` ->
+        # `goal-tree.py` (it draws the open-row numbers the gate reads) and -> `gen-features-page.py` (it owns them).
+        # Lost: 0, by `edges_at` on Task 11's tip against this tree.
+        pinned = (416, "c9cae0ffc93907e7")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

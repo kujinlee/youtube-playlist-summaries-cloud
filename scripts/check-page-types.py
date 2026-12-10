@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ratchet: every page answers one declared question, and the untyped pages only get fewer (backlog #479).
 
-WHAT IT CHECKS (comprehensibility-suite spec §5, first three DECIDED clauses, and §6.2 Q4-A; plan Task 11)
+WHAT IT CHECKS (comprehensibility-suite spec §5, the DECIDED clauses, and §6.2 Q4-A; plan Tasks 11 and 12)
   * REGISTRY  no two page types declare the same question (case and whitespace folded); every `REGENERABLE` key
               of the registered page runner, and every hand-written type, has a question in
               `page_markup.PAGE_TYPES`.
@@ -13,6 +13,11 @@ WHAT IT CHECKS (comprehensibility-suite spec §5, first three DECIDED clauses, a
               holds no line it did not hold there. Where the fork point has no list (the branch that creates it,
               or one that moves it), the lines allowed are the pages untyped AT the fork point; with PAGES above,
               that makes the list exactly those pages less the ones typed or deleted since.
+  * SECTIONS  NEEDS YOU and the agenda (SECTION_MARKS) are on no page but /goal-tree: every typed hand-written page
+              is read, and with `--built DIR` the generated ones, DIR/<type>.html each. The built goal tree must
+              hold both marks, or a renamed element would make this rule find nothing anywhere.
+  * NUMBER    the open-row number /goal-tree draws for a node is the one /features counts for it, is a link to the
+              node there, and comes from /features' own function (`gen-features-page.open_rows_by_node`).
 
 "NEW" IS READ FROM THE FORK POINT, NOT FROM THE LIST. Seven walkthroughs typed by plan Task 10 keep their
 `-brief-` names and, being typed, may not be in the list; a rule "`-brief-` and not listed" would refuse them.
@@ -20,29 +25,40 @@ WHAT IT CHECKS (comprehensibility-suite spec §5, first three DECIDED clauses, a
 WHAT IT READS. Pages and the list come from HEAD's tree through git, never from the directory, so an untracked or
 uncommitted page is NOT judged until it is committed. The registry and the page runner are this checkout's files;
 the runner is found through scripts/explainer-pages.json by the server's own `register_pages`, not a second reader.
+NUMBER needs no built page: it renders this checkout's docs/features.md and docs/backlog.md with this checkout's
+goal-tree.py, and compares what the markup says. `--built` pages are read as given; their age is not judged.
 The base is `git merge-base HEAD <base>`, as check-sweep-growth.py takes it.
 
 EXIT: 0 clean; 1 a problem, each named; 2 CANNOT RUN (treat this as NOT RUN): git failed, the base names no
 commit or shares no history with HEAD (a shallow clone), a page or the list is not UTF-8, the registration is
-absent or refused, or anything raised.
+absent or refused, a `--built` page is absent or is not that page, the tree or the backlog did not read, a drawn
+number cannot be read, goal-tree.py has no `read_open_rows`, or anything raised.
 
-BOUNDS. Without `--base` the SINCE rules are not checked, and the last line says so. Two differently worded
-questions that overlap are read at the architecture review. The order of the list's lines, and a line repeated, are not judged.
+BOUNDS. Without `--base` the SINCE rules are not checked, nor without `--built` the SECTIONS of the generated pages;
+the last line says so. Read at the architecture review instead: two differently worded questions that overlap, a
+"Must NOT show" cell of the spec with no marking element, and a second borrowed number nobody registered. That
+`read_open_rows` CALLS the owner's function is read from its source, not that it returns what the call gave; a
+difference is NUMBER's to see. The order of the list's lines, and a line repeated, are not judged.
 
-NO-CALLER: the CI step is the comprehensibility-suite plan's Task 13, after Task 12 adds the section and owned-number rules; until then it is run by hand.
+NO-CALLER: the CI step is the comprehensibility-suite plan's Task 13; until then it is run by hand.
 
 Usage:
     python3 scripts/check-page-types.py --base origin/master
-    python3 scripts/check-page-types.py --self-test  # 31 cases
+    python3 scripts/check-page-types.py --base origin/master --built DIR
+    python3 scripts/check-page-types.py --self-test  # 51 cases
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
+import functools
+import html.parser
 import importlib.util
 import io
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -58,6 +74,12 @@ import page_markup  # noqa: E402
 LEGACY_REL = "scripts/legacy-explainer-pages.txt"
 PAGES_REL = "docs/explainers/"
 RETIRED_NAME = "-brief-"
+BACKLOG_REL = "docs/backlog.md"
+GOAL_TREE = "goal-tree"
+# How goal-tree.py opens its NEEDS YOU section (`needs_html`) and its agenda (`agenda_html`).
+SECTION_MARKS = ('<section class="needs', '<section class="agenda')
+# The number in an open-row line, in `goal-tree.open_rows_line`'s two wordings.
+DRAWN_NUMBER = re.compile(r"^(0) open backlog rows on /features$|· (\d+) open on /features(?:,|$)")
 
 
 class CannotRun(Exception):
@@ -131,24 +153,24 @@ def untyped(pages: dict[str, str]) -> set[str]:
     return {name for name, text in pages.items() if declaration(text) == (None, None)}
 
 
-_SERVER = None
+_SIBLINGS: dict = {}
 
 
-def _server():
-    """`explainer-serve.py`, loaded once: `register_pages` is the ONE reader of the registration and its runner."""
-    global _SERVER
-    if _SERVER is None:
-        spec = importlib.util.spec_from_file_location("_page_types_server", SCRIPTS / "explainer-serve.py")
+def _sibling(name: str):
+    """The script `name` beside this one, loaded once: a rule another script owns is asked of it, never copied."""
+    if name not in _SIBLINGS:
+        alias = "_page_types_" + name.removesuffix(".py").replace("-", "_")
+        spec = importlib.util.spec_from_file_location(alias, SCRIPTS / name)
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod
         spec.loader.exec_module(mod)
-        _SERVER = mod
-    return _SERVER
+        _SIBLINGS[name] = mod
+    return _SIBLINGS[name]
 
 
 def generated_types(repo: pathlib.Path) -> list[str]:
     """IO. The `REGENERABLE` keys of the runner `repo`'s registration names. The runner is parsed, never run."""
-    server = _server()
+    server = _sibling("explainer-serve.py")     # `register_pages` is the ONE reader of the registration
     try:
         runner = server.register_pages(repo / "scripts")
     except server.BadRegistration as exc:
@@ -209,11 +231,143 @@ def fork_point(repo: pathlib.Path, base: str) -> str:
     return _git(repo, "merge-base", "HEAD", base).decode("ascii").strip()
 
 
-def problems(repo: pathlib.Path, base: "str | None") -> list[str]:
+def built_pages(where: pathlib.Path, generated: list[str]) -> dict[str, str]:
+    """IO. {generated type: its page in `where`}. RAISES CannotRun on one that is absent, unreadable, or without its
+    own refresh button: an empty or misnamed file holds no section either, and would pass."""
+    out = {}
+    for name in generated:
+        path = where / f"{name}.html"
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            raise CannotRun(f"--built: {path} was not read ({type(exc).__name__})") from None
+        out[name] = _decoded(raw, f"--built: {path}")
+        if f'data-page="{name}"' not in out[name]:
+            raise CannotRun(f"--built: {path} is not the built {name} page (it has no refresh button for {name!r})")
+    return out
+
+
+def section_problems(pages: dict[str, str]) -> list[str]:
+    """PURE. 12.1-12.3: only the goal tree holds a SECTION_MARKS element, and it holds both: a mark it no longer
+    draws would find nothing on any page. `pages` is keyed by generated type or by a hand-written page's path."""
+    out = []
+    for name, text in pages.items():
+        for mark in SECTION_MARKS:
+            if name == GOAL_TREE and mark not in text:
+                out.append(f"the built {name} page holds no {mark!r}: the section was renamed or dropped, so this gate "
+                           "cannot see it on another page (SECTION_MARKS)")
+            elif name != GOAL_TREE and mark in text:
+                out.append(f"{name} holds {mark!r}: only /{GOAL_TREE} shows that section")
+    return out
+
+
+class _OpenRows(html.parser.HTMLParser):
+    """Every `<p class="open-rows">` drawn: [id of the section it is in or None, its text, its text outside any link,
+    its links]."""
+
+    def __init__(self, page: str) -> None:
+        super().__init__()
+        self.lines: list[list] = []
+        self._sections, self._line, self._linked = [], None, False
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "section":
+            self._sections.append(a.get("id"))
+        elif tag == "p" and "open-rows" in (a.get("class") or "").split():
+            self._line = [self._sections[-1] if self._sections else None, "", "", []]
+            self.lines.append(self._line)
+        elif tag == "a" and self._line is not None:
+            self._line[3].append(a.get("href"))
+            self._linked = True
+
+    def handle_endtag(self, tag):
+        if tag == "section":
+            self._sections.pop()
+        elif tag == "p":
+            self._line = None
+        elif tag == "a":
+            self._linked = False
+
+    def handle_data(self, data):
+        if self._line is not None:
+            self._line[1] += data
+            self._line[2] += "" if self._linked else data
+
+
+@functools.lru_cache(maxsize=4)
+def _called_in(source: str, function: str) -> tuple:
+    """PURE. For each top-level `def function` in `source`, the names it calls. Cached: goal-tree.py is a long parse."""
+    return tuple(frozenset(getattr(n.func, "attr", getattr(n.func, "id", None))
+                           for n in ast.walk(top) if isinstance(n, ast.Call))
+                 for top in ast.parse(source).body if isinstance(top, ast.FunctionDef) and top.name == function)
+
+
+def provenance_problems(source: str) -> list[str]:
+    """PURE. 12.7 over goal-tree.py's source: `read_open_rows` calls /features' own function."""
+    found = _called_in(source, "read_open_rows")
+    if len(found) != 1:
+        raise CannotRun(f"goal-tree.py defines read_open_rows {len(found)} times, not once")
+    return [] if "open_rows_by_node" in found[0] else [
+        "goal-tree.py's read_open_rows does not call gen-features-page.open_rows_by_node: /features owns the number"]
+
+
+def owned_number_problems(repo: pathlib.Path) -> list[str]:
+    """IO. 12.4-12.7 over `repo`'s tree and backlog: the open-row number goal-tree.py draws for each node is the
+    one /features counts, and is a link to the node there. The tree is drawn twice by goal-tree's own renderer: every
+    node as a section, its first open row already a thread (so the total is not merely the rows left), then every
+    node on the QUIET line, where one with no row, or not counted, draws no line."""
+    gt, fp = _sibling("goal-tree.py"), _sibling("gen-features-page.py")
+    out = provenance_problems(pathlib.Path(gt.__file__).read_text(encoding="utf-8"))
+    try:
+        nodes = gt.read_tree(repo)
+        owned = fp.open_rows_by_node(nodes, (repo / BACKLOG_REL).read_text(encoding="utf-8"))
+    except (gt.TreeUnreadable, OSError, ValueError) as exc:
+        raise CannotRun(f"the open rows /features counts were not read from {BACKLOG_REL} and the tree: {exc}") from None
+    rows = gt.read_open_rows(repo, nodes)
+    if "by_node" not in rows:
+        raise CannotRun(f"goal-tree.py counted no open rows: {rows.get('error')}")
+    counts = {slug: None if gaps is None else len(gaps) for slug, gaps in owned.items()}
+
+    def thread(num: int) -> dict:
+        return {"key": f"fix · backlog #{num}", "relation": "fix", "refs": [["backlog", num]], "state": "open",
+                "what": "w", "detail": "d"}
+
+    sections = [{"slug": n.slug, "requests": [], "threads": [thread(e["num"]) for e in (owned[n.slug] or [])[:1]]}
+                for n in nodes]
+    by_id = {page_markup.node_id(n.slug): n.slug for n in nodes}
+    for place, goals in (("in its section", sections), ("on the QUIET line", [])):
+        snap = {"at": "2026-01-01 00:00", "goals": goals, "undeclared": [], "inflight_loose": [], "cannot": []}
+        drawn: dict[str, list] = {slug: [] for slug in counts}
+        for section, text, outside, links in _OpenRows(
+                gt.render_tree_html(snap, ids=True, nodes=nodes, open_rows=rows)).lines:
+            slug, said = (by_id.get(section), text) if goals else text.partition(": ")[::2]
+            if slug not in drawn:
+                raise CannotRun(f"goal-tree.py draws {text!r} {place}, under no node of the tree")
+            number = DRAWN_NUMBER.search(said)
+            if number is None and said != fp.NO_AREA:
+                raise CannotRun(f"goal-tree.py draws {text!r} for node {slug!r}, which holds no number this gate reads")
+            drawn[slug].append((number and int(number[1] or number[2]), outside, links))
+        for slug, count in counts.items():
+            if not drawn[slug] and (goals or count):
+                out.append(f"node {slug!r}: /goal-tree draws nothing {place}, and /features counts {count}")
+            for number, outside, links in drawn[slug]:
+                if number != count:
+                    out.append(f"node {slug!r}: /goal-tree draws {number} {place}, and /features counts {count}")
+                href = page_markup.key_link("node", slug, view="features")
+                if number is not None and (outside.strip() or links != [href]):
+                    out.append(f"node {slug!r}: the number /goal-tree draws {place} is not a link to {href}")
+    return out
+
+
+def problems(repo: pathlib.Path, base: "str | None", built: "pathlib.Path | None" = None) -> list[str]:
     """IO. Every problem, as one sentence each. RAISES CannotRun when something it judges could not be read.
-    `base` None skips the SINCE rules; the caller says so. Each rule group only appends: a further one is one more
-    line here."""
-    out = registry_problems(page_markup.PAGE_TYPES, page_markup.HAND_TYPES, generated_types(repo))
+    `base` None skips the SINCE rules, and `built` None the sections of the generated pages; the caller says so. Each
+    rule group only appends: a further one is one more line here."""
+    generated = generated_types(repo)
+    out = registry_problems(page_markup.PAGE_TYPES, page_markup.HAND_TYPES, generated)
     blobs, list_blob = snapshot(repo, "HEAD")
     if not blobs:
         raise CannotRun(f"HEAD tracks no page under {PAGES_REL}")
@@ -229,18 +383,23 @@ def problems(repo: pathlib.Path, base: "str | None") -> list[str]:
         there, list_there = snapshot(repo, fork)
         allowed = untyped(page_texts(there, fork)) if list_there is None else set(list_lines(list_there, fork))
         out += since_problems(set(pages) - set(there), listed, allowed)
+    typed = {PAGES_REL + name: text for name, text in pages.items() if declaration(text)[0] is not None}
+    out += section_problems({**typed, **({} if built is None else built_pages(built, generated))})
+    out += owned_number_problems(repo)
     return out
 
 
 def main(argv: list[str] | None = None, root: pathlib.Path = ROOT) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     ap.add_argument("--base", help="compare with the fork point from this ref (the SINCE rules)")
+    ap.add_argument("--built", type=pathlib.Path, metavar="DIR",
+                    help="the directory holding the generated pages, <type>.html each (the section rule reads them)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args(argv)
     if args.self_test:
         return self_test()
     try:
-        found = problems(root, args.base)
+        found = problems(root, args.base, args.built)
     except CannotRun as exc:
         print(f"CANNOT RUN: {exc} — treat this as NOT RUN", file=sys.stderr)
         return 2
@@ -249,9 +408,15 @@ def main(argv: list[str] | None = None, root: pathlib.Path = ROOT) -> int:
         return 2
     for p in found:
         print(f"FAIL: {p}")
-    print(f"page types: {len(found)} problem(s) in HEAD's pages and the registry")
+    print(f"page types: {len(found)} problem(s) in HEAD's pages, the registry, the sections and the open-row numbers")
+    skipped = []                # ONE line, the last, whichever flags are absent
     if args.base is None:
-        print(f"NOT CHECKED, no --base: pages added with {RETIRED_NAME} in the name, and lines added to {LEGACY_REL}")
+        skipped.append(f"no --base: pages added with {RETIRED_NAME} in the name, and lines added to {LEGACY_REL}")
+    if args.built is None:
+        pages = ", ".join(name for name in page_markup.PAGE_TYPES if name not in page_markup.HAND_TYPES)
+        skipped.append(f"no --built: whether the generated pages ({pages}) hold a section only /{GOAL_TREE} may")
+    if skipped:
+        print("NOT CHECKED, " + "; ".join(skipped))
     return 1 if found else 0
 
 
@@ -293,6 +458,19 @@ def _cases(shelf: str) -> int:
     def listing(*names: str) -> str:
         return "".join(f"{n}\n" for n in names)
 
+    # The two sides of the owned number: four nodes whose OPEN rows are written here as 2, 5 and 0 (beside closed
+    # rows, so a count of lines is wrong), and one that claims no area, which /features does not count.
+    FEATURES, BACKLOG = "docs/features.md", "docs/backlog.md"
+    TREE = ("# F\n## PRODUCT\n### two\nfor: A.\nareas: alpha\n### five\nfor: B.\nareas: beta\n"
+            "### zero\nfor: C.\nareas: gamma\n### bare\nfor: D.\n")
+    OPEN, CLOSED = {1: "alpha", 2: "alpha", 4: "beta", 5: "beta", 6: "beta", 7: "beta", 8: "beta"}, {3: "alpha", 9: "gamma"}
+
+    def backlog(opened: dict, closed: dict) -> str:
+        return ("# Backlog\n\n## Items\n\n| # | Item | Touches | Size | Bundle | Status |\n"
+                "|---|------|---------|------|--------|--------|\n"
+                + "".join(f"| {n} | 🟡 **r{n}** | x | S | ({area}) | {status} |\n"
+                          for rows, status in ((opened, "open"), (closed, "✅ done")) for n, area in rows.items()))
+
     X = "docs/explainers/"
     REG = "scripts/explainer-pages.json"
     GENERATED = ("goal-tree", "backlog-table", "features", "goals")
@@ -302,7 +480,12 @@ def _cases(shelf: str) -> int:
     BASE = {REG: json.dumps({"runner": "a-runner.py"}), "scripts/a-runner.py": runner(*GENERATED),
             X + OLD: page(), X + ARCHIVE: page(), X + WALK: page("walkthrough"),
             X + "2026-01-02-brief-walk.fragment.html": "<p>no head</p>\n", X + "notes.md": "n\n",
-            LEGACY_REL: listing(OLD, ARCHIVE)}
+            LEGACY_REL: listing(OLD, ARCHIVE), FEATURES: TREE, BACKLOG: backlog(OPEN, CLOSED)}
+    # What `--built` holds: one page per generated type, each with its own refresh button. The section elements are
+    # written out here, never taken from SECTION_MARKS.
+    NEEDS, AGENDA = '<section class="needs none">n</section>', '<section class="agenda">a</section>'
+    SITE = {name: f'<title>t</title><button data-page="{name}">r</button>' for name in GENERATED}
+    SITE["goal-tree"] += NEEDS + AGENDA
 
     def git(root: pathlib.Path, *args: str) -> None:
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root,
@@ -358,10 +541,16 @@ def _cases(shelf: str) -> int:
         text = out.getvalue()
         return rc, [ln for ln in text.splitlines() if ln.startswith("FAIL: ")], text
 
-    def run(head: dict, *, base: "str | None" = "base", start: "dict | None" = None,
-            later: "dict | None" = None) -> tuple[int, list[str], str]:
-        with world(head, start, later) as root:
-            return gate(root, *([] if base is None else ["--base", base]))
+    def run(head: dict, *, base: "str | None" = "base", start: "dict | None" = None, later: "dict | None" = None,
+            site: "dict | None" = None, numbers: bool = False) -> tuple[int, list[str], str]:
+        """`gate` over a world; `site` is what `--built` holds (None: no flag). The owned-number rule runs only for
+        `numbers`: it renders the tree twice, which every other row would pay for in every mutant."""
+        with world(head, start, later) as root, tempfile.TemporaryDirectory() as td:
+            for name, text in (site or {}).items():
+                (pathlib.Path(td) / f"{name}.html").write_text(text, encoding="utf-8")
+            stub = {} if numbers else {"owned_number_problems": lambda repo: []}
+            with mock.patch.dict(globals(), stub):
+                return gate(root, *([] if base is None else ["--base", base]), *([] if site is None else ["--built", td]))
 
     def found(result: tuple, *needles: str) -> tuple:
         """(rc, how many problems, whether one problem line holds every needle)."""
@@ -451,13 +640,144 @@ def _cases(shelf: str) -> int:
         case("anything else that raises is CANNOT RUN, not the exit code of a finding",
              not_run(run({}), "RuntimeError: boom"), NOT_RUN)
 
-    # ── the real shape ──
+    # ── the two sections ──
+    case("12.1 a built page other than the goal tree holding NEEDS YOU fails, naming page and mark",
+         found(run({}, site={**SITE, "features": SITE["features"] + NEEDS}), "features", '<section class="needs'), ONE)
+    case("12.2 a typed hand-written page holding either section fails, with no --built, naming page and mark",
+         (found(run({X + NEW: page("topic", AGENDA)}), NEW, '<section class="agenda'),
+          found(run({X + WALK: page("walkthrough", NEEDS)}), WALK, '<section class="needs')), (ONE, ONE))
+    gt, fp = _sibling("goal-tree.py"), _sibling("gen-features-page.py")
+    plan = gt.derive_agenda(dict(gt.parse_agenda("window: w\n## g\n- x\n"), at="t", id=1, ticked=[]),
+                            {"errors": {}, "backlog": {}, "prs": {}})
+    item = {"kind": "decision", "text": "t", "source": "s", "ref": "r", "id": "i"}
+    needs = [gt.needs_html(s) for s in ({}, {"needs": [], "needs_not_read": []}, {"needs": [item], "needs_not_read": []})]
+    agenda = [gt.agenda_html(s) for s in ({}, {"agenda": None}, {"agenda": {"malformed": "m"}}, {"agenda": plan})]
+    drawn = [n + a for n in needs for a in agenda]
+    case("12.3 goal-tree's own needs_html and agenda_html, in every state they draw, hold both marks and pass there alone",
+         ([[SECTION_MARKS[0] in n for n in needs], [SECTION_MARKS[1] in a for a in agenda]],
+          len(set(drawn)), [section_problems({"goal-tree": d}) for d in drawn],
+          [len(section_problems({"features": d})) for d in drawn]),
+         ([[True] * 3, [True] * 4], 12, [[]] * 12, [2] * 12))
+    case("12.3 a goal tree whose section element was renamed fails: its mark would find nothing on any page",
+         (found(run({}, site={**SITE, "goal-tree": SITE["goal-tree"].replace("needs", "waits")}), '<section class="needs'),
+          found(run({}, site={**SITE, "goal-tree": SITE["goal-tree"].replace("agenda", "plan")}), '<section class="agenda')),
+         (ONE, ONE))
+    case("--built naming no directory is CANNOT RUN, naming it",
+         not_run(gate(started(BASE), "--built", str(pathlib.Path(shelf) / "absent")), "absent"), NOT_RUN)
+    case("--built without one of the generated pages is CANNOT RUN, naming the page",
+         not_run(run({}, site={k: v for k, v in SITE.items() if k != "goals"}), "goals.html"), NOT_RUN)
+    case("a file in --built that is not the page it is named for (empty, or another page) is CANNOT RUN",
+         (not_run(run({}, site={**SITE, "goals": ""}), "goals.html"),
+          not_run(run({}, site={**SITE, "features": SITE["goals"]}), "features.html")), (NOT_RUN, NOT_RUN))
+
+    # ── the owned number ──
+    cached = functools.cache(gt._sibling)       # goal-tree loads gen-features-page afresh on every render
+
+    def count(head: dict, **goal_tree) -> tuple[int, list[str], str]:
+        """`main` over the owned-number rule alone, goal-tree.py's functions replaced by name. The rule reads two
+        working files and no git, so its world is a plain directory; 12.4 and 11.11 run it inside the whole gate."""
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(vars(gt), {"_sibling": cached, **goal_tree}), \
+                mock.patch.dict(globals(), {"problems": lambda repo, base, built: owned_number_problems(repo)}):
+            (pathlib.Path(td) / "docs").mkdir()
+            for rel, text in {FEATURES: TREE, BACKLOG: backlog(OPEN, CLOSED), **head}.items():
+                if text is not None:
+                    (pathlib.Path(td) / rel).write_text(text, encoding="utf-8")
+            return gate(pathlib.Path(td))
+
+    def differ(result: tuple) -> tuple:
+        """(rc, how many problems, [(node, the number drawn, the number /features counts)])."""
+        rc, fails, _text = result
+        return rc, len(fails), re.findall(r"node '(\w+)': /goal-tree draws (\w+) .*?, and /features counts (\w+)", "\n".join(fails))
+
+    real_rows, real_line = gt.read_open_rows, gt.open_rows_line
+
+    def before(_root, nodes):
+        """goal-tree still reading BASE's backlog, whatever the world under test did to its own."""
+        return real_rows(started(BASE), nodes)
+
+    def without(n: int) -> dict:
+        return {BACKLOG: backlog({k: v for k, v in OPEN.items() if k != n}, CLOSED)}
+
+    case("12.4 the numbers agree at 2 and 5 rows; a row gone from the /features side alone fails, naming node and numbers",
+         (count({})[:2], count(without(5))[:2], differ(count(without(5), read_open_rows=before)),
+          differ(count(without(1), read_open_rows=before))),
+         ((0, []), (0, []), (1, 2, [("five", "5", "4")] * 2), (1, 2, [("two", "2", "1")] * 2)))
+    with mock.patch.dict(vars(gt), {"read_open_rows": before}):
+        case("12.4 the whole gate applies the rule to the repository it judges",
+             differ(run(without(5), numbers=True)), (1, 2, [("five", "5", "4")] * 2))
+    case("12.4 a total that leaves out the rows already drawn as threads fails",
+         differ(count({}, open_rows_line=lambda gaps, shown, *a: real_line(
+             [e for e in gaps if e["num"] not in shown], shown, *a))),
+         (1, 2, [("two", "1", "2"), ("five", "4", "5")]))
+
+    def unlinked(result: tuple) -> tuple:
+        rc, fails, _text = result
+        return rc, [re.findall(r"node '(\w+)'", ln)[0] for ln in fails if "not a link to /features#goal-" in ln], len(fails)
+
+    every = (1, ["two", "five", "zero", "two", "five"], 5)      # three sections, then the two QUIET lines
+    home = lambda slug: f"/features#goal-{slug}"  # noqa: E731
+    shapes = (lambda slug, ln: ln, lambda slug, ln: f'<a href="/goals#goal-{slug}">{ln}</a>',
+              lambda slug, ln: f'{ln[:1]}<a href="{home(slug)}">{ln[1:]}</a>')
+    case("12.5 a number drawn with no link, linked elsewhere, or only partly inside its link fails",
+         [unlinked(count({}, _open_rows_html=lambda slug, ln, shape=shape:
+                         f'<p class="open-rows">{shape(slug, ln)}</p>' if ln else "")) for shape in shapes], [every] * 3)
+    gamma = {BACKLOG: backlog({**OPEN, 9: "gamma"}, {3: "alpha"})}
+    case("12.6 a section's zero line is compared as 0, and a QUIET node with no line is skipped only when it has no row",
+         (count({})[:2], differ(count(gamma, read_open_rows=before))),
+         ((0, []), (1, 2, [("zero", "0", "1"), ("zero", "nothing", "1")])))
+
+    def zeroed(root, nodes):
+        got = real_rows(root, nodes)
+        return {**got, "by_node": {k: v or [] for k, v in got["by_node"].items()}}
+
+    case("a 0 drawn for a node /features does not count fails: not counted is not zero",
+         differ(count({}, read_open_rows=zeroed)), (1, 1, [("bare", "0", "None")]))
+    case("a drawn line whose number cannot be read is CANNOT RUN, quoting it",
+         not_run(count({}, open_rows_line=lambda *a: "some open on /features"), "some open on /features"), NOT_RUN)
+    case("a drawn line under no node of the tree is CANNOT RUN",
+         not_run(count({}, _open_rows_html=lambda slug, ln: '<p class="open-rows">x: 1 row</p>' if ln else "",
+                       _goal_html=lambda *a, **k: ""), "no node"), NOT_RUN)
+    case("a backlog or a tree that cannot be read is CANNOT RUN, and so is goal-tree's own failed count",
+         (not_run(count({BACKLOG: None}), BACKLOG), not_run(count({BACKLOG: "# empty\n"}), "Items table"),
+          not_run(count({FEATURES: None}), FEATURES),
+          not_run(count({}, read_open_rows=lambda root, nodes: {"error": "boom"}), "boom")), (NOT_RUN,) * 4)
+
+    # `read_open_rows` rewritten to count for itself: the same rows, so only its source can say so.
+    OWN = ('''def read_open_rows(root, nodes):
+    """Counts exactly what open_rows_by_node counts."""
+    lines = (root / BACKLOG_REL).read_text(encoding="utf-8").splitlines()
+    return {"order": ["🟡"], "by_node": {n.slug: [
+        {"num": int(ln.split("|")[1]), "sev": "🟡"} for ln in lines if f"({n.areas[0]}) | open |" in ln]
+        if n.areas else None for n in nodes}}
+''')
+    source = pathlib.Path(gt.__file__).read_text(encoding="utf-8")
+    node = next(n for n in ast.parse(source).body if getattr(n, "name", "") == "read_open_rows")
+    cut = source.splitlines(keepends=True)
+    with tempfile.TemporaryDirectory() as td:
+        own, gone = pathlib.Path(td) / "own.py", pathlib.Path(td) / "gone.py"
+        own.write_text("".join([*cut[:node.lineno - 1], OWN, *cut[node.end_lineno:]]), encoding="utf-8")
+        gone.write_text("".join([*cut[:node.lineno - 1], *cut[node.end_lineno:]]), encoding="utf-8")
+        ns = dict(vars(gt))
+        exec(OWN, ns)  # noqa: S102 - the literal above
+        case("12.7 read_open_rows counting for itself fails though every number agrees",
+             found(count({}, read_open_rows=ns["read_open_rows"], __file__=str(own)),
+                   "read_open_rows", "does not call", "open_rows_by_node"), ONE)
+        case("12.7 a goal-tree.py that defines no read_open_rows is CANNOT RUN",
+             not_run(count({}, __file__=str(gone)), "read_open_rows"), NOT_RUN)
     rc, fails, text = run({})
+    case("12.8 without --built the last line names every generated page NOT CHECKED, and --base alone adds nothing else",
+         (rc, fails, [name in text.splitlines()[-1] for name in ("NOT CHECKED", "--built", *GENERATED, "--base")]),
+         (0, [], [True] * 6 + [False]))
+
+    # ── the real shape ──
+    rc, fails, text = run({}, site=SITE, numbers=True)
     case("11.11 the real repository's shape passes, a page typed after it was named -brief- included",
          (rc, fails, "NOT CHECKED" in text), (0, [], False))
     rc, fails, text = run(grown, base=None)
     case("without --base the SINCE rules are NOT CHECKED, and the last line says so",
          (rc, fails, "NOT CHECKED" in text.splitlines()[-1], LEGACY_REL in text.splitlines()[-1]), (0, [], True, True))
+    case("this checkout's own goal tree draws the numbers /features counts, through its function",
+         owned_number_problems(ROOT), [])
     ours = generated_types(ROOT)
     case("11.11 this checkout's own registry and registered runner pass, and are the four generated types",
          (registry_problems(page_markup.PAGE_TYPES, page_markup.HAND_TYPES, ours), sorted(ours)),
