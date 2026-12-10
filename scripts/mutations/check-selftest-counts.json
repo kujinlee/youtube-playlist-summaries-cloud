@@ -648,8 +648,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    threading.Thread(target=beat, daemon=True).start()\n",
-        ""
+        "    heart = threading.Thread(target=beat, daemon=True)\n",
+        "    heart = threading.Thread(target=done.wait, daemon=True)\n"
       ]
     ],
     "expect": [
@@ -726,8 +726,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    done.set()\n    return [outcomes",
-        "    return [outcomes"
+        "        done.set()\n        heart.join(HEARTBEAT_JOIN)\n",
+        "        pass\n"
       ]
     ],
     "expect": [
@@ -745,6 +745,71 @@
     ],
     "expect": [
       "a run shorter than one heartbeat prints no heartbeat line, and its heartbeat thread ENDS (backlog #802)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: the heartbeat is stopped only when no job raised past the pool",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    finally:   # whatever a job raised, SystemExit included\n",
+        "    except ArithmeticError:\n        raise\n    else:\n"
+      ]
+    ],
+    "expect": [
+      "a job that raises SystemExit still propagates it, and no heartbeat thread is left (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: the heartbeat is stopped but not joined, so its line can follow the report",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        heart.join(HEARTBEAT_JOIN)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "a heartbeat line being written when the last suite ends is finished BEFORE run_suites returns (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: the join has no bound, so a stuck stderr holds the run",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "(HEARTBEAT_JOIN)\n",
+        "()\n"
+      ]
+    ],
+    "expect": [
+      "⭐ a heartbeat STUCK writing does not hold run_suites: the join gives up (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: the join's bound is a suite's whole 600 s",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "HEARTBEAT_JOIN = 10.0\n",
+        "HEARTBEAT_JOIN = 600.0\n"
+      ]
+    ],
+    "expect": [
+      "the real join waits long enough for a slow write and far less than CI's step cap (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #802 r1: a suite named twice is run twice under one entry",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    if twice:   #",
+        "    if False:   #"
+      ]
+    ],
+    "expect": [
+      "a suite named TWICE is refused by name before any suite runs (backlog #802 r1)"
     ]
   }
 ]

@@ -100,7 +100,10 @@ whole run before it has a verdict. So every `HEARTBEAT` seconds one stderr line 
 flight, oldest first: `still running: check-x.py (212 s), check-y.py (3 s)`. In a killed log, the last
 such line names what was running then, and a suite that had already timed out is in the earlier
 lines, aged up to 600 s. A run shorter than one heartbeat prints none.
-⚠ STATED BOUND: a suite that starts after the last heartbeat before the kill is not named.
+⚠ STATED BOUNDS: a suite that starts after the last heartbeat before the kill is not named. If stderr's reader
+has GONE, a green run that printed a heartbeat exits 120 (Python's failed flush at exit): a false red, and CI
+sends both streams to one log. If stderr is FULL and never read, `run_suites` still returns after
+`HEARTBEAT_JOIN`, but the process does not end: Python's flush at exit waits for a reader.
 
 Usage:
     python3 scripts/check-selftest-counts.py                       # every pinned suite (CI)
@@ -108,7 +111,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 82 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 87 cases
 """
 from __future__ import annotations
 
@@ -579,6 +582,8 @@ def pool_size(requested: int | None, cpus: int | None) -> int:
 
 # One line per 30 s is about ten in CI's normal run (max 292 s over 159 jobs, `ci.yml`) and at most 30 under its cap.
 HEARTBEAT = 30.0
+# How long `run_suites` waits for a heartbeat line that is mid-write. Only a stderr that accepts nothing outlasts it.
+HEARTBEAT_JOIN = 10.0
 
 
 def still_running(started: dict[str, float], now: float) -> str:
@@ -598,7 +603,14 @@ def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]
     asks for it, so a dropped one would read as a suite with nothing wrong.
 
     ⚠ A HEARTBEAT, NOT A LINE AT COMPLETION (backlog #802): a suite killed with the run never completes.
-    It goes to stderr, which Python line-buffers even into a file, so a SIGKILL cannot lose a printed line."""
+    It goes to stderr, which Python line-buffers even into a file, so a SIGKILL cannot lose a printed line.
+    It is stopped and joined however the pool ends, so no line follows the report, unless a write is stuck for
+    longer than `HEARTBEAT_JOIN`: then `run_suites` returns anyway.
+
+    ⛔ A name given twice is refused: both outcomes would be one entry."""
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:   # `outcomes` and `started` are keyed by name
+        raise ValueError(f"run_suites: named more than once: {', '.join(twice)}")
     outcomes: dict[str, tuple[str, str] | None] = {}
     started: dict[str, float] = {}
     done = threading.Event()
@@ -614,17 +626,21 @@ def run_suites(names: list[str], job, jobs: int) -> list[tuple[str, str] | None]
         while not done.wait(HEARTBEAT):
             print(still_running(dict(started), time.monotonic()), file=sys.stderr)
 
-    threading.Thread(target=beat, daemon=True).start()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(timed, name): name for name in names}
-        for fut in concurrent.futures.as_completed(futures):
-            name = futures[fut]
-            try:
-                outcomes[name] = fut.result()
-            except Exception as exc:  # noqa: BLE001 — reported as CANNOT RUN, by name
-                outcomes[name] = ("cannot", f"{name}: the check itself crashed "
-                                            f"({type(exc).__name__}: {exc}). NOT CHECKED.")
-    done.set()
+    heart = threading.Thread(target=beat, daemon=True)
+    heart.start()
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            futures = {pool.submit(timed, name): name for name in names}
+            for fut in concurrent.futures.as_completed(futures):
+                name = futures[fut]
+                try:
+                    outcomes[name] = fut.result()
+                except Exception as exc:  # noqa: BLE001 — reported as CANNOT RUN, by name
+                    outcomes[name] = ("cannot", f"{name}: the check itself crashed "
+                                                f"({type(exc).__name__}: {exc}). NOT CHECKED.")
+    finally:   # whatever a job raised, SystemExit included
+        done.set()
+        heart.join(HEARTBEAT_JOIN)
     return [outcomes[name] for name in names]
 
 
@@ -1303,6 +1319,66 @@ def _self_test_body() -> int:
             time.sleep(0.02)
     check("a run shorter than one heartbeat prints no heartbeat line, and its heartbeat thread ENDS (backlog #802)",
           (quiet.getvalue(), threading.active_count() > threads), ("", False))
+
+    # ── #802 r1: the heartbeat ends WITH `run_suites`, however it ends ──
+    def exiting_job(name: str):
+        raise SystemExit(f"{name} left")
+
+    threads = threading.active_count()
+    try:
+        left = str(run_suites(["x"], exiting_job, 1))
+    except SystemExit as exc:
+        left = str(exc)
+    check("a job that raises SystemExit still propagates it, and no heartbeat thread is left (backlog #802 r1)",
+          (left, threading.active_count() - threads), ("x left", 0))
+
+    class HeldStderr(io.StringIO):
+        """A stderr whose heartbeat write is held until `let_go` is set, or for `hold` seconds."""
+        def __init__(self, hold: float):
+            super().__init__()
+            self.hold, self.writing, self.let_go = hold, threading.Event(), threading.Event()
+            self.released: bool | None = None   # None: still held. Else: was `let_go` set, or did `hold` run out?
+
+        def write(self, text: str) -> int:
+            if not self.writing.is_set():
+                self.writing.set()
+                self.released = self.let_go.wait(self.hold)
+            return super().write(text)
+
+    def held_run(hold: float, join: float) -> tuple[bool, bool | None, str]:
+        """A run whose job ends only once the heartbeat is INSIDE a write: (that happened, `released` and the text
+        at the moment `run_suites` returned). `let_go` is set only after it returned."""
+        err, saved = HeldStderr(hold), (HEARTBEAT, HEARTBEAT_JOIN)
+        before = threading.active_count()
+        globals()["HEARTBEAT"], globals()["HEARTBEAT_JOIN"] = 0.05, join
+        try:
+            with contextlib.redirect_stderr(err):
+                run_suites(["x"], lambda n: err.writing.wait(15) and None, 1)
+                seen = (err.writing.is_set(), err.released, err.getvalue()[:14])
+        finally:
+            globals()["HEARTBEAT"], globals()["HEARTBEAT_JOIN"] = saved
+            err.let_go.set()
+            until = time.monotonic() + 5
+            while threading.active_count() > before and time.monotonic() < until:
+                time.sleep(0.02)
+        return seen
+
+    # The write takes 1 s and the join may take 60, so load cannot redden this: only returning DURING the write can.
+    check("a heartbeat line being written when the last suite ends is finished BEFORE run_suites returns "
+          "(backlog #802 r1)", held_run(1, 60), (True, False, "still running:"))
+    # The write is stuck for 15 s and the join gives up after 0.2, so `released` is None: it was still stuck.
+    check("⭐ a heartbeat STUCK writing does not hold run_suites: the join gives up (backlog #802 r1)",
+          held_run(15, 0.2), (True, None, ""))
+    check("the real join waits long enough for a slow write and far less than CI's step cap (backlog #802 r1)",
+          5 <= HEARTBEAT_JOIN <= 60, True)
+
+    ran: list[str] = []
+    try:
+        twice = str(run_suites(["x", "y", "x"], ran.append, 2))
+    except ValueError as exc:
+        twice = str(exc)
+    check("a suite named TWICE is refused by name before any suite runs (backlog #802 r1)",
+          (twice, ran), ("run_suites: named more than once: x", []))
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
