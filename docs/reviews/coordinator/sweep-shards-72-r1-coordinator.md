@@ -13,10 +13,10 @@ halves:
   codex: ran
 findings:
   - {id: CL-L1, severity: Low, aim: deliverable, fix_induced: false, component: ci-durations, disposition: filed}
-  - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: shard-count, disposition: no_change}
-  - {id: CL-L3, severity: Low, aim: deliverable, fix_induced: false, component: mutation-label, disposition: no_change}
-  - {id: CL-L4, severity: Low, aim: deliverable, fix_induced: false, component: ci-comment, disposition: no_change}
-  - {id: X-L1, severity: Low, aim: deliverable, fix_induced: false, component: shard-count, disposition: no_change}
+  - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: shard-count, disposition: declined}
+  - {id: CL-L3, severity: Low, aim: deliverable, fix_induced: false, component: mutation-label, disposition: declined}
+  - {id: CL-L4, severity: Low, aim: deliverable, fix_induced: false, component: ci-comment, disposition: declined}
+  - {id: X-L1, severity: Low, aim: deliverable, fix_induced: false, component: shard-count, disposition: declined}
 ```
 
 The Claude review of head `1e93b480` found no BLOCKER, HIGH or MEDIUM, and no loosening (no mutation dropped, no

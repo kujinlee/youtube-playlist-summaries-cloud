@@ -9,7 +9,7 @@ halves:
   claude: ran
 findings:
   - {id: X-H1, severity: High, aim: deliverable, fix_induced: false, component: side-fragment, disposition: fixed}
-  - {id: X-M2, severity: Medium, aim: deliverable, fix_induced: false, component: mark, disposition: no_change}
+  - {id: X-M2, severity: Medium, aim: deliverable, fix_induced: false, component: mark, disposition: declined}
   - {id: CL-L1, severity: Low, aim: deliverable, fix_induced: false, component: mark, disposition: fixed}
   - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: false, component: backlog-row, disposition: fixed}
 ```
