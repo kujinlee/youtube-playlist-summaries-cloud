@@ -258,11 +258,16 @@ def main(argv: list[str] | None = None, root: pathlib.Path = ROOT) -> int:
 def self_test() -> int:
     """The suite, inside `fixture_git.isolated()`: it builds git repositories (backlog #373)."""
     import fixture_git
-    with fixture_git.isolated(), tempfile.TemporaryDirectory() as shelf:
-        return _self_test_body(shelf)
+    with fixture_git.isolated():
+        return _self_test_body()
 
 
-def _self_test_body(shelf: str) -> int:
+def _self_test_body() -> int:
+    with tempfile.TemporaryDirectory() as shelf:
+        return _cases(shelf)
+
+
+def _cases(shelf: str) -> int:
     """Every case. `shelf` is the empty directory the starting repositories are built in."""
     print("check-page-types --self-test")
     cases, failures = 0, 0
