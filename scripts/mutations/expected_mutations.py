@@ -2854,7 +2854,11 @@ EXPECTED_MUTATIONS = {
     # text, prefix matching outside --legacy-columns, a blank typed time silencing the other, a future End, a time
     # refused twice, a reversed transcript, an unparsable transcript timestamp, 02-29, the NOT RUN listing, and the
     # coordinator estimate counting a text message.
-    "scripts/check-spend-log.py": 19,
+    # ⟳ 2026-12-09 its round-2 fold: 25 (19 + 6) — a malformed transcript timestamp's value echoed, a non-UTF-8
+    # transcript refused with the codec's byte report, a typed Start allowed a day into the future (the 12-31 year
+    # choice), a dropped coordinator record not counted, all-dropped read as "no needle", and a non-UTF-8 session
+    # file crashing the estimate.
+    "scripts/check-spend-log.py": 25,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

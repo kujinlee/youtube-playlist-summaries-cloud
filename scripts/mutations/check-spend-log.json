@@ -207,5 +207,71 @@
       ]
     ],
     "expect": "the coordinator estimate sums spans of needle-naming tool calls under 5 minutes apart"
+  },
+  {
+    "name": "r2 X2-H1: an unparsable transcript timestamp's VALUE is echoed into the refusal",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "raise ValueError(f\"unparsable `timestamp` (record {n})\") from None",
+        "raise ValueError(f\"unparsable `timestamp` {ts!r} (record {n})\") from None"
+      ]
+    ],
+    "expect": "a malformed transcript timestamp is never echoed: the run and the field are named, not the value"
+  },
+  {
+    "name": "r2 X2-H1: a transcript that is not UTF-8 is refused with the codec's own report of the bytes",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "raise ValueError(f\"undecodable record (not UTF-8) (record {n})\") from None",
+        "raise"
+      ]
+    ],
+    "expect": "a malformed transcript timestamp is never echoed: the run and the field are named, not the value"
+  },
+  {
+    "name": "r2 X2-M2: a typed Start may fall up to a day after now, so a 12-31 crossing read on the next 12-31 takes the year ahead",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        if t <= now:\n            return t",
+        "        if t <= now + dt.timedelta(days=1):\n            return t"
+      ]
+    ],
+    "expect": "a 12-31 → 01-01 line read on the next 12-31 is the crossing just past, early or late that day"
+  },
+  {
+    "name": "r2 X2-M3: an attributed record with a bad timestamp is dropped without being counted",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "                    dropped += 1              # not placed, and COUNTED (r2 X2-M3)\n",
+        "                    pass\n"
+      ]
+    ],
+    "expect": "the coordinator estimate counts and prints dropped records; all dropped is NOT RUN, never 0"
+  },
+  {
+    "name": "r2 X2-M3: every attributed record dropped reads as no tool call naming a needle, not NOT RUN",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "            elif dropped:\n",
+        "            elif False:\n"
+      ]
+    ],
+    "expect": "the coordinator estimate counts and prints dropped records; all dropped is NOT RUN, never 0"
+  },
+  {
+    "name": "r2 X2-H1 sweep: a session file that is not UTF-8 crashes the coordinator estimate",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "with session_file.open(encoding=\"utf-8\", errors=\"replace\") as fh:",
+        "with session_file.open(encoding=\"utf-8\") as fh:"
+      ]
+    ],
+    "expect": "the coordinator estimate counts and prints dropped records; all dropped is NOT RUN, never 0"
   }
 ]

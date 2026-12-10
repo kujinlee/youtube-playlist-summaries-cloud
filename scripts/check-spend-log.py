@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade every run line of one spend-log section from the harness record it cites (explain wave 2, plan Task 4).
 
-    python3 scripts/check-spend-log.py --self-test  # 26 cases
+    python3 scripts/check-spend-log.py --self-test  # 29 cases
     python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)" [--transcripts DIR] [--verdicts DIR]
         [--spend-log FILE] [--sessions ID,ID] [--coordinator NEEDLE,NEEDLE] [--legacy-columns] [--no-descriptions]
 
@@ -26,7 +26,8 @@ that no line cites and whose first record falls inside the window of the lines' 
 and never changes the exit code. The coordinator row (spec §7 item 6) is an ESTIMATE, printed apart and never
 added to a row: a coordinating-session record counts when it is a tool call whose input names one of the
 `--coordinator` needles (the wave's slice branches or worktree paths); attributed records less than 5 minutes
-apart form one span; the row is the sum of spans. `gitBranch` is not read.
+apart form one span; the row is the sum of spans. An attributed record whose timestamp is missing, unparsable
+or zoneless is dropped and counted aloud; when all are dropped the row says NOT RUN. `gitBranch` is not read.
 
 `--legacy-columns` reads wave 1's table (`Run | Task | Kind … | Start | End | Minutes | Source`), which predates
 this design: its Source cell holds a transcript id TRUNCATED in the table, so a cite there is resolved to the
@@ -34,7 +35,9 @@ one transcript whose id it begins, labelled `legacy prefix`, and refused when it
 by the Task cell. It exists for the wave-1 dry run (`docs/marketplace/spend-log-wave-1-check.txt`).
 
 `--no-descriptions` withholds every `.meta.json` description, for output that is committed: the transcripts are
-private to the machine that ran the work, and no text of theirs enters the repository (ids and times do).
+private to the machine that ran the work, and no text of theirs enters the repository (ids and times do). A
+transcript value that will not parse is never printed, flag or no flag: the refusal names the run, the field and
+the record's line number (r2 X2-H1).
 
 EXIT CODES
 ----------
@@ -56,9 +59,9 @@ FAILS IF
 BOUNDS — what this does not prove: that every run of the wave is listed, or that a listed run is the wave's
 (both are the coordinator's declaration; the listing is the audit aid); that a span holds no idle time; that a
 committed verdict was not edited afterwards. Typed times are local clock times (`date '+%m-%d %H:%M'`) with no
-year: a Start takes the latest year that holds its date and puts it no later than a day after now (so `02-29`
-read in a non-leap year is the last leap year's); its End is read in the Start's year, or the next when a
-December Start has a January End. With no line carrying both typed times the unlisted listing says NOT RUN.
+year: a Start takes the latest year that holds its date and puts it no later than now (so `02-29` read in a
+non-leap year is the last leap year's); its End is read in the Start's year, or the next when a December Start
+has a January End, and is refused when later than a day after now (the day is slack for the End only). With no line carrying both typed times the unlisted listing says NOT RUN.
 """
 from __future__ import annotations
 
@@ -202,23 +205,25 @@ def _typed_fields(s: str) -> tuple[int, int, int, int, int]:
 
 def typed_time(s: str, now: dt.datetime) -> dt.datetime:
     """A typed `MM-DD HH:MM` (wave 1 may add ` (:SS)`) as a naive LOCAL time, in the latest year that holds the
-    date and puts it no later than a day after now (so `02-29` read in a non-leap year is the last leap year's);
-    ValueError when unparsable or no such date."""
+    date and puts it no later than now (so `02-29` read in a non-leap year is the last leap year's); ValueError
+    when unparsable or no such date. ⛔ r2 X2-M2: NOW, not a day after it — a Start is typed when its run begins,
+    so it is never in the future; with a day's slack a 12-31 23:50 Start read on the next 12-31 took the year
+    ahead, and its 01-01 End was then refused (read at 00:00) or the run placed a year late (read at 23:00)."""
     mo, d, h, mi, sec = _typed_fields(s)
     for year in range(now.year, now.year - 9, -1):
         try:
             t = dt.datetime(year, mo, d, h, mi, sec)
         except ValueError:
             continue
-        if t <= now + dt.timedelta(days=1):
+        if t <= now:
             return t
     raise ValueError(f"unparsable time {s!r} (no such date)")
 
 
 def typed_span(run: Run, now: dt.datetime) -> tuple[dt.datetime, dt.datetime] | None:
     """The line's typed (start, end), local and naive; None when either is blank. Start and End are each parsed
-    on their own, so a blank one never silences the other. The End is read in the Start's year (the next one
-    when a December Start has a January End). ValueError, ONE per line naming every fault, on a bad time, an End
+    on their own, so a blank one never silences the other. The Start takes the latest year that puts it no later
+    than now; the End is read in the Start's year (the next one when a December Start has a January End). ValueError, ONE per line naming every fault, on a bad time, an End
     before its Start, or an End later than a day after now."""
     faults, a, end = [], None, None
     for label, s in (("Start", run.start), ("End", run.end)):
@@ -267,10 +272,16 @@ def transcript_index(transcripts: pathlib.Path) -> dict[str, list[pathlib.Path]]
 
 def transcript_span(path: pathlib.Path) -> tuple[dt.datetime, dt.datetime] | None:
     """First and last `timestamp` of the transcript's records, in file order (UTC); None when it holds none.
-    ValueError when a timestamp does not parse or carries no zone."""
+    ValueError when a timestamp does not parse or carries no zone, or the file is not UTF-8. ⛔ r2 X2-H1: the
+    message names the FIELD and the record's line number, never the value — a transcript is private, and its
+    text must not reach output that is committed (nor does the codec's report of the bytes it choked on)."""
     first = last = None
-    with path.open(encoding="utf-8") as fh:
-        for ln in fh:
+    with path.open("rb") as fh:
+        for n, raw in enumerate(fh, 1):
+            try:
+                ln = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                raise ValueError(f"undecodable record (not UTF-8) (record {n})") from None
             if not ln.strip():
                 continue
             try:
@@ -282,9 +293,9 @@ def transcript_span(path: pathlib.Path) -> tuple[dt.datetime, dt.datetime] | Non
                 try:
                     t = _ts(ts)
                 except ValueError:
-                    raise ValueError(f"unparsable timestamp {ts!r}") from None
+                    raise ValueError(f"unparsable `timestamp` (record {n})") from None
                 if t.tzinfo is None:
-                    raise ValueError(f"unparsable timestamp {ts!r} (no zone)")
+                    raise ValueError(f"unparsable `timestamp` (record {n}: no zone)")
                 first = first or t
                 last = t
     return (first, last) if first else None
@@ -442,18 +453,23 @@ def unlisted(runs: list[Run], sessions: list[str], transcripts: pathlib.Path, *,
     return out
 
 
-def coordinator_minutes(session_file: pathlib.Path, worktrees: set[str]) -> int | None:
+def coordinator_minutes(session_file: pathlib.Path, worktrees: set[str]) -> tuple[int | None, int, int]:
     """Minutes of the coordinating session attributed to the wave (an ESTIMATE): tool-call records whose input
     names a needle; consecutive attributed records less than 5 minutes apart form one span; the sum of spans.
-    None when no record is attributed."""
+    Returns (minutes, placed, dropped): minutes is None when no attributed record could be placed. ⛔ r2 X2-M3:
+    an attributed record whose timestamp is missing, unparsable or zoneless is DROPPED and COUNTED, never lost in
+    silence — the caller prints the count, and says NOT RUN when every attributed record was dropped."""
     times: list[dt.datetime] = []
-    with session_file.open(encoding="utf-8") as fh:
+    dropped = 0
+    # errors="replace": a byte that is not UTF-8 must not crash the estimate with a traceback quoting it (r2
+    # X2-H1's sweep); the record it sits in still parses, or is skipped like any other unparsable line.
+    with session_file.open(encoding="utf-8", errors="replace") as fh:
         for ln in fh:
             try:
                 rec = json.loads(ln)
             except json.JSONDecodeError:
                 continue
-            if not isinstance(rec, dict) or rec.get("type") != "assistant" or "timestamp" not in rec:
+            if not isinstance(rec, dict) or rec.get("type") != "assistant":
                 continue
             content = (rec.get("message") or {}).get("content")
             if not isinstance(content, list):
@@ -463,12 +479,14 @@ def coordinator_minutes(session_file: pathlib.Path, worktrees: set[str]) -> int 
             if any(n in text for text in calls for n in worktrees):
                 try:
                     t = _ts(rec["timestamp"])
-                except (TypeError, ValueError, AttributeError):
-                    continue                  # an estimate: a record whose time does not parse is not placed
-                if t.tzinfo is not None:
-                    times.append(t)
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    t = None
+                if t is None or t.tzinfo is None:
+                    dropped += 1              # not placed, and COUNTED (r2 X2-M3)
+                    continue
+                times.append(t)
     if not times:
-        return None
+        return None, 0, dropped
     times.sort()
     total = dt.timedelta()
     start = prev = times[0]
@@ -478,7 +496,7 @@ def coordinator_minutes(session_file: pathlib.Path, worktrees: set[str]) -> int 
             start = t
         prev = t
     total += prev - start
-    return round(total.total_seconds() / 60)
+    return round(total.total_seconds() / 60), len(times), dropped
 
 
 # ── the command ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -551,10 +569,18 @@ def check(text: str, section: str, transcripts: pathlib.Path, verdicts: pathlib.
         print("\ncoordinator row (estimated, never added to a ratio):")
         for sid in sess:
             f = transcripts / f"{sid}.jsonl"
-            got = coordinator_minutes(f, needles) if f.is_file() else None
-            print(f"  {sid[:8]}: " + (f"{got} min attributed" if got is not None else
-                                       "not recorded — no tool call in it names a needle" if f.is_file() else
-                                       "not recorded — its transcript is absent"))
+            if not f.is_file():
+                print(f"  {sid[:8]}: not recorded — its transcript is absent")
+                continue
+            got, placed, dropped = coordinator_minutes(f, needles)
+            if got is not None:
+                print(f"  {sid[:8]}: {got} min attributed, from {placed} attributed records; {dropped} dropped "
+                      f"(timestamp missing, unparsable or zoneless — not placed)")
+            elif dropped:
+                print(f"  {sid[:8]}: estimate NOT RUN — all {dropped} attributed records have a missing, "
+                      f"unparsable or zoneless timestamp, so none could be placed")
+            else:
+                print(f"  {sid[:8]}: not recorded — no tool call in it names a needle")
 
     for e in errors:
         print(f"REFUSED: {e}")
@@ -833,9 +859,9 @@ def _self_test_body() -> int:
                        needles={"worktrees/wave-x-s1", "wave-x-s2"})
         return (coordinator_minutes(f, {"worktrees/wave-x-s1", "wave-x-s2"}),
                 coordinator_minutes(f, {"never-named"}), coordinator_minutes(empty, {"wave-x-s2"}),
-                rc, f"{SID[:8]}: 8 min attributed" in out, f"{absent[:8]}: not recorded — its transcript is absent" in out)
+                rc, f"{SID[:8]}: 8 min attributed, from 5 attributed records; 0 dropped" in out, f"{absent[:8]}: not recorded — its transcript is absent" in out)
     check_case("the coordinator estimate sums spans of needle-naming tool calls under 5 minutes apart",
-               safe(c14), (8, None, None, 0, True, True))
+               safe(c14), ((8, 5, 0), (None, 0, 0), (None, 0, 0), 0, True, True))
 
     # 15 — legacy columns: a truncated transcript id resolves to the one transcript it begins (measured,
     # labelled); one beginning two is refused; a Codex session cite is reconstructed from the typed times.
@@ -976,8 +1002,9 @@ def _self_test_body() -> int:
         rc, out = _run(line("garbled", "bad"), world=w)
         rc_n, out_n = _run(line("zoneless", "naive"), world=w)
         rc_leap, out_leap = _run(line("leap", "zzz9", "02-29 10:00", "02-29 10:30"), world=w)
-        return (rc, "(garbled): transcript agent-bad has an unparsable timestamp" in out, _any_measured(out),
-                rc_n, "(zoneless): transcript agent-naive has an unparsable timestamp" in out_n,
+        return (rc, "(garbled): transcript agent-bad has an unparsable `timestamp` (record 1)" in out,
+                _any_measured(out),
+                rc_n, "(zoneless): transcript agent-naive has an unparsable `timestamp` (record 1: no zone)" in out_n,
                 rc_leap, "reconstructed    30.0 min" in out_leap)
     check_case("an unparsable transcript timestamp is a named refusal; 02-29 resolves to a leap year",
                safe(c25), (1, True, False, 1, True, 0, True))
@@ -992,6 +1019,85 @@ def _self_test_body() -> int:
         rc, out = _run(line("untimed", "m26", "", ""), world=w, sessions_line=f"`{SID}`")
         return rc, "listing NOT RUN" in out, "(a listing, not a check): 0" in out
     check_case("with no typed window the unlisted listing says NOT RUN, never 0", safe(c26), (0, True, False))
+
+    # 27 — r2 X2-H1: a malformed transcript timestamp is NEVER echoed — not in the refusal, the reconstructed
+    # source, or the unlisted listing, on stdout or stderr, with or without --no-descriptions; the run and the
+    # field are named. A transcript that is not UTF-8 is refused the same way, without the codec's byte report.
+    def c27():
+        w = world()
+        p = w / "projects"
+        secret = "PRIVATE TRANSCRIPT CONTENT"
+        _transcript(p, SID, "leak", [secret, "2031-06-01T10:00:00Z"], "l")
+        _transcript(p, SID, "stray", [secret], "s")                       # uncited: the unlisted path
+        d = p / SID / "subagents"
+        (d / "agent-bin.jsonl").write_bytes(b'{"timestamp": "2031-06-01T10:00:00Z", "x": "\xff' + secret.encode()
+                                            + b'"}\n')
+        log = w / "spend-log.md"
+        log.write_text(f"# log\n\n## Wave T\n\nCoordinating sessions: `{SID}`\n\n{HEADER}"
+                       f"{line('leaky', 'leak')}{line('binary', 'bin', '06-02 10:00', '06-02 10:20')}\n## Next\n",
+                       encoding="utf-8")
+        outs = []
+        for extra in ([], ["--no-descriptions"]):
+            so, se = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(so), contextlib.redirect_stderr(se):
+                rc = main(["--wave", "Wave T", "--spend-log", str(log), "--transcripts", str(p),
+                           "--verdicts", str(w / "verdicts")] + extra)
+            outs.append((rc, so.getvalue() + se.getvalue()))
+        both = "".join(o for _, o in outs)
+        return ([rc for rc, _ in outs], secret in both, "PRIVATE" in both, "0xff" in both or "codec" in both,
+                "(leaky): transcript agent-leak has an unparsable `timestamp` (record 1)" in outs[1][1],
+                "(binary): transcript agent-bin has an undecodable record (not UTF-8)" in outs[1][1],
+                "agent-stray  unparsable `timestamp` (record 1)" in outs[1][1])
+    check_case("a malformed transcript timestamp is never echoed: the run and the field are named, not the value",
+               safe(c27), ([1, 1], False, False, False, True, True, True))
+
+    # 28 — r2 X2-M2: a 12-31 → 01-01 line read on 12-31 of the FOLLOWING year is last year's crossing, at the
+    # start of that day and late in it, never refused and never placed a year late. Control: a line typed earlier
+    # the same 12-31 is this year's.
+    def c28():
+        ny = Run(9, "new year", "1", "build", "", "12-31 23:50", "01-01 00:10", "R")
+        today = Run(9, "today", "1", "build", "", "12-31 10:00", "12-31 10:30", "R")
+        got = []
+        for now in (dt.datetime(2032, 12, 31, 0, 0), dt.datetime(2032, 12, 31, 23, 0)):
+            got.append(typed_span(ny, now) == (dt.datetime(2031, 12, 31, 23, 50), dt.datetime(2032, 1, 1, 0, 10)))
+        got.append(typed_span(today, dt.datetime(2032, 12, 31, 23, 0))[0].year)
+        w = world()
+        rc, out = _run(line("new year", "zzz9", "12-31 23:50", "01-01 00:10"), world=w,
+                       now=dt.datetime(2032, 12, 31, 0, 0))
+        return got, rc, "reconstructed    20.0 min" in out
+    check_case("a 12-31 → 01-01 line read on the next 12-31 is the crossing just past, early or late that day",
+               safe(c28), ([True, True, 2032], 0, True))
+
+    # 29 — r2 X2-M3: the coordinator estimate never drops a record in silence. An attributed tool call whose
+    # timestamp is unparsable, zoneless or missing is COUNTED and printed as dropped; when every attributed
+    # record is dropped the estimate says it did NOT RUN — never 0, never "no tool call names a needle".
+    def c29():
+        w = world()
+        p = w / "projects"
+
+        def call(ts):
+            rec = {"type": "assistant", "message": {"content": [{"type": "tool_use",
+                                                                 "input": {"command": "cd worktrees/wave-x-s1"}}]}}
+            if ts is not None:
+                rec["timestamp"] = ts
+            return json.dumps(rec) + "\n"
+        mixed = p / f"{SID}.jsonl"
+        mixed.write_text(call("2031-06-01T10:00:00Z") + call("garbage") + call("2031-06-01T10:02:00Z")
+                         + call("2031-06-01T10:03:00") + call(None))
+        bad = SID.replace("5", "7")
+        (p / f"{bad}.jsonl").write_text(call("garbage") + call("2031-06-01T10:03:00"))
+        binary = w / "binary.jsonl"
+        binary.write_bytes(b"\xff\n" + call("2031-06-01T10:00:00Z").encode())
+        rc, out = _run(line("x", "zzz9"), world=w, sessions_line=f"`{SID}`, `{bad}`",
+                       needles={"worktrees/wave-x-s1"})
+        return (coordinator_minutes(mixed, {"worktrees/wave-x-s1"}),
+                coordinator_minutes(p / f"{bad}.jsonl", {"worktrees/wave-x-s1"}), rc,
+                f"{SID[:8]}: 2 min attributed, from 2 attributed records; 3 dropped" in out,
+                f"{bad[:8]}: estimate NOT RUN — all 2 attributed records" in out,
+                f"{bad[:8]}: not recorded — no tool call" in out, f"{bad[:8]}: 0 min" in out,
+                coordinator_minutes(binary, {"worktrees/wave-x-s1"}))
+    check_case("the coordinator estimate counts and prints dropped records; all dropped is NOT RUN, never 0",
+               safe(c29), ((2, 2, 3), (None, 0, 2), 0, True, True, False, False, (0, 1, 0)))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
