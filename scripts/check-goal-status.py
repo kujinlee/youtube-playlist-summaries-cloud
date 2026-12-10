@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 73 cases
+    python3 scripts/check-goal-status.py --self-test  # 74 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -1083,6 +1083,11 @@ def _self_test_body() -> int:
           [parse_status(f"# X\n\nIntro text{x}**Status:** ✅ shipped\n")[0] for x in _sep],
           _ap("**Status:** ✅ APPROVED by the owner 2026-12-03\r\n"), head_lines("a\r\nb\u2028c\rd\n", 5)),
          ([None] * 8, [None] * 8, [None] * 8, "2026-12-03", ["a", "b\u2028c", "d", ""]))
+    case("9.12f: `head_lines` keeps exactly the first `n` lines — one text at two bounds, and a Status line one past "
+         "the bound is outside it",
+         (head_lines("one\ntwo\r\nthree\rfour", 1), head_lines("one\ntwo\r\nthree\rfour", 3),
+          head_lines("# X\n\n**Status:** ✅ shipped\n", 2)),
+         (["one"], ["one", "two", "three"], ["# X", ""]))
     _next = "# X\n\n**Status:**\n✅ APPROVED by the owner 2026-12-03\n"
     _next2 = "# X\n\n**Status:**  \n\n🟠 current — APPROVED by the owner 2026-12-03\n"
     case("9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is "
