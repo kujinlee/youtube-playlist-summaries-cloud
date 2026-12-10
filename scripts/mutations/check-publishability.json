@@ -928,8 +928,8 @@
   "file": "scripts/check-publishability.py",
   "edits": [
    [
-    "if ln.strip() and not ln.startswith(\"#\"))",
-    "if ln.strip())"
+    "return bool(line.strip()) and not line.startswith(\"#\")",
+    "return bool(line.strip())"
    ]
   ],
   "expect": "...and so is one that is absent, or that names no tool"
@@ -2567,7 +2567,7 @@
   "file": "scripts/check-publishability.py",
   "edits": [
    [
-    "render(report) + age_lines(report[\"tool_list\"], why)",
+    "render(report) + age_lines(report[\"tool_list\"], unread or why)",
     "render(report)"
    ]
   ],
@@ -2578,8 +2578,8 @@
   "file": "scripts/check-publishability.py",
   "edits": [
    [
-    "tool_list_age(listed_version(root), installed)",
-    "tool_list_age(listed_version(), installed)"
+    "= listed_version(root), installed_claude()",
+    "= listed_version(), installed_claude()"
    ]
   ],
   "expect": "CLI: a tool list from the installed claude version prints no warning, and the report says current"
@@ -2655,8 +2655,8 @@
   "file": "scripts/check-publishability.py",
   "edits": [
    [
-    "    except FileNotFoundError:\n        return \"\", \"there is no `claude`",
-    "    except ZeroDivisionError:\n        return \"\", \"there is no `claude`"
+    "    except FileNotFoundError:\n        return \"\", \"no `claude`",
+    "    except ZeroDivisionError:\n        return \"\", \"no `claude`"
    ]
   ],
   "expect": "asking claude: its output on rc 0, and no output but a reason when it is absent or fails"
@@ -2682,5 +2682,104 @@
    ]
   ],
   "expect": "asking claude: one that does not answer is given up at the limit, even when its child holds the output"
+ },
+ {
+  "name": "tool list age (backlog #895): the first of several version lines counts",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "    if len(at) != 1:",
+    "    if not at:"
+   ]
+  ],
+  "expect": "CLI: a tool list with two version headers, agreeing or not, or one below the first name, is NOT CHECKED with that reason, rc 0"
+ },
+ {
+  "name": "tool list age (backlog #895): a header below the first name counts",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "if header is None or any(_names_a_tool(ln) for ln in lines[:at[0]]):",
+    "if header is None:"
+   ]
+  ],
+  "expect": "CLI: a tool list with two version headers, agreeing or not, or one below the first name, is NOT CHECKED with that reason, rc 0"
+ },
+ {
+  "name": "tool list age (backlog #895): a version line that is not a comment counts",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "re.match(r\"#[ \\t]*claude --version:",
+    "re.match(r\"#?[ \\t]*claude --version:"
+   ]
+  ],
+  "expect": "the version header: one, on one line, above the first name, with notes and blank lines allowed"
+ },
+ {
+  "name": "tool list age (backlog #895): the reason the header does not count is lost",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "unread or why",
+    "why"
+   ]
+  ],
+  "expect": "CLI: a tool list with two version headers, agreeing or not, or one below the first name, is NOT CHECKED with that reason, rc 0"
+ },
+ {
+  "name": "tool list age (backlog #895): a second version line in another spelling is not seen",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "re.compile(r\"claude\\s+--version\\s*:\", re.I)",
+    "re.compile(r\"^#[ \\t]*claude --version:\")"
+   ]
+  ],
+  "expect": "the version header: a second version line in another spelling, or not a comment, still makes two"
+ },
+ {
+  "name": "tool list age (backlog #895): a version's suffix has no length limit",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "[0-9A-Za-z.+-]{1,64}",
+    "[0-9A-Za-z.+-]+"
+   ]
+  ],
+  "expect": "a version: each number has at most 9 digits and the suffix at most 64 characters"
+ },
+ {
+  "name": "tool list age (backlog #895): a version's first number has no length limit",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "r\"([0-9]{1,9}(?:",
+    "r\"([0-9]+(?:"
+   ]
+  ],
+  "expect": "a version: each number has at most 9 digits and the suffix at most 64 characters"
+ },
+ {
+  "name": "tool list age (backlog #895): a version's later numbers have no length limit",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "(?:\\.[0-9]{1,9}){2}",
+    "(?:\\.[0-9]+){2}"
+   ]
+  ],
+  "expect": "a version: each number has at most 9 digits and the suffix at most 64 characters"
+ },
+ {
+  "name": "tool list age (backlog #895): a claude whose interpreter is missing is said to be absent",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "\"no `claude` on PATH could be started (it, or the interpreter it names, is missing)\"\n    except",
+    "\"there is no `claude` on PATH\"\n    except"
+   ]
+  ],
+  "expect": "asking claude: one whose interpreter is missing is not said to be absent"
  }
 ]
