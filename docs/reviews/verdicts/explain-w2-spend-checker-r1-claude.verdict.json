@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/explain-w2-spend-checker-r1-claude.md": "100644 c1933df6626e3fc066e55c4a61fb1812ffbc5d60",
+    "docs/reviews/codex/explain-w2-spend-checker-r1-codex.md": "100644 a8098f6ef4b4135c1fc82b4b4d876cd80c65b190",
+    "docs/reviews/verdicts/explain-w2-spend-checker-r1-codex.verdict.json": "100644 7d94dc15caa8fe2c72d64cd743a4cddc20865c71"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c36a0a1b776eb94cb2fb12f9218c7a6fb00c39ee",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 14180 chars, names c36a0a1b776e",
+  "refused": false,
+  "review": "explain-w2-spend-checker-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-spend-checker",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

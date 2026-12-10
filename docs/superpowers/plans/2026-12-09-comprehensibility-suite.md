@@ -568,6 +568,10 @@ Raised by the owner 2026-12-09: an approved walkthrough carried no banner and it
 two approved walkthroughs were answered again a week later. The state has ONE source, the walked document's
 `**Status:**` paragraph, read when the page is viewed.
 
+⟳ 2026-12-09 (land-1209b): the Status grammar this task consumes and adds (`STATUS_LINE`, `HEAD_LINES`, `parse_status`,
+`NEGATED`, `APPROVAL`, `approval`), with its cases and mutations, now lives in `scripts/page_markup.py`;
+`check-goal-status.py` imports it back. The server ships in `explain-wave-1`, which does not ship that guard.
+
 **Files:**
 - Modify: `scripts/check-goal-status.py` (the approval reader, beside `parse_status`), its manifest and pin
 - Modify: `scripts/explainer-serve.py` (a `/_approval` route beside `/_stale`; `approval_verdict`; the injected

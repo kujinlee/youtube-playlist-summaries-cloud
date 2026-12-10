@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 54 cases
+    python3 scripts/check-goal-status.py --self-test  # 35 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -34,6 +34,8 @@ status is DECLARED, and this guard is what stops a declaration from being option
 same day: 46% coverage, and of those 92 the leading token was unparseable on 64. The values in use
 were `CONVERGED`, `HIGH`, `APPROVED`, `DRAFT`, `BOTH`, `GATED` — six vocabularies, no taxonomy. So
 this grammar is additive and narrow: it reads a MARKER, and prose may follow it freely.
+⟳ 2026-12-09: the grammar itself (`parse_status`, `approval` and their constants) is defined in
+`scripts/page_markup.py` and imported here; this guard owns which documents MUST declare a status.
 
 THE VOCABULARY IS REUSED, NOT INVENTED (the owner's choice, 2026-10-21)
 ----------------------------------------------------------------------
@@ -75,9 +77,17 @@ deliberate act with a visible diff rather than a 106-file backfill nobody review
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+# ⟳ 2026-12-09: THE STATUS GRAMMAR LIVES IN `page_markup`, and these are its objects, not copies. `explainer-serve.py`
+# reads a walked document's Status, and it ships in the explain-wave-1 package, where this guard does not; the
+# renderer both import is shipped. Every name stays readable here: goal-tree and gen-goals-page read them through
+# this module. The self-test refuses a second definition of any of them in this file.
+from page_markup import (  # noqa: E402,F401
+    ALIVE_WORDS, APPROVAL, EMPHASIS, HEAD_LINES, NEG_PUNCT, NEGATED, NEGATED_MORE, STATES, STATUS_LINE,
+    approval, head_lines, negated, parse_status)
 
 REPO = Path(__file__).resolve().parent.parent
 SUBDIRS = ("superpowers/specs", "superpowers/plans")
@@ -130,80 +140,6 @@ def stale_exemptions(unarmed: tuple[str, ...], slugs: set[str]) -> list[str]:
     return [f"  ✗ `{u}` is in UNARMED but is no current node slug of docs/features.md — a stale "
             f"exemption: rename it to the node's current slug, or drop it"
             for u in unarmed if u not in slugs]
-
-
-# marker -> state. ORDER IS THE READING ORDER on the page's legend, cheapest claim first.
-# ⚠ `⏸️` is the EMOJI PRESENTATION SEQUENCE (U+23F8 U+FE0F). A document written with the bare
-# U+23F8 must parse too — they are indistinguishable to a reader and the variation selector is
-# invisible in an editor, so refusing one would be a trap rather than a rule.
-STATES = {
-    "✅": "shipped",
-    "🟠": "current",
-    "⏸": "parked",
-    "⛔": "obsolete",
-}
-# `needs-you` shares 🟠 with `current` because both are ALIVE; the word is what distinguishes them,
-# and the word is required when the marker is 🟠.
-ALIVE_WORDS = ("current", "needs-you")
-
-STATUS_LINE = re.compile(r"^\*\*Status:\*\*\s*(.+)$", re.M)
-# comprehensibility-suite Task 4 (R1-CL-M5): what NEGATES a recording word written right before it — `not`/`never`,
-# optionally `yet`. MOVED here verbatim from goal-tree (backlog #496 clause 1, `settled_in_prose`), which now reads
-# THIS object, so the goal tree and the walkthrough banner (Task 9's `approval`) cannot disagree about negation.
-NEGATED = re.compile(r"\b(?:not|never)(?:\s+yet)?\s*$", re.I)
-# The `Anchor:` slugs are NOT read here: `check-anchors.anchor_claims` is their one tokenizer (r1
-# MINOR-4; backlog #731). This bounds STATUS only.
-HEAD_LINES = 18
-
-
-def _norm(marker: str) -> str:
-    """PURE. A marker with its variation selector stripped, so ⏸️ and ⏸ are one marker."""
-    return marker.replace("️", "")
-
-
-def parse_status(text: str) -> tuple[str | None, str | None]:
-    """PURE. (state, None) for a well-formed declaration, else (None, why-not).
-
-    ⛔ THIS FUNCTION IS THE GRAMMAR AND IS IMPORTED BY `gen-goals-page.py` RATHER THAN RESTATED
-    THERE. A second copy of a parser is this repository's most-measured defect (17 recorded
-    instances, `check-vocabulary-collisions.py`), and the page and the guard disagreeing about what
-    a status IS would mean the gate passes documents the page cannot render — which is the exact
-    shape of the `NO-REVIEW:` heading defect from earlier the same day, where a declaration was
-    valid to a human and invisible to its parser.
-
-    ⚠ ONLY THE FIRST `HEAD_LINES` ARE SEARCHED, for the same reason `check-anchors.py` bounds its
-    own window: a status that can hide anywhere in a 900-line design document is one a reader does
-    not find, and the point of this feature is a reader finding it.
-
-    A missing line is (None, None) — ABSENT, not malformed. The caller decides whether absence is a
-    failure, because that depends on whether the anchor is armed; a parser that also judged would
-    be a parser whose refusal nobody can read.
-    """
-    head = "\n".join(text.splitlines()[:HEAD_LINES])
-    m = STATUS_LINE.search(head)
-    if not m:
-        return None, None
-    rest = m.group(1).strip()
-    if not rest:
-        return None, "`**Status:**` is empty — declare one of " + ", ".join(
-            f"{k} {v}" for k, v in STATES.items())
-    marker = _norm(rest[0])
-    if marker not in STATES:
-        return None, (f"`**Status:**` starts with {rest[0]!r}, which is not a status marker. "
-                      f"Use one of: " + ", ".join(f"{k} {v}" for k, v in STATES.items()))
-    state = STATES[marker]
-    if marker == "🟠":
-        # ⭐ THE WORD IS LOAD-BEARING HERE AND NOWHERE ELSE. `current` and `needs-you` share a
-        # marker because both are alive; collapsing them loses the one state the page exists to
-        # surface, so when the marker is ambiguous the word is required.
-        words = _norm(rest[1:]).strip().lower()
-        # ⛔ A WHOLE token (R1-CX-M1): no word character or hyphen may follow, or `needs-youish` reads as needs-you.
-        hit = next((w for w in ALIVE_WORDS if re.match(re.escape(w) + r"(?![\w-])", words)), None)
-        if hit is None:
-            return None, (f"🟠 is ambiguous on its own — follow it with {' or '.join(ALIVE_WORDS)}"
-                          f" ('needs-you' when a DECISION waits on the human)")
-        state = hit
-    return state, None
 
 
 def living_documents(repo: Path | None = None) -> list[dict]:
@@ -647,68 +583,6 @@ def _self_test_body() -> int:
          (["  ✗ `dev-speed` is in UNARMED but is no current node slug of docs/features.md — a stale "
            "exemption: rename it to the node's current slug, or drop it"], [], 1, True))
 
-    # ── the grammar ──────────────────────────────────────────────────────────────────────────
-    case("a shipped declaration parses", parse_status("**Status:** ✅ shipped"), ("shipped", None))
-    case("an obsolete declaration parses",
-         parse_status("**Status:** ⛔ obsolete — the thread, not the question"), ("obsolete", None))
-    case("a parked declaration parses",
-         parse_status("**Status:** ⏸️ parked behind backlog #117"), ("parked", None))
-    # ⚠ THE VARIATION SELECTOR IS INVISIBLE IN AN EDITOR, so both spellings must parse or the rule
-    # becomes a trap. U+23F8 bare and U+23F8+U+FE0F are the same character to a reader.
-    case("...and the BARE pause marker parses identically, selector or not",
-         (parse_status("**Status:** ⏸ parked")[0], parse_status("**Status:** ⏸️ parked")[0]),
-         ("parked", "parked"))
-    # ⛔⛔ THE CASE ABOVE PASSED FOR AN AMBIENT REASON AND A MUTATION PROVED IT. `rest[0]` is ONE
-    # character, so a selector is never part of the marker — `_norm` is a no-op there and both
-    # spellings parsed with it REMOVED. Where it is load-bearing is the WORD after an alive
-    # marker: `🟠️ needs-you` leaves the selector glued to the front of `needs-you`, which then
-    # matches nothing. This is the input that actually exercises it.
-    case("⭐ a selector after the ALIVE marker is stripped, which is where _norm is load-bearing",
-         parse_status("**Status:** 🟠️ needs-you — a decision waits"), ("needs-you", None))
-    case("a current declaration parses", parse_status("**Status:** 🟠 current"), ("current", None))
-    case("⭐ needs-you is its OWN state, not a synonym for current",
-         parse_status("**Status:** 🟠 needs-you — one yes/no"), ("needs-you", None))
-    # ⛔ THE DISCRIMINATING NEGATIVE. Without it this is indistinguishable from accepting any 🟠.
-    case("⛔ ...so a bare 🟠 is REFUSED, because it cannot say which of the two it is",
-         parse_status("**Status:** 🟠 alive and well")[1],
-         "🟠 is ambiguous on its own — follow it with current or needs-you "
-         "('needs-you' when a DECISION waits on the human)")
-    # ⛔ comp-suite S2 R1-CX-M1: the alive word is a WHOLE token. `startswith` read `needs-youish` as needs-you (and
-    # `currently` as current), so a different word landed in NEEDS YOU. The class is every ALIVE_WORDS entry.
-    case("⛔ a word that only BEGINS with an alive word is refused, never read as it (R1-CX-M1)",
-         [parse_status(f"**Status:** 🟠 {w}")[0]
-          for w in ("needs-youish", "needs-yours", "needs-you_x", "currently", "current-ish", "current2")],
-         [None] * 6)
-    case("...while the whole word with punctuation or prose after it still parses (the identity half)",
-         [parse_status(f"**Status:** 🟠 {w}")[0]
-          for w in ("needs-you", "needs-you.", "needs-you: one", "needs-you—x", "current", "current,", "current — x")],
-         ["needs-you"] * 4 + ["current"] * 3)
-    case("an absent line is ABSENT, not malformed — the caller judges",
-         parse_status("# T\n\nno status here"), (None, None))
-    case("an empty declaration is malformed and names the vocabulary",
-         "is empty" in (parse_status("**Status:**   ")[1] or ""), True)
-    case("a non-marker first character is refused by its own repr",
-         "starts with 'D'" in (parse_status("**Status:** DRAFT")[1] or ""), True)
-    # ⚠ MEASURED: 6 vocabularies were already in use (CONVERGED/HIGH/APPROVED/DRAFT/BOTH/GATED).
-    # Each must be REFUSED rather than guessed at, or the page renders a word it cannot map.
-    case("...and every vocabulary already in the corpus is refused rather than guessed",
-         [parse_status(f"**Status:** {w}")[0]
-          for w in ("CONVERGED", "HIGH", "APPROVED", "DRAFT", "BOTH", "GATED")],
-         [None] * 6)
-    case("prose after the marker is free, and does not change the state",
-         parse_status("**Status:** ✅ shipped — PR #303, live in CI since 2026-09-15"),
-         ("shipped", None))
-    # ⚠ The window is bounded for the same reason check-anchors bounds its own: a status a reader
-    # cannot find is not a status.
-    case("a declaration BELOW the window is not found, so it cannot hide in a long document",
-         parse_status("\n" * HEAD_LINES + "**Status:** ✅ shipped"), (None, None))
-    case("...and one ON the last line of the window IS found, so the bound is not off by one",
-         parse_status("\n" * (HEAD_LINES - 1) + "**Status:** ✅ shipped"), ("shipped", None))
-    case("the marker set is PINNED to a literal, so adding or reordering a state reddens by name",
-         sorted(STATES.items()),
-         sorted({"✅": "shipped", "🟠": "current", "⏸": "parked", "⛔": "obsolete"}.items()))
-    case("the alive words are pinned too", ALIVE_WORDS, ("current", "needs-you"))
-
     # ── the verdict ──────────────────────────────────────────────────────────────────────────
     _armed = ("armed-anchor",)
     _ok = {"rel": "docs/a.md", "name": "a.md", "anchor": "armed-anchor", "claims": ("armed-anchor",),
@@ -804,13 +678,21 @@ def _self_test_body() -> int:
         case("...and does not carry its own copy of the marker table",
              '"✅": "shipped"' in _src, False)
 
-    # comprehensibility-suite Task 4 (R1-CL-M5): `NEGATED` lives HERE now, beside `STATUS_LINE`; goal-tree's clause 1 of
-    # backlog #496 reads this object, and the walkthrough banner will too, so the two cannot disagree.
-    _neg = globals().get("NEGATED")
-    case('NEGATED reads "not yet" and "never" before the word, and never a `not` far before it',
-         None if _neg is None else (bool(_neg.search("it is not yet ")), bool(_neg.search("it is never ")),
-                                    _neg.search("it is "), _neg.search("not the case; it is ")),
-         (True, True, None, None))
+    # ⟳ 2026-12-09: the grammar moved to `page_markup`; its cases moved with it. What is left to test HERE is that this
+    # module exposes THOSE objects. ⛔ The names are an independent literal, and both halves are needed: `is` alone
+    # passes a re-typed `HEAD_LINES = 18` or a re-compiled pattern (small ints and `re.compile` are cached).
+    import ast as _ast
+    import page_markup as _pm
+    _names = ("ALIVE_WORDS", "APPROVAL", "EMPHASIS", "HEAD_LINES", "NEGATED", "NEGATED_MORE", "NEG_PUNCT", "STATES",
+              "STATUS_LINE", "approval", "head_lines", "negated", "parse_status")
+    _here = {n.name if isinstance(n, _ast.FunctionDef) else t.id
+             for n in _ast.parse(Path(__file__).read_text()).body
+             for t in (n.targets if isinstance(n, _ast.Assign) else [n])
+             if isinstance(n, _ast.FunctionDef) or isinstance(t, _ast.Name)}
+    case("ONE grammar: every Status name read through this module IS page_markup's object, and none is defined here",
+         ([n for n in _names if globals().get(n) is not getattr(_pm, n)], [n for n in _names if n in _here],
+          "living_documents" in _here and "UNARMED" in _here),
+         ([], [], True))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

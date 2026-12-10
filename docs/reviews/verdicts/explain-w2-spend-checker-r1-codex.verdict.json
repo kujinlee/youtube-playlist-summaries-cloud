@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2272 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T02:14:21Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c36a0a1b776eb94cb2fb12f9218c7a6fb00c39ee",
+  "intrusions": [],
+  "loosening_answers": {
+    "0b68adfd823a": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-w2t4-r1-codex.txt",
+  "reason": "2272 chars",
+  "refused": false,
+  "review": "explain-w2-spend-checker-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T02:12:54Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/explain-w2-spend-checker"
+}

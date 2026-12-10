@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dashboard retire spec walkthrough</title>
+<meta name="page-type" content="walkthrough">
+<meta name="walks" content="docs/superpowers/specs/2026-11-24-dashboard-retire-design.md">
 
 <style>
 :root{--bg:#fbfaf7;--fg:#1d1f23;--fg2:#30343b;--fg3:#6a6f78;--rule:#d9d6cf;--accent:#8a5a2b;--link:#1f5d8c;--em:#2d4a7c;--mono:ui-monospace,Menlo,monospace;--good:#2f7a4a;--ink:#1d1f23;--ink-soft:#30343b;--ink-faint:#6a6f78;--structure:#d9d6cf;
@@ -85,7 +87,10 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
             `--structure` already has a light and a dark value, so accent parity is a
             consequence rather than a second thing to keep in sync. `--em` has no existing
             source and therefore needs an explicit pair -- see the dark block. */
-         --accent: var(--structure, #33607a); --em: #2d4a7c; }
+         --accent: var(--structure, #33607a); --em: #2d4a7c;
+         /* `--mono`: the tray's mode chip reads it, and a project's FIRST fragment (explain
+            wave 1 Task 10, composed from the seed page) need not declare a font stack. */
+         --mono: ui-monospace, Menlo, monospace; }
   /* ⛔ `--em`'s SECOND HALF IS KEYED ON THE THEME ATTRIBUTE, NOT ON THE MEDIA QUERY, and
      that placement is the whole point. Putting it in the OS-dark block made the compose
      fail immediately and correctly: a media query contributes NO specificity, so a page
@@ -205,7 +210,7 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
 
 <main class="ex-body">
 <h1>Retiring the dashboard: the walkthrough for your approval</h1>
-<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-11-24 18:46 · 24af293d · uncommitted changes</time></span></div></div>
+<div class="chrome-slot"><div class="chrome"><button id="chrome-theme" type="button" class="chrome-btn" aria-pressed="false" title="Switch between light and dark"><span class="chrome-ico" aria-hidden="true">◐</span><span class="chrome-lbl">Theme</span></button><div class="schemer" id="schemer" role="group" aria-label="Text style"><span class="lbl">Text style:</span><button type="button" data-s="3" class="on" aria-pressed="true">colour</button><button type="button" data-s="2" aria-pressed="false">headings only</button><button type="button" data-s="1" aria-pressed="false">plain</button></div><span class="chrome-when">generated <time>2026-12-09 17:32 · 94708e4f · uncommitted changes</time></span></div></div>
 <div class="ex-decision-count all-done" role="status">✍ <b>6</b> decisions on this page · <b>0</b> remaining · all answered</div>
 <p class="reading"><b>What this page is for:</b> the spec <code>docs/superpowers/specs/2026-11-24-dashboard-retire-design.md</code> (branch <code>dashboard-retire-spec</code>, at <code>c92bdad8</code>) waits on you. It designs your 09:57 decision: retire the dashboard page and the per-PR entry rule, and keep the asks feeding NEEDS YOU. Review converged at round 7. You already decided its three questions at 17:05–17:08. <b>One thing is left to confirm</b> (section 5), plus a yes on each section. Nothing here is built yet.</p>
 
@@ -505,6 +510,7 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
   }
   function send(tag, box, answer){
     if (box.exBusy) return;                  // ⟳ r1 (Claude F6): a double click sends ONE entry
+    if (LIVE && globalThis.exApproval !== 'open' && globalThis.exApproval !== 'unread') { fail(box, globalThis.exApproval === undefined ? '⚠ checking whether the document is approved — try again in a moment' : 'closed — the document is ' + globalThis.exApproval); return; }
     var body = '**' + labelOf(tag) + '**\n   > ' + questionOf(tag).slice(0, 400) + '\n   Q: ANSWER: ' + answer;
     if (!LIVE){
       if (navigator.clipboard) navigator.clipboard.writeText(body).then(function(){
@@ -548,13 +554,25 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--rule);bor
     }
     return '';
   }
+  // ⟳ 2026-11-24 (owner): a mark that DECLARES its choices gets one button per choice, the recommended one
+  // marked ★, and no Yes / No — `render_decisions` validated the list and wrote it on the tag.
+  function offerChoices(tag, box, opts){
+    var rec = tag.getAttribute('data-ex-rec') || '';
+    opts.forEach(function(o){
+      box.appendChild(button((o === rec ? '★ ' : '') + o, function(){ send(tag, box, o); }));
+    });
+  }
   function offer(tag, box){
     box.innerHTML = '';
-    var rec = recOf(box.exHost);
-    if (rec) box.appendChild(button('★ Recommended: ' + (rec.length > 40 ? rec.slice(0, 40) + '…' : rec),
-      function(){ send(tag, box, 'recommended (' + rec + ')'); }));
-    box.appendChild(button('✔ Yes', function(){ send(tag, box, 'yes'); }));
-    box.appendChild(button('✖ No', function(){ send(tag, box, 'no'); }));
+    var declared = tag.getAttribute('data-ex-options');
+    if (declared) offerChoices(tag, box, declared.split('|'));
+    else {
+      var rec = recOf(box.exHost);
+      if (rec) box.appendChild(button('★ Recommended: ' + (rec.length > 40 ? rec.slice(0, 40) + '…' : rec),
+        function(){ send(tag, box, 'recommended (' + rec + ')'); }));
+      box.appendChild(button('✔ Yes', function(){ send(tag, box, 'yes'); }));
+      box.appendChild(button('✖ No', function(){ send(tag, box, 'no'); }));
+    }
     box.appendChild(button('✎ Other…', function(){
       box.innerHTML = '';
       var inp = document.createElement('input'); inp.type = 'text';

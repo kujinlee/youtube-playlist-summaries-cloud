@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 133 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 136 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -645,14 +645,21 @@ def insert_answer(fragment: str, section: str, block: str) -> tuple[str, str]:
 
 # ── writing into the page ─────────────────────────────────────────────────────────────────────────────────────
 
-Composer = Callable[[pathlib.Path, str, pathlib.Path], tuple[int, str]]
+# (fragment, title, out, the page the composed file replaces or None) -> (rc, what it said).
+Composer = Callable[[pathlib.Path, str, pathlib.Path, pathlib.Path | None], tuple[int, str]]
 
 
-def compose_with_brief_compose(fragment: pathlib.Path, title: str, out: pathlib.Path) -> tuple[int, str]:
-    """`brief-compose.py`, the ONE composer — the tray is never retyped (explainer-delivery.md §3)."""
+def compose_with_brief_compose(fragment: pathlib.Path, title: str, out: pathlib.Path,
+                               replaces: pathlib.Path | None = None) -> tuple[int, str]:
+    """`brief-compose.py`, the ONE composer — the tray is never retyped (explainer-delivery.md §3).
+    ⟳ Comprehensibility suite Task 8: `out` is a private file renamed over the real page afterwards, so the page it
+    replaces is passed as `--replaces` whenever there is one — unconditionally, with no read of the fragment: the
+    composer is the one reader of the page-type declaration (an untyped fragment composes only over an existing
+    untyped page)."""
     try:
         r = subprocess.run([sys.executable, str(SCRIPTS / "brief-compose.py"), "--content", str(fragment),
-                            "--slug", "ask", "--title", title, "--out", str(out)],
+                            "--slug", "ask", "--title", title, "--out", str(out)]
+                           + (["--replaces", str(replaces)] if replaces is not None else []),
                            capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 1, f"brief-compose.py could not run: {exc}"
@@ -726,7 +733,7 @@ def composer_calls(fragment: str) -> tuple[int, str]:
     import tempfile
     calls: list[str] = []
 
-    def counting(f: pathlib.Path, _t: str, _o: pathlib.Path) -> tuple[int, str]:
+    def counting(f: pathlib.Path, _t: str, _o: pathlib.Path, _replaces: pathlib.Path | None) -> tuple[int, str]:
         calls.append(f.name)
         return 1, "stub composer: counted, wrote nothing"
     with tempfile.TemporaryDirectory() as td:
@@ -768,7 +775,7 @@ def write_into_page(root: pathlib.Path, doc: str, qid: str, section: str, block:
         try:
             tfrag, tpage = tmp / frag.name, tmp / (frag.name[:-len(".fragment.html")] + ".html")
             tfrag.write_text(new, encoding="utf-8")
-            rc, said = composer(tfrag, title, tpage)
+            rc, said = composer(tfrag, title, tpage, page)
             if rc != 0:
                 return False, f"the page could not be recomposed (brief-compose exit {rc}): {said[-300:]}"
             try:
@@ -1527,7 +1534,8 @@ sys.exit(mode.get("rc", 0))
         return (f"<html><head><title>{title}</title></head><body>{frag}"
                 '<div id="tray"><textarea id="qbox"></textarea></div></body></html>')
 
-    def fake_compose(frag: pathlib.Path, title: str, out: pathlib.Path) -> tuple[int, str]:
+    def fake_compose(frag: pathlib.Path, title: str, out: pathlib.Path,
+                     _replaces: pathlib.Path | None = None) -> tuple[int, str]:
         out.write_text(page_of(frag.read_text(), title))
         return 0, ""
 
@@ -1926,9 +1934,9 @@ sys.exit(mode.get("rc", 0))
         # the fix apart are `composed == []`, `written`, the reason in `where`, `untouched`, and the panel's reason.
         composed: list[str] = []
 
-        def counting(f: pathlib.Path, t: str, o: pathlib.Path) -> tuple[int, str]:
+        def counting(f: pathlib.Path, t: str, o: pathlib.Path, rp: pathlib.Path | None) -> tuple[int, str]:
             composed.append(f.name)
-            return fake_compose(f, t, o)
+            return fake_compose(f, t, o, rp)
         gen_frag = "<title>Goal tree</title>" + regenerated_mark("goal-tree.py") + FRAG
         r = mk(frag=gen_frag, name="goal-tree")
         q = ask(r, "about the goal tree", doc="goal-tree")
@@ -2060,7 +2068,7 @@ sys.exit(mode.get("rc", 0))
             except Exception as exc:  # noqa: BLE001 — a fault that ESCAPES is what one case below reports
                 status = f"RAISED {type(exc).__name__}: {exc}"
             return r, q, before, status
-        r, q, before, status = with_composer(lambda f, t, o: (1, "REFUSED: palette"))
+        r, q, before, status = with_composer(lambda f, t, o, rp: (1, "REFUSED: palette"))
         st = state(r, q.id)
         check("the composer refuses: both files stay as they were, and the panel still shows the answer and why",
               (status, st.get("written"), "brief-compose exit 1" in str(st.get("where")), "REFUSED: palette" in str(st.get("where")),
@@ -2068,7 +2076,7 @@ sys.exit(mode.get("rc", 0))
                "REFUSED: palette" in panel_html(r, "p.html", before["p.html"])),
               ("answered", False, True, True, True, True))
 
-        def no_tray(f: pathlib.Path, t: str, o: pathlib.Path) -> tuple[int, str]:
+        def no_tray(f: pathlib.Path, t: str, o: pathlib.Path, rp: pathlib.Path | None) -> tuple[int, str]:
             o.write_text("<html>" + f.read_text() + "</html>")
             return 0, ""
         r, q, before, status = with_composer(no_tray)
@@ -2076,7 +2084,7 @@ sys.exit(mode.get("rc", 0))
               (state(r, q.id).get("written"), "lost the answer or the Ask tray" in str(state(r, q.id).get("where")),
                {k: v for k, v in tree(r).items() if not k.startswith(".ask/")} == before), (False, True, True))
 
-        def no_answer(f: pathlib.Path, t: str, o: pathlib.Path) -> tuple[int, str]:
+        def no_answer(f: pathlib.Path, t: str, o: pathlib.Path, rp: pathlib.Path | None) -> tuple[int, str]:
             o.write_text(page_of(FRAG))
             return 0, ""
         r, q, before, status = with_composer(no_answer)
@@ -2085,33 +2093,33 @@ sys.exit(mode.get("rc", 0))
               (False, True))
         check("a composer that writes no page replaces nothing",
               [(state(rr, qq.id).get("written"), "wrote no page" in str(state(rr, qq.id).get("where")))
-               for rr, qq, _b, _s in (with_composer(lambda f, t, o: (0, "")),)], [(False, True)])
+               for rr, qq, _b, _s in (with_composer(lambda f, t, o, rp: (0, "")),)], [(False, True)])
 
         edits = [0]
 
-        def session_edits(f: pathlib.Path, t: str, o: pathlib.Path) -> tuple[int, str]:
+        def session_edits(f: pathlib.Path, t: str, o: pathlib.Path, rp: pathlib.Path | None) -> tuple[int, str]:
             real = f.parents[3] / f.name
             if edits[0] == 0:
                 real.write_text(real.read_text() + "<p>SESSION EDIT</p>\n")
             edits[0] += 1
-            return fake_compose(f, t, o)
+            return fake_compose(f, t, o, rp)
         r, q, before, status = with_composer(session_edits)
         fr = tree(r)["p.fragment.html"].decode()
         check("a live session edits the fragment mid-answer: its edit survives, and the answer goes in once",
               (state(r, q.id).get("written"), "<p>SESSION EDIT</p>" in fr, fr.count(f'data-ask-id="{q.id}"'), edits[0],
                tree(r)["p.html"].decode() == page_of(fr)), (True, True, 1, 2, True))
 
-        def always_edits(f: pathlib.Path, t: str, o: pathlib.Path) -> tuple[int, str]:
+        def always_edits(f: pathlib.Path, t: str, o: pathlib.Path, rp: pathlib.Path | None) -> tuple[int, str]:
             real = f.parents[3] / f.name
             real.write_text(real.read_text() + "<p>again</p>\n")
-            return fake_compose(f, t, o)
+            return fake_compose(f, t, o, rp)
         r, q, before, status = with_composer(always_edits)
         check("a fragment that keeps changing: the answer is not forced over it",
               (state(r, q.id).get("written"), "kept changing" in str(state(r, q.id).get("where")),
                b"data-ask-id" in tree(r)["p.fragment.html"], sorted((state_dir(r) / "tmp").iterdir())),
               (False, True, False, []))
 
-        def explodes(f: pathlib.Path, t: str, o: pathlib.Path) -> tuple[int, str]:
+        def explodes(f: pathlib.Path, t: str, o: pathlib.Path, rp: pathlib.Path | None) -> tuple[int, str]:
             raise ValueError("composer bug")
         r, q, before, status = with_composer(explodes)
         check("a fault inside the answerer is a FAILED question with its cause, never a claim left open",
@@ -2218,10 +2226,11 @@ sys.exit(mode.get("rc", 0))
             if not read_questions(r):
                 ask(r, "the FIRST one")
 
-        def compose_and_ask(frag: pathlib.Path, title: str, out: pathlib.Path) -> tuple[int, str]:
+        def compose_and_ask(frag: pathlib.Path, title: str, out: pathlib.Path,
+                            replaces: pathlib.Path | None) -> tuple[int, str]:
             if not during:
                 during.append(ask(r, "asked DURING the first answer", at="2026-11-13 09:30:00"))
-            return fake_compose(frag, title, out)
+            return fake_compose(frag, title, out, replaces)
         n0 = len(calls())
         watch(r, CAPS, DEPS._replace(composer=compose_and_ask), sleep=asks_first, passes=4)
         check("r1: a question that arrives WHILE another is being answered is answered on the next pass",
@@ -2590,9 +2599,12 @@ sys.exit(mode.get("rc", 0))
             "<style>#tray{position:fixed}\n#qbox{width:100%}\n.askbtn{cursor:pointer}</style>"
             '<div id="tray"><div class="inner"><textarea id="qbox"></textarea></div></div>'
             "<script>fetch('/questions')</script>")
-        (fx / "body.html").write_text("<title>An invented page</title><style>p{margin:0}</style>"
+        # Comprehensibility suite Task 8: a NEW hand-written page declares its type, so both fixture fragments do.
+        (fx / "body.html").write_text('<meta name="page-type" content="topic">'
+                                      "<title>An invented page</title><style>p{margin:0}</style>"
                                       "<h2>An invented section</h2><p>Invented words about nothing.</p>")
-        (fx / "no-h2.html").write_text("<title>An invented page</title><style>p{margin:0}</style>"
+        (fx / "no-h2.html").write_text('<meta name="page-type" content="topic">'
+                                       "<title>An invented page</title><style>p{margin:0}</style>"
                                        "<h3>Not a section</h3><p>Invented.</p>")
         for _body, _slug in (("body.html", "ask-fixture"), ("no-h2.html", "ask-fixture-bad")):
             subprocess.run([sys.executable, str(SCRIPTS / "brief-compose.py"), "--content", str(fx / _body),
@@ -2638,6 +2650,56 @@ sys.exit(mode.get("rc", 0))
             fixture_git.not_run(_name, str(_ok))
         else:
             check(_name, _ok, True)
+        # ── Comprehensibility suite Task 8 (R3-CL-H1): the recompose, through the REAL composer. A typed page, a
+        # legacy (untyped) page — which composes only because `--replaces` names it — and a legacy fragment whose
+        # page is gone, which is a new untyped page and refused.
+        _A_META = '<meta name="page-type" content="topic">'
+        _a_page = fx / "2026-01-02-brief-ask-fixture.html"
+        if src.is_file() and _a_page.is_file():
+            _a_saved = os.environ.get("EXPLAINER_SERVE_ROOT")
+
+            def _a_root(name: str, files: dict[str, str]) -> pathlib.Path:
+                d = td / "task8" / name
+                d.mkdir(parents=True)
+                shutil.copy(fx / "tray-source.html", d / "tray-source.html")
+                for fname, text in files.items():
+                    (d / fname).write_text(text)
+                return d
+
+            def _a_write(d: pathlib.Path, stem: str, qid: str) -> tuple[bool, str]:
+                os.environ["EXPLAINER_SERVE_ROOT"] = str(d)
+                try:
+                    return write_into_page(d, f"{stem}.html", qid, "An invented section",
+                                           answer_block(qid, "q?", f"<p>answer {qid}</p>", "stamp", "2026-12-09 10:00"),
+                                           compose_with_brief_compose)
+                finally:
+                    if _a_saved is None:
+                        os.environ.pop("EXPLAINER_SERVE_ROOT", None)
+                    else:
+                        os.environ["EXPLAINER_SERVE_ROOT"] = _a_saved
+            _a1 = _a_root("a1", {_a_page.name: _a_page.read_text(), src.name: src.read_text()})
+            _w1, _why1 = _a_write(_a1, _a_page.stem, "a1q")
+            _p1 = (_a1 / _a_page.name).read_text()
+            check("comp-suite A1: an answer is written into a TYPED page through the real composer, which keeps "
+                  "exactly one page-type meta",
+                  (_w1, 'data-ask-id="a1q"' in _p1, _p1.count('<meta name="page-type"')), (True, True, 1))
+            _legacy_frag = (_a1 / src.name).read_text().replace(_A_META, "")
+            _a2 = _a_root("a2", {"2026-01-02-brief-legacy.html": _p1.replace(_A_META, ""),
+                                 "2026-01-02-brief-legacy.fragment.html": _legacy_frag})
+            _w2, _why2 = _a_write(_a2, "2026-01-02-brief-legacy", "a2q")
+            _p2 = (_a2 / "2026-01-02-brief-legacy.html").read_text()
+            check("comp-suite A2: an answer is written into a LEGACY page (the composer is told the page it replaces), "
+                  "and the page holds no page-type meta",
+                  (_w2, _why2 if not _w2 else "", 'data-ask-id="a2q"' in _p2, '<meta name="page-type"' in _p2),
+                  (True, "", True, False))
+            _a3 = _a_root("a3", {"2026-01-02-brief-legacy.fragment.html": _legacy_frag})
+            _w3, _why3 = _a_write(_a3, "2026-01-02-brief-legacy", "a3q")
+            check("comp-suite A3: a legacy fragment whose page is gone is not recomposed — not written, the reason "
+                  "carries brief-compose exit 2, and no page appears",
+                  (_w3, "brief-compose exit 2" in _why3, (_a3 / "2026-01-02-brief-legacy.html").exists()),
+                  (False, True, False))
+        else:
+            check("comp-suite A1-A3: the end-to-end fixture composed (a typed fragment and its page)", False, True)
         if _usable(src):
             home_ex = td / "home" / "explainers"
             stem = src.name[:-len(".fragment.html")]

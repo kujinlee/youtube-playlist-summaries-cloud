@@ -6923,6 +6923,8 @@ def _self_test_body() -> int:
                                       "scripts/check-sentinel-meanings.py",
                                       # ⟳ 2026-11-16, marketplace-inventory Task 5: the component map check.
                                       "scripts/check-shipping-sets.py",
+                                      # backlog #788: the spend-log checker (explain wave 2, plan Task 4), with its manifest.
+                                      "scripts/check-spend-log.py",
                                       "scripts/check-stalled-work.py",
                                       "scripts/check-storage-grant-pin.py",
 "scripts/check-storage-independence.py",

@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 764 cases
+    python3 scripts/goal-tree.py --self-test                 # 765 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -1698,8 +1698,9 @@ SETTLED_REMEDY = "if so, write `NEEDS-OWNER answered`"
 def settled_in_prose(status: str):
     """PURE. Clause 1 of backlog #496: the flag text when the status records a decision AFTER its last
     marker in the repo's recording words, not negated right before them, else None."""
+    # ⟳ 2026-12-09 comp-suite S3 r1 (CL-M2): through `negated`, so `**not** DECIDED` is a negation (emphasis read).
     tail = status[status.rfind(NEEDS_OWNER):]
-    m = next((m for m in SETTLED_WORDS.finditer(tail) if not NEGATED.search(tail[:m.start()])), None)
+    m = next((m for m in SETTLED_WORDS.finditer(tail) if not _CHECK_GOAL_STATUS.negated(tail[:m.start()])), None)
     return (f"may already be settled: its status says “{m.group(0)}” after the NEEDS-OWNER marker — "
             + SETTLED_REMEDY) if m else None
 
@@ -2165,7 +2166,7 @@ def needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]:
             problems.append(f"{d['rel']} could not be re-read ({type(exc).__name__}: {_SS.clean(exc, 120)})")
             continue
         if state is None:
-            m = cgs.STATUS_LINE.search("\n".join(text.splitlines()[:cgs.HEAD_LINES]))
+            m = cgs.STATUS_LINE.search("\n".join(cgs.head_lines(text, cgs.HEAD_LINES)))
             if m and NEEDS_WORDS.search(m.group(1)):
                 problems.append(f"{d['rel']}: its Status names the owner's wait but does not parse "
                                 f"({_SS.clean(why, 160)})")
@@ -8526,6 +8527,11 @@ def _self_test_cases(st, *, outside: dict) -> None:
          _one("NEEDS-OWNER — not DECIDED; still choose A or B"), None)
     case("⛔ backlog #496 clause 1: `not yet answered by the owner` does not flag (r1 Codex R4)",
          _one("NEEDS-OWNER — not yet answered by the owner"), None)
+    # ⟳ 2026-12-09 comp-suite S3 r1 (Claude CL-M2, the class): a BOLDED negation is a negation here too — one rule,
+    # check-goal-status's `negated`, which reads through Markdown emphasis; the bare `not DECIDED` cases above stand.
+    case("backlog #496 clause 1: `**not** DECIDED` and `not *answered by the owner*` do not flag (comp-suite S3 r1)",
+         (_one("NEEDS-OWNER — **not** DECIDED; still choose A or B"),
+          _one("NEEDS-OWNER — not *answered by the owner* yet")), (None, None))
     case("backlog #496 clause 1: a `not` FAR before the word does not negate it (adjacent to R4)",
          _one("NEEDS-OWNER — the owner was not sure, then DECIDED A"),
          "may already be settled: its status says “DECIDED” after the NEEDS-OWNER marker — "

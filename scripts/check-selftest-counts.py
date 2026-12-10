@@ -157,6 +157,8 @@ POPULATION: frozenset[str] = frozenset({
     "check-explain-wave1.py",
     # 2026-11-30, explain wave 1 plan Task 5 (backlog #762): pinned in the commit that creates it (the regen hook's cases).
     "check-regen-features-hook.py",
+    # 2026-12-09, explain wave 2 plan Task 4 (backlog #788): pinned in the commit that creates it (the spend-log checker).
+    "check-spend-log.py",
     # ⟳ 2026-11-17, marketplace-inventory plan Task 8: pinned in the commit that creates it (the publishability scan).
     "check-publishability.py",
     # ⟳ 2026-11-12, backlog #586 slice 2: pinned in the commit that creates it (a library, no caller yet).
@@ -351,6 +353,7 @@ POPULATION: frozenset[str] = frozenset({
     "check-page-links.py",        # backlog #470, pinned on arrival
     "regen-pages.py",             # backlog #363 / owner decision D3, pinned on arrival
     "page_chrome.py",
+    "page_markup.py",             # land-1209b r1 CL1-L1: the Status cases moved here from a pinned suite
     "peer-sites.py",
     # ⟳ 2026-09-07 — THE FOURTEEN, added together, and the reason is worth more than the names.
     # Paying down the R4 mutation-manifest debt kept hitting output contracts with
@@ -681,6 +684,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "gen-goals-page.py": f"{_NOT_ARGV} — a goal-tree node key",
     "goal-tree.py": f"{_NOT_ARGV} — a goal-tree node key",
     "page_chrome.py": _BINARY,
+    "page_markup.py": f"{_NOT_ARGV} — a goal-tree node key",
     "push-command.py": f"{_NOT_ARGV} — an interpreter-name list",
     "strace_reads.py": f"{_EXCLUDES} — a path inside a fixture trace line",
 }

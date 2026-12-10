@@ -413,7 +413,10 @@ def fetch_get_root(ctx):
 PAGE_ROOT = "docs/explainers"
 SEED_SOURCE = ".agents/skills/explain-topic/seed-page.html"
 CONTRACT = ".agents/skills/shared/explainer-delivery.md"
-FIRST_FRAGMENT = "<title>A first page</title><style>p{margin:0}</style>\n<h2>An invented section</h2><p>Invented words about nothing.</p>\n"
+# Comprehensibility suite Task 8 (R2-CO-1): a first page is a NEW hand-written page, so it declares its type; it
+# composes with no `--out`, and its page is found by the suffix `first-page.html`, which `<date>-topic-first-page.html`
+# keeps.
+FIRST_FRAGMENT = '<meta name="page-type" content="topic">' + "<title>A first page</title><style>p{margin:0}</style>\n<h2>An invented section</h2><p>Invented words about nothing.</p>\n"
 
 
 def fetch_page_root(ctx):
@@ -578,8 +581,10 @@ TARGETS: list = [
         "gen-backlog-page,page-chrome,page-markup")),
         # ⟳ 2026-12-09 backlog #886: gen-features-page.py imports ask_answerer.py (the regenerated mark), 9 -> 10.
         closure_rule("gen-features-page: 10 components, 7.25 h next-project", forbid="hook-regen-features-page")),
+    # ⟳ Comprehensibility suite Task 8: brief-compose reads the page-type declaration through page_markup.
     Target("closure-brief-compose", functools.partial(closure_target, "brief-compose", "--expect", _expect(
-        "brief-compose,page-chrome,fixture-git")), closure_rule("brief-compose: 3 components, 1.5 h next-project")),
+        "brief-compose,page-chrome,page-markup,fixture-git")),
+        closure_rule("brief-compose: 4 components, 1.75 h next-project")),
     Target("closure-runner", functools.partial(closure_target, "regen-pages", "--expect", _expect(
         "agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,check-features,"
         "check-goal-status,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,gen-goals-page,"

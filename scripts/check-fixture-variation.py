@@ -273,8 +273,7 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
     'page_chrome.py': (
         'assert_wired.page',),
     # ⟳ backlog #470: `scan.s` leaves — the key-link cases call `scan` on a second input.
-    'page_markup.py': (
-        'escape.s',),
+    # ⟳ comp-suite Task 9: `escape.s` leaves too — page_markup's suite now calls `escape` on a second input.
     'prior-art.py': (
         'search.show_all',),
     'subject_status.py': (
@@ -312,6 +311,11 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-12-09, explain wave 2 plan Task 4 (backlog #788): the spend-log checker, pinned in its round-1 fold (r1
+    # CL-H3). DERIVED by running `analyse()` on the delivered source: 12 keys.
+    "check-spend-log.py": ("check.descriptions", "check.legacy", "check.needles", "check.now", "check.section",
+                           "check.sessions", "check.text", "check.transcripts", "check.verdicts",
+                           "coordinator_minutes.session_file", "coordinator_minutes.worktrees", "main.argv"),
     # 2026-12-03, backlog #481 plan Task 1 (mutation early stop): pinned in the commit that adds it to the population.
     # DERIVED by running `analyse()` on the delivered source: 3 keys, each EXEMPT below with its helper's reason.
     "suite_stop.py": ("declared_tail.doc", "stop_arg.argv", "tail.st"),
@@ -779,13 +783,13 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
         "parse_plan.text",
         "parse_plan.touched",
     ),
-    # The status grammar and its verdict. `main.argv` is exempted above (its second value
+    # The status guard's verdict. ⟳ 2026-12-09: `parse_status.text` left with the grammar, for page_markup.py's
+    # entry below, where its cases now call it. `main.argv` is exempted above (its second value
     # re-enters the suite); everything else is varied by a case.
     "check-goal-status.py": (
         "main.argv",
         "main.armed_override",
         "main.repo",
-        "parse_status.text",
         "verdict.armed",
         "verdict.docs",
     ),
@@ -1501,10 +1505,11 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
         'parse_hunks.diff', 'report.src', 'report.touched',),
     # ⟳ backlog #470: + the key-link functions, re-derived by running `analyse()`.
     # ⟳ review round 1: + `page_tokens`, `render_unlinked`, `use_rows`, re-derived.
+    # ⟳ 2026-12-09: + the document-Status grammar moved from check-goal-status.py (`parse_status`, `head_lines`).
     'page_markup.py': (
-        'escape.s', 'key_link.key', 'key_link.kind', 'key_link.repo', 'key_segments.repo',
+        'escape.s', 'head_lines.n', 'head_lines.text', 'key_link.key', 'key_link.kind', 'key_link.repo', 'key_segments.repo',
         'key_segments.text', 'link_html.page', 'link_html.repo', 'link_keys.repo', 'link_keys.text',
-        'page_tokens.page', 'render_unlinked.s', 'repo_from_remote.url', 'safe_href.url', 'scan.keys',
+        'page_tokens.page', 'parse_status.text', 'render_unlinked.s', 'repo_from_remote.url', 'safe_href.url', 'scan.keys',
         'scan.s', 'thread_id.key', 'trim_url_tail.url', 'use_repo.repo', 'use_rows.rows',),
     'prior-art.py': (
         'search.show_all', 'search.terms',),
@@ -1573,13 +1578,8 @@ EXEMPT: dict[str, str] = {
     "check-anchors.py:read_tree.path": "one table loop of 4 files (missing, malformed, no node, a good tree), only the last readable; guarded by the manifest entry that reads a malformed tree as a vocabulary, which dies via the case naming it",
     "ask_answerer.py:page_name.doc": "one table loop of 13 rows (a page, a slug, a query string, a path that leaves the folder, the state folder, a fragment, an encoded slash); guarded by the manifest entry that drops the containment test, which dies via the case naming it",
     "ask_answerer.py:parse_reply.text": "one table loop of 6 rows (instruction, question, a KIND line in the wrong case, the label inside a sentence, an unknown kind, a KIND line alone); guarded by the manifest entry that reads every reply as a question, which dies via the case naming it",
-    # backlog #851 r1 (land-1208b, 2026-12-09): the first DIRECT suite call of write_into_page; before it, the scan saw none.
-    "ask_answerer.py:write_into_page.root": "driven through `answer_one()`, which forwards `root`, `q.doc`, `q.id`, `q.section`, its block and `deps.composer` unchanged; its ~29 suite call sites vary them (questions asked on different pages and sections, four composers: the fake, a counting one, a looped set, one that asks back). The ONE direct call (backlog #851 r1) loops two fragments to test where the regenerated mark is honoured, so its arguments read as one value here",
-    "ask_answerer.py:write_into_page.doc": "driven through `answer_one()`, which forwards `root`, `q.doc`, `q.id`, `q.section`, its block and `deps.composer` unchanged; its ~29 suite call sites vary them (questions asked on different pages and sections, four composers: the fake, a counting one, a looped set, one that asks back). The ONE direct call (backlog #851 r1) loops two fragments to test where the regenerated mark is honoured, so its arguments read as one value here",
-    "ask_answerer.py:write_into_page.qid": "driven through `answer_one()`, which forwards `root`, `q.doc`, `q.id`, `q.section`, its block and `deps.composer` unchanged; its ~29 suite call sites vary them (questions asked on different pages and sections, four composers: the fake, a counting one, a looped set, one that asks back). The ONE direct call (backlog #851 r1) loops two fragments to test where the regenerated mark is honoured, so its arguments read as one value here",
-    "ask_answerer.py:write_into_page.section": "driven through `answer_one()`, which forwards `root`, `q.doc`, `q.id`, `q.section`, its block and `deps.composer` unchanged; its ~29 suite call sites vary them (questions asked on different pages and sections, four composers: the fake, a counting one, a looped set, one that asks back). The ONE direct call (backlog #851 r1) loops two fragments to test where the regenerated mark is honoured, so its arguments read as one value here",
-    "ask_answerer.py:write_into_page.block": "driven through `answer_one()`, which forwards `root`, `q.doc`, `q.id`, `q.section`, its block and `deps.composer` unchanged; its ~29 suite call sites vary them (questions asked on different pages and sections, four composers: the fake, a counting one, a looped set, one that asks back). The ONE direct call (backlog #851 r1) loops two fragments to test where the regenerated mark is honoured, so its arguments read as one value here",
-    "ask_answerer.py:write_into_page.composer": "driven through `answer_one()`, which forwards `root`, `q.doc`, `q.id`, `q.section`, its block and `deps.composer` unchanged; its ~29 suite call sites vary them (questions asked on different pages and sections, four composers: the fake, a counting one, a looped set, one that asks back). The ONE direct call (backlog #851 r1) loops two fragments to test where the regenerated mark is honoured, so its arguments read as one value here",
+    # ⟳ comp-suite Task 9: the six `write_into_page` exemptions (backlog #851 r1) leave — comp-suite Task 8's
+    # direct --replaces calls of write_into_page vary every parameter, so each exemption guarded nothing.
     # backlog #495 r1 (2026-11-11): check-plan-code.py's re-run snapshot is threaded through run_mutations' OWN
     # recursion — every external caller passes None and run_mutations sets it to `rerun_snapshot()`'s result.
     "check-plan-code.py:run_mutations.rerun_from": "an internal recursion parameter: every external call passes None and run_mutations replaces it with `rerun_snapshot(d, ...)` before any mutant runs; the snapshot's effect is varied by the FLAKY end-to-end cases (a suite writing state BESIDE itself must NOT become FLAKY — red when the re-run reuses the first run's tree) and `rerun_fresh`'s direct cases (a CANNOT RUN string, a real snapshot)",

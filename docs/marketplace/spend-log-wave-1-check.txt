@@ -1,0 +1,158 @@
+# The spend-log checker over wave 1 — the dry run of plan Task 4 (docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md)
+#
+# Taken 2026-12-09 17:42 local, on branch explain-w2-spend-checker (stacked on explain-w2-pt at 9f4d7278), on the
+# owner's machine, where the transcripts are; re-run after the round-1 fold of the checker, and the output below
+# was byte-identical; re-run 2026-12-09 19:03 after the round-2 fold, which changed ONE line, the coordinator row,
+# now stating its 222 attributed records and 0 dropped (r2 X2-M3); re-run 2026-12-09 19:27 after the Phase 6 redesign
+# of the typed-time year rule (r3), which again changed ONE line, the same coordinator row, and only its WORDING:
+# "dropped" now also names a record that cannot be read (r3 CL3-L1/L3); its numbers (127 min, 222, 0) and every
+# other line, each graded minute and the 0 refusals are byte-identical — no wave-1 line is ambiguous under the new
+# rule, and no wave-1 transcript holds a line the stricter transcript reading (r3 CL3-L2) refuses. Re-run 2026-12-09
+# 20:03 after the round-4 fold (r4 X4-H1: a typed time inside a clock change is refused; a span is a difference of
+# UTC instants): byte-identical — no wave-1 typed time falls in or across a clock change. Re-run 2026-12-09 20:28
+# after the round-5 fold (r5 CL5-M1, CL5-L1: a typed year outside 2 to 9998 is refused naming its field):
+# byte-identical. The command,
+# whose whole output follows below the blank line:
+#
+#   python3 scripts/check-spend-log.py --wave "Wave 1 (explain plugin)" --legacy-columns --no-descriptions \
+#     --sessions ca92d502-e60f-45ae-8940-518395e3c285 \
+#     --coordinator explain-w1-s1-instruments,explain-w1-s2-serve-copy,explain-w1-s3-registration,explain-w1-s4-hook-cases,explain-w1-s5-gate,explain-w1-s6-fresh-repo,explain-w1-s7-acceptance,worktrees/explain-w1-s
+#
+# How to read it (these notes are the builder's, not the checker's):
+#   * --legacy-columns: wave 1's table predates the cite-by-exact-id design. Its Source cell truncates each
+#     transcript id, so a `measured` line here was resolved to the ONE transcript whose id the cell begins
+#     (labelled `legacy prefix`); none began two. Codex lines cite a ~/.codex rollout file, which this checker does
+#     not read, so all 21 grade `reconstructed` from their typed (read-back) times, as spec §7 says a run with no
+#     record must. Rows are keyed by the Task cell; wave 1's two rows are sums of them:
+#       Cuts A and D (tasks 2–5):          164.2 + 176.4 + 87.2 + 153.3                 = 581.1 min (log: 579)
+#       Wave 1 component work (1, 6–12):  205.0 + 65.7 + 168.8 + 360.0 + 58.7 + 12.0  = 870.2 min (log: 871)
+#     The differences come from two sources of time, not truncation: the log's Minutes are its typed,
+#     minute-rounded clock times, while a measured line here is its transcript's first-to-last timestamp in
+#     seconds. No line differs from the log's Minutes by a minute or more (r1 CL-L2: within 0.95 min each).
+#   * Of 68 lines: 44 measured (39 by legacy prefix, 5 by exact id), 24 reconstructed — 21 Codex, the 2 coordinator
+#     lines (they cite no record), and 1 agent line whose cite has a TYPO: the log's Source cell reads
+#     `agent-areview-673-r4-62151`, but the run is `agent-areview-673-r4-6215cc1610905491` (…6215c…, not …62151).
+#     Its transcript IS in the folder — it is in the unlisted listing below, 12-01 23:48Z → 23:49Z, which is the
+#     line's typed 15:48 → 15:49 in the log's UTC−8 — so the line is reconstructed because of the typo, not because
+#     the transcript aged out (r1 CL-M1).
+#   * --no-descriptions: the .meta.json descriptions are withheld, because no text of a transcript is committed to
+#     this repository. Run without the flag on the owner's machine to see them.
+#   * The unlisted listing (18 runs) is an audit aid, never a check: most of it is other work of the same session,
+#     and at least one entry (agent-areview-673-r4-6215cc1610905491, above) is a wave-1 run the log mis-cites.
+#   * The coordinator row is an ESTIMATE under the plan's attribution rule (tool calls naming a wave-1 slice branch
+#     or worktree path; spans of records under 5 minutes apart, summed). It is never added to a ratio.
+#     VERDICT (r1 CL-M4): the 127 minutes are NOT credible as wave 1's coordinator time, because the rule as written
+#     is not bounded by the wave's window. Of the 222 attributed tool calls (11-30 07:31Z to 12-02 08:53Z), 22 fall
+#     outside the window of the log's typed times (11-30 07:33Z to 12-02 07:07Z): 3 before its first Start, 19
+#     after its last End. Restricted to that window, the same rule gives 111 minutes over 200 calls — recomputed by
+#     the builder with the checker's own span rule, NOT printed by the checker. 111 is credible as an ESTIMATE, and a
+#     low one: it counts only minutes in which the coordinator issued tool calls naming a wave-1 worktree, so it omits
+#     reading and thinking between them; a command naming a wave-1 worktree for another thread's sake would be
+#     counted. So the rule stands (plan decision 8), but its figure is quoted bounded by the window.
+
+spend log `## Wave 1 (explain plugin)`: 68 run lines (legacy columns)
+  measured         80.7 min  [task 2]  Task 2 build  ← transcript (legacy prefix of `aw1-task2-build-bdd028e68b7ebc0d`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task2-build-bdd028e68b7ebc0d — (description withheld: --no-descriptions)
+  reconstructed     0.6 min  [task 2]  Task 2 behaviours review, Codex  ← no record `rollout-2026-11-30T04-31-09-01a22c70`: no transcript agent-rollout-2026-11-30T04-31-09-01a22c70.jsonl, no verdict rollout-2026-11-30T04-31-09-01a22c70.verdict.json — (description withheld: --no-descriptions)
+  measured         15.2 min  [task 2]  Task 2 r1 review, Claude  ← transcript (legacy prefix of `aw1t2-r1-claude-33e728b1a479f2b0`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t2-r1-claude-33e728b1a479f2b0 — (description withheld: --no-descriptions)
+  reconstructed     3.0 min  [task 2]  Task 2 r1 review, Codex  ← no record `rollout-2026-11-30T05-48-18-01a22cb6`: no transcript agent-rollout-2026-11-30T05-48-18-01a22cb6.jsonl, no verdict rollout-2026-11-30T05-48-18-01a22cb6.verdict.json — (description withheld: --no-descriptions)
+  measured         35.7 min  [task 2]  Task 2 r1 fold  ← transcript (legacy prefix of `aw1t2-r1-fold-0856ad4475d44971`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t2-r1-fold-0856ad4475d44971 — (description withheld: --no-descriptions)
+  measured         13.7 min  [task 2]  Task 2 r2 review, Claude  ← transcript (legacy prefix of `aw1t2-r2-claude-2776fbf04671fc1d`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t2-r2-claude-2776fbf04671fc1d — (description withheld: --no-descriptions)
+  measured         11.3 min  [task 2]  Task 2 r2 fold  ← transcript (legacy prefix of `aw1t2-r2-fold-de9f8bdf677d804e`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t2-r2-fold-de9f8bdf677d804e — (description withheld: --no-descriptions)
+  reconstructed     4.0 min  [task 2]  Task 2 r3 review, Codex  ← no record `rollout-2026-11-30T07-12-17-01a22d03`: no transcript agent-rollout-2026-11-30T07-12-17-01a22d03.jsonl, no verdict rollout-2026-11-30T07-12-17-01a22d03.verdict.json — (description withheld: --no-descriptions)
+  reconstructed     0.6 min  [task 3]  Task 3 behaviours review, Codex  ← no record `rollout-2026-11-30T08-51-17-01a22d5e`: no transcript agent-rollout-2026-11-30T08-51-17-01a22d5e.jsonl, no verdict rollout-2026-11-30T08-51-17-01a22d5e.verdict.json — (description withheld: --no-descriptions)
+  measured         62.8 min  [task 3]  Task 3 build  ← transcript (legacy prefix of `aw1t3-build-b824f5a89a8ab2a4`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t3-build-b824f5a89a8ab2a4 — (description withheld: --no-descriptions)
+  reconstructed     2.0 min  [task 3]  Task 3 r1 review, Codex  ← no record `rollout-2026-11-30T10-07-15-01a22da3`: no transcript agent-rollout-2026-11-30T10-07-15-01a22da3.jsonl, no verdict rollout-2026-11-30T10-07-15-01a22da3.verdict.json — (description withheld: --no-descriptions)
+  measured         14.3 min  [task 3]  Task 3 r1 review, Claude  ← transcript (legacy prefix of `aw1t3-r1-claude-c5bb28f9696d93db`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t3-r1-claude-c5bb28f9696d93db — (description withheld: --no-descriptions)
+  measured         44.8 min  [task 3]  Task 3 r1 fold  ← transcript (legacy prefix of `aw1t3-r1-fold-1a3a969faf9760f3`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t3-r1-fold-1a3a969faf9760f3 — (description withheld: --no-descriptions)
+  reconstructed     3.0 min  [task 3]  Task 3 r2 review, Codex  ← no record `rollout-2026-11-30T10-56-51-01a22dd1`: no transcript agent-rollout-2026-11-30T10-56-51-01a22dd1.jsonl, no verdict rollout-2026-11-30T10-56-51-01a22dd1.verdict.json — (description withheld: --no-descriptions)
+  measured         34.7 min  [task 3]  Task 3 r2 fold  ← transcript (legacy prefix of `aw1t3-r2-fold-e2d83a4524900d59`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t3-r2-fold-e2d83a4524900d59 — (description withheld: --no-descriptions)
+  measured         14.1 min  [task 3]  Task 3 r3 review, Claude  ← transcript (legacy prefix of `aw1t3-r3-claude-ad155421a21dc8e8`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1t3-r3-claude-ad155421a21dc8e8 — (description withheld: --no-descriptions)
+  measured         42.0 min  [task 4]  Task 4 build  ← transcript ca92d502-e60f-45ae-8940-518395e3c285/agent-a47a4a1386088d2f8 — (description withheld: --no-descriptions)
+  measured         19.8 min  [task 4]  Task 4 r1 review, Claude  ← transcript ca92d502-e60f-45ae-8940-518395e3c285/agent-a276e6dc2a4a1ce44 — (description withheld: --no-descriptions)
+  reconstructed     4.0 min  [task 4]  Task 4 r1 review, Codex  ← no record `rollout-2026-11-30T20-08-30-01a22fca`: no transcript agent-rollout-2026-11-30T20-08-30-01a22fca.jsonl, no verdict rollout-2026-11-30T20-08-30-01a22fca.verdict.json — (description withheld: --no-descriptions)
+  measured         18.4 min  [task 4]  Task 4 r1 fold  ← transcript ca92d502-e60f-45ae-8940-518395e3c285/agent-a4df466b2d78d77c3 — (description withheld: --no-descriptions)
+  reconstructed     3.0 min  [task 4]  Task 4 r2 review, Codex  ← no record `rollout-2026-11-30T20-52-50-01a22ff2`: no transcript agent-rollout-2026-11-30T20-52-50-01a22ff2.jsonl, no verdict rollout-2026-11-30T20-52-50-01a22ff2.verdict.json — (description withheld: --no-descriptions)
+  measured         45.2 min  [task 5]  Task 5 build  ← transcript (legacy prefix of `aexplain-w1-task5-39d5f7afb1d26cfd`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aexplain-w1-task5-39d5f7afb1d26cfd — (description withheld: --no-descriptions)
+  measured         23.9 min  [task 5]  Task 5 r1 review, Claude  ← transcript (legacy prefix of `areview-w1t5-r1-claude-4ee29e356f608789`) ca92d502-e60f-45ae-8940-518395e3c285/agent-areview-w1t5-r1-claude-4ee29e356f608789 — (description withheld: --no-descriptions)
+  reconstructed     6.0 min  [task 5]  Task 5 r1 review, Codex  ← no record `rollout-2026-12-01T06-47-11-01a23212`: no transcript agent-rollout-2026-12-01T06-47-11-01a23212.jsonl, no verdict rollout-2026-12-01T06-47-11-01a23212.verdict.json — (description withheld: --no-descriptions)
+  measured          7.7 min  [task 5]  Task 5 r1 fold  ← transcript (legacy prefix of `afold-w1t5-r1-386f143650b4e27f`) ca92d502-e60f-45ae-8940-518395e3c285/agent-afold-w1t5-r1-386f143650b4e27f — (description withheld: --no-descriptions)
+  reconstructed     1.0 min  [task 5]  Task 5 r2 review, Codex  ← no record `rollout-2026-12-01T07-24-22-01a23234`: no transcript agent-rollout-2026-12-01T07-24-22-01a23234.jsonl, no verdict rollout-2026-12-01T07-24-22-01a23234.verdict.json — (description withheld: --no-descriptions)
+  measured          8.9 min  [task 5]  Task 5 r2 fold  ← transcript (legacy prefix of `afold-w1t5-r2-e180e75ac4b164ca`) ca92d502-e60f-45ae-8940-518395e3c285/agent-afold-w1t5-r2-e180e75ac4b164ca — (description withheld: --no-descriptions)
+  measured          4.6 min  [task 5]  Task 5 r3 review, Claude  ← transcript (legacy prefix of `areview-w1t5-r3-claude-11729ee40d6be73b`) ca92d502-e60f-45ae-8940-518395e3c285/agent-areview-w1t5-r3-claude-11729ee40d6be73b — (description withheld: --no-descriptions)
+  measured         28.8 min  [task 5]  Task 5 Phase 6 review  ← transcript (legacy prefix of `ap6-w1t5-control-b52a3ab45348ad1f`) ca92d502-e60f-45ae-8940-518395e3c285/agent-ap6-w1t5-control-b52a3ab45348ad1f — (description withheld: --no-descriptions)
+  measured         24.4 min  [task 5]  Task 5 r3 fold (Phase 6 redesign)  ← transcript (legacy prefix of `afold-w1t5-r3-7f32beb42a611952`) ca92d502-e60f-45ae-8940-518395e3c285/agent-afold-w1t5-r3-7f32beb42a611952 — (description withheld: --no-descriptions)
+  reconstructed     3.0 min  [task 5]  Task 5 r4 review, Codex  ← no record `rollout-2026-12-01T08-35-04-01a23275`: no transcript agent-rollout-2026-12-01T08-35-04-01a23275.jsonl, no verdict rollout-2026-12-01T08-35-04-01a23275.verdict.json — (description withheld: --no-descriptions)
+  reconstructed     1.0 min  [task 1]  Task 1 behaviours review, Codex  ← no record `rollout-2026-11-29T23-33-36-01a22b5f`: no transcript agent-rollout-2026-11-29T23-33-36-01a22b5f.jsonl, no verdict rollout-2026-11-29T23-33-36-01a22b5f.verdict.json — (description withheld: --no-descriptions)
+  measured         71.8 min  [task 1]  Task 1 build (with the plan-review fold)  ← transcript (legacy prefix of `aw1-task1-2f5a8b1c7a5de6cc`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task1-2f5a8b1c7a5de6cc — (description withheld: --no-descriptions)
+  measured         19.6 min  [task 1]  Task 1 r1 review, Claude  ← transcript (legacy prefix of `aw1-task1-r1-claude-14fd0baa3a4b73a9`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task1-r1-claude-14fd0baa3a4b73a9 — (description withheld: --no-descriptions)
+  reconstructed     4.0 min  [task 1]  Task 1 r1 review, Codex  ← no record `rollout-2026-11-30T00-47-05-01a22ba2`: no transcript agent-rollout-2026-11-30T00-47-05-01a22ba2.jsonl, no verdict rollout-2026-11-30T00-47-05-01a22ba2.verdict.json — (description withheld: --no-descriptions)
+  measured         27.4 min  [task 1]  Task 1 r1 fold  ← transcript (legacy prefix of `aw1-task1-r1-fold-465a92c129c31f52`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task1-r1-fold-465a92c129c31f52 — (description withheld: --no-descriptions)
+  reconstructed     2.0 min  [task 1]  Task 1 r2 review, Codex  ← no record `rollout-2026-11-30T01-34-52-01a22bce`: no transcript agent-rollout-2026-11-30T01-34-52-01a22bce.jsonl, no verdict rollout-2026-11-30T01-34-52-01a22bce.verdict.json — (description withheld: --no-descriptions)
+  measured         18.4 min  [task 1]  Task 1 r2 fold  ← transcript (legacy prefix of `aw1-task1-r2-fold-40d854b73ba3f06c`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task1-r2-fold-40d854b73ba3f06c — (description withheld: --no-descriptions)
+  measured          9.4 min  [task 1]  Task 1 r3 review, Claude  ← transcript (legacy prefix of `aw1-task1-r3-claude-0708461ba44a8a7b`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task1-r3-claude-0708461ba44a8a7b — (description withheld: --no-descriptions)
+  measured         21.0 min  [task 1]  Task 1 r3 fold  ← transcript (legacy prefix of `aw1-task1-r3-fold-b7ddcee33d3ea21b`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task1-r3-fold-b7ddcee33d3ea21b — (description withheld: --no-descriptions)
+  reconstructed     3.0 min  [task 1]  Task 1 r4 review, Codex  ← no record `rollout-2026-11-30T02-26-14-01a22bfd`: no transcript agent-rollout-2026-11-30T02-26-14-01a22bfd.jsonl, no verdict rollout-2026-11-30T02-26-14-01a22bfd.verdict.json — (description withheld: --no-descriptions)
+  measured         18.1 min  [task 1]  Task 1 r4 review, Claude (fallback)  ← transcript (legacy prefix of `aw1-task1-r4-claude-4e7733df559dc268`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task1-r4-claude-4e7733df559dc268 — (description withheld: --no-descriptions)
+  measured          9.4 min  [task 1]  Task 1 Phase 6 review  ← transcript (legacy prefix of `aw1-task1-phase6-ed2736421d0b3205`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task1-phase6-ed2736421d0b3205 — (description withheld: --no-descriptions)
+  measured         65.7 min  [task 6–7]  Slice S5 build (Tasks 6–7)  ← transcript (legacy prefix of `abuild-w1-s5-263496d5cd45d110`) ca92d502-e60f-45ae-8940-518395e3c285/agent-abuild-w1-s5-263496d5cd45d110 — (description withheld: --no-descriptions)
+  reconstructed     7.0 min  [task 6]  Task 6 r1 review, Codex  ← no record `rollout-2026-12-01T07-55-30-01a23251`: no transcript agent-rollout-2026-12-01T07-55-30-01a23251.jsonl, no verdict rollout-2026-12-01T07-55-30-01a23251.verdict.json — (description withheld: --no-descriptions)
+  measured         26.2 min  [task 6]  Task 6 r1 review, Claude  ← transcript (legacy prefix of `areview-w1t6-r1-claude-1c25b24dc661f4d7`) ca92d502-e60f-45ae-8940-518395e3c285/agent-areview-w1t6-r1-claude-1c25b24dc661f4d7 — (description withheld: --no-descriptions)
+  measured         31.7 min  [task 6]  Task 6 r1 fold  ← transcript (legacy prefix of `afold-w1t6-r1-63ee1729652a6145`) ca92d502-e60f-45ae-8940-518395e3c285/agent-afold-w1t6-r1-63ee1729652a6145 — (description withheld: --no-descriptions)
+  reconstructed     6.0 min  [task 6]  Task 6 r2 review, Codex  ← no record `rollout-2026-12-01T08-53-02-01a23286`: no transcript agent-rollout-2026-12-01T08-53-02-01a23286.jsonl, no verdict rollout-2026-12-01T08-53-02-01a23286.verdict.json — (description withheld: --no-descriptions)
+  measured         14.0 min  [task 6]  Task 6 master merge  ← transcript (legacy prefix of `amerge-s5-master-28f630eb1eeef81d`) ca92d502-e60f-45ae-8940-518395e3c285/agent-amerge-s5-master-28f630eb1eeef81d — (description withheld: --no-descriptions)
+  measured         82.9 min  [task 6]  Task 6 r3 review, Claude (merge resolution)  ← transcript (legacy prefix of `areview-673-r3-c15b4bedf5729f30`) ca92d502-e60f-45ae-8940-518395e3c285/agent-areview-673-r3-c15b4bedf5729f30 — (description withheld: --no-descriptions)
+  reconstructed     1.0 min  [task 6]  Task 6 r4 review, Claude (ledger merge)  ← no record `areview-673-r4-62151`: no transcript agent-areview-673-r4-62151.jsonl, no verdict areview-673-r4-62151.verdict.json — (description withheld: --no-descriptions)
+  measured        179.5 min  [task 8–10]  Slice S6 build (Tasks 8–10)  ← transcript (legacy prefix of `abuild-w1-s6-cde40d85913c4606`) ca92d502-e60f-45ae-8940-518395e3c285/agent-abuild-w1-s6-cde40d85913c4606 — (description withheld: --no-descriptions)
+  reconstructed     5.0 min  [task 8–10]  S6 r1 review, Codex  ← no record `rollout-2026-12-01T09-48-56-01a232b9`: no transcript agent-rollout-2026-12-01T09-48-56-01a232b9.jsonl, no verdict rollout-2026-12-01T09-48-56-01a232b9.verdict.json — (description withheld: --no-descriptions)
+  measured         20.5 min  [task 8–10]  S6 r1 review, Claude  ← transcript (legacy prefix of `areview-s6-r1-f6c5229717211e0d`) ca92d502-e60f-45ae-8940-518395e3c285/agent-areview-s6-r1-f6c5229717211e0d — (description withheld: --no-descriptions)
+  measured         74.8 min  [task 8–10]  S6 r1 fold  ← transcript (legacy prefix of `afold-s6-r1-116597c5e0a2c491`) ca92d502-e60f-45ae-8940-518395e3c285/agent-afold-s6-r1-116597c5e0a2c491 — (description withheld: --no-descriptions)
+  reconstructed     7.0 min  [task 8–10]  S6 r2 review, Codex  ← no record `rollout-2026-12-01T12-19-34-01a23343`: no transcript agent-rollout-2026-12-01T12-19-34-01a23343.jsonl, no verdict rollout-2026-12-01T12-19-34-01a23343.verdict.json — (description withheld: --no-descriptions)
+  measured         15.4 min  [task 8–10]  S6 r2 fold  ← transcript (legacy prefix of `afold-s6-r2-9ff2654b4892a947`) ca92d502-e60f-45ae-8940-518395e3c285/agent-afold-s6-r2-9ff2654b4892a947 — (description withheld: --no-descriptions)
+  measured          0.1 min  [task 8–10]  S6 r3 review, Claude (first start, stopped)  ← transcript (legacy prefix of `areview-s6-r3-dbedacd17ed57a81`) ca92d502-e60f-45ae-8940-518395e3c285/agent-areview-s6-r3-dbedacd17ed57a81 — (description withheld: --no-descriptions)
+  measured          7.3 min  [task 8–10]  S6 r3 review, Claude  ← transcript (legacy prefix of `areview-s6-r3b-032933b4396748a5`) ca92d502-e60f-45ae-8940-518395e3c285/agent-areview-s6-r3b-032933b4396748a5 — (description withheld: --no-descriptions)
+  measured          4.6 min  [task 8–10]  S6 r3 close  ← transcript (legacy prefix of `aclose-s6-r3-6367bc90deeead65`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aclose-s6-r3-6367bc90deeead65 — (description withheld: --no-descriptions)
+  measured          7.1 min  [task 8–10]  S6 Phase 6 review  ← transcript (legacy prefix of `aphase6-s6-89c8f5dcbd31e371`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aphase6-s6-89c8f5dcbd31e371 — (description withheld: --no-descriptions)
+  measured         20.4 min  [task 8–10]  S6 master merge  ← transcript ca92d502-e60f-45ae-8940-518395e3c285/agent-a44110c1188c24454 — (description withheld: --no-descriptions)
+  measured         16.3 min  [task 8–10]  S6 r4 review, Claude (merge resolution)  ← transcript ca92d502-e60f-45ae-8940-518395e3c285/agent-a2f184728ea8a8837 — (description withheld: --no-descriptions)
+  reconstructed     2.0 min  [task 8–10]  S6 r5 review, Codex  ← no record `rollout-2026-12-01T18-59-56-01a234b1`: no transcript agent-rollout-2026-12-01T18-59-56-01a234b1.jsonl, no verdict rollout-2026-12-01T18-59-56-01a234b1.verdict.json — (description withheld: --no-descriptions)
+  measured         58.7 min  [task 7–12]  Slice S7 build (Tasks 7, 11, 12; the acceptance run passed at 22:08, `wave-1-acceptance.md`)  ← transcript (legacy prefix of `aexplain-w1-s7-build-3d72214eb81f1c2c`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aexplain-w1-s7-build-3d72214eb81f1c2c — (description withheld: --no-descriptions)
+  reconstructed     1.0 min  [task 11]  Task 11 sweep-defect fix committed, coordinator (`348091c8`)  ← the line cites no record — (description withheld: --no-descriptions)
+  reconstructed    10.0 min  [task 11]  Task 11 timeout case and sweep-growth row, coordinator (`47703a20`)  ← the line cites no record — (description withheld: --no-descriptions)
+  reconstructed     1.0 min  [task 11]  Task 11 behaviours review, Codex  ← no record `rollout-2026-12-01T21-22-49-01a23534`: no transcript agent-rollout-2026-12-01T21-22-49-01a23534.jsonl, no verdict rollout-2026-12-01T21-22-49-01a23534.verdict.json — (description withheld: --no-descriptions)
+
+rows (measured and reconstructed minutes apart):
+  task 2: measured 156.7 min (5 runs), reconstructed 7.5 min (3 runs) — graded reconstructed: 7.5 of 164.2 min reconstructed (3 of 8 runs)
+  task 3: measured 170.8 min (5 runs), reconstructed 5.6 min (3 runs) — graded reconstructed: 5.6 of 176.4 min reconstructed (3 of 8 runs)
+  task 4: measured 80.2 min (3 runs), reconstructed 7.0 min (2 runs) — graded reconstructed: 7.0 of 87.2 min reconstructed (2 of 5 runs)
+  task 5: measured 143.3 min (7 runs), reconstructed 10.0 min (3 runs) — graded reconstructed: 10.0 of 153.3 min reconstructed (3 of 10 runs)
+  task 1: measured 195.0 min (8 runs), reconstructed 10.0 min (4 runs) — graded reconstructed: 10.0 of 205.0 min reconstructed (4 of 12 runs)
+  task 6–7: measured 65.7 min (1 runs), reconstructed 0.0 min (0 runs) — graded measured
+  task 6: measured 154.8 min (4 runs), reconstructed 14.0 min (3 runs) — graded reconstructed: 14.0 of 168.8 min reconstructed (3 of 7 runs)
+  task 8–10: measured 346.0 min (10 runs), reconstructed 14.0 min (3 runs) — graded reconstructed: 14.0 of 360.0 min reconstructed (3 of 13 runs)
+  task 7–12: measured 58.7 min (1 runs), reconstructed 0.0 min (0 runs) — graded measured
+  task 11: measured 0.0 min (0 runs), reconstructed 12.0 min (3 runs) — graded reconstructed: 12.0 of 12.0 min reconstructed (3 of 3 runs)
+
+unlisted runs in sessions ca92d502 inside the window (a listing, not a check): 18
+  ca92d502/agent-aa57bd3fc088a775b  11-30 20:51Z → 11-30 20:55Z  4.7 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-ab767-build-e7319be111932fb2  11-30 15:02Z → 11-30 15:23Z  21.5 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-ab767-r1-claude-c5b4c2875ef36f6a  11-30 15:26Z → 11-30 15:32Z  5.8 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-ab767-r1-fold-02c126565142ea69  11-30 15:33Z → 11-30 15:40Z  7.0 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-afold-754-r1-340eeca3b386a4df  12-01 15:02Z → 12-01 15:27Z  25.3 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-afold-754-r2-dbbad58825db2502  12-01 15:45Z → 12-01 16:12Z  26.9 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-afold-754-r3-484ba0703e1e5f82  12-01 17:41Z → 12-01 18:09Z  27.9 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-amerge-754-master-98261b1e9ffef9ed  12-01 20:45Z → 12-01 20:56Z  10.8 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-aphase6-754-59ca083d7f3386b0  12-01 17:29Z → 12-01 17:41Z  11.9 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-ar767-r3-claude-130fb776ce554fea  11-30 18:06Z → 11-30 18:12Z  6.4 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-areview-672-r5-3b5cc7661df85642  12-01 21:56Z → 12-01 21:58Z  2.2 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-areview-673-r4-6215cc1610905491  12-01 23:48Z → 12-01 23:49Z  0.7 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-areview-754-r1-claude-deb44c2c1889123a  12-01 14:50Z → 12-01 15:01Z  10.4 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-areview-754-r3-4c5de651a38584e8  12-01 17:22Z → 12-01 17:28Z  6.0 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-asweep-cost-refresh-03380755c938b171  11-30 11:02Z → 11-30 11:07Z  5.3 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-asweep-headroom-754-ecdfe724e2761b02  12-01 05:36Z → 12-01 05:57Z  20.9 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-asweep662-r1-claude-9ae9add59ae609f7  11-30 11:45Z → 11-30 11:50Z  4.8 min  — (description withheld: --no-descriptions)
+  ca92d502/agent-asweep662-r2-claude-4efa779c3b184704  11-30 13:18Z → 11-30 13:21Z  3.0 min  — (description withheld: --no-descriptions)
+
+coordinator row (estimated, never added to a ratio):
+  ca92d502: 127 min attributed, from 222 attributed records; 0 dropped (record unreadable, or its timestamp missing, unparsable or zoneless — not placed)
+
+0 refusals; rc 0

@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/land-1209b-r1-claude.md": "100644 4d86863ae1d6d7e7efe1e7e1696d5dacf5d19e31",
+    "docs/reviews/codex/land-1209b-r1-codex.md": "100644 b0bbc712e4a0e81accf88be71e25b5b8ca8664ea",
+    "docs/reviews/verdicts/land-1209b-r1-codex.verdict.json": "100644 edbd8ada89dc66db1356afcf3aff93429d19d9c4"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ee110f85a9952609adeb5aa05db7af10164a2822",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6915 chars, names ee110f85a995",
+  "refused": false,
+  "review": "land-1209b-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/land-1209b",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

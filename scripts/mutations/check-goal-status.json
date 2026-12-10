@@ -1,44 +1,5 @@
 [
   {
-    "name": "the ambiguity check on the alive marker is dropped, so current and needs-you collapse",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "    if marker == \"🟠\":",
-        "    if False:"
-      ]
-    ],
-    "expect": [
-      "⛔ ...so a bare 🟠 is REFUSED, because it cannot say which of the two it is"
-    ]
-  },
-  {
-    "name": "the variation selector is no longer stripped, so the two pause spellings become different",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "    return marker.replace(\"️\", \"\")",
-        "    return marker"
-      ]
-    ],
-    "expect": [
-      "⭐ a selector after the ALIVE marker is stripped, which is where _norm is load-bearing"
-    ]
-  },
-  {
-    "name": "the status is searched over the WHOLE document, so it can hide below the reader's window",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "    m = STATUS_LINE.search(head)",
-        "    m = STATUS_LINE.search(text)"
-      ]
-    ],
-    "expect": [
-      "a declaration BELOW the window is not found, so it cannot hide in a long document"
-    ]
-  },
-  {
     "name": "a missing declaration fails under EVERY anchor, so the guard is red from birth (backlog #56)",
     "file": "scripts/check-goal-status.py",
     "edits": [
@@ -211,42 +172,14 @@
     ]
   },
   {
-    "name": "backlog #496: clause 1's negation drops `not yet`",
+    "name": "a second HEAD_LINES defined in check-goal-status beside the imported one",
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "NEGATED = re.compile(r\"\\b(?:not|never)(?:\\s+yet)?\\s*$\"",
-        "NEGATED = re.compile(r\"\\b(?:not|never)\\s*$\""
+        "SUBDIRS = (\"superpowers/specs\", \"superpowers/plans\")\n",
+        "SUBDIRS = (\"superpowers/specs\", \"superpowers/plans\")\nHEAD_LINES = 18\n"
       ]
     ],
-    "expect": [
-      "NEGATED reads \"not yet\" and \"never\" before the word, and never a `not` far before it"
-    ]
-  },
-  {
-    "name": "backlog #496: clause 1's negation reads a `not` anywhere before the word",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "(?:\\s+yet)?\\s*$\", re.I)",
-        "(?:\\s+yet)?\", re.I)"
-      ]
-    ],
-    "expect": [
-      "NEGATED reads \"not yet\" and \"never\" before the word, and never a `not` far before it"
-    ]
-  },
-  {
-    "name": "the alive word is matched as a PREFIX again, so `needs-youish` reads as needs-you (comp-suite S2 R1-CX-M1)",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "        hit = next((w for w in ALIVE_WORDS if re.match(re.escape(w) + r\"(?![\\w-])\", words)), None)",
-        "        hit = next((w for w in ALIVE_WORDS if words.startswith(w)), None)"
-      ]
-    ],
-    "expect": [
-      "⛔ a word that only BEGINS with an alive word is refused, never read as it (R1-CX-M1)"
-    ]
+    "expect": "ONE grammar: every Status name read through this module IS page_markup's object, and none is defined here"
   }
 ]

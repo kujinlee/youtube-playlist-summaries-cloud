@@ -138,7 +138,8 @@ not recorded.
 
 Plan `docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`, Tasks 1–4 (logged apart from the wave, spec §8
 Q9-C and Q10-C). **Timed live:** one line per agent run, written when the run is dispatched; Start and End are
-typed from `date '+%m-%d %H:%M'` at dispatch and at return. Cites names the run's agent id or its `--review-id`.
+typed from `date '+%m-%d %H:%M'` at dispatch and at return (with its year, `date '+%Y-%m-%d %H:%M'`, when the
+checker refuses a line as ambiguous or unplaceable — it never guesses the year). Cites names the run's agent id or its `--review-id`.
 Row is the plan's pricing row (`prerequisite`). `scripts/check-spend-log.py` (Task 4) grades each line `measured`
 from the cited record, or `reconstructed` from the typed times; the typed times are used only for the latter.
 

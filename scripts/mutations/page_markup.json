@@ -1052,5 +1052,450 @@
    ]
   ],
   "expect": "key_link: goal and feature are gone"
+ },
+ {
+  "name": "page_type accepts two declarations, reading the first (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if len(found) > 1:\n        raise ValueError(f\"two {TYPE_META} declarations",
+    "    if len(found) > 99:\n        raise ValueError(f\"two {TYPE_META} declarations"
+   ]
+  ],
+  "expect": "page_type refuses two declarations, naming both"
+ },
+ {
+  "name": "page_type accepts a type no registry's hand list has (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if value not in HAND_TYPES:",
+    "    if False:"
+   ]
+  ],
+  "expect": "page_type refuses an unknown type (a generated type is not a hand type), naming it"
+ },
+ {
+  "name": "a declaration inside an HTML comment is read as one (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    for kind, _at, tag, attrs, _raw in _events(document):",
+    "    for kind, _at, tag, attrs, _raw in _events(document.replace(\"<!--\", \"\").replace(\"-->\", \"\")):"
+   ]
+  ],
+  "expect": "page_type: a declaration inside a comment is not one"
+ },
+ {
+  "name": "walks accepts a `..` segment (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    elif any(seg in (\".\", \"..\") for seg in value.split(\"/\")):",
+    "    elif any(seg in (\".\",) for seg in value.split(\"/\")):"
+   ]
+  ],
+  "expect": "walks refuses 'docs/../x.md'"
+ },
+ {
+  "name": "walk_repo always returns the fallback, so a project's docs/explainers resolves walks against the wrong repo (comprehensibility suite Task 7)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "        return served_root.parent.parent",
+    "        return fallback"
+   ]
+  ],
+  "expect": "walk_repo: <p>/docs/explainers -> <p>"
+ },
+ {
+  "name": "the ambiguity check on the alive marker is dropped, so current and needs-you collapse",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if marker == \"🟠\":",
+    "    if False:"
+   ]
+  ],
+  "expect": [
+   "⛔ ...so a bare 🟠 is REFUSED, because it cannot say which of the two it is"
+  ]
+ },
+ {
+  "name": "the variation selector is no longer stripped, so the two pause spellings become different",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return marker.replace(\"️\", \"\")",
+    "    return marker"
+   ]
+  ],
+  "expect": [
+   "⭐ a selector after the ALIVE marker is stripped, which is where _norm is load-bearing"
+  ]
+ },
+ {
+  "name": "the status is searched over the WHOLE document, so it can hide below the reader's window",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    m = STATUS_LINE.search(head)",
+    "    m = STATUS_LINE.search(text)"
+   ]
+  ],
+  "expect": [
+   "a declaration BELOW the window is not found, so it cannot hide in a long document"
+  ]
+ },
+ {
+  "name": "backlog #496: clause 1's negation drops `not yet`",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "NEGATED = re.compile(r\"\\b(?:not|never)(?:\\s+yet)?\\s*$\"",
+    "NEGATED = re.compile(r\"\\b(?:not|never)\\s*$\""
+   ]
+  ],
+  "expect": [
+   "NEGATED reads \"not yet\" and \"never\" before the word, and never a `not` far before it"
+  ]
+ },
+ {
+  "name": "backlog #496: clause 1's negation reads a `not` anywhere before the word",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "(?:\\s+yet)?\\s*$\", re.I)",
+    "(?:\\s+yet)?\", re.I)"
+   ]
+  ],
+  "expect": [
+   "NEGATED reads \"not yet\" and \"never\" before the word, and never a `not` far before it"
+  ]
+ },
+ {
+  "name": "the alive word is matched as a PREFIX again, so `needs-youish` reads as needs-you (comp-suite S2 R1-CX-M1)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "        hit = next((w for w in ALIVE_WORDS if re.match(re.escape(w) + r\"(?![\\w-])\", words)), None)",
+    "        hit = next((w for w in ALIVE_WORDS if words.startswith(w)), None)"
+   ]
+  ],
+  "expect": [
+   "⛔ a word that only BEGINS with an alive word is refused, never read as it (R1-CX-M1)"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r1 (CL-M2): negated() reads past emphasis no more — `**not** APPROVED` is approval",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return NEGATED.search(EMPHASIS.sub(\" \", prefix)) is not None",
+    "    return NEGATED.search(prefix) is not None"
+   ]
+  ],
+  "expect": [
+   "9.4c: `negated` sees a negation through Markdown emphasis (`**not** `, `not *`, `_never_ `), and not a `not` far before"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r2 (CL2-L3): `isn't` / glued `un-` before the sentence no longer negate it",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    if NEGATED_MORE.search(EMPHASIS.sub(\" \", prefix)):\n        return True\n",
+    ""
+   ]
+  ],
+  "expect": [
+   "9.4f: `negated` also sees a contraction, a glued `un-`, and a negation with brackets, a dash or a colon after it; a hyphen inside a word is not one"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r2 (CL2-L3): brackets or a dash between the negation and the sentence hide it (`not (yet)`, `NOT —`)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    prefix = NEG_PUNCT.sub(\" \", prefix)\n",
+    ""
+   ]
+  ],
+  "expect": [
+   "9.4f: `negated` also sees a contraction, a glued `un-`, and a negation with brackets, a dash or a colon after it; a hyphen inside a word is not one"
+  ]
+ },
+ {
+  "name": "comp-suite S3 Phase 6 (one token): the token is SEARCHED for in the Status value, not matched at its start — a quoted `\"✅ APPROVED …\"` example reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    a = APPROVAL.match(m.group(1)) if m else None",
+    "    a = APPROVAL.search(m.group(1)) if m else None"
+   ]
+  ],
+  "expect": [
+   "9.5: every r1–r3 counterexample — quoted, negated, emphasised, in a code span, struck, retracted, `was APPROVED`, and X3-H1's quote closed in the next paragraph — is not approval, because text stands between the state and the token; the token at its position is"
+  ]
+ },
+ {
+  "name": "comp-suite S3 Phase 6 (one token): any text may stand between the state and the token — `🟠 current — not APPROVED …` reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    r\"APPROVED by the owner \"",
+    "    r\".*?APPROVED by the owner \""
+   ]
+  ],
+  "expect": [
+   "9.5: every r1–r3 counterexample — quoted, negated, emphasised, in a code span, struck, retracted, `was APPROVED`, and X3-H1's quote closed in the next paragraph — is not approval, because text stands between the state and the token; the token at its position is"
+  ]
+ },
+ {
+  "name": "comp-suite S3 Phase 6 (one token): the state before the token is optional — a bare `APPROVED by the owner …` value reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    rf\"(?:{_APPROVAL_HEAD}) \"",
+    "    rf\"(?:(?:{_APPROVAL_HEAD}) )?\""
+   ]
+  ],
+  "expect": [
+   "9.4: the positive control is read; the same token with NO state before it, with a bare 🟠, a word that is not the marker's, no dash, or two spaces is not the shape"
+  ]
+ },
+ {
+  "name": "comp-suite S3 Phase 6 (one token): the word after 🟠 is optional — `🟠 APPROVED …`, a Status `parse_status` refuses, reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "if mark == \"🟠\"\n",
+    "if False\n"
+   ]
+  ],
+  "expect": [
+   "9.4: the positive control is read; the same token with NO state before it, with a bare 🟠, a word that is not the marker's, no dash, or two spaces is not the shape"
+  ]
+ },
+ {
+  "name": "comp-suite S3 Phase 6 (one token; re-anchored by the r4 fold on `_TOKEN_END`): the token's end is not checked — `2026-12-031` reads as 2026-12-03",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    + _TOKEN_END)",
+    "    )"
+   ]
+  ],
+  "expect": [
+   "9.4a: the token's own words are fixed — the date-first order, a lower-case `approved`, `spec approved`, a date run into a digit or a hyphenated tail are not it; the plain date beside them is"
+  ]
+ },
+ {
+  "name": "comp-suite S3 Phase 6 (one token): approval() reads the whole document, not the first HEAD_LINES",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    m = STATUS_LINE.search(\"\\n\".join(head_lines(text, HEAD_LINES)))",
+    "    m = STATUS_LINE.search(text)"
+   ]
+  ],
+  "expect": [
+   "9.3b: a Status line below the first HEAD_LINES is not read; the same line on the last of them is"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L1): the date and time take any script's digits (`\\d`) — an Arabic-Indic date reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    r\"([0-9]{4})-([0-9]{2})-([0-9]{2})(?: ([0-9]{2}):([0-9]{2}))?\"",
+    "    r\"(\\d{4})-(\\d{2})-(\\d{2})(?: (\\d{2}):(\\d{2}))?\""
+   ]
+  ],
+  "expect": [
+   "9.7: CL4-L1 the date and the time are ASCII digits — Arabic-Indic or fullwidth digits, in the date or in the time, are not the token"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L2): any `.` ends the token — `2026-12-03.5` reads as 2026-12-03",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "_TOKEN_END = r\"(?=\\Z|[ \\t,;(—]|\\.(?:[ \\t]|\\Z))\"",
+    "_TOKEN_END = r\"(?=\\Z|[ \\t,;(—]|\\.)\""
+   ]
+  ],
+  "expect": [
+   "9.8: CL4-L2 the token ENDS — at the value's end, a space, a tab, `,` `;` `(` `—` or a sentence's `.`; `.5`, `/04`, `:00`, `)`, `*`, a quote or a letter run into the date or the time is not an end"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L2): a malformed time after the date is dropped as commentary — `2026-12-03 12:345` reads as 2026-12-03",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    r\"(?! \\d)\"   #",
+    "    r\"\"   #"
+   ]
+  ],
+  "expect": [
+   "9.8b: CL4-L2 a space and a digit after the date must be the whole time — `12:345`, `1:30`, `12` and `3 reviewers` void the token instead of being dropped as commentary; a word there is commentary"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L2): the date is not checked against the calendar — `2026-13-45` reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "        datetime.date(int(year), int(month), int(day))\n",
+    "        int(year)\n"
+   ]
+  ],
+  "expect": [
+   "9.9: CL4-L2 the date is a real calendar day — month 13, day 45, 30 February, a 29 February outside a leap year and year 0000 are not; 29 February 2028 is"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L2): the hour is not bounded — `24:00` reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "(int(hour) <= 23 and ",
+    "("
+   ]
+  ],
+  "expect": [
+   "9.9b: CL4-L2 the time is a real time, 00:00 to 23:59 — `25:99`, `24:00` and `12:60` void the token (the date is not read alone)"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L2): the minute is not bounded — `12:60` reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    " and int(minute) <= 59)",
+    ")"
+   ]
+  ],
+  "expect": [
+   "9.9b: CL4-L2 the time is a real time, 00:00 to 23:59 — `25:99`, `24:00` and `12:60` void the token (the date is not read alone)"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L3): the word after 🟠 is case-sensitive again — `🟠 CURRENT — APPROVED …`, a state to parse_status, reads open",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "(?ai:{'|'.join(map(re.escape, ALIVE_WORDS))})",
+    "(?:{'|'.join(map(re.escape, ALIVE_WORDS))})"
+   ]
+  ],
+  "expect": [
+   "9.10: CL4-L3 the state word is read in any letter case, as `parse_status` reads it — every such Status is a state to `parse_status` AND approval here; the token's own words stay case-sensitive"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L3): the optional word after ✅ ⏸ ⛔ is case-sensitive again — `✅ SHIPPED — APPROVED …` reads open",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "(?ai:{re.escape(word)})",
+    "(?:{re.escape(word)})"
+   ]
+  ],
+  "expect": [
+   "9.10: CL4-L3 the state word is read in any letter case, as `parse_status` reads it — every such Status is a state to `parse_status` AND approval here; the token's own words stay case-sensitive"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L4): STATUS_LINE crosses the newline again (`\\s*`) — a token on the line after a bare `**Status:**` reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "Status:\\*\\*[ \\t]*(",
+    "Status:\\*\\*\\s*("
+   ]
+  ],
+  "expect": [
+   "9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is not approval, and `parse_status` reads that Status as EMPTY (the two readers agree); spaces or a tab before the value on the line itself are read by both"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r4 fold (CL4-L4): a bare `**Status:**` line does not match at all (`(.+)`) — parse_status reads it ABSENT, not empty",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "(.*)$\", re.M)",
+    "(.+)$\", re.M)"
+   ]
+  ],
+  "expect": [
+   "9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is not approval, and `parse_status` reads that Status as EMPTY (the two readers agree); spaces or a tab before the value on the line itself are read by both"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r5 fold (X5-L1): the 🟠 state word case-folds by Unicode again — `🟠 needſ-you — APPROVED …` reads approved while parse_status refuses it",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "f\" (?ai:{'|'.join(map(re.escape, ALIVE_WORDS))}) —\"",
+    "f\" (?i:{'|'.join(map(re.escape, ALIVE_WORDS))}) —\""
+   ]
+  ],
+  "expect": [
+   "9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, long s; `K`, the Kelvin sign) is not the word, so it voids the token"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r5 fold (X5-L1): the optional ✅ ⏸ ⛔ state word case-folds by Unicode again — `✅ ſhipped — APPROVED …` reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "f\"(?: (?ai:{re.escape(word)}) —)?\"",
+    "f\"(?: (?i:{re.escape(word)}) —)?\""
+   ]
+  ],
+  "expect": [
+   "9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, long s; `K`, the Kelvin sign) is not the word, so it voids the token"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r6 fold (CL6-L2): head_lines splits with str.splitlines again — a U+2028 ends the Status value, `2026-12-03\\u2028:00` reads approved",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "return re.split(r\"\\r\\n|\\r|\\n\", text, maxsplit=n)[:n]",
+    "return text.splitlines()[:n]"
+   ]
+  ],
+  "expect": [
+   "9.12: CL6-L2 a line ends where CommonMark ends one (LF, CRLF, a lone CR) — a Unicode line separator inside the Status value neither ends it nor starts a new Status line, for `approval` AND `parse_status`"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r6 fold (CL6-L2): parse_status's call site splits with str.splitlines again — a Status line after \\x0c is found",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    head = \"\\n\".join(head_lines(text, HEAD_LINES))",
+    "    head = \"\\n\".join(text.splitlines()[:HEAD_LINES])"
+   ]
+  ],
+  "expect": [
+   "9.12: CL6-L2 a line ends where CommonMark ends one (LF, CRLF, a lone CR) — a Unicode line separator inside the Status value neither ends it nor starts a new Status line, for `approval` AND `parse_status`"
+  ]
+ },
+ {
+  "name": "comp-suite S3 r6 fold (CL6-L2): approval's call site splits with str.splitlines again — a separator ends the Status value",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    m = STATUS_LINE.search(\"\\n\".join(head_lines(text, HEAD_LINES)))\n    a = APPROVAL",
+    "    m = STATUS_LINE.search(\"\\n\".join(text.splitlines()[:HEAD_LINES]))\n    a = APPROVAL"
+   ]
+  ],
+  "expect": [
+   "9.12: CL6-L2 a line ends where CommonMark ends one (LF, CRLF, a lone CR) — a Unicode line separator inside the Status value neither ends it nor starts a new Status line, for `approval` AND `parse_status`"
+  ]
  }
 ]
