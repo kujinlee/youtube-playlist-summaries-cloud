@@ -2304,5 +2304,49 @@
       ]
     ],
     "expect": "⭐ backlog #783 F2: the newest tray page is picked among DATED names only, and a page with another name is never picked, even alone; composing a page (find_source) still lifts from it"
+  },
+  {
+    "name": "backlog #918: a newest page that is not UTF-8 is not named",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "{src} is not UTF-8: {exc}\") from None",
+        "a page is not UTF-8: {exc}\") from None"
+      ]
+    ],
+    "expect": "⭐ backlog #918: when the newest page with a tray is not UTF-8, every red seed case names THAT page and never the healthy seed fragment, and --reship-seed refuses by name instead of raising"
+  },
+  {
+    "name": "backlog #918: an unreadable newest page is blamed on the seed fragment",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        seed_source(repo)\n        step = f\"the seed",
+        "        step = f\"the seed"
+      ]
+    ],
+    "expect": "⭐ backlog #918: when the newest page with a tray is not UTF-8, every red seed case names THAT page and never the healthy seed fragment, and --reship-seed refuses by name instead of raising"
+  },
+  {
+    "name": "backlog #918: a case that runs only in this repository is skipped elsewhere without a word",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                _shipped_cases(repo, report)\n",
+        "                _shipped_cases(repo, report)\n                report(\"a case with no NOT RUN name\", True)\n"
+      ]
+    ],
+    "expect": "⭐ backlog #918: outside this repository every case on the shipped seed is NOT RUN by name — the same names that run inside it, so passed plus NOT RUN is the declared count"
+  },
+  {
+    "name": "backlog #918: one shipped-seed case is not named NOT RUN outside this repository",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "for _n in (_name_seed, _name_xtr, _name_reship):",
+        "for _n in (_name_seed, _name_xtr):"
+      ]
+    ],
+    "expect": "⭐ backlog #918: outside this repository every case on the shipped seed is NOT RUN by name — the same names that run inside it, so passed plus NOT RUN is the declared count"
   }
 ]

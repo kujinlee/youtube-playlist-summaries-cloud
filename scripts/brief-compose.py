@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 313 cases
+    python3 scripts/brief-compose.py --self-test  # 315 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -885,6 +885,16 @@ def no_seed_source(repo: pathlib.Path) -> str:
     return f"no page named YYYY-MM-DD-….html in {repo / 'docs' / 'explainers'} has a tray to re-ship the seed from"
 
 
+def seed_source(repo: pathlib.Path) -> str | None:
+    """The text of the page the seed's tray is lifted from; None when there is none. A page that is not UTF-8 is
+    refused BY NAME (backlog #918): the decoding error names no file, so the healthy seed fragment was blamed."""
+    src = newest_tray_page(repo / "docs" / "explainers")
+    try:
+        return None if src is None else src.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise SystemExit(f"brief-compose: {src} is not UTF-8: {exc}") from None
+
+
 def seed_now(repo: pathlib.Path = REPO) -> str | None:
     """The WHOLE seed page the CURRENT composer emits: the seed's fragment, title and stamp, with the tray of
     this repository's newest dated tray-bearing page. None when the repository has no such page.
@@ -894,11 +904,11 @@ def seed_now(repo: pathlib.Path = REPO) -> str | None:
     extracted `#qbox` width 100% -> 99%; the case still passed). Now nothing is applied to the shipped seed:
     `seed_is_current` compares its BYTES to this, and every transform lives on this side only. The stamp is
     a constant, not a clock, which is what makes whole-page identity possible."""
-    src = newest_tray_page(repo / "docs" / "explainers")
-    if src is None:
+    src_text = seed_source(repo)
+    if src_text is None:
         return None
     content = (repo / SEED_FRAGMENT).read_text(encoding="utf-8")
-    return compose_page(content, SEED_TITLE, src.read_text(encoding="utf-8"), SEED_STAMP)
+    return compose_page(content, SEED_TITLE, src_text, SEED_STAMP)
 
 
 def seed_problem(repo: pathlib.Path = REPO) -> str:
@@ -910,6 +920,8 @@ def seed_problem(repo: pathlib.Path = REPO) -> str:
     step = f"{SEED_PAGE} cannot be read"
     try:
         seed = (repo / SEED_PAGE).read_text(encoding="utf-8") if (repo / SEED_PAGE).is_file() else ""
+        step = "the newest page with a tray cannot be read"
+        seed_source(repo)
         step = f"the seed cannot be composed from {SEED_FRAGMENT}"
         now = seed_now(repo)
     except (SystemExit, OSError, UnicodeDecodeError) as exc:
@@ -4776,17 +4788,43 @@ const out = {};
                  and all(_n.startswith("    why: ") and _broken in _n for _l, _n in zip(_ls9, _ls9[1:] + [""])
                          if _l.startswith("  [FAIL] "))
                  and len(_ls9) == (7 if _broken else 4) for _broken, _ls9 in _printed))
-        if not fixture_git.is_source_repository(REPO):
-            for _n in (_name_seed, _name_xtr, _name_reship):
-                fixture_git.not_run(_n, f"this is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
-        else:
-            # A second repository, with no page set and no shipped seed: the repo parameter is READ, not a constant.
-            _bare = _t / "bare-repo"
-            (_bare / "docs" / "explainers").mkdir(parents=True, exist_ok=True)
-            case("a repository with no tray-bearing page has no seed: seed_now is None and the seed is not current "
-                 "(the repo parameter is read, S6 r5)",
-                 seed_now(_bare) is None and seed_is_current(_bare) is False)
-            _shipped_cases(REPO, case)
+        # Backlog #918: the newest page itself is not UTF-8, at two names, beside a healthy older page and a whole seed.
+        for _rel, _b in _whole.items():
+            (_sr6 / _rel).write_bytes(_b)
+        _bad_pages = []
+        for _n in ("2098-01-01-topic-a.html", "2099-01-01-topic-b.html"):
+            (_sr6 / "docs" / "explainers" / _n).write_bytes(_wide.encode("utf-8") + b"\xff")
+            _got = []
+            _end = _tried(_shipped_cases, _sr6, _recorder(_got))
+            _bad_pages.append((_end, [(_ok, _n in _why, SEED_FRAGMENT in _why, "raised: Unicode" in _why)
+                                      for _, _ok, _why in _got]))
+        case("⭐ backlog #918: when the newest page with a tray is not UTF-8, every red seed case names THAT page and never "
+             "the healthy seed fragment, and --reship-seed refuses by name instead of raising",
+             _bad_pages == [(None, [(False, True, False, False)] * 3)] * 2, str(_bad_pages))
+        # A repository with no page set and no shipped seed: the repo parameter is READ, not a constant. Written by the
+        # suite, so it runs in any project (backlog #918: it sat in the branch below and was skipped without a word).
+        _bare = _t / "bare-repo"
+        (_bare / "docs" / "explainers").mkdir(parents=True, exist_ok=True)
+        case("a repository with no tray-bearing page has no seed: seed_now is None and the seed is not current "
+             "(the repo parameter is read, S6 r5)",
+             seed_now(_bare) is None and seed_is_current(_bare) is False)
+
+        def _shipped_half(ours, repo, report, not_run):
+            """The cases on the seed `repo` ships: run when it is this repository (`ours`), else each NOT RUN by name."""
+            if ours:
+                _shipped_cases(repo, report)
+            else:
+                for _n in (_name_seed, _name_xtr, _name_reship):
+                    not_run(_n, f"this is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
+
+        _in_ours, _elsewhere = ([], []), ([], [])
+        for _ours, (_rec, _skipped) in ((True, _in_ours), (False, _elsewhere)):
+            _shipped_half(_ours, _sr6, _recorder(_rec), lambda n, why, to=_skipped: to.append(n))
+        case("⭐ backlog #918: outside this repository every case on the shipped seed is NOT RUN by name — the same names "
+             "that run inside it, so passed plus NOT RUN is the declared count",
+             len(_in_ours[0]) > 0 and [_n for _n, _, _ in _in_ours[0]] == _elsewhere[1]
+             and (_in_ours[1], _elsewhere[0]) == ([], []), str((_in_ours, _elsewhere)))
+        _shipped_half(fixture_git.is_source_repository(REPO), REPO, case, fixture_git.not_run)
 
     # ── COMPREHENSIBILITY SUITE Task 8 (Q4-A; backlog #813 item 2): THE COMPOSER READS THE TYPE ─────────────────
     # `compose_kind`'s four rules, each driven through `main` in-process, with the served root and the cwd (the
