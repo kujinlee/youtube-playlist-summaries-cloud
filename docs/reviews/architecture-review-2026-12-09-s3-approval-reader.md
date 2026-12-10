@@ -187,3 +187,14 @@ Neither is a rule about what prose means, so the strict-token design stands. The
 - **Control:** with `(?i:` restored and the case's four hand-picked words neutralised, the enumeration alone goes red and names `needſ-you`, `obſolete`, `parKed`, `shıpped` and `ſhipped`.
 
 **What would refute this:** a later round finding a third Unicode-semantics hole in this grammar, such as `\s`, `\w` or a word boundary, would mean the grammar must be compiled with `re.ASCII` as a whole, and not one group at a time.
+
+## ⟳ Round 6 — the third Unicode hole was in the line splitter, and `re.ASCII` would not have closed it
+
+Claude r6 (CL6-L2) found it. `str.splitlines()` ends a line at `\x0b \x0c \x1c-\x1e \x85 U+2028 U+2029`, so a separator could end the Status value or start a Status line that no Markdown reader sees. The refute condition above named `re.ASCII` as the remedy; it would not touch this hole. The r6 reviewer also measured that applying it mechanically would break the `(?! \d)` rule, which covers digits of any script.
+
+The remedy is the same principle, applied where the text is split:
+- **Splitting:** `head_lines` splits only where CommonMark ends a line (LF, CRLF, a lone CR).
+- **One splitter:** `parse_status`, `approval` and goal-tree's needs-you re-read all use it, so the two readers cannot disagree about where a line ends.
+- **Case 9.12** pins all eight separators for both readers.
+
+The closed list is now: the regex's classes and case folding (r4, r5) and the splitter (r6). Every input boundary of the reader has been named, from bytes to lines to token. A further Unicode hole would have to sit in `STATUS_LINE` or `APPROVAL`'s literal text.

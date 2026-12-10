@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 72 cases
+    python3 scripts/check-goal-status.py --self-test  # 73 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -194,6 +194,15 @@ def _norm(marker: str) -> str:
     return marker.replace("️", "")
 
 
+
+def head_lines(text: str, n: int) -> list[str]:
+    """The first `n` lines of a Markdown document, split where CommonMark ends a line: LF, CRLF or a lone CR.
+    `str.splitlines()` also breaks at \\x0b \\x0c \\x1c-\\x1e \\x85 U+2028 U+2029, which a Markdown renderer
+    does not, so a separator could end a Status value or begin a Status line no reader sees (S3 r6 CL6-L2).
+    Shared by `parse_status`, `approval` and goal-tree's needs-you re-read."""
+    return re.split(r"\r\n|\r|\n", text, maxsplit=n)[:n]
+
+
 def parse_status(text: str) -> tuple[str | None, str | None]:
     """PURE. (state, None) for a well-formed declaration, else (None, why-not).
 
@@ -212,7 +221,7 @@ def parse_status(text: str) -> tuple[str | None, str | None]:
     failure, because that depends on whether the anchor is armed; a parser that also judged would
     be a parser whose refusal nobody can read.
     """
-    head = "\n".join(text.splitlines()[:HEAD_LINES])
+    head = "\n".join(head_lines(text, HEAD_LINES))
     m = STATUS_LINE.search(head)
     if not m:
         return None, None
@@ -465,7 +474,7 @@ def approval(text: str) -> str | None:
     one inside a code fence or an HTML comment is read here exactly as `parse_status` reads it; and `parse_status`
     is LOOSER about the state than this grammar (it accepts `🟠current` with no space and any text after a
     non-🟠 marker), so a Status it accepts can still read not-approved here, never the reverse for 🟠."""
-    m = STATUS_LINE.search("\n".join(text.splitlines()[:HEAD_LINES]))
+    m = STATUS_LINE.search("\n".join(head_lines(text, HEAD_LINES)))
     a = APPROVAL.match(m.group(1)) if m else None
     if not a:
         return None
@@ -1054,18 +1063,26 @@ def _self_test_body() -> int:
     # stands for in every state word. A word re-spelled with ANY of them must void the token.
     _look = [(c, l) for c in re.findall("(?i)[a-z]", "".join(map(chr, range(128, 0x110000))))
              for l in string.ascii_lowercase if re.fullmatch(f"(?i:{l})", c)]   # ONE pass over every code point
-    _spoof = sorted({w[:k] + c + w[k + 1:] for c, l in _look
-                     for w in (*ALIVE_WORDS, *STATES.values()) for k in range(len(w)) if w[k].lower() == l})
+    # (mark, spoofed word) — the mark travels WITH the word it spoofs, so no fold table is re-derived (r6 CL6-L1:
+    # a hand-written `translate` map silently dropped `shİpped`, since `'İ'.lower()` is two code points).
+    _spoof = sorted({(m, w[:k] + c + w[k + 1:]) for c, l in _look
+                     for m, w in (*(("🟠", a) for a in ALIVE_WORDS), *STATES.items())
+                     for k in range(len(w)) if w[k].lower() == l})
     case("9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, "
          "long s; `K`, the Kelvin sign) is not the word, so it voids the token",
          ([_ap(f"**Status:** {h} APPROVED by the owner 2026-12-03\n") for h in
            ("🟠 needs-you —", "🟠 needſ-you —", "✅ ſhipped —", "⏸ par\u212aed —")],
-          len(_look) >= 4 and len(_spoof) > 0,
-          [w for w in _spoof
-           for m, sw in STATES.items() if w.lower().translate({0x17f: "s", 0x212a: "k", 0x131: "i", 0x130: "i"})
-           in (*ALIVE_WORDS, sw)
-           if _ap(f"**Status:** {m} {w} — APPROVED by the owner 2026-12-03\n") is not None]),
+          len(_look) >= 4 and len({w for _, w in _spoof}) >= 6,
+          [w for m, w in _spoof if _ap(f"**Status:** {m} {w} — APPROVED by the owner 2026-12-03\n") is not None]),
          (["2026-12-03", None, None, None], True, []))
+    _sep = ("\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029")
+    case("9.12: CL6-L2 a line ends where CommonMark ends one (LF, CRLF, a lone CR) — a Unicode line separator inside the "
+         "Status value neither ends it nor starts a new Status line, for `approval` AND `parse_status`",
+         ([_ap(f"**Status:** ✅ APPROVED by the owner 2026-12-03{x}00\n") for x in _sep],
+          [_ap(f"# X\n\nIntro text{x}**Status:** ✅ APPROVED by the owner 2026-12-03\n") for x in _sep],
+          [parse_status(f"# X\n\nIntro text{x}**Status:** ✅ shipped\n")[0] for x in _sep],
+          _ap("**Status:** ✅ APPROVED by the owner 2026-12-03\r\n"), head_lines("a\r\nb\u2028c\rd\n", 5)),
+         ([None] * 8, [None] * 8, [None] * 8, "2026-12-03", ["a", "b\u2028c", "d", ""]))
     _next = "# X\n\n**Status:**\n✅ APPROVED by the owner 2026-12-03\n"
     _next2 = "# X\n\n**Status:**  \n\n🟠 current — APPROVED by the owner 2026-12-03\n"
     case("9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is "

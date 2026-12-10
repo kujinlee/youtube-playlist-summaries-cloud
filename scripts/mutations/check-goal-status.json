@@ -358,7 +358,7 @@
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "    m = STATUS_LINE.search(\"\\n\".join(text.splitlines()[:HEAD_LINES]))",
+        "    m = STATUS_LINE.search(\"\\n\".join(head_lines(text, HEAD_LINES)))",
         "    m = STATUS_LINE.search(text)"
       ]
     ],
@@ -520,6 +520,45 @@
     ],
     "expect": [
       "9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, long s; `K`, the Kelvin sign) is not the word, so it voids the token"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r6 fold (CL6-L2): head_lines splits with str.splitlines again — a U+2028 ends the Status value, `2026-12-03\\u2028:00` reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "return re.split(r\"\\r\\n|\\r|\\n\", text, maxsplit=n)[:n]",
+        "return text.splitlines()[:n]"
+      ]
+    ],
+    "expect": [
+      "9.12: CL6-L2 a line ends where CommonMark ends one (LF, CRLF, a lone CR) — a Unicode line separator inside the Status value neither ends it nor starts a new Status line, for `approval` AND `parse_status`"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r6 fold (CL6-L2): parse_status's call site splits with str.splitlines again — a Status line after \\x0c is found",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    head = \"\\n\".join(head_lines(text, HEAD_LINES))",
+        "    head = \"\\n\".join(text.splitlines()[:HEAD_LINES])"
+      ]
+    ],
+    "expect": [
+      "9.12: CL6-L2 a line ends where CommonMark ends one (LF, CRLF, a lone CR) — a Unicode line separator inside the Status value neither ends it nor starts a new Status line, for `approval` AND `parse_status`"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r6 fold (CL6-L2): approval's call site splits with str.splitlines again — a separator ends the Status value",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    m = STATUS_LINE.search(\"\\n\".join(head_lines(text, HEAD_LINES)))\n    a = APPROVAL",
+        "    m = STATUS_LINE.search(\"\\n\".join(text.splitlines()[:HEAD_LINES]))\n    a = APPROVAL"
+      ]
+    ],
+    "expect": [
+      "9.12: CL6-L2 a line ends where CommonMark ends one (LF, CRLF, a lone CR) — a Unicode line separator inside the Status value neither ends it nor starts a new Status line, for `approval` AND `parse_status`"
     ]
   }
 ]

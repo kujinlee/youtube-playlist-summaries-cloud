@@ -2166,7 +2166,7 @@ def needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]:
             problems.append(f"{d['rel']} could not be re-read ({type(exc).__name__}: {_SS.clean(exc, 120)})")
             continue
         if state is None:
-            m = cgs.STATUS_LINE.search("\n".join(text.splitlines()[:cgs.HEAD_LINES]))
+            m = cgs.STATUS_LINE.search("\n".join(cgs.head_lines(text, cgs.HEAD_LINES)))
             if m and NEEDS_WORDS.search(m.group(1)):
                 problems.append(f"{d['rel']}: its Status names the owner's wait but does not parse "
                                 f"({_SS.clean(why, 160)})")
