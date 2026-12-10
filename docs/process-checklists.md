@@ -16,7 +16,7 @@ Immediately after saving the plan document, create these items with `TaskCreate`
 ```
 [ ] Run the dual adversarial review of the plan (Codex + Claude, independent)
 [ ] Save each round to docs/reviews/plan-<feature>-*.md; iterate to convergence or the
-      round cap (review-method.md §0 Q4c — from round 4 findings are FILED unless a BLOCKER)
+      round cap (review-method.md §0 Q4c — from the 4th bug hunt findings are FILED unless a BLOCKER)
 [ ] Address all Blocking/High; record Medium/Low dispositions in the review doc
 [ ] Convergence reached — a full re-review round with no new Blocking/High?
       YES → notify the human (PushNotification) and PROCEED to implementation.

@@ -826,8 +826,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        " or \"fixed\" in left:",
-        ":"
+        " or any(f.get(\"disposition\") == \"fixed\" for f in head[\"findings\"])",
+        ""
       ]
     ],
     "expect": [
@@ -839,8 +839,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "if prev.get(\"fixes_nontrivial\") is not False or \"fixed\" in left:",
-        "if \"fixed\" in left:"
+        "return head.get(\"fixes_nontrivial\") is not False or any(",
+        "return any("
       ]
     ],
     "expect": [
@@ -865,7 +865,7 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "limit = 0 if left - {\"refuted\"} else RECHECK_LINES",
+        "limit = 0 if left else RECHECK_LINES",
         "limit = RECHECK_LINES"
       ]
     ],
@@ -878,8 +878,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "limit = 0 if left - {\"refuted\"} else",
-        "limit = 0 if left else"
+        "if any(f.get(\"disposition\") != \"refuted\" for f in r[\"findings\"])]",
+        "if r[\"findings\"]]"
       ]
     ],
     "expect": [
@@ -935,7 +935,7 @@
       ]
     ],
     "expect": [
-      "#924 an uncommitted guarded file makes the reviewed state unknown: a hunt; uncommitted prose does not"
+      "#924 an uncommitted guarded file makes the reviewed state unknown: undecidable; uncommitted prose does not"
     ]
   },
   {
@@ -948,7 +948,7 @@
       ]
     ],
     "expect": [
-      "#924 a rewritten branch (the previous reviewed commit is not an ancestor) is a hunt"
+      "#924 a rewritten branch (the previous reviewed commit is not an ancestor) is undecidable"
     ]
   },
   {
@@ -961,7 +961,7 @@
       ]
     ],
     "expect": [
-      "#924 a binary change and a mode-only change have no line count: hunts"
+      "#924 a binary change and a mode-only change have no line count: undecidable"
     ]
   },
   {
@@ -969,12 +969,12 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "for a in was for b in now]",
-        "for a in was[-1:] for b in now]"
+        "for a in _reviewed_heads(crr, recs[m]) for b in now]",
+        "for a in _reviewed_heads(crr, recs[m])[-1:] for b in now]"
       ]
     ],
     "expect": [
-      "#924 EVERY pair of reviewed commits must pass: one half that saw an older tree makes it a hunt"
+      "#924 EVERY pair of reviewed commits must pass: one half whose commit is gone makes it undecidable"
     ]
   },
   {
@@ -982,12 +982,12 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "        if len(before) > 1:\n",
-        "        if False:\n"
+        "        if len(texts) != 1:\n",
+        "        if not texts:\n"
       ]
     ],
     "expect": [
-      "#924 two documents for the previous round are undecidable: a hunt"
+      "#924 two documents for the previous round are undecidable"
     ]
   },
   {
@@ -1000,7 +1000,7 @@
       ]
     ],
     "expect": [
-      "#924 a document whose round number is unknown makes every later round a hunt, and raises nothing"
+      "#924 a document whose round number is unknown makes every later round undecidable, and raises nothing"
     ]
   },
   {
@@ -1008,7 +1008,7 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "return [r for r in rounds if not r.get(\"recheck\") or induced(r)]",
+        "return [r for r in rounds if is_hunt(r) or induced(r)]",
         "return list(rounds)"
       ]
     ],
@@ -1035,8 +1035,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "if kind == RECHECK and docs.get(n) and not any(induced(clean_read(t)) for t in docs[n]):",
-        "if kind == RECHECK and docs.get(n) and [clean_read(t) for t in docs[n]]:"
+        "docs.get(n) and not any(induced(clean_read(t)) for t in docs[n]):",
+        "docs.get(n) and [clean_read(t) for t in docs[n]]:"
       ]
     ],
     "expect": [
@@ -1074,8 +1074,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "f.get(\"disposition\") == \"filed\" and f.get(\"severity\") != \"Blocking\"\n",
-        "f.get(\"disposition\") == \"filed\"\n"
+        "{\"Blocking\": 0, \"High\": hunts}",
+        "{\"Blocking\": hunts, \"High\": hunts}"
       ]
     ],
     "expect": [
@@ -1087,8 +1087,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    hunts = sum(1 for r in rounds if not r.get(\"recheck\"))\n    if hunts < CAP_HUNTS:",
-        "    hunts = len(rounds)\n    if hunts < CAP_HUNTS:"
+        "    used = sum(1 for r in rounds if not r.get(\"recheck\"))\n",
+        "    used = len(rounds)\n"
       ]
     ],
     "expect": [
@@ -1100,8 +1100,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    if blocker:\n        return \"ROUND_OWED\"",
-        "    if False:\n        return \"ROUND_OWED\""
+        "    if any(f.get(\"severity\") == \"Blocking\" and f.get(\"disposition\") in (\"fixed\", \"filed\")\n           for f in last.get(\"findings\", [])):\n",
+        "    if False:\n"
       ]
     ],
     "expect": [
@@ -1113,8 +1113,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    if blocker and hunts >= LAST_HUNT:",
-        "    if False:"
+        "        if used >= LAST_HUNT:\n",
+        "        if False:\n"
       ]
     ],
     "expect": [
@@ -1139,8 +1139,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    rounds = mark_rechecks(rounds, kinds)\n",
-        ""
+        "    rounds = mark_kinds(rounds, kinds)\n",
+        "    rounds = mark_kinds(rounds, {r[\"round\"]: (HUNT,) for r in rounds})\n"
       ]
     ],
     "expect": [
@@ -1166,8 +1166,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    hunts = itertools.accumulate(not r.get(\"recheck\") for r in rounds)",
-        "    hunts = itertools.accumulate(1 for r in rounds)"
+        "itertools.accumulate((is_hunt(r) for r in rounds), initial=0)",
+        "itertools.accumulate((1 for r in rounds), initial=0)"
       ]
     ],
     "expect": [
@@ -1179,12 +1179,380 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "    return [round_blocker(r, n) for r, n in zip(rounds, hunts)]",
-        "    return [round_blocker(r, n) for r, n in zip(rounds, [*hunts][-1:] * len(rounds))]"
+        "for r, n in zip(close_filed(rounds), hunts[1:])]",
+        "for r, n in zip(close_filed(rounds), hunts[-1:] * len(rounds))]"
       ]
     ],
     "expect": [
       "#924 ...and later hunts do not answer it after the fact: what counts is the hunts when it was filed"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 X1-H2: the changed lines are measured from the round before, so re-checks chain",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "max(l for _m, l in got[hunt])",
+        "max(l for _m, l in got[n - 1])"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 X1-H2 the 60 lines are ONE allowance since the last bug hunt: 30, 60, then 90 is a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M2: only the round before can leave a finding unfixed, so an empty re-check restores the allowance",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "left = [r[\"round\"] for r in since if",
+        "left = [r[\"round\"] for r in since[-1:] if"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-M2 an empty re-check does not restore it: a finding the last hunt left unfixed still allows 0"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-L2: the smaller change of two halves decides",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "\"lines\": max(",
+        "\"lines\": min("
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-L2 one round's halves on different commits: the LARGER change decides, whichever half saw it"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-L2: both halves must have seen the branch move",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "moved = all(any(m for",
+        "moved = all(all(m for"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-L2 ...one half that saw the branch move is enough, and so is one that answered a flagged line"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-L2: both halves must have answered the flagged line",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "ids = [{i for r in recs[m] for i in",
+        "ids = [{i for r in recs[m][:1] for i in"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-L2 ...one half that saw the branch move is enough, and so is one that answered a flagged line"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 the branch having moved since EITHER earlier tree is enough",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "moved = all(",
+        "moved = any("
+      ]
+    ],
+    "expect": [
+      "#924 a round on the tree the PREVIOUS round saw, or on the one the last hunt saw, has nothing to re-check"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 X1-H1: equal commits are not asked to exist",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    ask(git, \"cat-file\", \"-e\", a + \"^{commit}\")",
+        "    pass"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 X1-H1 two equal commits that do not EXIST prove nothing, flagged lines answered or not"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M3: an id an earlier round answered counts again",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "bool(ids[-1].difference(*ids[:-1]))",
+        "bool(ids[-1])"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 CL1-M3 a flagged line counts once: an id that ANY earlier round answered proves nothing"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M3: only the round before is asked which ids it answered",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "difference(*ids[:-1])",
+        "difference(*ids[-2:-1])"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 CL1-M3 a flagged line counts once: an id that ANY earlier round answered proves nothing"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M3: a finding on an unmoved tree does not make a hunt",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if got[\"found\"] and not got[\"moved\"]:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-M3 a round that records a FINDING on a tree that did not move is a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M4: a round after an undecidable one is measured from it",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if out[hunt][0] == UNKNOWN:",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 CL1-M4 after an undecidable round nothing can be measured, until a fold makes the next a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M4: a shallow clone is measured as if its history were whole",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if run(\"rev-parse\", \"--is-shallow-repository\").stdout.strip() != \"false\":",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-M4 a SHALLOW clone has no history to measure in: undecidable, but a fold is still a fold"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 a stated fold is not a fold when the findings beside it cannot be read",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "doc(n - 1, parse_header)",
+        "doc(n - 1)"
+      ]
+    ],
+    "expect": [
+      "#924 a fold that a document STATES is a fold, though its findings cannot all be read"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M4: an undecidable round counts as a known bug hunt",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "return not (r.get(\"recheck\") or r.get(\"undecidable\"))",
+        "return not r.get(\"recheck\")"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 CL1-M4 an undecidable round never helps `filed` to answer: the same record, as a hunt and as unknown"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M4: an undecidable round uses up none of the cap",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "used = sum(1 for r in rounds if not r.get(\"recheck\"))",
+        "used = sum(map(is_hunt, rounds))"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-M4 ...it uses up the cap and never gives the cap's pass: r4 a re-check, undecidable, a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M4: a cap reached by undecidable rounds passes",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if known < CAP_HUNTS:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-M4 ...it uses up the cap and never gives the cap's pass: r4 a re-check, undecidable, a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M4: a round the rule did not name is a hunt",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "marks[kinds.get(r[\"round\"], (UNKNOWN,))[0]]",
+        "marks[kinds.get(r[\"round\"], (HUNT,))[0]]"
+      ]
+    ],
+    "expect": [
+      "#924 mark_kinds marks what the rule named, and a round it did not name is undecidable"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M4: check-merge-ready is told to leave out only known re-checks",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if kind != HUNT and docs",
+        "if kind == RECHECK and docs"
+      ]
+    ],
+    "expect": [
+      "#924 hidden_rounds asks the git it is given: a clean hunt is seen, and one git cannot judge is left out"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M5: at the cap `filed` answers only from the hunt that filed it",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "\"High\": hunts}.get(f.get(\"severity\"), total)",
+        "\"High\": hunts}.get(f.get(\"severity\"), hunts)"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 CL1-M5 at the cap `filed` answers a Medium or Low of ANY round, never an earlier High"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-M5: at the cap `filed` answers an earlier High too",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "\"High\": hunts}",
+        "\"High\": total}"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 CL1-M5 at the cap `filed` answers a Medium or Low of ANY round, never an earlier High"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 X1-H3: an earlier answer closes a filed Blocking",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    for r in reversed(rounds):\n        fs = r",
+        "    for r in rounds + rounds[::-1]:\n        fs = r"
+      ],
+      [
+        "    return out[::-1]\n",
+        "    return out[::-1][:len(rounds)]\n"
+      ]
+    ],
+    "expect": [
+      "#924 r1 X1-H3 ...and an EARLIER answer closes nothing"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 X1-H3: no later round can close a filed Blocking",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "answers.get(key(f), \"filed\")",
+        "\"filed\""
+      ]
+    ],
+    "expect": [
+      "#924 r1 X1-H3 ...a later round closes it by recording the SAME finding as answered: id, component, severity"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 X1-H3: the id alone closes a filed Blocking",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "key = lambda f: (f.get(\"id\"), f.get(\"component\"), f.get(\"severity\"))",
+        "key = lambda f: f.get(\"id\")"
+      ]
+    ],
+    "expect": [
+      "#924 r1 X1-H3 ...a later round closes it by recording the SAME finding as answered: id, component, severity"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-L1: a non-trivial fix that no round will see passes at the cap",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if last.get(\"fixes_nontrivial\"):\n        return \"HOLD\"",
+        "    if False:\n        return \"HOLD\""
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 CL1-L1 a non-trivial fix in the last allowed round HOLDS, with its own sentence: no round will see it"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-L2: a BLOCKER that is only filed in the last round owes nothing",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "f.get(\"disposition\") in (\"fixed\", \"filed\")\n",
+        "f.get(\"disposition\") == \"fixed\"\n"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-L2 a BLOCKER in the last round, filed as well as fixed, owes the 5th hunt"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-L2: a rename is followed, so the old name is not counted",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "\"-z\", \"--no-renames\", x, b)",
+        "\"-z\", \"-M\", x, b)"
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-L2 a RENAME is a removal and an addition: both names are counted"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 CL1-L2: a document that cannot be placed is dropped",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "                broken = f\"{name} cannot be placed ({type(exc).__name__})\"\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#924 r1 CL1-L2 ...and so does one that cannot be placed (its name and its header disagree on the round)"
+    ]
+  },
+  {
+    "name": "backlog #924 r1 X1-H3: clean rounds outwait a filed Blocking",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "round_blockers(filed) + round_blockers(rounds)",
+        "round_blockers(rounds)"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 r1 X1-H3 a Blocking FILED and never closed is never outwaited: r1 files it, then clean rounds"
     ]
   }
 ]

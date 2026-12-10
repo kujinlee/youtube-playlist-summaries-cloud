@@ -1514,10 +1514,10 @@ def main(argv: list[str], *, baseline_path: Path | None = None,
     return 0
 
 
-def _recheck_rounds(reviews: Path, subjects) -> "dict[str, list[int]]":
+def _recheck_rounds(reviews: Path, subjects, git=None) -> "dict[str, list[int]]":
     """`{subject: [its re-check rounds]}` by `check-review-decision.subject_kinds`, the ONE rule (backlog #924).
 
-    Threads, because the rule builds a git merge per candidate round."""
+    An undecidable round stays counted. Threads, because the rule builds a git merge per candidate round."""
     import importlib.util
     from concurrent.futures import ThreadPoolExecutor
     spec = importlib.util.spec_from_file_location("_crd924", REPO / "scripts" / "check-review-decision.py")
@@ -1529,7 +1529,7 @@ def _recheck_rounds(reviews: Path, subjects) -> "dict[str, list[int]]":
     read = lambda p: (reviews / p[len("docs/reviews/"):]).read_text(encoding="utf-8")
     ordered = sorted(subjects)
     with ThreadPoolExecutor(8) as pool:
-        kinds = list(pool.map(lambda s: mod.subject_kinds(s, paths, read), ordered))
+        kinds = list(pool.map(lambda s: mod.subject_kinds(s, paths, read, git), ordered))
     found = {s: [n for n, k in ks.items() if k[0] == mod.RECHECK] for s, ks in zip(ordered, kinds)}
     return {s: ns for s, ns in found.items() if ns}
 
@@ -1546,7 +1546,7 @@ def _corpus_now(reviews: Path | None = None, rechecks=None) -> dict:
     """Today's corpus figures, for trigger 6. Derived, never recalled.
 
     ⟳ backlog #924: every figure counts BUG HUNTS; `rechecks(reviews, subjects)` names the rounds that are not
-    (None: the shared rule). ⚠ A clone without the reviewed commits (CI) calls old re-checks hunts, so its figures
+    (None: the shared rule). ⚠ A clone without the reviewed commits (CI) calls old re-checks undecidable, so its figures
     can be a little higher than a working checkout's. Only WARNs read them.
 
     ⟳ 2026-10-20, backlog #328: the walk MOVED to `check-review-rounds.corpus`, the module that
@@ -2810,7 +2810,7 @@ def _self_test_body() -> int:
              (_try(lambda: _corpus_now(Path(_cd2) / "two",
                                        rechecks=lambda d, s: _seen924.append((d.name, sorted(s))) or {}).get("median")),
               _seen924), (2, [("two", ["y"])]))
-        # Two identical reviewed commits and an answered flagged line: a re-check that needs no commit to exist.
+        # Two identical reviewed commits and a newly answered flagged line: a re-check, where git has that commit.
         _sh = Path(_cd2) / "shared"
         (_sh / "coordinator").mkdir(parents=True)
         (_sh / "verdicts").mkdir()
@@ -2819,10 +2819,20 @@ def _self_test_body() -> int:
             (_sh / "coordinator" / f"q-r{_n}-coordinator.md").write_text(
                 f"```yaml\nsubject: q\nround: {_n}\nfixes_nontrivial: false\nfindings:{_fs if _disp else ' []'}\n```\n")
             (_sh / "verdicts" / f"q-r{_n}-codex.verdict.json").write_text(json.dumps(
-                {"gate_ran": True, "head": "a" * 40, "dirty": {}, "loosening_answers": {"0f": "x"}}))
+                {"gate_ran": True, "head": "a" * 40, "dirty": {}, "loosening_answers": {f"0f{_n}": "x"}}))
+        def _git924(rc):
+            """The corpus as counted by default, in a checkout whose git answers every question with exit code `rc`."""
+            import subprocess
+            real = _recheck_rounds
+            answer = subprocess.CompletedProcess([], rc, "false\n", "")
+            globals()["_recheck_rounds"] = lambda d, s: real(d, s, lambda *a: answer)
+            try:
+                return _corpus_now(_sh)
+            finally:
+                globals()["_recheck_rounds"] = real
         case("⭐ #924 by default the SHARED rule counts: r2 follows a fold (counted), r3 does not (a re-check)",
-             _try(lambda: (lambda d: (d.get("rechecks"), d.get("rounds_total"), d.get("error")))(_corpus_now(_sh))),
-             ({"q": [3]}, 2, None))
+             _try(lambda: [(lambda d: (d.get("rechecks"), d.get("rounds_total"), d.get("error")))(_git924(rc))
+                           for rc in (0, 128)]), [({"q": [3]}, 2, None), ({}, 3, None)])
         case("#924 a shared rule that cannot be asked is an ERROR, never a count without it",
              _try(lambda: bool(_corpus_now(_sh, rechecks=lambda _d, _s: (_ for _ in ()).throw(OSError("gone")))
                                .get("error"))), True)

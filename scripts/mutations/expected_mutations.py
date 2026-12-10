@@ -1241,7 +1241,9 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-10, backlog #924 again: 88 -> 90. `filed` answers by bug hunts, not by round number: a re-check is not
     #   counted (1), nor is a hunt held after the filing (1). None retired; THREE RE-BOUND onto `round_blockers`' callers
     #   and the new wording.
-    "scripts/check-review-decision.py": 90,  # backlog #661 + #656: +7 (severity scale aliases, --subject resolution); Phase 6 round ownership: +10 (round_owner refusals, suffix exemption, candidate scoping, comment strip, recorded_subjects by owner), -1 (the r1 directory-loop mutation: its loop no longer exists); r4: +1 (an unreadable round file refuses for its own candidates)
+    # ⟳ 2026-12-10, backlog #924 review round 1: 90 -> 118. Measured from the last bug hunt (4), evidence that must
+    # exist (6), the undecidable kind (8), what `filed` and a last fix mean at the cap (8), a rename and a lost document (2).
+    "scripts/check-review-decision.py": 118,  # backlog #661 + #656: +7 (severity scale aliases, --subject resolution); Phase 6 round ownership: +10 (round_owner refusals, suffix exemption, candidate scoping, comment strip, recorded_subjects by owner), -1 (the r1 directory-loop mutation: its loop no longer exists); r4: +1 (an unreadable round file refuses for its own candidates)
     # ⟳ 2026-10-23: check-decision-scheme 86 -> 106. Trigger 3 changed its question (route
     # collapse -> a lost bet whose next route was never logged) and the `missed-escalation`
     # acknowledgment row joined. TWO entries RETIRED WITH THEIR SUBJECT — the collapse floor and
@@ -2338,7 +2340,8 @@ EXPECTED_MUTATIONS = {
     # ⟳ dashboard-retire S3 Task 15: 213 -> 212 — C1 left with its generator, so its replay entry went too.
     # ⟳ 2026-12-10, backlog #924: 212 -> 214. An empty re-check is not one of the last two rounds (1); the skipped
     #   rounds cross the seam as exact ints (1). None retired.
-    "scripts/check-merge-ready.py": 214,
+    # ⟳ 2026-12-10, backlog #924 review round 1: 214 -> 215. A round this gate cannot read is never left out (1).
+    "scripts/check-merge-ready.py": 215,
     "scripts/check-paid-caller-arrival.py": 6,
     "scripts/check-vocabulary-collisions.py": 5,
     # ⟳ 2026-09-29, backlog #191: the LLM recall matcher joins the manifest in the commit that

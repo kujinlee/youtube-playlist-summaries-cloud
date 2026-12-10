@@ -2386,8 +2386,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                r = {\"round\": n, \"unreadable\": str(exc)}\n",
-    "                continue\n"
+    "        return {\"round\": n, \"unreadable\": str(exc)}\n",
+    "        return {\"round\": n, \"findings\": []}\n"
    ]
   ],
   "expect": "#680 real git (e): an unparseable last-round YAML HOLDS with the cannot-judge reason"
@@ -2397,8 +2397,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                if r.get(\"findings_key\") is not True:\n",
-    "                if False:\n"
+    "        if r.get(\"findings_key\") is not True:\n",
+    "        if False:\n"
    ]
   ],
   "expect": "#680 real git: an ABSENT `findings:` key is an absent record — it HOLDS as cannot-judge"
@@ -2419,8 +2419,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                if not clean and inline != \"\":\n",
-    "                if False:\n"
+    "        if not clean and inline != \"\":\n",
+    "        if False:\n"
    ]
   ],
   "expect": "⭐ #680 r1 X1: an inline flow list of fix-induced findings in BOTH rounds is cannot-judge, never clean"
@@ -2485,8 +2485,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                if type(nkeys) is not int or nkeys != 1:\n",
-    "                if False:\n"
+    "        if type(nkeys) is not int or nkeys != 1:\n",
+    "        if False:\n"
    ]
   ],
   "expect": "⭐ #680 r2 X1: `findings: []` then a second `findings: [...]` beside a fix-induced r3 is cannot-judge"
@@ -2496,8 +2496,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                if type(dups) is not list or dups:\n",
-    "                if False:\n"
+    "        if type(dups) is not list or dups:\n",
+    "        if False:\n"
    ]
   ],
   "expect": "⭐ #680 r2 X1: an item that sets `fix_induced` twice (true, then false) is cannot-judge, never clean"
@@ -2518,8 +2518,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                clean = bool(EMPTY_INLINE.match(inline)) and rest == 0\n",
-    "                clean = bool(EMPTY_INLINE.match(inline))\n"
+    "        clean = bool(EMPTY_INLINE.match(inline)) and rest == 0\n",
+    "        clean = bool(EMPTY_INLINE.match(inline))\n"
    ]
   ],
   "expect": "⭐ #680 r3 C1 A: `findings: []` with an indented item under it — beside a fix-induced r3, it is cannot-judge, never clean"
@@ -2529,8 +2529,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                if not clean and (dashes == 0 or dashes != len(r[\"findings\"])):\n",
-    "                if not clean and dashes == 0:\n"
+    "        if not clean and (dashes == 0 or dashes != len(r[\"findings\"])):\n",
+    "        if not clean and dashes == 0:\n"
    ]
   ],
   "expect": "⭐ #680 r3 C1 J: an UNINDENTED flow item under a bare key — beside a fix-induced r3, it is cannot-judge, never clean"
@@ -2551,8 +2551,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                       or (_norm_field(k) in (\"fix_induced\", \"component\") and k not in (\"fix_induced\", \"component\"))]\n",
-    "                       or False]\n"
+    "               or (_norm_field(k) in (\"fix_induced\", \"component\") and k not in (\"fix_induced\", \"component\"))]\n",
+    "               or False]\n"
    ]
   ],
   "expect": "⭐ #680 r3 C3 B: a quoted `\"fix_induced\"` key — beside a fix-induced r3, it is cannot-judge, never clean"
@@ -2573,8 +2573,8 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    "                        if type(f.get(k)) is str and re.search(r\"[ \\t]#\", f[k]):\n",
-    "                        if False:\n"
+    "                if type(f.get(k)) is str and re.search(r\"[ \\t]#\", f[k]):\n",
+    "                if False:\n"
    ]
   ],
   "expect": "⭐ #680 r3 C4: a `# comment` after the component — beside a fix-induced r3, it is cannot-judge, never clean"
@@ -2606,7 +2606,7 @@
   "file": "scripts/check-merge-ready.py",
   "edits": [
    [
-    " and int(m[\"n\"]) not in hidden)",
+    " and not left_out(int(m[\"n\"]), m.group(0)))",
     ")"
    ]
   ],
@@ -2625,6 +2625,19 @@
   ],
   "expect": [
    "#924 the skipped rounds cross the sibling seam as exact ints in a list, or are REFUSED"
+  ]
+ },
+ {
+  "name": "backlog #924 r1 CL1-H1: a round this gate cannot read is left out if the sibling says so",
+  "file": "scripts/check-merge-ready.py",
+  "edits": [
+   [
+    " and \"unreadable\" not in judged(n, path))]",
+    ")]"
+   ]
+  ],
+  "expect": [
+   "#924 r1 CL1-H1 real git: r4 is left out only if THIS gate can read it: `fix_induced: false, fix-induced: true`"
   ]
  }
 ]

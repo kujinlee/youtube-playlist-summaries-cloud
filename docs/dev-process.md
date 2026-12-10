@@ -26,7 +26,7 @@ the round cap ([`review-method.md`](review-method.md) §0 Q4c), is the quality g
 Pull the human back in only for an **unexpected situation**:
 
 - a genuine ambiguity or fork the spec did not settle (a real decision, not a mechanical choice);
-- an adversarial-review round that **cannot converge** — ⟳ 2026-10-31 the **round cap** governs: from r4 findings are
+- an adversarial-review round that **cannot converge** — ⟳ 2026-10-31 the **round cap** governs: from the 4th bug hunt findings are
   FILED unless a BLOCKER ([`review-method.md`](review-method.md) §0 Q4c). **Notify and continue**; wait only if (a) the human
   replies, (b) the next action is outward-facing or irreversible, or (c) the fix is not clearly
   specified — i.e. you would be guessing at intent. Continuing while a notification is outstanding is

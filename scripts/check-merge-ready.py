@@ -3,7 +3,7 @@
 
     python3 scripts/check-merge-ready.py           # this branch's PR
     python3 scripts/check-merge-ready.py --pr 324
-    python3 scripts/check-merge-ready.py --self-test # 468 cases
+    python3 scripts/check-merge-ready.py --self-test # 474 cases
     python3 scripts/check-merge-ready.py --pr 324 --app-tests-passed <head sha>   # after a local
                                                  # test:integration + test:e2e run at that head
     python3 scripts/check-merge-ready.py --flagged-block   # the review-prompt section for this
@@ -1889,11 +1889,11 @@ def coordinator_subjects(files: list[str]) -> list[str]:
     return sorted({m["subject"] for m in map(COORD_DOC.match, files) if m})
 
 
-def last_two_docs(tree_paths: list[str], subject: str, hidden: list[int]) -> "list[tuple[int, str]]":
-    """PURE. (round, path) of `subject`'s two highest-numbered coordinator docs in the tree, ascending, leaving out
-    the rounds in `hidden` (the empty re-checks; backlog #924). Required, so a caller cannot skip it."""
+def last_two_docs(tree_paths: list[str], subject: str, left_out) -> "list[tuple[int, str]]":
+    """(round, path) of `subject`'s two highest-numbered coordinator docs in the tree, ascending, without those for which
+    `left_out(round, path)` is true (backlog #924). Required, so a caller cannot skip it."""
     docs = sorted((int(m["n"]), m.group(0)) for m in map(COORD_DOC.match, tree_paths)
-                  if m and m["subject"] == subject and int(m["n"]) not in hidden)
+                  if m and m["subject"] == subject and not left_out(int(m["n"]), m.group(0)))
     return docs[-2:]
 
 
@@ -1943,6 +1943,65 @@ def thrash_holds(files: list[str], rounds_by_subject: dict, thrashing, counted) 
     return out
 
 
+def strict_round(crd, text: str, n: int) -> dict:
+    """Round `n`'s document as `thrash_holds` takes it: parsed, or `{"round": n, "unreadable": why}`. The one reader of
+    this gate, for a round it judges and for one it leaves out; `thrash_gate` states what it refuses."""
+    try:
+        r = _cross(_parse_or_malformed, crd, text, reduce=_exact_round, error=ThrashUnjudgeable)
+        if type(r) is _Malformed:
+            raise _RoundUnreadable(r.why)
+        if type(r) is not dict or type(r.get("findings")) is not list:
+            raise _RoundUnreadable("parse_round returned no findings list")
+        # ⟳ 2026-11-21 (measured): PR #600's r4 had NO `findings:` key and recorded its
+        # fix-induced MAJOR only in prose; read as "no findings", PR #600 itself passed.
+        if r.get("findings_key") is not True:
+            raise _RoundUnreadable("header has no `findings:` key — an absent list is not a "
+                                   "clean round")
+        # ⟳ r2 X1 (Codex): only the FIRST `findings:` key is read, so a second one's items are
+        # unread; and an item keeps a twice-set field's LAST value. Both are unreadable, never clean.
+        nkeys = r.get("findings_keys")
+        if type(nkeys) is not int or nkeys != 1:
+            raise _RoundUnreadable(f"header has {nkeys} `findings:` keys — only the first is read, so "
+                                   f"the rest are unread and it is not a clean round")
+        dups = r.get("findings_dup_fields")
+        if type(dups) is not list or dups:
+            raise _RoundUnreadable(f"a finding sets {dups!r} more than once — only the last value is "
+                                   f"read, so the round is not judged")
+        # ⟳ r3 C1 (Claude): CLEAN IS A POSITIVE FORM, never the absence of parsed items — r1 X1, r2 X1
+        # and r3 C1/C2 were one class: valid YAML whose items the reader missed, read as "no findings".
+        inline, rest, dashes = (r.get("findings_inline"), r.get("findings_rest"), r.get("findings_dashes"))
+        if type(inline) is not str or type(rest) is not int or type(dashes) is not int:
+            raise _RoundUnreadable("parse_round returned no findings shape")
+        clean = bool(EMPTY_INLINE.match(inline)) and rest == 0
+        if not clean and inline != "":
+            raise _RoundUnreadable(f"`findings:` has an inline value {inline[:60]!r}"
+                                   + (f" with {rest} line(s) under it — `[]` claims none, so they are "
+                                      f"unread and it is not a clean round" if rest else
+                                      " — only `[]` is read inline, so its items are unread and it is "
+                                      "not a clean round"))
+        if not clean and (dashes == 0 or dashes != len(r["findings"])):
+            raise _RoundUnreadable(f"`findings:` has {dashes} item line(s) under it but {len(r['findings'])} "
+                                   f"parsed — an unread item is not a clean round")
+        # ⟳ r3 C3: a near-miss field name is silently NOT the field (`f.get("fix_induced")` is None).
+        fields = r.get("findings_fields")
+        if type(fields) is not list:
+            raise _RoundUnreadable("parse_round returned no field names")
+        bad = [k for k in fields if type(k) is not str or k.startswith("<<")
+               or (_norm_field(k) in ("fix_induced", "component") and k not in ("fix_induced", "component"))]
+        if bad:
+            raise _RoundUnreadable(f"a finding names {bad!r}, not spelled `fix_induced` or `component` — "
+                                   f"it is not read, so the round is not judged")
+        # ⟳ r3 C4: `_scalarise` keeps a trailing `# comment` IN the value; refused here, not stripped there.
+        for f in r["findings"]:
+            for k in ("component", "fix_induced"):
+                if type(f.get(k)) is str and re.search(r"[ \t]#", f[k]):
+                    raise _RoundUnreadable(f"a finding's {k} {f[k][:60]!r} carries a ` #` comment — "
+                                           f"YAML would drop it, this reader keeps it, so it is not judged")
+        return {**r, "round": n}
+    except _RoundUnreadable as exc:
+        return {"round": n, "unreadable": str(exc)}
+
+
 def thrash_gate(read, files: list[str], head: str = "HEAD", src: Path | None = None, *, fs: list[dict],
                 git=None) -> list[str]:
     """The thrashing HOLD reasons for the range, reading each subject's last two coordinator docs AT `head`.
@@ -1966,8 +2025,9 @@ def thrash_gate(read, files: list[str], head: str = "HEAD", src: Path | None = N
     DELETES a subject's newest coordinator docs is judged on the older pair that remains (or on nothing,
     if one or none remains) — the deletion is in the range, so the subject is named, but its rounds are
     gone.
-    ⟳ backlog #924: "last two" leaves out an EMPTY RE-CHECK, which `check-review-decision.hidden_rounds` names from
-    the records at `head`. `git` runs its git questions; None is this checkout's."""
+    ⟳ backlog #924: "last two" leaves out a round with no fix-induced finding that is not known to be a bug hunt, if
+    `strict_round` can read it. `check-review-decision.hidden_rounds` names those rounds from the records at `head`.
+    `git` runs its git questions; None is this checkout's."""
     subjects = coordinator_subjects(files)
     if not subjects:
         return []
@@ -1975,66 +2035,11 @@ def thrash_gate(read, files: list[str], head: str = "HEAD", src: Path | None = N
     tree = [p for p in read(["git", "ls-tree", "-r", "-z", "--name-only", "--full-tree", head]).split("\0") if p]
     rounds_by_subject = {}
     for subject in subjects:
-        rounds = []
         hidden = _cross(lambda s: crd.hidden_rounds(s, tree, lambda p: read(["git", "cat-file", "blob", f"{head}:{p}"]),
                                                     git), subject, reduce=_exact_rounds, error=ThrashUnjudgeable)
-        for n, path in last_two_docs(tree, subject, hidden):
-            text = read(["git", "cat-file", "blob", f"{head}:{path}"])
-            try:
-                r = _cross(_parse_or_malformed, crd, text, reduce=_exact_round, error=ThrashUnjudgeable)
-                if type(r) is _Malformed:
-                    raise _RoundUnreadable(r.why)
-                if type(r) is not dict or type(r.get("findings")) is not list:
-                    raise _RoundUnreadable("parse_round returned no findings list")
-                # ⟳ 2026-11-21 (measured): PR #600's r4 had NO `findings:` key and recorded its
-                # fix-induced MAJOR only in prose; read as "no findings", PR #600 itself passed.
-                if r.get("findings_key") is not True:
-                    raise _RoundUnreadable("header has no `findings:` key — an absent list is not a "
-                                           "clean round")
-                # ⟳ r2 X1 (Codex): only the FIRST `findings:` key is read, so a second one's items are
-                # unread; and an item keeps a twice-set field's LAST value. Both are unreadable, never clean.
-                nkeys = r.get("findings_keys")
-                if type(nkeys) is not int or nkeys != 1:
-                    raise _RoundUnreadable(f"header has {nkeys} `findings:` keys — only the first is read, so "
-                                           f"the rest are unread and it is not a clean round")
-                dups = r.get("findings_dup_fields")
-                if type(dups) is not list or dups:
-                    raise _RoundUnreadable(f"a finding sets {dups!r} more than once — only the last value is "
-                                           f"read, so the round is not judged")
-                # ⟳ r3 C1 (Claude): CLEAN IS A POSITIVE FORM, never the absence of parsed items — r1 X1, r2 X1
-                # and r3 C1/C2 were one class: valid YAML whose items the reader missed, read as "no findings".
-                inline, rest, dashes = (r.get("findings_inline"), r.get("findings_rest"), r.get("findings_dashes"))
-                if type(inline) is not str or type(rest) is not int or type(dashes) is not int:
-                    raise _RoundUnreadable("parse_round returned no findings shape")
-                clean = bool(EMPTY_INLINE.match(inline)) and rest == 0
-                if not clean and inline != "":
-                    raise _RoundUnreadable(f"`findings:` has an inline value {inline[:60]!r}"
-                                           + (f" with {rest} line(s) under it — `[]` claims none, so they are "
-                                              f"unread and it is not a clean round" if rest else
-                                              " — only `[]` is read inline, so its items are unread and it is "
-                                              "not a clean round"))
-                if not clean and (dashes == 0 or dashes != len(r["findings"])):
-                    raise _RoundUnreadable(f"`findings:` has {dashes} item line(s) under it but {len(r['findings'])} "
-                                           f"parsed — an unread item is not a clean round")
-                # ⟳ r3 C3: a near-miss field name is silently NOT the field (`f.get("fix_induced")` is None).
-                fields = r.get("findings_fields")
-                if type(fields) is not list:
-                    raise _RoundUnreadable("parse_round returned no field names")
-                bad = [k for k in fields if type(k) is not str or k.startswith("<<")
-                       or (_norm_field(k) in ("fix_induced", "component") and k not in ("fix_induced", "component"))]
-                if bad:
-                    raise _RoundUnreadable(f"a finding names {bad!r}, not spelled `fix_induced` or `component` — "
-                                           f"it is not read, so the round is not judged")
-                # ⟳ r3 C4: `_scalarise` keeps a trailing `# comment` IN the value; refused here, not stripped there.
-                for f in r["findings"]:
-                    for k in ("component", "fix_induced"):
-                        if type(f.get(k)) is str and re.search(r"[ \t]#", f[k]):
-                            raise _RoundUnreadable(f"a finding's {k} {f[k][:60]!r} carries a ` #` comment — "
-                                                   f"YAML would drop it, this reader keeps it, so it is not judged")
-                r["round"] = n
-            except _RoundUnreadable as exc:
-                r = {"round": n, "unreadable": str(exc)}
-            rounds.append(r)
+        judged = lambda n, path: strict_round(crd, read(["git", "cat-file", "blob", f"{head}:{path}"]), n)
+        rounds = [judged(n, path) for n, path in last_two_docs(
+            tree, subject, lambda n, path: n in hidden and "unreadable" not in judged(n, path))]
         if rounds:
             rounds_by_subject[subject] = rounds
     # r2 X2 + r3 C5: a deletion has no `new` path and a rename or copy is not `A`/`M`, so neither counts.
@@ -4835,9 +4840,12 @@ def _self_test_body() -> int:
     check("#680 real git (a): two fix-induced rounds in one component, read at HEAD, HOLD — `disposition` ignored",
           _tgate({3: _doc(3, _ind), 4: _doc(4, _ind)}), _armed)
     check("#680 real git: only the LAST TWO rounds are judged — thrashing in r1/r2, then a clean r3, does not HOLD",
-          _tgate({1: _doc(1, _ind), 2: _doc(2, _ind), 3: _doc(3, _cln)}), [])
-    # ── backlog #924: an EMPTY RE-CHECK does not hide thrashing. Round 4 is one only by its evidence: r3 folded
-    # nothing, both verdicts name a commit, and one line of a file of the branch moved between them.
+          _tgate({1: _doc(1, _ind), 2: _doc(2, _ind.replace("narrowed", "fixed")), 3: _doc(3, _cln)}), [])
+    check("#924 r1 CL1-M4 real git: ...but a clean r3 that nothing proves to be a bug hunt does not end thrashing",
+          _tgate({1: _doc(1, _ind), 2: _doc(2, _ind.replace("narrowed", "refuted")), 3: _doc(3, _cln)}),
+          [_armed[0].replace("both r3 and r4", "both r1 and r2")])
+    # ── backlog #924: an EMPTY RE-CHECK does not hide thrashing. Round 4 is one only by its evidence: r3 hunted (r2
+    # folded) and folded nothing, both verdicts name a commit, and one line of a file of the branch moved between them.
     def _t924(r2, r3, r4, moved=1):
         shutil.rmtree(_tg / "docs", ignore_errors=True)
         _ids = [i for i in _tgread(["git", "rev-list", "HEAD"]).split()]
@@ -4867,15 +4875,26 @@ def _self_test_body() -> int:
             return _t924(*a, **k)
         except Exception as exc:
             return f"RAISED {exc.__class__.__name__}"
-    _fil = _ind.replace("narrowed", "filed").replace("aim: deliverable", "aim: instrument")
+    _fix, _ref = _ind.replace("narrowed", "fixed"), _ind.replace("narrowed", "refuted")
     _arm23 = [_armed[0].replace("both r3 and r4", "both r2 and r3")]
     check("⭐ #924 real git: thrashing in r2 and r3, then an EMPTY RE-CHECK r4, still HOLDS on r2 and r3",
-          _s924(_doc(2, _fil), _doc(3, _fil.replace("filed", "refuted")), _doc(4, _cln)), _arm23)
+          _s924(_doc(2, _fix), _doc(3, _ref), _doc(4, _cln)), _arm23)
     check("#924 real git: ...a clean BUG HUNT r4 (61 new lines) ends it, as before",
-          _s924(_doc(2, _fil), _doc(3, _fil.replace("filed", "refuted")), _doc(4, _cln), moved=61), [])
+          _s924(_doc(2, _fix), _doc(3, _ref), _doc(4, _cln), moved=61), [])
     check("#924 real git: ...and an UNREADABLE r4 is never skipped: it HOLDS as cannot-judge",
-          _s924(_doc(2, _fil), _doc(3, _fil.replace("filed", "refuted")), "# Round 4\n\nno header here\n"),
+          _s924(_doc(2, _fix), _doc(3, _ref), "# Round 4\n\nno header here\n"),
           ["cannot judge thrashing for s r4: ValueError: no ```yaml header block — read it, or " + PHASE6_FIX])
+    # r4 has no verdict file here, so it is undecidable: left out as a re-check is, at a fifth of the fixture's cost.
+    for _was, _now in (("component: det4", "component: det4"),
+                       ("fix_induced: false", 'fix_induced: false, "fix_induced": true'),
+                       ("fix_induced: false", "fix_induced: false, fix-induced: true"),
+                       ("fix_induced: false", "fix_induced: false, <<: *x"),
+                       ("component: det4", "component: c # was det4")):
+        _r4 = _ref.replace("fix_induced: true", "fix_induced: false").replace(_was, _now)
+        check(f"#924 r1 CL1-H1 real git: r4 is left out only if THIS gate can read it: `{_now}`",
+              (lambda got: [g.split(" r4: ")[0] for g in got] if type(got) is list else got)(
+                  _tgate({2: _doc(2, _fix), 3: _doc(3, _ref), 4: _doc(4, _r4)})),
+              _arm23 if _was == _now else ["cannot judge thrashing for s"])
     def _x924(v):
         try:
             return _exact_rounds(v)
