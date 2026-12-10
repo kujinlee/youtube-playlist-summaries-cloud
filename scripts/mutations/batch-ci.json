@@ -1249,8 +1249,8 @@
         "        for p in ready:\n"
       ],
       [
-        "    done, wt = False, None\n    try:\n",
-        "    done, wt = False, None\n    wt = _worktree(run, root, \"-b\", branch, base)\n    try:\n"
+        "    try:                                            # never read back from the branch",
+        "    wt = _worktree(run, root, \"-b\", branch, base)\n    try:                                            # never read back from the branch"
       ]
     ],
     "expect": [
@@ -1429,8 +1429,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        run([\"git\", \"branch\", \"-D\", branch], root)  # re-run",
-        "        pass  # re-run"
+        "        _drop_branch(run, root, out, branch, tip)   # re-run",
+        "        pass   # re-run"
       ]
     ],
     "expect": [
@@ -1784,8 +1784,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            run([\"git\", \"branch\", \"-D\", branch], root)  # plan refused",
-        "            run([\"bash\", \"-c\", \"git branch -D $(git for-each-ref --format='%(refname:short)' refs/heads/batch)\"], root)  # plan refused"
+        "            _drop_branch(run, root, out, branch, tip)\n",
+        "            run([\"bash\", \"-c\", \"git branch -D $(git for-each-ref --format='%(refname:short)' refs/heads/batch)\"], root)\n"
       ]
     ],
     "expect": [
@@ -1881,6 +1881,205 @@
     ],
     "expect": [
       "⛔ backlog #836: a renewal whose release CANNOT RUN pushes nothing (rc 2), and land's exit releases the reservation it still holds"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: the clean-up deletes the branch wherever it points",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _git(run, root, \"update-ref\", \"-d\", ref, made)\n",
+        "            _git(run, root, \"update-ref\", \"-d\", ref)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: a batch branch another session MOVED during a push that fails is kept with that session's commit, one line says so, and the push failure is still reported (rc 2)"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: the clean-up compares, then deletes in a second step (not atomic)",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        where = _git(run, root, \"for-each-ref\"",
+        "        at = _git(run, root, \"rev-parse\", ref).strip()\n        where = _git(run, root, \"for-each-ref\""
+      ],
+      [
+        "            _git(run, root, \"update-ref\", \"-d\", ref, made)\n",
+        "            if at != made:\n                raise CannotRun(\"it moved\")\n            _git(run, root, \"update-ref\", \"-d\", ref)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: after a REFUSED ask (branch moved as plan's worktree went) and an UNDECIDED one (moved between the clean-up's look and its delete) the other session's commit is kept, one line says so, and the cause stands"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: the clean-up ignores that the branch is checked out",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if not where.strip():\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: a batch branch CHECKED OUT in another worktree during a push that fails is kept, though unmoved, one line says so, and the push failure is still reported (rc 2)"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: a branch that is kept is not said",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    out(f\"kept the local branch {branch}: {why}\")\n",
+        "    _ = why\n"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: a batch branch another session MOVED during a push that fails is kept with that session's commit, one line says so, and the push failure is still reported (rc 2)"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: an error in the clean-up replaces the failure being reported",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    except Exception as exc:                        # not deleted",
+        "    except CannotRun as exc:                        # not deleted"
+      ]
+    ],
+    "expect": [
+      "r1 X1-H1: a clean-up that itself RAISES keeps the branch and says so, and never hides the push failure (rc 2)"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: a branch that was never made is said to be kept",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if not where:\n            return                                  # never made, or already gone\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "r1 X1-H1: a plan whose batch branch was never made does not say it kept one (rc 2, the failure reported)"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: the failed push's clean-up deletes by name",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _drop_branch(run, root, out, branch, tip)\n",
+        "            run([\"git\", \"branch\", \"-D\", branch], root)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: a batch branch another session MOVED during a push that fails is kept with that session's commit, one line says so, and the push failure is still reported (rc 2)"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: the refused ask's clean-up deletes by name",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        _drop_branch(run, root, out, branch, tip)   # re-run",
+        "        run([\"git\", \"branch\", \"-D\", branch], root)   # re-run"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: after a REFUSED ask (branch moved as plan's worktree went) and an UNDECIDED one (moved between the clean-up's look and its delete) the other session's commit is kept, one line says so, and the cause stands"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: the tip is read back from the branch, so another session's commit passes as this run's",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    tip = made\n",
+        "    tip = _git(run, root, \"rev-parse\", f\"refs/heads/{branch}\").strip()\n"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: after a REFUSED ask (branch moved as plan's worktree went) and an UNDECIDED one (moved between the clean-up's look and its delete) the other session's commit is kept, one line says so, and the cause stands"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: the commit this run made is not followed past the base",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            made = _git(run, wt, \"rev-parse\", \"HEAD\").strip()\n            members",
+        "            members"
+      ]
+    ],
+    "expect": [
+      "T7: a refused batch push leaves no local branch, so a re-run in the same minute is not refused"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: a plan that stops part-way deletes its branch by name",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _drop_branch(run, root, out, branch, made)  # so",
+        "            run([\"git\", \"branch\", \"-D\", branch], root)  # so"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: a plan that stops part-way keeps a batch branch another session moved, says so, and still reports why it stopped (rc 2)"
+    ]
+  },
+  {
+    "name": "r1 X1-H1: a plan that admits no member deletes its branch by name",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        _drop_branch(run, root, out, branch, made)\n        out(\"nothing",
+        "        run([\"git\", \"branch\", \"-D\", branch], root)\n        out(\"nothing"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 X1-H1: a plan that admits NO member keeps a batch branch another session moved, and says so (rc 0)"
+    ]
+  },
+  {
+    "name": "r1 CL1-L4: a renewal whose ask cannot run is swallowed, and the refresh goes out with no reservation",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        ok, rid = _ask(run, root, out, \"land\", \"--holder\", f\"batch-ci-land:{branch}\",\n                       rest=f\"PR #{n}'s refresh was not pushed; a member that landed stays landed. When there is room, \"\n                            f\"re-run: python3 scripts/batch-ci.py land {branch} --land\")\n",
+        "        try:\n            ok, rid = _ask(run, root, out, \"land\", \"--holder\", f\"batch-ci-land:{branch}\",\n                           rest=f\"PR #{n}'s refresh was not pushed; a member that landed stays landed. When there is room, \"\n                                f\"re-run: python3 scripts/batch-ci.py land {branch} --land\")\n        except CannotRun:\n            ok = True\n"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 CL1-L4: a renewal whose ASK cannot run pushes nothing and holds nothing: the error stands (rc 2), and the id already released is not released again (no warning)"
+    ]
+  },
+  {
+    "name": "r1 CL1-L4: a renewal with no id releases one anyway",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if rid:\n            _give_up(",
+        "        if True:\n            _give_up("
+      ]
+    ],
+    "expect": [
+      "r1 CL1-L4: a renewal that starts with NO reservation id (the override admitted both asks, reserving nothing) releases and binds nothing, and the refresh is pushed"
+    ]
+  },
+  {
+    "name": "r1 CL1-L4: the released id is kept, so land's exit releases it a second time",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "so land's exit releases it again\n            rid = None\n",
+        "so land's exit releases it again\n"
+      ]
+    ],
+    "expect": [
+      "⛔ r1 CL1-L4: a renewal whose ASK cannot run pushes nothing and holds nothing: the error stands (rc 2), and the id already released is not released again (no warning)"
     ]
   }
 ]
