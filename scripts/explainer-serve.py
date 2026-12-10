@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 508 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 525 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -535,6 +535,109 @@ def stale_verdict(built_ns: int, newest_source_ns: int) -> str:
     stale, and a banner that is always lit is one nobody reads.
     """
     return "stale" if newest_source_ns > built_ns else "fresh"
+
+
+_GOAL_STATUS = None
+
+
+def _goal_status():
+    """check-goal-status, loaded by path from this server's own scripts and memoised: its `parse_status` and
+    `approval` are THE readers of a document's Status, imported rather than restated (one grammar). Raises on a
+    load failure; `approval_verdict` turns that into an `unread` answer naming it."""
+    global _GOAL_STATUS
+    if _GOAL_STATUS is None:
+        spec = importlib.util.spec_from_file_location("_cgs_serve", SCRIPTS / "check-goal-status.py")
+        if spec is None or spec.loader is None:
+            raise ImportError(f"no loader for {SCRIPTS / 'check-goal-status.py'}")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _GOAL_STATUS = mod
+    return _GOAL_STATUS
+
+
+def approval_verdict(page_html: str, repo: pathlib.Path | None, page: str = "the page", read=None) -> str:
+    """The approval state a walkthrough page shows, read from the Status line of the document it WALKS
+    (comprehensibility suite Task 9). One line: `none` | `unread <path>: <why>` | `obsolete <path>` |
+    `approved <date[ time]> <path>` | `open <path>`, decided in this order:
+      1. the page is not a walkthrough → `none`; a refused `page-type` or `walks` declaration → `unread <page>`;
+      2. the walked file is absent, unreadable, or resolves outside `repo` → `unread <path>`;
+      3. the document's Status has no state → `unread <path>: Status not readable (…)`;
+      4. its state is obsolete → `obsolete <path>`;
+      5. `approval()` finds the owner's token at the start of the Status value → `approved …`; otherwise `open <path>`.
+    ⚠ An unread state is NEVER `open`: the page then shows a warning and its cards still send, but it does
+    not claim a state it could not read. `repo` is the caller's `walk_repo(root, None)`.
+    ⟳ 2026-12-09 comp-suite S3 r1: `repo` None (Codex X-M4) — the served root is no project's docs/explainers — is
+    `unread`, never a guess at the server's own checkout; `read` (Claude CL-H1), when given, reads the walked path
+    from the tree the PAGE was served from (master's objects), raising OSError/ValueError for unread."""
+    try:
+        kind = page_markup.page_type(page_html)
+    except ValueError as exc:
+        return f"unread {page}: {exc}"
+    if kind != "walkthrough":
+        return "none"
+    try:
+        walked = page_markup.walks(page_html)
+    except ValueError as exc:
+        return f"unread {page}: {exc}"
+    if walked is None:
+        return f"unread {page}: a walkthrough names no {page_markup.WALKS_META} document"
+    if repo is None:
+        return (f"unread {walked}: the served root is not a project's docs/explainers, so there is no repository "
+                "to read it from")
+    try:
+        if read is not None:
+            text = read(walked)
+        else:
+            doc = (repo / walked).resolve()
+            if not doc.is_relative_to(repo.resolve()):
+                return f"unread {walked}: it resolves outside {repo}"
+            text = doc.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        return f"unread {walked}: {exc}"
+    try:
+        cgs = _goal_status()
+    except Exception as exc:  # noqa: BLE001 — any load failure is reported, never a state
+        return f"unread {walked}: CANNOT RUN — check-goal-status did not load ({exc})"
+    state, why = cgs.parse_status(text)
+    if state is None:
+        return (f"unread {walked}: Status not readable "
+                f"({why or f'no **Status:** line in the first {cgs.HEAD_LINES} lines'})")
+    if state == "obsolete":
+        return f"obsolete {walked}"
+    when = cgs.approval(text)
+    return f"approved {when} {walked}" if when else f"open {walked}"
+
+
+def master_reader(copy: pathlib.Path, sha: str):
+    """comp-suite S3 r1 (Claude CL-H1): a `read` for `approval_verdict` over master's tree at `sha` in the serve
+    copy — the tree a page served from master came from. Only a REGULAR blob is read (`_REGULAR`, as for pages);
+    an absent path, a symlink or a git failure raises, so the verdict is `unread`, never the working tree's."""
+    def read(walked: str) -> str:
+        rc, out = _git_bytes(["ls-tree", "-z", sha, "--", walked], copy)
+        if rc != 0:
+            raise OSError(f"master's tree at {sha[:12]} cannot be listed (git rc {rc})")
+        meta, _, path = out.decode("utf-8", "surrogateescape").rstrip("\0").partition("\t")
+        parts = meta.split()
+        if len(parts) != 3 or path != walked:
+            raise OSError(f"not in master's tree at {sha[:12]}")
+        if parts[0] not in _REGULAR:
+            raise ValueError(f"master's entry is not a regular file (mode {parts[0]})")
+        rc, blob = _git_bytes(["cat-file", "blob", parts[2]], copy)
+        if rc != 0:
+            raise OSError(f"master's blob {parts[2][:12]} cannot be read (git rc {rc})")
+        return blob.decode("utf-8")
+    return read
+
+
+def approval_repo(setup: "SourceSetup") -> pathlib.Path | None:
+    """comp-suite S3 r2 (Claude CL2-H1): the repository a walkthrough's `walks` path resolves against on THIS server:
+    `walk_repo` over the RESOLVED root — the same resolution `source_setup` gives git — so the default `~/explainers`,
+    a symlink whose lexical parent is the home directory, reads the project whose docs/explainers it points at.
+    None (`unread`, X-M4) when the root resolves outside any project's docs/explainers, or cannot be resolved and is
+    not one lexically.
+    ⚠ BOUND (filed, CL2-L6): a project nested inside a larger repository (`sub/docs/explainers/`) resolves here to
+    `sub/`, but `master_reader` still reads master's tree from the repository top."""
+    return page_markup.walk_repo(resolve_or_none(setup.root) or setup.root, None)
 
 
 def _js_code_only(js: str) -> str:
@@ -2455,10 +2558,40 @@ class SourceSetup(NamedTuple):
     copy: pathlib.Path
 
 
-def _git_bytes(args: list[str], cwd: pathlib.Path) -> tuple[int, bytes]:
-    """One read-only git call: (rc, stdout bytes); 127 when git cannot be run, 124 on a 10 s timeout."""
+# ⟳ 2026-12-09 comp-suite S3 r2 (Claude CL2-L5): ONE deadline for every `_git_bytes` call a request makes, per
+# thread. `/_approval` runs `decide()` and the master read — several git calls, each bounded at 10 s — and a page
+# with no verdict 15 s after load (brief-compose `WALK_VERDICT_WAIT_MS`) tells the owner to restart the server. Under
+# `git_deadline(APPROVAL_GIT_BUDGET)` the calls SHARE 8 s: each gets what is left, and one past the deadline is not
+# run (124, as a timeout), so the verdict — `unread` at worst — arrives well inside the page's 15 s.
+APPROVAL_GIT_BUDGET = 8.0
+_GIT_DEADLINE = threading.local()
+
+
+@contextlib.contextmanager
+def git_deadline(seconds: float):
+    """Every `_git_bytes` call in this thread, inside the block, finishes by `seconds` from now (nested: the outer
+    deadline is restored on exit)."""
+    prev = getattr(_GIT_DEADLINE, "at", None)
+    _GIT_DEADLINE.at = time.monotonic() + seconds
     try:
-        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=10, stdin=subprocess.DEVNULL)
+        yield
+    finally:
+        _GIT_DEADLINE.at = prev
+
+
+def _git_bytes(args: list[str], cwd: pathlib.Path) -> tuple[int, bytes]:
+    """One read-only git call: (rc, stdout bytes); 127 when git cannot be run, 124 on a 10 s timeout — or, inside
+    `git_deadline`, on the time left, and without running git when none is left."""
+    timeout = 10.0
+    at = getattr(_GIT_DEADLINE, "at", None)
+    if at is not None:
+        timeout = min(timeout, at - time.monotonic())
+        if timeout <= 0:
+            return 124, b""
+    try:
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:   # ⟳ S3 r3 (Codex X3-L1): BEFORE its base class below, or a timeout reads 127
+        return 124, b""
     except (OSError, subprocess.SubprocessError):
         return 127, b""
     return r.returncode, r.stdout
@@ -3270,6 +3403,48 @@ RELOAD_JS = """
   // ⚠ BOTH questions, at every trigger. `check` exists so the two polls cannot drift apart by
   // someone adding a fourth trigger and wiring only one of them — the same one-mechanism-per-
   // concern discipline the rest of this file is written to.
+  // ── approval (comp-suite Task 9): asked ONCE at load. The verdict first word becomes the global
+  // exApproval, which a walkthrough page send gate (brief-compose WALK_GATE_JS) reads. approved and
+  // obsolete draw a banner and disable every card button (cosmetic: the gate is at the send); unread,
+  // or a failed fetch, draws a warning; open and none draw nothing.
+  function approvalBanner(text, warn) {
+    try {
+      var b = document.createElement('div');
+      b.className = warn ? 'ex-approval ex-approval-warn' : 'ex-approval';
+      b.style.cssText = 'margin:0 0 1em;padding:.6em 1em;border:2px solid '
+        + (warn ? '#b26a00' : '#2e7d32') + ';border-radius:6px;font-weight:600';
+      b.textContent = text;
+      document.body.insertBefore(b, document.body.firstChild);
+    } catch (e) {}
+  }
+  // S3 r2 (CL2-L4): a page opened with ?source=local asks for the working tree's verdict, as its body is.
+  fetch('/_approval?p=' + encodeURIComponent(here)
+        + (/(?:^|[?&])source=local(?:&|$)/.test(String(location.search || '')) ? '&source=local' : ''),
+        { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function (v) {
+      var w = String(v).trim().split(' '), kind = w[0];
+      window.exApproval = kind;
+      if (kind === 'approved' || kind === 'obsolete') {
+        var timed = /^[0-9][0-9]:[0-9][0-9]$/.test(w[2] || '');
+        var when = timed ? w[1] + ' ' + w[2] : w[1];
+        approvalBanner(kind === 'approved'
+          ? 'APPROVED ' + when + ' — ' + w.slice(timed ? 3 : 2).join(' ')
+            + '. This page is a record; its decision cards are closed.'
+          : 'OBSOLETE — ' + w.slice(1).join(' ')
+            + ' is superseded. This page is a record; its decision cards are closed.', false);
+        try {
+          document.querySelectorAll('.ex-pick button').forEach(function (b) { b.disabled = true; });
+        } catch (e) {}
+      } else if (kind === 'unread') {
+        approvalBanner('approval state NOT READ — ' + w.slice(1).join(' '), true);
+      }
+    })
+    .catch(function () {
+      window.exApproval = 'unread';
+      approvalBanner('approval state NOT READ — the server did not answer', true);
+    });
+  // ── end approval
   function check() { poll(); pollStale(); }
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') check();
@@ -3301,6 +3476,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # is what stops any OTHER site in the browser from reading private source through it.
         self.end_headers()
         self.wfile.write(body)
+
+    def _approval(self, page: str, want_local: bool) -> str:
+        """`/_approval`'s one-line verdict for `page` (see the route); `want_local` is the page's `?source=local`."""
+        setup, _fetcher = serve_state()
+        served = served_page(page, setup, want_local=want_local)
+        if served is None:
+            return "none"
+        page_html = served.body.decode("utf-8", errors="replace")
+        sha = copy_head(setup.copy) if served.kind in ("master", "master+bar") else None
+        if served.kind in ("master", "master+bar") and sha is None:
+            return f"unread {served.rel}: master's copy has no HEAD to read from"
+        return approval_verdict(page_html, approval_repo(setup), page=served.rel,
+                                read=master_reader(setup.copy, sha) if sha else None)
 
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
@@ -3346,7 +3534,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # ⟳ backlog #627 r1 (Codex 4): the retirement verdict comes from `decide`, after master is consulted, for
         # every route but the server's own endpoints — a local symlink can no longer hide master's valid page.
         # ⚠ The server's own endpoints never call `serve_state` here: `/src/` must not read the environment.
-        own = path in ("/_rev", "/_stale") or path.startswith("/src/")
+        own = path in ("/_rev", "/_stale", "/_approval") or path.startswith("/src/")
         query = self.path.split("?", 1)[1] if "?" in self.path else ""
         decision = None
         if not own:
@@ -3395,6 +3583,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # reloads the open page into it (the reload client never reloads over a half-typed question).
             return self._send(200, (f"{served.rev}:{served.kind}{':fetch-failed' if failed else ''}"
                                     + ask_rev(served.rel)).encode(), "text/plain; charset=utf-8")
+        if path == "/_approval":
+            # comp-suite Task 9: "is the document this walkthrough walks approved?" — read from that document's
+            # Status line on every request, so the answer follows the document and the page file never changes.
+            # An unknown page (or `%00`, which `resolve_page` refuses) answers `none`: it walks nothing.
+            # ⟳ 2026-12-09 S3 r1 (Claude CL-H1): the page is the one the GET serves (`served_page`, the same
+            # decision), and a page served from MASTER walks master's document — read from the serve copy's tree at
+            # its HEAD — while every other kind (local, overlay, asked-local, no-copy, preview) walks the working
+            # tree's. ⚠ BOUND: an approval written in the working tree and not yet merged is not seen while master's
+            # page is served; and the copy can move between the page's decision and the document's read.
+            # ⟳ (Codex X-M4): a root that is no project's docs/explainers gets NO repository — `unread`, never REPO.
+            # ⟳ 2026-12-09 S3 r2 (Claude CL2-H1): the repository is `approval_repo(setup)` — the checkout the serve
+            # setup OBSERVED, or the RESOLVED root — so the default `~/explainers`, a symlink to a project's
+            # docs/explainers, reads that project; X-M4's `unread` stays for a root that resolves outside any.
+            # (CL2-L4) `?source=local` is passed through, so an asked-local page gets the working tree's verdict;
+            # (CL2-L5) all of the route's git work shares ONE deadline, `APPROVAL_GIT_BUDGET`.
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            with git_deadline(APPROVAL_GIT_BUDGET):
+                verdict = self._approval((qs.get("p") or [""])[0], LOCAL_QUERY in query.split("&"))
+            return self._send(200, verdict.encode(), "text/plain; charset=utf-8")
         if path == "/_stale":
             # "Is this page BEHIND its source?" — a DIFFERENT question from `/_rev`'s "has this
             # page changed?", which is why it is a different endpoint rather than a fourth field
@@ -4860,6 +5067,71 @@ def _serve_copy_cases(case) -> None:
                 "FAILED" in out["failed"] and "<p>B v2</p>" in out["failed"],
                 rev3.endswith(":master:fetch-failed") and rev3.split(":")[0] == rev2.split(":")[0],
                 "still running" in out["pending"]]
+    # ⟳ 2026-12-09 comp-suite S3 r1 (Claude CL-H1): `/_approval` reads the page, and the document it walks, from the
+    # tree the page itself is SERVED from. The fixture is a real checkout BEHIND master — 9.12's blind spot: there,
+    # the root was no git checkout, so master's copy never entered. `main` holds the page and the document still
+    # open; master holds the document APPROVED; the page is served from master, so the verdict is master's. The
+    # adjacent case: a page only in the working tree walks a document only in the working tree — read from there.
+    def _approval_through_handler(root, copy, sync, work, main, link=False, local=False, **_):
+        spec = "docs/superpowers/specs/x.md"
+        page = ('<meta name="page-type" content="walkthrough">'
+                f'<meta name="walks" content="{spec}"><h1>w</h1>')
+        (work / "docs" / "superpowers" / "specs").mkdir(parents=True, exist_ok=True)
+        (work / spec).write_text("# X\n\n**Status:** 🟠 current — walked, not decided.\n")
+        (work / "docs" / "explainers" / "w.html").write_text(page)
+        git(work, "add", "-A")
+        git(work, "commit", "--quiet", "-m", "page + open doc")
+        git(work, "push", "--quiet", "origin", "HEAD:master")
+        git(main, "pull", "--quiet", "--ff-only", "origin", "master")
+        (work / spec).write_text("# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-09 10:00\n")
+        git(work, "commit", "--quiet", "-am", "approved")
+        git(work, "push", "--quiet", "origin", "HEAD:master")
+        sync()
+        (main / "docs" / "superpowers" / "specs" / "only-here.md").write_text(
+            "# Y\n\n**Status:** 🟠 current — walked, not decided.\n")
+        (root / "w2.html").write_text(page.replace("x.md", "only-here.md"))
+        served = root
+        if link:   # S3 r2 (CL2-H1): the owner's shape — the server's root is a SYMLINK (`~/explainers`) to this one
+            served = main.parent / "home" / "explainers"
+            served.parent.mkdir(parents=True, exist_ok=True)
+            served.symlink_to(root, target_is_directory=True)
+        real = (globals()["ROOT"], dict(_STATE), os.environ.get("EXPLAINER_SERVE_COPY"))
+        globals()["ROOT"] = served
+        os.environ["EXPLAINER_SERVE_COPY"] = str(copy)
+        _STATE.clear()
+        try:
+            if local:   # S3 r2 (CL2-L4): the same page asked-local, then not
+                return (_drive("/_approval?p=/w.html&source=local")[1], _drive("/_approval?p=/w.html")[1])
+            return (_drive("/_approval?p=/w.html")[1], _drive("/_approval?p=/w2.html")[1],
+                    (main / spec).read_text().count("APPROVED"))
+        finally:
+            globals()["ROOT"] = real[0]
+            _STATE.clear()
+            _STATE.update(real[1])
+            if real[2] is None:
+                os.environ.pop("EXPLAINER_SERVE_COPY", None)
+            else:
+                os.environ["EXPLAINER_SERVE_COPY"] = real[2]
+    case("comp-suite 9.12c (CL-H1): on a checkout BEHIND master, `/_approval` reads master's document for master's "
+         "page (approved, though the working tree's copy is still open), and the working tree's for a local page",
+         lambda: world(lambda **w: _approval_through_handler(**w))
+         == ("approved 2026-12-09 10:00 docs/superpowers/specs/x.md",
+             "open docs/superpowers/specs/only-here.md", 0))
+    # ⟳ 2026-12-09 S3 r2 (Claude CL2-H1): THE OWNER'S DEPLOYMENT — the same checkout behind master, served through a
+    # SYMLINKED root (`~/explainers` → `<checkout>/docs/explainers`). r1's route found no repository there and
+    # answered `unread` for every walkthrough; it must give exactly 9.12c's verdicts.
+    case("comp-suite 9.12d (CL2-H1): served through a SYMLINK to the checkout's docs/explainers (the default "
+         "`~/explainers`), `/_approval` gives 9.12c's verdicts — master's document approved, the local page's open",
+         lambda: world(lambda **w: _approval_through_handler(**w, link=True))
+         == ("approved 2026-12-09 10:00 docs/superpowers/specs/x.md",
+             "open docs/superpowers/specs/only-here.md", 0))
+    # ⟳ 2026-12-09 S3 r2 (Claude CL2-L4): `?source=local` is passed to the decision, so the asked-local view of a page
+    # master serves walks the WORKING TREE's document (still open here), and the plain view master's (approved).
+    case("comp-suite 9.12e (CL2-L4): `/_approval?…&source=local` reads the working tree's document (open) for a page "
+         "master serves; without it, master's (approved)",
+         lambda: world(lambda **w: _approval_through_handler(**w, local=True))
+         == ("open docs/superpowers/specs/x.md", "approved 2026-12-09 10:00 docs/superpowers/specs/x.md"))
+
     # backlog #625 — the Ask panel, THROUGH do_GET: a question's state reaches the page it was asked on, and /_rev.
     def _ask_through_handler(root, copy, merge, **_):
         real = (globals()["ROOT"], dict(_STATE), os.environ.get("EXPLAINER_SERVE_COPY"), globals()["FETCH_WAIT"])
@@ -7618,6 +7890,276 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: _raises(lambda: _drive_stale(declare_source=False, page_newer=False),
                              Exception) is False
                      and _drive_stale(declare_source=False, page_newer=False)[1] == b"fresh")
+
+        # ── comp-suite Task 9: A WALKTHROUGH PAGE SHOWS ITS DOCUMENT'S APPROVAL ─────────────────────────────────────
+        # `approval_verdict` read directly over constructed repositories (9.5–9.7, 9.10, 9.11); the `/_approval` route
+        # through `_drive_get` with ROOT and REPO swapped (9.9, 9.12); RELOAD_JS's approval block under node (9.8,
+        # 9.8c, 9.13). Each world is built INSIDE its case, so a shard that runs one case alone still has it.
+        _SPEC9 = "docs/superpowers/specs/x.md"
+        _WALKPAGE9 = ('<meta name="page-type" content="walkthrough">'
+                      f'<meta name="walks" content="{_SPEC9}"><h1>a walkthrough</h1>')
+
+        def _av9(page_html, repo):
+            fn = globals().get("approval_verdict")
+            return "MISSING approval_verdict()" if fn is None else fn(page_html, repo)
+
+        def _doc9(repo, text):
+            d = repo / _SPEC9
+            d.parent.mkdir(parents=True, exist_ok=True)
+            d.write_text(text)
+            return d
+
+        def _c95():
+            r = root / "ap95"
+            d = _doc9(r, "# X\n\n**Status:** 🟠 current — walked through 12-02.\n")
+            pg = root / "ap95-page.html"
+            pg.write_text(_WALKPAGE9)
+            before = pg.read_bytes()
+            a = _av9(pg.read_text(), r)
+            d.write_text("# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:44 on the page.\n")
+            b = _av9(pg.read_text(), r)
+            return (a, b, pg.read_bytes() == before) == (f"open {_SPEC9}", f"approved 2026-12-03 20:44 {_SPEC9}", True)
+        case("comp-suite 9.5: the verdict follows the DOCUMENT — open, then approved once the sentence is added, "
+             "the page file untouched between", _c95)
+
+        def _c96():
+            r = root / "ap96"
+            (r / "docs" / "superpowers" / "specs").mkdir(parents=True, exist_ok=True)
+            absent = _av9(_WALKPAGE9, r)
+            outside = root / "ap96-outside.md"
+            outside.write_text("# O\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03\n")
+            link = r / _SPEC9
+            if not link.is_symlink():
+                link.symlink_to(outside)
+            escaped = _av9(_WALKPAGE9, r)
+            return absent.startswith(f"unread {_SPEC9}") and escaped.startswith(f"unread {_SPEC9}")
+        case("comp-suite 9.6: an ABSENT walked document, and one that is a symlink out of the repository, are "
+             "unread — never open, never approved", _c96)
+
+        def _c97():
+            r = root / "ap97"
+            _doc9(r, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03\n")
+            walks = f'<meta name="walks" content="{_SPEC9}">'
+            topic = '<meta name="page-type" content="topic">' + walks + "<h1>t</h1>"
+            generated = walks + '<h1>goal tree</h1><div id="tray"></div>'
+            legacy = "<h1>an old page</h1><p data-decision>Ship?</p>"
+            return [_av9(p, r) for p in (topic, generated, legacy)] == ["none", "none", "none"]
+        case("comp-suite 9.7: a topic page, a generated page and a legacy page answer `none`, even when each names "
+             "an approved document", _c97)
+
+        def _run_approval_js(verdict, fail=False, js=None, search=None):
+            """RELOAD_JS (or `js`) on a stub whose `.ex-pick button` query answers two buttons with a `disabled`
+            property, whose body records each inserted banner's text, and whose `/_approval` fetch answers
+            `verdict` (or rejects when `fail`). Returns {banner, disabled, exApproval}, or a CANNOT RUN string.
+            ⟳ S3 r2 (CL2-L4): with `search` (the page's `location.search`) the result also carries `gets`, every
+            `/_approval` URL the page fetched."""
+            import json as _j
+            src = (RELOAD_JS if js is None else js).strip().removeprefix("<script>").removesuffix("</script>")
+            stub = ("var inserted=[];var btns=[{disabled:false},{disabled:false}];var G=globalThis;"
+                    "G.document={getElementById:function(){return null;},"
+                    "querySelectorAll:function(s){return s==='.ex-pick button'?btns:[];},"
+                    "createElement:function(){return {textContent:'',className:'',style:{}};},"
+                    "body:{firstChild:null,insertBefore:function(n){inserted.push(n.textContent);return n;}},"
+                    "addEventListener:function(){},activeElement:null,visibilityState:'visible'};"
+                    "G.window=G;G.scrollY=0;G.scrollTo=function(){};G.addEventListener=function(){};"
+                    "G.setInterval=function(){};"
+                    "Object.defineProperty(G,'location',{configurable:true,value:{pathname:'/w.html',search:APSEARCH,"
+                    "reload:function(){}}});var apGets=[];"
+                    "G.sessionStorage={getItem:function(){return null;},setItem:function(){},removeItem:function(){}};"
+                    "G.fetch=function(u){if(u.indexOf('/_approval')===0){apGets.push(u);"
+                    "if(APFAIL)return Promise.reject(new Error('down'));"
+                    "return Promise.resolve({ok:true,text:function(){return Promise.resolve(APVERDICT);}});}"
+                    "return Promise.resolve({ok:true,text:function(){return Promise.resolve("
+                    "u.indexOf('/_stale')===0?'fresh':'r1');}});};"
+                    ).replace("APFAIL", _j.dumps(fail)).replace("APVERDICT", _j.dumps(verdict)).replace(
+                        "APSEARCH", _j.dumps(search or ""))
+            prog = (stub + src + "\nsetTimeout(function(){console.log(JSON.stringify({banner:inserted,"
+                    "disabled:btns.map(function(b){return b.disabled;}),"
+                    + ("gets:apGets," if search is not None else "") +
+                    "exApproval:G.exApproval===undefined?null:G.exApproval}));},50);")
+            try:
+                r = subprocess.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+                if r.returncode:
+                    return f"CANNOT RUN: node rc={r.returncode} {r.stderr.strip()[:160]}"
+                return _j.loads(r.stdout.strip().splitlines()[-1])
+            except FileNotFoundError:
+                return "CANNOT RUN: node is not on PATH — treat this as NOT RUN"
+            except Exception as e:
+                return f"CANNOT RUN: {e}"
+
+        _APPROVED9 = "approved 2026-12-03 20:44 docs/x.md"
+        _BANNER9 = ["APPROVED 2026-12-03 20:44 — docs/x.md. This page is a record; its decision cards are closed."]
+
+        def _c98():
+            a = _run_approval_js(_APPROVED9)
+            o = _run_approval_js("open docs/x.md")
+            return (a == {"banner": _BANNER9, "disabled": [True, True], "exApproval": "approved"}
+                    and o == {"banner": [], "disabled": [False, False], "exApproval": "open"})
+        case("comp-suite 9.8: `approved` draws the banner, disables every card button and sets exApproval; `open` "
+             "draws nothing and disables nothing", _c98)
+
+        # ⟳ 2026-12-09 S3 r2 (Claude CL2-L4): a page opened with `?source=local` asks `/_approval` for the working
+        # tree's verdict — the flag rides along; a page without it, or with a different value, does not send it.
+        def _c98d():
+            got = [(_run_approval_js("open docs/x.md", search=q) or {}) for q in ("?source=local", "", "?source=localx")]
+            return [g.get("gets") if isinstance(g, dict) else g for g in got] == [
+                ["/_approval?p=%2Fw.html&source=local"], ["/_approval?p=%2Fw.html"], ["/_approval?p=%2Fw.html"]]
+        case("comp-suite 9.8d (CL2-L4): the page's verdict fetch carries `&source=local` when the page was opened "
+             "with `?source=local`, and not otherwise", _c98d)
+
+        def _c98c():
+            begin, end = "// ── approval (comp-suite Task 9)", "// ── end approval"
+            if begin not in RELOAD_JS or end not in RELOAD_JS:
+                return False
+            cut = RELOAD_JS.split(begin, 1)[0] + RELOAD_JS.split(end, 1)[1]
+            c = _run_approval_js(_APPROVED9, js=cut)
+            return (isinstance(c, dict) and c["banner"] != _BANNER9 and c["disabled"] != [True, True]
+                    and c["exApproval"] != "approved")
+        case("comp-suite 9.8c (negative control): RELOAD_JS with its approval block CUT OUT, through the same stub, "
+             "draws no banner, disables nothing and sets no verdict — so 9.8 is not passed by the stub", _c98c)
+
+        def _c913():
+            f = _run_approval_js("ignored", fail=True)
+            return (isinstance(f, dict) and f["exApproval"] == "unread" and f["disabled"] == [False, False]
+                    and any("approval state NOT READ" in b and "the server did not answer" in b for b in f["banner"]))
+        case("comp-suite 9.13: a FAILED verdict fetch is NOT READ — exApproval `unread` and a warning banner that "
+             "names `the server did not answer`, never silence", _c913)
+
+        def _route9(served_root, repo, url):
+            _sav9 = (globals()["ROOT"], globals()["REPO"])
+            try:
+                globals()["ROOT"], globals()["REPO"] = served_root, repo
+                return _drive_get(url)
+            finally:
+                globals()["ROOT"], globals()["REPO"] = _sav9
+
+        def _c99():
+            sr = root / "ap99-served"
+            sr.mkdir(exist_ok=True)
+            got = [_route9(sr, root / "ap99-repo", u) for u in ("/_approval?p=/nope.html", "/_approval?p=%00",
+                                                               "/_approval?p=/nope")]
+            return all(g[0] == 200 and g[1] == b"none" for g in got)
+        case("comp-suite 9.9: `/_approval` on an unknown page and on `%00` answers `none` — no traceback", _c99)
+
+        def _c910():
+            r = root / "ap910"
+            vals = []
+            for text in ("# X\n\n**Status: APPROVED by the owner 2026-12-03 20:41 on the walkthrough page.\n",
+                         "# X\n\nno status here\n",
+                         "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:41\n"):
+                _doc9(r, text)
+                vals.append(_av9(_WALKPAGE9, r))
+            return (vals[0].startswith(f"unread {_SPEC9}: Status not readable")
+                    and vals[1].startswith(f"unread {_SPEC9}: Status not readable")
+                    and vals[2] == f"approved 2026-12-03 20:41 {_SPEC9}")
+        case("comp-suite 9.10: a Status the grammar cannot read (the 12-02 bold form; no line at all) is unread, "
+             "never open — and the well-formed line is approved", _c910)
+
+        def _c911():
+            r = root / "ap911"
+            _doc9(r, "# X\n\n**Status:** ⛔ obsolete — APPROVED by the owner 2026-11-02; superseded by y.md\n")
+            a = _av9(_WALKPAGE9, r)
+            _doc9(r, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-11-02; superseded by y.md\n")
+            b = _av9(_WALKPAGE9, r)
+            return (a, b) == (f"obsolete {_SPEC9}", f"approved 2026-11-02 {_SPEC9}")
+        case("comp-suite 9.11: an OBSOLETE document is closed as obsolete, not approved — the same file with "
+             "`🟠 current` is approved", _c911)
+
+        def _c912():
+            a, b = root / "ap912-A", root / "ap912-B"
+            _doc9(a, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03\n")
+            _doc9(b, "# X\n\n**Status:** 🟠 current — walked, not decided.\n")
+            served = b / "docs" / "explainers"
+            served.mkdir(parents=True, exist_ok=True)
+            (served / "w.html").write_text(_WALKPAGE9)
+            got = _route9(served, a, "/_approval?p=/w.html")
+            return got[0] == 200 and got[1] == f"open {_SPEC9}".encode()
+        case("comp-suite 9.12: the route reads the SERVED project's document (`<B>/docs/explainers` → B), not the "
+             "checkout the server was loaded from", _c912)
+
+        # ⟳ 2026-12-09 comp-suite S3 r1 (Codex X-M4): a served root that is NOT a project's docs/explainers has no
+        # repository for a walked document — the route says so (`unread`), never reading the SERVER's own checkout.
+        # The adjacent negative: a topic page under the same root still answers `none` (it walks nothing).
+        # ⟳ 2026-12-09 S3 r2 (Claude CL2-H1): r1's version asserted `unread` for every root not LEXICALLY named
+        # `<p>/docs/explainers` — including the owner's default `~/explainers`, a SYMLINK to one, so every walkthrough
+        # read `unread`. The rule is about where the root RESOLVES: the same case now holds the symlinked root (the
+        # `~/explainers` shape, no git) reading its project's document `approved`, beside the really-outside root.
+        def _c912b():
+            a = root / "ap912b-A"
+            _doc9(a, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03\n")
+            served = root / "ap912b-served" / "explainers"
+            served.mkdir(parents=True, exist_ok=True)
+            (served / "w.html").write_text(_WALKPAGE9)
+            (served / "t.html").write_text('<meta name="page-type" content="topic"><h1>t</h1>')
+            w = _route9(served, a, "/_approval?p=/w.html")
+            t = _route9(served, a, "/_approval?p=/t.html")
+            proj = root / "ap912b-proj"
+            _doc9(proj, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-04\n")
+            pages = proj / "docs" / "explainers"
+            pages.mkdir(parents=True, exist_ok=True)
+            (pages / "w.html").write_text(_WALKPAGE9)
+            link = root / "ap912b-home" / "explainers"
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if not link.is_symlink():
+                link.symlink_to(pages, target_is_directory=True)
+            via = _route9(link, a, "/_approval?p=/w.html")
+            return (w[0], w[1].decode().startswith(f"unread {_SPEC9}: ") and "docs/explainers" in w[1].decode(),
+                    t[1], via[:2]) == (200, True, b"none", (200, f"approved 2026-12-04 {_SPEC9}".encode()))
+        case("comp-suite 9.12b (X-M4, CL2-H1): a served root that RESOLVES outside any project's docs/explainers answers "
+             "`unread` naming why — never the server's own checkout's verdict, and a topic page there `none`; a root that "
+             "is a SYMLINK to a project's docs/explainers (`~/explainers`) reads that project's document", _c912b)
+
+        # ⟳ 2026-12-09 S3 r2 (Claude CL2-L5): the route's git calls SHARE one deadline, APPROVAL_GIT_BUDGET (under the
+        # page's 15 s no-verdict message): past the deadline `_git_bytes` runs nothing and answers 124 (outside one, the
+        # same missing cwd is git's own 127); every git call `/_approval` makes sees a deadline at most the budget away;
+        # and the deadline is gone after the request.
+        def _c921():
+            gone = root / "ap921-no-such-dir"
+            with git_deadline(0):
+                past = _git_bytes(["--version"], gone)
+            with git_deadline(30):   # a deadline not yet reached runs the call (git's own 127 for the missing cwd)
+                within = _git_bytes(["--version"], gone)
+            outside = _git_bytes(["--version"], gone)
+            seen = []
+            real = globals()["_git_bytes"]
+
+            def spy(args, cwd):
+                at = getattr(_GIT_DEADLINE, "at", None)
+                seen.append(None if at is None else at - time.monotonic())
+                return real(args, cwd)
+            pages = root / "ap921" / "docs" / "explainers"
+            pages.mkdir(parents=True, exist_ok=True)
+            (pages / "w.html").write_text(_WALKPAGE9)
+            globals()["_git_bytes"] = spy
+            try:
+                got = _route9(pages, root / "ap921-other", "/_approval?p=/w.html")
+            finally:
+                globals()["_git_bytes"] = real
+            return (past[0], within[0], outside[0], got[0], len(seen) > 0,
+                    all(r is not None and 0 < r <= APPROVAL_GIT_BUDGET for r in seen),
+                    APPROVAL_GIT_BUDGET <= 10, getattr(_GIT_DEADLINE, "at", None)) == (124, 127, 127, 200, True, True,
+                                                                                       True, None)
+        # ⟳ 2026-12-09 S3 r3 (Codex X3-L1): a git call that TIMES OUT while running answers 124, as documented — the
+        # broad `SubprocessError` handler used to take it first and answer 127 ("git could not run"). Both codes in one
+        # case: the same call with `subprocess.run` raising TimeoutExpired, then raising a plain SubprocessError.
+        def _c922():
+            real_run = subprocess.run
+            out = []
+            for exc in (subprocess.TimeoutExpired(["git"], 1), subprocess.SubprocessError("no")):
+                def boom(*_a, _exc=exc, **_k):
+                    raise _exc
+                subprocess.run = boom
+                try:
+                    with git_deadline(5):
+                        out.append(_git_bytes(["status"], root))
+                    out.append(_git_bytes(["status"], root))
+                finally:
+                    subprocess.run = real_run
+            return out == [(124, b""), (124, b""), (127, b""), (127, b"")]
+        case("comp-suite 9.22 (X3-L1): a git call that times out while RUNNING answers 124, inside a deadline and "
+             "outside one; one that could not run answers 127", _c922)
+        case("comp-suite 9.21 (CL2-L5): `/_approval`'s git calls share ONE deadline of APPROVAL_GIT_BUDGET s (≤ 10, "
+             "under the page's 15 s) — a call past it runs nothing (124), and none is left after the request", _c921)
 
         # ⛔ r2 MEDIUM 5 — `do_POST`'s whole preamble was uncased, including the length wiring.
         case("do_POST refuses an unknown route before reading any body",

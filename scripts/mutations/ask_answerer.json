@@ -746,5 +746,16 @@
       ]
     ],
     "expect": "backlog #886: `regenerated_head` writes the title and the mark where it is honoured and refuses a title it cannot follow; `composer_calls` counts 0 composes for that head and 1 for a plain title"
+  },
+  {
+    "name": "comp-suite Task 8: the answerer's composer never passes --replaces, so a legacy (untyped) page cannot be recomposed through its private file",
+    "file": "scripts/ask_answerer.py",
+    "edits": [
+      [
+        "                           + ([\"--replaces\", str(replaces)] if replaces is not None else []),\n",
+        "                           + [],\n"
+      ]
+    ],
+    "expect": "comp-suite A2: an answer is written into a LEGACY page (the composer is told the page it replaces), and the page holds no page-type meta"
   }
 ]

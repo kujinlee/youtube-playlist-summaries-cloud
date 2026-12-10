@@ -4129,7 +4129,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    m = next((m for m in SETTLED_WORDS.finditer(tail) if not NEGATED.search(tail[:m.start()])), None)",
+        "    m = next((m for m in SETTLED_WORDS.finditer(tail) if not _CHECK_GOAL_STATUS.negated(tail[:m.start()])), None)",
         "    m = SETTLED_WORDS.search(tail)"
       ]
     ],
@@ -9086,6 +9086,19 @@
     ],
     "expect": [
       "⛔ comp-suite R1-CL-L1: a snapshot with no `needs` key draws BOTH groups NOT READ, never nothing"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (CL-M2): clause 1 reads the bare NEGATED again, so `**not** DECIDED` flags",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if not _CHECK_GOAL_STATUS.negated(tail[:m.start()])",
+        "if not NEGATED.search(tail[:m.start()])"
+      ]
+    ],
+    "expect": [
+      "backlog #496 clause 1: `**not** DECIDED` and `not *answered by the owner*` do not flag (comp-suite S3 r1)"
     ]
   }
 ]

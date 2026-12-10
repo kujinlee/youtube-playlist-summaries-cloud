@@ -1321,8 +1321,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    if decisions:\n        body += f\"\\n<script>{DECISION_JS}</script>\"",
-        "    if _remaining:\n        body += f\"\\n<script>{DECISION_JS}</script>\""
+        "    if decisions:\n        _gate = WALK_GATE_JS if page_markup.page_type(content) == \"walkthrough\" else \"\"\n",
+        "    if _remaining:\n        _gate = WALK_GATE_JS if page_markup.page_type(content) == \"walkthrough\" else \"\"\n"
       ]
     ],
     "expect": [
@@ -1894,6 +1894,202 @@
     ],
     "expect": [
       "⛔ backlog #847: --exclude is honoured when --out is elsewhere (the tray comes from the OTHER page)"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: the untyped refusal dropped — a new hand-written page with no type composes as a recompose",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    return None, (f\"brief-compose: this fragment declares no page type, so it would be a new hand-written page with \"\n",
+        "    return \"recompose\", \"\"\n    return None, (f\"brief-compose: this fragment declares no page type, so it would be a new hand-written page with \"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.7: an untyped fragment with no generated slug and no --out is refused, exit 2, the message naming the meta line to add"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: the default name ignores the declared type (every page is <date>-brief-<slug>.html)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    named = kind if kind in page_markup.HAND_TYPES else \"brief\"\n",
+        "    named = \"brief\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.1: a walkthrough's default name is <date>-walkthrough-<slug>.html, never -brief-"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: compose writes a page-type meta of its own beside the fragment's",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        \"<!doctype html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n\"\n",
+        "        \"<!doctype html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n<meta name=\\\"page-type\\\" content=\\\"walkthrough\\\">\\n\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.4: recomposing the copied fragment leaves exactly one page-type and one walks meta"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: a walkthrough is admitted with no walks meta",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if walked is None:\n            return None, (f\"brief-compose: a walkthrough names the document it walks",
+        "        if walked is None:\n            return kind, \"\"\n        if walked is None:\n            return None, (f\"brief-compose: a walkthrough names the document it walks"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.10: a walkthrough with no walks, or one naming a missing document, is refused, exit 2 each"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: walks resolved against the cwd, not the served project (walk_repo)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                                 page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd()))\n",
+        "                                 pathlib.Path.cwd())\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.11: walks resolves against the served project — composes, then refused naming that project's path once its copy is gone (the cwd's copy does not satisfy it)"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: ANY --out admits an untyped fragment (the round-1 rule), not only a generated slug's",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if slug in GENERATED_TYPES and out is not None:\n",
+        "    if out is not None:\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.13: an untyped fragment with --out naming a new page is refused (exit 2, the meta line named, neither the page nor its fragment copy written); over an existing untyped page it recomposes"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: a generated slug is admitted with no --out",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    if slug in GENERATED_TYPES and out is not None:\n        return \"generated\", \"\"\n",
+        "    if slug in GENERATED_TYPES:\n        return \"generated\", \"\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.14: a generated slug with no --out is refused, exit 2, nothing written"
+    ]
+  },
+  {
+    "name": "comp-suite Task 8: the replaced page's own type is not read — an untyped fragment recomposes over a typed page",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        if had is None:\n            return \"recompose\", \"\"\n",
+        "        if True:\n            return \"recompose\", \"\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 8.15: --replaces — untyped over a missing page refused, over an untyped page composed (the page untouched), over a topic page refused naming topic; a typed fragment composes all three times"
+    ]
+  },
+  {
+    "name": "comp-suite Task 9: the walkthrough send gate lets an `open`-less verdict through — the open test inverted",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        " if (ap !== 'open' && ap !== 'unread') {",
+        " if (ap === 'open' && ap !== 'unread') {"
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.14: a walkthrough's card posts NOTHING before the verdict, and nothing once it is `approved` — every button and Other… → Enter refused; the box says checking, then closed",
+      "comp-suite 9.15: unset → 0 posts; `open` → the click posts; `change`, then `unread` → it posts again"
+    ]
+  },
+  {
+    "name": "comp-suite Task 9: compose never splices the send gate, even into a walkthrough",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "_gate = WALK_GATE_JS if page_markup.page_type(content) == \"walkthrough\" else \"\"",
+        "_gate = \"\""
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.14: a walkthrough's card posts NOTHING before the verdict, and nothing once it is `approved` — every button and Other… → Enter refused; the box says checking, then closed"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H2): a failed send-time re-read sends the answer anyway",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "\" function (e) { busy(box, false); fail(box, ",
+        "\" function (e) { busy(box, false); box.exGated = true; send(tag, box, answer); box.exGated = false; return; fail(box, "
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.18 (X-H2): a FAILED verdict fetch never lets a click post — loaded `unread` by the failure, the send's re-read fails too: no post, the box says nothing was sent"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H3): the send-time re-read's answer is ignored — an approval made while open posts",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        " if (k !== 'open' && k !== 'unread') { fail(",
+        " if (false) { fail("
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.19 (X-H3, CL-L4): a document approved WHILE the page is open stops the next click (`closed — the document is approved`); the server saying `open` again lets the same click post"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H3, CL-L4): the send trusts the load's verdict — no re-read at the send",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                \" busy(box, true);\"",
+        "                \" box.exGated = true; try { send(tag, box, answer); } finally { box.exGated = false; } return; busy(box, true);\""
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.19 (X-H3, CL-L4): a document approved WHILE the page is open stops the next click (`closed — the document is approved`); the server saying `open` again lets the same click post"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (CL-L5): no verdict for any wait never says the server is stale",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "performance.now() > {WALK_VERDICT_WAIT_MS})",
+        "performance.now() > 1e15)"
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.20 (CL-L5): no verdict 1 s after load says checking; 20 s after load it says the server is probably older than the page and needs a restart — and still sends nothing"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r2 (CL2-L4): the send's re-read drops the page's `?source=local`",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                \" + (/(?:^|[?&])source=local(?:&|$)/.test(String(location.search || '')) ? '&source=local' : ''),\"\n",
+        "                \",\"\n"
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.22 (CL2-L4): the send's re-read carries the page's `?source=local` (`&source=local`), and a page without it does not — both clicks post"
     ]
   }
 ]

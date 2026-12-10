@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 54 cases
+    python3 scripts/check-goal-status.py --self-test  # 73 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -75,7 +75,9 @@ deliberate act with a visible diff rather than a 106-file backfill nobody review
 from __future__ import annotations
 
 import argparse
+import datetime
 import re
+import string
 import sys
 from pathlib import Path
 
@@ -146,11 +148,42 @@ STATES = {
 # and the word is required when the marker is 🟠.
 ALIVE_WORDS = ("current", "needs-you")
 
-STATUS_LINE = re.compile(r"^\*\*Status:\*\*\s*(.+)$", re.M)
+# ⟳ 2026-12-09 S3 r4 (Claude CL4-L4): the value is what follows `**Status:**` ON THAT LINE. `[ \t]*`, never `\s*`:
+# `\s*` crossed the newline, so a bare `**Status:**` took its value from the next non-blank line. Both readers
+# (`parse_status`, `approval`) and goal-tree's NEEDS YOU read share THIS object, so they cannot disagree about which
+# text is the value; a bare `**Status:**` is now an EMPTY value to all three (`(.*)`, so the line still matches).
+STATUS_LINE = re.compile(r"^\*\*Status:\*\*[ \t]*(.*)$", re.M)
 # comprehensibility-suite Task 4 (R1-CL-M5): what NEGATES a recording word written right before it — `not`/`never`,
 # optionally `yet`. MOVED here verbatim from goal-tree (backlog #496 clause 1, `settled_in_prose`), which now reads
-# THIS object, so the goal tree and the walkthrough banner (Task 9's `approval`) cannot disagree about negation.
+# THIS object. ⟳ 2026-12-09 S3 Phase 6: the walkthrough banner's `approval` no longer reads a negation at all (it
+# reads one token at one position), so `negated` is goal-tree's rule alone.
 NEGATED = re.compile(r"\b(?:not|never)(?:\s+yet)?\s*$", re.I)
+# ⟳ 2026-12-09 S3 r2 (Claude CL2-L3): what else ends a negation, read by `negated` only — a contraction (`isn't`,
+# `wasn't`) and a glued `un-`; and the punctuation a writer puts between the negation and the word, which becomes
+# a space first (`not (yet) `, `NOT — `, `not: `). A hyphen INSIDE a word (`un-`, `well-known`) is kept.
+NEGATED_MORE = re.compile(r"\b\w+n['’]t\s*$|\bun-$", re.I)
+NEG_PUNCT = re.compile(r"[()\[\]—–:]|(?<!\w)-+(?!\w)")
+
+
+def negated(prefix: str) -> bool:
+    """PURE. Does `prefix` END in a negation (`NEGATED`), read through the Markdown emphasis wrapped around it?
+
+    ⟳ 2026-12-09 S3 r1 (Claude CL-M2): `NEGATED` must end the text it searches, so `**not** APPROVED` and
+    `not *APPROVED` — this repository bolds its negations routinely — were read as assertions. Every `*` / `_`
+    run at a word's EDGE (`EMPHASIS`: an emphasis marker, never the `_` inside `snake_case`) becomes a space
+    first. Read by goal-tree's `settled_in_prose`, which calls this rather than `NEGATED` directly (`approval`
+    read it too until the S3 Phase 6 redesign made approval a positioned token).
+    ⟳ 2026-12-09 S3 r2 (Claude CL2-L3): also a contraction or a glued `un-` (`NEGATED_MORE`), and a negation with
+    brackets, a dash or a colon between it and the word (`NEG_PUNCT` becomes a space): `isn't `, `un-`,
+    `not (yet) `, `NOT — `."""
+    if NEGATED_MORE.search(EMPHASIS.sub(" ", prefix)):
+        return True
+    prefix = NEG_PUNCT.sub(" ", prefix)
+    return NEGATED.search(EMPHASIS.sub(" ", prefix)) is not None
+
+
+# A Markdown emphasis marker: a `*` / `_` run not BETWEEN two word characters.
+EMPHASIS = re.compile(r"(?<![A-Za-z0-9])[*_]+|[*_]+(?![A-Za-z0-9])")
 # The `Anchor:` slugs are NOT read here: `check-anchors.anchor_claims` is their one tokenizer (r1
 # MINOR-4; backlog #731). This bounds STATUS only.
 HEAD_LINES = 18
@@ -159,6 +192,15 @@ HEAD_LINES = 18
 def _norm(marker: str) -> str:
     """PURE. A marker with its variation selector stripped, so ⏸️ and ⏸ are one marker."""
     return marker.replace("️", "")
+
+
+
+def head_lines(text: str, n: int) -> list[str]:
+    """The first `n` lines of a Markdown document, split where CommonMark ends a line: LF, CRLF or a lone CR.
+    `str.splitlines()` also breaks at \\x0b \\x0c \\x1c-\\x1e \\x85 U+2028 U+2029, which a Markdown renderer
+    does not, so a separator could end a Status value or begin a Status line no reader sees (S3 r6 CL6-L2).
+    Shared by `parse_status`, `approval` and goal-tree's needs-you re-read."""
+    return re.split(r"\r\n|\r|\n", text, maxsplit=n)[:n]
 
 
 def parse_status(text: str) -> tuple[str | None, str | None]:
@@ -179,7 +221,7 @@ def parse_status(text: str) -> tuple[str | None, str | None]:
     failure, because that depends on whether the anchor is armed; a parser that also judged would
     be a parser whose refusal nobody can read.
     """
-    head = "\n".join(text.splitlines()[:HEAD_LINES])
+    head = "\n".join(head_lines(text, HEAD_LINES))
     m = STATUS_LINE.search(head)
     if not m:
         return None, None
@@ -373,6 +415,77 @@ def main(argv: list[str], *, repo: Path | None = None,
     rc, lines = verdict(docs, armed_set)
     print("\n".join(lines))
     return rc
+
+
+# comprehensibility-suite Task 9: the owner's approval. ⟳ 2026-12-09 S3 Phase 6 redesign: ONE strictly shaped token
+# at the START of the Status value, never a sentence found in prose. Three review rounds patched a reader that had
+# to decide whether free prose ASSERTS approval (negations, quotes, code spans, struck text, retraction words,
+# paragraph bounds) and each patch opened the next hole; a position has no such question. ⟳ S3 r4 (Claude
+# CL4-L1..L4): the token's own edges are exact too — ASCII digits, a real date and time, a stated end, a state
+# word in any ASCII case (r5 X5-L1: `(?ai:` — Unicode case folding let `needſ-you` and a Kelvin-sign `parKed` in)
+# (`docs/reviews/architecture-review-2026-12-09-s3-approval-reader.md`). The grammar is stated in
+# full in `approval`'s docstring; `docs/process-checklists.md` (*Spec content requirements*) is the writer's rule.
+_APPROVAL_HEAD = "|".join(
+    re.escape(mark) + "\ufe0f?" + (f" (?ai:{'|'.join(map(re.escape, ALIVE_WORDS))}) —" if mark == "🟠"
+                                    else f"(?: (?ai:{re.escape(word)}) —)?")
+    for mark, word in STATES.items())
+# What may follow the token: the end of the value, a space or a tab, one of `,` `;` `(` `—`, or a `.` that ends a
+# sentence (the value's end, a space or a tab after it). `2026-12-03.5`, `/04`, `:00`, `-rc` and a further digit
+# are therefore not a token.
+_TOKEN_END = r"(?=\Z|[ \t,;(—]|\.(?:[ \t]|\Z))"
+APPROVAL = re.compile(
+    rf"(?:{_APPROVAL_HEAD}) "
+    r"APPROVED by the owner "
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})(?: ([0-9]{2}):([0-9]{2}))?"
+    r"(?! \d)"   # a space and a digit (ANY script) after the date must BE the time: `… 12:345` is not a bare date
+    + _TOKEN_END)
+
+
+def approval(text: str) -> str | None:
+    """PURE. The owner's approval date (plus ` HH:MM` when one is written), else None.
+
+    Approval is ONE token in ONE place: the Status value BEGINS with it. The Status value is what follows
+    `**Status:**`, and any spaces or tabs, ON the first line that starts with `**Status:**` in the first
+    `HEAD_LINES` (`STATUS_LINE`, the same value `parse_status` reads). THE GRAMMAR, in full:
+
+        <state> APPROVED by the owner YYYY-MM-DD[ HH:MM]<end>
+
+        <state>  one of  ✅ | ✅ shipped — | 🟠 current — | 🟠 needs-you — | ⏸ | ⏸ parked — | ⛔ | ⛔ obsolete —
+                 the marker may carry its variation selector (⏸️); the word is the marker's own in `STATES`, in
+                 ANY letter case (as `parse_status` reads it), and is REQUIRED after 🟠
+        date     four, two and two ASCII digits (0-9 only) that name a REAL calendar day
+        time     optional; two and two ASCII digits, 00:00 to 23:59. A space and a digit (of any script) after the date
+                 must be this time, complete and valid: nothing else may start with a digit there
+        <end>    the end of the value; or a space or a tab; or one of , ; ( —; or a `.` followed by the end of
+                 the value, a space or a tab
+        every separator written as a space above is exactly ONE space (U+0020); `APPROVED by the owner` is in
+        exactly that letter case
+
+    (`✅ APPROVED by the owner 2026-11-09`, `🟠 current — APPROVED by the owner 2026-12-03 20:44 (walkthrough)`.)
+    Whatever follows <end> is commentary and is NEVER read. Anything else is not approval BECAUSE IT IS NOT THE
+    SHAPE — no rule here knows about negation, quotation, code spans, strikethrough or retraction words: a `not`, a
+    `"`, a backtick, `~~`, emphasis, `was`, or any other text between the state and the token moves the token off
+    its position; a date or time that does not exist (`2026-13-45`, `25:99`), a non-ASCII digit, and a token run
+    into more text (`2026-12-03.5`, `/04`, `:00`, `12:345`) are not the token.
+    RETRACTING an approval is therefore an edit of that position: the writer replaces the token
+    (`🟠 current — approval WITHDRAWN by the owner 2026-12-10 (was APPROVED by the owner 2026-12-03)`).
+    ⚠ BOUNDS: a retraction written AFTER an intact token (`… APPROVED by the owner 2026-12-03, since withdrawn`)
+    is commentary, so the document still reads approved; the Status line is whichever line `STATUS_LINE` finds, so
+    one inside a code fence or an HTML comment is read here exactly as `parse_status` reads it; and `parse_status`
+    is LOOSER about the state than this grammar (it accepts `🟠current` with no space and any text after a
+    non-🟠 marker), so a Status it accepts can still read not-approved here, never the reverse for 🟠."""
+    m = STATUS_LINE.search("\n".join(head_lines(text, HEAD_LINES)))
+    a = APPROVAL.match(m.group(1)) if m else None
+    if not a:
+        return None
+    year, month, day, hour, minute = a.groups()
+    try:
+        datetime.date(int(year), int(month), int(day))
+    except ValueError:
+        return None   # `2026-13-45`, `2026-02-30`, year 0000: the shape of a date, and not one
+    if hour is not None and not (int(hour) <= 23 and int(minute) <= 59):
+        return None   # `25:99`: a written time that is not a time is not dropped, it voids the token
+    return f"{year}-{month}-{day}" + (f" {hour}:{minute}" if hour is not None else "")
 
 
 def _self_test() -> int:
@@ -811,6 +924,186 @@ def _self_test_body() -> int:
          None if _neg is None else (bool(_neg.search("it is not yet ")), bool(_neg.search("it is never ")),
                                     _neg.search("it is "), _neg.search("not the case; it is ")),
          (True, True, None, None))
+
+    # comprehensibility-suite Task 9, ⟳ 2026-12-09 S3 Phase 6 redesign: `approval` reads ONE token at ONE position —
+    # the Status value BEGINS with `<state> APPROVED by the owner YYYY-MM-DD[ HH:MM]<end>` (`approval`'s docstring). Reached through
+    # globals() so a missing function is a FAIL, not a crash.
+    _ap = globals().get("approval") or (lambda _t: "MISSING approval()")
+    case("9.1: the token WITH a time gives the date and the time, after every state the grammar names",
+         [_ap(f"# X\n\n**Status:** {h} APPROVED by the owner 2026-12-03 20:44 on the walkthrough page.\n") for h in (
+             "🟠 current —", "🟠 needs-you —", "✅", "✅ shipped —", "⏸ parked —", "⏸️", "⛔ obsolete —")],
+         ["2026-12-03 20:44"] * 7)
+    case("9.2: the token WITHOUT a time gives the date alone — a parenthesised time is commentary, "
+         "not the field",
+         [_ap("# X\n\n**Status:** ✅ APPROVED by the owner 2026-11-09 (10:33, on the page).\n"),
+          _ap("# X\n\n**Status:** ✅ shipped — APPROVED by the owner 2026-11-09, 10:33.\n")],
+         ["2026-11-09"] * 2)
+    _para = "# X\n\n**Status:** 🟠 current — drafted 12-01,\nwalked through 12-02,\n🟠 current — APPROVED by the owner 2026-12-03.\n"
+    _below = ("# X\n\n**Status:** 🟠 current — drafted 12-01.\n\nA second paragraph.\n\n"
+              "✅ APPROVED by the owner 2026-12-03.\n")
+    case("9.3: only the Status value's START is read — the token on the paragraph's third line, or two paragraphs "
+         "down, is not approval",
+         (_ap(_para), _ap(_below)), (None, None))
+    _tok = "**Status:** ✅ APPROVED by the owner 2026-12-03\n"
+    case("9.3b: a Status line below the first HEAD_LINES is not read; the same line on the last of them is",
+         (_ap("\n" * HEAD_LINES + _tok), _ap("\n" * (HEAD_LINES - 1) + _tok)), (None, "2026-12-03"))
+    case("9.4: the positive control is read; the same token with NO state before it, with a bare 🟠, a word that "
+         "is not the marker's, no dash, or two spaces is not the shape",
+         [_ap(f"**Status:** {v} per the walkthrough.\n") for v in (
+             "🟠 current — APPROVED by the owner 2026-12-03",
+             "APPROVED by the owner 2026-12-03",
+             "🟠 APPROVED by the owner 2026-12-03",
+             "✅ current — APPROVED by the owner 2026-12-03",
+             "🟠 current APPROVED by the owner 2026-12-03",
+             "🟠 current —  APPROVED by the owner 2026-12-03",
+             "✅  APPROVED by the owner 2026-12-03")],
+         ["2026-12-03", None, None, None, None, None, None])
+    case("9.4a: the token's own words are fixed — the date-first order, a lower-case `approved`, `spec approved`, "
+         "a date run into a digit or a hyphenated tail are not it; the plain date beside them is",
+         [_ap(f"**Status:** 🟠 current — {v}.\n") for v in (
+             "APPROVED by the owner 2026-12-03",
+             "APPROVED 2026-11-29 by the owner",
+             "approved by the owner 2026-12-03",
+             "spec approved 2026-12-03",
+             "APPROVED by the owner 2026-12-031",
+             "APPROVED by the owner 2026-12-03-rc")],
+         ["2026-12-03", None, None, None, None, None])
+    # EVERY counterexample of review rounds 1–3 (`docs/reviews/coordinator/comp-suite-s3-types-r{1,2,3}-coordinator.md`),
+    # and beside them the prose forms the old reader ACCEPTED: all read not-approved for ONE reason — something other
+    # than the state stands between `**Status:**` and the token. The control in the same case is the same sentence
+    # at the position, so a reader that refuses everything fails it.
+    _not_shape = (
+        'do not write "APPROVED by the owner 2026-12-03" until review',          # r1 X-H1: a quoted example
+        "do not write “APPROVED by the owner 2026-12-03” until review",
+        'example: "✅ APPROVED by the owner 2026-12-03"',                         # …quoted WITH its state
+        # ⟳ S3 r4 fold: a WHOLE token, state and valid end included, that is not at the start. The quoted one above
+        # ends in `"`, which the exact end now refuses anyway, so it no longer told `match` from `search`.
+        "formerly ✅ APPROVED by the owner 2026-12-03, since reopened.",
+        "not APPROVED by the owner 2026-12-03.",                                 # r1 X-H1: negated
+        "never APPROVED by the owner 2026-12-03.",
+        "not yet APPROVED by the owner 2026-12-03.",
+        "**not** APPROVED by the owner 2026-12-03.",                             # r1 CL-M2: emphasised negations
+        "**NOT** APPROVED by the owner 2026-12-03.",
+        "not *APPROVED by the owner 2026-12-03*.",
+        "_not_ APPROVED by the owner 2026-12-03.",
+        "will be `APPROVED by the owner 2026-12-10` once walked.",               # r1 CL-M2: a code span
+        "approval WITHDRAWN (was APPROVED by the owner 2026-12-03).",            # r1 CL-M2: retracted
+        "it was **APPROVED by the owner 2026-12-03**, then reopened.",
+        "previously APPROVED by the owner 2026-12-03; open again.",
+        "This spec was APPROVED by the owner 2026-12-03 on the walkthrough page.",   # r2 CL2-M2: `was APPROVED`
+        "isn't APPROVED by the owner 2026-12-03.",                               # r2 CL2-L3
+        "not (yet) APPROVED by the owner 2026-12-03.",
+        "NOT — APPROVED by the owner 2026-12-03.",
+        "un-APPROVED by the owner 2026-12-03.",
+        "not ~~APPROVED by the owner 2026-12-03~~.",                             # r2 CL2-L3: struck text
+        "~~APPROVED by the owner 2026-12-03~~ REOPENED.",
+        'the 12" screen; APPROVED by the owner 2026-12-03.',                     # r2 CL2-L3: stray delimiters
+        "uses ``a`b`` spans; APPROVED by the owner 2026-12-03 (see `w.html`).",
+        "**APPROVED by the owner 2026-12-03** on the page.",                     # emphasis is not the shape either
+        "SPEC, APPROVED by the owner 2026-12-03.",
+        'approved "with your answers" (APPROVED by the owner 2026-12-03 21:22).')
+    _x3h1 = '**Status:** Example: "APPROVED by the owner 2026-12-03\n\n"\n'       # r3 X3-H1: closed a paragraph later
+    _x3h1b = '**Status:** 🟠 current — Example: "APPROVED by the owner 2026-12-03\n\n"\n'
+    case("9.5: every r1–r3 counterexample — quoted, negated, emphasised, in a code span, struck, retracted, `was "
+         "APPROVED`, and X3-H1's quote closed in the next paragraph — is not approval, because text stands between "
+         "the state and the token; the token at its position is",
+         ([_ap(f"**Status:** 🟠 current — {s}\n") for s in _not_shape], _ap(_x3h1), _ap(_x3h1b),
+          _ap("**Status:** 🟠 current — APPROVED by the owner 2026-12-03 21:22.\n")),
+         ([None] * len(_not_shape), None, None, "2026-12-03 21:22"))
+    case("9.6: an approval is RETRACTED by replacing the token at its position; ⚠ a retraction written after an "
+         "intact token is commentary and the document still reads approved (the stated bound)",
+         [_ap("**Status:** 🟠 current — approval WITHDRAWN by the owner 2026-12-10 (was APPROVED by the owner "
+              "2026-12-03).\n"),
+          _ap("**Status:** 🟠 current — APPROVED by the owner 2026-12-03, since withdrawn.\n")],
+         [None, "2026-12-03"])
+    # ── S3 r4 (Claude CL4-L1..L4): the token's own edges. Each case carries its control (the plain token reads). ──
+    _own = "**Status:** 🟠 current — APPROVED by the owner "
+    case("9.7: CL4-L1 the date and the time are ASCII digits — Arabic-Indic or fullwidth digits, in the date or "
+         "in the time, are not the token",
+         [_ap(_own + v + "\n") for v in (
+             "2026-12-03 20:44", "٢٠٢٦-١٢-٠٣", "２０２６-１２-０３", "2026-12-0٣", "2026-12-03 ٢٠:٤٤", "2026-12-03 20:4４")],
+         ["2026-12-03 20:44", None, None, None, None, None])
+    case("9.8: CL4-L2 the token ENDS — at the value's end, a space, a tab, `,` `;` `(` `—` or a sentence's `.`; "
+         "`.5`, `/04`, `:00`, `)`, `*`, a quote or a letter run into the date or the time is not an end",
+         ([_ap(_own + v + "\n") for v in (
+             "2026-12-03", "2026-12-03 on the page", "2026-12-03\ton the page", "2026-12-03, by chat",
+             "2026-12-03; see below", "2026-12-03(page)", "2026-12-03— page", "2026-12-03. Then built",
+             "2026-12-03.", "2026-12-03 20:44.", "2026-12-03 20:44, by chat")],
+          [_ap(_own + v + "\n") for v in (
+              "2026-12-03.5", "2026-12-03/04", "2026-12-03:00", "2026-12-03)", "2026-12-03*", '2026-12-03"',
+              "2026-12-03T20:44", "2026-12-03.x", "2026-12-03 20:44:10", "2026-12-03 20:44.5", "2026-12-03 20:44h",
+              "2026-12-03\u00a0page")]),
+         (["2026-12-03"] * 9 + ["2026-12-03 20:44"] * 2, [None] * 12))
+    case("9.8b: CL4-L2 a space and a digit after the date must be the whole time — `12:345`, `1:30`, `12` and "
+         "`3 reviewers` void the token instead of being dropped as commentary; a word there is commentary",
+         [_ap(_own + v + "\n") for v in (
+             "2026-12-03 12:34", "2026-12-03 walked", "2026-12-03 12:345", "2026-12-03 1:30", "2026-12-03 12",
+             "2026-12-03 3 reviewers")],
+         ["2026-12-03 12:34", "2026-12-03", None, None, None, None])
+    case("9.9: CL4-L2 the date is a real calendar day — month 13, day 45, 30 February, a 29 February outside a "
+         "leap year and year 0000 are not; 29 February 2028 is",
+         [_ap(_own + v + "\n") for v in (
+             "2028-02-29", "2026-13-45", "2026-12-45", "2026-00-10", "2026-02-30", "2026-02-29", "0000-01-01")],
+         ["2028-02-29", None, None, None, None, None, None])
+    case("9.9b: CL4-L2 the time is a real time, 00:00 to 23:59 — `25:99`, `24:00` and `12:60` void the token "
+         "(the date is not read alone)",
+         [_ap(_own + v + "\n") for v in (
+             "2026-12-03 00:00", "2026-12-03 23:59", "2026-12-03 25:99", "2026-12-03 24:00", "2026-12-03 12:60")],
+         ["2026-12-03 00:00", "2026-12-03 23:59", None, None, None])
+    _cased = ("🟠 CURRENT —", "🟠 Needs-You —", "✅ SHIPPED —", "⏸ Parked —", "⛔ OBSOLETE —")
+    case("9.10: CL4-L3 the state word is read in any letter case, as `parse_status` reads it — every such Status "
+         "is a state to `parse_status` AND approval here; the token's own words stay case-sensitive",
+         ([(parse_status(f"**Status:** {h} APPROVED by the owner 2026-12-03\n")[0],
+            _ap(f"**Status:** {h} APPROVED by the owner 2026-12-03\n")) for h in _cased],
+          _ap("**Status:** 🟠 CURRENT — Approved By The Owner 2026-12-03\n")),
+         ([("current", "2026-12-03"), ("needs-you", "2026-12-03"), ("shipped", "2026-12-03"),
+           ("parked", "2026-12-03"), ("obsolete", "2026-12-03")], None))
+    # ⛔ The lookalikes are ENUMERATED independently of the code: every non-ASCII code point that Python's
+    # Unicode case-insensitive match equates to an ASCII letter (today ſ, K, İ, ı), substituted for each letter it
+    # stands for in every state word. A word re-spelled with ANY of them must void the token.
+    _look = [(c, l) for c in re.findall("(?i)[a-z]", "".join(map(chr, range(128, 0x110000))))
+             for l in string.ascii_lowercase if re.fullmatch(f"(?i:{l})", c)]   # ONE pass over every code point
+    # (mark, spoofed word) — the mark travels WITH the word it spoofs, so no fold table is re-derived (r6 CL6-L1:
+    # a hand-written `translate` map silently dropped `shİpped`, since `'İ'.lower()` is two code points).
+    _spoof = sorted({(m, w[:k] + c + w[k + 1:]) for c, l in _look
+                     for m, w in (*(("🟠", a) for a in ALIVE_WORDS), *STATES.items())
+                     for k in range(len(w)) if w[k].lower() == l})
+    case("9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, "
+         "long s; `K`, the Kelvin sign) is not the word, so it voids the token",
+         ([_ap(f"**Status:** {h} APPROVED by the owner 2026-12-03\n") for h in
+           ("🟠 needs-you —", "🟠 needſ-you —", "✅ ſhipped —", "⏸ par\u212aed —")],
+          len(_look) >= 4 and len({w for _, w in _spoof}) >= 6,
+          [w for m, w in _spoof if _ap(f"**Status:** {m} {w} — APPROVED by the owner 2026-12-03\n") is not None]),
+         (["2026-12-03", None, None, None], True, []))
+    _sep = ("\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029")
+    case("9.12: CL6-L2 a line ends where CommonMark ends one (LF, CRLF, a lone CR) — a Unicode line separator inside the "
+         "Status value neither ends it nor starts a new Status line, for `approval` AND `parse_status`",
+         ([_ap(f"**Status:** ✅ APPROVED by the owner 2026-12-03{x}00\n") for x in _sep],
+          [_ap(f"# X\n\nIntro text{x}**Status:** ✅ APPROVED by the owner 2026-12-03\n") for x in _sep],
+          [parse_status(f"# X\n\nIntro text{x}**Status:** ✅ shipped\n")[0] for x in _sep],
+          _ap("**Status:** ✅ APPROVED by the owner 2026-12-03\r\n"), head_lines("a\r\nb\u2028c\rd\n", 5)),
+         ([None] * 8, [None] * 8, [None] * 8, "2026-12-03", ["a", "b\u2028c", "d", ""]))
+    _next = "# X\n\n**Status:**\n✅ APPROVED by the owner 2026-12-03\n"
+    _next2 = "# X\n\n**Status:**  \n\n🟠 current — APPROVED by the owner 2026-12-03\n"
+    case("9.11: CL4-L4 the Status value is on the Status LINE — a token on the line after a bare `**Status:**` is "
+         "not approval, and `parse_status` reads that Status as EMPTY (the two readers agree); spaces or a tab "
+         "before the value on the line itself are read by both",
+         ([(_ap(t), parse_status(t)[0], "is empty" in (parse_status(t)[1] or "")) for t in (_next, _next2)],
+          [(_ap(t), parse_status(t)[0]) for t in ("**Status:**   ✅ APPROVED by the owner 2026-12-03\n",
+                                                  "**Status:**\t✅ APPROVED by the owner 2026-12-03\n",
+                                                  "**Status:**✅ APPROVED by the owner 2026-12-03\n")]),
+         ([(None, None, True)] * 2, [("2026-12-03", "shipped")] * 3))
+    # `negated` is no longer read by `approval`; it is goal-tree's `settled_in_prose` rule (backlog #496 clause 1).
+    _ng = globals().get("negated") or (lambda _p: "MISSING negated()")
+    case("9.4c: `negated` sees a negation through Markdown emphasis (`**not** `, `not *`, `_never_ `), and not a "
+         "`not` far before",
+         [_ng(p) for p in ("it is **not** ", "it is not *", "_never_ ", "it is not yet ", "not the case; it is ",
+                           "it is ")],
+         [True, True, True, True, False, False])
+    case("9.4f: `negated` also sees a contraction, a glued `un-`, and a negation with brackets, a dash or a colon "
+         "after it; a hyphen inside a word is not one",
+         [_ng(p) for p in ("it isn't ", "un-", "not (yet) ", "NOT — ", "not: ", "a well-known ", "sun-")],
+         [True, True, True, True, True, False, False])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

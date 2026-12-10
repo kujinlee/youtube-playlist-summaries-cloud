@@ -3566,7 +3566,10 @@ def _self_test_body() -> int:
         # `ask_answerer.py` (each imports it for `regenerated_head`). No self-edge was gained: each generator already
         # named itself before this change. Lost: 0.
         # ⟳ 2026-12-09 land-1209: 401 + 3 = 404, the union of comp-suite S2 (+1) and backlog #886 (+3). Lost: 0.
-        pinned = (404, "539c5bc07049a98c")
+        # ⟳ 2026-12-09 land-1209b (merge of comp-suite-s3-types): 404 -> 406, +2, named by this case's diagnostic against
+        # the merge base with origin/master: `brief-compose.py` -> `page_markup.py` and `explainer-serve.py` ->
+        # `check-goal-status.py`. Lost: 0. Measured with every conflict staged.
+        pinned = (406, "492f1a29dd1cdc34")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

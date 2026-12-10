@@ -179,6 +179,22 @@ python3 scripts/brief-compose.py --content <fragment.html> --slug <slug> --title
 
 The fragment is a `<title>`, one `<style>…</style>`, then body markup — no `<html>`/`<head>`/`<body>`.
 
+**A NEW page declares its type in the fragment's first lines** (comprehensibility suite, Q4-A) — before the
+`<title>`: `<meta name="page-type" content="topic">` for a topic page, or, for a walkthrough of a spec or plan,
+
+```html
+<meta name="page-type" content="walkthrough">
+<meta name="walks" content="docs/superpowers/specs/<the walked document>.md">
+```
+
+`walks` names a file under `docs/` of the project the page is served for; a topic must not declare it. The
+composer reads the declaration (`page_markup.page_type`) and writes no meta of its own — the fragment's head text
+passes through. With no `--out` the page is named `<date>-<type>-<slug>.html` (an untyped page keeps
+`<date>-brief-<slug>.html`). An untyped fragment is refused (exit 2, nothing written) unless it recomposes an
+existing untyped page — `--out` that page, or `--replaces` it when writing elsewhere — or is a generated page
+(`--slug` one of the generated types, with `--out`). A recompose never drops a type: replacing a typed page with
+an untyped fragment is refused.
+
 > ### ⛔ EDIT THE FRAGMENT, THEN RECOMPOSE — IN THE SAME COMMIT. The composed `.html` is DERIVED.
 >
 > **Added 2026-10-16 by round 3 of `marketplace-inventory` (CLAUDE M9), because the composed page
