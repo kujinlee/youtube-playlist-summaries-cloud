@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-895-harness-version-r1-claude.md": "100644 ad342b7a4ae07c54229dc431b393487e254de120"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "df212b0cc4f9fec56692e8cf7d5290183b6b9b80",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7816 chars, names df212b0cc4f9",
+  "refused": false,
+  "review": "fix-895-harness-version-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-895-harness-version",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
