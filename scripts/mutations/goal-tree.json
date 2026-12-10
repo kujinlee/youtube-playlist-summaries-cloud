@@ -346,7 +346,7 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    return \"not-read\" if snap.get(\"needs_not_read\") or \"needs\" not in snap else \"none\"",
+        "    return \"not-read\" if snap.get(\"needs_not_read\") or items is None else \"none\"",
         "    return \"none\""
       ]
     ],
@@ -9041,25 +9041,26 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "        extra = [f\"answered asks NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})\"]",
-        "        extra = []"
+        "        extra = [f\"{type(exc).__name__}: {_SS.clean(exc, 120)}\"]\n    if extra:",
+        "        extra = []\n    if extra:"
       ]
     ],
     "expect": [
-      "⛔ comp-suite 6.5(a): an unreadable answered read is NOT READ when the open read had no problems (the control first: no asks error), never a KeyError"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
     ]
   },
   {
-    "name": "comp-suite Task 6: the open read's message overwritten instead of kept",
+    "name": "comp-suite Task 6, backlog #900: the answered read's failure written over the open read's error, so both groups are NOT READ and the open read's message is lost",
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "\"; \".join(([prior.removesuffix(\" — NOT READ\")] if prior else []) + extra)",
-        "\"; \".join(extra)"
+        "        errors[ANSWERED_KEY] = \"; \".join(extra)\n",
+        "        errors[\"asks\"] = \"; \".join(extra) + \" — NOT READ\"\n"
       ]
     ],
     "expect": [
-      "⛔ comp-suite 6.5(b): with an open-read problem too, ONE asks line holds both messages and one NOT READ"
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)",
+      "⛔ comp-suite 6.5(b), backlog #900: with an OPEN-read problem too, both groups are NOT READ, the asks line holds the open read's message alone, and the mark keeps its own line"
     ]
   },
   {
@@ -9080,8 +9081,8 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
-        "    unread = set(NEEDS_GROUPS) if \"needs\" not in snap else groups_not_read(snap.get(\"needs_not_read\"))",
-        "    unread = groups_not_read(snap.get(\"needs_not_read\"))"
+        "    unread = set(NEEDS_GROUPS) if items is None else groups_not_read(",
+        "    unread = groups_not_read("
       ]
     ],
     "expect": [
@@ -9099,6 +9100,153 @@
     ],
     "expect": [
       "backlog #496 clause 1: `**not** DECIDED` and `not *answered by the owner*` do not flag (comp-suite S3 r1)"
+    ]
+  },
+  {
+    "name": "backlog #900: the answered read's failure left out of `cannot`, so a snapshot without its marks is logged",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "sorted(src[\"errors\"].items()) if v]} | _priority_fact(src)",
+        "sorted(src[\"errors\"].items()) if v and k != ANSWERED_KEY]} | _priority_fact(src)"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: ...and the snapshot still records it, so one whose marks were not read is never logged"
+    ]
+  },
+  {
+    "name": "backlog #900: the answered asks read BEFORE the open ones, so a slow answered read costs the open read its answer",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "            own_asks[\"got\"] = needs_from_asks(root / ASKS_REL)\n",
+        "            own_asks[\"answered\"] = _sibling(\"check-ask-store\").read_answered_asks(root / ASKS_REL)\n            own_asks[\"got\"] = needs_from_asks(root / ASKS_REL)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that hangs past the shared budget does not cost the open read its answer — the open ask is listed, neither group is NOT READ, and the mark's line says the budget"
+    ]
+  },
+  {
+    "name": "backlog #900: the mark's NOT READ line dropped from --print when nothing waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "were all read)\"] + mark_lines(snap)\n",
+        "were all read)\"]\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+    ]
+  },
+  {
+    "name": "backlog #900: the mark's NOT READ line dropped from --print when something waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return out + mark_lines(snap)\n",
+        "    return out\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+    ]
+  },
+  {
+    "name": "backlog #900: the mark's NOT READ line dropped from the page",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for ln in mark_lines(snap)]\n    parts.append(\"</section>\")",
+        "for ln in []]\n    parts.append(\"</section>\")"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control first: no error, no line)"
+    ]
+  },
+  {
+    "name": "backlog #903: a problem only the answered read saw is dropped",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        extra = [p for p in aproblems if p not in open_problems]\n",
+        "        extra = []\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #903: a problem only the answered read names reaches the mark's line and no group; one the open read named too is said once, by the open read"
+    ]
+  },
+  {
+    "name": "backlog #903: a problem the open read already named is said again on the mark's line",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    open_problems = list(problems)\n",
+        "    open_problems = []\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #903: a problem only the answered read names reaches the mark's line and no group; one the open read named too is said once, by the open read"
+    ]
+  },
+  {
+    "name": "backlog #904: any `needs` value is taken as the list when the key is there",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "    return items if isinstance(items, list) else None\n",
+        "    return items if \"needs\" in snap else None\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #904: a `needs` that is not a list (None, {}, a filled dict, text, 0) draws BOTH groups NOT READ, never nothing; an empty list is still nothing"
+    ]
+  },
+  {
+    "name": "backlog #904: the timeline reads a logged `needs` that is not a list",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "needs_items(prev) or []}",
+        "prev.get(\"needs\") or []}"
+      ],
+      [
+        "needs_items(cur) or []}",
+        "cur.get(\"needs\") or []}"
+      ]
+    ],
+    "expect": [
+      "backlog #904: the timeline reads a logged `needs` by the same rule — text or a dict holds no items, and raises nothing, on either side"
+    ]
+  },
+  {
+    "name": "backlog #907: the malformed-Status re-read splits on Unicode separators again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "\"\\n\".join(cgs.head_lines(text, cgs.HEAD_LINES))",
+        "\"\\n\".join(text.splitlines()[:cgs.HEAD_LINES])"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #907: a malformed Status naming needs-you AFTER a Unicode line separator is NOT READ naming the file, never the all-clear"
+    ]
+  },
+  {
+    "name": "backlog #907: a needs-you document's heading read by splitlines again",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for ln in cgs.head_lines(text, len(text) + 1) if",
+        "for ln in text.splitlines() if"
+      ]
+    ],
+    "expect": [
+      "backlog #907: a needs-you document's title is its first heading by the Markdown line rule — `# ` after a Unicode separator is not one"
     ]
   }
 ]

@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 765 cases
+    python3 scripts/goal-tree.py --self-test                 # 772 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -52,7 +52,9 @@ dashboard-retire S2: the old dashboard store is no longer read — an ask is a f
 "Nothing waits on you" is said only when ALL FOUR were read; a source that cannot be read — or that holds
 even one record it cannot read (a truncated ledger line, an ask file the reader names, a refused backlog
 line) — is NOT READ, its readable items are still shown, and the snapshot is not logged, like any other
-CANNOT RUN (round 1 X1). Each item names its kind, decision or ACTION (X4: `NEEDS-OWNER-ACTION`,
+CANNOT RUN (round 1 X1). The ANSWERED asks are a second read, behind one mark (a row an ask already answered); when
+it fails, the mark's own line says so and no group is NOT READ (backlog #900).
+Each item names its kind, decision or ACTION (X4: `NEEDS-OWNER-ACTION`,
 `WAITS-ON-OWNER: ACTION:`), inside its group. ⛔ ROUND 2 REDESIGN: no meaning is read out of prose —
 items merge only on a DECLARED identity (`decision: backlog #N` / `action: backlog #N`, row AND kind),
 each merged source keeping its own text, link and count; a count comes only from `(answers-open: N)`
@@ -141,6 +143,9 @@ WORK_LINES_ARCHIVE = "/work-lines-archive"
 # The four sources of the NEEDS YOU list; "nothing waits on you" is said only when ALL were read. comprehensibility-suite
 # Task 4: `documents` — a spec or plan whose Status says `status: needs-you` (`needs_from_documents`).
 NEEDS_SOURCES = ("asks", "ledger", "backlog", "documents")
+# backlog #900: the `errors` key of the ANSWERED-ask read. Not a NEEDS source: it adds no item, only the mark on a row an
+# ask has answered, so its failure is a line of its own (`_mark_fact`) and leaves no group NOT READ.
+ANSWERED_KEY = "answered asks"
 DEFAULT_OUT = pathlib.Path.home() / "explainers" / "goal-tree.html"
 RELATIONS = ("fix", "blocker", "bookkeeping", "side")
 OPEN_LIMIT = 100
@@ -1515,7 +1520,14 @@ def derive(goals: list[dict], src: dict, now: str) -> dict:
             "ledger_problems": list(src.get("ledger_problems") or []) + thread_problems + ref_problems,
             "plans": list(src.get("plans") or []), "plan_notes": list(src.get("plan_notes") or []),
             "cannot": [f"{k}: {v}" for k, v in sorted(src["errors"].items()) if v]} | _priority_fact(src) \
-        | _done_open_fact(out_goals, src.get("nodes"))
+        | _done_open_fact(out_goals, src.get("nodes")) | _mark_fact(src)
+
+
+def _mark_fact(src: dict) -> dict:
+    """backlog #900: why the answered-ask mark was NOT READ. The key is set only when it was not, so a tree whose marks
+    were read fingerprints as before."""
+    why = src["errors"].get(ANSWERED_KEY)
+    return {"needs_mark_not_read": why} if why else {}
 
 
 def _priority_fact(src: dict) -> dict:
@@ -1598,8 +1610,8 @@ def changes(prev: dict | None, cur: dict) -> list[str]:
     pu, cu = {u["pr"] for u in prev["undeclared"]}, {u["pr"] for u in cur["undeclared"]}
     out += [f"undeclared PR #{n} appeared" for n in sorted(cu - pu)]
     out += [f"undeclared PR #{n} is gone" for n in sorted(pu - cu)]
-    pn = {(n["source"], n["ref"]) for n in prev.get("needs") or []}
-    cn = {(n["source"], n["ref"]) for n in cur.get("needs") or []}
+    pn = {(n["source"], n["ref"]) for n in needs_items(prev) or []}
+    cn = {(n["source"], n["ref"]) for n in needs_items(cur) or []}
     out += [f"needs you, new: {r} ({s})" for s, r in sorted(cn - pn)]
     out += [f"needs you, cleared: {r} ({s})" for s, r in sorted(pn - cn)]
     pp = {_plan_id(p): p for p in prev.get("plans") or []}
@@ -2171,7 +2183,8 @@ def needs_from_documents(repo: pathlib.Path) -> tuple[list[dict], list[str]]:
                 problems.append(f"{d['rel']}: its Status names the owner's wait but does not parse "
                                 f"({_SS.clean(why, 160)})")
             continue
-        head = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), "")
+        # backlog #907: every line, by the Status's own line rule (a text has at most len + 1 lines)
+        head = next((ln[2:].strip() for ln in cgs.head_lines(text, len(text) + 1) if ln.startswith("# ")), "")
         items.append(_item("decision", "documents", d["name"], f"/src/{d['rel']}",
                            _SS.clean(head, 160) if head else d["name"]))
     return items, problems
@@ -2521,8 +2534,9 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
     src["nodes"] = nodes
     src["needs"] = consolidate(needs)
     # comprehensibility-suite Task 6: an answered ask whose backlog row still waits is SAID on that row (`answered_by`,
-    # never `flag`, which `settled_in_prose` owns). Unreadable is NOT READ, never "nothing marked" (R2-CX-H2: the open
-    # read sets errors["asks"] only when it had problems, so the key may be absent — its message is kept, one suffix).
+    # never `flag`, which `settled_in_prose` owns). Unreadable is NOT READ, never "nothing marked" — under its OWN key
+    # (backlog #900): the open read finished first and its answer stands, so `errors["asks"]` is not touched. A problem
+    # the open read named too is not said twice; one only this read saw is said here (backlog #903).
     try:
         if "answered_exc" in own:
             raise own["answered_exc"]
@@ -2535,10 +2549,9 @@ def collect(root: pathlib.Path, run=None, read_plans=None, nodes=None) -> dict:
                 it["answered_by"] = waits[it["row"]]
         extra = [p for p in aproblems if p not in open_problems]
     except Exception as exc:                      # noqa: BLE001 - NOT READ, named, never "nothing marked"
-        extra = [f"answered asks NOT READ ({type(exc).__name__}: {_SS.clean(exc, 120)})"]
+        extra = [f"{type(exc).__name__}: {_SS.clean(exc, 120)}"]
     if extra:
-        prior = errors.get("asks")
-        errors["asks"] = "; ".join(([prior.removesuffix(" — NOT READ")] if prior else []) + extra) + " — NOT READ"
+        errors[ANSWERED_KEY] = "; ".join(extra)
     # backlog #484: which rows are SUPERSEDED or WITHDRAWN. Unread (or partly unread) leaves `fates` None,
     # and every thread naming a backlog row then says CANNOT RUN.
     src["fates"], src["fates_error"] = None, None
@@ -3657,12 +3670,27 @@ def tree_lines(snap: dict, at=None, nodes=None, open_rows=None) -> list[str]:
     return _flat(tree_blocks(snap, at, nodes, open_rows))
 
 
+def needs_items(snap: dict) -> list[dict] | None:
+    """PURE. The snapshot's NEEDS YOU items, or None when it holds no list of them — the key absent, or any value that is
+    not a list (backlog #904). None is NOT READ; only an empty LIST is "nothing"."""
+    items = snap.get("needs")
+    return items if isinstance(items, list) else None
+
+
 def needs_state(snap: dict) -> str:
     """PURE. "items", "none" (every source read, nothing found) or "not-read" (empty, and at
     least one source was NOT READ — which is never reported as nothing)."""
-    if snap.get("needs"):
+    items = needs_items(snap)
+    if items:
         return "items"
-    return "not-read" if snap.get("needs_not_read") or "needs" not in snap else "none"
+    return "not-read" if snap.get("needs_not_read") or items is None else "none"
+
+
+def mark_lines(snap: dict) -> list[str]:
+    """PURE. backlog #900: the answered-ask mark's own NOT READ line, drawn in every state — none when it was read."""
+    why = snap.get("needs_mark_not_read")
+    return [f"⚠ the answered-ask mark NOT READ — a row an ask already answered may still be listed as waiting: {why}"] \
+        if why else []
 
 
 def _item_line(n: dict) -> str:
@@ -3787,9 +3815,11 @@ def needs_groups(snap: dict) -> list[tuple[str, str, list[dict]]]:
     """PURE. `(group, heading, items)` for each of NEEDS_GROUPS, in order — the ONE reading `needs_lines` and
     `needs_html` both draw (so --print and the page cannot disagree). Inside a group, today's order: decisions,
     then actions, each in `consolidate`'s order. An empty group that a NOT READ source leaves unknown says NOT READ,
-    never nothing — and a snapshot with no `needs` key at all (`needs_state` calls it not-read) leaves BOTH unknown."""
-    items = snap.get("needs") or []
-    unread = set(NEEDS_GROUPS) if "needs" not in snap else groups_not_read(snap.get("needs_not_read"))
+    never nothing — and a snapshot with no list of needs (`needs_items`; `needs_state` calls it not-read) leaves BOTH
+    unknown."""
+    items = needs_items(snap)
+    unread = set(NEEDS_GROUPS) if items is None else groups_not_read(snap.get("needs_not_read"))
+    items = items or []
     out = []
     for g in NEEDS_GROUPS:
         title = f"NEEDS YOU — {NEEDS_GROUP_TITLES[g]}"
@@ -3815,7 +3845,7 @@ def needs_lines(snap: dict) -> list[str]:
     st = needs_state(snap)
     if st == "none":
         return ["NEEDS YOU — nothing waits on you (ask files, the in-flight ledger, the backlog and the specs' and "
-                "plans' Status lines were all read)"]
+                "plans' Status lines were all read)"] + mark_lines(snap)
     out = []
     if st == "not-read":
         out.append("NEEDS YOU — NOT KNOWN: a source was NOT READ, so an empty list here is not an "
@@ -3827,7 +3857,7 @@ def needs_lines(snap: dict) -> list[str]:
             out.append(("└─ " if last else "├─ ") + n.get("kind", "decision") + " · " + _item_line(n))
             out += [("     " if last else "│    ") + d for d in _item_details(n)]
     out += [f"⚠ NOT READ — {w}" for w in snap.get("needs_not_read") or []]
-    return out
+    return out + mark_lines(snap)
 
 
 def _ref_html(source: str, ref: str, href: str | None, where: str | None = None) -> str:
@@ -3896,6 +3926,7 @@ def needs_html(snap: dict) -> str:
         parts.append("</ul>")
     parts += [f'<p class="warn">⚠ NOT READ — {html.escape(w)}</p>'
               for w in snap.get("needs_not_read") or []]
+    parts += [f'<p class="warn">{html.escape(ln)}</p>' for ln in mark_lines(snap)]
     parts.append("</section>")
     return "".join(parts)
 
@@ -8811,6 +8842,29 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("⛔ comp-suite R1-CL-L1: a snapshot with no `needs` key draws BOTH groups NOT READ, never nothing",
          (len(_h8b), all("NOT READ" in h and not h.endswith("nothing") for h in _h8b),
           needs_html({}).count("NOT READ — a source it depends on")), (2, True, 2))
+    # backlog #904: a `needs` that is not a LIST was not read either — falsy or not, whatever its type. The control is
+    # the empty list, the one value that says "read, and nothing waits".
+    def _drawn904(v):
+        s_ = {"needs": v, "needs_not_read": []}
+        try:
+            heads = [ln for ln in needs_lines(s_) if ln.startswith((_BH, _WH))]
+            return (needs_state(s_), len(heads), all("NOT READ" in h for h in heads),
+                    needs_html(s_).count("NOT READ — a source it depends on"))
+        except Exception as exc:  # noqa: BLE001 - the case reports it
+            return f"{type(exc).__name__}: {exc}"
+    case("⛔ backlog #904: a `needs` that is not a list (None, {}, a filled dict, text, 0) draws BOTH groups NOT READ, "
+         "never nothing; an empty list is still nothing",
+         [_drawn904(v) for v in (None, {}, {"a": 1}, "", "x", 0, [])],
+         [("not-read", 2, True, 2)] * 6 + [("none", 0, True, 0)])
+
+    def _moved904(prev, cur):
+        try:
+            return changes(dict(_ns, needs=prev), dict(_ns, needs=cur))
+        except Exception as exc:  # noqa: BLE001 - the case reports it
+            return f"{type(exc).__name__}: {exc}"
+    case("backlog #904: the timeline reads a logged `needs` by the same rule — text or a dict holds no items, and raises "
+         "nothing, on either side", [_moved904(*p) for p in (("x", []), ([], "x"), ({"a": 1}, []), ([], {"a": 1}))],
+         [_moved904([], [])] * 4)
     _s9 = {"needs": consolidate(_a5), "needs_not_read": ["backlog: z — NOT READ"]}
     _l9 = needs_lines(_s9)
     case("⛔ comp-suite 5.9: an unreadable backlog makes only waiting NOT READ; blocking shows the open ask",
@@ -9530,6 +9584,18 @@ def _self_test_cases(st, *, outside: dict) -> None:
               needs_state(_d8an), "nothing waits on you" in render_text(_d8an),
               _d8b["errors"].get("documents"), needs_state(_d8bn)),
              (0, True, "not-read", False, None, "none"))
+        # backlog #907 (CL8-L1, CL8-I2): a Unicode separator is not a Markdown line end, in the Status or the heading
+        _d7 = [_dsnap(f"🟠 waiting{sep}needs-you on the owner") for sep in ("\u2028", "\x0c", "\x85")]
+        case("⛔ backlog #907: a malformed Status naming needs-you AFTER a Unicode line separator is NOT READ naming the "
+             "file, never the all-clear",
+             [("2026-10-19-x-design.md: its Status names the owner's wait" in (s_["errors"].get("documents") or ""),
+               needs_state(n_)) for s_, n_ in _d7], [(True, "not-read")] * 3)
+        _t7 = []
+        for _first in ("Intro\u2028# Not a heading", "# The first heading"):
+            _ddoc.write_text(f"{_first}\n\n# The real heading\n\n**Status:** 🟠 needs-you — x\n", encoding="utf-8")
+            _t7 += [n["text"] for n in collect(r, run_ok)["needs"]]
+        case("backlog #907: a needs-you document's title is its first heading by the Markdown line rule — `# ` after a "
+             "Unicode separator is not one", _t7, ["The real heading", "The first heading"])
         _ddoc.unlink()
         (r / BACKLOG_REL).write_text(_saved_bl)
         (r / "main" / ".claude" / "inflight.jsonl").write_text(_saved_led)
@@ -9577,21 +9643,45 @@ def _self_test_cases(st, *, outside: dict) -> None:
 
         def _asks_lines(sn):
             return [ln for ln in sn.get("needs_not_read") or [] if ln.startswith("asks: ")]
+
+        def _unread6(sn):    # the groups drawn NOT READ, then the mark's own lines: in --print, and on the page
+            mark = [ln for ln in needs_lines(sn) if ln.startswith("⚠ the answered-ask mark NOT READ")]
+            return ([g for g in NEEDS_GROUPS if any(ln.startswith(f"NEEDS YOU — {NEEDS_GROUP_TITLES[g]}") and
+                                                    "NOT READ" in ln for ln in needs_lines(sn))], mark,
+                    [f'<p class="warn">{html.escape(ln)}</p>' in needs_html(sn) for ln in mark])
         (r / BACKLOG_REL).write_text("# B\n", encoding="utf-8")
         _saved_led6 = (r / "main" / ".claude" / "inflight.jsonl").read_text()
         (r / "main" / ".claude" / "inflight.jsonl").write_text('{"id": "build-12", "what": "w"}\n')
         _a6.unlink()
         _s65c = collect(r, run_ok)
+        _real_copies6, _real_budget6, _go6 = globals()["ask_copies"], ASKS_BUDGET_S, threading.Event()
+        _late6 = "docs/asks/2026-12-09-late.md: fixture, seen by the second read alone"
         try:
             _gate6.read_answered_asks = _ra_raises
+            _s65an = derive(goals, collect(r, run_ok), "t")
+            (r / BACKLOG_REL).write_text(BACKLOG_FIXTURE, encoding="utf-8")
+            _s900 = derive(goals, collect(r, run_ok), "t")
+            (r / BACKLOG_REL).write_text("# B\n", encoding="utf-8")
+            _gate6.read_answered_asks = lambda directory: ([], [_late6])
+            _s903 = derive(goals, collect(r, run_ok), "t")
+            # the answered read HANGS past the budget (0.5 s); `ask_copies` is stubbed, so only this checkout's own two
+            # reads are on the clock, and an open ask is there to lose
+            _open6 = r / ASKS_REL / "2026-12-09-open.md"
+            _open6.write_text("# Pick the open one?\n\n" + ASK_BODY, encoding="utf-8")
             try:
-                _s65a = collect(r, run_ok)
-                _s65an = derive(goals, _s65a, "t")
-                _got65a = (_asks_lines(_s65an), needs_state(_s65an))
-            except KeyError as exc:
-                _got65a = f"KeyError {exc}"
+                globals()["ask_copies"], globals()["ASKS_BUDGET_S"] = (lambda *a, **k: ({}, [])), 0.5
+                _gate6.read_answered_asks = lambda directory: (_go6.wait(5), ([], []))[1]
+                _s900s = derive(goals, collect(r, run_ok), "t")
+            finally:
+                _go6.set()
+                globals()["ask_copies"], globals()["ASKS_BUDGET_S"] = _real_copies6, _real_budget6
+                _open6.unlink()
             _bad6.write_text("# Q?\n", encoding="utf-8")
+            _gate6.read_answered_asks = _ra_raises
             _s65bn = derive(goals, collect(r, run_ok), "t")
+            if _real_ra is not None:
+                _gate6.read_answered_asks = _real_ra
+            _s903b = derive(goals, collect(r, run_ok), "t")
         finally:
             _bad6.unlink(missing_ok=True)
             (r / "main" / ".claude" / "inflight.jsonl").write_text(_saved_led6)
@@ -9599,15 +9689,33 @@ def _self_test_cases(st, *, outside: dict) -> None:
                 delattr(_gate6, "read_answered_asks")
             else:
                 _gate6.read_answered_asks = _real_ra
-        case("⛔ comp-suite 6.5(a): an unreadable answered read is NOT READ when the open read had no problems (the "
-             "control first: no asks error), never a KeyError",
-             ("asks" not in _s65c["errors"],
-              _got65a if isinstance(_got65a, str) else
-              ([("answered asks" in ln, ln.count("— NOT READ")) for ln in _got65a[0]], _got65a[1])),
-             (True, ([(True, 1)], "not-read")))
-        _l65b = _asks_lines(_s65bn)
-        case("⛔ comp-suite 6.5(b): with an open-read problem too, ONE asks line holds both messages and one NOT READ",
-             [("Bad.md" in ln, "answered asks" in ln, ln.count("— NOT READ")) for ln in _l65b], [(True, True, 1)])
+        _why6 = "ValueError: fixture: the answered asks could not be read"
+        _u65a, _u900 = _unread6(_s65an), _unread6(_s900)
+        case("⛔ backlog #900: an answered read that raises, beside a readable open read, is ONE line of its own in --print "
+             "and on the page, and leaves neither group NOT READ — nothing waiting, and three rows waiting (the control "
+             "first: no error, no line)",
+             (_s65c["errors"], _unread6(derive(goals, _s65c, "t")),
+              [(needs_state(s_), s_["needs_not_read"], u[0], [_why6 in ln for ln in u[1]], u[2])
+               for s_, u in ((_s65an, _u65a), (_s900, _u900))]),
+             ({}, ([], [], []), [("none", [], [], [True], [True]), ("items", [], [], [True], [True])]))
+        case("⛔ backlog #900: ...and the snapshot still records it, so one whose marks were not read is never logged",
+             [_why6 in c for c in _s65an["cannot"]], [True])
+        _u900s = _unread6(_s900s)
+        case("⛔ backlog #900: an answered read that hangs past the shared budget does not cost the open read its answer — "
+             "the open ask is listed, neither group is NOT READ, and the mark's line says the budget",
+             ([n["ref"] for n in _s900s["needs"]], _s900s["needs_not_read"], _u900s[0],
+              ["not read within 0.5 s" in ln for ln in _u900s[1]]), (["2026-12-09-open"], [], [], [True]))
+        _u65b = _unread6(_s65bn)
+        case("⛔ comp-suite 6.5(b), backlog #900: with an OPEN-read problem too, both groups are NOT READ, the asks line "
+             "holds the open read's message alone, and the mark keeps its own line",
+             ([("Bad.md" in ln, "answered" in ln, ln.count("— NOT READ")) for ln in _asks_lines(_s65bn)], _u65b[0],
+              [(_why6 in ln, "Bad.md" in ln) for ln in _u65b[1]]),
+             ([(True, False, 1)], ["blocking", "waiting"], [(True, False)]))
+        _u903, _u903b = _unread6(_s903), _unread6(_s903b)
+        case("⛔ backlog #903: a problem only the answered read names reaches the mark's line and no group; one the open "
+             "read named too is said once, by the open read",
+             (_u903[0], [_late6 in ln for ln in _u903[1]], _u903b[0], _u903b[1], len(_asks_lines(_s903b))),
+             ([], [True], ["blocking", "waiting"], [], 1))
         (r / BACKLOG_REL).write_text(_saved_bl)
 
         # ── main, end to end over the fixture world ─────────────────────────────────────────

@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 133 cases
+    python3 scripts/regen-pages.py --self-test             # 135 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -27,7 +27,8 @@ WHAT IT RUNS: every page in this runner's own `REGENERABLE` (plan Task 3: the se
 (`python3 scripts/<generator>.py`, no arguments — exactly what the Refresh button runs). ONE list: a page
 added there is rebuilt on merge without touching this file. After an edit of `docs/goal-threads.md` only
 the goal tree is rebuilt. The goals page reads that file too (its owner requests), and is NOT rebuilt on the edit:
-its `/_stale` banner (PAGE_SOURCES) marks it behind until the next merge rebuilds every page.
+its `/_stale` banner (PAGE_SOURCES) marks it behind until the next merge rebuilds every page. The goal tree is treated
+the same way for a spec, a plan and `docs/backlog.md` (backlog #901; why: the comment in PAGE_SOURCES).
 
 ⛔ ADVISORY AND BOUNDED. `--hook` exits 0 whatever happens: a page that failed to rebuild is stale, not a
 reason to fail the merge that already happened. Each generator runs in its own process with its own
@@ -168,7 +169,13 @@ PAGE_SOURCES = {
     # The declared threads only: the snapshot log is git-ignored, and the STATES move with gh and git, which no
     # file carries. The answers file too (PR #558 r1 F), and the ask files (dashboard-retire S1 Task 5) — a
     # DIRECTORY, admitted by name in the server's DIR_SOURCES.
-    "goal-tree": ["docs/goal-threads.md", "docs/goal-tree-answers.json", "docs/asks"],
+    # backlog #901: and the other files NEEDS YOU reads — the backlog, and every spec's and plan's Status. MARKED only:
+    # `pages_for` does not rebuild on them, because a rebuild reads origin/master, which cannot hold an edit not merged
+    # yet, and takes seconds while the editor waits. ⚠ BOUND: `/_stale` reads the files of the checkout the server runs
+    # from, so an edit in another worktree lights nothing; and when that checkout is updated after the page was built,
+    # the banner can light over content the page already holds, until the next rebuild.
+    "goal-tree": ["docs/goal-threads.md", "docs/goal-tree-answers.json", "docs/asks", "docs/backlog.md",
+                  "docs/superpowers/specs", "docs/superpowers/plans"],
 }
 # A page whose rebuild is pressed while the owner watches gets a tighter bound than the server's default.
 # Backlog #497: the goal tree refreshes on a click, so a click must answer within a minute, never hang for
@@ -947,6 +954,36 @@ def _self_test_cases() -> int:
         shutil.rmtree(_sw, ignore_errors=True)
     case("⛔ /goals is STALE when docs/goal-threads.md is newer than the page and docs/features.md older (and fresh "
          "when both are older)", _gv, ["stale docs/goal-threads.md", "fresh"])
+
+    # backlog #901: the goal tree's NEEDS YOU reads docs/backlog.md and every spec's and plan's Status, so an edit to one
+    # must light `/_stale` on /goal-tree. Each is edited IN PLACE (the directory's own time stays old), alone, in a
+    # fixture world; the paths are an independent literal. The control: every source older than the page is fresh.
+    # The last two are the other half of the decision: such an edit marks the page, and starts no rebuild.
+    _gtw = pathlib.Path(os.path.realpath(tempfile.mkdtemp(prefix="regen-goal-tree-stale-")))
+    _gts = ["docs/backlog.md", "docs/superpowers/specs/2026-01-01-a-design.md", "docs/superpowers/plans/2026-01-01-a.md"]
+    try:
+        for _n in _gts + ["docs/goal-threads.md", "docs/goal-tree-answers.json", "docs/asks/2026-01-01-q.md"]:
+            (_gtw / _n).parent.mkdir(parents=True, exist_ok=True)
+            (_gtw / _n).write_text("x", encoding="utf-8")
+
+        def _tree_verdict(edited: str | None) -> str:
+            for p in _gtw.rglob("*"):
+                os.utime(p, ns=(100_000_000_000, 100_000_000_000))
+            if edited:
+                os.utime(_gtw / edited, ns=(300_000_000_000, 300_000_000_000))
+            newest, src = max(_server().source_mtime(_gtw / s, s) for s in PAGE_SOURCES["goal-tree"]
+                              if _server().watchable(_gtw, s))
+            v = _server().stale_verdict(200_000_000_000, newest)
+            return v if v == "fresh" else f"{v} {src}"
+        _gtv = [_tree_verdict(n) for n in [None, *_gts]]
+    except (OSError, ValueError) as e:
+        _gtv = [f"CANNOT RUN — {e}"]
+    finally:
+        shutil.rmtree(_gtw, ignore_errors=True)
+    case("⛔ backlog #901: /goal-tree is STALE, naming the file, when docs/backlog.md, a spec or a plan is edited after "
+         "the page was built (and fresh when none was)", _gtv, ["fresh"] + [f"stale {n}" for n in _gts])
+    case("backlog #901: ...and the edit marks the page only — no spec, plan or backlog edit starts a goal-tree rebuild",
+         [pages_for({"tool_input": {"file_path": f"/x/y/{n}"}}, table) for n in _gts], [[], [], []])
 
     # ⟳ explain wave 1, plan Task 9 (spec §8 Q7-A): MOVED here, under their names, from the server's suite, which
     # now builds its own archive records and ships. These two read THIS repository's tracked archive records, so
