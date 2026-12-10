@@ -65,9 +65,10 @@ THE SIX SIGNALS:
       a run whose status word is `in_progress` before any other (queued, waiting, requested, pending), then the
       earlier `createdAt`, then the lower run id. ⚠ BOUND: `gh_in_flight` returns no `startedAt`, so "already
       running" is read from the status word alone, and two running runs are ordered by creation, not by start.
-      The two reads are taken at different moments (backlog #840 r1 + r2). When there is a recent answer, a counted
-      run that is not in BOTH reads with the SAME status word is in doubt (`unsure_runs`): the count stays the gate's,
-      and the line names that run to check and none to cancel. ⚠ BOUND, accepted: a run older than the recent answer's
+      The answers are taken at different moments (backlog #840 r1 to r3). A counted run that two answers give
+      DIFFERENT status words, the five among themselves included, or, when there is a recent answer, that is not in both
+      the five and it, is in doubt (`unsure_runs`): the count stays the gate's, and the line names that run to check
+      and none to cancel. ⚠ BOUND, accepted: a run older than the recent answer's
       newest 100, or in a status word the five do not ask for, stays in doubt on every run of this check, so a person
       decides. A run that ends after both reads is not seen, and can still be the one kept.
       Its age only ORDERS the lines, it is not printed: since the (limit+1)-th oldest run in flight NOW was created,
@@ -151,7 +152,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 345 cases
+    python3 scripts/check-stalled-work.py --self-test  # 346 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -1256,10 +1257,15 @@ def merged_tip(b: Budget, repo: str, sha: str, trunk: "Trunk | None" = None) -> 
 
 
 def gh_heavy_runs(repo: str, b: Budget) -> list:
-    """The `CI` runs in flight: ci-capacity's `gh_in_flight` ALONE (its five `--status` queries, issued together),
+    """The `CI` runs in flight: ci-capacity's five `--status` queries ALONE, issued together by its own helpers,
     every one through THIS measurement's `Budget` — never ci-capacity's own runner or deadline (#811 round-1 L5).
-    Not `gh_runs`: one late answer of its six would lose the count. `_collect` adds the recent answer (#840)."""
-    return ci_capacity().gh_in_flight(lambda argv: b.call("gh run list", argv, cwd=repo))
+    Not `gh_runs`: one late answer of its six would lose the count. `_collect` adds the recent answer (#840).
+    Not `gh_in_flight` either: it joins the five and keeps one copy of a run, so `unsure_runs` could not see two of
+    them disagree (#840 r3). A run can be here twice; `capacity_facts` joins them."""
+    cc = ci_capacity()
+    answers = cc.run_all(cc._guarded(lambda argv: b.call("gh run list", argv, cwd=repo)),
+                         cc._in_flight_argvs(cc.RUNS_LIMIT))
+    return cc._in_flight_from(answers, cc.RUNS_LIMIT)
 
 
 def gh_recent_runs(repo: str, b: Budget) -> list:
@@ -1282,12 +1288,14 @@ def recent_read(recent, repo: str, b: Budget) -> tuple[list, list[str]]:
 
 
 def unsure_runs(five: list, newest: list, counted: list) -> list[int]:
-    """PURE. The ids, in `counted`'s order, of the counted runs that are not in BOTH reads with the SAME status word
-    (backlog #840 r1 + r2). An empty recent answer (failed, late or really empty) is nothing to compare: none is in doubt.
+    """PURE. The ids, in `counted`'s order, of the counted runs whose copies carry more than one status word, in the five
+    (not yet joined) and the recent answer together, or that are not in both reads (backlog #840 r1 to r3). With an empty
+    recent answer (failed, late or really empty) only the five's own copies are compared.
     ⚠ BOUND, accepted: a run past the recent answer's newest 100, or in a word the five do not ask for, is in doubt every
     time. A run that ends after both reads is not seen."""
-    both = {(r.id, r.status) for r in five} & {(r.id, r.status) for r in newest}
-    return [r.id for r in counted if newest and (r.id, r.status) not in both]
+    copies = {(r.id, r.status) for r in five + newest}
+    both = {r.id for r in five} & {r.id for r in newest}
+    return [r.id for r in counted if sum(i == r.id for i, _ in copies) > 1 or (newest and r.id not in both)]
 
 
 def capacity_facts(runs, repo: str, b: "Budget | None", table, recent=list) -> tuple[list[dict], list[str]]:
@@ -2999,11 +3007,30 @@ def _self_test_body() -> int:
         check("#840 r1: two runs in doubt are both named, in the order the line lists them, and the third is not",
               lambda: [ln.split(" — ")[1] for ln in _over(
                   [_wr(5, "b5", age=900), _wr(6, "b6", age=700)],
-                  recent=[_wr(6, "b6", age=700), _wr(4, "b4", age=800), _wr(5, "b5", status="completed", age=900)])],
-              [_doubt(5, 4)[0].split(" — ")[1]])
+                  recent=[_wr(6, "b6", age=700), _wr(4, "b4", age=950), _wr(5, "b5", status="completed", age=900)])],
+              [_doubt(4, 5)[0].split(" — ")[1]])
+
+        def _840_five(recent):
+            """The line when run 2 starts between two of the five queries: `queued` holds 1 and 2, `in_progress` holds 2."""
+            held = {"queued": (ONE, TWO), "in_progress": (TWO,)}
+
+            class FiveBudget:
+                def call(self, what, argv, cwd=None, stdin=None):
+                    word = argv[argv.index("--status") + 1]
+                    return 0, json.dumps([
+                        {"databaseId": r.id, "workflowName": "CI", "event": r.event, "headBranch": r.branch,
+                         "headSha": "a" * 40, "status": word, "conclusion": "",
+                         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r.created))}
+                        for r in held.get(word, ())]), ""
+            facts = capacity_facts(gh_heavy_runs, str(QUIET), FiveBudget(), ci_capacity().TABLE, lambda: recent)[0]
+            return [ln for ln in render(items_from(facts, NOW, 1800, 3 * 3600, None), {}, [])[1]
+                    if ln.startswith("OVER-CAPACITY")]
+        check("#840 r3 CL3-M1: two of the five answers hold one run, queued in one and in_progress in the other — it is in "
+              "doubt, with a recent answer that says queued and with none",
+              lambda: [_840_five([r._replace(status="queued") for r in (ONE, TWO)]), _840_five([])], [_doubt(2)] * 2)
         ADVICE = ["OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: b1 run 1, b2 run 2 — cancel down to the limit, "
                   "keeping run 1 (running first, then oldest): gh run cancel 2"]
-        check("#840 r2: an EMPTY recent answer (failed, late or really empty) leaves nothing to compare — the cancel advice "
+        check("#840 r2: an EMPTY recent answer (failed, late or really empty) puts no run in doubt by itself — the cancel advice "
               "is unchanged", lambda: _over([ONE, TWO], recent=[]), ADVICE)
 
         def _840_agree():

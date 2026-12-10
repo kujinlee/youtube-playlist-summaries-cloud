@@ -2081,12 +2081,12 @@
     ]
   },
   {
-    "name": "811 T8: the line calls gh_runs (six queries) instead of gh_in_flight (five)",
+    "name": "811 T8: the line asks the recent query with the five (six queries instead of five)",
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "return ci_capacity().gh_in_flight(lambda argv: b.call(",
-        "return ci_capacity().gh_runs(lambda argv: b.call("
+        "                         cc._in_flight_argvs(cc.RUNS_LIMIT))",
+        "                         cc._in_flight_argvs(cc.RUNS_LIMIT) + [cc._runs_argv(cc.RUNS_LIMIT)])"
       ]
     ],
     "expect": [
@@ -2948,8 +2948,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "    both = {(r.id, r.status) for r in five} & {(r.id, r.status) for r in newest}\n    return [r.id for r in counted if newest and (r.id, r.status) not in both]",
-        "    both = {r.id for r in five} & {r.id for r in newest}\n    return [r.id for r in counted if newest and r.id not in both]"
+        "sum(i == r.id for i, _ in copies) > 1 or (newest",
+        "(newest"
       ]
     ],
     "expect": [
@@ -2962,8 +2962,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "both = {(r.id, r.status) for r in five} & {(r.id, r.status) for r in newest}\n    return [r.id for r in counted if newest and (r.id, r.status) not in both]",
-        "both = {r.status for r in five} & {r.status for r in newest}\n    return [r.id for r in counted if newest and r.status not in both]"
+        " or (newest and r.id not in both)]",
+        "]"
       ]
     ],
     "expect": [
@@ -2975,7 +2975,7 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "both = {(r.id, r.status) for r in five} & {",
+        "both = {r.id for r in five} & {",
         "both = {"
       ]
     ],
@@ -2988,12 +2988,51 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "if newest and (r.id, r.status)",
-        "if (r.id, r.status)"
+        "(newest and r.id not in both)",
+        "(r.id not in both)"
       ]
     ],
     "expect": [
-      "#840 r2: an EMPTY recent answer (failed, late or really empty) leaves nothing to compare — the cancel advice is unchanged"
+      "#840 r2: an EMPTY recent answer (failed, late or really empty) puts no run in doubt by itself — the cancel advice is unchanged"
+    ]
+  },
+  {
+    "name": "backlog #840 r3 CL3-M1: the five answers are joined before they are compared, so two of them can disagree unseen",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "return cc._in_flight_from(answers, cc.RUNS_LIMIT)",
+        "return cc._union(cc._in_flight_from(answers, cc.RUNS_LIMIT), [])"
+      ]
+    ],
+    "expect": [
+      "#840 r3 CL3-M1: two of the five answers hold one run, queued in one and in_progress in the other — it is in doubt, with a recent answer that says queued and with none"
+    ]
+  },
+  {
+    "name": "backlog #840 r3 CL3-M1: the status words are compared only when there is a recent answer",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "if sum(i == r.id for i, _ in copies) > 1 or",
+        "if newest and sum(i == r.id for i, _ in copies) > 1 or"
+      ]
+    ],
+    "expect": [
+      "#840 r3 CL3-M1: two of the five answers hold one run, queued in one and in_progress in the other — it is in doubt, with a recent answer that says queued and with none"
+    ]
+  },
+  {
+    "name": "backlog #840 r3 CL3-L2: the runs in doubt are named in the joined order, not the order the line lists them",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "unsure_runs(five, newest, keep)}], []",
+        "unsure_runs(five, newest, heavy)}], []"
+      ]
+    ],
+    "expect": [
+      "#840 r1: two runs in doubt are both named, in the order the line lists them, and the third is not"
     ]
   },
   {
