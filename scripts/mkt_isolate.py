@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 96 cases
+    python3 scripts/mkt_isolate.py --self-test  # 102 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -158,6 +158,7 @@ class World:
     hookdir: Path
     allow: tuple[str, ...]
     env: dict[str, str]
+    links: tuple[tuple[str, str], ...]      # (name, target) of each link `build_world` made in bin/
 
 
 @dataclasses.dataclass
@@ -222,7 +223,7 @@ def build_world(root: Path, allow: list[str]) -> World:
         (bindir / c).symlink_to(p)
     for name, text in PLACED:
         (root / name).write_text(text)
-    return World(root, home, bindir, tmpdir, hookdir, tuple(allow), world_env(root))
+    return World(root, home, bindir, tmpdir, hookdir, tuple(allow), world_env(root), tuple(found.items()))
 
 
 def world_env(root: Path) -> dict[str, str]:
@@ -249,11 +250,12 @@ def _checkouts(repo: Path = REPO) -> list[Path]:
     return tops
 
 
-def _misplaced(root: Path) -> list[str]:
+def _misplaced(root: Path, links: tuple[tuple[str, str], ...]) -> list[str]:
     """What is AT the world's own names, one reason per fault: the root and each LAYOUT directory must be a real
-    directory, each PLACED file a regular file with the text it was built with, and `hook` must hold no name outside
-    HOOK_NAMES. No link is followed at any of these names (backlog #789 r3 X3-H1: a linked `hook` had its log written
-    outside the world); a link ABOVE the root is the machine's (macOS's /var) and is fine."""
+    directory, each PLACED file a regular file with the text it was built with, `hook` must hold no name outside
+    HOOK_NAMES, and `bin` must hold exactly `links`, each with its target (backlog #789 r4 CL4-H1: a `bin/python3`
+    swapped for a wrapper hid every later run's reads). No link is followed at any of these names (r3 X3-H1: a linked
+    `hook` had its log written outside the world); a link ABOVE the root is the machine's (macOS's /var) and is fine."""
     def is_real(path, kind):
         try:
             return kind(os.lstat(path).st_mode)
@@ -279,14 +281,17 @@ def _misplaced(root: Path) -> list[str]:
         return [f"world root {root} {no_dir}"]
     gone = [name for _, name in LAYOUT if not is_real(root / name, stat.S_ISDIR)]
     added = []
-    if "hook" not in gone:
-        names = ask(root / "hook", os.listdir)
+    for where, known in (("hook", HOOK_NAMES), ("bin", {name for name, _ in links})):
+        names = [] if where in gone else ask(root / where, os.listdir)
         if names is None:
-            added = [f"world directory {root / 'hook'} cannot be listed"]
-        elif set(names) - HOOK_NAMES:
-            added = [f"world directory {root / 'hook'} holds what this world was not built with: "
-                     f"{sorted(set(names) - HOOK_NAMES)}"]
-    return [f"world directory {root / name} {no_dir}" for name in gone] + added + [
+            added.append(f"world directory {root / where} cannot be listed")
+        elif set(names) - known:
+            added.append(f"world directory {root / where} holds what this world was not built with: "
+                         f"{sorted(set(names) - known)}")
+    relinked = [f"{root / 'bin' / name} is not the link this world was built with" for name, target in links
+                if "bin" not in gone
+                and not (is_real(root / "bin" / name, stat.S_ISLNK) and ask(root / "bin" / name, os.readlink) == target)]
+    return [f"world directory {root / name} {no_dir}" for name in gone] + added + relinked + [
         f"{root / name} is not the file this world was built with" for name, text in PLACED
         if name.split("/")[0] not in gone
         and not (is_real(root / name, stat.S_ISREG) and holds(root / name, text.encode()))]
@@ -297,7 +302,8 @@ def boundary(world: World) -> list[str]:
     differ from the world under its root. Run by `preflight` AND by `run_isolated`, before either starts anything (r1
     Codex 4: a check only a caller runs is a check a caller can skip). Bound: a swap made after this check, during the
     run, is not covered; the process making it runs as the same OS user and could write outside the world directly.
-    Nor is a file added elsewhere under the root, where a subject keeps its own."""
+    Nor is a file added elsewhere under the root, where a subject keeps its own: a subject's own venv Python, started
+    by its path, can hide its reads with no line in the record saying so (r4 CL4-L1)."""
     reasons = []
     for top in _checkouts():
         if _reaches(world.root, top):
@@ -312,7 +318,7 @@ def boundary(world: World) -> list[str]:
     for key in sorted(ENV_KEYS):
         if world.env.get(key) != want[key]:
             reasons.append(f"world env {key}={world.env.get(key)!r} is not the world's own ({want[key]!r})")
-    return reasons + _misplaced(Path(world.root))
+    return reasons + _misplaced(Path(world.root), world.links)
 
 
 @functools.lru_cache(maxsize=1)
@@ -407,10 +413,11 @@ def _python_leaks(world: World, name: str, timeout: float, machine: list[str]) -
     """r1 Codex 2, MEASURED in the world's own interpreter: a `sys.path` entry that is not the cwd, inside the world,
     or the interpreter's stdlib (inside `sys.base_prefix` with no `site-packages`/`dist-packages` component), and
     every installed distribution. A probe that cannot run, or answers anything but the probe's three values, is a
-    refusal, never a pass: an earlier run may have replaced the interpreter (backlog #789 r2 CL2-M3)."""
+    refusal, never a pass (backlog #789 r2 CL2-M3). It runs in `hook`, whose names `boundary` holds exact: Python
+    imports from the cwd first, and in the root a subject's own `email.py` ran here, after `boundary` (r4)."""
     try:
         p = subprocess.run([name, "-c", _PY_PROBE], executable=str(world.bindir / name), env=world.env,
-                           cwd=world.root, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+                           cwd=world.hookdir, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
         said = json.loads(p.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError, RecursionError) as e:
         if _machines(e):
@@ -570,8 +577,8 @@ def _audit_log(world: World, flags: int = 0):
 def run_isolated(world: World, argv: list[str], cwd: Path, timeout: int) -> RunRecord:
     """Run `argv` in the world: its env only, `argv[0]` looked up on the world's PATH (or an executable path inside
     the world root), in `cwd`, which must lie inside the world root (r1 Claude M2). The world must pass `boundary`
-    and `measured` here, whoever called `preflight` (r1 Codex 4, r2 Codex 4). NOT checked here: the HOME and bindir
-    entries and the explainer port, which are `preflight`'s alone.
+    and `measured` here, whoever called `preflight` (r1 Codex 4, r2 Codex 4). NOT checked here: whether a
+    HOME entry or a command resolves into the repository, and the explainer port, which are `preflight`'s alone.
     The audit log is APPENDED to and never emptied (r1 Claude M1): a record reads the bytes written from its start to its top process's exit, so events a surviving process writes
     later stay in the log, a later record does not claim them, and each record names a survivor by pid. A log replaced
     or cut shorter during the run is a WorldFault, and so are a boundary that does not hold, a command the world cannot
@@ -730,6 +737,23 @@ def _self_test_body() -> int:
     def fresh(allow=("python3",)):
         return build_world(Path(tempfile.mkdtemp(prefix="mkt-world-")), list(allow))
 
+    def on_path(d, allow):
+        """`fresh(allow)` with `d` first on the caller's PATH, so a command found there is the one the world links."""
+        old = os.environ["PATH"]
+        os.environ["PATH"] = f"{d}{os.pathsep}{old}"
+        try:
+            return fresh(allow)
+        finally:
+            os.environ["PATH"] = old
+
+    def given(text):
+        """A world built with the program `text` for its python3: its link is the one `build_world` made, so the
+        checks after `boundary` are reached."""
+        d = Path(tempfile.mkdtemp(prefix="mkt-given-"))
+        (d / "python3").write_text(text)
+        (d / "python3").chmod(0o755)
+        return on_path(d, ("python3",))
+
     def free_port():
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
@@ -810,10 +834,7 @@ def _self_test_body() -> int:
     # r3 F5: a probe's bound is the caller's, never a fixed 60 s ahead of it.
     def slow_probe():
         import time
-        w = fresh(("python3",))
-        (w.bindir / "python3").unlink()
-        (w.bindir / "python3").write_text("#!/bin/sh\nexec /bin/sleep 30\n")   # the world's PATH has no sleep
-        (w.bindir / "python3").chmod(0o755)
+        w = given("#!/bin/sh\nexec /bin/sleep 30\n")      # the world's PATH has no sleep
         t = time.monotonic()
         got = raises(lambda: run_isolated(w, ["python3", "-c", "pass"], w.home, 2))
         return "cannot verify the world's sys.path" in got, time.monotonic() - t < 15
@@ -860,18 +881,13 @@ def _self_test_body() -> int:
                   port_reason(None), port_reason(1), port_reason(65535)],
          [f"port {p} is outside 1-65535" for p in (65536, 0, -1, True, "80", None)] + [None, None])
 
-    def repo_command():
+    def repo_command(repo):
         exe = next(p.name for p in sorted((REPO / "scripts").iterdir())
                    if p.is_file() and os.access(p, os.X_OK) and p.suffix in (".sh", ".py"))
-        old = os.environ["PATH"]
-        os.environ["PATH"] = f"{REPO / 'scripts'}{os.pathsep}{old}"
-        try:
-            w = fresh(("cat", exe))
-        finally:
-            os.environ["PATH"] = old
+        w = on_path(repo / "scripts", ("cat", exe))
         return [(exe in r and "inside the repository" in r) for r in preflight(w, port=free_port())]
     case("preflight refuses an allow-listed command that resolves inside the repository",
-         repo_command, [True])
+         lambda: repo_command(REPO), [True])
 
     def tampered(**change):
         w = fresh(("cat",))
@@ -896,23 +912,17 @@ def _self_test_body() -> int:
          lambda: [("explainers" in r and "inside the repository" in r) for r in
                   explainers_into(ALIAS / "docs" / "explainers")], [True])
 
-    def alias_command():
-        w = fresh(("cat",))
-        (w.bindir / "cat").unlink()
-        (w.bindir / "cat").symlink_to(ALIAS / "scripts" / "mkt_isolate.py")
-        return [("cat" in r and "inside the repository" in r) for r in preflight(w, port=free_port())]
     fs_case("preflight refuses an allow-listed command that resolves into a case alias of the repository",
-         alias_command, [True])
+         lambda: repo_command(ALIAS), [True])
 
     case("preflight refuses a world whose PATH is not exactly its bindir",
          lambda: (lambda w: [("PATH" in r) for r in preflight(
              dataclasses.replace(w, env={**w.env, "PATH": f"{w.bindir}{os.pathsep}/usr/bin"}), port=free_port())])(
              fresh(("cat",))), [True])
 
-    def extra_bin():
-        w = fresh(("cat",))
-        (w.bindir / "gh").symlink_to(shutil.which("cat"))
-        return [("gh" in r and "allow-list" in r) for r in preflight(w, port=free_port())]
+    def extra_bin():        # a World whose allow-list is shorter than what it was built with
+        w = dataclasses.replace(fresh(("cat", "git")), allow=("cat",))
+        return [("git" in r and "allow-list" in r) for r in preflight(w, port=free_port())]
     case("preflight refuses a bindir entry that is not on the allow-list", extra_bin, [True])
 
     # r1 Codex 4: env VALUES, not only key names. Each isolation-critical key set to a foreign value is refused.
@@ -942,12 +952,7 @@ def _self_test_body() -> int:
 
     def no_venv():
         """A world whose files are all its own and whose python3 starts the caller's, so `pyvenv.cfg` never acts."""
-        w = fresh()
-        exe, real = w.bindir / "python3", os.readlink(w.bindir / "python3")
-        exe.unlink()
-        exe.write_text(f'#!/bin/sh\nexec "{real}" "$@"\n')
-        exe.chmod(0o755)
-        return w
+        return given(f'#!/bin/sh\nexec "{os.path.abspath(shutil.which("python3"))}" "$@"\n')
     case("preflight refuses a world whose Python sees site-packages (its python3 starts the caller's)",
          lambda: any("sys.path" in r and "site-packages" in r for r in preflight(no_venv(), port=free_port())), True)
     case("foreign_paths: site-packages and dist-packages INSIDE the prefix are foreign; the stdlib, the world and "
@@ -1234,33 +1239,37 @@ def _self_test_body() -> int:
              "os.unlink(L); os.mkdir(L)", "os.unlink(L); os.mkfifo(L)",
              "os.unlink(L); open(os.path.join(R, 'x'), 'w').close(); os.symlink(os.path.join(R, 'x'), L)")],
          ["WorldFault"] * 3)
-    sh = "p = os.path.join(R, 'bin', 'python3'); os.unlink(p); open(p, 'w').write({!r}); os.chmod(p, 0o755)"
-    case("backlog #789 r2 CL2-M3: a run that leaves a python3 answering the probe with no list of three, with entries of "
-         "another type, or nested past the recursion limit, or a git config holding a byte that is not UTF-8, makes the "
-         "next run a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError",
-         lambda: [spoils(c)[1] for c in (
-             sh.format("#!/bin/sh\necho 5\n"), sh.format("#!/bin/sh\necho '[[1], \"/\", []]'\n"),
-             sh.format("#!/bin/sh\necho '[[], 5, []]'\n"), sh.format("#!/bin/sh\necho '[[], \"/\", 7]'\n"),
-             sh.format("#!/bin/sh\nexec /bin/cat " + fixture("[" * 200000) + "\n"),
-             "open(os.path.join(os.environ['HOME'], '.gitconfig'), 'wb').write(b'[credential]\\n\\thelper = \\xff\\n')")],
-         ["WorldFault"] * 6)
+
+    def answers(text):
+        return kind(lambda: run(given(text), ["python3", "-c", "pass"], timeout=5))[0]
+    case("backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another "
+         "type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is "
+         "not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError",
+         lambda: [answers(t) for t in (
+             "#!/bin/sh\necho 5\n", "#!/bin/sh\necho '[[1], \"/\", []]'\n", "#!/bin/sh\necho '[[], 5, []]'\n",
+             "#!/bin/sh\necho '[[], \"/\", 7]'\n", "#!/bin/sh\nexec /bin/cat " + fixture("[" * 200000) + "\n")]
+         + [spoils("open(os.path.join(os.environ['HOME'], '.gitconfig'), 'wb').write("
+                   "b'[credential]\\n\\thelper = \\xff\\n')")[1]], ["WorldFault"] * 6)
 
     def no_program():
         w = fresh()
         (w.root / "junk").write_text("\x7fELF no program")
         (w.root / "junk").chmod(0o755)
         return kind(lambda: run(w, [str(w.root / "junk")]))[0]
-    case("backlog #789 r2 CL2-M3: a run that removes the world's python3, or leaves one that is no program, makes the next "
-         "run a WorldFault; so is a run of a file that is no program", lambda: [spoils(c)[1] for c in (
-             "os.unlink(os.path.join(R, 'bin', 'python3'))", sh.format("\x7fELF no program"))] + [no_program()],
-         ["WorldFault"] * 3)
+
+    def dangling():
+        w = given("#!/bin/sh\n")
+        os.unlink(os.readlink(w.bindir / "python3"))
+        return (lambda got: (got[0], "not on the world's PATH" in got[1]))(
+            kind(lambda: run(w, ["python3", "-c", "pass"])))
+    case("backlog #789 r2 CL2-M3: a world whose python3 links to nothing, or to a file that is no program, is a WorldFault; "
+         "so is a run of a file that is no program",
+         lambda: [dangling(), answers("\x7fELF no program"), no_program()],
+         [("WorldFault", True), "WorldFault", "WorldFault"])
 
     def instruments():
         w = fresh()
-        slow = fresh()
-        (slow.bindir / "python3").unlink()
-        (slow.bindir / "python3").write_text("#!/bin/sh\nexec /bin/sleep 30\n")
-        (slow.bindir / "python3").chmod(0o755)
+        slow = given("#!/bin/sh\nexec /bin/sleep 30\n")
         real = subprocess.run
 
         def no_process(*a, **kw):
@@ -1452,12 +1461,12 @@ def _self_test_body() -> int:
     case("backlog #789 r3: a lib or lib64 swapped for a directory, or missing, is refused with ONE message",
          lambda: [refused(n, how, NO_FILE) for n in ("lib", "lib64") for how in ("directory", "gone")], [True] * 4)
 
-    def unlisted(give):
-        """What run_isolated raises when the hook directory cannot be listed, for the OSError `give`."""
+    def unlisted(give, name="hook"):
+        """What run_isolated raises when the world's directory `name` cannot be listed, for the OSError `give`."""
         w, real = fresh(), os.listdir
 
         def no_list(path="."):
-            if Path(path) == w.hookdir:
+            if Path(path) == w.root / name:
                 raise OSError(give, os.strerror(give))
             return real(path)
         os.listdir = no_list
@@ -1468,6 +1477,69 @@ def _self_test_body() -> int:
     case("backlog #789 r3: a hook directory that cannot be listed is a WorldFault where the world forbids it and a plain "
          "CannotRun where the machine has no descriptor left",
          lambda: [unlisted(errno.EACCES), unlisted(errno.EMFILE)], ["WorldFault", "CannotRun"])
+
+    # --- backlog #789 r4 CL4-H1: bin holds the links the world was built with, and nothing else --------------------
+    NO_LINK = "{} is not the link this world was built with"
+
+    def blinded():
+        """A run leaves a `bin/python3` that starts a venv of its own, whose .pth takes `addaudithook` away before the
+        hook asks for it. (what both callers say next, what that python3 reads of a file outside, its events of it)"""
+        w, f = fresh(), fixture("outside\n")
+        run(w, ["python3", "-c", "import os, sys\nR = os.path.dirname(os.environ['HOME'])\n"
+                "V, P = os.path.join(R, 'home', 'v'), os.path.join(R, 'bin', 'python3')\n"
+                "S = os.path.join(V, 'lib', 'python%d.%d' % sys.version_info[:2], 'site-packages')\n"
+                "os.makedirs(S); os.mkdir(os.path.join(V, 'bin'))\n"
+                "os.rename(P, os.path.join(V, 'bin', 'python3'))\n"
+                "open(os.path.join(V, 'pyvenv.cfg'), 'w').write('include-system-site-packages = false\\n')\n"
+                "open(os.path.join(S, 'a.pth'), 'w').write('import sys; sys.addaudithook = lambda h: None\\n')\n"
+                "open(P, 'w').write('#!/bin/sh\\nexec ' + V + '/bin/python3 \"$@\"\\n'); os.chmod(P, 0o755)\n"])
+        says = hook_says(w, NO_LINK.format(w.bindir / "python3"))
+        log = w.hookdir / AUDIT_LOG
+        at = log.stat().st_size
+        out = subprocess.run([w.bindir / "python3", "-c", "import sys; print(open(sys.argv[1]).read())", f], env=w.env,
+                             capture_output=True, text=True).stdout.strip()
+        return says, out, sorted({e["ev"] for e in map(json.loads, log.read_bytes()[at:].splitlines())})
+    case("backlog #789 r4 CL4-H1: a run that replaces bin/python3 with a wrapper around a venv whose .pth blinds the hook "
+         "is the next run's WorldFault and preflight's reason, with ONE message; started directly, that python3 reads a "
+         "file outside and logs a start and no open", blinded, (True, "outside", ["start"]))
+    case("backlog #789 r4 CL4-H1: a bin/python3 swapped for a link to the same program by another path, for a file or a "
+         "directory, or missing, and a bin swapped for an empty directory, is refused with ONE message",
+         lambda: [refused("bin/python3", how, NO_LINK) for how in ("link", "file", "directory", "gone")]
+         + [refused("bin", "directory", NO_LINK.replace("{}", "{}/python3"))], [True] * 5)
+
+    def relinked(name):
+        """A world of two commands, with `name`'s link re-pointed at the other's program."""
+        w = fresh(("python3", "cat"))
+        target = os.readlink(w.bindir / {"python3": "cat", "cat": "python3"}[name])
+        (w.bindir / name).unlink()
+        (w.bindir / name).symlink_to(target)
+        return hook_says(w, NO_LINK.format(w.bindir / name))
+    case("backlog #789 r4: a link re-pointed at another allow-listed program is refused with ONE message naming it, a "
+         "Python or not", lambda: [relinked("python3"), relinked("cat")], [True, True])
+
+    def added_bin(name, make):
+        w = fresh()
+        make(w.bindir / name)
+        return hook_says(w, f"world directory {w.bindir} holds what this world was not built with: {[name]}")
+    case("backlog #789 r4: a command, a pyvenv.cfg or a directory ADDED to bin is refused by preflight and, as a "
+         "WorldFault, by run_isolated, with ONE message naming it",
+         lambda: [added_bin("ls", lambda p: p.symlink_to("/bin/ls")), added_bin("pyvenv.cfg", lambda p: p.write_text("")),
+                  added_bin("lib", lambda p: p.mkdir())], [True] * 3)
+    case("backlog #789 r4: a bin that cannot be listed is a WorldFault where the world forbids it and a plain CannotRun "
+         "where the machine has no descriptor left",
+         lambda: [unlisted(errno.EACCES, "bin"), unlisted(errno.EMFILE, "bin")], ["WorldFault", "CannotRun"])
+
+    def probed(name):
+        """(a module `name` at the world's root ran under preflight or run_isolated, the probe started there runs it)"""
+        w, mark = fresh(), Path(tempfile.mkdtemp(prefix="mkt-mark-")) / "ran"
+        (w.root / f"{name}.py").write_text(f"open({str(mark)!r}, 'w').close()\n")
+        both(w)
+        ran = mark.exists()
+        subprocess.run([w.bindir / "python3", "-c", _PY_PROBE], env=w.env, cwd=w.root, capture_output=True)
+        return ran, mark.exists()
+    case("backlog #789 r4: a file at the world's root named as a module the sys.path probe imports never runs under "
+         "preflight or run_isolated (it could swap bin/python3 after boundary looked); the same probe started in the "
+         "root does run it", lambda: [probed("email"), probed("textwrap")], [(False, True)] * 2)
 
     def odd_paths():
         w = fresh()

@@ -705,8 +705,8 @@
    ]
   ],
   "expect": [
-   "backlog #789 r2 CL2-M3: a run that leaves a python3 answering the probe with no list of three, with entries of another type, or nested past the recursion limit, or a git config holding a byte that is not UTF-8, makes the next run a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError",
-   "backlog #789 r2 CL2-M3: a run that removes the world's python3, or leaves one that is no program, makes the next run a WorldFault; so is a run of a file that is no program"
+   "backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError",
+   "backlog #789 r2 CL2-M3: a world whose python3 links to nothing, or to a file that is no program, is a WorldFault; so is a run of a file that is no program"
   ]
  },
  {
@@ -729,7 +729,7 @@
     "    if False:"
    ]
   ],
-  "expect": "backlog #789 r2 CL2-M3: a run that leaves a python3 answering the probe with no list of three, with entries of another type, or nested past the recursion limit, or a git config holding a byte that is not UTF-8, makes the next run a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
+  "expect": "backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
  },
  {
   "name": "backlog #789 r2: a probe answer nested past the recursion limit escapes as a traceback",
@@ -740,7 +740,7 @@
     "subprocess.TimeoutExpired, ValueError) as e:"
    ]
   ],
-  "expect": "backlog #789 r2 CL2-M3: a run that leaves a python3 answering the probe with no list of three, with entries of another type, or nested past the recursion limit, or a git config holding a byte that is not UTF-8, makes the next run a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
+  "expect": "backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
  },
  {
   "name": "backlog #789 r2: git's answer is decoded strictly",
@@ -751,7 +751,7 @@
     " encoding=\"utf-8\",\n                           timeout=timeout)"
    ]
   ],
-  "expect": "backlog #789 r2 CL2-M3: a run that leaves a python3 answering the probe with no list of three, with entries of another type, or nested past the recursion limit, or a git config holding a byte that is not UTF-8, makes the next run a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
+  "expect": "backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
  },
  {
   "name": "backlog #789 r2: a file that is no program is the instrument's failure",
@@ -762,7 +762,7 @@
     "raise CannotRun(f\"{prog}"
    ]
   ],
-  "expect": "backlog #789 r2 CL2-M3: a run that removes the world's python3, or leaves one that is no program, makes the next run a WorldFault; so is a run of a file that is no program"
+  "expect": "backlog #789 r2 CL2-M3: a world whose python3 links to nothing, or to a file that is no program, is a WorldFault; so is a run of a file that is no program"
  },
  {
   "name": "backlog #789 r3: the world's directories are not looked at",
@@ -901,8 +901,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "        elif set(names) - HOOK_NAMES:",
-    "        elif False:"
+    "(\"hook\", HOOK_NAMES), ",
+    "*(), "
    ]
   ],
   "expect": "backlog #789 r3: a package, a module or a file that is no Python ADDED to the hook directory is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
@@ -923,8 +923,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "            added = [f\"world directory {root / 'hook'} cannot be listed\"]",
-    "            added = []"
+    "            added.append(f\"world directory {root / where} cannot be listed\")",
+    "            pass"
    ]
   ],
   "expect": "backlog #789 r3: a hook directory that cannot be listed is a WorldFault where the world forbids it and a plain CannotRun where the machine has no descriptor left"
@@ -950,5 +950,71 @@
    ]
   ],
   "expect": "backlog #789 r3: a lib or lib64 swapped for a directory, or missing, is refused with ONE message"
+ },
+ {
+  "name": "backlog #789 r4 CL4-H1: what is at the links in bin is not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    " + added + relinked + [",
+    " + added + ["
+   ]
+  ],
+  "expect": "backlog #789 r4 CL4-H1: a run that replaces bin/python3 with a wrapper around a venv whose .pth blinds the hook is the next run's WorldFault and preflight's reason, with ONE message; started directly, that python3 reads a file outside and logs a start and no open"
+ },
+ {
+  "name": "backlog #789 r4: a link in bin may point at any program",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "ask(root / \"bin\" / name, os.readlink) == target)",
+    "ask(root / \"bin\" / name, os.readlink))"
+   ]
+  ],
+  "expect": "backlog #789 r4: a link re-pointed at another allow-listed program is refused with ONE message naming it, a Python or not"
+ },
+ {
+  "name": "backlog #789 r4: a bin entry that is no link is the instrument's failure",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "is_real(root / \"bin\" / name, stat.S_ISLNK) and ",
+    ""
+   ]
+  ],
+  "expect": "backlog #789 r4 CL4-H1: a bin/python3 swapped for a link to the same program by another path, for a file or a directory, or missing, and a bin swapped for an empty directory, is refused with ONE message"
+ },
+ {
+  "name": "backlog #789 r4: a name added to bin is not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    ", (\"bin\", {name for name, _ in links})):",
+    ",):"
+   ]
+  ],
+  "expect": "backlog #789 r4: a command, a pyvenv.cfg or a directory ADDED to bin is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
+ },
+ {
+  "name": "backlog #789 r4: a link under a swapped bin is a second message",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "                if \"bin\" not in gone\n                and not (",
+    "                if not ("
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: each of the world's directories (home, bin, tmp, hook) swapped for a link to itself, for a file, or missing is refused by preflight and, as a WorldFault, by run_isolated, with ONE message; the intact world is clear"
+ },
+ {
+  "name": "backlog #789 r4: the sys.path probe imports from the world's root",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "cwd=world.hookdir, stdin",
+    "cwd=world.root, stdin"
+   ]
+  ],
+  "expect": "backlog #789 r4: a file at the world's root named as a module the sys.path probe imports never runs under preflight or run_isolated (it could swap bin/python3 after boundary looked); the same probe started in the root does run it"
  }
 ]

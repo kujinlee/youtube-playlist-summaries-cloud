@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The explain-plugin wave-1 targets, each a named, re-runnable case (backlog #762; wave-1 plan Task 1, Part B).
 
-    python3 scripts/check-explain-wave1.py --self-test  # 175 cases
+    python3 scripts/check-explain-wave1.py --self-test  # 176 cases
     python3 scripts/check-explain-wave1.py --run [--require <id,id,...|all>] [--only <id,id,...>]
     python3 scripts/check-explain-wave1.py --acceptance --world <empty dir outside the repository> [--port <n>]
 """
@@ -2922,11 +2922,11 @@ sock.RequestHandlerClass = H
 sock.serve_forever()
 '''
 
-        def small_tree(nr_chrome=False, read_suite=False, qbox=True, read_get=False, does=""):
+        def small_tree(nr_chrome=False, read_suite=False, qbox=True, read_get=False, does="", first=""):
             def make(dst):
                 body = "<html>" + ('<div id="qbox"></div>' if qbox else "") + "</html>"
                 files = {
-                    "scripts/page_chrome.py": suite.format(read=False, flip=flip, rc=4 if nr_chrome else 0, does="",
+                    "scripts/page_chrome.py": suite.format(read=False, flip=flip, rc=4 if nr_chrome else 0, does=first,
                                                            said="NOT RUN: x — y" if nr_chrome else "1/1 passed"),
                     "scripts/page_markup.py": suite.format(read=read_suite, flip=flip, rc=0, does="", said="1/1 passed"),
                     "scripts/fixture_git.py": suite.format(read=False, flip=flip, rc=0, does=does, said="1/1 passed"),
@@ -2991,6 +2991,23 @@ sock.serve_forever()
              lambda: (gf.rc, verdicts(gf, 1), [verdicts(gf, n) for n in (3, 4, 7)],
                       [l.split(" is no ")[1] for l in gf.lines if l.startswith("    no record: audit log line ")]),
              (1, ["MET", "MET", "NOT MET", "MET"], [["MET"], ["MET"], ["NOT MET"]], ["open event: its path is NoneType"]))
+        # A venv of the suite's own takes `addaudithook` away before the hook asks for it; `bin/python3` then starts it.
+        blind = ("R = os.path.dirname(os.environ['HOME']); V = os.path.join(R, 'home', 'v')\n"
+                 "P = os.path.join(R, 'bin', 'python3')\n"
+                 "S = os.path.join(V, 'lib', 'python%d.%d' % sys.version_info[:2], 'site-packages')\n"
+                 "os.makedirs(S); os.mkdir(os.path.join(V, 'bin')); os.rename(P, os.path.join(V, 'bin', 'python3'))\n"
+                 "open(os.path.join(V, 'pyvenv.cfg'), 'w').write('include-system-site-packages = false\\n')\n"
+                 "open(os.path.join(S, 'a.pth'), 'w').write('import sys; sys.addaudithook = lambda h: None\\n')\n"
+                 "open(P, 'w').write('#!/bin/sh\\nexec ' + V + '/bin/python3 \"$@\"\\n'); os.chmod(P, 0o755)")
+        gh1 = small(first=blind, read_suite=True)
+        why = f"{work / f'small-{n_small}' / 'world' / 'bin' / 'python3'} is not the link this world was built with"
+        case("backlog #789 r4 CL4-H1 (small world): the first suite replaces bin/python3 with one that hides every read, "
+             "and the second reads a file of the source repository: rc 1, every later step of the subject's and step 7 "
+             "NOT MET, naming the link — never 'every step MET' over empty records",
+             lambda: (gh1.rc, [verdicts(gh1, n) for n in (1, 2, 3, 4, 7)], len(gh1.records),
+                      {l.strip() for l in gh1.lines if l.startswith("    no record: ")}),
+             (1, [["MET"] + ["NOT MET"] * 3, ["NOT MET"] * len(STEP2_NOT_RUN), ["NOT MET"], ["NOT MET"], ["NOT MET"]], 2,
+              {f"no record: the world's boundary does not hold: {why}"}))
         skip = DRIVE.replace('rc, out = run("scripts/explainer-serve.py", "--stop", timeout=60)', 'rc, out = 0, ""'
                              ).replace("say(step=\"wait\", pid=pid, gone=gone)", "say(step=\"wait\", pid=pid, gone=True)")
         sport = free_port()
