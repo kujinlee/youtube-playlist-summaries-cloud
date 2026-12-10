@@ -90,7 +90,10 @@ the same machine also sets `EXPLAINER_SERVE_PORT` to a port of its own. With the
 every one of them reads `~/explainers/` instead — one rule, in all three scripts. A project's first
 page has no tray to lift yet: compose it with
 `--source .agents/skills/explain-topic/seed-page.html`; the composer creates the missing
-`docs/explainers/` itself (only that exact path — any other missing root is refused). *(On this repository's own machine
+`docs/explainers/` itself (only that exact path — any other missing root is refused). It also refuses
+a project whose `docs` or `docs/explainers/` is a link or a file. ⚠ That guards a MISCONFIGURED project:
+it is checked once, when the composer starts, and is not a boundary against another process changing
+the tree while the composer runs. *(On this repository's own machine
 `~/explainers/` is a symlink to its `docs/explainers/`, so the unset default lands in the same place;
 nothing else needs it.)*
 
