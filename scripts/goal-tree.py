@@ -8832,9 +8832,15 @@ def _self_test_cases(st, *, outside: dict) -> None:
     case("needs are reported in the timeline as new and as cleared",
          (changes(_ns, _nd)[0], changes(_nd, _ns)[0]),
          ("needs you, new: backlog #5 (backlog)", "needs you, cleared: backlog #5 (backlog)"))
+
+    def _needs_moved(*sides):
+        try:
+            return [c for s in sides for c in changes(*s) if "needs you" in c]
+        except Exception as exc:  # noqa: BLE001 - the case reports it; raised here it would end the suite
+            return f"{type(exc).__name__}: {exc}"
     case("...and a snapshot whose needs were not a list clears nothing and adds nothing (needs-lows r1 CL1-L1)",
-         [[c for s in ((_nd, {**_nd, "needs": v}), ({**_nd, "needs": v}, _nd)) for c in changes(*s) if "needs you" in c]
-          for v in (None, "x", {"a": 1}, 5)] + [[c for c in changes(_nd, {**_nd, "needs": []}) if "needs you" in c]],
+         [_needs_moved((_nd, {**_nd, "needs": v}), ({**_nd, "needs": v}, _nd)) for v in (None, "x", {"a": 1}, 5)]
+         + [_needs_moved((_nd, {**_nd, "needs": []}))],
          [[]] * 4 + [["needs you, cleared: backlog #5 (backlog)"]])
     case("a list with items says how many", needs_lines(_nd)[:3],
          ["NEEDS YOU — blocking now: nothing", "NEEDS YOU — waiting until picked: 1",
