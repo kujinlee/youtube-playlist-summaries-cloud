@@ -877,7 +877,8 @@ def exec_edges_text(root: Path, rel: str, text: str) -> set[str]:
     elif rel.endswith((".md", ".sh")):
         for m in EXEC_RE.finditer(text):
             outs.add(os.path.normpath(m.group(1)))
-    return {o for o in outs if not o.startswith(("..", "/")) and (root / o).is_file()}
+    # `os.path.isfile`, not `Path.is_file`: that one raises OSError on an over-long name on Python 3.12 (#789 r2 CL2-M2).
+    return {o for o in outs if not o.startswith(("..", "/")) and os.path.isfile(root / o)}
 
 
 def registered_hooks(root: Path) -> set[str]:

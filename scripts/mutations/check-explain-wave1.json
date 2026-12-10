@@ -653,7 +653,7 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "        detail = start_bad + get_bad + stop_bad\n",
+        "        detail = start_bad + get_bad + status_bad + stop_bad\n",
         "        detail = []\n"
       ]
     ],
@@ -663,23 +663,12 @@
     ]
   },
   {
-    "name": "backlog #789 r1: a pid that is no int is printed by its value",
-    "file": "scripts/check-explain-wave1.py",
-    "edits": [
-      [
-        "(str(said_pid) if isinstance(said_pid, int) else f\"a {type(said_pid).__name__}\")",
-        "str(said_pid)"
-      ]
-    ],
-    "expect": "backlog #789 r1 CL1-M2: an rc of false or 0.0 is no rc 0, a status of 200.0 no 200, a qbox of \"yes\" no True, a list no page, a list no pid — each its step NOT MET, naming the field; a null status (a failed GET) is NOT MET with no such line"
-  },
-  {
     "name": "backlog #789 r1: an absolute page is accepted",
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "return not Path(name).is_absolute() and p.is_relative_to",
-        "return p.is_relative_to"
+        "return not os.path.isabs(name) and Path(p)",
+        "return Path(p)"
       ]
     ],
     "expect": "backlog #789 r1 CL1-M2: a page that is absolute (/etc/hosts, and the seed page's own absolute path), that climbs out of the page root to a file that exists, or that holds a NUL, is step 3 NOT MET; the seed page itself is MET"
@@ -689,8 +678,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "p.is_relative_to(root.resolve()) and p.is_file()",
-        "p.is_file()"
+        "Path(p).is_relative_to(os.path.realpath(root)) and os.path.isfile(p)",
+        "os.path.isfile(p)"
       ]
     ],
     "expect": "backlog #789 r1 CL1-M2: a page that is absolute (/etc/hosts, and the seed page's own absolute path), that climbs out of the page root to a file that exists, or that holds a NUL, is step 3 NOT MET; the seed page itself is MET"
@@ -700,8 +689,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "    except ValueError:\n        return False\n\n\ndef acceptance(",
-        "    except OSError:\n        return False\n\n\ndef acceptance("
+        "    except ValueError:\n        return False\n\n\ndef _subject_bytes(",
+        "    except OSError:\n        return False\n\n\ndef _subject_bytes("
       ]
     ],
     "expect": "backlog #789 r1 CL1-M2: a page that is absolute (/etc/hosts, and the seed page's own absolute path), that climbs out of the page root to a file that exists, or that holds a NUL, is step 3 NOT MET; the seed page itself is MET"
@@ -733,7 +722,7 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "(repo / CONTRACT).read_bytes().decode(\"utf-8\")",
+        "_subject_bytes(repo / CONTRACT).decode(\"utf-8\")",
         "(repo / CONTRACT).read_text()"
       ]
     ],
@@ -755,8 +744,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "wrong = [] if isinstance(exc, type) and issubclass(exc, BaseException) else [\"CannotRun is not an exception class\"]",
-        "wrong = []"
+        "    wrong = [f\"{n} is not an exception class\" for n in classes\n             if not (isinstance(getattr(iso, n), type) and issubclass(getattr(iso, n), BaseException))]\n",
+        "    wrong = []\n"
       ]
     ],
     "expect": "backlog #789 r1 CL1-L3: a stand-in whose CannotRun is no exception class (None, int), whose build_world is not callable, or whose ALWAYS is no list of lines, is rc 2 naming it — never a TypeError"
@@ -788,8 +777,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "            said, signalled, unasked = _stop_ours(port, root, lsof)\n",
-        "            said, signalled, unasked = _stop_ours(port, root, lsof)\n            if _pid_alive(pid):\n                os.kill(pid, signal.SIGTERM)\n                time.sleep(0.5)\n"
+        "            said, signalled, unasked = _stop_ours(port, world.root, os.fstat(root_fd), lsof)\n",
+        "            said, signalled, unasked = _stop_ours(port, world.root, os.fstat(root_fd), lsof)\n            if _pid_alive(pid):\n                os.kill(pid, signal.SIGTERM)\n                time.sleep(0.5)\n"
       ]
     ],
     "expect": [
@@ -802,8 +791,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "        if root is not None:            # whatever",
-        "        if root is not None and pid:    # whatever"
+        "        if root_fd is not None:         # whatever",
+        "        if root_fd is not None and pid: # whatever"
       ]
     ],
     "expect": "backlog #789 r1 X1-H1: a driver that ends before it reports a pid, and one that times out, while its server is listening: the server is stopped"
@@ -842,7 +831,7 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "                if not _within(cwd, root):",
+        "                if not cwd[1]:",
         "                if False:"
       ]
     ],
@@ -856,8 +845,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "    return any(os.path.samefile(p, root) for p in (path, *path.parents))",
-        "    return str(path).startswith(str(root))"
+        "                if not cwd[1]:",
+        "                if not cwd[0].startswith(str(root)):"
       ]
     ],
     "expect": "backlog #789 r1: a process listening on the port from a directory outside the world (one whose path starts with the world's) is not signalled, and the output says so"
@@ -867,8 +856,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "                cwd = _cwd(pid, lsof) if pid in _listening(port, lsof) else None",
-        "                cwd = _cwd(pid, lsof)"
+        "                cwd = _cwd(pid, root_id, lsof) if pid in _listening(port, lsof) else None",
+        "                cwd = _cwd(pid, root_id, lsof)"
       ]
     ],
     "expect": "backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one that closed the port, or moved its cwd out of the world, is not, and is said to be alive"
@@ -878,8 +867,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "                if not _within(cwd, root):\n                    said.append(",
-        "                if sig is signal.SIGTERM and not _within(cwd, root):\n                    said.append("
+        "                if not cwd[1]:",
+        "                if sig is signal.SIGTERM and not cwd[1]:"
       ]
     ],
     "expect": "backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one that closed the port, or moved its cwd out of the world, is not, and is said to be alive"
@@ -937,18 +926,18 @@
         "    if False:"
       ]
     ],
-    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
   },
   {
     "name": "backlog #789 r1: a live process with no working directory reported reads as gone",
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "    if not names and not _pid_alive(pid):",
-        "    if not names:"
+        "    if not name and not _pid_alive(pid):",
+        "    if not name:"
       ]
     ],
-    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
   },
   {
     "name": "backlog #789 r1: a working directory lsof could not read escapes as a traceback",
@@ -959,18 +948,18 @@
         "    except Unasked as e:"
       ]
     ],
-    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
   },
   {
     "name": "backlog #789 r1: an lsof line that is no pid escapes as a traceback",
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "    if not all(w.isascii() and w.isdigit() and _usable_pid(int(w)) for w in words):",
+        "    if not all(w.isascii() and w.isdigit() and len(w) <= 10 and _usable_pid(int(w)) for w in words):",
         "    if False:"
       ]
     ],
-    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
   },
   {
     "name": "backlog #789 r1: a teardown that could not ask leaves the run's rc alone",
@@ -982,7 +971,7 @@
       ]
     ],
     "expect": [
-      "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there",
+      "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there",
       "backlog #789 r1: an lsof that fails, or complains at the rc of 'nothing', is rc 2 even when every step is MET and nothing listens"
     ]
   },
@@ -996,5 +985,270 @@
       ]
     ],
     "expect": "backlog #789 r1: a server that binds after step 4 looked is stopped, and the run is NOT MET — never 'every step MET' over a server it had to stop"
+  },
+  {
+    "name": "backlog #789 r2: the teardown takes the world's identity from its path",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            said, signalled, unasked = _stop_ours(port, world.root, os.fstat(root_fd), lsof)\n",
+        "            said, signalled, unasked = _stop_ours(port, world.root, os.stat(world.root), lsof)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r2 CL2-M1: the world's root replaced by a link to the directory an outsider listens from: the outsider is not signalled, and the output says it is outside the world",
+      "backlog #789 r2 CL2-M1: the world's root renamed away and recreated with the server still in the old one: the server is this run's and is stopped"
+    ]
+  },
+  {
+    "name": "backlog #789 r2: the directory under lsof's name is taken for the process's own",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if (here.st_dev, here.st_ino) != asked:",
+        "        if False:"
+      ]
+    ],
+    "expect": "backlog #789 r2 CL2-M1, CL2-L1: a listener whose working directory was deleted, and one whose deleted directory left a link into the world at its name: not signalled, rc 2, CANNOT RUN saying the OS could not be asked"
+  },
+  {
+    "name": "backlog #789 r2: a device number that is no number escapes as a traceback",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    except ValueError as e:\n        raise Unasked(f\"lsof gave no",
+        "    except KeyError as e:\n        raise Unasked(f\"lsof gave no"
+      ]
+    ],
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+  },
+  {
+    "name": "backlog #789 r2: 5000 digits from lsof reach int()",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        " and len(w) <= 10 and ",
+        " and "
+      ]
+    ],
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+  },
+  {
+    "name": "backlog #789 r2: a zombie is alive",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "not state.startswith(\"Z\") if state",
+        "True if state"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r2 CL2-L3: a server that ended but whose parent never waited for it (a zombie) is stopped, never STILL ALIVE",
+      "backlog #789 r2 CL2-L3: adjacent: a process `ps` cannot be asked about (absent, or failing with a message) is alive; one it answers is running is alive; one it answers is gone or a zombie is not"
+    ]
+  },
+  {
+    "name": "backlog #789 r2: a process ps cannot be asked about is dead",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    except (OSError, subprocess.SubprocessError):\n        return True\n",
+        "    except (OSError, subprocess.SubprocessError):\n        return False\n"
+      ]
+    ],
+    "expect": "backlog #789 r2 CL2-L3: adjacent: a process `ps` cannot be asked about (absent, or failing with a message) is alive; one it answers is running is alive; one it answers is gone or a zombie is not"
+  },
+  {
+    "name": "backlog #789 r2: a ps that failed with a message is read as no such process",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "else not (r.returncode == 1 and not r.stderr.strip())",
+        "else False"
+      ]
+    ],
+    "expect": "backlog #789 r2 CL2-L3: adjacent: a process `ps` cannot be asked about (absent, or failing with a message) is alive; one it answers is running is alive; one it answers is gone or a zombie is not"
+  },
+  {
+    "name": "backlog #789 r2: a busy port is refused only after the world is built",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if socket_answers(port):        #",
+        "        if False:                       #"
+      ]
+    ],
+    "expect": "backlog #789 r2 CL2-L4: a port already in use is refused before the world is built, so the re-run on a free port in the same directory is rc 0"
+  },
+  {
+    "name": "backlog #789 r2: the world lacks true and pgrep",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        ", \"mktemp\", \"true\", \"pgrep\")",
+        ", \"mktemp\")"
+      ]
+    ],
+    "expect": "backlog #789 r2 CL2-M4: every program the suites start by name is one the world allows (true and pgrep were not)"
+  },
+  {
+    "name": "backlog #789 r2: a line is printed as the subject wrote it",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "[_printable(line) for line in self.lines]",
+        "list(self.lines)"
+      ]
+    ],
+    "expect": "backlog #789 r2 CL2-L5: a file name or a program name holding a lone surrogate, a newline or an escape code is printed escaped: no UnicodeEncodeError, and no line of the subject's making"
+  },
+  {
+    "name": "backlog #789 r2: a WorldFault at a subject's step is CANNOT RUN",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            except iso.WorldFault as e:",
+        "            except ZeroDivisionError as e:"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r2 CL2-M3: a WorldFault (what the subject left in the world, a malformed audit line among them) at ANY subject step is that step NOT MET and step 7 NOT MET, rc 1, each saying there is no record",
+      "backlog #789 r2 CL2-M3 (small world): a suite that appends an open event with no path under its own run token is step 1 and step 7 NOT MET, rc 1, naming the line's fault — never a KeyError; the driver still runs"
+    ]
+  },
+  {
+    "name": "backlog #789 r2: a step with no record is no leak of step 7",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "leaks = [f\"{label}: no record: {e}\" for label, e in lost]",
+        "leaks = []"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r2 CL2-M3: a WorldFault (what the subject left in the world, a malformed audit line among them) at ANY subject step is that step NOT MET and step 7 NOT MET, rc 1, each saying there is no record",
+      "backlog #789 r2 CL2-M3 (small world): a suite that appends an open event with no path under its own run token is step 1 and step 7 NOT MET, rc 1, naming the line's fault — never a KeyError; the driver still runs"
+    ]
+  },
+  {
+    "name": "backlog #789 r2: a WorldFault at the base-prefix probe is read as the subject's",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        base = run(\"base_prefix\", [\"python3\", \"-c\", \"import sys;print(sys.base_prefix)\"], 120)",
+        "        base = subject(\"base_prefix\", [\"python3\", \"-c\", \"import sys;print(sys.base_prefix)\"])[0]"
+      ]
+    ],
+    "expect": "backlog #789 r2: adjacent: a WorldFault at the base-prefix probe, before the subject ran, and a plain CannotRun at a suite are each rc 2, CANNOT RUN"
+  },
+  {
+    "name": "backlog #789 r2: the driver is written into the world after the suites ran",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        r, no_rec = subject(\"steps 3-4 drive.py\", [\"python3\", \"-c\", drive, str(port)])",
+        "        (world.tmpdir / \"drive.py\").write_text(drive)\n        r, no_rec = subject(\"steps 3-4 drive.py\", [\"python3\", \"-c\", drive, str(port)])"
+      ]
+    ],
+    "expect": "backlog #789 r2: a suite that leaves a link to an outside file, or a directory, where a driver file would be written: the outside file is untouched and the run goes on"
+  },
+  {
+    "name": "backlog #789 r2: a directory put in the place of the world or the repository is judged as it",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        " if not _same_dir(p, known)]",
+        " if False]"
+      ]
+    ],
+    "expect": "backlog #789 r2: the repository, or the whole world, replaced by a copy is step 7 NOT MET naming it: the paths step 7 judges by are the directories this run made"
+  },
+  {
+    "name": "backlog #789 r2: a file of the subject's is opened waiting for a FIFO's writer",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "os.O_RDONLY | os.O_NONBLOCK), \"rb\")",
+        "os.O_RDONLY), \"rb\")"
+      ]
+    ],
+    "expect": "backlog #789 r2: a contract a suite replaced by a FIFO, a directory, a loop of links or nothing is step 5 NOT MET saying it cannot be read — never a hang or CANNOT RUN"
+  },
+  {
+    "name": "backlog #789 r2: a FIFO in the contract's place reads as an empty file",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):",
+        "        if False:"
+      ]
+    ],
+    "expect": "backlog #789 r2: a contract a suite replaced by a FIFO, a directory, a loop of links or nothing is step 5 NOT MET saying it cannot be read — never a hang or CANNOT RUN"
+  },
+  {
+    "name": "backlog #789 r2: a directory step 7 cannot read is skipped",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "os.walk(repo, onerror=unread.append)",
+        "os.walk(repo)"
+      ]
+    ],
+    "expect": "backlog #789 r2: a directory and a file of the repository that step 7 cannot read are step 7 NOT MET, each named — never skipped in silence or CANNOT RUN; a FIFO and a link hold nothing to read"
+  },
+  {
+    "name": "backlog #789 r2: a file step 7 cannot read is skipped",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                e.filename = f\n                unread.append(e)\n",
+        ""
+      ]
+    ],
+    "expect": "backlog #789 r2: a directory and a file of the repository that step 7 cannot read are step 7 NOT MET, each named — never skipped in silence or CANNOT RUN; a FIFO and a link hold nothing to read"
+  },
+  {
+    "name": "backlog #789 r2: a FIFO or a link is read as a copied file",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                if not stat.S_ISREG(os.lstat(f).st_mode):",
+        "                if False:"
+      ]
+    ],
+    "expect": "backlog #789 r2: a directory and a file of the repository that step 7 cannot read are step 7 NOT MET, each named — never skipped in silence or CANNOT RUN; a FIFO and a link hold nothing to read"
+  },
+  {
+    "name": "backlog #789 r2: a page that is no file is accepted",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        " and os.path.isfile(p)\n",
+        "\n"
+      ]
+    ],
+    "expect": "backlog #789 r2 CL2-M2: a page that is a loop of links, a 5000-character name or a lone surrogate is step 3 NOT MET, rc 1 — never a RuntimeError or CANNOT RUN, on Python 3.12 too; beside the loop the page is MET"
+  },
+  {
+    "name": "backlog #789 r2: a malformed status field is not read by step 4",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "start_bad + get_bad + status_bad + stop_bad",
+        "start_bad + get_bad + stop_bad"
+      ]
+    ],
+    "expect": "backlog #789 r1 CL1-M2: an rc of false or 0.0 is no rc 0, a status of 200.0 no 200, a qbox of \"yes\" no True, a list no page, a list no pid — each its step NOT MET, naming the field; a null status (a failed GET) is NOT MET with no such line"
+  },
+  {
+    "name": "backlog #789 r2: a WorldFault that is no exception class is accepted",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "iso.ALWAYS, (\"CannotRun\", \"WorldFault\")",
+        "iso.ALWAYS, (\"CannotRun\",)"
+      ]
+    ],
+    "expect": "backlog #789 r1 CL1-L3: a stand-in whose CannotRun is no exception class (None, int), whose build_world is not callable, or whose ALWAYS is no list of lines, is rc 2 naming it — never a TypeError"
   }
 ]
