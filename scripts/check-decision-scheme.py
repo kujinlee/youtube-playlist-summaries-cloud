@@ -3,7 +3,7 @@
 
     python3 scripts/check-decision-scheme.py              # fire the triggers
     python3 scripts/check-decision-scheme.py --rederive   # recompute the pinned baseline
-    python3 scripts/check-decision-scheme.py --self-test  # 281 cases
+    python3 scripts/check-decision-scheme.py --self-test  # 282 cases
 
 WHAT THE MECHANISM IS
 ---------------------
@@ -2830,6 +2830,8 @@ def _self_test_body() -> int:
              {"subject": "w", "outcome": "stopped", "rounds_at_termination": 4}, {"subject": "q", "outcome": "continued"}]
     case("#924 a log row's rounds_at_termination is read in bug hunts: its subject's re-checks up to it come off",
          _try(lambda: [r.get("rounds_at_termination") for r in in_bug_hunts(_h924, {"q": [2, 4, 5]})]), [2, 4, None])
+    case("#924 ...and a log of subjects with no re-check is read as it was written",
+         _try(lambda: in_bug_hunts(_h924[1:], {"other": [2]})), _h924[1:])
     case("#924 ...and the rows it was given are unchanged", [r.get("rounds_at_termination") for r in _h924], [4, 4, None])
 
     # ── read_log: an unreadable file is CANNOT RUN, not an empty log ──────────────────────────

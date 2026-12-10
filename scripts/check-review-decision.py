@@ -2,7 +2,7 @@
 """What does the review loop do next? — answered from recorded evidence, not recall.
 
     python3 scripts/check-review-decision.py              # decide for the current branch
-    python3 scripts/check-review-decision.py --self-test  # 238 cases
+    python3 scripts/check-review-decision.py --self-test  # 241 cases
 
 WHY THIS EXISTS
 ---------------
@@ -2119,9 +2119,9 @@ def _self_test_body() -> int:
     (_troot / "b.py").write_text("".join(f"b{i}\n" for i in range(70)))
     _h1 = _save924(_tgit, "the branch's work")
     def _w924(prev, act, *, answers=None, dirty=None, drop=(), extra=None, gate=True,
-              ask=lambda *a: subject_kinds(*a)[2]):
+              query=lambda *a: subject_kinds(*a)[2]):
         """The kind of round 2, after round 1 recorded as `prev` and the branch changed by `act(root, git)`.
-        `ask` is what is asked of the record, given (subject, paths, read, git)."""
+        `query` is what is asked of the record, given (subject, paths, read, git)."""
         if act not in _worlds:                         # nothing under test writes to the repository it reads
             root = Path(_tpl924.name) / f"w{len(_worlds)}"
             shutil.copytree(_troot, root)
@@ -2137,7 +2137,7 @@ def _self_test_body() -> int:
                        **({} if gate else {"gate_ran": False}))}
         files.update(extra(h1, h2, v) if extra else {})
         files = {p: t for p, t in files.items() if p not in drop}
-        return _try(lambda: ask("s", list(files), files.__getitem__, git))
+        return _try(lambda: query("s", list(files), files.__getitem__, git))
     @functools.lru_cache(None)
     def _add924(n):
         return lambda root, git: (root / "a.py").write_text((root / "a.py").read_text() + "new\n" * n)
@@ -2156,6 +2156,9 @@ def _self_test_body() -> int:
          _k924(_h924(1, nontrivial=True), _add924(1)), "hunt")
     case("#924 a round after a clean round and a CLEAN MERGE of 200 master lines is a re-check",
          _k924(_h924(1), _merge924), "recheck")
+    case("#924 what master explains is asked of `base`: against a base without those 200 lines, the merge is a hunt",
+         [_k924(_h924(1), _merge924, query=lambda s, ps, rd, g: subject_kinds(s, ps, rd, g, base=b)[2])
+          for b in ("origin/master", f"{_h1}~1")], ["recheck", "hunt"])
     case("#924 the size limit: 60 changed lines master does not explain pass, 61 are new logic",
          (_k924(_h924(1), _add924(60)), _k924(_h924(1), _add924(61))), ("recheck", "hunt"))
     case("#924 a finding FILED and then fixed anyway counts: any unexplained line after a filed finding is a hunt",
@@ -2199,10 +2202,10 @@ def _self_test_body() -> int:
     case("#924 round 1 is always a hunt, and the reason is said",
          _try(lambda: subject_kinds("s", ["docs/reviews/coordinator/s-r1-coordinator.md"],
                                     lambda p: _h924(1), git=None)), {1: ("hunt", "round 1")})
+    _sx = (["docs/reviews/verdicts/s-x-r2-codex.verdict.json", "docs/reviews/coordinator/s-x-r1-coordinator.md"],
+           lambda p: _h924(1).replace("subject: s", "subject: s-x"))
     case("#924 another subject's files are not read: `s-x` is not `s`",
-         _try(lambda: subject_kinds("s", ["docs/reviews/verdicts/s-x-r2-codex.verdict.json",
-                                          "docs/reviews/coordinator/s-x-r1-coordinator.md"],
-                                    lambda p: _h924(1).replace("subject: s", "subject: s-x"), git=None)), {})
+         (_try(lambda: subject_kinds("s", *_sx)), _try(lambda: sorted(subject_kinds("s-x", *_sx)))), ({}, [1, 2]))
 
     case("#924 a document whose round number is unknown makes every later round a hunt, and raises nothing",
          _k924(_h924(1), _add924(1), extra=lambda a, b, v: {
@@ -2260,10 +2263,19 @@ def _self_test_body() -> int:
          _d924([_nt(1), _nt(2, _fh), _nt(3), _nt(4)]), "HOLD")
     case("#924 a HOLD exits 1", exit_code_for("HOLD"), 1)
     case("#924 mark_rechecks marks only the rounds the rule named, and an unnamed round stays a hunt",
-         _try(lambda: [r.get("recheck", False) for r in mark_rechecks(
-             [_r924(1), _r924(2), _r924(3)], {1: ("hunt", ""), 2: ("recheck", "")})]), [False, True, False])
-    _hid = lambda prev, r2: _w924(prev, _add924(1), ask=lambda *a: hidden_rounds(*a), extra=lambda a, b, v: {
+         _try(lambda: ([r.get("recheck", False) for r in mark_rechecks(
+             [_r924(1), _r924(2), _r924(3)], {1: ("hunt", ""), 2: ("recheck", "")})],
+             mark_rechecks([_r924(4)], {}))), ([False, True, False], [_r924(4)]))
+    _hid = lambda prev, r2: _w924(prev, _add924(1), query=lambda *a: hidden_rounds(*a), extra=lambda a, b, v: {
         "docs/reviews/coordinator/s-r2-coordinator.md": r2})
+    case("#924 hidden_rounds asks the git it is given: one that answers nothing leaves nothing hidden",
+         _w924(_h924(1), _add924(1), query=lambda s, ps, rd, g: [hidden_rounds(s, ps, rd, git=g), hidden_rounds(
+             s, ps, rd, git=lambda *a: subprocess.CompletedProcess(a, 128, "", ""))]), [[2], []])
+    case("#924 hidden_rounds answers for the subject it is given: the same record filed as `z`, asked as `z` and as `s`",
+         _w924(_h924(1), _add924(1), query=lambda s, ps, rd, g: (lambda zp, zr: [
+             hidden_rounds("z", zp, zr, git=g), hidden_rounds("s", zp, zr, git=g)])(
+             [p.replace("/s-r", "/z-r") for p in ps],
+             lambda p: rd(p.replace("/z-r", "/s-r")).replace("subject: s", "subject: z"))), [[2], []])
     case("#924 hidden_rounds: a re-check with no fix-induced finding; never an unreadable one, never a hunt",
          (_hid(_h924(1), _h924(2)), _hid(_h924(1), _h924(2, _f924())), _hid(_h924(1), _h924(2, _ind)),
           _hid(_h924(1), "# prose\n"), _hid(_h924(1, _f924()), _h924(2))), ([2], [2], [], [], []))
