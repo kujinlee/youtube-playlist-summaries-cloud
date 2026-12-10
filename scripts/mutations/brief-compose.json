@@ -2348,5 +2348,49 @@
       ]
     ],
     "expect": "⭐ backlog #918: outside this repository every case on the shipped seed is NOT RUN by name — the same names that run inside it, so passed plus NOT RUN is the declared count"
+  },
+  {
+    "name": "backlog #918 (review r1, CL1-L5): an unreadable newest page is blamed on the seed page",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        step = \"the newest page with a tray cannot be used\"\n",
+        ""
+      ]
+    ],
+    "expect": "⭐ backlog #918: when the newest page with a tray is not UTF-8, every red seed case names THAT page and never the healthy seed fragment, and --reship-seed refuses by name instead of raising"
+  },
+  {
+    "name": "backlog #918 (review r1, CL1-L4): a newest page with an incomplete tray is blamed on the seed fragment",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        extract_tray(text)\n",
+        ""
+      ]
+    ],
+    "expect": "⭐ backlog #918 (review r1): ...and so does a newest page whose tray is incomplete, or that has no <style> block: that page is named, never the healthy seed"
+  },
+  {
+    "name": "backlog #918 (review r1, CL1-L4): a newest page with an incomplete tray is not named",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "no tray can be lifted from {src}: {exc}",
+        "no tray can be lifted: {exc}"
+      ]
+    ],
+    "expect": "⭐ backlog #918 (review r1): ...and so does a newest page whose tray is incomplete, or that has no <style> block: that page is named, never the healthy seed"
+  },
+  {
+    "name": "backlog #918 (review r1): a refusal of the page and the fragment together does not name the page",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "{exc}\\n  (composed with the tray of {src})",
+        "{exc}"
+      ]
+    ],
+    "expect": "backlog #918 (review r1): a tray that cannot be joined to the seed's fragment, where either may be at fault, names the page as well as the fragment, and --reship-seed names the page"
   }
 ]

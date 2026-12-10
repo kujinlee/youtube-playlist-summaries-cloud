@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 315 cases
+    python3 scripts/brief-compose.py --self-test  # 317 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -885,14 +885,21 @@ def no_seed_source(repo: pathlib.Path) -> str:
     return f"no page named YYYY-MM-DD-….html in {repo / 'docs' / 'explainers'} has a tray to re-ship the seed from"
 
 
-def seed_source(repo: pathlib.Path) -> str | None:
-    """The text of the page the seed's tray is lifted from; None when there is none. A page that is not UTF-8 is
-    refused BY NAME (backlog #918): the decoding error names no file, so the healthy seed fragment was blamed."""
+def seed_source(repo: pathlib.Path) -> tuple[pathlib.Path, str] | None:
+    """The page the seed's tray is lifted from, and its text; None when there is none. A page that is not UTF-8, or that
+    holds no whole tray, is refused BY NAME (backlog #918): neither error names a file, so the healthy seed fragment
+    was blamed."""
     src = newest_tray_page(repo / "docs" / "explainers")
+    if src is None:
+        return None
     try:
-        return None if src is None else src.read_text(encoding="utf-8")
+        text = src.read_text(encoding="utf-8")
+        extract_tray(text)
     except UnicodeDecodeError as exc:
         raise SystemExit(f"brief-compose: {src} is not UTF-8: {exc}") from None
+    except SystemExit as exc:
+        raise SystemExit(f"brief-compose: no tray can be lifted from {src}: {exc}") from None
+    return src, text
 
 
 def seed_now(repo: pathlib.Path = REPO) -> str | None:
@@ -904,11 +911,15 @@ def seed_now(repo: pathlib.Path = REPO) -> str | None:
     extracted `#qbox` width 100% -> 99%; the case still passed). Now nothing is applied to the shipped seed:
     `seed_is_current` compares its BYTES to this, and every transform lives on this side only. The stamp is
     a constant, not a clock, which is what makes whole-page identity possible."""
-    src_text = seed_source(repo)
-    if src_text is None:
+    source = seed_source(repo)
+    if source is None:
         return None
+    src, src_text = source
     content = (repo / SEED_FRAGMENT).read_text(encoding="utf-8")
-    return compose_page(content, SEED_TITLE, src_text, SEED_STAMP)
+    try:
+        return compose_page(content, SEED_TITLE, src_text, SEED_STAMP)
+    except SystemExit as exc:       # the two do not fit, and either may be at fault: name the page too
+        raise SystemExit(f"{exc}\n  (composed with the tray of {src})") from None
 
 
 def seed_problem(repo: pathlib.Path = REPO) -> str:
@@ -920,7 +931,7 @@ def seed_problem(repo: pathlib.Path = REPO) -> str:
     step = f"{SEED_PAGE} cannot be read"
     try:
         seed = (repo / SEED_PAGE).read_text(encoding="utf-8") if (repo / SEED_PAGE).is_file() else ""
-        step = "the newest page with a tray cannot be read"
+        step = "the newest page with a tray cannot be used"
         seed_source(repo)
         step = f"the seed cannot be composed from {SEED_FRAGMENT}"
         now = seed_now(repo)
@@ -4788,19 +4799,36 @@ const out = {};
                  and all(_n.startswith("    why: ") and _broken in _n for _l, _n in zip(_ls9, _ls9[1:] + [""])
                          if _l.startswith("  [FAIL] "))
                  and len(_ls9) == (7 if _broken else 4) for _broken, _ls9 in _printed))
-        # Backlog #918: the newest page itself is not UTF-8, at two names, beside a healthy older page and a whole seed.
+        # Backlog #918: the newest page itself is at fault, at two names, beside a healthy older page and a whole seed: it
+        # is not UTF-8, or (review r1, CL1-L4) it holds the tray's markers and no whole tray, or no <style> block.
         for _rel, _b in _whole.items():
             (_sr6 / _rel).write_bytes(_b)
-        _bad_pages = []
-        for _n in ("2098-01-01-topic-a.html", "2099-01-01-topic-b.html"):
-            (_sr6 / "docs" / "explainers" / _n).write_bytes(_wide.encode("utf-8") + b"\xff")
+
+        def _bad_newest(_n, _bytes):
+            """The three shipped-seed cases with this newest page: (what ended them, per case: passed, its reason names
+            the page, the seed fragment, the seed page, a raw decoding error). The last case's reason starts with what
+            --reship-seed said, up to a "; ", and the page must be named there."""
+            (_sr6 / "docs" / "explainers" / _n).write_bytes(_bytes)
             _got = []
             _end = _tried(_shipped_cases, _sr6, _recorder(_got))
-            _bad_pages.append((_end, [(_ok, _n in _why, SEED_FRAGMENT in _why, "raised: Unicode" in _why)
-                                      for _, _ok, _why in _got]))
+            (_sr6 / "docs" / "explainers" / _n).unlink()
+            return _end, [(_ok, _n in _why.partition("; ")[0], SEED_FRAGMENT in _why, SEED_PAGE in _why, "raised: Unicode" in _why)
+                          for _, _ok, _why in _got]
+        _names = ("2098-01-01-topic-a.html", "2099-01-01-topic-b.html")
+        _bad_pages = [_bad_newest(_n, _wide.encode("utf-8") + b"\xff") for _n in _names]
         case("⭐ backlog #918: when the newest page with a tray is not UTF-8, every red seed case names THAT page and never "
              "the healthy seed fragment, and --reship-seed refuses by name instead of raising",
-             _bad_pages == [(None, [(False, True, False, False)] * 3)] * 2, str(_bad_pages))
+             _bad_pages == [(None, [(False, True, False, False, False)] * 3)] * 2, str(_bad_pages))
+        _bad_trays = [_bad_newest(_n, _b.encode("utf-8")) for _n, _b in zip(_names, (
+            "<style></style>" + " ".join(TRAY_MARKERS), _wide.replace("<style>", "<style media=all>")))]
+        case("⭐ backlog #918 (review r1): ...and so does a newest page whose tray is incomplete, or that has no <style> "
+             "block: that page is named, never the healthy seed",
+             _bad_trays == [(None, [(False, True, False, False, False)] * 3)] * 2, str(_bad_trays))
+        _reads = _wide.replace("#qbox{width:100%}", "#qbox{width:100%;color:var(--nobody)}")
+        _unmet = [_bad_newest(_n, _reads.encode("utf-8")) for _n in _names]
+        case("backlog #918 (review r1): a tray that cannot be joined to the seed's fragment, where either may be at fault, "
+             "names the page as well as the fragment, and --reship-seed names the page",
+             _unmet == [(None, [(False, True, True, False, False)] * 3)] * 2, str(_unmet))
         # A repository with no page set and no shipped seed: the repo parameter is READ, not a constant. Written by the
         # suite, so it runs in any project (backlog #918: it sat in the branch below and was skipped without a word).
         _bare = _t / "bare-repo"

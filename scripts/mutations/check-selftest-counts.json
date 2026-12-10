@@ -388,7 +388,7 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    for sig in (signal.SIGTERM, signal.SIGKILL):",
+        "    for sig in (signal.SIGTERM, *[signal.SIGKILL] * 20):",
         "    for sig in (signal.SIGTERM,):"
       ]
     ],
@@ -817,8 +817,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "        except PermissionError:\n            pass\n",
-        "        except ArithmeticError:\n            pass\n"
+        "        except PermissionError:\n            if sig == signal.SIGKILL:\n                break\n",
+        "        except ArithmeticError:\n            if sig == signal.SIGKILL:\n                break\n"
       ]
     ],
     "expect": [
@@ -830,8 +830,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "            pass\n        if sig == signal.SIGTERM:\n",
-        "            break\n        if sig == signal.SIGTERM:\n"
+        "            if sig == signal.SIGKILL:\n                break\n",
+        "            break\n"
       ]
     ],
     "expect": [
@@ -843,8 +843,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "            time.sleep(grace / 20)\n    return False\n",
-        "            time.sleep(grace / 20)\n    return True\n"
+        "no more an answer than an accepted signal is: see above\n            pass\n",
+        "no more an answer than an accepted signal is: see above\n            return True\n"
       ]
     ],
     "expect": [
@@ -856,8 +856,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "            return killed\n",
-        "            return True\n"
+        "            os.killpg(proc.pid, 0)\n",
+        "            os.killpg(proc.pid, 0)\n            return True\n"
       ]
     ],
     "expect": [
@@ -865,38 +865,42 @@
     ]
   },
   {
-    "name": "backlog #917: an accepted SIGTERM counts as the kill",
+    "name": "backlog #917: an accepted SIGKILL is taken as proof that nothing is left (review r1, X1-L1)",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "            killed = sig == signal.SIGKILL\n",
-        "            killed = True\n"
+        "            os.killpg(proc.pid, sig)\n",
+        "            os.killpg(proc.pid, sig)\n            killed = sig == signal.SIGKILL\n"
+      ],
+      [
+        "            os.killpg(proc.pid, 0)\n",
+        "            os.killpg(proc.pid, 0)\n            if killed:\n                return True\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: SIGKILL was refused and the group still answers"
+      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: every signal was accepted and the group still answers"
     ]
   },
   {
-    "name": "backlog #917: a killed helper nobody reaps is read as alive",
+    "name": "backlog #917: a group that answers one probe is read as alive, so a helper about to be reaped is (Linux)",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "            os.killpg(proc.pid, 0)\n            return killed\n",
-        "            os.killpg(proc.pid, 0)\n            return False\n"
+        "            os.killpg(proc.pid, 0)\n        except ProcessLookupError:\n",
+        "            os.killpg(proc.pid, 0)\n            return False\n        except ProcessLookupError:\n"
       ]
     ],
     "expect": [
-      "⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: a killed helper is never reaped (Linux, no init)"
+      "⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: a killed helper is reaped a moment later (Linux)"
     ]
   },
   {
-    "name": "backlog #917: the group is asked once, so a helper about to be reaped is read as alive",
+    "name": "backlog #917: the group is asked twice, so a helper about to be reaped is read as alive",
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "    for _ in range(20): ",
-        "    for _ in range(1): "
+        "    for _ in range(18):\n",
+        "    for _ in range(2):\n"
       ]
     ],
     "expect": [
@@ -940,6 +944,92 @@
     ],
     "expect": [
       "⭐ backlog #917: a process that may be ALIVE is never reported as gone: the whole group refuses both signals"
+    ]
+  },
+  {
+    "name": "backlog #917 (review r1, CL1-L1): SIGKILL is sent once, so a process being forked outlives it",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "*[signal.SIGKILL] * 20)",
+        "signal.SIGKILL)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: a process being forked outlived the first SIGKILLs"
+    ]
+  },
+  {
+    "name": "backlog #917 (review r1): a refused SIGKILL is sent again",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                break\n        time.sleep(grace if sig",
+        "                pass\n        time.sleep(grace if sig"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: it died on SIGTERM (macOS)"
+    ]
+  },
+  {
+    "name": "backlog #917 (review r1, CL1-L5): the group is probed without a wait",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            pass\n        time.sleep(grace / 20)\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "backlog #917: the SIGKILLs and the probes are spread over time, and the whole wait is three times `grace`"
+    ]
+  },
+  {
+    "name": "backlog #917 (review r1): SIGKILL is sent again without a wait",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        time.sleep(grace if sig == signal.SIGTERM else grace / 200)\n",
+        "        time.sleep(grace if sig == signal.SIGTERM else 0)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #917: the SIGKILLs and the probes are spread over time, and the whole wait is three times `grace`"
+    ]
+  },
+  {
+    "name": "backlog #917 (review r1, CL1-L2): a refused probe is forgotten when the next one is accepted",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    for _ in range(18):\n",
+        "    refusal = False\n    for _ in range(18):\n"
+      ],
+      [
+        "            os.killpg(proc.pid, 0)\n",
+        "            os.killpg(proc.pid, 0)\n            if refusal:\n                return True\n"
+      ],
+      [
+        "signal is: see above\n            pass\n",
+        "signal is: see above\n            refusal = True\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: a probe was refused and the next one accepted"
+    ]
+  },
+  {
+    "name": "backlog #917 (review r1, CL1-L3): output that stops inside a character crashes the check",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "                            errors=\"replace\",       # what it prints may stop inside a character\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "backlog #917: output that stops inside a UTF-8 character is not a crash of the check, whether the suite timed out or ended"
     ]
   }
 ]
