@@ -1016,5 +1016,16 @@
    ]
   ],
   "expect": "backlog #789 r4: a file at the world's root named as a module the sys.path probe imports never runs under preflight or run_isolated (it could swap bin/python3 after boundary looked); the same probe started in the root does run it"
+ },
+ {
+  "name": "land-1210c r2 X2-M1: the world's root is not given to the distributions probe",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "[name, \"-c\", _PY_PROBE, str(world.root)]",
+    "[name, \"-c\", _PY_PROBE]"
+   ]
+  ],
+  "expect": "land-1210c r2 X2-M1: a distribution lying in the world's ROOT, which a program run there can import, is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
  }
 ]

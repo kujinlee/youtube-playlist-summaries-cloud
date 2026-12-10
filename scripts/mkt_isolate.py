@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 102 cases
+    python3 scripts/mkt_isolate.py --self-test  # 103 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -406,7 +406,8 @@ def _is_python(prog: str) -> bool:
 
 
 _PY_PROBE = ("import sys, json, importlib.metadata as md; "
-             "print(json.dumps([sys.path, sys.base_prefix, sorted(d.metadata['Name'] for d in md.distributions())]))")
+             "print(json.dumps([sys.path, sys.base_prefix, "
+             "sorted(d.metadata['Name'] for d in md.distributions(path=sys.path + sys.argv[1:]))]))")
 
 
 def _python_leaks(world: World, name: str, timeout: float, machine: list[str]) -> list[str]:
@@ -415,10 +416,10 @@ def _python_leaks(world: World, name: str, timeout: float, machine: list[str]) -
     every installed distribution. A probe that cannot run, or answers anything but the probe's three values, is a
     refusal, never a pass (backlog #789 r2 CL2-M3). It runs in `hook`, whose names `boundary` holds exact: Python
     imports from the cwd first, and in the root a subject's own `email.py` ran here, after `boundary` (r4).
-    BOUND (land-1210c r1 CL1-L3): so a distribution lying in the root is not seen here, and a program run from the
-    root can import it."""
+    A program run in the root can import a distribution lying there, so the probe is also given the root to LIST, never
+    to import from (land-1210c r2 X2-M1)."""
     try:
-        p = subprocess.run([name, "-c", _PY_PROBE], executable=str(world.bindir / name), env=world.env,
+        p = subprocess.run([name, "-c", _PY_PROBE, str(world.root)], executable=str(world.bindir / name), env=world.env,
                            cwd=world.hookdir, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
         said = json.loads(p.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError, RecursionError) as e:
@@ -1542,6 +1543,17 @@ def _self_test_body() -> int:
     case("backlog #789 r4: a file at the world's root named as a module the sys.path probe imports never runs under "
          "preflight or run_isolated (it could swap bin/python3 after boundary looked); the same probe started in the "
          "root does run it", lambda: [probed("email"), probed("textwrap")], [(False, True)] * 2)
+
+    def root_dist(kind, name):
+        """Whether preflight and run_isolated each refuse a world whose ROOT holds distribution `name`, naming it."""
+        w = fresh()
+        (w.root / f"{name}-1.0.{kind}").mkdir()
+        (w.root / f"{name}-1.0.{kind}" / {"dist-info": "METADATA", "egg-info": "PKG-INFO"}[kind]).write_text(
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+        return hook_says(w, f"python3: installed distributions are importable in the world: {name}")
+    case("land-1210c r2 X2-M1: a distribution lying in the world's ROOT, which a program run there can import, is refused "
+         "by preflight and, as a WorldFault, by run_isolated, with ONE message naming it",
+         lambda: [root_dist("dist-info", "example"), root_dist("egg-info", "other")], [True, True])
 
     def odd_paths():
         w = fresh()
