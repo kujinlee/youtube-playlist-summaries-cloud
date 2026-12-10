@@ -1,0 +1,24 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-790-anchors-only-r1-claude.md": "100644 fb578ee38640a45d67879de15439662656c48a08",
+    "docs/reviews/codex/fix-790-anchors-only-r1-codex.md": "100644 c5b457e7cac6293cfb063aba865c95c9836a16a9",
+    "docs/reviews/coordinator/fix-790-anchors-only-r1-coordinator.md": "100644 76f7475a0d04a40ee860c0e170fdb4d672ea8dc9",
+    "docs/reviews/verdicts/fix-790-anchors-only-r1-codex.verdict.json": "100644 f6865b823da691456f1cd3b261ab1b8442a1f5f6"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a7c75cef139f2ebbdc3050835e308d5f63aa0f7c",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 10067 chars, names a7c75cef139f",
+  "refused": false,
+  "review": "fix-790-anchors-only-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-790-anchors-only",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
