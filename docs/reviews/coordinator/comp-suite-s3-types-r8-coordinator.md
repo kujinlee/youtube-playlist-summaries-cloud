@@ -25,7 +25,7 @@ What the reviewer measured:
 This round is past the cap (§0 Q4c), so nothing is folded.
 
 - **CL8-L1 → backlog (test gap).** goal-tree's `head_lines` call site has no case or mutation of its own. It agrees on all 4,547 files. The work is a goal-tree case with a separator inside a needs-you Status, plus a `goal-tree.json` mutation. It is marked `declined` here because the decision checker counts `filed` as OPEN; the row goes into the next backlog batch.
-- **CL8-I1 (noted).** `parse_status` strips the value, and stripping removes a leading separator. So `🟠 needs-you` now reads `needs-you`. `approval` does not strip, and a 1.5M-document fuzz found 0 new approvals. This is a display-only change to the state read.
+- **CL8-I1 (noted).** `parse_status` strips the value, and stripping removes a leading separator. So `🟠<U+2028>needs-you` now reads `needs-you`. `approval` does not strip, and a 1.5M-document fuzz found 0 new approvals. This is a display-only change to the state read.
 - **CL8-I2 (noted).** goal-tree's needs-you HEADING lookup (`goal-tree.py:2174`) still uses `splitlines`. It only sets display text. It goes into the same backlog row as CL8-L1.
 
 **`fix_induced: false` on every finding, and why — the thrashing counter first read this round as ARCHITECTURE_REVIEW.** The counter's definition (review-method.md → *The stop condition*) is "findings caused by the PREVIOUS round's fixes". Round 7 made no fix (`fixes_nontrivial: false`, both findings declined), so nothing in round 8 can come from it. CL8-L1 and CL8-I1 trace to the r6 fold. Round 7 reviewed that fold, and its findings carry `fix_induced: true`. The rule's one test, *can a redesign remove it?*, also says no:
