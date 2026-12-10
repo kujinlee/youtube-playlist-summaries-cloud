@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/sweep-shards-72-r1-claude.md": "100644 87e97957d283822347d18f873808bb650c605594",
+    "docs/reviews/coordinator/sweep-shards-72-r1-coordinator.md": "100644 6bf8c86c97b820dfde0c1b31252d8689e43635fb",
+    "docs/reviews/verdicts/sweep-shards-72-r1-codex.verdict.json": "100644 bbceef6b0d9e50b4ce2725f0ad785dcbda0c227b"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "1e93b48080d3d1d4ccc15a3517cef84330f68ddd",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7153 chars, names 1e93b48080d3",
+  "refused": false,
+  "review": "sweep-shards-72-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/sweep-shards-72",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
