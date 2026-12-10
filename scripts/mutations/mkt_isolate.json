@@ -928,5 +928,27 @@
    ]
   ],
   "expect": "backlog #789 r3: a hook directory that cannot be listed is a WorldFault where the world forbids it and a plain CannotRun where the machine has no descriptor left"
+ },
+ {
+  "name": "backlog #789 r3: the world's lib is not held to the empty file it was built with",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "          (\"lib\", \"\"), (\"lib64\", \"\"))",
+    "          (\"lib64\", \"\"))"
+   ]
+  ],
+  "expect": "backlog #789 r3: a site-packages of the world's own, whose .pth files run before the hook, is refused with ONE message, and its code never runs; the same world's Python, started directly, does run it"
+ },
+ {
+  "name": "backlog #789 r3: the world's lib64 is not held to the empty file it was built with",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "          (\"lib\", \"\"), (\"lib64\", \"\"))",
+    "          (\"lib\", \"\"))"
+   ]
+  ],
+  "expect": "backlog #789 r3: a lib or lib64 swapped for a directory, or missing, is refused with ONE message"
  }
 ]

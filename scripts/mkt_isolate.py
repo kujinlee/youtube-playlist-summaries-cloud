@@ -2,7 +2,7 @@
 """Build a stranger's world — fresh HOME, allow-listed PATH, an audit-hook capture — and run one command in it
 (marketplace-inventory plan, Task 2; spec §6 and §7 item 0b).
 
-    python3 scripts/mkt_isolate.py --self-test  # 94 cases
+    python3 scripts/mkt_isolate.py --self-test  # 96 cases
     python3 scripts/mkt_isolate.py --root DIR --allow CMD,... [--cwd DIR] [--timeout S] [--port N] -- ARGV...
 
 build_world(root, allow) makes the world under an EMPTY root: home/, tmp/, bin/ (one symlink per allow-listed
@@ -119,8 +119,10 @@ _sys.addaudithook(_hook)
 # The files `build_world` writes that a run relies on, by name under the root. A hook with other text can report no
 # open; a pyvenv.cfg with a `home` of its own gives a Linux Python another stdlib (both measured, backlog #789 r3).
 # The empty FILE named `__pycache__` leaves Python nowhere to read or write bytecode for the hook: bytecode there with
-# the source's own header runs in the hook's place (measured, same round).
-PLACED = (("hook/sitecustomize.py", SITECUSTOMIZE), ("hook/__pycache__", ""), (VENV_CFG, VENV_TEXT))
+# the source's own header runs in the hook's place (measured, same round). The empty FILES named `lib` and `lib64` do
+# the same for the venv's own site-packages: a `.pth` there runs before the hook and can blind it (measured).
+PLACED = (("hook/sitecustomize.py", SITECUSTOMIZE), ("hook/__pycache__", ""), (VENV_CFG, VENV_TEXT),
+          ("lib", ""), ("lib64", ""))
 # Every name the hook directory may hold. Python imports from it first, so anything else there can run before the hook.
 HOOK_NAMES = frozenset({AUDIT_LOG} | {name[len("hook/"):] for name, _ in PLACED if name.startswith("hook/")})
 
@@ -295,8 +297,7 @@ def boundary(world: World) -> list[str]:
     differ from the world under its root. Run by `preflight` AND by `run_isolated`, before either starts anything (r1
     Codex 4: a check only a caller runs is a check a caller can skip). Bound: a swap made after this check, during the
     run, is not covered; the process making it runs as the same OS user and could write outside the world directly.
-    Nor is a file added elsewhere under the root: a `.pth` in the root's own `lib/pythonX.Y/site-packages` runs before
-    the hook and can blind it (measured, backlog #789 r3)."""
+    Nor is a file added elsewhere under the root, where a subject keeps its own."""
     reasons = []
     for top in _checkouts():
         if _reaches(world.root, top):
@@ -1431,6 +1432,25 @@ def _self_test_body() -> int:
          "runs under preflight or run_isolated; the same world's Python, started without them, does run it",
          lambda: [planted(lambda w, code: add(w, "sitecustomize/__init__.py", code)),
                   planted(lambda w, code: add(w, "json.py", code)), planted(bytecode)], [(False, True)] * 3)
+
+    def pth(w, code):
+        """`code` in a `.pth` of the world's own site-packages, at the place the world's Python names."""
+        at = Path(subprocess.run([w.bindir / "python3", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+                                 env=w.env, check=True, capture_output=True, text=True).stdout.strip())
+        root = Path(os.path.realpath(w.root))
+        (root / Path(os.path.realpath(at)).relative_to(root).parts[0]).unlink(missing_ok=True)
+        at.mkdir(parents=True)
+        (at / "a.pth").write_text(f"import sys; exec({code!r})\n")
+
+    def sited():
+        w = fresh()
+        pth(w, "pass")
+        return hook_says(w, NO_FILE.format(w.root / "lib"))
+    case("backlog #789 r3: a site-packages of the world's own, whose .pth files run before the hook, is refused with ONE "
+         "message, and its code never runs; the same world's Python, started directly, does run it",
+         lambda: [sited(), planted(pth)], [True, (False, True)])
+    case("backlog #789 r3: a lib or lib64 swapped for a directory, or missing, is refused with ONE message",
+         lambda: [refused(n, how, NO_FILE) for n in ("lib", "lib64") for how in ("directory", "gone")], [True] * 4)
 
     def unlisted(give):
         """What run_isolated raises when the hook directory cannot be listed, for the OSError `give`."""
