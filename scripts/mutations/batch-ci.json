@@ -1468,16 +1468,16 @@
     ]
   },
   {
-    "name": "T7: the refresh asks the gate again and stops when refused",
+    "name": "T7 / backlog #836: the refresh asks again while still holding land's own reservation, and is refused by it",
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    _git(run, root, \"push\", \"-q\", \"origin\", f\"{c}:refs/heads/{v['headRefName']}\")\n",
-        "    if not _ask(run, root, out, \"batch\", \"--holder\", \"batch-ci-refresh\")[0]:\n        return 1\n    _git(run, root, \"push\", \"-q\", \"origin\", f\"{c}:refs/heads/{v['headRefName']}\")\n"
+        "            _give_up(run, root, rid)  ",
+        "            pass  "
       ]
     ],
     "expect": [
-      "T7 row 6: an admitted land is not asked again at its refresh: one ask, the refresh push, then one --bind of the ask's id to that member's branch and the pushed sha, and no release"
+      "⛔ backlog #836: the refresh push goes out under ONE reservation, taken just before it, whether land's first one expired during check-merge-ready or was about to; it is then bound to the pushed run, with no warning"
     ]
   },
   {
@@ -1490,7 +1490,7 @@
       ]
     ],
     "expect": [
-      "T7 row 6: an admitted land is not asked again at its refresh: one ask, the refresh push, then one --bind of the ask's id to that member's branch and the pushed sha, and no release"
+      "T7 row 6: a land's refresh renews its reservation once: ask, release of that id, ask, the refresh push, then one --bind of the SECOND id to that member's branch and the pushed sha, and no other release"
     ]
   },
   {
@@ -1516,7 +1516,7 @@
       ]
     ],
     "expect": [
-      "T7 row 6: an admitted land is not asked again at its refresh: one ask, the refresh push, then one --bind of the ask's id to that member's branch and the pushed sha, and no release"
+      "T7 row 6: a land's refresh renews its reservation once: ask, release of that id, ask, the refresh push, then one --bind of the SECOND id to that member's branch and the pushed sha, and no other release"
     ]
   },
   {
@@ -1693,8 +1693,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n",
-        "            pass   # crash or a Ctrl-C alike); the failure stands\n"
+        "        if rid and not left:",
+        "        if rid and not left and not isinstance(sys.exc_info()[1], CannotRun):"
       ]
     ],
     "expect": [
@@ -1732,16 +1732,155 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    finally:                                        # R1-CL-M1, R3-CL-L1",
-        "    except CannotRun:                               # R1-CL-M1, R3-CL-L1"
-      ],
-      [
-        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n",
-        "            _settle(run, root, out, \"--release\", rid)   # crash or a Ctrl-C alike); the failure stands\n        raise\n"
+        "        if rid and not left:                        # the reservation goes now, not at its expiry (a CANNOT RUN, a",
+        "        if rid and not left and isinstance(sys.exc_info()[1], CannotRun):                        # the reservation goes now, not at its expiry (a CANNOT RUN, a"
       ]
     ],
     "expect": [
       "T7 fold R3-CL-L1: a batch push that RAISES a non-CannotRun error (OSError) after an admit releases the id the ask printed exactly once, binds nothing, and the error propagates"
+    ]
+  },
+  {
+    "name": "backlog #837: a FAILED batch push (CannotRun) leaves its local branch behind",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if not left:                                # backlog #837",
+        "        if not left and not isinstance(sys.exc_info()[1], CannotRun):                                # backlog #837"
+      ]
+    ],
+    "expect": [
+      "backlog #837: a batch push that FAILS (CANNOT RUN) deletes the local branch this run made, and no other batch branch"
+    ]
+  },
+  {
+    "name": "backlog #837: a batch push that crashed leaves its local branch behind",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if not left:                                # backlog #837: nor is the local branch kept.",
+        "        if not left and isinstance(sys.exc_info()[1], CannotRun):                                # backlog #837: nor is the local branch kept."
+      ]
+    ],
+    "expect": [
+      "backlog #837: a batch push that RAISES a non-CannotRun error deletes the local branch this run made too"
+    ]
+  },
+  {
+    "name": "backlog #837: a batch push that succeeded loses its local branch",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        if not left:                                # backlog #837: nor",
+        "        if True:                                    # backlog #837: nor"
+      ]
+    ],
+    "expect": [
+      "backlog #837: a batch push that SUCCEEDS keeps its local branch"
+    ]
+  },
+  {
+    "name": "backlog #837: a failed batch push deletes every batch branch here",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            run([\"git\", \"branch\", \"-D\", branch], root)  # plan refused",
+        "            run([\"bash\", \"-c\", \"git branch -D $(git for-each-ref --format='%(refname:short)' refs/heads/batch)\"], root)  # plan refused"
+      ]
+    ],
+    "expect": [
+      "backlog #837: a batch push that FAILS (CANNOT RUN) deletes the local branch this run made, and no other batch branch"
+    ]
+  },
+  {
+    "name": "backlog #836: the refresh push goes out on land's first reservation, never renewed",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if not renew(n):                                # backlog #836: land's admission may have expired by now\n        return 1\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #836: the refresh push goes out under ONE reservation, taken just before it, whether land's first one expired during check-merge-ready or was about to; it is then bound to the pushed run, with no warning"
+    ]
+  },
+  {
+    "name": "backlog #836: the refresh is pushed although the renewal was refused",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        return 1\n    _git(run, root, \"push\", \"-q\", \"origin\", f\"{c}:refs",
+        "        pass\n    _git(run, root, \"push\", \"-q\", \"origin\", f\"{c}:refs"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #836: another session that took the slot during check-merge-ready is respected: nothing is pushed, land STOPS, and only the other's reservation is left"
+    ]
+  },
+  {
+    "name": "backlog #836: a refused renewal says nothing was merged",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "f\"batch-ci-land:{branch}\",\n                       rest=f\"PR #{n}'s refresh was not pushed; a member that landed stays landed.",
+        "f\"batch-ci-land:{branch}\",\n                       rest=f\"PR #{n}'s refresh was not pushed, nothing merged."
+      ]
+    ],
+    "expect": [
+      "backlog #836: ...and that STOP says what is true mid-landing: this refresh was not pushed and what landed stays landed, never `nothing merged`"
+    ]
+  },
+  {
+    "name": "backlog #836: the renewed id is not the one land's exit releases",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        ok, rid = _ask(run, root, out, \"land\"",
+        "        ok, _ = _ask(run, root, out, \"land\""
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #836: a refresh push that FAILS after the renewal leaves no reservation held (CANNOT RUN, rc 2)"
+    ]
+  },
+  {
+    "name": "backlog #836: a reservation that already ended stops the renewal",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if r.returncode and not (r.returncode == 1 and GATE_GONE in said):",
+        "    if r.returncode:"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #836: the refresh push goes out under ONE reservation, taken just before it, whether land's first one expired during check-merge-ready or was about to; it is then bound to the pushed run, with no warning"
+    ]
+  },
+  {
+    "name": "backlog #836: a release that cannot run is taken as released",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "(r.returncode == 1 and GATE_GONE in said)",
+        "True"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #836: a renewal whose release CANNOT RUN pushes nothing (rc 2), and land's exit releases the reservation it still holds"
+    ]
+  },
+  {
+    "name": "backlog #836: the old id is forgotten before its release is known",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _give_up(run, root, rid)                # raises with `rid` kept, so land's exit releases it again\n            rid = None\n",
+        "            old, rid = rid, None\n            _give_up(run, root, old)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #836: a renewal whose release CANNOT RUN pushes nothing (rc 2), and land's exit releases the reservation it still holds"
     ]
   }
 ]
