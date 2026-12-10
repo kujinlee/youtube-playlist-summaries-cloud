@@ -1895,12 +1895,12 @@
     ]
   },
   {
-    "name": "redesign: X2-M1: a local branch of the batch's name is sent in place of the id the gate was asked about",
+    "name": "redesign: X2-M1: the batch is sent by a local name, resolved after the gate was asked about the id",
     "file": "scripts/batch-ci.py",
     "edits": [
       [
         "f\"{tip}:refs/heads/{branch}\"",
-        "(run([\"git\", \"rev-parse\", \"-q\", \"--verify\", f\"refs/heads/{branch}\"], root).stdout.strip() or tip) + f\":refs/heads/{branch}\""
+        "(run([\"git\", \"branch\", branch, tip], root) and f\"refs/heads/{branch}\") + f\":refs/heads/{branch}\""
       ]
     ],
     "expect": [
