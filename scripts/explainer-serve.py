@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 507 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 508 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -3715,40 +3715,43 @@ def after_fork(pid: int, token: str) -> int:
     return 1
 
 
-def reap_child(pid: int) -> None:
+def reap_child(pid: int, *, kill=os.kill, waitpid=os.waitpid, sleep=time.sleep) -> None:
     """SIGTERM our own child and wait for it (bounded), SIGKILL if it will not go. Raises nothing of its own; ANY
     exception during the wait still ends the child — SIGKILL and a blocking wait — before it propagates (backlog
     #888 r2 X-L2: another handler's raise, or an explicit one; the SIGINT is deferred by both callers — `claim_child`
     inside `fork_claimed`'s deferral, `after_fork`'s failure tail inside its own, r1 X-H1). Safe to signal: the pid is
-    our UNREAPED child, so no other process can hold it. Bounded: 2 s for the SIGTERM, then SIGKILL and its wait."""
+    our UNREAPED child, so no other process can hold it. Bounded: 2 s for the SIGTERM, then SIGKILL and its wait.
+    `kill`, `waitpid` and `sleep` are its three system calls, bound to the real ones when the function is defined
+    (backlog #888 Phase 6, the test seam): every caller passes `pid` only, and the self-test drives its logic on a
+    model child (`_ModelChild`) instead of a real process, a fixed sleep and a swapped module-global `time`/`os`."""
     try:
         try:
-            os.kill(pid, signal.SIGTERM)
+            kill(pid, signal.SIGTERM)
         except OSError:
             pass
         for _ in range(40):
             try:
-                done, _st = os.waitpid(pid, os.WNOHANG)
+                done, _st = waitpid(pid, os.WNOHANG)
             except ChildProcessError:
                 return
             if done:
                 return
-            time.sleep(0.05)
+            sleep(0.05)
     except BaseException:
         # #863 r3: the exception may land after `waitpid` reaped the child but before `return` — then the pid is free
         # and may be reused. Ask first: 0 = still our unreaped child (safe to signal); the pid or ECHILD = reaped.
         try:
-            unreaped = os.waitpid(pid, os.WNOHANG)[0] == 0
+            unreaped = waitpid(pid, os.WNOHANG)[0] == 0
         except ChildProcessError:
             unreaped = False
         if unreaped:
             with contextlib.suppress(OSError, ChildProcessError):
-                os.kill(pid, signal.SIGKILL)
-                os.waitpid(pid, 0)
+                kill(pid, signal.SIGKILL)
+                waitpid(pid, 0)
         raise
     try:
-        os.kill(pid, signal.SIGKILL)
-        os.waitpid(pid, 0)
+        kill(pid, signal.SIGKILL)
+        waitpid(pid, 0)
     except (OSError, ChildProcessError):
         pass
 
@@ -9107,7 +9110,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
         # grace is READ. ⟳ r2 X-M1: read from the timeout `end_shards` hands its wait, not from a wall clock (a 1 s
         # ceiling on a real 0.1 s grace false-reds on a descheduled runner): a stand-in shard that never exits records
         # that timeout — at most the grace, so 0.1 s for a 0.1 s grace and more than 1 s for a 30 s one — and must be
-        # SIGINTed first, then killed. The real pair's 1.0 s is a floor (the wait spans the grace), 10 s a loose ceiling.
+        # SIGINTed first, then killed. ⟳ #888 Phase 6: the real pair's wall-clock element (`1.0 <= took < 10`) is gone —
+        # the grace is read from the stand-ins, and the hard shard's -SIGKILL proves it was killed, not waited out.
         class _StuckShard:
             def __init__(self):
                 self.timeouts, self.signals, self.killed = [], [], False
@@ -9137,22 +9141,19 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                      "import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\n"
                                      "print('up', flush=True)\ntime.sleep(60)\n"])
                 try:
-                    t0 = time.monotonic()
                     end_shards([soft, hard], 1.0)
-                    took = time.monotonic() - t0
                     brief, long_ = _StuckShard(), _StuckShard()
                     end_shards([brief], 0.1)
                     end_shards([long_], 30.0)
                     read = all(s.signals == [signal.SIGINT] and s.killed and len(s.timeouts) == 1
                                for s in (brief, long_)) and \
                         0 <= brief.timeouts[0] <= 0.1 and 1.0 < long_.timeouts[0] <= 30.0
-                    return (mark.exists(), soft.returncode is not None, hard.returncode == -signal.SIGKILL,
-                            1.0 <= took < 10, read)
+                    return mark.exists(), soft.returncode is not None, hard.returncode == -signal.SIGKILL, read
                 finally:
                     _kill(soft)
                     _kill(hard)
         case("#863 P6-1 end_shards interrupts a shard so it unwinds, and kills one that ignores the interrupt",
-             lambda: _equal_or_say(_end_shards_interrupts(), (True, True, True, True, True)))
+             lambda: _equal_or_say(_end_shards_interrupts(), (True, True, True, True)))
 
         # ── backlog #863 Phase 6: the claim is ONE JSON line {pid, token, stamp}; a missing claim is None, and one that
         # is there but malformed (an empty token or stamp included) RAISES. Written O_EXCL: a second write is refused.
@@ -9213,102 +9214,126 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#863 r1 H3 claim_child: a claimed child runs on; a refused or interrupted claim reaps its child",
              lambda: _equal_or_say(_claim_child_paths(), [(None, True, True), ("refused", False), ("interrupted", False)]))
 
-        # ── backlog #888 r2 (X-L2): reap_child cleans up after ANY exception in its SIGTERM wait, not only the SIGINT its
-        # callers defer — another signal handler's raise, or an explicit one. A child that ignores SIGTERM, and a
-        # `time.sleep` that raises RuntimeError on the first poll: the error propagates, and the child was SIGKILLed and
-        # waited for first (ECHILD: nothing left to reap).
-        def _reap_raises_mid_wait():
-            child = subprocess.Popen(["sh", "-c", 'trap "" TERM; exec sleep 30'])
-            time.sleep(0.3)      # let the shell install its ignore before the reap's SIGTERM
-            real_time = globals()["time"]
+        # ── backlog #888 Phase 6 (the test seam): `reap_child`'s logic is driven on a MODEL child through its three
+        # injected system calls — no process, no sleep, no swapped module-global `time` or `os` (which every thread,
+        # the shard watchdog included, reads). States: alive -> zombie (on SIGKILL, or SIGTERM unless it ignores it)
+        # -> reaped (on the `waitpid` that collects it). A signal to a reaped child is a STRAY (the pid is free, and may
+        # be a stranger's); a blocking `waitpid` on a live child would hang, so it raises `_ModelHang` instead; every
+        # `sleep` records its argument. Each model has its OWN pid, above any pid_max (so a call that escaped the seam
+        # signals no one): a `kill` naming another pid is a stray, and a `waitpid` on one raises ECHILD, as the kernel
+        # does for a pid that is not our child.
+        # A case about what the KERNEL does keeps a real process (the X-H1 probe witnesses the real defaults).
+        class _ModelHang(Exception):
+            pass
 
-            class _SleepRaises:
-                def __getattr__(self, name):
-                    return getattr(real_time, name)
+        class _ModelChild:
+            made = [0]
 
-                def sleep(self, secs):
+            def __init__(self, ignores_term=False, sleep_raises=False, raise_after_reap=False):
+                self.ignores_term, self.sleep_raises, self.raise_after_reap = ignores_term, sleep_raises, raise_after_reap
+                self.state, self.signals, self.strays, self.sleeps = "alive", [], [], []
+                _ModelChild.made[0] += 1
+                self.pid = 2 ** 30 + _ModelChild.made[0]
+
+            def kill(self, pid, sig):
+                if pid != self.pid:
+                    self.strays.append(("pid", pid, sig))
+                    return
+                if self.state == "reaped":
+                    self.strays.append(sig)
+                    return
+                self.signals.append(sig)
+                if sig == signal.SIGKILL or (sig == signal.SIGTERM and not self.ignores_term):
+                    self.state = "zombie"
+
+            def waitpid(self, pid, flags):
+                if pid != self.pid or self.state == "reaped":
+                    raise ChildProcessError("No child processes (ECHILD)")
+                if self.state == "alive":
+                    if flags & os.WNOHANG:
+                        return 0, 0
+                    raise _ModelHang("a blocking waitpid on a live child")
+                self.state = "reaped"
+                if self.raise_after_reap:
+                    raise KeyboardInterrupt
+                return pid, 0
+
+            def sleep(self, secs):
+                self.sleeps.append(secs)
+                if self.sleep_raises:
                     raise RuntimeError("another handler raised")
-            globals()["time"] = _SleepRaises()
+
+        def _drive_reap(child):
             try:
-                try:
-                    reap_child(child.pid)
-                    how = "returned"
-                except RuntimeError:
-                    how = "raised"
-            finally:
-                globals()["time"] = real_time
-            try:
-                state = "alive" if os.waitpid(child.pid, os.WNOHANG)[0] == 0 else "exited"
-            except ChildProcessError:
-                state = "reaped"
-            if state != "reaped":
-                with contextlib.suppress(OSError, ChildProcessError):
-                    os.kill(child.pid, signal.SIGKILL)
-                    os.waitpid(child.pid, 0)
-            child.returncode = 0      # reaped above or by reap_child: Popen must not wait on a freed pid
-            return how, state
+                reap_child(child.pid, kill=child.kill, waitpid=child.waitpid, sleep=child.sleep)
+                return "returned"
+            except KeyboardInterrupt:
+                return "interrupted"
+            except RuntimeError:
+                return "raised"
+            except _ModelHang:
+                return "hung"
+
+        # ── backlog #888 r2 (X-L2): reap_child cleans up after ANY exception in its SIGTERM wait, not only the SIGINT its
+        # callers defer — another signal handler's raise, or an explicit one. ⟳ Phase 6: on the model — a child that
+        # ignores SIGTERM, and a `sleep` that raises RuntimeError on the first poll. FAILS IF the error does not
+        # propagate, the child is not SIGKILLed and reaped first, or a signal is sent after the reap.
+        def _reap_raises_mid_wait():
+            child = _ModelChild(ignores_term=True, sleep_raises=True)
+            how = _drive_reap(child)
+            return how, child.state, child.signals, child.strays
         case("#888 r2 X-L2 reap_child: a non-SIGINT exception during the SIGTERM wait still SIGKILLs and reaps the child, "
-             "then propagates", lambda: _equal_or_say(_reap_raises_mid_wait(), ("raised", "reaped")))
+             "then propagates", lambda: _equal_or_say(_reap_raises_mid_wait(),
+                                                      ("raised", "reaped", [signal.SIGTERM, signal.SIGKILL], [])))
 
         # ── #863 r3, restored by #888 r2 (X-L2) with reap_child's own cleanup: an interrupt that lands AFTER `waitpid`
-        # reaped the child (before `return`) signals nothing — the pid is free then. `os` is replaced by a recorder for
-        # the call, so no real pid can be signalled.
+        # reaped the child (before `return`) signals nothing — the pid is free then. ⟳ Phase 6: on the model — its
+        # `waitpid` reaps, then raises KeyboardInterrupt. The control: uninterrupted, the same child is reaped and the
+        # call returns. FAILS IF any signal is sent to the model child after it was reaped.
         def _reap_interrupted_after_reap():
-            child = subprocess.Popen(["true"])
-            _wait_until(lambda: os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None)
-            real_os, kills, reaped = globals()["os"], [], []
-
-            class _OsReapsThenRaises:
-                def __getattr__(self, name):
-                    return getattr(real_os, name)
-
-                def kill(self, pid, sig):      # recorded, never sent; only what comes AFTER the reap is the defect
-                    if reaped:
-                        kills.append(sig)
-
-                def waitpid(self, pid, flags):
-                    got = real_os.waitpid(pid, flags)
-                    if got[0] and not reaped:
-                        reaped.append(pid)
-                        raise KeyboardInterrupt
-                    return got
-            globals()["os"] = _OsReapsThenRaises()
-            try:
-                try:
-                    reap_child(child.pid)
-                    how = "returned"
-                except KeyboardInterrupt:
-                    how = "interrupted"
-            finally:
-                globals()["os"] = real_os
-            plain = subprocess.Popen(["true"])      # the control: uninterrupted, it reaps an exited child
-            reap_child(plain.pid)
-            try:
-                os.waitpid(plain.pid, os.WNOHANG)
-                plain_reaped = False
-            except ChildProcessError:
-                plain_reaped = True
-            return how, kills, plain_reaped
+            hit, plain = _ModelChild(raise_after_reap=True), _ModelChild()
+            return _drive_reap(hit), hit.strays, (_drive_reap(plain), plain.state, plain.strays)
         case("#863 r3 reap_child interrupted just after it reaped the child sends no SIGKILL to the freed pid",
-             lambda: _equal_or_say(_reap_interrupted_after_reap(), ("interrupted", [], True)))
+             lambda: _equal_or_say(_reap_interrupted_after_reap(), ("interrupted", [], ("returned", "reaped", []))))
+
+        # ── backlog #888 Phase 6: the 2 s bound of reap_child's SIGTERM wait, read as the SUM of the sleeps it asks for —
+        # not a clock. A child that ignores SIGTERM: polled for 2 s in all, then SIGKILLed and reaped. FAILS IF the
+        # sleeps do not sum to 2.0 s, the signals are not SIGTERM then SIGKILL, or the child is not reaped.
+        def _reap_bound():
+            child = _ModelChild(ignores_term=True)
+            how = _drive_reap(child)
+            return how, round(sum(child.sleeps), 6), child.signals, child.state, child.strays
+        case("#888 Phase 6 reap_child on a child that ignores SIGTERM polls for 2 s in all, then SIGKILLs and reaps it",
+             lambda: _equal_or_say(_reap_bound(), ("returned", 2.0, [signal.SIGTERM, signal.SIGKILL], "reaped", [])))
 
         # ── backlog #888 (the review's E2, P6-871-1): a process-directed SIGINT that arrives between the fork and the
         # claim is deferred until the claim is written, so the child is claimed and runs on, and the interrupt still
         # arrives after. Twice: in a world of ONE thread, and with a SECOND thread alive — a shard always has one (its
         # watchdog), and a mask on the main thread did not hold there. In a CHILD PROCESS, so this shard's own signal
-        # state is never touched. The interrupt is sent at `claim_child`'s entry, before its `try`.
-        _FORK_CLAIMED_PROBE = ("import json, os, signal, sys, threading, time, importlib.util\n"
+        # state is never touched. The interrupt is sent at `claim_child`'s entry, before its `try`. ⟳ #888 Phase 6: no
+        # fixed sleep. `Thread.start()` returns once the thread runs (the 0.1 s went); after the send the probe waits for
+        # the OBSERVED deferral — `interrupts_deferred` is wrapped to keep the list it yields, and the wait ends when one
+        # is non-empty (a 10 s ceiling, reached only if the signal is lost). With no deferral the KeyboardInterrupt
+        # ends the wait inside `at_entry`, before the claim, as the 0.2 s did.
+        _FORK_CLAIMED_PROBE = ("import contextlib, json, os, signal, sys, threading, time, importlib.util\n"
                                "spec = importlib.util.spec_from_file_location('es_fork_probe', sys.argv[1])\n"
                                "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
                                "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
                                "if sys.argv[3] == 'thread':\n"
                                "    threading.Thread(target=lambda: time.sleep(60), daemon=True).start()\n"
-                               "    time.sleep(0.1)\n"
-                               "real, seen = m.claim_child, {}\n"
+                               "real, seen, held, real_deferred = m.claim_child, {}, [], m.interrupts_deferred\n"
+                               "@contextlib.contextmanager\n"
+                               "def deferred():\n"
+                               "    with real_deferred() as got:\n"
+                               "        held.append(got)\n"
+                               "        yield got\n"
+                               "m.interrupts_deferred = deferred\n"
                                "def at_entry(claim, pid, token):\n"
                                "    seen['pid'] = pid\n"
                                "    os.kill(os.getpid(), signal.SIGINT)\n"
-                               "    time.sleep(0.2)\n"
+                               "    ceiling = time.monotonic() + 10\n"
+                               "    while not any(held) and time.monotonic() < ceiling:\n"
+                               "        time.sleep(0.01)\n"
                                "    return real(claim, pid, token)\n"
                                "m.claim_child = at_entry\n"
                                "try:\n"
@@ -9480,24 +9505,36 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # ── backlog #888 r1 (X-H1, X-H2, X-M3): EVERY deferral site under a REAL SIGINT. A raise from a stub passes
         # through a deferral exactly as without one (E3 and E4 cannot tell them apart), so each case here SENDS the
-        # signal — `os.kill(os.getpid(), SIGINT)` from a wrapper around the call the guarded section makes, then a 0.2 s
-        # sleep — and without the deferral the KeyboardInterrupt lands in that wrapper, before the step's real work.
+        # signal — `os.kill(os.getpid(), SIGINT)` from a wrapper around the call the guarded section makes, then a wait
+        # for the OBSERVED deferral (⟳ #888 Phase 6, was a fixed 0.2 s sleep): `interrupts_deferred` is wrapped to keep
+        # the list each deferral yields, and the wait ends when one is non-empty, under a 10 s ceiling reached only if
+        # the signal is lost — and without the deferral the KeyboardInterrupt lands in that wait, before the step's
+        # real work.
         # Each runs in a CHILD PROCESS (E2's pattern), so this shard's own handler is never touched and the signal
         # reaches that process alone; its root is a temp dir and its port a free ephemeral one, never 7391. Every
         # process a probe starts is its own child, and the probe ends and waits for any still running before it exits.
         # `state`: "reaped" — exited and waited for by the code under test; "exited" — dead, not waited for; "alive".
-        _DEFERRAL_PROBE = ("import json, os, pathlib, signal, subprocess, sys, time, importlib.util\n"
+        _DEFERRAL_PROBE = ("import contextlib, json, os, pathlib, signal, subprocess, sys, time, importlib.util\n"
                            "spec = importlib.util.spec_from_file_location('es_deferral_probe', sys.argv[1])\n"
                            "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
                            "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
                            "mode, tmp, kids = sys.argv[2], pathlib.Path(sys.argv[3]), []\n"
+                           "held, real_deferred = [], m.interrupts_deferred\n"
+                           "@contextlib.contextmanager\n"
+                           "def deferred():\n"
+                           "    with real_deferred() as got:\n"
+                           "        held.append(got)\n"
+                           "        yield got\n"
+                           "m.interrupts_deferred = deferred\n"
                            "def poke(fn):\n"
                            "    calls = [0]\n"
                            "    def at_entry(*a, **k):\n"
                            "        calls[0] += 1\n"
                            "        if calls[0] == 1:\n"
                            "            os.kill(os.getpid(), signal.SIGINT)\n"
-                           "            time.sleep(0.2)\n"
+                           "            ceiling = time.monotonic() + 10\n"
+                           "            while not any(held) and time.monotonic() < ceiling:\n"
+                           "                time.sleep(0.01)\n"
                            "        return fn(*a, **k)\n"
                            "    return at_entry\n"
                            "def spawn(ignore=None, cls=subprocess.Popen, **kw):\n"
@@ -9533,9 +9570,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
                            "            send_signal = poke(subprocess.Popen.send_signal)\n"
                            "        shard, root = spawn(signal.SIGINT, Shard), tmp / 'claims'\n"
                            "        root.mkdir()\n"
-                           "        began = time.monotonic()\n"
                            "        hit = run(lambda: m.end_run([shard], 0.5, str(root), []))\n"
-                           "        out = [hit, state(shard), root.exists(), time.monotonic() - began < 20.0]\n"
+                           "        out = [hit, state(shard), root.exists(), shard.returncode == -signal.SIGKILL]\n"
                            "    elif mode == 'sweep':\n"
                            "        root, servers = tmp / 'claims', [spawn(start_new_session=True) for _ in (1, 2)]\n"
                            "        for n, p in enumerate(servers, 1):\n"
@@ -9580,9 +9616,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#888 r1 X-H1 after_fork's reap of a timed-out child that ignores SIGTERM, under a REAL SIGINT: the child "
              "is SIGKILLed and waited for, and the interrupt still arrives",
              lambda: _equal_or_say(_deferral_probe("after_fork"), [True, "reaped"]))
-        # ⟳ r2 X-M1: "bounded" is under 20 s, not 3 s — a wall-clock ceiling near the 0.5 s grace false-reds on a
-        # descheduled runner. 20 s is below the stuck shard's own 30 s sleep, so a wait for it to exit by itself is
-        # still caught; the kill is proven by `state`, not by the clock.
+        # ⟳ r2 X-M1, then #888 Phase 6: "bounded" is no longer a clock (it was under 20 s) — the shard's return code is
+        # -SIGKILL, so `end_shards` killed it past its grace; a wait for it to exit by itself ends with 0 (its `sleep 30`
+        # runs out), and a shard not waited for has no return code. FAILS IF the interrupt does not arrive, the shard is
+        # not waited for, it ended any way but that SIGKILL, or the root remains.
         case("#888 r1 X-H2 end_shards under a REAL SIGINT: a shard that ignores SIGINT is still killed and waited for "
              "past its grace, the empty root goes, the wait stays bounded, and the interrupt still arrives",
              lambda: _equal_or_say(_deferral_probe("end_shards"), [True, "reaped", False, True]))

@@ -37,3 +37,13 @@ wall clock and patch the module-global `time`; a seam that injects the sleep/clo
 dissolve the class rather than patch one instance. So CL-L1/CL-L2 are NOT folded as patches: a Phase 6 design review
 of the `real-sigint-cases` test seam is CONVENED, and its outcome decides the fix. The production teardown is not in
 question (no production finding since r2).
+
+## Correction from the Phase 6 review (appended 2026-12-09; the dispositions above are unchanged)
+
+The Phase 6 review (`docs/reviews/architecture-review-2026-12-09-fix-888-sigint-seam.md`, *One correction to the
+convening record*) corrects CL-L2's "adds a second instance": this branch deleted master's `_SleepInterrupted`, and the
+r2 fold added `_SleepRaises`, so at `b49c0164` the branch had one module-global `time` swap and one `os` swap
+(`_OsReapsThenRaises`) — the same exposure as master's, not a larger one. It did not change the verdict. The redesign
+that review proposed (`reap_child(pid, *, kill=os.kill, waitpid=os.waitpid, sleep=time.sleep)`, its cases driven on a
+model child, the probes waiting on the observed deferral) removed both swaps from the component; the same class
+outside the component is filed as backlog #900.
