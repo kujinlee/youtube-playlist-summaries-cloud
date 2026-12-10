@@ -987,6 +987,10 @@ jobs:
         # backlog #360 step cap: max 159 s over 159 verify jobs 2026-11-27..12-03; max(2x, max + 3 min) = 339 s -> 6 min.
         timeout-minutes: 6
         run: python3 scripts/check-shipping-sets.py --self-test
+      # Explain-plugin wave 2, plan Task 4 (pin W-2): the spend-log checker's suite. CI has no transcripts, so this
+      # step is the suite only; the checker itself runs on the owner's machine, where the transcripts are.
+      - name: check-spend-log self-test
+        run: python3 scripts/check-spend-log.py --self-test
       # Explain-plugin wave 1 (backlog #762, plan Task 1): every measured target is a named, re-runnable case. The
       # ratchet: a target that is MET but not in --require exits 1, so --require grows as each slice lands.
       - name: check-explain-wave1 self-test

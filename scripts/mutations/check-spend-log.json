@@ -1,0 +1,90 @@
+[
+  {
+    "name": "behaviour 5: a reconstructed line with no typed Start and End is graded without a refusal",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "                          errors=errors + [f\"{where}: reconstructed ({why}) and has no typed Start and End\"])",
+        "                          errors=errors)"
+      ]
+    ],
+    "expect": "a reconstructed line with no typed Start and End is refused (rc 1)"
+  },
+  {
+    "name": "behaviour 6: two lines citing one id pass — the duplicate check is dropped",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    errors = duplicates(runs) + [e for g in graded for e in g.errors]",
+        "    errors = [e for g in graded for e in g.errors]"
+      ]
+    ],
+    "expect": "two lines citing one id are refused (rc 1)"
+  },
+  {
+    "name": "behaviour 7: an agent id matching two transcript files is measured from the first of them",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if len(paths) > 1:\n",
+        "    if len(paths) > 1 and False:\n"
+      ]
+    ],
+    "expect": "an agent id matching two transcript files is refused (rc 1) and not measured"
+  },
+  {
+    "name": "behaviour 8: an unreadable transcript folder or verdicts directory is graded over, not CANNOT RUN",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        if not _readable_dir(d):",
+        "        if False:"
+      ]
+    ],
+    "expect": "a missing transcript folder or verdicts directory is CANNOT RUN (rc 2)"
+  },
+  {
+    "name": "behaviour 9: a section that holds no run line exits 0 with nothing graded",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if not runs:\n        print(f\"CANNOT RUN: `## {section}` holds no run line",
+        "    if False:\n        print(f\"CANNOT RUN: `## {section}` holds no run line"
+      ]
+    ],
+    "expect": "an absent section, or one with no run line, is CANNOT RUN (rc 2)"
+  },
+  {
+    "name": "behaviour 9: an absent section reads as an empty one — the refusal does not name the absence",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    raise CannotRun(f\"section `## {section}` is absent from the spend log\")",
+        "    return 0, []"
+      ]
+    ],
+    "expect": "an absent section, or one with no run line, is CANNOT RUN (rc 2)"
+  },
+  {
+    "name": "behaviour 11: the unlisted listing changes the exit code",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    return 1 if errors else 0\n\n\ndef main",
+        "    return 1 if errors or listing else 0\n\n\ndef main"
+      ]
+    ],
+    "expect": "an uncited run inside the window is listed with its description and span; the rc is unchanged"
+  },
+  {
+    "name": "behaviour 12: an End before its Start is accepted",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if b < a:\n        raise ValueError(f\"End {run.end!r} precedes Start {run.start!r}\")",
+        "    if False:\n        raise ValueError(f\"End {run.end!r} precedes Start {run.start!r}\")"
+      ]
+    ],
+    "expect": "an End before its Start, or an unparsable time, is refused (rc 1) naming the line"
+  }
+]

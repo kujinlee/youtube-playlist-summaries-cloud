@@ -3559,7 +3559,13 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-09 land-1208b: 398 -> 400, +2 from backlog #851 (fix-851-ask-recompose): `goal-tree.py` ->
         # `ask_answerer.py` (its new import) and `goal-tree.py` -> `goal-tree.py` (it names itself in
         # `regenerated_mark('goal-tree.py')`, which the reader counts as a reference). Lost: 0.
-        pinned = (400, "ac7f199cd1216399")
+        # ⟳ 2026-12-09 explain wave 2 (branch explain-w2-spend-checker, stacked on explain-w2-pt): 400 + 3 = 403 /
+        # 5cf332ed298596a7, measured with the new script tracked. Gained, named by this case's diagnostic against the
+        # merge base with origin/master: `check-selftest-counts.py` -> `check-spend-log.py` (Task 4, its pinned count),
+        # `check-spend-log.py` -> `fixture_git.py` (its self-test's isolation) and `codex-review.py` ->
+        # `record-review-verdict.py` (Task 3's P-T regression case loads it; Task 3's branch did not move this pin).
+        # Lost: 0.
+        pinned = (403, "5cf332ed298596a7")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

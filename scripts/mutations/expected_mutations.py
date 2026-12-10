@@ -2848,6 +2848,9 @@ EXPECTED_MUTATIONS = {
     # entry (a fake printed line) is retired — nothing reads printed lines any more — and two are added: `hook_cases`
     # returning nothing (the `CASES[1:]` clause), and the drive of `main` skipped (the `None` default; r3 M1).
     "scripts/check-regen-features-hook.py": 5,
+    # ⟳ 2026-12-09 explain wave 2, plan Task 4: pinned in the commit that creates it (8) — one refusal removed each for
+    # behaviours 5, 6, 7, 8, 9 (no run line; absent section) and 12, and the unlisted listing made to change the rc (11).
+    "scripts/check-spend-log.py": 8,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
