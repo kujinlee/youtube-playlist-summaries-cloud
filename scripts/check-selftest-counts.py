@@ -53,7 +53,7 @@ FAILS IF
   * a pinned script no longer declares a count, or an unpinned script starts to;
   * a child suite exits non-zero (its own cases are red — the count means nothing);
   * a child prints no parseable `N/M … passed` line  -> exit 2, CANNOT RUN, never a pass;
-  * a child times out (its whole process group is killed), is killed by a signal even after
+  * a child times out (its whole process group is killed, or the line says a process in it refused), is killed by a signal even after
     printing a passing count, or the check of one crashes inside the pool -> exit 2, CANNOT RUN;
     the red suites are still printed alongside;
   * a package in `NODE_PACKAGES` is missing from `node_modules` (a fresh worktree, an empty or partial
@@ -111,7 +111,7 @@ Usage:
     python3 scripts/check-selftest-counts.py --changed --base <ref>
     python3 scripts/check-selftest-counts.py --only check-run-hook.py fixture_git.py
     python3 scripts/check-selftest-counts.py --jobs 1                # serially
-    python3 scripts/check-selftest-counts.py --self-test  # 87 cases
+    python3 scripts/check-selftest-counts.py --self-test  # 97 cases
 """
 from __future__ import annotations
 
@@ -498,6 +498,10 @@ def population_errors(found: set[str], pinned: frozenset[str]) -> list[str]:
     return out
 
 
+class LeftRunning(subprocess.TimeoutExpired):
+    """A suite that timed out, and whose process group could not be shown to be gone (backlog #917)."""
+
+
 def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
                   grace: float = 2.0) -> tuple[int, str]:
     """`script --self-test` in its OWN session, so a timeout reaches every process it started.
@@ -512,29 +516,51 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
                             start_new_session=True)
     try:
         out, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        kill_group(proc, grace)
+    except subprocess.TimeoutExpired as exc:
+        if not kill_group(proc, grace):
+            raise LeftRunning(exc.cmd, exc.timeout) from exc
         raise
     return proc.returncode, out + err
 
 
-def kill_group(proc: subprocess.Popen, grace: float) -> None:
-    """SIGTERM to `proc`'s process group, SIGKILL to it after `grace`, then reap `proc`.
+def kill_group(proc: subprocess.Popen, grace: float) -> bool:
+    """SIGTERM to `proc`'s process group, SIGKILL to it after `grace`, then reap `proc`. False: a process may be left.
 
     The leader is NOT reaped until after the SIGKILL, so the group id cannot be reused by an
-    unrelated process in between."""
+    unrelated process in between.
+
+    ⚠ A REFUSED SIGNAL HAS TWO MEANINGS (backlog #917). macOS refuses (`PermissionError`) a signal to a group whose
+    members have all exited and are not yet reaped, SIGTERM included; both systems refuse one to living processes of
+    another user. So a refusal decides nothing: the group is asked again, with signal 0, once `proc` is reaped.
+    Only "no such group", or a SIGKILL it accepted with no refusal since, is True."""
+    killed = False
     for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(proc.pid, sig)
+            killed = sig == signal.SIGKILL
         except ProcessLookupError:
             break
+        except PermissionError:
+            pass
         if sig == signal.SIGTERM:
             time.sleep(grace)
     try:
         proc.communicate(timeout=grace)
-    except subprocess.TimeoutExpired:   # a pipe held by a process that escaped the group
-        proc.kill()
-        proc.wait()
+    except subprocess.TimeoutExpired:   # a pipe held by a process that escaped the group, or `proc` is alive
+        try:
+            proc.kill()
+            proc.wait()
+        except PermissionError:         # `proc` is another user's now: a wait for it would have no end
+            pass
+    for _ in range(20):                 # a killed orphan is refused too, until the system reaps it
+        try:
+            os.killpg(proc.pid, 0)
+            return killed
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            time.sleep(grace / 20)
+    return False
 
 
 def printed_total(out: str) -> int | None:
@@ -655,6 +681,9 @@ def check_one(script: Path, env: dict[str, str], count_drift, run=None) -> tuple
     name = script.name
     try:
         rc, out = (run or run_self_test)(script, env)
+    except LeftRunning:
+        return ("cannot", f"{name}: --self-test did not finish, and a process in its group refused the kill: it may "
+                          f"still be running. NOT CHECKED.")
     except subprocess.TimeoutExpired:
         return ("cannot", f"{name}: --self-test did not finish. NOT CHECKED.")
     if rc < 0:
@@ -1548,6 +1577,98 @@ def _self_test_body() -> int:
             os.kill(helper, signal.SIGKILL)   # never leave the probe's own helper behind
         check("a TIMED-OUT suite's descendants are killed with it, never left running",
               (timed_out, helper is not None, gone), (True, True, True))
+
+        # ── backlog #917: a group that REFUSES a signal. macOS refuses one to a group of exited, unreaped processes and
+        # Linux accepts it, so the answers are INJECTED: each row is (to SIGTERM, to SIGKILL, to the probes after the
+        # reap, the last repeated), an exception refusing. An accepted signal is really sent, to the suite's own group.
+        refused, no_group = PermissionError(1, "Operation not permitted"), ProcessLookupError(3, "No such process")
+
+        def timed_out_suite(name: str, answers=None, timeout: float = 0.05, grace: float = 0.1):
+            """(the outcome `run_suites` gives a suite that outlives `timeout`, the signals its group was sent)."""
+            real, sent, probes = os.killpg, [], list((answers or (None, None, ()))[2])
+
+            def answering(pgid: int, sig: int) -> None:
+                if sig == 0:
+                    answer = probes.pop(0) if len(probes) > 1 else probes[0]
+                else:
+                    sent.append(sig)
+                    answer = answers[0 if sig == signal.SIGTERM else 1]
+                if answer is not None:
+                    raise answer
+                if sig:
+                    with contextlib.suppress(OSError):      # this platform's own answer is not the one under test
+                        real(pgid, sig)
+            if answers:
+                os.killpg = answering
+            try:
+                return run_suites([name], lambda n: check_one(
+                    root / n, dict(os.environ), cd,
+                    run=lambda s, env: run_self_test(s, env, timeout=timeout, grace=grace)), 1)[0], sent
+            finally:
+                os.killpg = real
+
+        (root / "sleeps.py").write_text("import time\ntime.sleep(60)\n")
+        both = [signal.SIGTERM, signal.SIGKILL]
+        finished_not = ("cannot", "sleeps.py: --self-test did not finish. NOT CHECKED.")
+        for label, answers in (
+                ("it died on SIGTERM (macOS)", (None, refused, [no_group])),
+                ("it had exited before SIGTERM (macOS)", (refused, refused, [no_group])),
+                ("a killed helper is reaped a moment later (macOS)", (None, None, [refused, no_group])),
+                ("a killed helper is never reaped (Linux, no init)", (None, None, [None]))):
+            check(f"⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: {label}",
+                  timed_out_suite("sleeps.py", answers), (finished_not, both))
+        left = ("cannot", "sleeps.py: --self-test did not finish, and a process in its group refused the kill: it may "
+                          "still be running. NOT CHECKED.")
+        for label, answers in (
+                ("the whole group refuses both signals", (refused, refused, [refused])),
+                ("the suite took them, another user's helper is left", (None, None, [refused])),
+                ("SIGKILL was refused and the group still answers", (None, refused, [None]))):
+            check(f"⭐ backlog #917: a process that may be ALIVE is never reported as gone: {label}",
+                  timed_out_suite("sleeps.py", answers), (left, both))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rcs = [report([], [why]) for _, why in (finished_not, left)]
+        check("backlog #917: ...and either way the run exits 2", rcs, [2, 2])
+
+        class Unkillable:
+            """A suite that outlives every signal and refuses a kill of its own: waiting for it would never end."""
+            def __init__(self, pid: int):
+                self.pid, self.waited = pid, False
+
+            def communicate(self, timeout):
+                raise subprocess.TimeoutExpired("x", timeout)
+
+            def kill(self):
+                raise refused
+
+            def wait(self):
+                self.waited = True
+        real, stuck, emptied = os.killpg, Unkillable(2 ** 22 + 1), Unkillable(2 ** 22 + 2)  # no real process has these
+
+        def refusing(pgid: int, sig: int) -> None:
+            raise refused if pgid == stuck.pid else no_group
+        os.killpg = refusing
+        try:
+            gone = [kill_group(stuck, 0.1), kill_group(emptied, 0.05)]     # the second: the same, but no such group
+        except OSError as exc:
+            gone = repr(exc)
+        finally:
+            os.killpg = real
+        check("backlog #917: a suite that itself refuses the kill is not waited for, and is not gone",
+              (gone, stuck.waited, emptied.waited), ([False, True], False, False))
+
+        # The same two macOS shapes with REAL signals (Linux accepts them, and must say the same). The second suite
+        # exits at once and leaves a helper OUTSIDE its group that holds its output open, so it never "finishes".
+        (root / "escapes.py").write_text(
+            "import subprocess, sys\n"
+            "h = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)\n"
+            f"open({str(root / 'escaped.pid')!r}, 'w').write(str(h.pid))\n")
+        real_runs = [timed_out_suite("sleeps.py", timeout=0.3, grace=0.2)[0],
+                     timed_out_suite("escapes.py", timeout=1.0, grace=0.2)[0]]
+        if (root / "escaped.pid").exists():
+            os.kill(int((root / "escaped.pid").read_text()), signal.SIGKILL)    # never leave the probe's helper behind
+        check("⭐ backlog #917: with real signals, a suite that dies on SIGTERM and one that had already exited both "
+              "\"did not finish\"", real_runs,
+              [("cannot", f"{n}: --self-test did not finish. NOT CHECKED.") for n in ("sleeps.py", "escapes.py")])
 
         (root / "dies.py").write_text(
             "import os, signal\nprint('1/1 passed', flush=True)\nos.kill(os.getpid(), signal.SIGKILL)\n")

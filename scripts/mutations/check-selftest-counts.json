@@ -375,8 +375,8 @@
     "file": "scripts/check-selftest-counts.py",
     "edits": [
       [
-        "        kill_group(proc, grace)\n        raise",
-        "        proc.kill()\n        proc.wait()\n        raise"
+        "        if not kill_group(proc, grace):\n",
+        "        if proc.kill() or proc.wait() is None:\n"
       ]
     ],
     "expect": [
@@ -810,6 +810,136 @@
     ],
     "expect": [
       "a suite named TWICE is refused by name before any suite runs (backlog #802 r1)"
+    ]
+  },
+  {
+    "name": "backlog #917: a refused signal escapes, so the check is reported as crashed",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        except PermissionError:\n            pass\n",
+        "        except ArithmeticError:\n            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: it died on SIGTERM (macOS)"
+    ]
+  },
+  {
+    "name": "backlog #917: a refused SIGTERM ends the signalling, so SIGKILL is never sent",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            pass\n        if sig == signal.SIGTERM:\n",
+        "            break\n        if sig == signal.SIGTERM:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: the whole group refuses both signals"
+    ]
+  },
+  {
+    "name": "backlog #917: a group that refuses every probe is read as gone",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            time.sleep(grace / 20)\n    return False\n",
+        "            time.sleep(grace / 20)\n    return True\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: the suite took them, another user's helper is left"
+    ]
+  },
+  {
+    "name": "backlog #917: a group that answers after a refused SIGKILL is read as gone",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            return killed\n",
+        "            return True\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: SIGKILL was refused and the group still answers"
+    ]
+  },
+  {
+    "name": "backlog #917: an accepted SIGTERM counts as the kill",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            killed = sig == signal.SIGKILL\n",
+        "            killed = True\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: SIGKILL was refused and the group still answers"
+    ]
+  },
+  {
+    "name": "backlog #917: a killed helper nobody reaps is read as alive",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            os.killpg(proc.pid, 0)\n            return killed\n",
+        "            os.killpg(proc.pid, 0)\n            return False\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: a killed helper is never reaped (Linux, no init)"
+    ]
+  },
+  {
+    "name": "backlog #917: the group is asked once, so a helper about to be reaped is read as alive",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    for _ in range(20): ",
+        "    for _ in range(1): "
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a timed-out suite \"did not finish\", whatever its group answers: a killed helper is reaped a moment later (macOS)"
+    ]
+  },
+  {
+    "name": "backlog #917: the suite's own refusal of the kill escapes",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "        except PermissionError:         # `proc`",
+        "        except ArithmeticError:         # `proc`"
+      ]
+    ],
+    "expect": [
+      "backlog #917: a suite that itself refuses the kill is not waited for, and is not gone"
+    ]
+  },
+  {
+    "name": "backlog #917: the timeout drops kill_group's answer",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "            raise LeftRunning(exc.cmd, exc.timeout) from exc\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: the whole group refuses both signals"
+    ]
+  },
+  {
+    "name": "backlog #917: the verdict line does not say a process may be left",
+    "file": "scripts/check-selftest-counts.py",
+    "edits": [
+      [
+        "    except LeftRunning:\n",
+        "    except ArithmeticError:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #917: a process that may be ALIVE is never reported as gone: the whole group refuses both signals"
     ]
   }
 ]
