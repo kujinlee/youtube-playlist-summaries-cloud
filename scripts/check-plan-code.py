@@ -4,7 +4,7 @@
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
     python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
-    python3 scripts/check-plan-code.py --self-test          # 649 cases
+    python3 scripts/check-plan-code.py --self-test          # 658 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2436,6 +2436,26 @@ def _ci_level(lines, allowed: frozenset, where: str, why: str) -> list[str]:
     return out
 
 
+# r4 fold (CL4-B1): THE INDENT EACH LEVEL IS READ AT. YAML lets a mapping or a sequence sit at ANY consistent indent,
+# and the reader reads each level at ONE: a level opened at another indent has keys the reader never compares (r4: a
+# `verify` body at 6, carrying `if: false`, read as `[]` while GitHub skipped the job). So each level's FIRST line
+# (not blank, not a comment) must sit at that level's indent, or the level is UNREADABLE — failing closed.
+ANCHORS_INDENTS = {"workflow": 0, "jobs": 2, "job": 4, "step_dash": 6, "step_key": 8}
+
+
+def _ci_opens_at(lines, want: int, where: str) -> list[str]:
+    """PURE. `[]` when the first line of `lines` that is neither blank nor a comment sits at indent `want`; otherwise
+    one UNREADABLE problem naming `where` and both indents. A level with no such line at all is UNREADABLE too."""
+    first = next((ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")), None)
+    if first is None:
+        return [f"UNREADABLE: {where} opens no key line at indent {want}"]
+    ind = len(first) - len(first.lstrip(" "))
+    if ind == want:
+        return []
+    return [f"UNREADABLE: {where} opens at indent {ind}, not {want} (`{first.strip()}`) — the reader reads that "
+            f"level's keys at {want} only, so a key there would never be compared"]
+
+
 def anchors_ci_problems(ci_text: str) -> list[str]:
     """PURE over `ci_text` (the readers are loaded, not passed). What keeps CI's W-1 step (backlog #790) from
     gating every push: `[]` when every key at the workflow's top level, on the `verify` job and on the W-1 step is
@@ -2444,17 +2464,23 @@ def anchors_ci_problems(ci_text: str) -> list[str]:
     whose `run:` is exactly `ANCHORS_RUN`. r1 X-M3: the old pin grepped for the `run:` line anywhere in the file.
     FAILS CLOSED: a line at a level that opens no plain key (quoted, escaped, an anchor/alias/merge, flow-style, a
     continuation, an odd indent) is UNREADABLE — a problem, never decoded and never compared.
+    r4 fold (CL4-B1): each level must OPEN at its `ANCHORS_INDENTS` indent (`_ci_opens_at`), or it is UNREADABLE.
     ⚠ BOUND: it reads the file's SHAPE. GitHub's own semantics, the `on:` block (a `paths-ignore:` there) and the
-    repository's required-check settings are invisible to it."""
+    repository's required-check settings are invisible to it. It reads ONE step: what an EARLIER step of `verify` does
+    to W-1 (r4 CL4-L2: `BASH_ENV` or a `python3` shim written through `$GITHUB_ENV`/`$GITHUB_PATH`, an overwritten
+    checker) is not modelled; only review sees that."""
     g = _gates_for_pr()
     pin = g._pin()
     lines = ci_text.split("\n")
-    out = []
+    out = _ci_opens_at(lines, ANCHORS_INDENTS["workflow"], "the workflow itself")
     top = [ln for ln in lines if ln[:1] not in ("", " ", "#")]
     out += _ci_level(top, ANCHORS_WORKFLOW_KEYS, "the workflow itself",
                      "so no `defaults:` reaches the step's shell and no `env:` its bash (BASH_ENV)")
     jobs_at = next((i for i, ln in enumerate(lines) if ln[:1] not in ("", " ", "#") and _ci_key(ln) == "jobs"), None)
     if jobs_at is not None:
+        _jobs_end = next((i for i in range(jobs_at + 1, len(lines)) if lines[i][:1] not in ("", " ", "#")),
+                         len(lines))
+        out += _ci_opens_at(lines[jobs_at + 1:_jobs_end], ANCHORS_INDENTS["jobs"], "the workflow's `jobs:`")
         names = []
         for ln in lines[jobs_at + 1:]:
             if ln[:1] not in ("", " ", "#"):
@@ -2471,6 +2497,7 @@ def anchors_ci_problems(ci_text: str) -> list[str]:
     if ANCHORS_JOB not in blocks:
         return out + [f"ci.yml has no `{ANCHORS_JOB}` job"]
     body = blocks[ANCHORS_JOB]
+    out += _ci_opens_at(body.split("\n"), ANCHORS_INDENTS["job"], f"the `{ANCHORS_JOB}` job itself")
     job_lines = []
     for ln in body.split("\n"):
         if not ln.strip() or ln.lstrip().startswith("#"):
@@ -2489,6 +2516,15 @@ def anchors_ci_problems(ci_text: str) -> list[str]:
     if len(steps) != 1:
         return out + [f"the `{ANCHORS_JOB}` job has {len(steps)} steps naming `--anchors`, not one"]
     keys = steps[0]
+    # the step's `- ` (its `steps:` item) and its first key: `Step.body[0]` is the dash line with the dash blanked, so
+    # the key's column is the dash's indent plus that line's own leading blanks.
+    if found[0].indent != ANCHORS_INDENTS["step_dash"]:
+        out.append(f"UNREADABLE: the step's `- ` sits at indent {found[0].indent}, not "
+                   f"{ANCHORS_INDENTS['step_dash']} — the reader reads `verify`'s steps at that indent only")
+    _key_col = found[0].indent + len(found[0].body[0]) - len(found[0].body[0].lstrip(" "))
+    if _key_col != ANCHORS_INDENTS["step_key"]:
+        out.append(f"UNREADABLE: the step opens its keys at indent {_key_col}, not {ANCHORS_INDENTS['step_key']} "
+                   f"(`{found[0].body[0].strip()}`) — the reader reads the step's keys at that indent only")
     if keys.get("run") != ANCHORS_RUN:
         out.append(f"the step's `run:` is {keys.get('run')!r}, not exactly {ANCHORS_RUN!r}")
     out += _ci_level([ln for ln in found[0].body if ln.strip() and not ln.lstrip().startswith("#")],
@@ -10214,6 +10250,58 @@ def _self_test_body() -> int:
          (_names3("dupjob", "names `verify` 2 times"),
           _names3("qjob", "UNREADABLE: the workflow's `jobs:` carries `\"verify\":`")), ((True, True), (True, True)))
 
+    # ── r4 fold (CL4-B1) + its exhaustiveness pass: each level the reader descends into is shifted +2 ALONE (its lines
+    # and what they own), and the shifted level carries a skip or a softening. js-yaml (the repo's node_modules) reads
+    # every fixture below with the hidden key where GitHub would honour it (measured, r4 fold). L2 shifts only the job's
+    # KEYS, its `steps:` items staying at 6 (an indentless sequence) — so ONLY the job-level indent rule sees it.
+    _L = _ci790.split("\n")
+
+    def _shift(_a, _b, _lines=None):
+        return [("  " + _x) if (_a <= _i < _b and _x.strip()) else _x for _i, _x in enumerate(_lines or _L)]
+    _vs = _L.index("  verify:")
+    _st = next(_k for _k in range(_vs, len(_L)) if _L[_k] == "    steps:")
+    _w1 = _L.index(_step790.split("\n")[0])
+    _x = _shift(0, len(_L))
+    _x[_x.index("  jobs:"):_x.index("  jobs:")] = ["  env:", "    BASH_ENV: scripts/x.sh"]
+    _fx4 = {"L0": "\n".join(_x)}
+    _x = _shift(_L.index("jobs:") + 1, len(_L))
+    _x.insert(_vs + 1, "      if: false")
+    _fx4["L1"] = "\n".join(_x)
+    for _k, _add in (("L2if", "if: false"), ("L2needs", "needs: skip_job"), ("L2coe", "continue-on-error: true")):
+        _x = _shift(_vs + 1, _st + 1)
+        _x.insert(_vs + 1, "      " + _add)
+        _fx4[_k] = "\n".join(_x) + ("\n" + _skipjob if _k == "L2needs" else "")
+    _ve = next(_k for _k in range(_vs + 1, len(_L)) if _L[_k].strip() and not _L[_k].lstrip().startswith("#")
+               and len(_L[_k]) - len(_L[_k].lstrip(" ")) == 2)     # the next job's key line ends verify
+    _x = _shift(_st + 1, _ve)
+    _x.insert(_w1 + 2, "          if: false")
+    _fx4["L3"] = "\n".join(_x)
+    _x = list(_L)
+    _x[_w1] = _x[_w1].replace("      - name:", "      -   name:")
+    _x[_w1 + 1] = "  " + _x[_w1 + 1]
+    _x.insert(_w1 + 1, "          continue-on-error: true")
+    _fx4["L4"] = "\n".join(_x)
+    _fx4["empty"] = "\n".join(_L[:_vs + 1] + _L[_ve:])     # `verify:` with no body at all
+    _ci4 ={_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx4.items()}
+
+    def _names4(_k, _needle):
+        return (_ci4[_k][0], any(_needle in _p for _p in _ci4[_k][1]))
+    case("#790 r4 exhaustiveness L0: the WHOLE workflow at indent 2, a top-level `env: BASH_ENV` -> UNREADABLE (opens "
+         "at 2, not 0)", _names4("L0", "UNREADABLE: the workflow itself opens at indent 2, not 0"), (True, True))
+    case("#790 r4 exhaustiveness L1: `jobs:` children at indent 4, verify given `if: false` -> UNREADABLE (opens at 4, "
+         "not 2)", _names4("L1", "UNREADABLE: the workflow's `jobs:` opens at indent 4, not 2"), (True, True))
+    case("⭐ #790 r4 CL4-B1: the verify job's keys at indent 6 carrying `if: false` / `needs: skip_job` / "
+         "`continue-on-error: true` -> UNREADABLE (opens at 6, not 4) each",
+         tuple(_names4(_k, "UNREADABLE: the `verify` job itself opens at indent 6, not 4")
+               for _k in ("L2if", "L2needs", "L2coe")), ((True, True),) * 3)
+    case("#790 r4 exhaustiveness L3: verify's `steps:` items at indent 8, W-1 given `if: false` -> UNREADABLE (the "
+         "step's `- ` at 8, not 6)", _names4("L3", "UNREADABLE: the step's `- ` sits at indent 8, not 6"), (True, True))
+    case("#790 r4 exhaustiveness L4: W-1's keys at indent 10 (`-   name:`), given `continue-on-error: true` -> "
+         "UNREADABLE (keys at 10, not 8)", _names4("L4", "UNREADABLE: the step opens its keys at indent 10, not 8"),
+         (True, True))
+    case("#790 r4 CL4-B1: a `verify` job with NO body line at all -> UNREADABLE (opens no key line)",
+         _names4("empty", "UNREADABLE: the `verify` job itself opens no key line at indent 4"), (True, True))
+
     # ── r1 X-M3 + X-H2, hook side: the REAL `.githooks/pre-push`, run as git runs it (argv remote url, stdin the ref
     # lines), against temporary git repositories. ALLOW_PLAN_LEAK=1 steps its plan-leak half aside, so each rc is
     # the anchors half's. `here` is this file's own checkout, so the checker it runs is the one under test.
@@ -10317,9 +10405,9 @@ def _self_test_body() -> int:
     # ── r3 fold (X3-H1, X3-M3; the amended rule): REAL `git push`es to a local bare remote, the hook installed as
     # `core.hooksPath` = this checkout's `.githooks`, so git — not the case — chooses the hook's directory and
     # environment. A distinct ref per push, so each one runs the hook.
-    def _push790(_cwd, _ref, *_pre):
+    def _push790(_cwd, _ref, *_pre, _env=None):
         _p = subprocess.run(["git", "-c", f"core.hooksPath={_repo790 / '.githooks'}", *_pre, "push", "-q",
-                             str(_bare790), f"HEAD:refs/heads/{_ref}"], cwd=_cwd, env=_git_env,
+                             str(_bare790), f"HEAD:refs/heads/{_ref}"], cwd=_cwd, env={**_git_env, **(_env or {})},
                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         return _p.returncode, _p.stdout + _p.stderr
 
@@ -10367,6 +10455,27 @@ def _self_test_body() -> int:
              (_gd_out[0] != 0, "cannot tell which working tree" in _gd_out[1]), (True, True))
         case("⭐ #790 r3: `git --git-dir=… push` from inside ANOTHER checkout REFUSES — that checkout is not the one "
              "pushed (r1 X-H2's shape)", (_gd_in[0] != 0, "cannot tell which working tree" in _gd_in[1]), (True, True))
+        # r4 fold (CL4-M1) + the exhaustiveness pass over the hook's TWO identity checks. The world: R, committed, its
+        # own anchor UNBOUND; inside it an untracked nested COPY whose anchors resolve, and a nested SEPARATE repository
+        # whose anchors resolve too — so only a refusal fails any of these pushes. Each case names the ONE check that
+        # fails, and asserts the other did not.
+        _R = _commit_world(_td / "m1", "return 9")
+        _copy = _anchors_world(_R / "copy", {"am": "def f():\n    return 1\n"},
+                               {"am": _anc_entry("am", "am returns two", "return 1")})
+        _inner = _commit_world(_R / "inner", "return 1")
+        _a1 = _push790(_copy, "a1", _env={"GIT_DIR": str(_R / ".git")})
+        _a2 = _push790(_td, "a2", f"--git-dir={_R / '.git'}", f"--work-tree={_copy}")
+        _gdo = _push790(_inner, "gdo", _env={"GIT_DIR": str(_R / ".git")})
+
+        def _only(_res, _check, _other):
+            return (_res[0] != 0, f"the {_check} check" in _res[1], f"the {_other} check" in _res[1])
+        case("⭐ #790 r4 CL4-M1: `GIT_DIR=R/.git` run from a NESTED copy of R REFUSES — only the toplevel check fails "
+             "(the copy is not the root of its own tree)", _only(_a1, "toplevel", "git-dir"), (True, True, False))
+        case("⭐ #790 r4 CL4-M1: `--git-dir=R/.git --work-tree=R/copy` (a nested copy) REFUSES — only the toplevel "
+             "check fails", _only(_a2, "toplevel", "git-dir"), (True, True, False))
+        case("#790 r4 exhaustiveness: `GIT_DIR=R/.git` run from a nested SEPARATE repository REFUSES — only the git-dir "
+             "check fails (that tree is its own root, its git dir is not R's)", _only(_gdo, "git-dir", "toplevel"),
+             (True, True, False))
 
     _self_test_early_stop(case)   # backlog #481, plan Task 2
     print(f"\n{ok}/{ok+fail} passed")

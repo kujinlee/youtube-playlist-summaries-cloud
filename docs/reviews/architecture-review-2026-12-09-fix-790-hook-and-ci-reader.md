@@ -78,5 +78,10 @@ problem.
 - **`on:` is not read.** The triggers today are `pull_request` → `master`, `push` → `master` and `batch/**`, and a
   `schedule` (`30 8 * * *`); the real-ci.yml case names them, so a change shows in review, not in this gate. A
   `paths-ignore` or `paths` filter added under `on:` would skip the job and is NOT caught.
+- **The reader reads ONE step, and does not model what one step does to the next** (r4 CL4-L2, declined under
+  the round cap). An EARLIER step of `verify` can reach W-1 without touching any key the reader checks: it can
+  write `BASH_ENV=…` to `$GITHUB_ENV` (W-1's bash then sources that file), prepend a `python3` shim through
+  `$GITHUB_PATH`, or overwrite `scripts/check-plan-code.py`. Refusing a workflow-level `env:` does NOT close the
+  BASH_ENV route; only review sees these.
 - **The hook runs only where it is installed** (`scripts/install-git-hooks.sh`, per clone); CI's W-1 step is the
   backstop. A push from a bare repository has no tree and refuses.
