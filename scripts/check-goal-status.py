@@ -1052,8 +1052,8 @@ def _self_test_body() -> int:
     # ⛔ The lookalikes are ENUMERATED independently of the code: every non-ASCII code point that Python's
     # Unicode case-insensitive match equates to an ASCII letter (today ſ, K, İ, ı), substituted for each letter it
     # stands for in every state word. A word re-spelled with ANY of them must void the token.
-    _look = [(c, l) for c in map(chr, range(128, 0x110000)) for l in string.ascii_lowercase
-             if re.fullmatch(f"(?i:{l})", c)]
+    _look = [(c, l) for c in re.findall("(?i)[a-z]", "".join(map(chr, range(128, 0x110000))))
+             for l in string.ascii_lowercase if re.fullmatch(f"(?i:{l})", c)]   # ONE pass over every code point
     _spoof = sorted({w[:k] + c + w[k + 1:] for c, l in _look
                      for w in (*ALIVE_WORDS, *STATES.values()) for k in range(len(w)) if w[k].lower() == l})
     case("9.10b: X5-L1 the state word's case is ASCII case only — a Unicode lookalike that case-folds to it (`ſ`, "
