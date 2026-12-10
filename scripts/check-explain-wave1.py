@@ -574,9 +574,10 @@ TARGETS: list = [
         "explainer-serve,ask-answerer,fixture-git,page-chrome,page-markup,brief-compose")),
         closure_rule("explainer-serve: 6 components, 3.25 h next-project")),
     Target("closure-generator", functools.partial(closure_target, "gen-features-page", "--expect", _expect(
-        "gen-features-page,brief-compose,check-anchors,check-docs,check-features,fixture-git,gen-backlog-page,"
-        "page-chrome,page-markup")),
-        closure_rule("gen-features-page: 9 components, 6.25 h next-project", forbid="hook-regen-features-page")),
+        "gen-features-page,ask-answerer,brief-compose,check-anchors,check-docs,check-features,fixture-git,"
+        "gen-backlog-page,page-chrome,page-markup")),
+        # ⟳ 2026-12-09 backlog #886: gen-features-page.py imports ask_answerer.py (the regenerated mark), 9 -> 10.
+        closure_rule("gen-features-page: 10 components, 7.25 h next-project", forbid="hook-regen-features-page")),
     Target("closure-brief-compose", functools.partial(closure_target, "brief-compose", "--expect", _expect(
         "brief-compose,page-chrome,fixture-git")), closure_rule("brief-compose: 3 components, 1.5 h next-project")),
     Target("closure-runner", functools.partial(closure_target, "regen-pages", "--expect", _expect(
