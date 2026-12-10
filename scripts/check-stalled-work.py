@@ -58,20 +58,32 @@ THE SIX SIGNALS:
   (e) OVER-CAPACITY (backlog #811 Task 8, layer 4) — more heavy CI runs in flight than `scripts/ci-capacity.json`'s
       `heavy_runs_in_flight.limit`. The count is ci-capacity.py's own (`gh_in_flight`, `heavy_in_flight`,
       `load_table`, loaded by path): its five `--status` queries, issued together through THIS check's deadline,
-      never `gh_runs` (a sixth query did not fit `DEADLINE_S`). It reports what GitHub is running; reservations are
+      plus (backlog #840) the runs of the recent query the cancelled-run line below already makes, joined by
+      ci-capacity's own `_union`, so it is the set the gate counts and costs no query more. It reports what GitHub is running; reservations are
       not counted. The line names every heavy run in KEEP order and says to cancel down to the limit: it keeps
       `limit` runs and names only the excess for `gh run cancel` (#811 T8 r1, R1-CX-B2 + R1-CL-M3). Keep order:
       a run whose status word is `in_progress` before any other (queued, waiting, requested, pending), then the
       earlier `createdAt`, then the lower run id. ⚠ BOUND: `gh_in_flight` returns no `startedAt`, so "already
       running" is read from the status word alone, and two running runs are ordered by creation, not by start.
-      Its age is how long the limit has been exceeded: since the (limit+1)-th oldest of them was created, never
-      below 0 (a clock-skewed future `createdAt`). It is the FIRST line of the hook's first tier, so the 8-line cap
-      never cuts it (at most one exists). A runs query that cannot answer (gh failing, bad JSON, a list that may be
+      The answers are taken at different moments (backlog #840 r1 to r3). A counted run that two answers give
+      DIFFERENT status words, the five among themselves included, or, when there is a recent answer, that is not in both
+      the five and it, is in doubt (`unsure_runs`): the count stays the gate's, and the line names that run to check
+      and none to cancel. ⚠ BOUND, accepted: a run older than the recent answer's
+      newest 100, or in a status word the five do not ask for, stays in doubt on every run of this check, so a person
+      decides. A run that ends after both reads is not seen, and can still be the one kept.
+      Its age only ORDERS the lines, it is not printed: since the (limit+1)-th oldest run in flight NOW was created,
+      never below 0 (a clock-skewed future `createdAt`). ⚠ BOUND (backlog #842): that is not how long the limit has
+      been exceeded. Runs that overlapped and have finished are not seen, so it is usually a LOWER bound; a re-run
+      keeps its first `createdAt`, so it can also be too high. Its status is first in the
+      hook's first tier, so no line of another status cuts it. ⚠ BOUND: the cancelled-run lines below have the same
+      status and are ordered with it by age, so eight older ones push it past the hook's 8-line cap; the hook's
+      summary still counts it, and the CLI prints it. A runs query that cannot answer (gh failing, bad JSON, a list that may be
       truncated, an unreadable table, or its own share of the deadline spent) is ONE NOTE `heavy CI run count NOT
       RUN`, and the hook prints that note even when nothing is stalled, as it does the stale-agenda note. The five
       queries get HALF the deadline (`CAPACITY_SHARE`) of their own, so a slow `gh run list` costs that note, not
-      the whole check; every other line is unchanged. ⚠ BOUND: a run whose status word is not among the five is
-      not counted here (the gate still sees it in its recent 100).
+      the whole check; every other line is unchanged. The recent answer only ADDS: late or failed, the count is the
+      five's alone. ⚠ BOUND: a run whose status word is not among the five is then not counted, and the only sign is
+      the `cancelled CI run check NOT RUN` note.
       ⟳ #811 Task 12 (S1b-2): also an OVER-CAPACITY line per open PR whose head's newest `CI` pull-request run was
       CANCELLED with no later `CI` pull-request run FOR THAT PR (its head sha AND branch; round 1 F3 — a later
       run of another event on that sha cannot supply the PR's check, and two PRs on one sha are two PRs) — nothing
@@ -125,7 +137,9 @@ or the check could not run.
 ONE DEADLINE (r2 R2-2): the whole measurement runs against one monotonic deadline, `--deadline`
 (DEADLINE_S, half the hook's timeout). Every git and gh call is given the time REMAINING, as a
 process group killed whole at expiry, and expiry is a framed CANNOT RUN — whatever the number of
-branches. A per-call timeout bounded nothing: 64 branches of 4 s calls ran 36 s, each call in time.
+branches. Past it a call waits only for its killed child to end (at most 1 s), never on its pipes (backlog #841).
+⚠ BOUND: that is the wait, not the whole overrun. A child that floods its output (hundreds of MB) also costs the time to
+join and free what was already received, which grows with the bytes and can pass 1 s. A per-call timeout bounded nothing: 64 branches of 4 s calls ran 36 s, each call in time.
 
 THE HOOK BLOCK IS CAPPED; THE CLI IS NOT (measured 2026-10-30: 70 items against the real repo, 66 of
 them old unfolded halves, on EVERY prompt).
@@ -138,7 +152,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 336 cases
+    python3 scripts/check-stalled-work.py --self-test  # 346 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -179,8 +193,8 @@ that cannot be derived is a NOTE, forwarded only beside stalled lines. `git merg
 writes the merged tree's objects into the repository: unreferenced, left to `git gc`. A rebase-merged
 tip whose lines master LATER changed again (an edit or a revert) is STALLED, not MERGED: the merge
 conflicts or would change master, and telling "superseded" from "lost" needs a guess — conservative,
-like the squash. At the deadline a call's pipes get one more second to
-drain (an escaped grandchild can hold them), so the hook may return up to 1 s past `--deadline`.
+like the squash. At the deadline a call waits up to 1 s for its killed child, so the hook may return that much
+past `--deadline`, and later still when a child flooded its output (ONE DEADLINE, above).
 """
 from __future__ import annotations
 
@@ -371,22 +385,22 @@ class Budget:
             out, err = p.communicate(stdin, timeout=left)
         except subprocess.TimeoutExpired:
             # r3 F4: on macOS killpg raises PermissionError when the group holds only the zombie leader, and a
-            # grandchild that left the group in its own session still holds the pipes — so neither the kill nor
-            # the drain may raise or wait unbounded.
+            # grandchild that left the group in its own session still holds the pipes — so the kill may not raise,
+            # and (backlog #841) the pipes are closed, never drained: a 1 s drain returned 1 s past the deadline.
             for kill in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):
                 try:
                     kill()
                 except OSError:
                     pass
-            try:
-                p.communicate(timeout=1)
-            except subprocess.TimeoutExpired:
-                for pipe in (p.stdout, p.stderr):
+            for pipe in (p.stdin, p.stdout, p.stderr):
+                if pipe is not None:
                     pipe.close()
-                try:
-                    p.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    pass
+            # The killed child itself is still waited for: a caller may look next at what it was changing
+            # (prune-merged-worktrees.py after `git worktree move`). BOUND: one the kernel is slow to end costs up to 1 s.
+            try:
+                p.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
             raise CannotRun(f"{self.name} passed its {self.seconds:g}s deadline during {what}") from None
         return p.returncode, out, err
 
@@ -839,15 +853,24 @@ def agenda_facts(main: Path, gt_loader=None) -> tuple[list[dict], list[str]]:
 def capacity_item(f: dict, now: float) -> Item:
     """PURE. More heavy CI runs in flight than the table's limit -> the OVER-CAPACITY Item. The runs come in KEEP
     order (`capacity_facts`); the first `limit` are kept and ONLY the excess is named for cancelling (#811 T8 r1
-    R1-CX-B2 + R1-CL-M3). Its age is how long the limit has been exceeded — since the (limit+1)-th oldest createdAt —
-    and a clock-skewed future createdAt is 0, never negative (R1-CL-L1). Every branch name passes through `shape`."""
+    R1-CX-B2 + R1-CL-M3). Its age, a sort key that is not printed, is since the (limit+1)-th oldest createdAt of the
+    runs in flight now, NOT how long the limit has been exceeded (backlog #842, the module docstring's bound);
+    a clock-skewed future createdAt is 0, never negative (R1-CL-L1). Every branch name passes through `shape`.
+    When a counted run is in doubt (`unsure`), NO run is named for cancelling: the one kept may have ended, and the one
+    named may be the only live one (backlog #840 r1). Some runs stay in doubt on every run of this check
+    (`unsure_runs`), so the line hands the choice to a person and never says to run the check again."""
     runs, limit = f["runs"], f["limit"]
     named = ", ".join(f"{shape(br, 'branch name')} run {rid}" for br, rid, _ in runs)
     keep = ", ".join(f"run {rid}" for _, rid, _ in runs[:limit])
     cancel = "; ".join(f"gh run cancel {rid}" for _, rid, _ in runs[limit:])
+    action = f"cancel down to the limit, keeping {keep} (running first, then oldest): {cancel}"
+    if f["unsure"]:
+        doubt = ", ".join(f"run {rid}" for rid in f["unsure"])
+        look = "; ".join(f"gh run view {rid} --json status" for rid in f["unsure"])
+        action = (f"cancel nothing yet: two reads of GitHub do not agree about {doubt}. Check, and if the count is "
+                  f"really over the limit, choose and cancel the extra by hand: {look}")
     return Item("OVER-CAPACITY", "ci", max(0, int(now - f["since"])),
-                f"{f['n']} heavy CI runs in flight, limit {limit}: {named}",
-                f"cancel down to the limit, keeping {keep} (running first, then oldest): {cancel}")
+                f"{f['n']} heavy CI runs in flight, limit {limit}: {named}", action)
 
 
 def cancelled_facts(recent: list, prs_open: list) -> list[dict]:
@@ -1234,15 +1257,20 @@ def merged_tip(b: Budget, repo: str, sha: str, trunk: "Trunk | None" = None) -> 
 
 
 def gh_heavy_runs(repo: str, b: Budget) -> list:
-    """The `CI` runs in flight: ci-capacity's `gh_in_flight` ALONE (its five `--status` queries, issued together),
+    """The `CI` runs in flight: ci-capacity's five `--status` queries ALONE, issued together by its own helpers,
     every one through THIS measurement's `Budget` — never ci-capacity's own runner or deadline (#811 round-1 L5).
-    Not `gh_runs`: its sixth query did not fit `DEADLINE_S` (second Phase 6, R5-3)."""
-    return ci_capacity().gh_in_flight(lambda argv: b.call("gh run list", argv, cwd=repo))
+    Not `gh_runs`: one late answer of its six would lose the count. `_collect` adds the recent answer (#840).
+    Not `gh_in_flight` either: it joins the five and keeps one copy of a run, so `unsure_runs` could not see two of
+    them disagree (#840 r3). A run can be here twice; `capacity_facts` joins them."""
+    cc = ci_capacity()
+    answers = cc.run_all(cc._guarded(lambda argv: b.call("gh run list", argv, cwd=repo)),
+                         cc._in_flight_argvs(cc.RUNS_LIMIT))
+    return cc._in_flight_from(answers, cc.RUNS_LIMIT)
 
 
 def gh_recent_runs(repo: str, b: Budget) -> list:
     """The newest `CI` runs, completed or not: ci-capacity's `gh_recent` (ONE query, no `--status`) through THIS
-    measurement's `Budget`. It feeds the cancelled-run line only, never the heavy count (Task 8: that is the five)."""
+    measurement's `Budget`. It feeds the cancelled-run line, and adds its runs to the heavy count (backlog #840)."""
     return ci_capacity().gh_recent(lambda argv: b.call("gh run list", argv, cwd=repo))
 
 
@@ -1259,15 +1287,28 @@ def recent_read(recent, repo: str, b: Budget) -> tuple[list, list[str]]:
         return [], [f"recent-unread:{exc}"]
 
 
-def capacity_facts(runs, repo: str, b: "Budget | None", table) -> tuple[list[dict], list[str]]:
+def unsure_runs(five: list, newest: list, counted: list) -> list[int]:
+    """PURE. The ids, in `counted`'s order, of the counted runs whose copies carry more than one status word, in the five
+    (not yet joined) and the recent answer together, or that are not in both reads (backlog #840 r1 to r3). With an empty
+    recent answer (failed, late or really empty) only the five's own copies are compared.
+    ⚠ BOUND, accepted: a run past the recent answer's newest 100, or in a word the five do not ask for, is in doubt every
+    time. A run that ends after both reads is not seen."""
+    copies = {(r.id, r.status) for r in five + newest}
+    both = {r.id for r in five} & {r.id for r in newest}
+    return [r.id for r in counted if sum(i == r.id for i, _ in copies) > 1 or (newest and r.id not in both)]
+
+
+def capacity_facts(runs, repo: str, b: "Budget | None", table, recent=list) -> tuple[list[dict], list[str]]:
     """-> (facts, note codes). ONE `capacity` fact when more heavy runs are in flight than `table`'s limit; none at
     or under it. The count is ci-capacity's `heavy_in_flight` (one rule, one place). Either `CannotRun` — this
     check's (the deadline) or ci-capacity's (gh failed, a list that may be truncated, an unreadable table) — is ONE
-    NOT RUN note, and every other line of the check is unchanged."""
+    NOT RUN note, and every other line of the check is unchanged. `recent()` is the recent answer's runs, joined by the
+    gate's `_union` (backlog #840); the counted runs in doubt are the fact's `unsure`."""
     cc = ci_capacity()
     try:
         limit = cc.load_table(table)["heavy_runs_in_flight"]["limit"]
-        heavy = cc.heavy_in_flight(runs(repo, b))
+        five, newest = runs(repo, b), recent()
+        heavy = cc.heavy_in_flight(cc._union(five, newest))
     except (CannotRun, cc.CannotRun) as exc:
         return [], [f"capacity-unread:{exc}"]
     if len(heavy) > limit:
@@ -1277,7 +1318,8 @@ def capacity_facts(runs, repo: str, b: "Budget | None", table) -> tuple[list[dic
         keep = sorted(heavy, key=lambda r: (r.status != "in_progress", r.created, r.id))
         return [{"kind": "capacity", "n": len(heavy), "limit": limit,
                  "since": sorted(r.created for r in heavy)[limit],
-                 "runs": [(r.branch, r.id, r.created) for r in keep]}], []
+                 "runs": [(r.branch, r.id, r.created) for r in keep],
+                 "unsure": unsure_runs(five, newest, keep)}], []
     return [], []
 
 
@@ -1427,10 +1469,12 @@ def _collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
     try:
         pr_future = pool.submit(prs, repo, b)
-        capacity_future = pool.submit(lambda: capacity_facts(runs, repo, b.share(CAPACITY_SHARE, HOOK_UNREAD[
-            CAPACITY_UNREAD]), ci_capacity().TABLE))
+        # submitted BEFORE the count, which waits on it: the pool starts them in order, so that wait cannot deadlock
         recent_future = pool.submit(lambda: recent_read(recent, repo, b.share(RECENT_SHARE, HOOK_UNREAD[
             CANCELLED_UNREAD])))
+        # backlog #840: the recent answer joins the count; one that is late or failed is [] here
+        capacity_future = pool.submit(lambda: capacity_facts(runs, repo, b.share(CAPACITY_SHARE, HOOK_UNREAD[
+            CAPACITY_UNREAD]), ci_capacity().TABLE, lambda: recent_future.result()[0]))
         every_tree = parse_worktrees(git(b, repo, "worktree", "list", "--porcelain", "-z"))
         # backlog #849: the ledger lives in the MAIN checkout, which porcelain lists FIRST. The pass gets a deadline
         # of its OWN (r1 R1-CL-M1), so a slow worktree costs its NOT READ notes and never the git calls below
@@ -2381,6 +2425,29 @@ def _self_test_body() -> int:
           lambda: (lambda t0: (_cr(lambda: Budget(1).call("gh", [sys.executable, "-c", GRAND])),
                                time.monotonic() - t0 < 4))(time.monotonic()),
           ("the check passed its 1s deadline during gh", True))
+
+    def waits_at_deadline():
+        """-> (the CannotRun text, each wait the call made on the child in order, was every one at most 1 s?). The waits are
+        RECORDED, never timed: the overrun was one second, which a loaded machine adds by itself."""
+        seen, real = [], subprocess.Popen
+
+        class Recorded(real):
+            def communicate(self, input=None, timeout=None):
+                seen.append(("pipes", timeout))
+                return super().communicate(input, timeout)
+
+            def wait(self, timeout=None):
+                seen.append(("child", timeout))
+                return super().wait(timeout)
+        subprocess.Popen = Recorded
+        try:
+            got = _cr(lambda: Budget(0.2).call("gh", [sys.executable, "-c", GRAND]))
+        finally:
+            subprocess.Popen = real
+        return got, [on for on, _ in seen], all(s is not None and s <= 1 for _, s in seen)
+    check("#841: past the deadline the call never waits on the PIPES again (an escaped grandchild may hold them), only, "
+          "bounded, on the killed child",
+          waits_at_deadline, ("the check passed its 0.2s deadline during gh", ["pipes", "child"], True))
     check("Budget: a call inside the deadline returns its rc and output",
           lambda: Budget(5).call("sh", ["sh", "-c", "echo hi; exit 3"])[:2], (3, "hi\n"))
 
@@ -2774,10 +2841,11 @@ def _self_test_body() -> int:
         def _wr(i, branch="feat-a", event="pull_request", status="in_progress", age=600, workflow="CI"):
             return ci_capacity().WorkflowRun(i, workflow, event, branch, "a" * 40, status, "", NOW - age)
 
-        def _over(listed, table=None):
-            """The OVER-CAPACITY lines `render` prints for `listed`, the heavy-run limit read from `table`."""
+        def _over(listed, table=None, recent=()):
+            """The OVER-CAPACITY lines `render` prints when the five --status answers hold `listed` and the recent
+            answer holds `recent`, the heavy-run limit read from `table`."""
             facts, notes = capacity_facts(lambda repo, b=None: list(listed), str(QUIET), None,
-                                          table or ci_capacity().TABLE)
+                                          table or ci_capacity().TABLE, lambda: list(recent))
             lines = render(items_from(facts, NOW, 1800, 3 * 3600, None), {}, note_lines(notes, None))[1]
             return [ln for ln in lines if ln.startswith("OVER-CAPACITY")]
         T2 = tmp / "table-limit-2.json"
@@ -2896,14 +2964,83 @@ def _self_test_body() -> int:
               ["OVER-CAPACITY ci       3 heavy CI runs in flight, limit 2: m-b run 8, m-c run 9, m-a run 7 — cancel "
                "down to the limit, keeping run 8, run 9 (running first, then oldest): gh run cancel 7"])
 
-        # R1-CL-L1: the age is since the limit was first exceeded — the (limit+1)-th oldest createdAt, whatever the
-        # keep order — and a clock-skewed future createdAt is 0, never negative.
+        # R1-CL-L1: the age is since the (limit+1)-th oldest createdAt of the runs in flight now, whatever the keep
+        # order (backlog #842: not since the limit was first exceeded) — and a clock-skewed future createdAt is 0, never negative.
         def _r1_age(listed):
             facts = capacity_facts(lambda repo, b=None: list(listed), str(QUIET), None, ci_capacity().TABLE)[0]
             return [i.age_s for i in items_from(facts, NOW, 1800, 3 * 3600, None)]
-        check("811 T8 r1 L1: the line's age is since the limit was first exceeded, and a future createdAt is 0",
-              lambda: (_r1_age([_wr(10, status="queued", age=900), _wr(11, age=300)]),
+        check("811 T8 r1 L1: the line's age is since the (limit+1)-th oldest run in flight was created, and a future "
+              "createdAt is 0",
+              lambda: (_r1_age([_wr(10, status="queued", age=900), _wr(11, age=300), _wr(14, age=100)]),
                        _r1_age([_wr(12, age=900), _wr(13, age=-100)])), ([300], [0]))
+
+        # ── backlog #840 r1 + r2 folds (X1-M1, CL1-L1, X2-M1, X2-M2): the two reads are taken at different moments. When
+        # there is a recent answer, a counted run that is not in both reads with one status word is in doubt: the line
+        # keeps the gate's count and names the run to check, never one to cancel.
+        def _doubt(*ids):
+            """The whole line for runs 1 and 2 over a limit of 1, with `ids` in doubt."""
+            return ["OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: b1 run 1, b2 run 2 — cancel nothing yet: "
+                    f"two reads of GitHub do not agree about {', '.join(f'run {i}' for i in ids)}. Check, and if the count "
+                    "is really over the limit, choose and cancel the extra by hand: "
+                    + "; ".join(f"gh run view {i} --json status" for i in ids)]
+        ONE, TWO = _wr(1, "b1", age=900), _wr(2, "b2")
+        check("#840 r1: the five hold run 1 and the recent answer calls it completed — the count stays, nothing is named "
+              "for cancel, run 1 is named to check; run 2 too when the recent answer alone holds it",
+              lambda: (_over([ONE, TWO], recent=[ONE._replace(status="completed"), TWO]),
+                       _over([ONE], recent=[ONE._replace(status="completed"), TWO._replace(status="new_status")])),
+              (_doubt(1), _doubt(1, 2)))
+        WORDS = ("queued", "in_progress", "waiting", "requested", "pending", "new_status")
+        check("#840 r1: a run ONLY the recent answer holds is in doubt — for each of the five words, and for one the five do "
+              "not ask for",
+              lambda: [(w, [(ln.split(":")[0].split("ci ")[1].strip(), "gh run cancel" in ln, ln.split(": ")[-1])
+                            for ln in _over([TWO], recent=[TWO, ONE._replace(status=w)])]) for w in WORDS],
+              [(w, [("2 heavy CI runs in flight, limit 1", False, "gh run view 1 --json status")]) for w in WORDS])
+        check("#840 r2 X2-M1: both reads hold a run in flight, queued in one and in_progress in the other — it is in doubt, "
+              "whichever read says running",
+              lambda: [_over([ONE._replace(status=a), TWO._replace(status="queued")],
+                             recent=[ONE._replace(status=c), TWO._replace(status=d)])
+                       for a, c, d in (("queued", "queued", "in_progress"), ("in_progress", "queued", "queued"))],
+              [_doubt(2), _doubt(1)])
+        check("#840 r2 X2-M2: a run only the five hold, beside a recent answer that holds the other run in the same word, is "
+              "in doubt",
+              lambda: [_over([ONE, TWO], recent=[TWO]), _over([ONE, TWO], recent=[ONE])], [_doubt(1), _doubt(2)])
+        check("#840 r1: two runs in doubt are both named, in the order the line lists them, and the third is not",
+              lambda: [ln.split(" — ")[1] for ln in _over(
+                  [_wr(5, "b5", age=900), _wr(6, "b6", age=700)],
+                  recent=[_wr(6, "b6", age=700), _wr(4, "b4", age=950), _wr(5, "b5", status="completed", age=900)])],
+              [_doubt(4, 5)[0].split(" — ")[1]])
+
+        def _840_five(recent):
+            """The line when run 2 starts between two of the five queries: `queued` holds 1 and 2, `in_progress` holds 2."""
+            held = {"queued": (ONE, TWO), "in_progress": (TWO,)}
+
+            class FiveBudget:
+                def call(self, what, argv, cwd=None, stdin=None):
+                    word = argv[argv.index("--status") + 1]
+                    return 0, json.dumps([
+                        {"databaseId": r.id, "workflowName": "CI", "event": r.event, "headBranch": r.branch,
+                         "headSha": "a" * 40, "status": word, "conclusion": "",
+                         "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r.created))}
+                        for r in held.get(word, ())]), ""
+            facts = capacity_facts(gh_heavy_runs, str(QUIET), FiveBudget(), ci_capacity().TABLE, lambda: recent)[0]
+            return [ln for ln in render(items_from(facts, NOW, 1800, 3 * 3600, None), {}, [])[1]
+                    if ln.startswith("OVER-CAPACITY")]
+        check("#840 r3 CL3-M1: two of the five answers hold one run, queued in one and in_progress in the other — it is in "
+              "doubt, with a recent answer that says queued and with none",
+              lambda: [_840_five([r._replace(status="queued") for r in (ONE, TWO)]), _840_five([])], [_doubt(2)] * 2)
+        ADVICE = ["OVER-CAPACITY ci       2 heavy CI runs in flight, limit 1: b1 run 1, b2 run 2 — cancel down to the limit, "
+                  "keeping run 1 (running first, then oldest): gh run cancel 2"]
+        check("#840 r2: an EMPTY recent answer (failed, late or really empty) puts no run in doubt by itself — the cancel advice "
+              "is unchanged", lambda: _over([ONE, TWO], recent=[]), ADVICE)
+
+        def _840_agree():
+            """The whole line when both reads hold every counted run in one word: the same two runs; and reads that differ
+            about light runs only (8 ended, 9 only recent), which are not counted."""
+            light = [_wr(i, "master", event="push") for i in (8, 9)]
+            return [_over([ONE, TWO], recent=[ONE, TWO]),
+                    _over([ONE, TWO, light[0]], recent=[ONE, TWO, light[0]._replace(status="completed"), light[1]])]
+        check("#840 r1: reads that agree about every counted run keep the cancel advice, the line unchanged — a light run "
+              "they differ about is not counted, so not in doubt", _840_agree, [ADVICE] * 2)
 
         # R1-CL-L4: eight OLDER DIRTY-NO-CI lines share the first tier; OVER-CAPACITY is first in it, so never cut.
         check("811 T8 r1 L4: eight older DIRTY-NO-CI lines do not push OVER-CAPACITY past the hook's 8-line cap",
@@ -3062,6 +3199,46 @@ def _self_test_body() -> int:
                     sum(1 for c in calls if c.startswith("run list") and "--status" not in c))
         check("811 T12 wiring: with NO recent=, main --hook asks gh ONE no-status run list and prints the line",
               _t12_production, (True, 1))
+
+        def _840_count():
+            """The heavy count `main` prints, whether its line names a run to cancel, and whether the recent read's NOT
+            RUN note is there, when the recent answer (a) calls run 501, which the five hold, completed, repeats run 502,
+            and adds run 601 in a status word none of the five queries asks for and run 602 in one they do ask for,
+            (b) fails, and (c) is late: its share of the deadline is 0, so THIS check's CannotRun is raised, with
+            nothing timed."""
+            global RECENT_SHARE
+            share0, path0 = RECENT_SHARE, os.environ.get("PATH", "")
+            (wbin / "runs-").write_text(json.dumps([
+                {"databaseId": i, "workflowName": "CI", "event": "pull_request", "headBranch": br, "headSha": "a" * 40,
+                 "status": st, "conclusion": "",
+                 "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 900))}
+                for i, br, st in ((501, "wire-0", "completed"), (502, "wire-1", "in_progress"),
+                                  (601, "wire-new", "new_status"), (602, "wire-moved", "in_progress"))]))
+            os.environ["PATH"] = f"{wbin}{os.pathsep}{path0}"
+            got = []
+
+            def drive():
+                text = _drive_main(["--repo", str(QUIET)], None, [], NOW, runs=None)[1]
+                got.append(([(ln.split(":")[0].split("ci ")[1].strip(), "gh run cancel" in ln)
+                             for ln in text.splitlines() if ln.startswith("OVER-CAPACITY")], CANCELLED_UNREAD in text))
+            try:
+                drive()
+                (wbin / "fail-").write_text("fake gh: no network\n")
+                drive()
+                (wbin / "fail-").unlink()
+                RECENT_SHARE = 0
+                drive()
+            finally:
+                RECENT_SHARE = share0
+                os.environ["PATH"] = path0
+                for f in ("runs-", "fail-"):
+                    (wbin / f).unlink(missing_ok=True)
+            return got
+        check("#840: the heavy count adds the recent answer's runs, each once — a status word the five do not ask for is "
+              "counted — and a recent answer that fails or is late loses none of the five's",
+              _840_count, [([("4 heavy CI runs in flight, limit 1", False)], False),
+                           ([("2 heavy CI runs in flight, limit 1", True)], True),
+                           ([("2 heavy CI runs in flight, limit 1", True)], True)])
         # backlog #647, END TO END: the hook over a checkout whose newest goal-tree snapshot has a stale agenda
         (QUIET / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_SNAP) + "\n")
         try:
