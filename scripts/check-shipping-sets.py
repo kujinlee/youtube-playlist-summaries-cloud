@@ -3597,7 +3597,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-10 comprehensibility suite plan Task 12 (same branch): 414 + 2 = 416. Gained: `check-page-types.py` ->
         # `goal-tree.py` (it draws the open-row numbers the gate reads) and -> `gen-features-page.py` (it owns them).
         # Lost: 0, by `edges_at` on Task 11's tip against this tree.
-        pinned = (416, "c9cae0ffc93907e7")
+        # ⟳ 2026-12-10 land-1210c (merge of fix-790-anchors-only): 416 + 2 = 418. Gained, both from backlog #790:
+        # `check-plan-code.py` -> `.githooks/pre-push` (its self-test runs the real hook) and -> `gates-for-pr.py` (its
+        # self-test reads that script's reader of ci.yml). Lost: 0.
+        pinned = (418, "cf0d4f7c4eae8477")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
