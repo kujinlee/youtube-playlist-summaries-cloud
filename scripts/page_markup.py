@@ -1524,7 +1524,7 @@ def _self_test_body() -> int:
     case("walk_repo: <p>/docs/explainers -> <p>",
          walk_repo(_pl.Path("/w/proj/docs/explainers"), _pl.Path("/fb")), _pl.Path("/w/proj"))
     case("walk_repo: ~/explainers -> the fallback",
-         walk_repo(_pl.Path("/home/u/explainers"), _pl.Path("/fb")), _pl.Path("/fb"))
+         walk_repo(_pl.Path("/u/me/explainers"), _pl.Path("/fb2")), _pl.Path("/fb2"))
     case("walk_repo: <p>/notdocs/explainers -> the fallback",
          walk_repo(_pl.Path("/w/proj/site/explainers"), _pl.Path("/fb")), _pl.Path("/fb"))
 

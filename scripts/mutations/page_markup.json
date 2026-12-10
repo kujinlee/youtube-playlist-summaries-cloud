@@ -1073,7 +1073,7 @@
     "    if False:"
    ]
   ],
-  "expect": "page_type refuses an unknown type"
+  "expect": "page_type refuses an unknown type (a generated type is not a hand type), naming it"
  },
  {
   "name": "a declaration inside an HTML comment is read as one (comprehensibility suite Task 7)",

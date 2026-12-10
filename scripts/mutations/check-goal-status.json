@@ -248,5 +248,31 @@
     "expect": [
       "⛔ a word that only BEGINS with an alive word is refused, never read as it (R1-CX-M1)"
     ]
+  },
+  {
+    "name": "comp-suite Task 9: approval() reads past the Status paragraph — the blank-line bound dropped",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "        if not line.strip():\n            break\n",
+        "        if False:\n            break\n"
+      ]
+    ],
+    "expect": [
+      "9.3: the sentence on the Status paragraph's THIRD line is read; the same sentence two paragraphs down is not (the paragraph ends at the first blank line)"
+    ]
+  },
+  {
+    "name": "comp-suite Task 9: approval() ignores a negation before the sentence",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "        if NEGATED.search(paragraph[:m.start()]) is None:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": [
+      "9.4: the positive control is read; not / never / not yet before it, the date-first word order, a lower-case `approved`, and `spec approved` are not"
+    ]
   }
 ]

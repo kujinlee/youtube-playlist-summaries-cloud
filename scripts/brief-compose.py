@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 296 cases
+    python3 scripts/brief-compose.py --self-test  # 300 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -1394,6 +1394,7 @@ DECISION_JS = r"""
   }
   function send(tag, box, answer){
     if (box.exBusy) return;                  // ⟳ r1 (Claude F6): a double click sends ONE entry
+    /*EX-WALK-GATE*/
     var body = '**' + labelOf(tag) + '**\n   > ' + questionOf(tag).slice(0, 400) + '\n   Q: ANSWER: ' + answer;
     if (!LIVE){
       if (navigator.clipboard) navigator.clipboard.writeText(body).then(function(){
@@ -1517,6 +1518,19 @@ _DETAILS_REFUSAL = ("it is in a <details> outside its <summary>, which is collap
 def _foreign_refusal(tag: str) -> str:
     return (f"it is on or inside a <{tag}>, foreign content whose visibility this check does not "
             f"model — move the mark outside the <{tag}>")
+
+
+# comp-suite Task 9: THE SEND GATE ON A WALKTHROUGH PAGE. `compose` replaces the marker in `send` with WALK_GATE_JS
+# when the fragment's type is walkthrough, and with "" otherwise, so every other page ships today's bytes. The verdict
+# is the global the served page's RELOAD_JS sets from `/_approval` (explainer-serve): `open` and `unread` let a card
+# send (an unread state is a WARNING, not a closure); anything else — `approved`, `obsolete` — closes the cards, and
+# while no verdict has arrived the click is refused with a retry message rather than sent blind.
+# ⚠ BOUND: a page opened from a file (`LIVE` false) has no server and no gate; it copies to the clipboard as before.
+WALK_GATE_MARKER = "/*EX-WALK-GATE*/"
+WALK_GATE_JS = ("if (LIVE && globalThis.exApproval !== 'open' && globalThis.exApproval !== 'unread') {"
+                " fail(box, globalThis.exApproval === undefined"
+                " ? '⚠ checking whether the document is approved — try again in a moment'"
+                " : 'closed — the document is ' + globalThis.exApproval); return; }")
 
 
 # ⟳ r5 (Claude F1): what JS `\s` matches, exactly — the set `norm` in DECISION_JS folds and trims. Python's
@@ -1929,7 +1943,8 @@ def compose(content: str, title: str, css: str, markup: str, script: str,
     # ALL-DONE page carries it too — it offers no buttons there, but its load forgets each done decision's
     # sent state, so a decision re-opened later does not come back showing an old "sent".
     if decisions:
-        body += f"\n<script>{DECISION_JS}</script>"
+        _gate = WALK_GATE_JS if page_markup.page_type(content) == "walkthrough" else ""
+        body += f"\n<script>{DECISION_JS.replace(WALK_GATE_MARKER, _gate)}</script>"
     # ⭐ THE TRAY REGION IS DELIMITED AT BOTH ENDS (backlog #106). `extract_tray` reads back
     # exactly what is written between these two comments, so a recompose cannot re-lift the
     # fragment's own `#tray …` overrides — which is what `head` legitimately contains, and
@@ -3629,7 +3644,8 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
     # ── THE YES / NO / OTHER BUTTONS (owner 11-23 21:00) ── emitted on any page with a decision, an
     # all-answered one included (r4), never on a page with none; the script must PARSE, and RUN: under node, against
     # a stub DOM, a click on Yes must POST the tray's three-line shape with the tag's own label.
-    _js_tag = f"<script>{DECISION_JS}</script>"
+    # comp-suite Task 9: an untyped page carries DECISION_JS with the walk-gate marker removed (9.16).
+    _js_tag = f"<script>{DECISION_JS.replace(globals().get('WALK_GATE_MARKER', '/*EX-WALK-GATE*/'), '')}</script>"
     # ⟳ r4 (Codex Minor): on an ALL-DONE page too, or its forget-at-load never runs.
     case("buttons: the pick script ships with any decision, all answered included, and not with none (r4)",
          _js_tag in _dd3 and _js_tag in _dd2 and _js_tag not in doc)
@@ -3681,7 +3697,9 @@ function doneTag(label, n, ans){ const t = el('span', 'ex-decision ex-decision-d
 // styles and listeners. It runs AFTER the pick script, as the composed page orders them.
 function trayHeadings(body){ body.querySelectorAll('h2, h3').forEach(h => {
   const b = el('button', 'askbtn'); b.type = 'button'; b.textContent = 'ask'; h.appendChild(b); }); }
-function page(protocol, kids, store, status, tray){
+// comp-suite Task 9: `script` (optional) is a COMPOSED page's own pick script, read by path; `verdict` sets the
+// global the served page's RELOAD_JS writes (`exApproval`), as the server's answer arriving would.
+function page(protocol, kids, store, status, tray, script){
   const posts = [], body = el('body', '', kids);
   const ctx = {location: {protocol, pathname: '/page.html'},
     document: {querySelectorAll: s => body.querySelectorAll(s), createElement: t => el(t)},
@@ -3690,12 +3708,12 @@ function page(protocol, kids, store, status, tray){
     navigator: {}, Promise, JSON, Math,
     fetch: (u, o) => { posts.push({u, body: JSON.parse(o.body)});
       return Promise.resolve(status ? {ok: false, status} : {ok: true}); }};
-  vm.runInNewContext(src, ctx);
+  vm.runInNewContext(script === undefined ? src : script, ctx);
   if (tray) trayHeadings(body);
   const boxes = body.querySelectorAll('.ex-pick');
   const labels = b => b.childNodes.map(c => c.tagName === 'INPUT' ? '<input>' : c.textContent);
   const click = (b, text) => { const x = b.childNodes.find(c => c.textContent.endsWith(text)); if (x) x.handlers.click(); else out_missing.push(text); };
-  return {posts, body, boxes, labels, click};
+  return {posts, body, boxes, labels, click, verdict: v => { ctx.exApproval = v; }};
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 const key = (n, ev) => (n && n.handlers.keydown) ? n.handlers.keydown(ev) : out_missing.push('keydown');
@@ -3813,10 +3831,38 @@ const out = {};
   out.s11_posts = cp.posts.map(p => p.body.text); out.s11_after = cp.labels(cp.boxes[0]);
   cp.click(cp.boxes[0], 'change'); out.s11_changed = cp.labels(cp.boxes[0]);
   cp.click(cp.boxes[1], 'Other…'); cp.click(cp.boxes[1], 'Cancel'); out.s11_cancel = cp.labels(cp.boxes[1]);
+  // S12 (comp-suite Task 9) — the walk gate, through each COMPOSED page's own script: argv[4] a walkthrough's,
+  // argv[5] an untyped page's, argv[6] the walkthrough's with WALK_GATE_JS cut out (the negative control).
+  const rd = p => require('fs').readFileSync(p, 'utf8');
+  const err = b => { const e = b.querySelector('.ex-pick-err'); return e ? e.textContent : null; };
+  const wq = () => [el('p', '', [tag('W — DECISION 1 of 1', 1), 'Approve it?'])];
+  if (process.argv[4]) {
+    const w = page('http:', wq(), {}, 0, false, rd(process.argv[4]));
+    w.click(w.boxes[0], 'Yes'); await tick(); await tick();
+    out.w14_unset_posts = w.posts.length; out.w14_unset_err = err(w.boxes[0]);
+    w.verdict('approved');
+    w.click(w.boxes[0], 'Yes'); w.click(w.boxes[0], 'No'); w.click(w.boxes[0], 'Other…');
+    const wi = w.boxes[0].childNodes[0]; wi.value = 'later';
+    key(wi, {key: 'Enter', isComposing: false, keyCode: 13}); await tick(); await tick();
+    out.w14_posts = w.posts.length; out.w14_err = err(w.boxes[0]);
+    const v = page('http:', wq(), {}, 0, false, rd(process.argv[4]));
+    v.click(v.boxes[0], 'Yes'); await tick(); await tick(); out.w15_unset = v.posts.length;
+    v.verdict('open'); v.click(v.boxes[0], 'Yes'); await tick(); await tick(); out.w15_open = v.posts.length;
+    v.click(v.boxes[0], 'change'); v.verdict('unread'); v.click(v.boxes[0], 'No'); await tick(); await tick();
+    out.w15_unread = v.posts.length;
+  }
+  if (process.argv[5]) {
+    const u = page('http:', wq(), {}, 0, false, rd(process.argv[5]));
+    u.click(u.boxes[0], 'Yes'); await tick(); await tick(); out.w16_posts = u.posts.length;
+  }
+  if (process.argv[6]) {
+    const x = page('http:', wq(), {}, 0, false, rd(process.argv[6]));
+    x.click(x.boxes[0], 'Yes'); await tick(); await tick(); out.w17_posts = x.posts.length;
+  }
 })().catch(e => { out.error = String(e); }).then(() => { out.missing = out_missing; console.log(JSON.stringify(out)); });
 """
         with _tf.TemporaryDirectory() as _td:
-            _src = pathlib.Path(_td) / "pick.js"; _src.write_text(DECISION_JS)
+            _src = pathlib.Path(_td) / "pick.js"; _src.write_text(DECISION_JS.replace(WALK_GATE_MARKER, ""))
             _h = pathlib.Path(_td) / "h.js"; _h.write_text(_harness)
             # The tags S11 clicks are the ones `render_decisions` writes — their attributes, unescaped, as a browser reads them.
             # A refusal here must fail the `choices:` cases, not end the whole suite (a mutation that
@@ -3830,9 +3876,44 @@ const out = {};
             _attrs = [{k: html_unescape(v) for k, v in re.findall(r'(data-ex-[a-z]+)="([^"]*)"', m)}
                       for m in re.findall(r'<span class="ex-decision ex-decision-open"[^>]*>', _cm)]
             _cj = pathlib.Path(_td) / "composed.json"; _cj.write_text(_js.dumps(_attrs))
+            # comp-suite Task 9: each fixture is COMPOSED and its ONE pick script — the `<script>` whose text starts
+            # with DECISION_JS up to the marker — is what the harness runs. Zero or two such scripts is None, and
+            # the cases below fail on it.
+            _marker = globals().get("WALK_GATE_MARKER", "/*EX-WALK-GATE*/")
+            _gate = globals().get("WALK_GATE_JS", "")
+            _prefix = DECISION_JS.split(_marker)[0]
+
+            def _one_pick(doc: str) -> str | None:
+                hits = [x for x in re.findall(r"<script>(.*?)</script>", doc, re.S) if x.startswith(_prefix)]
+                return hits[0] if len(hits) == 1 else None
+
+            _q9 = "<h1>T</h1><p>intro</p><p data-decision data-decision-label=\"W\">Approve it?</p>"
+            _w9 = ('<title>x</title><meta name="page-type" content="walkthrough">'
+                   '<meta name="walks" content="docs/superpowers/specs/x.md">'
+                   "<style>:root{--good:#0f0}</style>" + _q9)
+            _s14 = _one_pick(compose(_w9, "T", css, markup, script, _fixed_at))
+            # 9.16: an UNTYPED fragment through `main`, as a generated page (goal-tree) is composed today.
+            _gdir = pathlib.Path(_td) / "g"; _gdir.mkdir()
+            (_gdir / "frag.html").write_text("<title>x</title><style>:root{--good:#0f0}</style>" + _q9)
+            (_gdir / "tray.html").write_text(good)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    _grc = main(["--content", str(_gdir / "frag.html"), "--slug", "goal-tree",
+                                 "--out", str(_gdir / "g.html"), "--source", str(_gdir / "tray.html")])
+            except SystemExit as _e:
+                _grc = f"refused: {_e}"
+            _s16 = (_one_pick((_gdir / "g.html").read_text()) if _grc == 0 and (_gdir / "g.html").is_file()
+                    else None)
+            _s17 = _s14.replace(_gate, "") if (_s14 is not None and _gate) else None
+            _wargs = []
+            for _nm, _sx in (("w14.js", _s14), ("w16.js", _s16), ("w17.js", _s17)):
+                _wp = pathlib.Path(_td) / _nm
+                _wp.write_text(_sx or "")
+                _wargs.append(str(_wp) if _sx is not None else "")
             _chk = _sp.run([_node, "--check", str(_src)], capture_output=True, text=True, timeout=60)
             case("buttons: the pick script parses (node --check)", _chk.returncode == 0)
-            _out = _sp.run([_node, str(_h), str(_src), str(_cj)], capture_output=True, text=True, timeout=60)
+            _out = _sp.run([_node, str(_h), str(_src), str(_cj)] + _wargs, capture_output=True, text=True,
+                           timeout=60)
             try:
                 _o = _js.loads(_out.stdout)
             except ValueError:
@@ -3959,6 +4040,20 @@ const out = {};
                                          "change"])
         case("choices: `change` and Other… → Cancel come back to the CHOICES, not to Yes / No",
              _o.get("s11_changed") == _cho and _o.get("s11_cancel") == ["x", "y", "✎ Other…"])
+        # ── comp-suite Task 9: the send gate on a WALKTHROUGH page (`WALK_GATE_JS`, spliced at the marker) ──
+        _chk9 = "⚠ checking whether the document is approved — try again in a moment"
+        case("comp-suite 9.14: a walkthrough's card posts NOTHING before the verdict, and nothing once it is "
+             "`approved` — every button and Other… → Enter refused; the box says checking, then closed",
+             _s14 is not None and (_o.get("w14_unset_posts"), _o.get("w14_unset_err"), _o.get("w14_posts"),
+                                   _o.get("w14_err"))
+             == (0, _chk9, 0, "closed — the document is approved"))
+        case("comp-suite 9.15: unset → 0 posts; `open` → the click posts; `change`, then `unread` → it posts again",
+             (_o.get("w15_unset"), _o.get("w15_open"), _o.get("w15_unread")) == (0, 1, 2))
+        case("comp-suite 9.16: an UNTYPED page (composed through main as goal-tree) carries DECISION_JS with the "
+             "marker removed and no gate — a click before any verdict posts once",
+             _s16 == DECISION_JS.replace(_marker, "") and _marker in DECISION_JS and _o.get("w16_posts") == 1)
+        case("comp-suite 9.17 (negative control): the 9.14 script with WALK_GATE_JS cut out posts the pre-verdict click",
+             _s17 is not None and _s17 != _s14 and _o.get("w17_posts") == 1)
     # ⟳ 11-24 (owner): a malformed choice list is REFUSED at compose time, naming the decision.
     def _cr(frag: str) -> str:
         try:

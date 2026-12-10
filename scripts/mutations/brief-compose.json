@@ -1321,8 +1321,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    if decisions:\n        body += f\"\\n<script>{DECISION_JS}</script>\"",
-        "    if _remaining:\n        body += f\"\\n<script>{DECISION_JS}</script>\""
+        "    if decisions:\n        _gate = WALK_GATE_JS if page_markup.page_type(content) == \"walkthrough\" else \"\"\n",
+        "    if _remaining:\n        _gate = WALK_GATE_JS if page_markup.page_type(content) == \"walkthrough\" else \"\"\n"
       ]
     ],
     "expect": [
@@ -1998,6 +1998,33 @@
     ],
     "expect": [
       "comp-suite 8.15: --replaces — untyped over a missing page refused, over an untyped page composed (the page untouched), over a topic page refused naming topic; a typed fragment composes all three times"
+    ]
+  },
+  {
+    "name": "comp-suite Task 9: the walkthrough send gate lets an `open`-less verdict through — the open test inverted",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "globalThis.exApproval !== 'open'",
+        "globalThis.exApproval === 'open'"
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.14: a walkthrough's card posts NOTHING before the verdict, and nothing once it is `approved` — every button and Other… → Enter refused; the box says checking, then closed",
+      "comp-suite 9.15: unset → 0 posts; `open` → the click posts; `change`, then `unread` → it posts again"
+    ]
+  },
+  {
+    "name": "comp-suite Task 9: compose never splices the send gate, even into a walkthrough",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "_gate = WALK_GATE_JS if page_markup.page_type(content) == \"walkthrough\" else \"\"",
+        "_gate = \"\""
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.14: a walkthrough's card posts NOTHING before the verdict, and nothing once it is `approved` — every button and Other… → Enter refused; the box says checking, then closed"
     ]
   }
 ]

@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 499 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 509 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -535,6 +535,68 @@ def stale_verdict(built_ns: int, newest_source_ns: int) -> str:
     stale, and a banner that is always lit is one nobody reads.
     """
     return "stale" if newest_source_ns > built_ns else "fresh"
+
+
+_GOAL_STATUS = None
+
+
+def _goal_status():
+    """check-goal-status, loaded by path from this server's own scripts and memoised: its `parse_status` and
+    `approval` are THE readers of a document's Status, imported rather than restated (one grammar). Raises on a
+    load failure; `approval_verdict` turns that into an `unread` answer naming it."""
+    global _GOAL_STATUS
+    if _GOAL_STATUS is None:
+        spec = importlib.util.spec_from_file_location("_cgs_serve", SCRIPTS / "check-goal-status.py")
+        if spec is None or spec.loader is None:
+            raise ImportError(f"no loader for {SCRIPTS / 'check-goal-status.py'}")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _GOAL_STATUS = mod
+    return _GOAL_STATUS
+
+
+def approval_verdict(page_html: str, repo: pathlib.Path, page: str = "the page") -> str:
+    """The approval state a walkthrough page shows, read from the Status line of the document it WALKS
+    (comprehensibility suite Task 9). One line: `none` | `unread <path>: <why>` | `obsolete <path>` |
+    `approved <date[ time]> <path>` | `open <path>`, decided in this order:
+      1. the page is not a walkthrough → `none`; a refused `page-type` or `walks` declaration → `unread <page>`;
+      2. the walked file is absent, unreadable, or resolves outside `repo` → `unread <path>`;
+      3. the document's Status has no state → `unread <path>: Status not readable (…)`;
+      4. its state is obsolete → `obsolete <path>`;
+      5. `approval()` finds the owner's sentence → `approved …`; otherwise `open <path>`.
+    ⚠ An unread state is NEVER `open`: the page then shows a warning and its cards still send, but it does
+    not claim a state it could not read. `repo` is the caller's `walk_repo(ROOT, REPO)`."""
+    try:
+        kind = page_markup.page_type(page_html)
+    except ValueError as exc:
+        return f"unread {page}: {exc}"
+    if kind != "walkthrough":
+        return "none"
+    try:
+        walked = page_markup.walks(page_html)
+    except ValueError as exc:
+        return f"unread {page}: {exc}"
+    if walked is None:
+        return f"unread {page}: a walkthrough names no {page_markup.WALKS_META} document"
+    try:
+        doc = (repo / walked).resolve()
+        if not doc.is_relative_to(repo.resolve()):
+            return f"unread {walked}: it resolves outside {repo}"
+        text = doc.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        return f"unread {walked}: {exc}"
+    try:
+        cgs = _goal_status()
+    except Exception as exc:  # noqa: BLE001 — any load failure is reported, never a state
+        return f"unread {walked}: CANNOT RUN — check-goal-status did not load ({exc})"
+    state, why = cgs.parse_status(text)
+    if state is None:
+        return (f"unread {walked}: Status not readable "
+                f"({why or f'no **Status:** line in the first {cgs.HEAD_LINES} lines'})")
+    if state == "obsolete":
+        return f"obsolete {walked}"
+    when = cgs.approval(text)
+    return f"approved {when} {walked}" if when else f"open {walked}"
 
 
 def _js_code_only(js: str) -> str:
@@ -3229,6 +3291,45 @@ RELOAD_JS = """
   // ⚠ BOTH questions, at every trigger. `check` exists so the two polls cannot drift apart by
   // someone adding a fourth trigger and wiring only one of them — the same one-mechanism-per-
   // concern discipline the rest of this file is written to.
+  // ── approval (comp-suite Task 9): asked ONCE at load. The verdict first word becomes the global
+  // exApproval, which a walkthrough page send gate (brief-compose WALK_GATE_JS) reads. approved and
+  // obsolete draw a banner and disable every card button (cosmetic: the gate is at the send); unread,
+  // or a failed fetch, draws a warning; open and none draw nothing.
+  function approvalBanner(text, warn) {
+    try {
+      var b = document.createElement('div');
+      b.className = warn ? 'ex-approval ex-approval-warn' : 'ex-approval';
+      b.style.cssText = 'margin:0 0 1em;padding:.6em 1em;border:2px solid '
+        + (warn ? '#b26a00' : '#2e7d32') + ';border-radius:6px;font-weight:600';
+      b.textContent = text;
+      document.body.insertBefore(b, document.body.firstChild);
+    } catch (e) {}
+  }
+  fetch('/_approval?p=' + encodeURIComponent(here), { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function (v) {
+      var w = String(v).trim().split(' '), kind = w[0];
+      window.exApproval = kind;
+      if (kind === 'approved' || kind === 'obsolete') {
+        var timed = /^[0-9][0-9]:[0-9][0-9]$/.test(w[2] || '');
+        var when = timed ? w[1] + ' ' + w[2] : w[1];
+        approvalBanner(kind === 'approved'
+          ? 'APPROVED ' + when + ' — ' + w.slice(timed ? 3 : 2).join(' ')
+            + '. This page is a record; its decision cards are closed.'
+          : 'OBSOLETE — ' + w.slice(1).join(' ')
+            + ' is superseded. This page is a record; its decision cards are closed.', false);
+        try {
+          document.querySelectorAll('.ex-pick button').forEach(function (b) { b.disabled = true; });
+        } catch (e) {}
+      } else if (kind === 'unread') {
+        approvalBanner('approval state NOT READ — ' + w.slice(1).join(' '), true);
+      }
+    })
+    .catch(function () {
+      window.exApproval = 'unread';
+      approvalBanner('approval state NOT READ — the server did not answer', true);
+    });
+  // ── end approval
   function check() { poll(); pollStale(); }
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') check();
@@ -3305,7 +3406,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # ⟳ backlog #627 r1 (Codex 4): the retirement verdict comes from `decide`, after master is consulted, for
         # every route but the server's own endpoints — a local symlink can no longer hide master's valid page.
         # ⚠ The server's own endpoints never call `serve_state` here: `/src/` must not read the environment.
-        own = path in ("/_rev", "/_stale") or path.startswith("/src/")
+        own = path in ("/_rev", "/_stale", "/_approval") or path.startswith("/src/")
         query = self.path.split("?", 1)[1] if "?" in self.path else ""
         decision = None
         if not own:
@@ -3354,6 +3455,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # reloads the open page into it (the reload client never reloads over a half-typed question).
             return self._send(200, (f"{served.rev}:{served.kind}{':fetch-failed' if failed else ''}"
                                     + ask_rev(served.rel)).encode(), "text/plain; charset=utf-8")
+        if path == "/_approval":
+            # comp-suite Task 9: "is the document this walkthrough walks approved?" — read from that document's
+            # Status line on every request, so the answer follows the document and the page file never changes.
+            # An unknown page (or `%00`, which `resolve_page` refuses) answers `none`: it walks nothing.
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            target = resolve_page((qs.get("p") or [""])[0], ROOT)
+            if target is None or not target.is_file():
+                return self._send(200, b"none", "text/plain; charset=utf-8")
+            try:
+                page_html = target.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                return self._send(200, f"unread {target.name}: {exc}".encode(), "text/plain; charset=utf-8")
+            verdict = approval_verdict(page_html, page_markup.walk_repo(ROOT, REPO), page=target.name)
+            return self._send(200, verdict.encode(), "text/plain; charset=utf-8")
         if path == "/_stale":
             # "Is this page BEHIND its source?" — a DIFFERENT question from `/_rev`'s "has this
             # page changed?", which is why it is a different endpoint rather than a fourth field
@@ -7558,6 +7673,177 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: _raises(lambda: _drive_stale(declare_source=False, page_newer=False),
                              Exception) is False
                      and _drive_stale(declare_source=False, page_newer=False)[1] == b"fresh")
+
+        # ── comp-suite Task 9: A WALKTHROUGH PAGE SHOWS ITS DOCUMENT'S APPROVAL ─────────────────────────────────────
+        # `approval_verdict` read directly over constructed repositories (9.5–9.7, 9.10, 9.11); the `/_approval` route
+        # through `_drive_get` with ROOT and REPO swapped (9.9, 9.12); RELOAD_JS's approval block under node (9.8,
+        # 9.8c, 9.13). Each world is built INSIDE its case, so a shard that runs one case alone still has it.
+        _SPEC9 = "docs/superpowers/specs/x.md"
+        _WALKPAGE9 = ('<meta name="page-type" content="walkthrough">'
+                      f'<meta name="walks" content="{_SPEC9}"><h1>a walkthrough</h1>')
+
+        def _av9(page_html, repo):
+            fn = globals().get("approval_verdict")
+            return "MISSING approval_verdict()" if fn is None else fn(page_html, repo)
+
+        def _doc9(repo, text):
+            d = repo / _SPEC9
+            d.parent.mkdir(parents=True, exist_ok=True)
+            d.write_text(text)
+            return d
+
+        def _c95():
+            r = root / "ap95"
+            d = _doc9(r, "# X\n\n**Status:** 🟠 current — walked through 12-02.\n")
+            pg = root / "ap95-page.html"
+            pg.write_text(_WALKPAGE9)
+            before = pg.read_bytes()
+            a = _av9(pg.read_text(), r)
+            d.write_text("# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:44 on the page.\n")
+            b = _av9(pg.read_text(), r)
+            return (a, b, pg.read_bytes() == before) == (f"open {_SPEC9}", f"approved 2026-12-03 20:44 {_SPEC9}", True)
+        case("comp-suite 9.5: the verdict follows the DOCUMENT — open, then approved once the sentence is added, "
+             "the page file untouched between", _c95)
+
+        def _c96():
+            r = root / "ap96"
+            (r / "docs" / "superpowers" / "specs").mkdir(parents=True, exist_ok=True)
+            absent = _av9(_WALKPAGE9, r)
+            outside = root / "ap96-outside.md"
+            outside.write_text("# O\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03\n")
+            link = r / _SPEC9
+            if not link.is_symlink():
+                link.symlink_to(outside)
+            escaped = _av9(_WALKPAGE9, r)
+            return absent.startswith(f"unread {_SPEC9}") and escaped.startswith(f"unread {_SPEC9}")
+        case("comp-suite 9.6: an ABSENT walked document, and one that is a symlink out of the repository, are "
+             "unread — never open, never approved", _c96)
+
+        def _c97():
+            r = root / "ap97"
+            _doc9(r, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03\n")
+            walks = f'<meta name="walks" content="{_SPEC9}">'
+            topic = '<meta name="page-type" content="topic">' + walks + "<h1>t</h1>"
+            generated = walks + '<h1>goal tree</h1><div id="tray"></div>'
+            legacy = "<h1>an old page</h1><p data-decision>Ship?</p>"
+            return [_av9(p, r) for p in (topic, generated, legacy)] == ["none", "none", "none"]
+        case("comp-suite 9.7: a topic page, a generated page and a legacy page answer `none`, even when each names "
+             "an approved document", _c97)
+
+        def _run_approval_js(verdict, fail=False, js=None):
+            """RELOAD_JS (or `js`) on a stub whose `.ex-pick button` query answers two buttons with a `disabled`
+            property, whose body records each inserted banner's text, and whose `/_approval` fetch answers
+            `verdict` (or rejects when `fail`). Returns {banner, disabled, exApproval}, or a CANNOT RUN string."""
+            import json as _j
+            src = (RELOAD_JS if js is None else js).strip().removeprefix("<script>").removesuffix("</script>")
+            stub = ("var inserted=[];var btns=[{disabled:false},{disabled:false}];var G=globalThis;"
+                    "G.document={getElementById:function(){return null;},"
+                    "querySelectorAll:function(s){return s==='.ex-pick button'?btns:[];},"
+                    "createElement:function(){return {textContent:'',className:'',style:{}};},"
+                    "body:{firstChild:null,insertBefore:function(n){inserted.push(n.textContent);return n;}},"
+                    "addEventListener:function(){},activeElement:null,visibilityState:'visible'};"
+                    "G.window=G;G.scrollY=0;G.scrollTo=function(){};G.addEventListener=function(){};"
+                    "G.setInterval=function(){};"
+                    "Object.defineProperty(G,'location',{configurable:true,value:{pathname:'/w.html',reload:function(){}}});"
+                    "G.sessionStorage={getItem:function(){return null;},setItem:function(){},removeItem:function(){}};"
+                    "G.fetch=function(u){if(u.indexOf('/_approval')===0){if(APFAIL)return Promise.reject(new Error('down'));"
+                    "return Promise.resolve({ok:true,text:function(){return Promise.resolve(APVERDICT);}});}"
+                    "return Promise.resolve({ok:true,text:function(){return Promise.resolve("
+                    "u.indexOf('/_stale')===0?'fresh':'r1');}});};"
+                    ).replace("APFAIL", _j.dumps(fail)).replace("APVERDICT", _j.dumps(verdict))
+            prog = (stub + src + "\nsetTimeout(function(){console.log(JSON.stringify({banner:inserted,"
+                    "disabled:btns.map(function(b){return b.disabled;}),"
+                    "exApproval:G.exApproval===undefined?null:G.exApproval}));},50);")
+            try:
+                r = subprocess.run(["node", "-e", prog], capture_output=True, text=True, timeout=30)
+                if r.returncode:
+                    return f"CANNOT RUN: node rc={r.returncode} {r.stderr.strip()[:160]}"
+                return _j.loads(r.stdout.strip().splitlines()[-1])
+            except FileNotFoundError:
+                return "CANNOT RUN: node is not on PATH — treat this as NOT RUN"
+            except Exception as e:
+                return f"CANNOT RUN: {e}"
+
+        _APPROVED9 = "approved 2026-12-03 20:44 docs/x.md"
+        _BANNER9 = ["APPROVED 2026-12-03 20:44 — docs/x.md. This page is a record; its decision cards are closed."]
+
+        def _c98():
+            a = _run_approval_js(_APPROVED9)
+            o = _run_approval_js("open docs/x.md")
+            return (a == {"banner": _BANNER9, "disabled": [True, True], "exApproval": "approved"}
+                    and o == {"banner": [], "disabled": [False, False], "exApproval": "open"})
+        case("comp-suite 9.8: `approved` draws the banner, disables every card button and sets exApproval; `open` "
+             "draws nothing and disables nothing", _c98)
+
+        def _c98c():
+            begin, end = "// ── approval (comp-suite Task 9)", "// ── end approval"
+            if begin not in RELOAD_JS or end not in RELOAD_JS:
+                return False
+            cut = RELOAD_JS.split(begin, 1)[0] + RELOAD_JS.split(end, 1)[1]
+            c = _run_approval_js(_APPROVED9, js=cut)
+            return (isinstance(c, dict) and c["banner"] != _BANNER9 and c["disabled"] != [True, True]
+                    and c["exApproval"] != "approved")
+        case("comp-suite 9.8c (negative control): RELOAD_JS with its approval block CUT OUT, through the same stub, "
+             "draws no banner, disables nothing and sets no verdict — so 9.8 is not passed by the stub", _c98c)
+
+        def _c913():
+            f = _run_approval_js("ignored", fail=True)
+            return (isinstance(f, dict) and f["exApproval"] == "unread" and f["disabled"] == [False, False]
+                    and any("approval state NOT READ" in b and "the server did not answer" in b for b in f["banner"]))
+        case("comp-suite 9.13: a FAILED verdict fetch is NOT READ — exApproval `unread` and a warning banner that "
+             "names `the server did not answer`, never silence", _c913)
+
+        def _route9(served_root, repo, url):
+            _sav9 = (globals()["ROOT"], globals()["REPO"])
+            try:
+                globals()["ROOT"], globals()["REPO"] = served_root, repo
+                return _drive_get(url)
+            finally:
+                globals()["ROOT"], globals()["REPO"] = _sav9
+
+        def _c99():
+            sr = root / "ap99-served"
+            sr.mkdir(exist_ok=True)
+            got = [_route9(sr, root / "ap99-repo", u) for u in ("/_approval?p=/nope.html", "/_approval?p=%00",
+                                                               "/_approval?p=/nope")]
+            return all(g[0] == 200 and g[1] == b"none" for g in got)
+        case("comp-suite 9.9: `/_approval` on an unknown page and on `%00` answers `none` — no traceback", _c99)
+
+        def _c910():
+            r = root / "ap910"
+            vals = []
+            for text in ("# X\n\n**Status: APPROVED by the owner 2026-12-03 20:41 on the walkthrough page.\n",
+                         "# X\n\nno status here\n",
+                         "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:41\n"):
+                _doc9(r, text)
+                vals.append(_av9(_WALKPAGE9, r))
+            return (vals[0].startswith(f"unread {_SPEC9}: Status not readable")
+                    and vals[1].startswith(f"unread {_SPEC9}: Status not readable")
+                    and vals[2] == f"approved 2026-12-03 20:41 {_SPEC9}")
+        case("comp-suite 9.10: a Status the grammar cannot read (the 12-02 bold form; no line at all) is unread, "
+             "never open — and the well-formed line is approved", _c910)
+
+        def _c911():
+            r = root / "ap911"
+            _doc9(r, "# X\n\n**Status:** ⛔ obsolete — superseded by y.md; APPROVED by the owner 2026-11-02\n")
+            a = _av9(_WALKPAGE9, r)
+            _doc9(r, "# X\n\n**Status:** 🟠 current — superseded by y.md; APPROVED by the owner 2026-11-02\n")
+            b = _av9(_WALKPAGE9, r)
+            return (a, b) == (f"obsolete {_SPEC9}", f"approved 2026-11-02 {_SPEC9}")
+        case("comp-suite 9.11: an OBSOLETE document is closed as obsolete, not approved — the same file with "
+             "`🟠 current` is approved", _c911)
+
+        def _c912():
+            a, b = root / "ap912-A", root / "ap912-B"
+            _doc9(a, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03\n")
+            _doc9(b, "# X\n\n**Status:** 🟠 current — walked, not decided.\n")
+            served = b / "docs" / "explainers"
+            served.mkdir(parents=True, exist_ok=True)
+            (served / "w.html").write_text(_WALKPAGE9)
+            got = _route9(served, a, "/_approval?p=/w.html")
+            return got[0] == 200 and got[1] == f"open {_SPEC9}".encode()
+        case("comp-suite 9.12: the route reads the SERVED project's document (`<B>/docs/explainers` → B), not the "
+             "checkout the server was loaded from", _c912)
 
         # ⛔ r2 MEDIUM 5 — `do_POST`'s whole preamble was uncased, including the length wiring.
         case("do_POST refuses an unknown route before reading any body",

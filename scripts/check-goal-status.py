@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 54 cases
+    python3 scripts/check-goal-status.py --self-test  # 58 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -373,6 +373,35 @@ def main(argv: list[str], *, repo: Path | None = None,
     rc, lines = verdict(docs, armed_set)
     print("\n".join(lines))
     return rc
+
+
+# comprehensibility-suite Task 9: the owner's approval, written as one sentence in the Status paragraph. The sentence
+# form is stated once for writers in `docs/process-checklists.md` (*Spec content requirements*); this is its reader.
+APPROVAL = re.compile(r"\bAPPROVED by the owner (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?")
+
+
+def approval(text: str) -> str | None:
+    """PURE. The owner's approval date (plus ` HH:MM` when one is written) from the Status PARAGRAPH, else None.
+
+    The paragraph is the `**Status:**` line through the line before the first blank line, inside the first
+    `HEAD_LINES` — the same window `parse_status` reads, so a sentence cannot hide further down the document.
+    The first `APPROVAL` match that `NEGATED` does not negate wins; `not` / `never` / `not yet` right before
+    the sentence reads as no approval, with the same object goal-tree uses (Task 4).
+    """
+    lines = text.splitlines()[:HEAD_LINES]
+    start = next((i for i, line in enumerate(lines) if STATUS_LINE.match(line)), None)
+    if start is None:
+        return None
+    para = []
+    for line in lines[start:]:
+        if not line.strip():
+            break
+        para.append(line)
+    paragraph = "\n".join(para)
+    for m in APPROVAL.finditer(paragraph):
+        if NEGATED.search(paragraph[:m.start()]) is None:
+            return m.group(1) + (f" {m.group(2)}" if m.group(2) else "")
+    return None
 
 
 def _self_test() -> int:
@@ -811,6 +840,32 @@ def _self_test_body() -> int:
          None if _neg is None else (bool(_neg.search("it is not yet ")), bool(_neg.search("it is never ")),
                                     _neg.search("it is "), _neg.search("not the case; it is ")),
          (True, True, None, None))
+
+    # comprehensibility-suite Task 9: `approval` reads the owner's approval sentence out of the Status PARAGRAPH — the
+    # one place a walkthrough page reads it from. Reached through globals() so a missing function is a FAIL, not a crash.
+    _ap = globals().get("approval") or (lambda _t: "MISSING approval()")
+    case("9.1: the sentence WITH a time gives the date and the time",
+         _ap("# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:44 on the walkthrough page.\n"),
+         "2026-12-03 20:44")
+    case("9.2: the sentence WITHOUT a time gives the date alone — a parenthesised time is prose, not the field",
+         _ap("# X\n\n**Status:** ✅ shipped — APPROVED by the owner 2026-11-09 (10:33, on the page).\n"),
+         "2026-11-09")
+    _para = "# X\n\n**Status:** 🟠 current — drafted 12-01,\nwalked through 12-02,\nAPPROVED by the owner 2026-12-03.\n"
+    _below = ("# X\n\n**Status:** 🟠 current — drafted 12-01.\n\nA second paragraph.\n\n"
+              "APPROVED by the owner 2026-12-03.\n")
+    case("9.3: the sentence on the Status paragraph's THIRD line is read; the same sentence two paragraphs "
+         "down is not (the paragraph ends at the first blank line)",
+         (_ap(_para), _ap(_below)), ("2026-12-03", None))
+    _ctl = "**Status:** 🟠 current — {} 2026-12-03 per the walkthrough.\n"
+    case("9.4: the positive control is read; not / never / not yet before it, the date-first word order, a "
+         "lower-case `approved`, and `spec approved` are not",
+         [_ap(_ctl.format(w)) for w in (
+             "APPROVED by the owner", "not APPROVED by the owner", "never APPROVED by the owner",
+             "not yet APPROVED by the owner")]
+         + [_ap("**Status:** 🟠 current — APPROVED 2026-11-29 by the owner.\n"),
+            _ap("**Status:** ✅ approved — the owner walked the page 2026-12-03.\n"),
+            _ap("**Status:** 🟠 current — spec approved 2026-12-03.\n")],
+         ["2026-12-03", None, None, None, None, None, None])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
