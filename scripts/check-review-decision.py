@@ -2189,7 +2189,7 @@ def _self_test_body() -> int:
          [(True, 5), (True, 0), (False, 0), (True, 75)])
     case("#924 ...and after a finding left unfixed the limit is 0: one line is a hunt, none is a re-check",
          [round_kind({"round": 1, "fixes_nontrivial": False, "findings": [_f924("filed")]},
-                     lambda: {"moved": True, "answers": False, "lines": n})[0] for n in (0, 1)], ["recheck", "hunt"])
+                     lambda: {"moved": False, "answers": True, "lines": n})[0] for n in (0, 1)], ["recheck", "hunt"])
     case("#924 a finding FILED and then fixed anyway counts: any unexplained line after a filed finding is a hunt",
          _k924(_h924(1, _f924("filed")), "edited"), "hunt")
     case("#924 ...as does one after a `declined` finding, while a `refuted` one leaves nothing to fix",
@@ -2275,8 +2275,9 @@ def _self_test_body() -> int:
           _filed_after(_r924(1), _r924(2), _r924(3), _r924(4), _r924(5, _fh, recheck=True))),
          (("ROUND_OWED", True), ("STOP", False)))
     case("#924 ...and later hunts do not answer it after the fact: what counts is the hunts when it was filed",
-         [w is None for w in round_blockers([_r924(1), _r924(2), _r924(3, recheck=True), _r924(4, _fh), _r924(5, _fh)])],
-         [True, True, True, False, True])
+         ([w is None for w in round_blockers([_r924(1), _r924(2), _r924(3, recheck=True), _r924(4, _fh), _r924(5, _fh)])],
+          [w is None for w in round_blockers([_r924(1), _r924(2), _r924(3, _fh), _r924(4, _fh)])]),
+         ([True, True, True, False, True], [True, True, False, True]))
     case("#924 re-checks cannot outwait an open finding: the last bug hunt is always in the window",
          _d924([_r924(1), _r924(2, _fh), _r924(3, recheck=True), _r924(4, recheck=True)]), "ROUND_OWED")
     case("#924 a clean re-check after a clean hunt still completes two clean rounds",
