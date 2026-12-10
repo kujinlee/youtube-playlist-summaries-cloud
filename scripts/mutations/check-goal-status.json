@@ -250,32 +250,6 @@
     ]
   },
   {
-    "name": "comp-suite Task 9: approval() reads past the Status paragraph — the blank-line bound dropped",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "        if not line.strip():\n            break\n",
-        "        if False:\n            break\n"
-      ]
-    ],
-    "expect": [
-      "9.3: the sentence on the Status paragraph's THIRD line is read; the same sentence two paragraphs down is not (the paragraph ends at the first blank line)"
-    ]
-  },
-  {
-    "name": "comp-suite Task 9: approval() ignores a negation before the sentence",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "        if not _not_an_assertion(paragraph[:m.start()], paragraph[m.end():], paragraph):\n",
-        "        if True:\n"
-      ]
-    ],
-    "expect": [
-      "9.4: the positive control is read; not / never / not yet before it, the date-first word order, a lower-case `approved`, and `spec approved` are not"
-    ]
-  },
-  {
     "name": "comp-suite S3 r1 (CL-M2): negated() reads past emphasis no more — `**not** APPROVED` is approval",
     "file": "scripts/check-goal-status.py",
     "edits": [
@@ -289,97 +263,6 @@
     ]
   },
   {
-    "name": "comp-suite S3 r1 (X-H1): a quoted approval sentence is read as approval",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "_enclosed(before, after, '\"', '\"') or _enclosed(before, after, \"“\", \"”\")",
-        "False"
-      ]
-    ],
-    "expect": [
-      "9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters closed before it, or wrapping an assertion, still are"
-    ]
-  },
-  {
-    "name": "comp-suite S3 r1 (X-H1): a backticked approval sentence is read as approval",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "    if (_in_code_span(before, after) or ",
-        "    if ("
-      ]
-    ],
-    "expect": [
-      "9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters closed before it, or wrapping an assertion, still are"
-    ]
-  },
-  {
-    "name": "comp-suite S3 r1 (X-H1): a retraction (`WITHDRAWN (was APPROVED …)`) is read as approval",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "    return negated(before) or _retracted(before, paragraph)",
-        "    return negated(before) or False and _retracted(before, paragraph)"
-      ]
-    ],
-    "expect": [
-      "9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters closed before it, or wrapping an assertion, still are"
-    ]
-  },
-  {
-    "name": "comp-suite S3 r2 (CL2-M2): a bare `was` retracts again — `This spec was APPROVED by the owner …` reads open",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "    return m is not None and (m.group(1) is not None or RETRACTION.search(paragraph) is not None)",
-        "    return m is not None"
-      ]
-    ],
-    "expect": [
-      "9.4d: `This spec was APPROVED by the owner …` is approval; `WITHDRAWN (was APPROVED …)`, `was APPROVED …, then reopened` and `previously APPROVED …` are not"
-    ]
-  },
-  {
-    "name": "comp-suite S3 r2 (CL2-L3): a `\"` before the sentence counts as a quotation though nothing closes it after",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "        return before.count(opener) % 2 == 1 and closer in after",
-        "        return before.count(opener) % 2 == 1"
-      ]
-    ],
-    "expect": [
-      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
-    ]
-  },
-  {
-    "name": "comp-suite S3 r2 (CL2-L3): backticks counted, not paired by run length — a closed ``a`b`` span blocks a real approval",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "_in_code_span(before, after) or _enclosed(before, after, '\"', '\"')",
-        "(before.count(\"`\") % 2 == 1 and \"`\" in after) or _enclosed(before, after, '\"', '\"')"
-      ]
-    ],
-    "expect": [
-      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
-    ]
-  },
-  {
-    "name": "comp-suite S3 r2 (CL2-L3): `~~struck~~` approval text is read as approval",
-    "file": "scripts/check-goal-status.py",
-    "edits": [
-      [
-        "            or _enclosed(before, after, \"~~\", \"~~\")):",
-        "            ):"
-      ]
-    ],
-    "expect": [
-      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
-    ]
-  },
-  {
     "name": "comp-suite S3 r2 (CL2-L3): `isn't` / glued `un-` before the sentence no longer negate it",
     "file": "scripts/check-goal-status.py",
     "edits": [
@@ -389,7 +272,7 @@
       ]
     ],
     "expect": [
-      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
+      "9.4f: `negated` also sees a contraction, a glued `un-`, and a negation with brackets, a dash or a colon after it; a hyphen inside a word is not one"
     ]
   },
   {
@@ -402,7 +285,85 @@
       ]
     ],
     "expect": [
-      "9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, `not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval"
+      "9.4f: `negated` also sees a contraction, a glued `un-`, and a negation with brackets, a dash or a colon after it; a hyphen inside a word is not one"
+    ]
+  },
+  {
+    "name": "comp-suite S3 Phase 6 (one token): the token is SEARCHED for in the Status value, not matched at its start — a quoted `\"✅ APPROVED …\"` example reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    a = APPROVAL.match(m.group(1)) if m else None",
+        "    a = APPROVAL.search(m.group(1)) if m else None"
+      ]
+    ],
+    "expect": [
+      "9.5: every r1–r3 counterexample — quoted, negated, emphasised, in a code span, struck, retracted, `was APPROVED`, and X3-H1's quote closed in the next paragraph — is not approval, because text stands between the state and the token; the token at its position is"
+    ]
+  },
+  {
+    "name": "comp-suite S3 Phase 6 (one token): any text may stand between the state and the token — `🟠 current — not APPROVED …` reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    r\"APPROVED by the owner \"",
+        "    r\".*?APPROVED by the owner \""
+      ]
+    ],
+    "expect": [
+      "9.5: every r1–r3 counterexample — quoted, negated, emphasised, in a code span, struck, retracted, `was APPROVED`, and X3-H1's quote closed in the next paragraph — is not approval, because text stands between the state and the token; the token at its position is"
+    ]
+  },
+  {
+    "name": "comp-suite S3 Phase 6 (one token): the state before the token is optional — a bare `APPROVED by the owner …` value reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    rf\"(?:{_APPROVAL_HEAD}) \"",
+        "    rf\"(?:(?:{_APPROVAL_HEAD}) )?\""
+      ]
+    ],
+    "expect": [
+      "9.4: the positive control is read; the same token with NO state before it, with a bare 🟠, a word that is not the marker's, no dash, or two spaces is not the shape"
+    ]
+  },
+  {
+    "name": "comp-suite S3 Phase 6 (one token): the word after 🟠 is optional — `🟠 APPROVED …`, a Status `parse_status` refuses, reads approved",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "if mark == \"🟠\"\n",
+        "if False\n"
+      ]
+    ],
+    "expect": [
+      "9.4: the positive control is read; the same token with NO state before it, with a bare 🟠, a word that is not the marker's, no dash, or two spaces is not the shape"
+    ]
+  },
+  {
+    "name": "comp-suite S3 Phase 6 (one token): the date's end is not checked — `2026-12-031` reads as 2026-12-03",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    r\"(?![\\w-])\")",
+        "    r\"\")"
+      ]
+    ],
+    "expect": [
+      "9.4a: the token's own words are fixed — the date-first order, a lower-case `approved`, `spec approved`, a date run into a digit or a hyphenated tail are not it; the plain date beside them is"
+    ]
+  },
+  {
+    "name": "comp-suite S3 Phase 6 (one token): approval() reads the whole document, not the first HEAD_LINES",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    m = STATUS_LINE.search(\"\\n\".join(text.splitlines()[:HEAD_LINES]))",
+        "    m = STATUS_LINE.search(text)"
+      ]
+    ],
+    "expect": [
+      "9.3b: a Status line below the first HEAD_LINES is not read; the same line on the last of them is"
     ]
   }
 ]

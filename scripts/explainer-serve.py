@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 515 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 516 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -563,7 +563,7 @@ def approval_verdict(page_html: str, repo: pathlib.Path | None, page: str = "the
       2. the walked file is absent, unreadable, or resolves outside `repo` → `unread <path>`;
       3. the document's Status has no state → `unread <path>: Status not readable (…)`;
       4. its state is obsolete → `obsolete <path>`;
-      5. `approval()` finds the owner's sentence → `approved …`; otherwise `open <path>`.
+      5. `approval()` finds the owner's token at the start of the Status value → `approved …`; otherwise `open <path>`.
     ⚠ An unread state is NEVER `open`: the page then shows a warning and its cards still send, but it does
     not claim a state it could not read. `repo` is the caller's `walk_repo(root, None)`.
     ⟳ 2026-12-09 comp-suite S3 r1: `repo` None (Codex X-M4) — the served root is no project's docs/explainers — is
@@ -2549,6 +2549,8 @@ def _git_bytes(args: list[str], cwd: pathlib.Path) -> tuple[int, bytes]:
             return 124, b""
     try:
         r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:   # ⟳ S3 r3 (Codex X3-L1): BEFORE its base class below, or a timeout reads 127
+        return 124, b""
     except (OSError, subprocess.SubprocessError):
         return 127, b""
     return r.returncode, r.stdout
@@ -7995,9 +7997,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         def _c911():
             r = root / "ap911"
-            _doc9(r, "# X\n\n**Status:** ⛔ obsolete — superseded by y.md; APPROVED by the owner 2026-11-02\n")
+            _doc9(r, "# X\n\n**Status:** ⛔ obsolete — APPROVED by the owner 2026-11-02; superseded by y.md\n")
             a = _av9(_WALKPAGE9, r)
-            _doc9(r, "# X\n\n**Status:** 🟠 current — superseded by y.md; APPROVED by the owner 2026-11-02\n")
+            _doc9(r, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-11-02; superseded by y.md\n")
             b = _av9(_WALKPAGE9, r)
             return (a, b) == (f"obsolete {_SPEC9}", f"approved 2026-11-02 {_SPEC9}")
         case("comp-suite 9.11: an OBSOLETE document is closed as obsolete, not approved — the same file with "
@@ -8077,6 +8079,25 @@ def _self_test_body(shard: "str | None" = None) -> int:
                     all(r is not None and 0 < r <= APPROVAL_GIT_BUDGET for r in seen),
                     APPROVAL_GIT_BUDGET <= 10, getattr(_GIT_DEADLINE, "at", None)) == (124, 127, 127, 200, True, True,
                                                                                        True, None)
+        # ⟳ 2026-12-09 S3 r3 (Codex X3-L1): a git call that TIMES OUT while running answers 124, as documented — the
+        # broad `SubprocessError` handler used to take it first and answer 127 ("git could not run"). Both codes in one
+        # case: the same call with `subprocess.run` raising TimeoutExpired, then raising a plain SubprocessError.
+        def _c922():
+            real_run = subprocess.run
+            out = []
+            for exc in (subprocess.TimeoutExpired(["git"], 1), subprocess.SubprocessError("no")):
+                def boom(*_a, _exc=exc, **_k):
+                    raise _exc
+                subprocess.run = boom
+                try:
+                    with git_deadline(5):
+                        out.append(_git_bytes(["status"], root))
+                    out.append(_git_bytes(["status"], root))
+                finally:
+                    subprocess.run = real_run
+            return out == [(124, b""), (124, b""), (127, b""), (127, b"")]
+        case("comp-suite 9.22 (X3-L1): a git call that times out while RUNNING answers 124, inside a deadline and "
+             "outside one; one that could not run answers 127", _c922)
         case("comp-suite 9.21 (CL2-L5): `/_approval`'s git calls share ONE deadline of APPROVAL_GIT_BUDGET s (≤ 10, "
              "under the page's 15 s) — a call past it runs nothing (124), and none is left after the request", _c921)
 

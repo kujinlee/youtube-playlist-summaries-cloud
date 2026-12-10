@@ -4,7 +4,7 @@
 > **Anchor:** `harness-ships-elsewhere` — **ADR:** none
 > **Goal:** The harness this project built can be installed and used by someone who has never seen this repository.
 
-**Status:** 🟠 current — SPEC, APPROVED by the owner 2026-11-11 05:53 (walkthrough page); the 11-09 answers are §2b and the
+**Status:** 🟠 current — APPROVED by the owner 2026-11-11 05:53 (the SPEC, on the walkthrough page); the 11-09 answers are §2b and the
 approval with the last answers is §2c. Nothing here is implemented. This document is the Phase 1 artifact
 for a milestone whose deliverable is a *decision*, not a published plugin.
 

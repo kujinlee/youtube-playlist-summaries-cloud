@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 62 cases
+    python3 scripts/check-goal-status.py --self-test  # 64 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -149,7 +149,8 @@ ALIVE_WORDS = ("current", "needs-you")
 STATUS_LINE = re.compile(r"^\*\*Status:\*\*\s*(.+)$", re.M)
 # comprehensibility-suite Task 4 (R1-CL-M5): what NEGATES a recording word written right before it — `not`/`never`,
 # optionally `yet`. MOVED here verbatim from goal-tree (backlog #496 clause 1, `settled_in_prose`), which now reads
-# THIS object, so the goal tree and the walkthrough banner (Task 9's `approval`) cannot disagree about negation.
+# THIS object. ⟳ 2026-12-09 S3 Phase 6: the walkthrough banner's `approval` no longer reads a negation at all (it
+# reads one token at one position), so `negated` is goal-tree's rule alone.
 NEGATED = re.compile(r"\b(?:not|never)(?:\s+yet)?\s*$", re.I)
 # ⟳ 2026-12-09 S3 r2 (Claude CL2-L3): what else ends a negation, read by `negated` only — a contraction (`isn't`,
 # `wasn't`) and a glued `un-`; and the punctuation a writer puts between the negation and the word, which becomes
@@ -164,8 +165,8 @@ def negated(prefix: str) -> bool:
     ⟳ 2026-12-09 S3 r1 (Claude CL-M2): `NEGATED` must end the text it searches, so `**not** APPROVED` and
     `not *APPROVED` — this repository bolds its negations routinely — were read as assertions. Every `*` / `_`
     run at a word's EDGE (`EMPHASIS`: an emphasis marker, never the `_` inside `snake_case`) becomes a space
-    first. ONE rule for both readers: `approval` here, and goal-tree's `settled_in_prose`, which calls this
-    rather than `NEGATED` directly.
+    first. Read by goal-tree's `settled_in_prose`, which calls this rather than `NEGATED` directly (`approval`
+    read it too until the S3 Phase 6 redesign made approval a positioned token).
     ⟳ 2026-12-09 S3 r2 (Claude CL2-L3): also a contraction or a glued `un-` (`NEGATED_MORE`), and a negation with
     brackets, a dash or a colon between it and the word (`NEG_PUNCT` becomes a space): `isn't `, `un-`,
     `not (yet) `, `NOT — `."""
@@ -401,101 +402,45 @@ def main(argv: list[str], *, repo: Path | None = None,
     return rc
 
 
-# comprehensibility-suite Task 9: the owner's approval, written as one sentence in the Status paragraph. The sentence
-# form is stated once for writers in `docs/process-checklists.md` (*Spec content requirements*); this is its reader.
-APPROVAL = re.compile(r"\bAPPROVED by the owner (\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?")
+# comprehensibility-suite Task 9: the owner's approval. ⟳ 2026-12-09 S3 Phase 6 redesign: ONE strictly shaped token
+# at the START of the Status value, never a sentence found in prose. Three review rounds patched a reader that had
+# to decide whether free prose ASSERTS approval (negations, quotes, code spans, struck text, retraction words,
+# paragraph bounds) and each patch opened the next hole; a position has no such question. The grammar is stated
+# once for writers in `docs/process-checklists.md` (*Spec content requirements*); this is its reader.
+#   <marker>[ <state word> —] APPROVED by the owner YYYY-MM-DD[ HH:MM]
+# The marker and its word are `STATES` (the word is REQUIRED after 🟠, as `parse_status` requires it); one space
+# between the parts; nothing but the state may precede the token.
+_APPROVAL_HEAD = "|".join(
+    re.escape(mark) + "\ufe0f?" + (f" (?:{'|'.join(map(re.escape, ALIVE_WORDS))}) —" if mark == "🟠"
+                                    else f"(?: {re.escape(word)} —)?")
+    for mark, word in STATES.items())
+APPROVAL = re.compile(
+    rf"(?:{_APPROVAL_HEAD}) "
+    r"APPROVED by the owner "
+    r"(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?"
+    r"(?![\w-])")   # a WHOLE date: `2026-12-031` and `2026-12-03-rc` are not one
 
 
 def approval(text: str) -> str | None:
-    """PURE. The owner's approval date (plus ` HH:MM` when one is written) from the Status PARAGRAPH, else None.
+    """PURE. The owner's approval date (plus ` HH:MM` when one is written), else None.
 
-    The paragraph is the `**Status:**` line through the line before the first blank line, inside the first
-    `HEAD_LINES` — the same window `parse_status` reads, so a sentence cannot hide further down the document.
-    The first `APPROVAL` match that is the owner's ASSERTION (`_not_an_assertion` is False) wins. NOT an assertion,
-    so no approval (⟳ S3 r1 and r2 — the writer's list is `docs/process-checklists.md`, *Spec content requirements*):
-      * negated right before it — `not` / `never` / `not yet`, through emphasis, brackets, a dash or a colon, a
-        contraction (`isn't`), a glued `un-` (`negated`, the same function goal-tree uses, Task 4);
-      * inside a code span, a `"…"` / `“…”` quotation, or `~~struck~~` text that CLOSES after it;
-      * retracted — `formerly` / `previously` right before it; `was` right before it only with retraction evidence:
-        an opening bracket before `was`, or WITHDRAWN / REOPENED / RETRACTED / REVOKED / RESCINDED in the paragraph.
-    A plain `This spec was APPROVED by the owner <date>` IS approval.
-    """
-    lines = text.splitlines()[:HEAD_LINES]
-    start = next((i for i, line in enumerate(lines) if STATUS_LINE.match(line)), None)
-    if start is None:
-        return None
-    para = []
-    for line in lines[start:]:
-        if not line.strip():
-            break
-        para.append(line)
-    paragraph = "\n".join(para)
-    for m in APPROVAL.finditer(paragraph):
-        if not _not_an_assertion(paragraph[:m.start()], paragraph[m.end():], paragraph):
-            return m.group(1) + (f" {m.group(2)}" if m.group(2) else "")
-    return None
+    Approval is ONE token in ONE place: the Status value — what follows `**Status:**` on the first Status line in the
+    first `HEAD_LINES`, the same value `parse_status` reads — BEGINS with
 
+        <marker>[ <state word> —] APPROVED by the owner YYYY-MM-DD[ HH:MM]
 
-# ⟳ 2026-12-09 S3 r1 (Claude CL-M2): a sentence RETRACTED by the word before it — `approval WITHDRAWN (was
-# APPROVED by the owner …)` — records a past approval, not the current state. Read after `(`, `[` and emphasis.
-# ⟳ 2026-12-09 S3 r2 (Claude CL2-M2): bare `was` is ordinary past tense (`This spec was APPROVED by the owner …`),
-# so `was` retracts only with EVIDENCE (`_retracted`); `formerly` / `previously` retract on their own.
-RETRACTED = re.compile(r"\b(?:formerly|previously)\s*$", re.I)
-RETRACTED_WAS = re.compile(r"(?:([(\[])\s*)?\bwas\s*$", re.I)
-RETRACTION = re.compile(r"\b(?:withdrawn|reopened|retracted|revoked|rescinded)\b", re.I)
-
-
-def _retracted(before: str, paragraph: str) -> bool:
-    """PURE. Does the text before an `APPROVAL` match retract it? `formerly` / `previously` right before it; `was`
-    right before it only after an opening bracket (`(was APPROVED …)`) or with a RETRACTION word in the paragraph."""
-    t = EMPHASIS.sub(" ", before).rstrip(" \t\r\n([")
-    if RETRACTED.search(t):
-        return True
-    m = RETRACTED_WAS.search(EMPHASIS.sub(" ", before).rstrip(" \t\r\n"))
-    return m is not None and (m.group(1) is not None or RETRACTION.search(paragraph) is not None)
-
-
-def _enclosed(before: str, after: str, opener: str, closer: str) -> bool:
-    """PURE. Is the match between an `opener` before it and a `closer` after it that pair? Same-character delimiters
-    (`"`, `~~`): an ODD count before AND one after. ⟳ S3 r2 (Claude CL2-L3): the closer after is required, so a
-    stray `"` earlier in the paragraph (`the 12" screen`) no longer swallows a real sentence."""
-    if opener == closer:
-        return before.count(opener) % 2 == 1 and closer in after
-    return before.count(opener) > before.count(closer) and closer in after
-
-
-def _in_code_span(before: str, after: str) -> bool:
-    """PURE. Is the match inside a Markdown code span? A run of N backticks opens a span only when a run of exactly
-    N closes it (CommonMark), so ``a`b`` before the sentence is one closed span, not an open one (S3 r2 CL2-L3)."""
-    text = before + "\0" + after
-    runs = [(m.start(), m.end()) for m in re.finditer(r"`+", text)]
-    at, k = len(before), 0
-    while k < len(runs):
-        s, e = runs[k]
-        j = next((j for j in range(k + 1, len(runs)) if runs[j][1] - runs[j][0] == e - s), None)
-        if j is None:
-            k += 1
-            continue
-        if e <= at < runs[j][0]:
-            return True
-        k = j + 1
-    return False
-
-
-def _not_an_assertion(before: str, after: str = "", paragraph: str = "") -> bool:
-    """PURE. Is an `APPROVAL` match — `before` and `after` it in its Status `paragraph` — NOT the owner's assertion?
-
-    ⟳ 2026-12-09 S3 r1 (Codex X-H1, Claude CL-M2): True when the match is inside a code span, inside a quotation,
-    negated (`negated`, through emphasis), or retracted (`_retracted`, through emphasis and an opening bracket).
-    ⟳ S3 r2 (Claude CL2-L3, CL2-M2): a span or quotation counts only when it CLOSES after the match (a stray `"` or
-    backtick before it does not block it), `~~struck~~` text counts too, and `was` retracts only with evidence.
-    ⚠ BOUND: a negation that does not END the text before the sentence (`not, as I said, APPROVED by …`) is still
-    read as approval, as goal-tree's rule always has; a single-quoted example is not recognised; a quotation left
-    UNCLOSED to the paragraph's end is not one; and a stray `"` before a real quotation pairs with its opener."""
-    if (_in_code_span(before, after) or _enclosed(before, after, '"', '"') or _enclosed(before, after, "“", "”")
-            or _enclosed(before, after, "~~", "~~")):
-        return True
-    return negated(before) or _retracted(before, paragraph)
+    (`✅ APPROVED by the owner 2026-11-09`, `🟠 current — APPROVED by the owner 2026-12-03 20:44`). Whatever follows
+    the token is commentary and is NEVER read. Anything else is not approval BECAUSE IT IS NOT THE SHAPE — no rule
+    here knows about negation, quotation, code spans, strikethrough or retraction words: a `not`, a `"`, a backtick,
+    `~~`, emphasis, `was`, or any other text between the state and the token moves the token off its position.
+    RETRACTING an approval is therefore an edit of that position: the writer replaces the token
+    (`🟠 current — approval WITHDRAWN by the owner 2026-12-10 (was APPROVED by the owner 2026-12-03)`).
+    ⚠ BOUND: a retraction written AFTER an intact token (`… APPROVED by the owner 2026-12-03, since withdrawn`) is
+    commentary, so the document still reads approved; and the Status line is whichever line `STATUS_LINE` finds, so
+    one inside a code fence or an HTML comment is read here exactly as `parse_status` reads it."""
+    m = STATUS_LINE.search("\n".join(text.splitlines()[:HEAD_LINES]))
+    a = APPROVAL.match(m.group(1)) if m else None
+    return a.group(1) + (f" {a.group(2)}" if a.group(2) else "") if a else None
 
 
 def _self_test() -> int:
@@ -935,93 +880,105 @@ def _self_test_body() -> int:
                                     _neg.search("it is "), _neg.search("not the case; it is ")),
          (True, True, None, None))
 
-    # comprehensibility-suite Task 9: `approval` reads the owner's approval sentence out of the Status PARAGRAPH — the
-    # one place a walkthrough page reads it from. Reached through globals() so a missing function is a FAIL, not a crash.
+    # comprehensibility-suite Task 9, ⟳ 2026-12-09 S3 Phase 6 redesign: `approval` reads ONE token at ONE position —
+    # the Status value BEGINS with `<marker>[ <state word> —] APPROVED by the owner <date>[ HH:MM]`. Reached through
+    # globals() so a missing function is a FAIL, not a crash.
     _ap = globals().get("approval") or (lambda _t: "MISSING approval()")
-    case("9.1: the sentence WITH a time gives the date and the time",
-         _ap("# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03 20:44 on the walkthrough page.\n"),
-         "2026-12-03 20:44")
-    case("9.2: the sentence WITHOUT a time gives the date alone — a parenthesised time is prose, not the field",
-         _ap("# X\n\n**Status:** ✅ shipped — APPROVED by the owner 2026-11-09 (10:33, on the page).\n"),
-         "2026-11-09")
-    _para = "# X\n\n**Status:** 🟠 current — drafted 12-01,\nwalked through 12-02,\nAPPROVED by the owner 2026-12-03.\n"
+    case("9.1: the token WITH a time gives the date and the time, after every state the grammar names",
+         [_ap(f"# X\n\n**Status:** {h} APPROVED by the owner 2026-12-03 20:44 on the walkthrough page.\n") for h in (
+             "🟠 current —", "🟠 needs-you —", "✅", "✅ shipped —", "⏸ parked —", "⏸️", "⛔ obsolete —")],
+         ["2026-12-03 20:44"] * 7)
+    case("9.2: the token WITHOUT a time gives the date alone — a parenthesised time is commentary, "
+         "not the field",
+         [_ap("# X\n\n**Status:** ✅ APPROVED by the owner 2026-11-09 (10:33, on the page).\n"),
+          _ap("# X\n\n**Status:** ✅ shipped — APPROVED by the owner 2026-11-09, 10:33.\n")],
+         ["2026-11-09"] * 2)
+    _para = "# X\n\n**Status:** 🟠 current — drafted 12-01,\nwalked through 12-02,\n🟠 current — APPROVED by the owner 2026-12-03.\n"
     _below = ("# X\n\n**Status:** 🟠 current — drafted 12-01.\n\nA second paragraph.\n\n"
-              "APPROVED by the owner 2026-12-03.\n")
-    case("9.3: the sentence on the Status paragraph's THIRD line is read; the same sentence two paragraphs "
-         "down is not (the paragraph ends at the first blank line)",
-         (_ap(_para), _ap(_below)), ("2026-12-03", None))
-    _ctl = "**Status:** 🟠 current — {} 2026-12-03 per the walkthrough.\n"
-    case("9.4: the positive control is read; not / never / not yet before it, the date-first word order, a "
-         "lower-case `approved`, and `spec approved` are not",
-         [_ap(_ctl.format(w)) for w in (
-             "APPROVED by the owner", "not APPROVED by the owner", "never APPROVED by the owner",
-             "not yet APPROVED by the owner")]
-         + [_ap("**Status:** 🟠 current — APPROVED 2026-11-29 by the owner.\n"),
-            _ap("**Status:** ✅ approved — the owner walked the page 2026-12-03.\n"),
-            _ap("**Status:** 🟠 current — spec approved 2026-12-03.\n")],
+              "✅ APPROVED by the owner 2026-12-03.\n")
+    case("9.3: only the Status value's START is read — the token on the paragraph's third line, or two paragraphs "
+         "down, is not approval",
+         (_ap(_para), _ap(_below)), (None, None))
+    _tok = "**Status:** ✅ APPROVED by the owner 2026-12-03\n"
+    case("9.3b: a Status line below the first HEAD_LINES is not read; the same line on the last of them is",
+         (_ap("\n" * HEAD_LINES + _tok), _ap("\n" * (HEAD_LINES - 1) + _tok)), (None, "2026-12-03"))
+    case("9.4: the positive control is read; the same token with NO state before it, with a bare 🟠, a word that "
+         "is not the marker's, no dash, or two spaces is not the shape",
+         [_ap(f"**Status:** {v} per the walkthrough.\n") for v in (
+             "🟠 current — APPROVED by the owner 2026-12-03",
+             "APPROVED by the owner 2026-12-03",
+             "🟠 APPROVED by the owner 2026-12-03",
+             "✅ current — APPROVED by the owner 2026-12-03",
+             "🟠 current APPROVED by the owner 2026-12-03",
+             "🟠 current —  APPROVED by the owner 2026-12-03",
+             "✅  APPROVED by the owner 2026-12-03")],
          ["2026-12-03", None, None, None, None, None, None])
-    # ⟳ 2026-12-09 S3 r1 (Codex X-H1, Claude CL-M2 — one root): the sentence QUOTED, in a code span, behind an
-    # emphasised negation, or retracted (`was`) is not the owner's approval. Every input the two reviewers measured,
-    # and in the SAME case the adjacent positives — the same characters closed BEFORE the sentence, or wrapping an
-    # assertion — so a reader that refuses every quote, backtick or star cannot pass it.
-    _neg_in = ("do not write “APPROVED by the owner 2026-12-03” until review",
-               'do not write "APPROVED by the owner 2026-12-03" until review',
-               "**not** APPROVED by the owner 2026-12-03.",
-               "**NOT** APPROVED by the owner 2026-12-03.",
-               "not *APPROVED by the owner 2026-12-03*.",
-               "_not_ APPROVED by the owner 2026-12-03.",
-               "will be `APPROVED by the owner 2026-12-10` once walked.",
-               "approval WITHDRAWN (was APPROVED by the owner 2026-12-03).",
-               "it was **APPROVED by the owner 2026-12-03**, then reopened.")
-    _pos_in = ("**APPROVED by the owner 2026-12-03** on the page.",
-               "*APPROVED by the owner 2026-12-03* on the page.",
-               "the “draft” is APPROVED by the owner 2026-12-03.",
-               'approved "with your answers" (APPROVED by the owner 2026-12-03 21:22).',
-               "(`docs/explainers/w.html`) APPROVED by the owner 2026-12-03, was drafted 12-01.",
-               "not a draft any more: APPROVED by the owner 2026-12-03.")
-    case("9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters "
-         "closed before it, or wrapping an assertion, still are",
-         ([_ap(f"**Status:** 🟠 current — {s}\n") for s in _neg_in],
-          [_ap(f"**Status:** 🟠 current — {s}\n") for s in _pos_in]),
-         ([None] * len(_neg_in), ["2026-12-03", "2026-12-03", "2026-12-03", "2026-12-03 21:22", "2026-12-03",
-                                  "2026-12-03"]))
-    # The negation rule is ONE function both readers call: goal-tree's `settled_in_prose` reads `negated` too.
+    case("9.4a: the token's own words are fixed — the date-first order, a lower-case `approved`, `spec approved`, "
+         "a date run into a digit or a hyphenated tail are not it; the plain date beside them is",
+         [_ap(f"**Status:** 🟠 current — {v}.\n") for v in (
+             "APPROVED by the owner 2026-12-03",
+             "APPROVED 2026-11-29 by the owner",
+             "approved by the owner 2026-12-03",
+             "spec approved 2026-12-03",
+             "APPROVED by the owner 2026-12-031",
+             "APPROVED by the owner 2026-12-03-rc")],
+         ["2026-12-03", None, None, None, None, None])
+    # EVERY counterexample of review rounds 1–3 (`docs/reviews/coordinator/comp-suite-s3-types-r{1,2,3}-coordinator.md`),
+    # and beside them the prose forms the old reader ACCEPTED: all read not-approved for ONE reason — something other
+    # than the state stands between `**Status:**` and the token. The control in the same case is the same sentence
+    # at the position, so a reader that refuses everything fails it.
+    _not_shape = (
+        'do not write "APPROVED by the owner 2026-12-03" until review',          # r1 X-H1: a quoted example
+        "do not write “APPROVED by the owner 2026-12-03” until review",
+        'example: "✅ APPROVED by the owner 2026-12-03"',                         # …quoted WITH its state
+        "not APPROVED by the owner 2026-12-03.",                                 # r1 X-H1: negated
+        "never APPROVED by the owner 2026-12-03.",
+        "not yet APPROVED by the owner 2026-12-03.",
+        "**not** APPROVED by the owner 2026-12-03.",                             # r1 CL-M2: emphasised negations
+        "**NOT** APPROVED by the owner 2026-12-03.",
+        "not *APPROVED by the owner 2026-12-03*.",
+        "_not_ APPROVED by the owner 2026-12-03.",
+        "will be `APPROVED by the owner 2026-12-10` once walked.",               # r1 CL-M2: a code span
+        "approval WITHDRAWN (was APPROVED by the owner 2026-12-03).",            # r1 CL-M2: retracted
+        "it was **APPROVED by the owner 2026-12-03**, then reopened.",
+        "previously APPROVED by the owner 2026-12-03; open again.",
+        "This spec was APPROVED by the owner 2026-12-03 on the walkthrough page.",   # r2 CL2-M2: `was APPROVED`
+        "isn't APPROVED by the owner 2026-12-03.",                               # r2 CL2-L3
+        "not (yet) APPROVED by the owner 2026-12-03.",
+        "NOT — APPROVED by the owner 2026-12-03.",
+        "un-APPROVED by the owner 2026-12-03.",
+        "not ~~APPROVED by the owner 2026-12-03~~.",                             # r2 CL2-L3: struck text
+        "~~APPROVED by the owner 2026-12-03~~ REOPENED.",
+        'the 12" screen; APPROVED by the owner 2026-12-03.',                     # r2 CL2-L3: stray delimiters
+        "uses ``a`b`` spans; APPROVED by the owner 2026-12-03 (see `w.html`).",
+        "**APPROVED by the owner 2026-12-03** on the page.",                     # emphasis is not the shape either
+        "SPEC, APPROVED by the owner 2026-12-03.",
+        'approved "with your answers" (APPROVED by the owner 2026-12-03 21:22).')
+    _x3h1 = '**Status:** Example: "APPROVED by the owner 2026-12-03\n\n"\n'       # r3 X3-H1: closed a paragraph later
+    _x3h1b = '**Status:** 🟠 current — Example: "APPROVED by the owner 2026-12-03\n\n"\n'
+    case("9.5: every r1–r3 counterexample — quoted, negated, emphasised, in a code span, struck, retracted, `was "
+         "APPROVED`, and X3-H1's quote closed in the next paragraph — is not approval, because text stands between "
+         "the state and the token; the token at its position is",
+         ([_ap(f"**Status:** 🟠 current — {s}\n") for s in _not_shape], _ap(_x3h1), _ap(_x3h1b),
+          _ap("**Status:** 🟠 current — APPROVED by the owner 2026-12-03 21:22.\n")),
+         ([None] * len(_not_shape), None, None, "2026-12-03 21:22"))
+    case("9.6: an approval is RETRACTED by replacing the token at its position; ⚠ a retraction written after an "
+         "intact token is commentary and the document still reads approved (the stated bound)",
+         [_ap("**Status:** 🟠 current — approval WITHDRAWN by the owner 2026-12-10 (was APPROVED by the owner "
+              "2026-12-03).\n"),
+          _ap("**Status:** 🟠 current — APPROVED by the owner 2026-12-03, since withdrawn.\n")],
+         [None, "2026-12-03"])
+    # `negated` is no longer read by `approval`; it is goal-tree's `settled_in_prose` rule (backlog #496 clause 1).
     _ng = globals().get("negated") or (lambda _p: "MISSING negated()")
     case("9.4c: `negated` sees a negation through Markdown emphasis (`**not** `, `not *`, `_never_ `), and not a "
          "`not` far before",
          [_ng(p) for p in ("it is **not** ", "it is not *", "_never_ ", "it is not yet ", "not the case; it is ",
                            "it is ")],
          [True, True, True, True, False, False])
-    # ⟳ 2026-12-09 S3 r2 (Claude CL2-M2): `was` before the sentence is ordinary past tense unless the paragraph
-    # carries retraction EVIDENCE (an opening bracket before `was`, or WITHDRAWN / REOPENED / … in the paragraph).
-    # The plain past-tense approval is read; the three retractions beside it are not.
-    case("9.4d: `This spec was APPROVED by the owner …` is approval; `WITHDRAWN (was APPROVED …)`, `was APPROVED …, "
-         "then reopened` and `previously APPROVED …` are not",
-         [_ap(f"**Status:** 🟠 current — {s}\n") for s in (
-             "This spec was APPROVED by the owner 2026-12-03 on the walkthrough page.",
-             "it was APPROVED by the owner 2026-12-03 15:48 on the walkthrough page.",
-             "approval WITHDRAWN (was APPROVED by the owner 2026-12-03).",
-             "it was **APPROVED by the owner 2026-12-03**, then reopened.",
-             "previously APPROVED by the owner 2026-12-03; open again.")],
-         ["2026-12-03", "2026-12-03 15:48", None, None, None])
-    # ⟳ 2026-12-09 S3 r2 (Claude CL2-L3): a stray `"` or backtick run EARLIER in the paragraph — one that never
-    # closes around the sentence — does not block a real approval; and every negation shape the reviewer measured
-    # reading as approval (a contraction, brackets, a dash, a glued `un-`, struck-through text) is refused. One case,
-    # so a reader that refuses everything, or nothing, fails it.
-    _l3_pos = ('the 12" screen; APPROVED by the owner 2026-12-03.',
-               "uses ``a`b`` spans; APPROVED by the owner 2026-12-03 (see `w.html`).",
-               "a `code` span, then APPROVED by the owner 2026-12-03.")
-    _l3_neg = ("isn't APPROVED by the owner 2026-12-03.",
-               "not (yet) APPROVED by the owner 2026-12-03.",
-               "NOT — APPROVED by the owner 2026-12-03.",
-               "un-APPROVED by the owner 2026-12-03.",
-               "not ~~APPROVED by the owner 2026-12-03~~.",
-               "~~APPROVED by the owner 2026-12-03~~ REOPENED.")
-    case("9.4e: an unbalanced `\"` / backtick earlier in the paragraph does not block a real approval; `isn't`, "
-         "`not (yet)`, `NOT —`, `un-` and `~~struck~~` sentences are not approval",
-         ([_ap(f"**Status:** 🟠 current — {s}\n") for s in _l3_pos],
-          [_ap(f"**Status:** 🟠 current — {s}\n") for s in _l3_neg]),
-         (["2026-12-03"] * len(_l3_pos), [None] * len(_l3_neg)))
+    case("9.4f: `negated` also sees a contraction, a glued `un-`, and a negation with brackets, a dash or a colon "
+         "after it; a hyphen inside a word is not one",
+         [_ng(p) for p in ("it isn't ", "un-", "not (yet) ", "NOT — ", "not: ", "a well-known ", "sun-")],
+         [True, True, True, True, True, False, False])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

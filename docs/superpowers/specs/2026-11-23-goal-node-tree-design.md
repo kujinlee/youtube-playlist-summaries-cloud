@@ -3,7 +3,7 @@
 > **Anchor:** `status-visibility` — **ADR:** 0010, 0016
 > **Goal:** A person who was away can see the current state, what changed, and what needs them — without reading the chat transcript.
 
-**Status:** ✅ approved — the owner walked every ✍ row of §4 and every question of §6 on 2026-11-23 21:03–21:22 (`docs/explainers/2026-11-23-brief-goal-node-tree-spec-walkthrough.html`) and approved "with your answers" (APPROVED by the owner 2026-11-23 21:22); each answer is the recommendation or proposal this spec already carries, so no design text changed (§6.1 lists them). Drafted 2026-11-23 from the owner's decisions of 16:02–16:38; review rounds 1, 2 and 3 FOLDED (`docs/reviews/coordinator/goal-node-tree-spec-r1-coordinator.md`, `-r2-coordinator.md`, `-r3-coordinator.md`); round 3 CONVERGED; the migration (§5.1) redesigned by `docs/reviews/architecture-review-2026-11-23-goal-node-tree-migration.md`.
+**Status:** ✅ APPROVED by the owner 2026-11-23 21:22 — the owner walked every ✍ row of §4 and every question of §6 on 2026-11-23 21:03–21:22 (`docs/explainers/2026-11-23-brief-goal-node-tree-spec-walkthrough.html`) and approved "with your answers"; each answer is the recommendation or proposal this spec already carries, so no design text changed (§6.1 lists them). Drafted 2026-11-23 from the owner's decisions of 16:02–16:38; review rounds 1, 2 and 3 FOLDED (`docs/reviews/coordinator/goal-node-tree-spec-r1-coordinator.md`, `-r2-coordinator.md`, `-r3-coordinator.md`); round 3 CONVERGED; the migration (§5.1) redesigned by `docs/reviews/architecture-review-2026-11-23-goal-node-tree-migration.md`.
 
 Why this anchor: the three pages this spec re-bases (`/goals`, `/features`, `/goal-tree`) are the pages
 of `status-visibility`, and the document it amends
