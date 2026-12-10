@@ -9474,7 +9474,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, the PR whose every thread waits is Owed under its own number; with no thread that runs both are ONE Owed item"
+      "⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, the PR whose every thread waits is Owed, and each half names only its own PR (a backlog row in the label stays); with no thread that runs both are ONE Owed item — four inputs, ONE case"
     ]
   },
   {
@@ -9487,7 +9487,7 @@
       ]
     ],
     "expect": [
-      "⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, the PR whose every thread waits is Owed under its own number; with no thread that runs both are ONE Owed item"
+      "⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, the PR whose every thread waits is Owed, and each half names only its own PR (a backlog row in the label stays); with no thread that runs both are ONE Owed item — four inputs, ONE case"
     ]
   },
   {
@@ -9540,6 +9540,32 @@
     ],
     "expect": [
       "⭐ backlog #902 FALSIFIER: an empty group that was READ is a quiet line, never a heading; the same group NOT READ stays a heading — and both groups keep --print's words and order — two inputs, ONE case"
+    ]
+  },
+  {
+    "name": "backlog #816 r2 X2-M1: the Running half of a split thread keeps the label naming the owed PR",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for r in x[\"label\"].split(\", \") if r not in owed)",
+        "for r in x[\"label\"].split(\", \"))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, the PR whose every thread waits is Owed, and each half names only its own PR (a backlog row in the label stays); with no thread that runs both are ONE Owed item — four inputs, ONE case"
+    ]
+  },
+  {
+    "name": "r2 X2-M2: the QUIET line is drawn above the goal sections",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "out.append(_quiet_html(b, seen is not None))",
+        "out.insert(0, _quiet_html(b, seen is not None))"
+      ]
+    ],
+    "expect": [
+      "the QUIET line stands after every goal section and before UNDECLARED, on the page `write_page` writes — two trees, ONE case"
     ]
   }
 ]

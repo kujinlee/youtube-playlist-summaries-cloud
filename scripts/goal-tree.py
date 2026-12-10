@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 781 cases
+    python3 scripts/goal-tree.py --self-test                 # 782 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -3189,14 +3189,18 @@ def _one_line(text, limit: int = 140) -> str:
 def _split_held(now: list[dict]) -> list[dict]:
     """PURE (backlog #816). The NOW entries, with a WAITING thread of several open PRs cut in two when a thread that runs
     shares only some of them: the shared PRs (Running), and the PRs whose every thread waits, under their own numbers
-    (Owed). So after the fold no item holds both kinds, and no PR is in both lists."""
+    (Owed). So after the fold no item holds both kinds, and no PR is in both lists.
+    r2 X2-M1: the Running half's label drops the PRs that went to the Owed half, and keeps every other ref. It is never
+    empty: each open PR of a thread is named by its label, or is what a backlog row in the label resolved to."""
     live = {n for x in now if x.get("running") for n in x.get("prs") or []}
     out = []
     for x in now:
         prs = x.get("prs") or []
         held = [n for n in prs if n not in live] if x.get("waits") else []
         if held and len(held) < len(prs):
-            out += [dict(x, prs=[n for n in prs if n in live]),
+            owed = {f"PR #{n}" for n in held}
+            out += [dict(x, label=", ".join(r for r in x["label"].split(", ") if r not in owed),
+                         prs=[n for n in prs if n in live]),
                     dict(x, label=", ".join(f"PR #{n}" for n in held), prs=held)]
         else:
             out.append(x)
@@ -7389,15 +7393,18 @@ def _self_test_cases(st, *, outside: dict) -> None:
             "QUIET — no thread, ledger entry or request: memory-recall · quiet-one · quiet-two"],
            {"items": 2, "lines": 2}, 1)))
     _quiet = lambda s, nodes=_t20n: [ln for ln in tree_lines(s, nodes=nodes) if ln.startswith("QUIET")]
-    def _wq(nodes):
-        """The QUIET paragraph `write_page` writes, given `nodes` — the page's own call site, not the renderer's."""
+    def _wpage(s, nodes):
+        """The page `write_page` writes for `s`, or None when it wrote none."""
         with tempfile.TemporaryDirectory() as d:
             out = pathlib.Path(d) / "q.html"
-            write_page(out, [_sh1], "2026-11-28 10:05", composer=[sys.executable, "-c", "pass"], nodes=nodes)
-            # backlog #871: a missing page is red ON ITS OWN — never None, which `_wq(None)` expects
-            if not out.is_file():
-                return "NO PAGE WRITTEN"
-            page = out.read_text()
+            write_page(out, [s], "2026-11-28 10:05", composer=[sys.executable, "-c", "pass"], nodes=nodes)
+            return out.read_text() if out.is_file() else None
+    def _wq(nodes):
+        """The QUIET paragraph `write_page` writes, given `nodes` — the page's own call site, not the renderer's."""
+        page = _wpage(_sh1, nodes)
+        # backlog #871: a missing page is red ON ITS OWN — never None, which `_wq(None)` expects
+        if page is None:
+            return "NO PAGE WRITTEN"
         # its own opening word: NEEDS YOU, higher on the page, has quiet lines too (backlog #902)
         if '<p class="quiet">QUIET' not in page:
             return None
@@ -7418,6 +7425,17 @@ def _self_test_cases(st, *, outside: dict) -> None:
           ("QUIET — no thread, ledger entry or request: fast-ci · quiet-one · quiet-two",
            [(q, f"goal-{q}", [f"/goals#goal-{q}", f"/features#goal-{q}"]) for q in ("fast-ci", "quiet-one", "quiet-two")]),
           None))
+    # fix-816-902-goal-tree r2 X2-M2: the cases above find the line by its text; this one reads WHERE it stands
+    # (the page's first tree is the LIVE one; the timeline's follow it)
+    _order = lambda s: [a or b or c for a, b, c in re.findall(
+        r'<section class="goal" id="([^"]+)">|(?<=<p class="quiet">)(QUIET)|(UNDECLARED)(?= — open PRs)',
+        _wpage(dict(s, undeclared=[{"pr": 88, "title": "stray", "draft": False}]), _t20n)
+        .split('<div class="tree">')[1])]
+    case("the QUIET line stands after every goal section and before UNDECLARED, on the page `write_page` writes — two trees, "
+         "ONE case",
+         _t20(lambda: (_order(_sh1), _order(_ts(_tg("quiet-two", _lt("fix", 2)))))),
+         (["goal-dev-speed", "goal-token-usage", "goal-memory-recall", "QUIET", "UNDECLARED"],
+          ["goal-quiet-two", "QUIET", "UNDECLARED"]))
     _secs = lambda s, nodes=_t20n: re.findall(r'<section class="goal" id="([^"]+)">',
                                               render_tree_html(s, ids=True, nodes=nodes))
     case("ids: the section id is node_id",
@@ -10484,14 +10502,25 @@ def _self_test_cases(st, *, outside: dict) -> None:
               (["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
                 "thread backlog #11 (GOAL 1 · ga — named) waits for: the <reset>"],
                ["nothing owed"], "1 running and 0 owed")])
+        # r2 X2-M1: the PR numbers under each heading, beside the text — a PR is under its own heading only
+        def _h816(body):
+            run, owed, count = _w816(body)[:3]
+            return run, owed, count, *(sorted(set(re.findall(r"PR #\d+", " ".join(part)))) for part in (run, owed))
+        _b816 = "- fix · PR #21, PR #30 · both · waits on the owner\n"
         case("⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, "
-             "the PR whose every thread waits is Owed under its own number; with no thread that runs both are ONE Owed item",
-             [_w816("- fix · PR #21, PR #30 · both · waits on the owner\n" + t)[:3]
-              for t in ("- fix · PR #21 · solo\n", "- fix · PR #21 · solo · waits on the reset\n")],
-             [(["GOAL 1 · ga PR #21 — solo · PR #21 CI: 1 pass thread PR #21, PR #30 (GOAL 1 · ga — both) waits for: the owner"],
-               ["GOAL 1 · ga PR #30 — both waits for: the owner"], "1 running and 1 owed"),
+             "the PR whose every thread waits is Owed, and each half names only its own PR (a backlog row in the label stays); "
+             "with no thread that runs both are ONE Owed item — four inputs, ONE case",
+             [_h816(t) for t in (_b816 + "- fix · PR #21 · solo\n", _b816 + "- fix · PR #30 · solo\n",
+                                 "- fix · PR #21, backlog #11 · both · waits on the owner\n- fix · PR #30 · solo\n",
+                                 _b816 + "- fix · PR #21 · solo · waits on the reset\n")],
+             [(["GOAL 1 · ga PR #21 — solo · PR #21 CI: 1 pass thread PR #21 (GOAL 1 · ga — both) waits for: the owner"],
+               ["GOAL 1 · ga PR #30 — both waits for: the owner"], "1 running and 1 owed", ["PR #21"], ["PR #30"]),
+              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread PR #30 (GOAL 1 · ga — both) waits for: the owner"],
+               ["GOAL 1 · ga PR #21 — both waits for: the owner"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
+              (["GOAL 1 · ga PR #30 — solo · PR #30 CI: NO CHECKS thread backlog #11 (GOAL 1 · ga — both) waits for: the owner"],
+               ["GOAL 1 · ga PR #21 — both waits for: the owner"], "1 running and 1 owed", ["PR #30"], ["PR #21"]),
               (["nothing running"], ["GOAL 1 · ga PR #21, PR #30 — both waits for: the owner; the reset"],
-               "0 running and 1 owed")])
+               "0 running and 1 owed", [], ["PR #21", "PR #30"])])
         _l816 = [{"id": "w", "what": "held PR #30", "on_done": "d", "at": "11-01 09:00", "waits": "the cut",
                   "until": "2026-11-04"}]
         case("⭐ backlog #816: a waiting thread whose declared date PASSED says so on the running PR's line, and the session "
