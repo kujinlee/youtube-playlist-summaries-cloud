@@ -379,7 +379,7 @@
     ],
     "expect": [
       "behaviour 9: a driver that skips --stop and says its wait succeeded is step 4 NOT MET from the outside check alone, naming pid and port; the server is gone when acceptance returns",
-      "backlog #789 case 9: _kill signals only a pid the instrument itself started — a live pid the subject NAMED (no event of it in the world's audit log) is step 4 NOT MET, said, and left unsignalled"
+      "backlog #789 case 9: a live process that --status only NAMED is step 4 NOT MET, said, and never signalled"
     ]
   },
   {
@@ -594,39 +594,6 @@
     "expect": "backlog #789 case 7: accept_main's refusals and acceptance's print on ONE channel, stdout — a --port that is no number, the usage, and port 7391"
   },
   {
-    "name": "backlog #789 case 9: _kill signals the pid the subject named, started here or not",
-    "file": "scripts/check-explain-wave1.py",
-    "edits": [
-      [
-        "        if ours:                    # never a pid the subject only named",
-        "        if True:                    # never a pid the subject only named"
-      ]
-    ],
-    "expect": "backlog #789 case 9: _kill signals only a pid the instrument itself started — a live pid the subject NAMED (no event of it in the world's audit log) is step 4 NOT MET, said, and left unsignalled"
-  },
-  {
-    "name": "backlog #789 case 9: a named pid left alive is not said to be left unsignalled",
-    "file": "scripts/check-explain-wave1.py",
-    "edits": [
-      [
-        "            if _pid_alive(pid) and not ours:\n",
-        "            if False:\n"
-      ]
-    ],
-    "expect": "backlog #789 case 9: _kill signals only a pid the instrument itself started — a live pid the subject NAMED (no event of it in the world's audit log) is step 4 NOT MET, said, and left unsignalled"
-  },
-  {
-    "name": "backlog #789 case 9's other side: the server this run started is never recognised as ours, so it survives",
-    "file": "scripts/check-explain-wave1.py",
-    "edits": [
-      [
-        "        ours = _started_here(world, pid, getattr(iso, \"AUDIT_LOG\", None))\n",
-        "        ours = False\n"
-      ]
-    ],
-    "expect": "behaviour 9: a driver that skips --stop and says its wait succeeded is step 4 NOT MET from the outside check alone, naming pid and port; the server is gone when acceptance returns"
-  },
-  {
     "name": "backlog #789 r1: a drive field's type is tested with isinstance, so rc false reads as rc 0",
     "file": "scripts/check-explain-wave1.py",
     "edits": [
@@ -733,8 +700,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "    except ValueError:\n        return False\n\n\ndef _started_here",
-        "    except OSError:\n        return False\n\n\ndef _started_here"
+        "    except ValueError:\n        return False\n\n\ndef acceptance(",
+        "    except OSError:\n        return False\n\n\ndef acceptance("
       ]
     ],
     "expect": "backlog #789 r1 CL1-M2: a page that is absolute (/etc/hosts, and the seed page's own absolute path), that climbs out of the page root to a file that exists, or that holds a NUL, is step 3 NOT MET; the seed page itself is MET"
@@ -748,18 +715,7 @@
         "suppress(ValueError):      # r1 CL1-M4\n"
       ]
     ],
-    "expect": "backlog #789 r1 CL1-M4: a line nested past the recursion limit in drive.py's output, or in the world's audit log, is skipped — rc 0, every step MET, never a RecursionError"
-  },
-  {
-    "name": "backlog #789 r1: a deep-nested audit line escapes as a RecursionError",
-    "file": "scripts/check-explain-wave1.py",
-    "edits": [
-      [
-        "suppress(ValueError, RecursionError):      # r1 CL1-M4:",
-        "suppress(ValueError):      # r1 CL1-M4:"
-      ]
-    ],
-    "expect": "backlog #789 r1 CL1-M4: a line nested past the recursion limit in drive.py's output, or in the world's audit log, is skipped — rc 0, every step MET, never a RecursionError"
+    "expect": "backlog #789 r1 CL1-M4: a line nested past the recursion limit in drive.py's output is skipped — rc 0, every step MET, never a RecursionError"
   },
   {
     "name": "backlog #789 r1: the contract is read a second time, in the locale's encoding",
@@ -826,5 +782,219 @@
       ]
     ],
     "expect": "backlog #789 r1 CL1-L3: a stand-in whose CannotRun is no exception class (None, int), whose build_world is not callable, or whose ALWAYS is no list of lines, is rc 2 naming it — never a TypeError"
+  },
+  {
+    "name": "backlog #789 r1: the teardown also signals the pid --status named",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            said, signalled, unasked = _stop_ours(port, root, lsof)\n",
+        "            said, signalled, unasked = _stop_ours(port, root, lsof)\n            if _pid_alive(pid):\n                os.kill(pid, signal.SIGTERM)\n                time.sleep(0.5)\n"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r1 X1-H1/CL1-M3: an audit line forged for a live process this run never started, which --status names too, gets it no signal — step 4 NOT MET, said",
+      "backlog #789 case 9: a live process that --status only NAMED is step 4 NOT MET, said, and never signalled"
+    ]
+  },
+  {
+    "name": "backlog #789 r1: the teardown waits on a pid the driver reported",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "        if root is not None:            # whatever",
+        "        if root is not None and pid:    # whatever"
+      ]
+    ],
+    "expect": "backlog #789 r1 X1-H1: a driver that ends before it reports a pid, and one that times out, while its server is listening: the server is stopped"
+  },
+  {
+    "name": "backlog #789 r1: the teardown never looks for a listener",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            for sig in (signal.SIGTERM, signal.SIGKILL):\n",
+        "            for sig in ():\n"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r1 CL1-L4: a server in the world that writes no audit event (node) is stopped",
+      "backlog #789 r1 X1-H1: a driver that ends before it reports a pid, and one that times out, while its server is listening: the server is stopped",
+      "behaviour 9: a driver that skips --stop and says its wait succeeded is step 4 NOT MET from the outside check alone, naming pid and port; the server is gone when acceptance returns"
+    ]
+  },
+  {
+    "name": "backlog #789 r1: a named pid left alive is not said to be left unsignalled",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            if _pid_alive(pid) and pid not in signalled:",
+        "            if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r1 X1-H1/CL1-M3: an audit line forged for a live process this run never started, which --status names too, gets it no signal — step 4 NOT MET, said",
+      "backlog #789 case 9: a live process that --status only NAMED is step 4 NOT MET, said, and never signalled"
+    ]
+  },
+  {
+    "name": "backlog #789 r1: a listener's working directory is not asked for ownership",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                if not _within(cwd, root):",
+        "                if False:"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r1: a process listening on the port from a directory outside the world (one whose path starts with the world's) is not signalled, and the output says so",
+      "backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one that closed the port, or moved its cwd out of the world, is not, and is said to be alive"
+    ]
+  },
+  {
+    "name": "backlog #789 r1: inside the world is a compare of path spellings",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    return any(os.path.samefile(p, root) for p in (path, *path.parents))",
+        "    return str(path).startswith(str(root))"
+      ]
+    ],
+    "expect": "backlog #789 r1: a process listening on the port from a directory outside the world (one whose path starts with the world's) is not signalled, and the output says so"
+  },
+  {
+    "name": "backlog #789 r1: the port is not asked again before a signal",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                cwd = _cwd(pid, lsof) if pid in _listening(port, lsof) else None",
+        "                cwd = _cwd(pid, lsof)"
+      ]
+    ],
+    "expect": "backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one that closed the port, or moved its cwd out of the world, is not, and is said to be alive"
+  },
+  {
+    "name": "backlog #789 r1: the working directory is asked before SIGTERM only",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                cwd = _cwd(pid, lsof) if pid in _listening(port, lsof) else None",
+        "                cwd = root if pid in signalled and pid in _listening(port, lsof) else _cwd(pid, lsof) if pid in _listening(port, lsof) else None"
+      ]
+    ],
+    "expect": "backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one that closed the port, or moved its cwd out of the world, is not, and is said to be alive"
+  },
+  {
+    "name": "backlog #789 r1: a server that ignores SIGTERM is never sent SIGKILL",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "            for sig in (signal.SIGTERM, signal.SIGKILL):\n",
+        "            for sig in (signal.SIGTERM,):\n"
+      ]
+    ],
+    "expect": "backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one that closed the port, or moved its cwd out of the world, is not, and is said to be alive"
+  },
+  {
+    "name": "backlog #789 r1: a failed lsof reads as nothing selected",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if r.stderr.strip() or r.returncode != (0 if r.stdout.strip() else 1):",
+        "    if False:"
+      ]
+    ],
+    "expect": "backlog #789 r1: an lsof that fails, or complains at the rc of 'nothing', is rc 2 even when every step is MET and nothing listens"
+  },
+  {
+    "name": "backlog #789 r1: an lsof that complains on stderr reads as nothing selected",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if r.stderr.strip() or r.returncode",
+        "    if r.returncode"
+      ]
+    ],
+    "expect": "backlog #789 r1: an lsof that fails, or complains at the rc of 'nothing', is rc 2 even when every step is MET and nothing listens"
+  },
+  {
+    "name": "backlog #789 r1: an lsof that hangs escapes as a traceback",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    except (OSError, subprocess.SubprocessError) as e:\n        raise Unasked(",
+        "    except ZeroDivisionError as e:\n        raise Unasked("
+      ]
+    ],
+    "expect": "backlog #789 r1: an lsof that hangs is ended at its timeout and reads as not asked"
+  },
+  {
+    "name": "backlog #789 r1: lsof naming nobody while the port answers reads as nothing there",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if not words and socket_answers(port):",
+        "    if False:"
+      ]
+    ],
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+  },
+  {
+    "name": "backlog #789 r1: a live process with no working directory reported reads as gone",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if not names and not _pid_alive(pid):",
+        "    if not names:"
+      ]
+    ],
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+  },
+  {
+    "name": "backlog #789 r1: a working directory lsof could not read escapes as a traceback",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    except (Unasked, OSError) as e:",
+        "    except Unasked as e:"
+      ]
+    ],
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+  },
+  {
+    "name": "backlog #789 r1: an lsof line that is no pid escapes as a traceback",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    if not all(w.isascii() and w.isdigit() and _usable_pid(int(w)) for w in words):",
+        "    if False:"
+      ]
+    ],
+    "expect": "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there"
+  },
+  {
+    "name": "backlog #789 r1: a teardown that could not ask leaves the run's rc alone",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "    rc = 2 if unasked else 1 if not_met else 0",
+        "    rc = 1 if not_met else 0"
+      ]
+    ],
+    "expect": [
+      "backlog #789 r1: lsof absent, failing, complaining, printing no pid, silent while the port answers, or giving no cwd: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as nothing there",
+      "backlog #789 r1: an lsof that fails, or complains at the rc of 'nothing', is rc 2 even when every step is MET and nothing listens"
+    ]
+  },
+  {
+    "name": "backlog #789 r1: a server stopped at teardown leaves every step MET",
+    "file": "scripts/check-explain-wave1.py",
+    "edits": [
+      [
+        "                not_met.append(4)\n",
+        "                pass\n"
+      ]
+    ],
+    "expect": "backlog #789 r1: a server that binds after step 4 looked is stopped, and the run is NOT MET — never 'every step MET' over a server it had to stop"
   }
 ]
