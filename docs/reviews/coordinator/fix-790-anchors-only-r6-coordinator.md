@@ -35,3 +35,6 @@ anchor on the pull request.
 **Fix-induced:** recorded as false, NOT established. The reviewer did not check whether an earlier fix caused CL6-M1.
 
 **The question for the owner:** `docs/asks/2026-12-09-790-hook-work-tree.md`.
+
+**Answered 2026-12-10:** the owner chose to land the branch with the gap filed. CL6-M1 and CL6-L1 are backlog #921;
+CL6-M2 and CL6-L2 are backlog #922. The review stops here, at the cap.
