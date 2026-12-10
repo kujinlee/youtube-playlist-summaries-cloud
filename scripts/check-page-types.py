@@ -711,13 +711,16 @@ def _cases(shelf: str) -> int:
              [e for e in gaps if e["num"] not in shown], shown, *a))),
          (1, 2, [("two", "1", "2"), ("five", "4", "5")]))
 
+    def home(slug: str, view: str = "features") -> str:
+        return page_markup.key_link("node", slug, view=view)
+
     def unlinked(result: tuple) -> tuple:
         rc, fails, _text = result
-        return rc, [re.findall(r"node '(\w+)'", ln)[0] for ln in fails if "not a link to /features#goal-" in ln], len(fails)
+        return rc, [slug for ln in fails for slug in re.findall(r"node '(\w+)'", ln)[:1]
+                    if f"not a link to {home(slug)}" in ln], len(fails)
 
     every = (1, ["two", "five", "zero", "two", "five"], 5)      # three sections, then the two QUIET lines
-    home = lambda slug: f"/features#goal-{slug}"  # noqa: E731
-    shapes = (lambda slug, ln: ln, lambda slug, ln: f'<a href="/goals#goal-{slug}">{ln}</a>',
+    shapes = (lambda slug, ln: ln, lambda slug, ln: f'<a href="{home(slug, "goals")}">{ln}</a>',
               lambda slug, ln: f'{ln[:1]}<a href="{home(slug)}">{ln[1:]}</a>')
     case("12.5 a number drawn with no link, linked elsewhere, or only partly inside its link fails",
          [unlinked(count({}, _open_rows_html=lambda slug, ln, shape=shape:
