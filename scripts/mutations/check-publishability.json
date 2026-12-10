@@ -2561,5 +2561,126 @@
    ]
   ],
   "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+ },
+ {
+  "name": "tool list age (backlog #895): the CLI prints no age line",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "render(report) + age_lines(report[\"tool_list\"], why)",
+    "render(report)"
+   ]
+  ],
+  "expect": "CLI: a tool list from another claude version is a WARNING naming both versions and the refresh, rc 0, and the report says stale"
+ },
+ {
+  "name": "tool list age (backlog #895): the header is read from this repository, not the tree scanned",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "tool_list_age(listed_version(root), installed)",
+    "tool_list_age(listed_version(), installed)"
+   ]
+  ],
+  "expect": "CLI: a tool list from the installed claude version prints no warning, and the report says current"
+ },
+ {
+  "name": "tool list age (backlog #895): the written report drops the age",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "json.dumps(report, indent=2",
+    "json.dumps({**report, \"tool_list\": None}, indent=2"
+   ]
+  ],
+  "expect": "CLI: a tool list from the installed claude version prints no warning, and the report says current"
+ },
+ {
+  "name": "tool list age (backlog #895): two different versions are current",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "\"current\" if a == b else \"stale\"",
+    "\"current\""
+   ]
+  ],
+  "expect": "CLI: a tool list from another claude version is a WARNING naming both versions and the refresh, rc 0, and the report says stale"
+ },
+ {
+  "name": "tool list age (backlog #895): a version that could not be read is compared",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "\"not checked\" if a is None or b is None else",
+    "\"not checked\" if False else"
+   ]
+  ],
+  "expect": "the comparison: only two whole, equal versions are current; text around, a part of or beside a version is not checked"
+ },
+ {
+  "name": "tool list age (backlog #895): text after a version is ignored",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "VERSION_RE.fullmatch(t.strip())",
+    "VERSION_RE.match(t.strip())"
+   ]
+  ],
+  "expect": "the comparison: only two whole, equal versions are current; text around, a part of or beside a version is not checked"
+ },
+ {
+  "name": "tool list age (backlog #895): the reason claude gave no answer is lost",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "    why = why or (",
+    "    why = ("
+   ]
+  ],
+  "expect": "CLI: no version from claude, or none in the header, is NOT CHECKED with its reason, rc 0, and the report never says current"
+ },
+ {
+  "name": "tool list age (backlog #895): the output of a failed claude is read",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "    if r.returncode != 0:\n        return \"\", f\"`claude --version` exited",
+    "    if False:\n        return \"\", f\"`claude --version` exited"
+   ]
+  ],
+  "expect": "asking claude: its output on rc 0, and no output but a reason when it is absent or fails"
+ },
+ {
+  "name": "tool list age (backlog #895): an absent claude is not told apart from one that cannot run",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "    except FileNotFoundError:\n        return \"\", \"there is no `claude`",
+    "    except ZeroDivisionError:\n        return \"\", \"there is no `claude`"
+   ]
+  ],
+  "expect": "asking claude: its output on rc 0, and no output but a reason when it is absent or fails"
+ },
+ {
+  "name": "tool list age (backlog #895): a claude that may not be executed crashes the scan",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "    except OSError as e:\n        return \"\", f\"`claude",
+    "    except ZeroDivisionError as e:\n        return \"\", f\"`claude"
+   ]
+  ],
+  "expect": "asking claude: one that may not be executed is a reason, not a crash"
+ },
+ {
+  "name": "tool list age (backlog #895): claude has no time limit",
+  "file": "scripts/check-publishability.py",
+  "edits": [
+   [
+    "capture_output=True, timeout=limit)",
+    "capture_output=True, timeout=None)"
+   ]
+  ],
+  "expect": "asking claude: one that does not answer is given up at the limit, even when its child holds the output"
  }
 ]
