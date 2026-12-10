@@ -878,8 +878,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "                cwd = _cwd(pid, lsof) if pid in _listening(port, lsof) else None",
-        "                cwd = root if pid in signalled and pid in _listening(port, lsof) else _cwd(pid, lsof) if pid in _listening(port, lsof) else None"
+        "                if not _within(cwd, root):\n                    said.append(",
+        "                if sig is signal.SIGTERM and not _within(cwd, root):\n                    said.append("
       ]
     ],
     "expect": "backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one that closed the port, or moved its cwd out of the world, is not, and is said to be alive"
@@ -889,8 +889,8 @@
     "file": "scripts/check-explain-wave1.py",
     "edits": [
       [
-        "            for sig in (signal.SIGTERM, signal.SIGKILL):\n",
-        "            for sig in (signal.SIGTERM,):\n"
+        "                while _pid_alive(pid) and time.monotonic() < deadline:\n                    time.sleep(0.05)\n            if pid in signalled:",
+        "                while _pid_alive(pid) and time.monotonic() < deadline:\n                    time.sleep(0.05)\n                break\n            if pid in signalled:"
       ]
     ],
     "expect": "backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one that closed the port, or moved its cwd out of the world, is not, and is said to be alive"

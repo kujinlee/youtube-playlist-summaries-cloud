@@ -2214,10 +2214,16 @@ def _self_test_body() -> int:
                     signalled == {pid}, unasked, _pid_alive(pid)
             finally:
                 reap(pid)
+
+        def escalations(*hows):
+            """Each on its own port and server, at the same time: the case is mostly `grace`, and every mutant pays it."""
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(len(hows)) as pool:
+                return list(pool.map(escalation, hows))
         left = "teardown: pid P, a server this run left on port N: signalled, STILL ALIVE"
         case("backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one "
              "that closed the port, or moved its cwd out of the world, is not, and is said to be alive",
-             lambda: [escalation(h) for h in ("ignores", "closes", "leaves")],
+             lambda: escalations("ignores", "closes", "leaves"),
              [([left.replace("signalled, STILL ALIVE", "stopped")], True, None, False), ([left], True, None, True),
               (["teardown: pid P listens on port N from /, outside the world WORLD: not this run's, SIGKILL not sent",
                 left], True, None, True)])
