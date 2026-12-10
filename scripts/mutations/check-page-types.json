@@ -81,7 +81,7 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "if RETIRED_NAME in name.rpartition(\"/\")[2]]",
+        "if RETIRED_NAME in name.rpartition(\"/\")[2].lower()]",
         "if False]"
       ]
     ],
@@ -286,11 +286,11 @@
     "expect": "12.1 a built page other than the goal tree holding NEEDS YOU fails, naming page and mark"
   },
   {
-    "name": "12.2: the typed hand-written pages are not judged",
+    "name": "12.2: the hand-written pages are not judged",
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "section_problems({**typed, **",
+        "section_problems({**hand, **",
         "section_problems({**"
       ]
     ],
@@ -312,8 +312,8 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "'<section class=\"agenda')\n",
-        "'<section class=\"agenda-')\n"
+        "SECTION_MARKS = (\"needs\", \"agenda\")",
+        "SECTION_MARKS = (\"needs\", \"agenda-h\")"
       ]
     ],
     "expect": "12.3 goal-tree's own needs_html and agenda_html, in every state they draw, hold both marks and pass there alone"
@@ -323,7 +323,7 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "if name == GOAL_TREE and mark not in text:",
+        "if name == GOAL_TREE and mark not in classes:",
         "if False:"
       ]
     ],
@@ -345,7 +345,7 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "if f'data-page=\"{name}\"' not in out[name]:",
+        "if (\"button\", name) not in [(tag, a.get(\"data-page\")) for tag, a in start_tags(out[name], f\"--built: {path}\")]:",
         "if False:"
       ]
     ],
@@ -515,5 +515,137 @@
       ]
     ],
     "expect": "12.8 without --built the last line names every generated page NOT CHECKED, and --base alone adds nothing else"
+  },
+  {
+    "name": "11.4: capitals hide a -BRIEF- name",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "name.rpartition(\"/\")[2].lower()]",
+        "name.rpartition(\"/\")[2]]"
+      ]
+    ],
+    "expect": "11.4 capitals in -BRIEF- do not hide the name"
+  },
+  {
+    "name": "11.3: a link is not refused",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "\"the page itself\" for path in odd]",
+        "\"the page itself\" for path in odd[:0]]"
+      ]
+    ],
+    "expect": "11.3 a symbolic link to a directory, to itself or to a typed page is refused by name, never followed"
+  },
+  {
+    "name": "11.3: a link's own text is read as a page",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if path not in odd and (path == LEGACY_REL or",
+        "if (path == LEGACY_REL or"
+      ]
+    ],
+    "expect": "11.3 a symbolic link to a directory, to itself or to a typed page is refused by name, never followed"
+  },
+  {
+    "name": "11.3: only a symbolic link is refused",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "not mode.startswith(\"100\")]",
+        "mode == \"120000\"]"
+      ]
+    ],
+    "expect": "11.3 a submodule under the pages is refused by name"
+  },
+  {
+    "name": "12.2: the legacy pages are not judged",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for name, text in pages.items()}     # the legacy pages too",
+        "for name, text in pages.items() if declaration(text)[0] is not None}"
+      ]
+    ],
+    "expect": "12.2 a page on the legacy list holding either section fails too, naming page and mark"
+  },
+  {
+    "name": "12.2: the section is searched for as text",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "elif name != GOAL_TREE and mark in classes:",
+        "elif name != GOAL_TREE and f'<section class=\"{mark}' in text:"
+      ]
+    ],
+    "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
+  },
+  {
+    "name": "12.2: a class in capitals is another class",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "(a.get(\"class\") or \"\").lower().split()",
+        "(a.get(\"class\") or \"\").split()"
+      ]
+    ],
+    "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
+  },
+  {
+    "name": "12.2: of a class written twice the last counts",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "dict(reversed(attrs))",
+        "dict(attrs)"
+      ]
+    ],
+    "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
+  },
+  {
+    "name": "12.2: a self-closed section tag is not read",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if kind in (\"start\", \"startend\")]",
+        "if kind == \"start\"]"
+      ]
+    ],
+    "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
+  },
+  {
+    "name": "12.2: a class that starts with the mark is the mark",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "classes = {c for tag, a in",
+        "classes = {c.partition(\"-\")[0] for tag, a in"
+      ]
+    ],
+    "expect": "12.2 a class name that only contains the mark, another attribute, a comment, a script or quoted text passes"
+  },
+  {
+    "name": "a page whose tags cannot be read has none",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"{what} could not be read: {exc}\") from None",
+        "return []"
+      ]
+    ],
+    "expect": "a page whose tags html.parser cannot read is CANNOT RUN, naming it"
+  },
+  {
+    "name": "the refresh button is searched for as text",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "[(tag, a.get(\"data-page\")) for tag, a in start_tags(out[name], f\"--built: {path}\")]:",
+        "([(\"button\", name)] if f'data-page=\"{name}\"' in out[name] else []):"
+      ]
+    ],
+    "expect": "the refresh button is read from its tag: one in a comment or a script is none, and single quotes are one"
   }
 ]

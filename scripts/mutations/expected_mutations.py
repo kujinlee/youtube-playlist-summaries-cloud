@@ -2889,7 +2889,11 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-10 plan Task 12: 47 (25 + 22): at least one for each row 12.1-12.8, the rule's call site in the gate,
     # and one for each unread input (a --built page absent or misnamed, the tree or backlog, a drawn number or node,
     # goal-tree's own failed count, an absent read_open_rows).
-    "scripts/check-page-types.py": 47,
+    # ⟳ 2026-12-10 its round-1 fold (X1-H1, CL1-M1, CL1-M2, CL1-L2, CL1-L3): 59 (47 + 12). ADDED: the section and the
+    # refresh button searched for as text; a class in capitals, written twice, on a self-closed tag, or only starting
+    # with the mark; unreadable tags taken as none; the legacy pages not judged; -BRIEF- in capitals; a link not
+    # refused, a link read as a page, a submodule not refused. Five re-anchored, one of them renamed.
+    "scripts/check-page-types.py": 59,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

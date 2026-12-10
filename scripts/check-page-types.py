@@ -8,14 +8,16 @@ WHAT IT CHECKS (comprehensibility-suite spec §5, the DECIDED clauses, and §6.2
   * PAGES     a page is every tracked `.html` file under docs/explainers/ that is not a `.fragment.html`. Each
               declares a hand-written type (`page_markup.page_type`) or is a line of the LEGACY LIST,
               scripts/legacy-explainer-pages.txt, and never both. A line with no tracked page fails: the list is an
-              inventory. A missing list is a failure, never a skip.
-  * SINCE     only with `--base`: no page ADDED since the fork point carries `-brief-` in its name, and the list
-              holds no line it did not hold there. Where the fork point has no list (the branch that creates it,
-              or one that moves it), the lines allowed are the pages untyped AT the fork point; with PAGES above,
-              that makes the list exactly those pages less the ones typed or deleted since.
-  * SECTIONS  NEEDS YOU and the agenda (SECTION_MARKS) are on no page but /goal-tree: every typed hand-written page
-              is read, and with `--built DIR` the generated ones, DIR/<type>.html each. The built goal tree must
-              hold both marks, or a renamed element would make this rule find nothing anywhere.
+              inventory. A missing list is a failure, never a skip. A symbolic link or a submodule under
+              docs/explainers/ fails by name: it is not followed, so a page behind it would not be seen.
+  * SINCE     only with `--base`: no page ADDED since the fork point carries `-brief-` (in any letter case) in its
+              name, and the list holds no line it did not hold there. Where the fork point has no list (the branch
+              that creates it, or one that moves it), the lines allowed are the pages untyped AT the fork point; with
+              PAGES above, that makes the list exactly those pages less the ones typed or deleted since.
+  * SECTIONS  NEEDS YOU and the agenda are on no page but /goal-tree: no other page has a `<section>` tag with one
+              of their classes (SECTION_MARKS). Every page of PAGES is read, the legacy ones too, and with
+              `--built DIR` the generated ones, DIR/<type>.html each. The built goal tree must hold both, or a
+              renamed element would make this rule find nothing anywhere.
   * NUMBER    the open-row number /goal-tree draws for a node is the one /features counts for it, is a link to the
               node there, and comes from /features' own function (`gen-features-page.open_rows_by_node`).
 
@@ -39,6 +41,10 @@ the last line says so. Read at the architecture review instead: two differently 
 "Must NOT show" cell of the spec with no marking element, and a second borrowed number nobody registered. That
 `read_open_rows` CALLS the owner's function is read from its source, not that it returns what the call gave; a
 difference is NUMBER's to see. The order of the list's lines, and a line repeated, are not judged.
+A type declared only inside `<template>`, `<noscript>` or `<svg>`, or on a meta tag with two `name` attributes, is
+accepted, though a browser may read no such declaration (round 1, CL1-L1, declined: no page builder here writes
+that). SECTIONS knows a section by its tag and class alone: the same content under another element or class, drawn
+by a script, or inside an iframe's `srcdoc` is not seen, and one inside `<template>` counts though it is not shown.
 
 Callers: two steps of .github/workflows/ci.yml. On a pull request, the gate with `--base` and without `--built` (CI
 builds no pages); on every event, `--self-test`. The `--built` form has no caller: it is run by hand.
@@ -46,7 +52,7 @@ builds no pages); on every event, `--self-test`. The `--built` form has no calle
 Usage:
     python3 scripts/check-page-types.py --base origin/master
     python3 scripts/check-page-types.py --base origin/master --built DIR
-    python3 scripts/check-page-types.py --self-test  # 51 cases
+    python3 scripts/check-page-types.py --self-test  # 59 cases
 """
 from __future__ import annotations
 
@@ -77,8 +83,8 @@ PAGES_REL = "docs/explainers/"
 RETIRED_NAME = "-brief-"
 BACKLOG_REL = "docs/backlog.md"
 GOAL_TREE = "goal-tree"
-# How goal-tree.py opens its NEEDS YOU section (`needs_html`) and its agenda (`agenda_html`).
-SECTION_MARKS = ('<section class="needs', '<section class="agenda')
+# The class goal-tree.py gives the <section> of NEEDS YOU (`needs_html`) and of the agenda (`agenda_html`).
+SECTION_MARKS = ("needs", "agenda")
 # The number in an open-row line, in `goal-tree.open_rows_line`'s two wordings.
 DRAWN_NUMBER = re.compile(r"^(0) open backlog rows on /features$|· (\d+) open on /features(?:,|$)")
 
@@ -106,12 +112,14 @@ def _decoded(raw: bytes, what: str) -> str:
         raise CannotRun(f"{what} is not UTF-8 (byte {exc.start})") from None
 
 
-def snapshot(repo: pathlib.Path, rev: str) -> "tuple[dict[str, bytes], bytes | None]":
-    """IO. What `rev` tracks, as bytes: ({page name: page}, the legacy list or None when it tracks none). A page's
-    name is its path under docs/explainers/, as the list spells it; a fragment is the composer's input, not a page."""
+def snapshot(repo: pathlib.Path, rev: str) -> "tuple[dict[str, bytes], bytes | None, list[str]]":
+    """IO. What `rev` tracks, as bytes: ({page name: page}, the legacy list or None when it tracks none, the paths
+    under docs/explainers/ that are no regular file). A page's name is its path under docs/explainers/, as the list
+    spells it; a fragment is the composer's input, not a page. A link is never followed, so it is never a page."""
     listing = _decoded(_git(repo, "ls-tree", "-r", "-z", rev, "--", PAGES_REL, LEGACY_REL), f"a file name at {rev}")
-    records = (rec.partition("\t") for rec in listing.split("\0") if rec)
-    ids = {path: meta.split()[2] for meta, _, path in records if path == LEGACY_REL or (
+    records = [(*meta.split(), path) for meta, _, path in (rec.partition("\t") for rec in listing.split("\0") if rec)]
+    odd = [path for mode, _kind, _oid, path in records if path != LEGACY_REL and not mode.startswith("100")]
+    ids = {path: oid for _mode, _kind, oid, path in records if path not in odd and (path == LEGACY_REL or
         path.lower().endswith(".html") and not path.lower().endswith(".fragment.html"))}
     raw = _git(repo, "cat-file", "--batch", stdin="".join(f"{oid}\n" for oid in ids.values()).encode("ascii"))
     blobs, at = {}, 0
@@ -126,7 +134,7 @@ def snapshot(repo: pathlib.Path, rev: str) -> "tuple[dict[str, bytes], bytes | N
         blobs[path] = raw[start:start + size]
         at = start + size + 1
     listed = blobs.pop(LEGACY_REL, None)
-    return {path.removeprefix(PAGES_REL): blob for path, blob in blobs.items()}, listed
+    return {path.removeprefix(PAGES_REL): blob for path, blob in blobs.items()}, listed, odd
 
 
 def page_texts(blobs: dict[str, bytes], rev: str) -> dict[str, str]:
@@ -217,7 +225,7 @@ def since_problems(added: set[str], listed: list[str], allowed: set[str]) -> lis
     """PURE. 11.4 and 11.5: no page `added` since the fork point is named `-brief-`, and every listed line is one
     `allowed` there."""
     out = [f"{PAGES_REL}{name} is a new page with {RETIRED_NAME} in its name: name it for its type"
-           for name in sorted(added) if RETIRED_NAME in name.rpartition("/")[2]]
+           for name in sorted(added) if RETIRED_NAME in name.rpartition("/")[2].lower()]
     out += [f"{LEGACY_REL} gained {line!r}: the list only shrinks, so a new page declares a type instead"
             for line in listed if line not in allowed]
     return out
@@ -232,6 +240,16 @@ def fork_point(repo: pathlib.Path, base: str) -> str:
     return _git(repo, "merge-base", "HEAD", base).decode("ascii").strip()
 
 
+def start_tags(text: str, what: str) -> "list[tuple[str, dict]]":
+    """PURE. (tag, its attributes) for every start tag in the page `what`, as page_markup's one reader of HTML gives
+    them: never a search of the text. Of an attribute written twice the first counts, as in a browser."""
+    try:
+        events = page_markup._events(text)
+    except page_markup.OutsideSubset as exc:
+        raise CannotRun(f"{what} could not be read: {exc}") from None
+    return [(tag, dict(reversed(attrs))) for kind, _at, tag, attrs, _raw in events if kind in ("start", "startend")]
+
+
 def built_pages(where: pathlib.Path, generated: list[str]) -> dict[str, str]:
     """IO. {generated type: its page in `where`}. RAISES CannotRun on one that is absent, unreadable, or without its
     own refresh button: an empty or misnamed file holds no section either, and would pass."""
@@ -243,22 +261,26 @@ def built_pages(where: pathlib.Path, generated: list[str]) -> dict[str, str]:
         except OSError as exc:
             raise CannotRun(f"--built: {path} was not read ({type(exc).__name__})") from None
         out[name] = _decoded(raw, f"--built: {path}")
-        if f'data-page="{name}"' not in out[name]:
+        if ("button", name) not in [(tag, a.get("data-page")) for tag, a in start_tags(out[name], f"--built: {path}")]:
             raise CannotRun(f"--built: {path} is not the built {name} page (it has no refresh button for {name!r})")
     return out
 
 
 def section_problems(pages: dict[str, str]) -> list[str]:
-    """PURE. 12.1-12.3: only the goal tree holds a SECTION_MARKS element, and it holds both: a mark it no longer
-    draws would find nothing on any page. `pages` is keyed by generated type or by a hand-written page's path."""
+    """PURE. 12.1-12.3: only the goal tree holds a <section> with a SECTION_MARKS class, and it holds both: a mark it
+    no longer draws would find nothing on any page. Whole class names are compared, letter case apart. `pages` is
+    keyed by generated type or by a hand-written page's path."""
     out = []
     for name, text in pages.items():
+        classes = {c for tag, a in start_tags(text, name) if tag == "section"
+                   for c in (a.get("class") or "").lower().split()}
         for mark in SECTION_MARKS:
-            if name == GOAL_TREE and mark not in text:
-                out.append(f"the built {name} page holds no {mark!r}: the section was renamed or dropped, so this gate "
+            shown = f'<section class="{mark}">'
+            if name == GOAL_TREE and mark not in classes:
+                out.append(f"the built {name} page holds no {shown!r}: the section was renamed or dropped, so this gate "
                            "cannot see it on another page (SECTION_MARKS)")
-            elif name != GOAL_TREE and mark in text:
-                out.append(f"{name} holds {mark!r}: only /{GOAL_TREE} shows that section")
+            elif name != GOAL_TREE and mark in classes:
+                out.append(f"{name} holds {shown!r}: only /{GOAL_TREE} shows that section")
     return out
 
 
@@ -369,7 +391,9 @@ def problems(repo: pathlib.Path, base: "str | None", built: "pathlib.Path | None
     rule group only appends: a further one is one more line here."""
     generated = generated_types(repo)
     out = registry_problems(page_markup.PAGE_TYPES, page_markup.HAND_TYPES, generated)
-    blobs, list_blob = snapshot(repo, "HEAD")
+    blobs, list_blob, odd = snapshot(repo, "HEAD")
+    out += [f"{path} is not a regular file (a symbolic link or a submodule): pages behind it are not read, so commit "
+            "the page itself" for path in odd]
     if not blobs:
         raise CannotRun(f"HEAD tracks no page under {PAGES_REL}")
     pages = page_texts(blobs, "HEAD")
@@ -381,11 +405,11 @@ def problems(repo: pathlib.Path, base: "str | None", built: "pathlib.Path | None
         out += page_problems(pages, listed)
     if base is not None:
         fork = fork_point(repo, base)
-        there, list_there = snapshot(repo, fork)
+        there, list_there, _odd = snapshot(repo, fork)
         allowed = untyped(page_texts(there, fork)) if list_there is None else set(list_lines(list_there, fork))
         out += since_problems(set(pages) - set(there), listed, allowed)
-    typed = {PAGES_REL + name: text for name, text in pages.items() if declaration(text)[0] is not None}
-    out += section_problems({**typed, **({} if built is None else built_pages(built, generated))})
+    hand = {PAGES_REL + name: text for name, text in pages.items()}     # the legacy pages too
+    out += section_problems({**hand, **({} if built is None else built_pages(built, generated))})
     out += owned_number_problems(repo)
     return out
 
@@ -493,13 +517,17 @@ def _cases(shelf: str) -> int:
                        capture_output=True, check=True)
 
     def commit(root: pathlib.Path, tree: dict) -> None:
-        """Apply `tree` (`{path: str | bytes | None}`, None deletes) over the work tree and commit it."""
+        """Apply `tree` (`{path: str | bytes | Path | None}`: a Path is a symbolic link to it, None deletes) over the
+        work tree and commit it."""
         for path, content in tree.items():
             p = root / path
             if content is None:
                 p.unlink()
                 continue
             p.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(content, pathlib.Path):
+                p.symlink_to(content)
+                continue
             p.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
         git(root, "add", "-A")
         git(root, "commit", "-q", "--allow-empty", "-m", "c")
@@ -594,8 +622,19 @@ def _cases(shelf: str) -> int:
          (found(run({X + NEW: page("goals")}), NEW, "'goals' is not a hand-written page type"),
           found(run({X + OLD: page("topic", '<meta name="page-type" content="walkthrough">')}), OLD, "two page-type")),
          (ONE, ONE))
+    away = {"docs/o/p.html": page(), "docs/o/typed.html": page("topic")}
+    case("11.3 a symbolic link to a directory, to itself or to a typed page is refused by name, never followed",
+         [found(run({**away, X + at: pathlib.Path(to)}), X + at, "not a regular file")
+          for at, to in (("sub", "../o"), ("loop", "loop"), ("up", "."), (NEW, "../o/typed.html"))], [ONE] * 4)
+    with world({}) as root, mock.patch.dict(globals(), {"owned_number_problems": lambda repo: []}):
+        git(root, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},{X}module")
+        git(root, "commit", "-q", "-m", "c")
+        case("11.3 a submodule under the pages is refused by name", found(gate(root), X + "module", "not a regular file"),
+             ONE)
     case("11.4 a typed page added with -brief- in its name fails, naming it",
          found(run({X + "2026-02-02-brief-new.html": page("topic")}), "2026-02-02-brief-new.html", RETIRED_NAME), ONE)
+    case("11.4 capitals in -BRIEF- do not hide the name",
+         found(run({X + "2026-02-02-Brief-new.html": page("topic")}), "2026-02-02-Brief-new.html", RETIRED_NAME), ONE)
     grown = {X + "late.html": page(), LEGACY_REL: listing(OLD, ARCHIVE, "late.html")}
     case("11.5 a line the list did not hold at the base fails, naming it", found(run(grown), "late.html", "only shrinks"),
          ONE)
@@ -647,6 +686,28 @@ def _cases(shelf: str) -> int:
     case("12.2 a typed hand-written page holding either section fails, with no --built, naming page and mark",
          (found(run({X + NEW: page("topic", AGENDA)}), NEW, '<section class="agenda'),
           found(run({X + WALK: page("walkthrough", NEEDS)}), WALK, '<section class="needs')), (ONE, ONE))
+    case("12.2 a page on the legacy list holding either section fails too, naming page and mark",
+         (found(run({X + OLD: page(None, NEEDS)}), OLD, '<section class="needs'),
+          found(run({X + ARCHIVE: page(None, AGENDA)}), ARCHIVE, '<section class="agenda')), (ONE, ONE))
+    spelled = ('<section id="now" class="needs">', "<section class='needs'>", '<section\nclass="needs">',
+               '<SECTION CLASS="NEEDS">', "<section class=needs>", '<section class="wide\tneeds">',
+               '<section class = "needs">', '<section class="&#110;eeds">', '<section class="needs"/>',
+               '<section class="needs" class="other">')
+    both = [*spelled, *(tag.replace("needs", "agenda").replace("NEEDS", "AGENDA").replace("&#110;eeds", "&#97;genda")
+                        for tag in spelled)]
+    rc, fails, _text = run({f"{X}s{i:02}.html": page("topic", tag + "n</section>") for i, tag in enumerate(both)})
+    case("12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class",
+         (rc, [tuple(re.findall(r'(s\d\d)\.html holds .<section class="(\w+)', ln)) for ln in fails]),
+         (1, [((f"s{i:02}", "needs" if i < len(spelled) else "agenda"),) for i in range(len(both))]))
+    harmless = ('<section class="needs-analysis agenda-h">', '<section class="my-needs"><section class="agendas">',
+                '<section id="needs" data-class="agenda">', "<section class>", "<section>",
+                f"<!-- {NEEDS}{AGENDA} -->", f"<script>var s = '{NEEDS}{AGENDA}';</script>",
+                "<pre>&lt;section class=\"needs\"&gt; &lt;section class=\"agenda\"&gt;</pre>")
+    case("12.2 a class name that only contains the mark, another attribute, a comment, a script or quoted text passes",
+         run({f"{X}h{i}.html": page("topic", text) for i, text in enumerate(harmless)})[:2], (0, []))
+    with mock.patch.object(page_markup, "_events", side_effect=page_markup.OutsideSubset(["boom"])):
+        case("a page whose tags html.parser cannot read is CANNOT RUN, naming it",
+             not_run(run({}), f"{X}{OLD} could not be read"), NOT_RUN)
     gt, fp = _sibling("goal-tree.py"), _sibling("gen-features-page.py")
     plan = gt.derive_agenda(dict(gt.parse_agenda("window: w\n## g\n- x\n"), at="t", id=1, ticked=[]),
                             {"errors": {}, "backlog": {}, "prs": {}})
@@ -655,7 +716,7 @@ def _cases(shelf: str) -> int:
     agenda = [gt.agenda_html(s) for s in ({}, {"agenda": None}, {"agenda": {"malformed": "m"}}, {"agenda": plan})]
     drawn = [n + a for n in needs for a in agenda]
     case("12.3 goal-tree's own needs_html and agenda_html, in every state they draw, hold both marks and pass there alone",
-         ([[SECTION_MARKS[0] in n for n in needs], [SECTION_MARKS[1] in a for a in agenda]],
+         ([['<section class="needs' in n for n in needs], ['<section class="agenda' in a for a in agenda]],
           len(set(drawn)), [section_problems({"goal-tree": d}) for d in drawn],
           [len(section_problems({"features": d})) for d in drawn]),
          ([[True] * 3, [True] * 4], 12, [[]] * 12, [2] * 12))
@@ -670,6 +731,10 @@ def _cases(shelf: str) -> int:
     case("a file in --built that is not the page it is named for (empty, or another page) is CANNOT RUN",
          (not_run(run({}, site={**SITE, "goals": ""}), "goals.html"),
           not_run(run({}, site={**SITE, "features": SITE["goals"]}), "features.html")), (NOT_RUN, NOT_RUN))
+    told = "<!-- data-page=\"goals\" --><script>'<button data-page=\"goals\">'</script>"
+    case("the refresh button is read from its tag: one in a comment or a script is none, and single quotes are one",
+         (not_run(run({}, site={**SITE, "goals": told}), "goals.html"),
+          run({}, site={**SITE, "goals": "<button type=button data-page='goals'>r</button>"})[:2]), (NOT_RUN, (0, [])))
 
     # ── the owned number ──
     cached = functools.cache(gt._sibling)       # goal-tree loads gen-features-page afresh on every render
