@@ -132,17 +132,6 @@
   "expect": "preflight refuses a HOME whose explainers dir resolves into the repo"
  },
  {
-  "name": "preflight accepts a missing HOME or bindir",
-  "file": "scripts/mkt_isolate.py",
-  "edits": [
-   [
-    "        reasons.append(f\"world HOME {world.home} is not a directory\")",
-    "        pass"
-   ]
-  ],
-  "expect": "preflight refuses a world whose HOME or bindir is not a directory"
- },
- {
   "name": "preflight accepts a bindir entry off the allow-list",
   "file": "scripts/mkt_isolate.py",
   "edits": [
@@ -180,8 +169,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "            raise CannotRun(f\"audit log line {n} does not parse: {raw[:80]!r}\") from None",
-    "            continue"
+    "        raise WorldFault(f\"audit log line {n} does not parse: {raw[:80]!r}\") from None",
+    "        return {\"ev\": \"start\", \"pid\": 1}"
    ]
   ],
   "expect": "read_audit: a line that does not parse is CANNOT RUN, never skipped"
@@ -191,8 +180,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "        if not isinstance(ev, dict) or ev.get(\"ev\") not in (\"start\", \"open\", \"exec\"):",
-    "        if not isinstance(ev, dict):"
+    "    if not isinstance(ev, dict) or ev.get(\"ev\") not in (\"start\", \"open\", \"exec\"):",
+    "    if not isinstance(ev, dict):"
    ]
   ],
   "expect": "read_audit: a JSON line that is not an event is CANNOT RUN, never skipped"
@@ -312,8 +301,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    " env={**world.env, RUN_KEY: token}, stdin",
-    " env=None, stdin"
+    " env={**world.env, RUN_KEY: token},\n",
+    " env=None,\n"
    ]
   ],
   "expect": "the child's environment is the world's, key for key, plus a fresh run token (bar macOS's __CF_ keys)"
@@ -334,8 +323,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "        raise CannotRun(f\"timed out after {timeout} s: {argv!r}\") from None",
-    "        raise"
+    "            raise CannotRun(f\"timed out after {timeout} s: {repr(argv)[:200]}\") from None",
+    "            raise"
    ]
   ],
   "expect": "a run past its timeout is CANNOT RUN"
@@ -378,8 +367,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "    (root / VENV_CFG).write_text(VENV_TEXT)\n",
-    "    pass\n"
+    "        (root / name).write_text(text)\n",
+    "        if name != VENV_CFG:\n            (root / name).write_text(text)\n"
    ]
   ],
   "expect": "the world's Python has no site-packages on sys.path and no installed distribution"
@@ -389,11 +378,11 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "            reasons += _python_leaks(world, name, timeout)\n",
+    "            reasons += _python_leaks(world, name, timeout, machine)\n",
     "            pass\n"
    ]
   ],
-  "expect": "preflight refuses a world whose Python sees site-packages (pyvenv.cfg removed)"
+  "expect": "preflight refuses a world whose Python sees site-packages (its python3 starts the caller's)"
  },
  {
   "name": "the site-packages exclusion is dropped from the stdlib allowance",
@@ -422,7 +411,7 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "            reasons += _git_leaks(world, timeout)\n",
+    "            reasons += _git_leaks(world, timeout, machine)\n",
     "            pass\n"
    ]
   ],
@@ -466,8 +455,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "    bad = boundary(world)\n    if not bad:",
-    "    bad = []\n    if not bad:"
+    "    bad, machine = boundary(world), []\n",
+    "    bad, machine = [], []\n"
    ]
   ],
   "expect": "run_isolated refuses a world whose HOME value is not its own, and starts nothing"
@@ -488,8 +477,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "    if not _inside(Path(cwd), world.root):\n        raise CannotRun(f\"cwd {cwd}",
-    "    if not str(Path(cwd)).startswith(str(world.root)):\n        raise CannotRun(f\"cwd {cwd}"
+    "    if not _inside(Path(cwd), world.root):\n        raise WorldFault(f\"cwd {cwd}",
+    "    if not str(Path(cwd)).startswith(str(world.root)):\n        raise WorldFault(f\"cwd {cwd}"
    ]
   ],
   "expect": "...and a cwd inside the world that LINKS outside it"
@@ -532,8 +521,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "    with open(log, \"ab\") as fh:\n        start = fh.tell()",
-    "    log.write_text(\"\")\n    start = 0"
+    "as (_, before):      # held open for the run: its inode cannot be reused\n        start = before.st_size\n",
+    "as (_, before):      # held open for the run: its inode cannot be reused\n        os.truncate(world.hookdir / AUDIT_LOG, 0)\n        start = 0\n"
    ]
   ],
   "expect": "a detached process that outlives its record is named, its late open is in the world's log, and no later record claims it"
@@ -554,8 +543,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "        bad = measured(world, min(timeout, 60))\n",
-    "        bad = []\n"
+    "            bad = measured(world, min(timeout, 60), machine)\n",
+    "            bad = []\n"
    ]
   ],
   "expect": "run_isolated refuses a world whose Python sees site-packages, with no preflight call before it"
@@ -576,8 +565,8 @@
   "file": "scripts/mkt_isolate.py",
   "edits": [
    [
-    "measured(world, min(timeout, 60))",
-    "measured(world)"
+    "measured(world, min(timeout, 60), machine)",
+    "measured(world, 60, machine)"
    ]
   ],
   "expect": "run_isolated bounds the measured probes by its own timeout (a probe that sleeps 30 s, timeout 2)"
@@ -592,5 +581,451 @@
    ]
   ],
   "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+ },
+ {
+  "name": "backlog #789: preflight lets a port outside 1-65535 reach the socket, which raises",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:\n",
+    "    if isinstance(port, bool) or not isinstance(port, int):\n"
+   ]
+  ],
+  "expect": "backlog #789: preflight returns a reason for a port outside 1-65535 (65536, 0, -1) — never a raise"
+ },
+ {
+  "name": "backlog #789 r1 CL1-L1: port_reason takes a bool for a port",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if isinstance(port, bool) or not isinstance(port, int) or",
+    "    if not isinstance(port, int) or"
+   ]
+  ],
+  "expect": "backlog #789 r1 CL1-L1: port_reason is the one bound, pure (no world) — 65536, 0, -1, True, '80' and None each a reason; 1 and 65535 none"
+ },
+ {
+  "name": "backlog #789 r1 CL1-M4: a deep-nested audit line escapes read_audit as a RecursionError",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "except (ValueError, RecursionError):",
+    "except ValueError:"
+   ]
+  ],
+  "expect": "backlog #789 r1 CL1-M4: a line nested past the recursion limit is CANNOT RUN, never a RecursionError"
+ },
+ {
+  "name": "backlog #789 r2: an audit event's fields are not checked",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        if not fits(v):",
+    "        if False:"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: an audit event with a field missing or of the wrong type, or a pid no process has, is refused as a WorldFault naming the line and the field, under this run's token and another's — never a KeyError, TypeError or OverflowError; each event whole is read"
+ },
+ {
+  "name": "backlog #789 r2: a pid no process has is accepted",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "type(v) is int and 0 < v <= PID_MAX",
+    "type(v) is int"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: an audit event with a field missing or of the wrong type, or a pid no process has, is refused as a WorldFault naming the line and the field, under this run's token and another's — never a KeyError, TypeError or OverflowError; each event whole is read"
+ },
+ {
+  "name": "backlog #789 r2: a log replaced during the run is read as the log",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "if not os.path.samestat(before, after) or after.st_size < start:",
+    "if after.st_size < start:"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: a run that deletes its audit log, or leaves a directory, a FIFO, a loop of links, an unreadable file or another file in its place, or cuts it shorter than the run found it, is a WorldFault — never an OSError, a hang or an empty record"
+ },
+ {
+  "name": "backlog #789 r2: a log cut shorter during the run is read from its old end",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    " or after.st_size < start:",
+    ":"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: a run that deletes its audit log, or leaves a directory, a FIFO, a loop of links, an unreadable file or another file in its place, or cuts it shorter than the run found it, is a WorldFault — never an OSError, a hang or an empty record"
+ },
+ {
+  "name": "backlog #789 r2: a log that cannot be opened is the instrument's failure",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "raise (CannotRun if _machines(e) else WorldFault)(f\"the audit log",
+    "raise CannotRun(f\"the audit log"
+   ]
+  ],
+  "expect": [
+   "backlog #789 r2 CL2-M3: a run that deletes its audit log, or leaves a directory, a FIFO, a loop of links, an unreadable file or another file in its place, or cuts it shorter than the run found it, is a WorldFault — never an OSError, a hang or an empty record",
+   "backlog #789 r2 CL2-M3: the run AFTER one that put a directory or a FIFO in the log's place is a WorldFault too, and returns; so is the run after one that left a link to another file there, which is not followed"
+  ]
+ },
+ {
+  "name": "backlog #789 r2: a link in the log's place is followed",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "os.O_RDWR | os.O_NOFOLLOW | ",
+    "os.O_RDWR | "
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: the run AFTER one that put a directory or a FIFO in the log's place is a WorldFault too, and returns; so is the run after one that left a link to another file there, which is not followed"
+ },
+ {
+  "name": "backlog #789 r2: a log that is no regular file is opened all the same",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        if not stat.S_ISREG(st.st_mode):",
+    "        if False:"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: the run AFTER one that put a directory or a FIFO in the log's place is a WorldFault too, and returns; so is the run after one that left a link to another file there, which is not followed"
+ },
+ {
+  "name": "backlog #789 r2: a boundary the world itself broke is the instrument's failure",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "raise (CannotRun if machine else WorldFault)(\"the",
+    "raise CannotRun(\"the"
+   ]
+  ],
+  "expect": [
+   "backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError",
+   "backlog #789 r2 CL2-M3: a world whose python3 links to nothing, or to a file that is no program, is a WorldFault; so is a run of a file that is no program"
+  ]
+ },
+ {
+  "name": "backlog #789 r2: a probe the machine failed is the world's fault",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        if _machines(e):\n            machine.append(name)\n",
+    ""
+   ]
+  ],
+  "expect": "backlog #789 r2: adjacent: a run or a probe past its timeout, and a machine with no process to give, are plain CannotRun — the instrument's, never a WorldFault"
+ },
+ {
+  "name": "backlog #789 r2: a probe's answer is used unchecked",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if not (isinstance(said, list) and len(said) == 3 and _strings(said[0]) and isinstance(said[1], str)\n            and _strings(said[2])):",
+    "    if False:"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
+ },
+ {
+  "name": "backlog #789 r2: a probe answer nested past the recursion limit escapes as a traceback",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "subprocess.TimeoutExpired, ValueError, RecursionError) as e:",
+    "subprocess.TimeoutExpired, ValueError) as e:"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
+ },
+ {
+  "name": "backlog #789 r2: git's answer is decoded strictly",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    " encoding=\"utf-8\",\n                           errors=\"replace\", timeout=timeout)",
+    " encoding=\"utf-8\",\n                           timeout=timeout)"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: a world whose python3 answers the probe with no list of three, with entries of another type, or nested past the recursion limit, and the run after one that left a git config holding a byte that is not UTF-8, is a WorldFault — never a TypeError, RecursionError or UnicodeDecodeError"
+ },
+ {
+  "name": "backlog #789 r2: a file that is no program is the instrument's failure",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "raise (CannotRun if _machines(e) else WorldFault)(f\"{prog}",
+    "raise CannotRun(f\"{prog}"
+   ]
+  ],
+  "expect": "backlog #789 r2 CL2-M3: a world whose python3 links to nothing, or to a file that is no program, is a WorldFault; so is a run of a file that is no program"
+ },
+ {
+  "name": "backlog #789 r3: the world's directories are not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    gone = [name for _, name in LAYOUT if not is_real(root / name, stat.S_ISDIR)]",
+    "    gone = []"
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: each of the world's directories (home, bin, tmp, hook) swapped for a link to itself, for a file, or missing is refused by preflight and, as a WorldFault, by run_isolated, with ONE message; the intact world is clear"
+ },
+ {
+  "name": "backlog #789 r3: the world's own root is not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if not is_real(root, stat.S_ISDIR):",
+    "    if False:"
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: the world's root itself swapped for a link, for a file, or missing is refused, with ONE message"
+ },
+ {
+  "name": "backlog #789 r3: a link at one of the world's names is followed",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "return kind(os.lstat(path).st_mode)",
+    "return kind((os.lstat if kind is stat.S_ISLNK else os.stat)(path).st_mode)"
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: a hook directory, or a root, swapped for a link to one outside the world: the audit log outside is byte for byte what it was, after preflight and after run_isolated"
+ },
+ {
+  "name": "backlog #789 r3: a link above the root is refused",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    no_dir = \"is not a real directory in its place (a link, a file, or missing)\"\n",
+    "    no_dir = \"is not a real directory in its place (a link, a file, or missing)\"\n    if os.path.realpath(root.parent) != str(root.parent):\n        return [f\"world root {root} {no_dir}\"]\n"
+   ]
+  ],
+  "expect": "backlog #789 r3: adjacent: a world whose root is reached through a link ABOVE it is clear and runs (macOS's /var is one)"
+ },
+ {
+  "name": "backlog #789 r3: a placed file's text is not compared",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "return fh.read(len(text) + 1) == text",
+    "return True"
+   ]
+  ],
+  "expect": "backlog #789 r3: the audit hook or pyvenv.cfg with other text (a hook that reports no open, a venv with another home), swapped for a link or a directory, or missing is refused before anything runs, with ONE message"
+ },
+ {
+  "name": "backlog #789 r3: a placed file is read through a link",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "and not (is_real(root / name, stat.S_ISREG) and holds(",
+    "and not (holds("
+   ]
+  ],
+  "expect": "backlog #789 r3: the audit hook or pyvenv.cfg with other text (a hook that reports no open, a venv with another home), swapped for a link or a directory, or missing is refused before anything runs, with ONE message"
+ },
+ {
+  "name": "backlog #789 r3: a file under a swapped directory is a second message",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        if name.split(\"/\")[0] not in gone\n        and not (",
+    "        if not ("
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: each of the world's directories (home, bin, tmp, hook) swapped for a link to itself, for a file, or missing is refused by preflight and, as a WorldFault, by run_isolated, with ONE message; the intact world is clear"
+ },
+ {
+  "name": "backlog #789 r3: a machine that cannot read a placed file is the world's fault",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "                raise CannotRun(f\"{path}: {type(e).__name__}: {e}\") from None\n",
+    "                pass\n"
+   ]
+  ],
+  "expect": "backlog #789 r3: adjacent: a machine with no descriptor left to read the world's files is a plain CannotRun"
+ },
+ {
+  "name": "backlog #789 r3: preflight starts the commands of a world that does not hold",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "    if not reasons:                 # as in `run_isolated`",
+    "    if True:                 # as in `run_isolated`"
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: a hook directory, or a root, swapped for a link to one outside the world: the audit log outside is byte for byte what it was, after preflight and after run_isolated"
+ },
+ {
+  "name": "backlog #789 r3: preflight starts a Python before it has looked at the audit log",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "            with _audit_log(world, os.O_CREAT):\n                reasons += measured(world)",
+    "            if True:\n                reasons += measured(world)"
+   ]
+  ],
+  "expect": "backlog #789 r3: an audit log that is a link to a file outside the world, symbolic or hard, is one reason of preflight's and a WorldFault of run_isolated's, and the file outside is unchanged"
+ },
+ {
+  "name": "backlog #789 r3: preflight raises on a bad audit log",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        except WorldFault as e:\n            reasons.append(str(e))",
+    "        except ZeroDivisionError as e:\n            reasons.append(str(e))"
+   ]
+  ],
+  "expect": "backlog #789 r3: an audit log that is a link to a file outside the world, symbolic or hard, is one reason of preflight's and a WorldFault of run_isolated's, and the file outside is unchanged"
+ },
+ {
+  "name": "backlog #789 r3: an audit log with another name is written to",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "        if st.st_nlink > 1:",
+    "        if False:"
+   ]
+  ],
+  "expect": "backlog #789 r3: an audit log that is a link to a file outside the world, symbolic or hard, is one reason of preflight's and a WorldFault of run_isolated's, and the file outside is unchanged"
+ },
+ {
+  "name": "backlog #789 r3: a name added to the hook directory is not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "(\"hook\", HOOK_NAMES), ",
+    "*(), "
+   ]
+  ],
+  "expect": "backlog #789 r3: a package, a module or a file that is no Python ADDED to the hook directory is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
+ },
+ {
+  "name": "backlog #789 r3: Python may keep bytecode beside the hook",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "(\"hook/__pycache__\", \"\"), ",
+    ""
+   ]
+  ],
+  "expect": "backlog #789 r3: a world that has already run a Python is clear and runs again, and its hook directory holds the hook, the log and an empty file where Python would keep bytecode"
+ },
+ {
+  "name": "backlog #789 r3: a hook directory that cannot be listed is accepted",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "            added.append(f\"world directory {root / where} cannot be listed\")",
+    "            pass"
+   ]
+  ],
+  "expect": "backlog #789 r3: a hook directory that cannot be listed is a WorldFault where the world forbids it and a plain CannotRun where the machine has no descriptor left"
+ },
+ {
+  "name": "backlog #789 r3: the world's lib is not held to the empty file it was built with",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "(\"lib\", \"\"), ",
+    ""
+   ]
+  ],
+  "expect": "backlog #789 r3: a site-packages of the world's own, whose .pth files run before the hook, is refused with ONE message, and its code never runs; the same world's Python, started directly, does run it"
+ },
+ {
+  "name": "backlog #789 r3: the world's lib64 is not held to the empty file it was built with",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    ", (\"lib64\", \"\")",
+    ""
+   ]
+  ],
+  "expect": "backlog #789 r3: a lib or lib64 swapped for a directory, or missing, is refused with ONE message"
+ },
+ {
+  "name": "backlog #789 r4 CL4-H1: what is at the links in bin is not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    " + added + relinked + [",
+    " + added + ["
+   ]
+  ],
+  "expect": "backlog #789 r4 CL4-H1: a run that replaces bin/python3 with a wrapper around a venv whose .pth blinds the hook is the next run's WorldFault and preflight's reason, with ONE message; started directly, that python3 reads a file outside and logs a start and no open"
+ },
+ {
+  "name": "backlog #789 r4: a link in bin may point at any program",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "ask(root / \"bin\" / name, os.readlink) == target)",
+    "ask(root / \"bin\" / name, os.readlink))"
+   ]
+  ],
+  "expect": "backlog #789 r4: a link re-pointed at another allow-listed program is refused with ONE message naming it, a Python or not"
+ },
+ {
+  "name": "backlog #789 r4: a bin entry that is no link is the instrument's failure",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "is_real(root / \"bin\" / name, stat.S_ISLNK) and ",
+    ""
+   ]
+  ],
+  "expect": "backlog #789 r4 CL4-H1: a bin/python3 swapped for a link to the same program by another path, for a file or a directory, or missing, and a bin swapped for an empty directory, is refused with ONE message"
+ },
+ {
+  "name": "backlog #789 r4: a name added to bin is not looked at",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    ", (\"bin\", {name for name, _ in links})):",
+    ",):"
+   ]
+  ],
+  "expect": "backlog #789 r4: a command, a pyvenv.cfg or a directory ADDED to bin is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
+ },
+ {
+  "name": "backlog #789 r4: a link under a swapped bin is a second message",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "                if \"bin\" not in gone\n                and not (",
+    "                if not ("
+   ]
+  ],
+  "expect": "backlog #789 r3 X3-H1: each of the world's directories (home, bin, tmp, hook) swapped for a link to itself, for a file, or missing is refused by preflight and, as a WorldFault, by run_isolated, with ONE message; the intact world is clear"
+ },
+ {
+  "name": "backlog #789 r4: the sys.path probe imports from the world's root",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "cwd=world.hookdir, stdin",
+    "cwd=world.root, stdin"
+   ]
+  ],
+  "expect": "backlog #789 r4: a file at the world's root named as a module the sys.path probe imports never runs under preflight or run_isolated (it could swap bin/python3 after boundary looked); the same probe started in the root does run it"
+ },
+ {
+  "name": "land-1210c r2 X2-M1: the world's root is not given to the distributions probe",
+  "file": "scripts/mkt_isolate.py",
+  "edits": [
+   [
+    "[name, \"-c\", _PY_PROBE, str(world.root)]",
+    "[name, \"-c\", _PY_PROBE]"
+   ]
+  ],
+  "expect": "land-1210c r2 X2-M1: a distribution lying in the world's ROOT, which a program run there can import, is refused by preflight and, as a WorldFault, by run_isolated, with ONE message naming it"
  }
 ]

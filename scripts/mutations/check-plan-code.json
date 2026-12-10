@@ -5141,5 +5141,77 @@
     "file": "scripts/check-plan-code.py",
     "edits": [["            elif _cwhy:", "            elif False:"]],
     "expect": "⛔ #795: main() over a table UNDER THE FLOOR still CUTS by it — shard 1 of 2 ran [a, d], not round-robin's [a, c]; the PARTITION line says UNDER THE COVERAGE FLOOR and the annotation is on stdout"
-  }
+  },
+  {
+    "name": "backlog #790: --anchors drops its rc-1 return, so an unresolved anchor falls through to the all-clear",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        print(f\"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)\")\n        return 1\n", "        print(f\"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)\")\n"]],
+    "expect": "⭐ #790 2: an anchor that resolves NOWHERE -> rc 1, naming its manifest and its entry"
+  },
+  {
+    "name": "backlog #790: --anchors treats zero manifests as a pass",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["A resolve over nothing is not a pass.\", file=sys.stderr)\n        return 2\n", "A resolve over nothing is not a pass.\", file=sys.stderr)\n        return 0\n"]],
+    "expect": "#790 5: an EMPTY manifest directory -> rc 2: a resolve over nothing is not a pass"
+  },
+  {
+    "name": "backlog #790 r1 X-H1: --anchors stops recording an unreadable target, so a non-UTF-8 one is skipped into the all-clear",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["                texts[target] = None\n                unreadable[target] = f\"{type(exc).__name__}: {exc}\"\n", "                texts[target] = None\n"]],
+    "expect": "⭐ #790 r1 X-H1: a target that is NOT UTF-8 -> rc 1, naming it as unread; never the all-clear"
+  },
+  {
+    "name": "backlog #790 r1 CL-L2: --anchors drops what load_manifests refuses (bad starts empty)",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    bad = list(problems)\n    for m in muts:   # `load_manifests` guarantees", "    bad = []\n    for m in muts:   # `load_manifests` guarantees"]],
+    "expect": "#790 r1 CL-L2: a manifest whose target does NOT EXIST -> rc 1, naming it (load_manifests' problem)"
+  },
+  {
+    "name": "backlog #790 r1 CL-L2: --anchors treats a manifest it cannot read as a pass",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["cannot be read: {exc}\", file=sys.stderr)\n        return 2\n", "cannot be read: {exc}\", file=sys.stderr)\n        return 0\n"]],
+    "expect": "#790 r1 CL-L2: a manifest that is NOT UTF-8 -> rc 2, CANNOT RUN: there is no anchor list to resolve"
+  },
+  {
+    "name": "backlog #790 r1 CL-L3: --anchors given with --mutate or --only is no longer refused",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["        if _with:\n            print(f\"CANNOT RUN — --anchors runs on its own", "        if False:\n            print(f\"CANNOT RUN — --anchors runs on its own"]],
+    "expect": "#790 r1 CL-L3: --anchors with --mutate, and with --only -> rc 2 and a message; nothing resolved"
+  },
+  {
+    "name": "backlog #790 r1 X-M3: the W-1 reader stops refusing a step-level `if:`",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["frozenset({\"name\", \"run\"})", "frozenset({\"name\", \"run\", \"if\"})"]],
+    "expect": "#790 r1 X-M3: W-1 given `if: false` -> a problem naming it"
+  },
+  {
+    "name": "backlog #790 r1 X-M3: the W-1 reader accepts any run line that names --anchors",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    if keys.get(\"run\") != ANCHORS_RUN:\n", "    if \"--anchors\" not in keys.get(\"run\", \"\"):\n"]],
+    "expect": "#790 r1 X-M3: W-1's run made non-fatal (`|| true`) -> a problem: the run is not exactly ANCHORS_RUN"
+  },
+  {
+    "name": "backlog #790 r1 X-M3: the W-1 reader looks for the step in the whole file, not in verify",
+    "file": "scripts/check-plan-code.py",
+    "edits": [["    found = [st for st in pin._steps(body) if", "    found = [st for st in pin._steps(ci_text) if"]],
+    "expect": "#790 r1 X-M3: W-1 MOVED out of verify (its run line still in the file) -> a problem: verify has none"
+  },
+    {"name": "backlog #790 r3: the workflow's allow-list admits `defaults:`", "file": "scripts/check-plan-code.py", "edits": [["ANCHORS_WORKFLOW_KEYS = frozenset({\"name\", \"on\",", "ANCHORS_WORKFLOW_KEYS = frozenset({\"name\", \"on\", \"defaults\","]], "expect": "#790 r2 CL2-L3: the WORKFLOW given `defaults: run: shell: true {0}` -> a problem naming it"},
+    {"name": "backlog #790 r3: the workflow's allow-list admits `env:` (BASH_ENV)", "file": "scripts/check-plan-code.py", "edits": [["\"concurrency\", \"jobs\"})", "\"concurrency\", \"env\", \"jobs\"})"]], "expect": "#790 r3: a workflow-level `env:` (BASH_ENV is sourced by the step's bash) -> a problem: the workflow is an allow-list"},
+    {"name": "backlog #790 r3 X3-M1: the verify job's allow-list admits `needs:`", "file": "scripts/check-plan-code.py", "edits": [["frozenset({\"runs-on\", \"timeout-minutes\", \"steps\"})", "frozenset({\"runs-on\", \"timeout-minutes\", \"steps\", \"needs\"})"]], "expect": "⭐ #790 r3 X3-M1: the verify JOB given `needs: skip_job` (a job that never runs) -> a problem naming it"},
+    {"name": "backlog #790 r3: the verify job's key lines are never read, so any key passes", "file": "scripts/check-plan-code.py", "edits": [["        if ind == 4:\n            job_lines.append(ln)", "        if ind == 4:\n            pass"]], "expect": "#790 r3: an UNKNOWN verify-job key (`environment: ci`) -> a problem: the job is an allow-list"},
+    {"name": "backlog #790 r3 X3-M2: a QUOTED or ESCAPED key is read as its raw text, never UNREADABLE", "file": "scripts/check-plan-code.py", "edits": [["_CI_PLAIN_KEY = re.compile(r\"^([A-Za-z_][A-Za-z0-9_-]*):", "_CI_PLAIN_KEY = re.compile(r\"^[\\\"']?([A-Za-z_\\\\][A-Za-z0-9_\\\\-]*)[\\\"']?:"]], "expect": "⭐ #790 r3 X3-M2: the verify JOB given the ESCAPED key `\"\\u0069f\": false` -> UNREADABLE, never compared"},
+    {"name": "backlog #790 r3: a value that is an anchor, alias, tag, flow collection or block scalar is read as plain", "file": "scripts/check-plan-code.py", "edits": [["    return None if value.startswith(_CI_UNREADABLE_VALUE) else m.group(1)", "    return m.group(1)"]], "expect": "#790 r3: an anchor, an alias or a merge in the verify JOB (`<<: *skipped`, `runs-on: &ro …`) -> UNREADABLE"},
+    {"name": "backlog #790 r3: an UNREADABLE key line is skipped in silence", "file": "scripts/check-plan-code.py", "edits": [["            out.append(f\"UNREADABLE: {where} carries `{s}` — {_CI_WHY}\")\n            continue", "            continue"]], "expect": "⭐ #790 r3 X3-M2: the verify JOB given the ESCAPED key `\"\\u0069f\": false` -> UNREADABLE, never compared"},
+    {"name": "backlog #790 r3: a verify-job line at an odd indent passes", "file": "scripts/check-plan-code.py", "edits": [["        elif ind < 6:", "        elif False:"]], "expect": "#790 r3: a verify-job line at an ODD indent (3: neither a job key nor under one) -> UNREADABLE"},
+    {"name": "backlog #790 r3: a key given twice at one level passes", "file": "scripts/check-plan-code.py", "edits": [["        if k in seen:", "        if False:"]], "expect": "#790 r3: a verify-job key given TWICE (`timeout-minutes:`) -> a problem naming the second"},
+    {"name": "backlog #790 r3: a second plain `verify` job passes", "file": "scripts/check-plan-code.py", "edits": [["        if names.count(ANCHORS_JOB) > 1:", "        if names.count(ANCHORS_JOB) > 2:"]], "expect": "#790 r3: a SECOND `verify` job (plain -> named twice; quoted -> UNREADABLE) -> a problem either way"},
+    {"name": "backlog #790 r3: a QUOTED job name under `jobs:` passes in silence", "file": "scripts/check-plan-code.py", "edits": [["                    out.append(f\"UNREADABLE: the workflow's `jobs:` carries", "                    (f\"UNREADABLE: the workflow's `jobs:` carries"]], "expect": "#790 r3: a SECOND `verify` job (plain -> named twice; quoted -> UNREADABLE) -> a problem either way"},
+    {"name": "backlog #790 r3: the W-1 step's allow-list admits `shell:` and `continue-on-error:`", "file": "scripts/check-plan-code.py", "edits": [["                     ANCHORS_STEP_KEYS, \"the step\",", "                     ANCHORS_STEP_KEYS | {\"shell\", \"continue-on-error\"}, \"the step\","]], "expect": "⭐ #790 r2 CL2-L3: W-1 given `shell: true {0}` (it runs `true`, never the check) -> a problem"},
+    {"name": "backlog #790 r4: the WORKFLOW's opening indent is never checked (a file at indent 2 passes that check)", "file": "scripts/check-plan-code.py", "edits": [["    out = _ci_opens_at(lines, ANCHORS_INDENTS[\"workflow\"], \"the workflow itself\")", "    out = []"]], "expect": "#790 r4 exhaustiveness L0: the WHOLE workflow at indent 2, a top-level `env: BASH_ENV` -> UNREADABLE (opens at 2, not 0)"},
+    {"name": "backlog #790 r4: the `jobs:` map's opening indent is never checked", "file": "scripts/check-plan-code.py", "edits": [["        out += _ci_opens_at(lines[jobs_at + 1:_jobs_end],", "        _ = _ci_opens_at(lines[jobs_at + 1:_jobs_end],"]], "expect": "#790 r4 exhaustiveness L1: `jobs:` children at indent 4, verify given `if: false` -> UNREADABLE (opens at 4, not 2)"},
+    {"name": "backlog #790 r4 CL4-B1: the verify job's opening indent is never checked (keys at 6 are never read)", "file": "scripts/check-plan-code.py", "edits": [["    out += _ci_opens_at(body.split(\"\\n\"), ANCHORS_INDENTS[\"job\"],", "    _ = _ci_opens_at(body.split(\"\\n\"), ANCHORS_INDENTS[\"job\"],"]], "expect": "⭐ #790 r4 CL4-B1: the verify job's keys at indent 6 carrying `if: false` / `needs: skip_job` / `continue-on-error: true` -> UNREADABLE (opens at 6, not 4) each"},
+    {"name": "backlog #790 r4: a level with NO key line passes the indent check", "file": "scripts/check-plan-code.py", "edits": [["        return [f\"UNREADABLE: {where} opens no key line at indent {want}\"]", "        return []"]], "expect": "#790 r4 CL4-B1: a `verify` job with NO body line at all -> UNREADABLE (opens no key line)"},
+    {"name": "backlog #790 r4: the W-1 step's `- ` indent is never checked", "file": "scripts/check-plan-code.py", "edits": [["    if found[0].indent != ANCHORS_INDENTS[\"step_dash\"]:", "    if False:"]], "expect": "#790 r4 exhaustiveness L3: verify's `steps:` items at indent 8, W-1 given `if: false` -> UNREADABLE (the step's `- ` at 8, not 6)"},
+    {"name": "backlog #790 r4: the W-1 step's key indent is never checked", "file": "scripts/check-plan-code.py", "edits": [["    if _key_col != ANCHORS_INDENTS[\"step_key\"]:", "    if False:"]], "expect": "#790 r4 exhaustiveness L4: W-1's keys at indent 10 (`-   name:`), given `continue-on-error: true` -> UNREADABLE (keys at 10, not 8)"}
 ]

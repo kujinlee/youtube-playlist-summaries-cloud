@@ -1113,6 +1113,11 @@ jobs:
       # can rot without anything noticing.
       - name: check-plan-code self-test
         run: python3 scripts/check-plan-code.py --self-test
+      # backlog #790 (W-1): every mutation anchor in every manifest resolves exactly once, on EVERY push —
+      # the sweep sees an unbound anchor only for the manifests it selects, and master pushes sweep none.
+      # About a second; no suite runs. FAILS IF an anchor matches 0 or 2+ times, or no manifest is read.
+      - name: check-plan-code anchors (every manifest)
+        run: python3 scripts/check-plan-code.py --anchors
 
       # backlog #438: the local battery runner. CI runs every gate as its own step, so the runner
       # itself has no work here — only its suite does (the derived set, the exit statuses, the exit code).
@@ -1185,6 +1190,17 @@ jobs:
       # request, so without this the guard has no witness that it still works.
       - name: sweep-growth guard's own cases
         run: python3 scripts/check-sweep-growth.py --self-test
+
+      # backlog #479: each page type has its own question, a new page under docs/explainers/ declares its type, and
+      # the legacy list only shrinks. PR-only like its neighbours: "new" is read from the fork point, so it needs a
+      # base ref. CI builds no pages, so there is no `--built`, and the generated pages' sections are not read.
+      - name: page types (pull request; the generated pages are NOT checked here)
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/check-page-types.py --base "origin/$GITHUB_BASE_REF"
+
+      # ⚠ Unconditional, for the same reason as the siblings above.
+      - name: page-types guard's own cases
+        run: python3 scripts/check-page-types.py --self-test
 
       # backlog #754 C1: the cut's HEADROOM. The shards are balanced on the cost table's prices, and the runner is up
       # to 1.44x slower than them (`sweep-costs.py`'s SLOWDOWN, measured). Every event: the subject is the committed

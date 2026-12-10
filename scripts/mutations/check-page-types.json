@@ -1,0 +1,772 @@
+[
+  {
+    "name": "11.1: questions compared as written",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "folded = \" \".join(question.casefold().split())",
+        "folded = question"
+      ]
+    ],
+    "expect": "11.1 two types with one question (case and spacing apart) fail, naming both"
+  },
+  {
+    "name": "11.2: the generated types are not asked for a question",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for name in [*generated, *hand]:",
+        "for name in [*hand]:"
+      ]
+    ],
+    "expect": "11.2 a REGENERABLE key with no declared question fails, naming it"
+  },
+  {
+    "name": "11.2: a blank question counts as a declaration",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if not types.get(name, \"\").strip():",
+        "if name not in types:"
+      ]
+    ],
+    "expect": "11.2 a blank question is no declaration"
+  },
+  {
+    "name": "11.2: the hand-written types are not asked for a question",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "page_markup.PAGE_TYPES, page_markup.HAND_TYPES, generated)",
+        "page_markup.PAGE_TYPES, (), generated)"
+      ]
+    ],
+    "expect": "11.2 a hand-written type with no declared question fails, naming it"
+  },
+  {
+    "name": "11.3: an untyped, unlisted page passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "elif kind is None and name not in listed:",
+        "elif False:"
+      ]
+    ],
+    "expect": "11.3 an untyped page that is not in the list fails, naming it"
+  },
+  {
+    "name": "11.3: a refused declaration is read as none",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        return None, str(exc)\n",
+        "        return None, None\n"
+      ]
+    ],
+    "expect": "11.3 a page whose declaration page_type refuses fails with its reason, listed or not"
+  },
+  {
+    "name": "11.3: a fragment is read as a page",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        " and not path.lower().endswith(\".fragment.html\"))}",
+        ")}"
+      ]
+    ],
+    "expect": "11.3 a typed new page, its fragment and a non-page file pass"
+  },
+  {
+    "name": "11.4: a new -brief- name passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if RETIRED_NAME in name.rpartition(\"/\")[2].lower()]",
+        "if False]"
+      ]
+    ],
+    "expect": "11.4 a typed page added with -brief- in its name fails, naming it"
+  },
+  {
+    "name": "11.5: a line the base did not hold passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for line in listed if line not in allowed]",
+        "for line in listed if False]"
+      ]
+    ],
+    "expect": "11.5 a line the list did not hold at the base fails, naming it"
+  },
+  {
+    "name": "11.5: the base's tip instead of the fork point",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "return _git(repo, \"merge-base\", \"HEAD\", base).decode(\"ascii\").strip()",
+        "_git(repo, \"merge-base\", \"HEAD\", base)\n    return base"
+      ]
+    ],
+    "expect": "11.5 the base is the FORK POINT: a line the base dropped after the fork is not this branch's"
+  },
+  {
+    "name": "11.5: with no list at the base, HEAD's untyped pages are allowed",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "untyped(page_texts(there, fork)) if",
+        "untyped(pages) if"
+      ]
+    ],
+    "expect": "11.5 no list at the base: a page that was not untyped there may not be listed"
+  },
+  {
+    "name": "11.6: a line whose page is gone passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        if line not in pages:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "11.6 a line whose page is gone fails, naming the line"
+  },
+  {
+    "name": "11.7: a listed page that has a type passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "elif kind is not None and name in listed:",
+        "elif False and name:"
+      ]
+    ],
+    "expect": "11.7 a listed page that declares a type fails: remove the line"
+  },
+  {
+    "name": "11.8: a missing list is read as an empty one that nobody reports",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        out.append(f\"{LEGACY_REL} is missing from HEAD: it is",
+        "        str(f\"{LEGACY_REL} is missing from HEAD: it is"
+      ]
+    ],
+    "expect": "11.8 a missing list fails, exit 1, naming it"
+  },
+  {
+    "name": "11.9: an unreadable base skips the SINCE rules",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"--base {base!r} names no commit in this repository\") from None",
+        "return \"HEAD\""
+      ]
+    ],
+    "expect": "11.9 a base that names no commit is CANNOT RUN"
+  },
+  {
+    "name": "11.9: an empty base is read as no base",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if base is not None:\n",
+        "    if base:\n"
+      ]
+    ],
+    "expect": "11.9 an EMPTY base is CANNOT RUN, never read as no base"
+  },
+  {
+    "name": "11.9: no merge base falls back to the base itself",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    return _git(repo, \"merge-base\", \"HEAD\", base)",
+        "    if subprocess.run([\"git\", \"-C\", str(repo), \"merge-base\", \"HEAD\", base], capture_output=True).returncode:\n        return base\n    return _git(repo, \"merge-base\", \"HEAD\", base)"
+      ]
+    ],
+    "expect": "11.9 a shallow clone that holds no merge base is CANNOT RUN"
+  },
+  {
+    "name": "11.10: a refused registration is read as no generated types",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        raise CannotRun(str(exc)) from None\n    if runner",
+        "        return []\n    if runner"
+      ]
+    ],
+    "expect": "11.10 a registered runner with no REGENERABLE is CANNOT RUN"
+  },
+  {
+    "name": "11.10: an absent registration is read as no generated types",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if runner is None:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "11.10 an absent registration is CANNOT RUN"
+  },
+  {
+    "name": "11.11: every -brief- page is judged, not only a new one",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "since_problems(set(pages) - set(there),",
+        "since_problems(set(pages),"
+      ]
+    ],
+    "expect": "11.11 the real repository's shape passes, a page typed after it was named -brief- included"
+  },
+  {
+    "name": "undecodable bytes are replaced",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "return raw.decode(\"utf-8\")\n",
+        "return raw.decode(\"utf-8\", \"replace\")\n"
+      ]
+    ],
+    "expect": "a page that is not UTF-8 is CANNOT RUN, naming it"
+  },
+  {
+    "name": "a git failure is an empty answer",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if r.returncode != 0:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "a directory git cannot read is CANNOT RUN, though its registration reads"
+  },
+  {
+    "name": "no page at all is a clean gate",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if not blobs:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "a HEAD that tracks no page is CANNOT RUN, not a clean gate"
+  },
+  {
+    "name": "an unexpected exception exits 1",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "{type(exc).__name__}: {exc} \u2014 treat this as NOT RUN\", file=sys.stderr)\n        return 2",
+        "{type(exc).__name__}: {exc} \u2014 treat this as NOT RUN\", file=sys.stderr)\n        return 1"
+      ]
+    ],
+    "expect": "anything else that raises is CANNOT RUN, not the exit code of a finding"
+  },
+  {
+    "name": "the skipped SINCE rules are not announced",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if args.base is None:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "without --base the SINCE rules are NOT CHECKED, and the last line says so"
+  },
+  {
+    "name": "12.1: the built pages are not judged",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "**({} if built is None else built_pages(built, generated))}",
+        "**({} if built is None else {k: v for k, v in built_pages(built, generated).items() if k == GOAL_TREE})}"
+      ]
+    ],
+    "expect": "12.1 a built page other than the goal tree holding NEEDS YOU fails, naming page and mark"
+  },
+  {
+    "name": "12.2: the hand-written pages are not judged",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "section_problems({**hand, **",
+        "section_problems({**"
+      ]
+    ],
+    "expect": "12.2 a typed hand-written page holding either section fails, with no --built, naming page and mark"
+  },
+  {
+    "name": "12.2: only the first mark is looked for",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for mark in SECTION_MARKS:",
+        "for mark in SECTION_MARKS[:1]:"
+      ]
+    ],
+    "expect": "12.2 a typed hand-written page holding either section fails, with no --built, naming page and mark"
+  },
+  {
+    "name": "12.3: a mark goal-tree.py does not draw",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "SECTION_MARKS = (\"needs\", \"agenda\")",
+        "SECTION_MARKS = (\"needs\", \"agenda-h\")"
+      ]
+    ],
+    "expect": "12.3 goal-tree's own needs_html and agenda_html, in every state they draw, hold both marks and pass there alone"
+  },
+  {
+    "name": "12.3: a goal tree without the section passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if name == GOAL_TREE and mark not in classes:",
+        "if False:"
+      ]
+    ],
+    "expect": "12.3 a goal tree whose section element was renamed fails: its mark would find nothing on any page"
+  },
+  {
+    "name": "an absent --built page is skipped",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "            raise CannotRun(f\"--built: {path} was not read ({type(exc).__name__})\") from None",
+        "            continue"
+      ]
+    ],
+    "expect": "--built without one of the generated pages is CANNOT RUN, naming the page"
+  },
+  {
+    "name": "a --built file is taken by its name alone",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if (\"button\", name) not in [(tag, a.get(\"data-page\")) for tag, a in start_tags(out[name], f\"--built: {path}\")]:",
+        "if False:"
+      ]
+    ],
+    "expect": "a file in --built that is not the page it is named for (empty, or another page) is CANNOT RUN"
+  },
+  {
+    "name": "12.4: the owner's count is goal-tree's own",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for slug, gaps in owned.items()}",
+        "for slug, gaps in rows[\"by_node\"].items()}"
+      ]
+    ],
+    "expect": "12.4 the numbers agree at 2 and 5 rows; a row gone from the /features side alone fails, naming node and numbers"
+  },
+  {
+    "name": "12.4: the gate does not call the rule",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    out += owned_number_problems(repo)\n",
+        ""
+      ]
+    ],
+    "expect": "12.4 the whole gate applies the rule to the repository it judges"
+  },
+  {
+    "name": "12.4: no node has a thread, so a total less the threads agrees",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for e in (owned[n.slug] or [])[:1]]}",
+        "for e in (owned[n.slug] or [])[:0]]}"
+      ]
+    ],
+    "expect": "12.4 a total that leaves out the rows already drawn as threads fails"
+  },
+  {
+    "name": "12.5: any one link will do",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "or links != [href])",
+        "or len(links) != 1)"
+      ]
+    ],
+    "expect": "12.5 a number drawn with no link, linked elsewhere, or only partly inside its link fails"
+  },
+  {
+    "name": "12.5: text outside the link is not seen",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "(outside.strip() or links != [href])",
+        "(links != [href])"
+      ]
+    ],
+    "expect": "12.5 a number drawn with no link, linked elsewhere, or only partly inside its link fails"
+  },
+  {
+    "name": "12.6: a node drawn nowhere is never a problem",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if not drawn[slug] and (goals or count):",
+        "if not drawn[slug] and goals:"
+      ]
+    ],
+    "expect": "12.6 a section's zero line is compared as 0, and a QUIET node with no line is skipped only when it has no row"
+  },
+  {
+    "name": "12.6: a QUIET node with no row must draw a line",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        " and (goals or count):",
+        ":"
+      ]
+    ],
+    "expect": "12.6 a section's zero line is compared as 0, and a QUIET node with no line is skipped only when it has no row"
+  },
+  {
+    "name": "not counted compares equal to 0",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "                if number != count:",
+        "                if (number or 0) != (count or 0):"
+      ]
+    ],
+    "expect": "a 0 drawn for a node /features does not count fails: not counted is not zero"
+  },
+  {
+    "name": "a line with no readable number counts as not counted",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if number is None and said != fp.NO_AREA:",
+        "if False:"
+      ]
+    ],
+    "expect": "a drawn line whose number cannot be read is CANNOT RUN, quoting it"
+  },
+  {
+    "name": "a line under no node is skipped",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "                raise CannotRun(f\"goal-tree.py draws {text!r} {place}, under no node of the tree\")",
+        "                continue"
+      ]
+    ],
+    "expect": "a drawn line under no node of the tree is CANNOT RUN"
+  },
+  {
+    "name": "goal-tree's failed count is taken as clean",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"goal-tree.py counted no open rows: {rows.get('error')}\")",
+        "        return out"
+      ]
+    ],
+    "expect": "a backlog or a tree that cannot be read is CANNOT RUN, and so is goal-tree's own failed count"
+  },
+  {
+    "name": "an unread tree or backlog is taken as clean",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"the open rows /features counts were not read from {BACKLOG_REL} and the tree: {exc}\") from None",
+        "        return out"
+      ]
+    ],
+    "expect": "a backlog or a tree that cannot be read is CANNOT RUN, and so is goal-tree's own failed count"
+  },
+  {
+    "name": "12.7: the source is not asked who counts",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "return [] if \"open_rows_by_node\" in found[0] else [",
+        "return [] if found[0] else ["
+      ]
+    ],
+    "expect": "12.7 read_open_rows counting for itself fails though every number agrees"
+  },
+  {
+    "name": "12.7: an absent function is taken as clean",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        raise CannotRun(f\"goal-tree.py defines read_open_rows {len(found)} times, not once\")",
+        "        return []"
+      ]
+    ],
+    "expect": "12.7 a goal-tree.py that defines no read_open_rows is CANNOT RUN"
+  },
+  {
+    "name": "12.8: an omitted --built is not said",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if args.built is None:\n        pages",
+        "    if False:\n        pages"
+      ]
+    ],
+    "expect": "12.8 without --built the last line names every generated page NOT CHECKED, and --base alone adds nothing else"
+  },
+  {
+    "name": "11.4: capitals hide a -BRIEF- name",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "name.rpartition(\"/\")[2].lower()]",
+        "name.rpartition(\"/\")[2]]"
+      ]
+    ],
+    "expect": "11.4 capitals in -BRIEF- do not hide the name"
+  },
+  {
+    "name": "11.3: a link is not refused",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "\"the page itself\" for path in odd]",
+        "\"the page itself\" for path in odd[:0]]"
+      ]
+    ],
+    "expect": "11.3 a symbolic link to a directory, to itself or to a typed page is refused by name, never followed"
+  },
+  {
+    "name": "11.3: a link's own text is read as a page",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if path not in odd and (path == LEGACY_REL or",
+        "if (path == LEGACY_REL or"
+      ]
+    ],
+    "expect": "11.3 a symbolic link to a directory, to itself or to a typed page is refused by name, never followed"
+  },
+  {
+    "name": "11.3: only a symbolic link is refused",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "not mode.startswith(\"100\")]",
+        "mode == \"120000\"]"
+      ]
+    ],
+    "expect": "11.3 a submodule under the pages is refused by name"
+  },
+  {
+    "name": "12.2: the legacy pages are not judged",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for name, text in pages.items()}     # the legacy pages too",
+        "for name, text in pages.items() if declaration(text)[0] is not None}"
+      ]
+    ],
+    "expect": "12.2 a page on the legacy list holding either section fails too, naming page and mark"
+  },
+  {
+    "name": "12.2: the section is searched for as text",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "elif name != GOAL_TREE and mark in classes:",
+        "elif name != GOAL_TREE and f'<section class=\"{mark}' in text:"
+      ]
+    ],
+    "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
+  },
+  {
+    "name": "12.2: a class in capitals is another class",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "(a.get(\"class\") or \"\").lower())}",
+        "(a.get(\"class\") or \"\"))}"
+      ]
+    ],
+    "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
+  },
+  {
+    "name": "12.2: of a class written twice the last counts",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "dict(reversed(attrs))",
+        "dict(attrs)"
+      ]
+    ],
+    "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
+  },
+  {
+    "name": "12.2: a self-closed section tag is not read",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if kind in (\"start\", \"startend\")]",
+        "if kind == \"start\"]"
+      ]
+    ],
+    "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
+  },
+  {
+    "name": "12.2: a class that starts with the mark is the mark",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "classes = {c for tag, a in",
+        "classes = {c.partition(\"-\")[0] for tag, a in"
+      ]
+    ],
+    "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
+  },
+  {
+    "name": "a page whose tags cannot be read has none",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"{what} could not be read: {exc}\") from None",
+        "return []"
+      ]
+    ],
+    "expect": "a --built page whose tags html.parser cannot read is CANNOT RUN, naming it"
+  },
+  {
+    "name": "the refresh button is searched for as text",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "[(tag, a.get(\"data-page\")) for tag, a in start_tags(out[name], f\"--built: {path}\")]:",
+        "([(\"button\", name)] if f'data-page=\"{name}\"' in out[name] else []):"
+      ]
+    ],
+    "expect": "the refresh button is read from its tag: one in a comment or a script is none, and single quotes are one"
+  },
+  {
+    "name": "12.2: the parser says where a section is, on every page",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if name == GOAL_TREE else literal_sections(text, name)",
+        "if name else literal_sections(text, name)"
+      ]
+    ],
+    "expect": "12.2 nothing around a section hides it: a declaration, a comment, a script or a textarea, quoted there or not"
+  },
+  {
+    "name": "12.3: a section quoted in the goal tree counts as held",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "tags = start_tags(text, name) if name == GOAL_TREE else",
+        "tags = start_tags(text, name) if not name else"
+      ]
+    ],
+    "expect": "12.3 a goal tree whose sections are only quoted in a comment does not hold them"
+  },
+  {
+    "name": "12.2: a class is split at any Unicode space",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "re.split(r\"[ \\t\\n\\f\\r]+\", (a.get",
+        "re.split(r\"\\s+\", (a.get"
+      ]
+    ],
+    "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
+  },
+  {
+    "name": "12.2: a section tag is cut at 4000 characters",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "reader.rawdata = text\n",
+        "reader.rawdata = text[:m.start() + 4000]\n"
+      ]
+    ],
+    "expect": "12.2 a section tag is read to its end, however long and whatever its quoted values hold"
+  },
+  {
+    "name": "12.2: a section tag ends at the first >",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "reader.parse_starttag(m.start())",
+        "reader.rawdata = text[:text.find(\">\", m.start()) + 1 or None]\n        reader.parse_starttag(m.start())"
+      ]
+    ],
+    "expect": "12.2 a section tag is read to its end, however long and whatever its quoted values hold"
+  },
+  {
+    "name": "12.2: a section tag that never ends is none",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if not read or \"==\" in reader.get_starttag_text():",
+        "if read and \"==\" in reader.get_starttag_text():"
+      ]
+    ],
+    "expect": "12.2 a section tag that never ends, or holds ==, which html.parsers read differently, is CANNOT RUN"
+  },
+  {
+    "name": "12.2: a section tag holding == is taken as read",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        " or \"==\" in reader.get_starttag_text():",
+        ":"
+      ]
+    ],
+    "expect": "12.2 a section tag that never ends, or holds ==, which html.parsers read differently, is CANNOT RUN"
+  },
+  {
+    "name": "12.2: a Unicode space is left for html.parser to judge",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "OTHER_SPACE.sub(\"\\ufffd\", text)",
+        "text"
+      ]
+    ],
+    "expect": "12.2 a Unicode space inside a section tag separates nothing, whichever html.parser reads it"
+  },
+  {
+    "name": "12.2: an element whose name starts with section is one",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "<section(?=[ \\t\\n\\f\\r/>])",
+        "<section"
+      ]
+    ],
+    "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
+  },
+  {
+    "name": "12.2: a section tag with / after its name is not read",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "\\f\\r/>])",
+        "\\f\\r>])"
+      ]
+    ],
+    "expect": "12.2 nothing around a section hides it: a declaration, a comment, a script or a textarea, quoted there or not"
+  },
+  {
+    "name": "12.2: a letter that only folds to s opens a section",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "re.IGNORECASE | re.ASCII)",
+        "re.IGNORECASE)"
+      ]
+    ],
+    "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
+  }
+]

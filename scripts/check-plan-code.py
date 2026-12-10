@@ -3,7 +3,8 @@
 
     python3 scripts/check-plan-code.py --mutate .           # THE MODE. Mutate the DELIVERED scripts
     python3 scripts/check-plan-code.py --mutate . --shard 2/5   # ...only shard 2 of 5 of it
-    python3 scripts/check-plan-code.py --self-test          # 607 cases
+    python3 scripts/check-plan-code.py --anchors            # every manifest's anchors, nothing run (#790)
+    python3 scripts/check-plan-code.py --self-test          # 658 cases
 
 ⛔ PLAN MODE IS RETIRED — refused 2026-09-08, CODE DELETED 2026-09-09. `<plan.md>`,
 `--evidence`, `--compare` and `--verify-evidence` REFUSE with rc=2 and a sentence
@@ -2304,6 +2305,231 @@ def anchor_problems(muts: list[dict], read) -> list[str]:
                       "Re-bind it to the text the edit now names")
                 break
             src = src.replace(find, repl, 1)
+    return out
+
+
+def anchors_main(root: pathlib.Path) -> int:
+    """`--anchors [ROOT]` (backlog #790): `anchor_problems` over EVERY manifest under ROOT, and nothing else.
+
+    No control run, no suite, no local-duration refusal — so it costs about a second and can sit in the fold
+    gate list and in `.githooks/pre-push`, where `--mutate` (which reaches the same pass only after staging a
+    tree) cannot. One line per unresolved anchor, prefixed by its manifest; rc 0 every anchor resolves exactly
+    once, rc 1 any does not (or a manifest `load_manifests` refuses, or a target cannot be read or decoded), rc 2
+    CANNOT RUN: no manifest directory, no manifest in it, or one that cannot be read. A resolve over nothing is
+    never a pass.
+
+    What it does NOT check: `expect` and the counts against `EXPECTED_MUTATIONS` — the per-script sweep does.
+    """
+    d = root / MANIFEST_DIR
+    if not d.is_dir():
+        print(f"CANNOT RUN — no manifests: {d} is not a directory. NOTHING WAS RESOLVED.", file=sys.stderr)
+        return 2
+    files = sorted(d.glob("*.json"))
+    if not files:
+        print(f"CANNOT RUN — no manifests found in {d}. A resolve over nothing is not a pass.", file=sys.stderr)
+        return 2
+    try:
+        muts, problems = load_manifests(root)
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"CANNOT RUN — a manifest under {d} cannot be read: {exc}", file=sys.stderr)
+        return 2
+    texts: dict = {}
+    # ⛔ r1 X-H1: A TARGET THAT CANNOT BE READ IS A PROBLEM (rc 1), NEVER A SKIP. `anchor_problems` skips a `None`
+    # text ("refused by its own rule"), and in this command no such rule existed: a mode-000 or non-UTF-8 target
+    # printed the all-clear at rc 0. WHY rc 1 AND NOT rc 2 — it matches the mutation harness on the SAME target,
+    # measured: `--mutate` over a mode-000 target refuses at rc 1 (`mutate_delivered`'s home-escape loop: "CANNOT
+    # RUN — unreadable", a drift problem), and over a non-UTF-8 one it raises UnicodeDecodeError out of that loop,
+    # rc 1. Either way the run is refused, and the fix is the manifest's subject (its mode, or its bytes), which
+    # its owner makes — the same owner and the same rc as an anchor that matches nothing. rc 2 stays for what
+    # leaves this check NOTHING to resolve: no manifest directory, none in it, or a manifest it cannot read.
+    unreadable: dict = {}
+
+    def _read(target: str):
+        if target not in texts:
+            try:
+                texts[target] = (root / target).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                texts[target] = None
+                unreadable[target] = f"{type(exc).__name__}: {exc}"
+        return texts[target]
+    bad = list(problems)
+    for m in muts:   # `load_manifests` guarantees file == scripts/<manifest stem>.py
+        bad += [f"{pathlib.Path(m['file']).stem}.json: {p}" for p in anchor_problems([m], _read)]
+    bad += [f"{pathlib.Path(t).stem}.json: target {t} cannot be read ({why}), so its anchors were NOT resolved — "
+            f"the mutation harness refuses it too" for t, why in sorted(unreadable.items())]
+    if bad:
+        print("\n".join(bad))
+        print(f"anchors: {len(bad)} problem(s) over {len(files)} manifests — REFUSED (backlog #790)")
+        return 1
+    print(f"anchors: every mutation anchor resolves exactly once — {len(files)} manifests, "
+          f"{len(muts)} entries read under {root}")
+    return 0
+
+
+ANCHORS_JOB = "verify"
+ANCHORS_RUN = "python3 scripts/check-plan-code.py --anchors"
+# r3 fold (Phase 6 short form, X3-M1/X3-M2): an ALLOW-list at EVERY level the reader reads, failing CLOSED. A
+# reader that lists what it REFUSES is always one YAML shape short (r1 `continue-on-error`, r2 quoting, r3 `needs`
+# and escaped keys), so each level names what it ACCEPTS and everything else is a problem:
+#   * the workflow's top level — what the real ci.yml uses (name, on, concurrency, jobs) plus `permissions`, which
+#     only narrows the token. NOT `defaults` (it sets every run step's shell) and NOT `env` (BASH_ENV is sourced
+#     by the step's non-interactive bash before its command runs, so an `exit 0` there passes the step);
+#   * the `verify` job — exactly what it uses today (runs-on, timeout-minutes, steps). NOT `needs` (a skipped
+#     prerequisite skips verify, and a skipped job fails nothing — X3-M1), `if`, `continue-on-error`, `strategy`
+#     (a matrix can be emptied or `continue-on-error`'d per leg), `defaults` or `env` (as above);
+#   * the W-1 step — `name` and `run` only, its run exactly ANCHORS_RUN.
+# A key the reader cannot read PLAINLY is UNREADABLE and never compared: see `_ci_key`.
+ANCHORS_WORKFLOW_KEYS = frozenset({"name", "on", "permissions", "concurrency", "jobs"})
+ANCHORS_JOB_KEYS = frozenset({"runs-on", "timeout-minutes", "steps"})
+ANCHORS_STEP_KEYS = frozenset({"name", "run"})     # the W-1 step's allow-list
+_CI_PLAIN_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$")
+_CI_UNREADABLE_VALUE = ("&", "*", "!", "{", "[", "|", ">")
+_CI_WHY = ("a key that is quoted, escaped, an anchor, alias, tag or merge, flow-style or a continuation line, or a "
+           "value that is an anchor, alias, tag, flow collection or block scalar, is never decoded, so never compared")
+
+
+def _ci_key(line: str) -> "str | None":
+    """PURE. The PLAIN key a workflow line opens (`  if: false` -> "if"); None when the reader cannot read it
+    plainly — a quoted or escaped key (`"if":`, `"\\u0069f":`), an anchor, alias, tag, merge or complex key
+    (`&a x:`, `*a:`, `!!str if:`, `<<:`, `? if`), a flow mapping (`{if: false}`), a space before the colon
+    (`if : false`), a line that opens no key (a continuation) — or a plain key whose VALUE is an anchor, alias, tag,
+    flow collection or block scalar (`runs-on: &ro x`, `steps: *s`). r3 X3-M2: YAML decodes a quoted key before
+    GitHub reads it, so comparing its text can never be right; None is reported UNREADABLE by the caller."""
+    m = _CI_PLAIN_KEY.match(line.strip())
+    if m is None:
+        return None
+    value = (m.group(2) or "").strip()
+    return None if value.startswith(_CI_UNREADABLE_VALUE) else m.group(1)
+
+
+def _gates_for_pr():
+    """`gates-for-pr.py`, loaded by path once. Its `step_keys`, over `check-python-pin.py`'s `job_blocks` and
+    `_steps` (which it loads as `_pin()`), is the reader this repository already derives `verify`'s gate set
+    with — so the W-1 pin reads ci.yml the same way, never with a second parser (backlog #790 r1 X-M3)."""
+    name = "_cpc_gates_for_pr"
+    if name not in sys.modules:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(name, pathlib.Path(__file__).with_name("gates-for-pr.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
+
+
+def _ci_level(lines, allowed: frozenset, where: str, why: str) -> list[str]:
+    """PURE. The problems of ONE level's key lines against its allow-list: UNREADABLE (`_ci_key` is None), a key
+    given twice, or a key outside `allowed`. `where` names the level in each message; `why` says what the
+    allow-list keeps out."""
+    out, seen = [], set()
+    for ln in lines:
+        s = ln.strip()
+        k = _ci_key(ln)
+        if k is None:
+            out.append(f"UNREADABLE: {where} carries `{s}` — {_CI_WHY}")
+            continue
+        if k in seen:
+            out.append(f"{where} carries `{s}`, a second `{k}:` key")
+        seen.add(k)
+        if k not in allowed:
+            names = [f"`{a}:`" for a in sorted(allowed)]
+            out.append(f"{where} carries `{s}`; only {', '.join(names[:-1])} and {names[-1]} are allowed, {why}")
+    return out
+
+
+# r4 fold (CL4-B1): THE INDENT EACH LEVEL IS READ AT. YAML lets a mapping or a sequence sit at ANY consistent indent,
+# and the reader reads each level at ONE: a level opened at another indent has keys the reader never compares (r4: a
+# `verify` body at 6, carrying `if: false`, read as `[]` while GitHub skipped the job). So each level's FIRST line
+# (not blank, not a comment) must sit at that level's indent, or the level is UNREADABLE — failing closed.
+ANCHORS_INDENTS = {"workflow": 0, "jobs": 2, "job": 4, "step_dash": 6, "step_key": 8}
+
+
+def _ci_opens_at(lines, want: int, where: str) -> list[str]:
+    """PURE. `[]` when the first line of `lines` that is neither blank nor a comment sits at indent `want`; otherwise
+    one UNREADABLE problem naming `where` and both indents. A level with no such line at all is UNREADABLE too."""
+    first = next((ln for ln in lines if ln.strip() and not ln.lstrip().startswith("#")), None)
+    if first is None:
+        return [f"UNREADABLE: {where} opens no key line at indent {want}"]
+    ind = len(first) - len(first.lstrip(" "))
+    if ind == want:
+        return []
+    return [f"UNREADABLE: {where} opens at indent {ind}, not {want} (`{first.strip()}`) — the reader reads that "
+            f"level's keys at {want} only, so a key there would never be compared"]
+
+
+def anchors_ci_problems(ci_text: str) -> list[str]:
+    """PURE over `ci_text` (the readers are loaded, not passed). What keeps CI's W-1 step (backlog #790) from
+    gating every push: `[]` when every key at the workflow's top level, on the `verify` job and on the W-1 step is
+    PLAIN and on its level's allow-list (r3: `ANCHORS_WORKFLOW_KEYS`, `ANCHORS_JOB_KEYS`, `ANCHORS_STEP_KEYS`), the
+    `jobs:` map names `verify` once with plain job keys, and `verify` has exactly ONE step running `--anchors`,
+    whose `run:` is exactly `ANCHORS_RUN`. r1 X-M3: the old pin grepped for the `run:` line anywhere in the file.
+    FAILS CLOSED: a line at a level that opens no plain key (quoted, escaped, an anchor/alias/merge, flow-style, a
+    continuation, an odd indent) is UNREADABLE — a problem, never decoded and never compared.
+    r4 fold (CL4-B1): each level must OPEN at its `ANCHORS_INDENTS` indent (`_ci_opens_at`), or it is UNREADABLE.
+    ⚠ BOUND: it reads the file's SHAPE. GitHub's own semantics, the `on:` block (a `paths-ignore:` there) and the
+    repository's required-check settings are invisible to it. It reads ONE step: what an EARLIER step of `verify` does
+    to W-1 (r4 CL4-L2: `BASH_ENV` or a `python3` shim written through `$GITHUB_ENV`/`$GITHUB_PATH`, an overwritten
+    checker) is not modelled; only review sees that."""
+    g = _gates_for_pr()
+    pin = g._pin()
+    lines = ci_text.split("\n")
+    out = _ci_opens_at(lines, ANCHORS_INDENTS["workflow"], "the workflow itself")
+    top = [ln for ln in lines if ln[:1] not in ("", " ", "#")]
+    out += _ci_level(top, ANCHORS_WORKFLOW_KEYS, "the workflow itself",
+                     "so no `defaults:` reaches the step's shell and no `env:` its bash (BASH_ENV)")
+    jobs_at = next((i for i, ln in enumerate(lines) if ln[:1] not in ("", " ", "#") and _ci_key(ln) == "jobs"), None)
+    if jobs_at is not None:
+        _jobs_end = next((i for i in range(jobs_at + 1, len(lines)) if lines[i][:1] not in ("", " ", "#")),
+                         len(lines))
+        out += _ci_opens_at(lines[jobs_at + 1:_jobs_end], ANCHORS_INDENTS["jobs"], "the workflow's `jobs:`")
+        names = []
+        for ln in lines[jobs_at + 1:]:
+            if ln[:1] not in ("", " ", "#"):
+                break
+            if re.match(r"^  \S", ln) and not ln.lstrip().startswith("#"):
+                k = _ci_key(ln)
+                if k is None:
+                    out.append(f"UNREADABLE: the workflow's `jobs:` carries `{ln.strip()}` — {_CI_WHY}")
+                names.append(k)
+        if names.count(ANCHORS_JOB) > 1:
+            out.append(f"the workflow's `jobs:` names `{ANCHORS_JOB}` {names.count(ANCHORS_JOB)} times; the reader "
+                       f"cannot tell which one GitHub runs")
+    blocks = pin.job_blocks(ci_text)
+    if ANCHORS_JOB not in blocks:
+        return out + [f"ci.yml has no `{ANCHORS_JOB}` job"]
+    body = blocks[ANCHORS_JOB]
+    out += _ci_opens_at(body.split("\n"), ANCHORS_INDENTS["job"], f"the `{ANCHORS_JOB}` job itself")
+    job_lines = []
+    for ln in body.split("\n"):
+        if not ln.strip() or ln.lstrip().startswith("#"):
+            continue
+        ind = len(ln) - len(ln.lstrip(" "))
+        if ind == 4:
+            job_lines.append(ln)
+        elif ind < 6:      # neither a job key (4) nor under one (6+): an indent the reader cannot place
+            out.append(f"UNREADABLE: the `{ANCHORS_JOB}` job itself carries `{ln.strip()}` at indent {ind} — "
+                       f"{_CI_WHY}")
+    out += _ci_level(job_lines, ANCHORS_JOB_KEYS, f"the `{ANCHORS_JOB}` job itself",
+                     "so it cannot be skipped, made to wait on a job that never runs, made non-fatal or run by "
+                     "another shell")
+    found = [st for st in pin._steps(body) if "--anchors" in "\n".join(st.body)]
+    steps = [g.step_keys(st) for st in found]
+    if len(steps) != 1:
+        return out + [f"the `{ANCHORS_JOB}` job has {len(steps)} steps naming `--anchors`, not one"]
+    keys = steps[0]
+    # the step's `- ` (its `steps:` item) and its first key: `Step.body[0]` is the dash line with the dash blanked, so
+    # the key's column is the dash's indent plus that line's own leading blanks.
+    if found[0].indent != ANCHORS_INDENTS["step_dash"]:
+        out.append(f"UNREADABLE: the step's `- ` sits at indent {found[0].indent}, not "
+                   f"{ANCHORS_INDENTS['step_dash']} — the reader reads `verify`'s steps at that indent only")
+    _key_col = found[0].indent + len(found[0].body[0]) - len(found[0].body[0].lstrip(" "))
+    if _key_col != ANCHORS_INDENTS["step_key"]:
+        out.append(f"UNREADABLE: the step opens its keys at indent {_key_col}, not {ANCHORS_INDENTS['step_key']} "
+                   f"(`{found[0].body[0].strip()}`) — the reader reads the step's keys at that indent only")
+    if keys.get("run") != ANCHORS_RUN:
+        out.append(f"the step's `run:` is {keys.get('run')!r}, not exactly {ANCHORS_RUN!r}")
+    out += _ci_level([ln for ln in found[0].body if ln.strip() and not ln.lstrip().startswith("#")],
+                     ANCHORS_STEP_KEYS, "the step",
+                     "so it cannot be skipped, made non-fatal or run by another shell")
     return out
 
 
@@ -6891,6 +7117,8 @@ def _self_test_body() -> int:
                                       "scripts/check-memory-shape.py",
                                       "scripts/check-merge-ready.py",
                                       "scripts/check-page-links.py",
+                                      # backlog #479: the page-type gate (comprehensibility suite, plan Task 11), with its manifest.
+                                      "scripts/check-page-types.py",
                                       "scripts/check-paid-caller-arrival.py",
                                       "scripts/check-plan-code.py",
                                       # ⟳ 2026-09-08: the plan-mode retirement's replacement
@@ -9822,6 +10050,437 @@ def _self_test_body() -> int:
              all("CANNOT RUN" in p for p in _probs) and any("supabase" in p for p in _probs),
              True)
 
+    # ── backlog #790: `--anchors`, the anchors-only command — every manifest's anchors, nothing run ──
+    # Each world is BUILT here, never this repository's tree: under the sweep a mutant of this file has
+    # unbound its own anchor, so a case over the real tree would go red for every mutant, attributed to none.
+    # `_go` is a thunk, so every case names its own call: four call `anchors_main` on a built world and
+    # case 4 goes through `main(["--anchors", ROOT])`, the command line CI and the pre-push hook use.
+    def _anchors_run(_go):
+        _o, _e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(_o), contextlib.redirect_stderr(_e):
+            _rc = _go()
+        return _rc, _o.getvalue() + _e.getvalue()
+
+    def _anchors_world(_td, _scripts, _manifests):
+        _r = pathlib.Path(_td) / "r"
+        (_r / MANIFEST_DIR).mkdir(parents=True)
+        for _stem, _text in _scripts.items():
+            (_r / "scripts" / f"{_stem}.py").write_text(_text, encoding="utf-8")
+        for _stem, _entries in _manifests.items():
+            (_r / MANIFEST_DIR / f"{_stem}.json").write_text(json.dumps(_entries), encoding="utf-8")
+        return _r
+
+    def _anc_entry(_stem, _name, _find):
+        return [{"name": _name, "file": f"scripts/{_stem}.py", "edits": [[_find, "return 2"]], "expect": "x"}]
+
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(
+            _td, {"am": "def f():\n    return 1\n", "an": "def g():\n    return 1\n"},
+            {"am": _anc_entry("am", "am returns two", "return 1"),
+             "an": _anc_entry("an", "an returns two", "return 1")})))
+        case("⭐ #790 1: every anchor resolves once -> rc 0, and the line counts the manifests it read",
+             (_rc, "2 manifests" in _out), (0, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(
+            _td, {"am": "def f():\n    return 1\n", "an": "def g():\n    return 1\n"},
+            {"am": _anc_entry("am", "am returns two", "return 1"),
+             "an": _anc_entry("an", "an anchor edited away", "return 9")})))
+        case("⭐ #790 2: an anchor that resolves NOWHERE -> rc 1, naming its manifest and its entry",
+             (_rc, "an.json" in _out, "an anchor edited away" in _out, "am.json" in _out), (1, True, True, False))
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(
+            _td, {"am": "def f():\n    return 1\n\ndef h():\n    return 1\n"},
+            {"am": _anc_entry("am", "am returns two", "return 1")})))
+        case("#790 3: an anchor that resolves TWICE -> rc 1",
+             (_rc, "matches 2 times" in _out), (1, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: main(["--anchors", _td]))
+        case("#790 4: a root with no scripts/mutations/ -> rc 2, CANNOT RUN",
+             (_rc, "CANNOT RUN" in _out), (2, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _rc, _out = _anchors_run(lambda: anchors_main(_anchors_world(_td, {}, {})))
+        case("#790 5: an EMPTY manifest directory -> rc 2: a resolve over nothing is not a pass",
+             (_rc, "CANNOT RUN" in _out), (2, True))
+    # ── r1 X-H1: a target the check cannot read or decode is a PROBLEM (rc 1), never skipped into the all-clear.
+    # Each anchor here WOULD resolve if the text were read, so only the unreadable rule can make the run red.
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
+        (_r / "scripts" / "am.py").write_bytes(b"def f():\n    return 1\n# \xff\n")
+        _rc, _out = _anchors_run(lambda: anchors_main(_r))
+        case("⭐ #790 r1 X-H1: a target that is NOT UTF-8 -> rc 1, naming it as unread; never the all-clear",
+             (_rc, "cannot be read" in _out, "UnicodeDecodeError" in _out, "resolves exactly once" in _out),
+             (1, True, True, False))
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
+        (_r / "scripts" / "am.py").chmod(0)
+        try:
+            _rc, _out = _anchors_run(lambda: anchors_main(_r))
+        finally:
+            (_r / "scripts" / "am.py").chmod(0o644)
+        _is_root = hasattr(os, "geteuid") and os.geteuid() == 0   # root reads a mode-000 file: the anchor resolves
+        case("⭐ #790 r1 X-H1: a target with mode 000 -> rc 1, naming it as unread (as root it reads, and passes)",
+             (_rc, "cannot be read" in _out), (0, False) if _is_root else (1, True))
+    # ── r1 CL-L2: what `load_manifests` refuses reaches the verdict, and an unreadable manifest is CANNOT RUN ──
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"},
+                            {"am": _anc_entry("am", "am returns two", "return 1"),
+                             "gone": _anc_entry("gone", "gone returns two", "return 1")})
+        _rc, _out = _anchors_run(lambda: anchors_main(_r))
+        case("#790 r1 CL-L2: a manifest whose target does NOT EXIST -> rc 1, naming it (load_manifests' problem)",
+             (_rc, "gone.json: target scripts/gone.py does not exist" in _out), (1, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
+        (_r / MANIFEST_DIR / "am.json").write_bytes(b"[\xff]")
+        _rc, _out = _anchors_run(lambda: anchors_main(_r))
+        case("#790 r1 CL-L2: a manifest that is NOT UTF-8 -> rc 2, CANNOT RUN: there is no anchor list to resolve",
+             (_rc, "CANNOT RUN" in _out, "cannot be read" in _out), (2, True, True))
+    # ── r1 CL-L3: `--anchors` runs on its own; with `--mutate` or `--only` it is refused, never silently the winner
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", "return 1")})
+        _got = []
+        for _argv in (["--anchors", str(_r), "--mutate", str(_r)], ["--anchors", str(_r), "--only", "scripts/am.py"]):
+            _rc, _out = _anchors_run(lambda: main(_argv))
+            _got.append((_rc, "runs on its own" in _out, "resolves exactly once" in _out))
+        case("#790 r1 CL-L3: --anchors with --mutate, and with --only -> rc 2 and a message; nothing resolved",
+             _got, [(2, True, False), (2, True, False)])
+
+    # ── r1 X-M3, CI side: W-1 read STRUCTURALLY (`anchors_ci_problems`, gates-for-pr's reader), the real file and
+    # one fixture per clause. Each fixture is the real file with ONE change; a change that no longer applies
+    # leaves the fixture equal to the real file, and the case goes red on `changed`, never vacuous.
+    _repo790 = pathlib.Path(__file__).resolve().parent.parent
+    _ci790 = (_repo790 / CI_WORKFLOW).read_text(encoding="utf-8")
+    # ⚠ THE BOUND (r3): the reader reads the file's SHAPE, never GitHub's semantics, and never the `on:` block. The
+    # triggers it gates are the real file's: pull_request to master, push to master and batch/**, the nightly
+    # schedule. A `paths-ignore:` there, a repository setting or a required-check change is invisible to it.
+    case("⭐ #790 W-1: the REAL ci.yml (on: pull_request->master, push->master|batch/**, schedule) — verify runs "
+         "exactly `--anchors`, unconditional and fatal; every key it reads is on its level's allow-list",
+         anchors_ci_problems(_ci790), [])
+    _step790 = ("      - name: check-plan-code anchors (every manifest)\n"
+                f"        run: {ANCHORS_RUN}\n")
+
+    def _ci_fx(_new):
+        return _ci790.replace(_step790, _new, 1)
+    _fx = {
+        "if": _ci_fx(_step790.replace("\n        run:", "\n        if: false\n        run:")),
+        "coe": _ci_fx(_step790.replace("\n        run:", "\n        continue-on-error: true\n        run:")),
+        "true": _ci_fx(_step790.replace("--anchors\n", "--anchors || true\n")),
+        "moved": _ci_fx("") + "\n" + _step790,   # out of verify, into the file's LAST job's steps
+    }
+    _ci_got = {_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx.items()}
+    case("#790 r1 X-M3: W-1 given `if: false` -> a problem naming it",
+         (_ci_got["if"][0], any("`if: false`" in _p for _p in _ci_got["if"][1])), (True, True))
+    case("#790 r1 X-M3: W-1 given `continue-on-error: true` -> a problem naming it",
+         (_ci_got["coe"][0], any("continue-on-error" in _p for _p in _ci_got["coe"][1])), (True, True))
+    case("#790 r1 X-M3: W-1's run made non-fatal (`|| true`) -> a problem: the run is not exactly ANCHORS_RUN",
+         (_ci_got["true"][0], any("not exactly" in _p for _p in _ci_got["true"][1])), (True, True))
+    case("#790 r1 X-M3: W-1 MOVED out of verify (its run line still in the file) -> a problem: verify has none",
+         (_ci_got["moved"][0], _ci_got["moved"][1]), (True, ["the `verify` job has 0 steps naming `--anchors`, not one"]))
+
+    # ── r2 CL2-L3: the step is an ALLOW-list (name, run) and the job/workflow refuse their keys in ANY quoting. Each
+    # fixture is one change to the real file, as above; `changed` keeps a stale replacement from going vacuous.
+    _job790 = "  verify:\n    runs-on: ubuntu-latest\n"
+
+    def _job_fx(_new):
+        return _ci790.replace(_job790, "  verify:\n" + _new + "    runs-on: ubuntu-latest\n", 1)
+    _fx2 = {
+        "qif": _ci_fx(_step790.replace("\n        run:", '\n        "if": false\n        run:')),
+        "qcoe": _ci_fx(_step790.replace("\n        run:", "\n        'continue-on-error': true\n        run:")),
+        "shell": _ci_fx(_step790.replace("\n        run:", "\n        shell: true {0}\n        run:")),
+        "jqif": _job_fx('    "if": false\n'),
+        "jdef": _job_fx("    defaults:\n      run:\n        shell: true {0}\n"),
+        "wdef": _ci790.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: true {0}\njobs:\n", 1),
+        "cont": _ci_fx(_step790.replace("--anchors\n", "--anchors\n          || true\n")),
+    }
+    _ci2 = {_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx2.items()}
+
+    def _names(_k, _needle):
+        return (_ci2[_k][0], any(_needle in _p for _p in _ci2[_k][1]))
+    # ⟳ r3 fold (X3-M2): a QUOTED key is UNREADABLE — reported, never decoded and compared. The two step cases and
+    # the job case below used to expect "not in the allow-list"; a quoted key now never reaches the allow-list.
+    case("#790 r3 X3-M2: W-1 given a QUOTED `\"if\": false` -> UNREADABLE, never compared",
+         _names("qif", "UNREADABLE: the step carries `\"if\": false`"), (True, True))
+    case("#790 r3 X3-M2: W-1 given a QUOTED `'continue-on-error': true` -> UNREADABLE, never compared",
+         _names("qcoe", "UNREADABLE: the step carries `'continue-on-error': true`"), (True, True))
+    case("⭐ #790 r2 CL2-L3: W-1 given `shell: true {0}` (it runs `true`, never the check) -> a problem",
+         _names("shell", "`shell: true {0}`; only `name:` and `run:`"), (True, True))
+    case("#790 r3 X3-M2: the verify JOB given a QUOTED `\"if\": false` -> UNREADABLE, naming the job",
+         _names("jqif", "UNREADABLE: the `verify` job itself carries `\"if\": false`"), (True, True))
+    case("#790 r2 CL2-L3: the verify JOB given `defaults: run: shell: true {0}` -> a problem naming the job",
+         _names("jdef", "the `verify` job itself carries `defaults:`"), (True, True))
+    case("#790 r2 CL2-L3: the WORKFLOW given `defaults: run: shell: true {0}` -> a problem naming it",
+         _names("wdef", "the workflow itself carries `defaults:`"), (True, True))
+    case("#790 r2 CL2-L3: W-1's run continued onto a second line (`|| true`) -> a problem: that line opens no allowed key",
+         _names("cont", "the step carries `|| true`"), (True, True))
+
+    # ── r3 fold (X3-M1, X3-M2; Phase 6 short form): every level is an ALLOW-list, and a key the reader cannot read
+    # plainly (quoted, escaped, an anchor, alias or merge, flow-style) is UNREADABLE — a problem, never compared.
+    _skipjob = "  skip_job:\n    if: false\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n"
+    _fx3 = {
+        # Codex's X3-M1 fixture: a job that never runs, and verify waiting on it — GitHub then skips verify too
+        "needs": _job_fx("    needs: skip_job\n").rstrip("\n") + "\n" + _skipjob,
+        # Codex's X3-M2 fixture: a YAML parser decodes the key to `if`; the reader must not compare it as text
+        "esc": _job_fx('    "\\u0069f": false\n'),
+        "merge": _job_fx("    <<: *skipped\n"),
+        "anchor": _ci790.replace(_job790, "  verify:\n    runs-on: &ro ubuntu-latest\n", 1),
+        "unknown": _job_fx("    environment: ci\n"),
+        "wenv": _ci790.replace("\njobs:\n", "\nenv:\n  BASH_ENV: scripts/x.sh\njobs:\n", 1),
+        "indent": _job_fx("   if: false\n"),
+        "dupkey": _job_fx("    timeout-minutes: 1\n"),
+        # a SECOND `verify` job at the end — plain, and quoted (which a YAML parser reads as the same key)
+        "dupjob": _ci790.rstrip("\n") + "\n  verify:\n    if: false\n    runs-on: ubuntu-latest\n",
+        "qjob": _ci790.rstrip("\n") + '\n  "verify":\n    if: false\n    runs-on: ubuntu-latest\n',
+    }
+    _ci3 = {_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx3.items()}
+
+    def _names3(_k, _needle):
+        return (_ci3[_k][0], any(_needle in _p for _p in _ci3[_k][1]))
+    case("⭐ #790 r3 X3-M1: the verify JOB given `needs: skip_job` (a job that never runs) -> a problem naming it",
+         _names3("needs", "the `verify` job itself carries `needs: skip_job`"), (True, True))
+    case("⭐ #790 r3 X3-M2: the verify JOB given the ESCAPED key `\"\\u0069f\": false` -> UNREADABLE, never compared",
+         _names3("esc", "UNREADABLE: the `verify` job itself carries `\"\\u0069f\": false`"), (True, True))
+    case("#790 r3: an anchor, an alias or a merge in the verify JOB (`<<: *skipped`, `runs-on: &ro …`) -> UNREADABLE",
+         (_names3("merge", "UNREADABLE: the `verify` job itself carries `<<: *skipped`"),
+          _names3("anchor", "UNREADABLE: the `verify` job itself carries `runs-on: &ro ubuntu-latest`")),
+         ((True, True), (True, True)))
+    case("#790 r3: an UNKNOWN verify-job key (`environment: ci`) -> a problem: the job is an allow-list",
+         _names3("unknown", "the `verify` job itself carries `environment: ci`; only"), (True, True))
+    case("#790 r3: a workflow-level `env:` (BASH_ENV is sourced by the step's bash) -> a problem: the workflow is an "
+         "allow-list", _names3("wenv", "the workflow itself carries `env:`; only"), (True, True))
+    case("#790 r3: a verify-job line at an ODD indent (3: neither a job key nor under one) -> UNREADABLE",
+         _names3("indent", "UNREADABLE: the `verify` job itself carries `if: false` at indent 3"), (True, True))
+    case("#790 r3: a verify-job key given TWICE (`timeout-minutes:`) -> a problem naming the second",
+         _names3("dupkey", "a second `timeout-minutes:` key"), (True, True))
+    case("#790 r3: a SECOND `verify` job (plain -> named twice; quoted -> UNREADABLE) -> a problem either way",
+         (_names3("dupjob", "names `verify` 2 times"),
+          _names3("qjob", "UNREADABLE: the workflow's `jobs:` carries `\"verify\":`")), ((True, True), (True, True)))
+
+    # ── r4 fold (CL4-B1) + its exhaustiveness pass: each level the reader descends into is shifted +2 ALONE (its lines
+    # and what they own), and the shifted level carries a skip or a softening. js-yaml (the repo's node_modules) reads
+    # every fixture below with the hidden key where GitHub would honour it (measured, r4 fold). L2 shifts only the job's
+    # KEYS, its `steps:` items staying at 6 (an indentless sequence) — so ONLY the job-level indent rule sees it.
+    _L = _ci790.split("\n")
+
+    def _shift(_a, _b, _lines=None):
+        return [("  " + _x) if (_a <= _i < _b and _x.strip()) else _x for _i, _x in enumerate(_lines or _L)]
+    _vs = _L.index("  verify:")
+    _st = next(_k for _k in range(_vs, len(_L)) if _L[_k] == "    steps:")
+    _w1 = _L.index(_step790.split("\n")[0])
+    _x = _shift(0, len(_L))
+    _x[_x.index("  jobs:"):_x.index("  jobs:")] = ["  env:", "    BASH_ENV: scripts/x.sh"]
+    _fx4 = {"L0": "\n".join(_x)}
+    _x = _shift(_L.index("jobs:") + 1, len(_L))
+    _x.insert(_vs + 1, "      if: false")
+    _fx4["L1"] = "\n".join(_x)
+    for _k, _add in (("L2if", "if: false"), ("L2needs", "needs: skip_job"), ("L2coe", "continue-on-error: true")):
+        _x = _shift(_vs + 1, _st + 1)
+        _x.insert(_vs + 1, "      " + _add)
+        _fx4[_k] = "\n".join(_x) + ("\n" + _skipjob if _k == "L2needs" else "")
+    _ve = next(_k for _k in range(_vs + 1, len(_L)) if _L[_k].strip() and not _L[_k].lstrip().startswith("#")
+               and len(_L[_k]) - len(_L[_k].lstrip(" ")) == 2)     # the next job's key line ends verify
+    _x = _shift(_st + 1, _ve)
+    _x.insert(_w1 + 2, "          if: false")
+    _fx4["L3"] = "\n".join(_x)
+    _x = list(_L)
+    _x[_w1] = _x[_w1].replace("      - name:", "      -   name:")
+    _x[_w1 + 1] = "  " + _x[_w1 + 1]
+    _x.insert(_w1 + 1, "          continue-on-error: true")
+    _fx4["L4"] = "\n".join(_x)
+    _fx4["empty"] = "\n".join(_L[:_vs + 1] + _L[_ve:])     # `verify:` with no body at all
+    _ci4 ={_k: (_v != _ci790, anchors_ci_problems(_v)) for _k, _v in _fx4.items()}
+
+    def _names4(_k, _needle):
+        return (_ci4[_k][0], any(_needle in _p for _p in _ci4[_k][1]))
+    case("#790 r4 exhaustiveness L0: the WHOLE workflow at indent 2, a top-level `env: BASH_ENV` -> UNREADABLE (opens "
+         "at 2, not 0)", _names4("L0", "UNREADABLE: the workflow itself opens at indent 2, not 0"), (True, True))
+    case("#790 r4 exhaustiveness L1: `jobs:` children at indent 4, verify given `if: false` -> UNREADABLE (opens at 4, "
+         "not 2)", _names4("L1", "UNREADABLE: the workflow's `jobs:` opens at indent 4, not 2"), (True, True))
+    case("⭐ #790 r4 CL4-B1: the verify job's keys at indent 6 carrying `if: false` / `needs: skip_job` / "
+         "`continue-on-error: true` -> UNREADABLE (opens at 6, not 4) each",
+         tuple(_names4(_k, "UNREADABLE: the `verify` job itself opens at indent 6, not 4")
+               for _k in ("L2if", "L2needs", "L2coe")), ((True, True),) * 3)
+    case("#790 r4 exhaustiveness L3: verify's `steps:` items at indent 8, W-1 given `if: false` -> UNREADABLE (the "
+         "step's `- ` at 8, not 6)", _names4("L3", "UNREADABLE: the step's `- ` sits at indent 8, not 6"), (True, True))
+    case("#790 r4 exhaustiveness L4: W-1's keys at indent 10 (`-   name:`), given `continue-on-error: true` -> "
+         "UNREADABLE (keys at 10, not 8)", _names4("L4", "UNREADABLE: the step opens its keys at indent 10, not 8"),
+         (True, True))
+    case("#790 r4 CL4-B1: a `verify` job with NO body line at all -> UNREADABLE (opens no key line)",
+         _names4("empty", "UNREADABLE: the `verify` job itself opens no key line at indent 4"), (True, True))
+
+    # ── r1 X-M3 + X-H2, hook side: the REAL `.githooks/pre-push`, run as git runs it (argv remote url, stdin the ref
+    # lines), against temporary git repositories. ALLOW_PLAN_LEAK=1 steps its plan-leak half aside, so each rc is
+    # the anchors half's. `here` is this file's own checkout, so the checker it runs is the one under test.
+    _git_env = {_k: _v for _k, _v in os.environ.items() if not _k.startswith("GIT_")}
+    _git_env["ALLOW_PLAN_LEAK"] = "1"
+
+    def _hook790(_cwd, **_extra):
+        _p = subprocess.run(["bash", str(_repo790 / ".githooks" / "pre-push"), "origin", "unused"], cwd=_cwd,
+                            env={**_git_env, **_extra}, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            timeout=60)
+        return _p.returncode, _p.stdout + _p.stderr
+
+    def _git790(*_args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *_args], env=_git_env,
+                       check=True, capture_output=True, timeout=60)
+
+    def _hook_world(_td, _find):
+        _r = _anchors_world(_td, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", _find)})
+        _git790("init", "-q", str(_r))
+        return _r
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _hook_world(_td, "return 9")
+        _rc_in = _hook790(_r)
+        _rc_out = _hook790(_td, GIT_DIR=str(_r / ".git"))
+        case("⭐ #790 r1 X-M3: the REAL hook over a repo whose anchor resolves nowhere BLOCKS (rc != 0, REFUSED)",
+             (_rc_in[0] != 0, "REFUSED" in _rc_in[1]), (True, True))
+        case("⭐ #790 r1 X-H2: ...and still blocks for `git --git-dir=… push` run from OUTSIDE the tree",
+             (_rc_out[0] != 0, "REFUSED" in _rc_out[1]), (True, True))
+    with tempfile.TemporaryDirectory() as _td:
+        _r = _hook_world(_td, "return 1")
+        case("#790 r1 X-M3: the REAL hook over a repo whose every anchor resolves once lets the push go (rc 0)",
+             _hook790(_r)[0], 0)
+        (_r / MANIFEST_DIR / "am.json").unlink()
+        (_r / MANIFEST_DIR).rmdir()
+        _rc, _out = _hook790(_r)
+        case("⛔ #790 r1 X-H2: the REAL hook over this repository's feature with NO scripts/mutations/ REFUSES, never "
+             "steps aside", (_rc != 0, "CANNOT RUN" in _out, "REFUSED" in _out), (True, True, True))
+    with tempfile.TemporaryDirectory() as _td:
+        # A LINKED worktree whose anchors resolve, beside a main checkout whose anchor does not, pushed with
+        # `--git-dir` from a third directory: rc 0 only if the hook read the worktree, not the cwd or the main tree.
+        _r = _hook_world(_td, "return 1")
+        _git790("-C", str(_r), "add", "-A")
+        _git790("-C", str(_r), "commit", "-q", "-m", "w")
+        _git790("-C", str(_r), "worktree", "add", "-q", str(pathlib.Path(_td) / "wt"))
+        (_r / "scripts" / "am.py").write_text("def f():\n    return 3\n", encoding="utf-8")
+        _wgd = pathlib.Path(_td) / "r" / ".git" / "worktrees" / "wt"
+        _out_dir = pathlib.Path(_td) / "elsewhere"
+        _out_dir.mkdir()
+        _rc_wt = _hook790(_out_dir, GIT_DIR=str(_wgd))
+        _rc_main = _hook790(_out_dir, GIT_DIR=str(_r / ".git"))
+        # ⟳ r3 fold: this case used to expect rc 0 for the worktree — the hook read the tree a `gitdir` file named.
+        # Under the amended rule nothing recorded is read: from outside any tree there is no top that points back.
+        case("#790 r3: --git-dir of a LINKED worktree from outside REFUSES (no tree points back), as does the main one",
+             (_rc_wt[0] != 0, "cannot tell which working tree" in _rc_wt[1],
+              _rc_main[0] != 0, "cannot tell which working tree" in _rc_main[1]), (True, True, True, True))
+
+    with tempfile.TemporaryDirectory() as _td:
+        # r2 CL2-L1: a linked worktree MOVED without `git worktree repair` (its `<gitdir>/gitdir` is stale), the old
+        # path re-occupied by a tree whose anchors resolve, the moved tree's anchor unbound. The hook must read the
+        # tree being pushed (and block), never the old path (and pass); from outside it cannot tell, so it refuses.
+        _r = _hook_world(_td, "return 1")
+        _git790("-C", str(_r), "add", "-A")
+        _git790("-C", str(_r), "commit", "-q", "-m", "w")
+        _git790("-C", str(_r), "worktree", "add", "-q", str(pathlib.Path(_td) / "wt"))
+        (pathlib.Path(_td) / "wt").rename(pathlib.Path(_td) / "wt2")
+        shutil.copytree(_r / "scripts", pathlib.Path(_td) / "wt" / "scripts")
+        (pathlib.Path(_td) / "wt2" / "scripts" / "am.py").write_text("def f():\n    return 3\n", encoding="utf-8")
+        _out_dir = pathlib.Path(_td) / "elsewhere"
+        _out_dir.mkdir()
+        _rc_in = _hook790(pathlib.Path(_td) / "wt2")
+        _rc_out = _hook790(_out_dir, GIT_DIR=str(_r / ".git" / "worktrees" / "wt"))
+        case("⭐ #790 r2 CL2-L1: a STALE worktree gitdir (tree moved, old path re-occupied): the hook reads the moved "
+             "tree and BLOCKS; from outside it REFUSES",
+             (_rc_in[0] != 0, "wt2" in _rc_in[1], _rc_out[0] != 0, "cannot tell which working tree" in _rc_out[1]),
+             (True, True, True, True))
+    with tempfile.TemporaryDirectory() as _td:
+        # r2 CL2-L2: a worktree with RELATIVE paths (`git worktree add --relative-paths`, git 2.48+), written by hand
+        # so the case does not depend on the runner's git. The main checkout's anchor is unbound, the worktree's
+        # resolves: rc 0 only if the hook resolved the relative path to the worktree, from inside and from outside.
+        _r = _hook_world(_td, "return 1")
+        _git790("-C", str(_r), "add", "-A")
+        _git790("-C", str(_r), "commit", "-q", "-m", "w")
+        _wt = pathlib.Path(_td) / "wt"
+        _git790("-C", str(_r), "worktree", "add", "-q", str(_wt))
+        _wgd = _r / ".git" / "worktrees" / "wt"
+        (_wgd / "gitdir").write_text(os.path.relpath(_wt / ".git", _wgd) + "\n", encoding="utf-8")
+        (_wt / ".git").write_text("gitdir: " + os.path.relpath(_wgd, _wt) + "\n", encoding="utf-8")
+        (_r / "scripts" / "am.py").write_text("def f():\n    return 3\n", encoding="utf-8")
+        # one level DEEPER than the worktree, so a relative path left unresolved from the cwd lands nowhere
+        _out_dir = pathlib.Path(_td) / "elsewhere" / "deeper"
+        _out_dir.mkdir(parents=True)
+        _rel = ((_wgd / "gitdir").read_text(encoding="utf-8").startswith(".."),
+                (_wt / ".git").read_text(encoding="utf-8").startswith("gitdir: .."))
+        # ⟳ r3 fold: the outside half used to expect rc 0; under the amended rule it REFUSES (case above).
+        _rc_rel_out = _hook790(_out_dir, GIT_DIR=str(_wgd))
+        case("#790 r2 CL2-L2: a worktree written with RELATIVE paths is read from inside (rc 0; the main checkout's "
+             "unbound anchor is not the one read); with --git-dir from outside it REFUSES",
+             (_rel, _hook790(_wt)[0], _rc_rel_out[0] != 0, "cannot tell which working tree" in _rc_rel_out[1]),
+             ((True, True), 0, True, True))
+
+    # ── r3 fold (X3-H1, X3-M3; the amended rule): REAL `git push`es to a local bare remote, the hook installed as
+    # `core.hooksPath` = this checkout's `.githooks`, so git — not the case — chooses the hook's directory and
+    # environment. A distinct ref per push, so each one runs the hook.
+    def _push790(_cwd, _ref, *_pre, _env=None):
+        _p = subprocess.run(["git", "-c", f"core.hooksPath={_repo790 / '.githooks'}", *_pre, "push", "-q",
+                             str(_bare790), f"HEAD:refs/heads/{_ref}"], cwd=_cwd, env={**_git_env, **(_env or {})},
+                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        return _p.returncode, _p.stdout + _p.stderr
+
+    def _commit_world(_base, _find, *_init):
+        _base.mkdir(parents=True, exist_ok=True)
+        _r = _anchors_world(_base, {"am": "def f():\n    return 1\n"}, {"am": _anc_entry("am", "am returns two", _find)})
+        _git790("init", "-q", *_init, str(_r))
+        _git790("-C", str(_r), "add", "-A")
+        _git790("-C", str(_r), "commit", "-q", "-m", "w")
+        return _r
+    with tempfile.TemporaryDirectory() as _td:
+        _td = pathlib.Path(_td)
+        _bare790 = _td / "remote.git"
+        _git790("init", "-q", "--bare", str(_bare790))
+        # X3-H1: a linked worktree MOVED (wt -> wt2) without repair, a copy of it — `.git` file included — put at the
+        # old path, so BOTH `.git` files name one git dir. The moved tree's anchor is unbound, the copy's resolves.
+        _r = _commit_world(_td / "h1", "return 1")
+        _git790("-C", str(_r), "worktree", "add", "-q", str(_td / "h1" / "wt"))
+        (_td / "h1" / "wt").rename(_td / "h1" / "wt2")
+        shutil.copytree(_td / "h1" / "wt2", _td / "h1" / "wt")
+        (_td / "h1" / "wt2" / "scripts" / "am.py").write_text("def f():\n    return 3\n", encoding="utf-8")
+        _h1_moved = _push790(_td / "h1" / "wt2", "h1a")
+        _h1_copy = _push790(_td / "h1" / "wt", "h1b")
+        case("⭐ #790 r3 X3-H1: two `.git` files naming ONE git dir — a push from the moved tree (anchor unbound) is "
+             "BLOCKED, reading that tree; a push from the copy (anchors resolve) goes",
+             (_h1_moved[0] != 0, "did not all resolve" in _h1_moved[1], "wt2" in _h1_moved[1], _h1_copy[0]),
+             (True, True, True, 0))
+        # X3-M3: `git init --separate-git-dir` — the git dir has no `gitdir` file and is not named `.git`.
+        _sep = _commit_world(_td / "m3", "return 1", "--separate-git-dir", str(_td / "m3" / "sep.gitdir"))
+        _m3 = _push790(_sep, "m3")
+        case("⭐ #790 r3 X3-M3: a push from a `--separate-git-dir` checkout whose anchors resolve PASSES (rc 0)",
+             (_m3[0], "resolves exactly once" in _m3[1]), (0, True))
+        # a push from a SUBDIRECTORY reads the top: `scripts/` alone has no `scripts/mutations/`, so reading it would
+        # be rc 2 (CANNOT RUN) — rc 0 only if the top was read. The main checkout and the separate-git-dir one.
+        _main = _commit_world(_td / "sub", "return 1")
+        case("#790 r3: a push from a SUBDIRECTORY reads the tree's top (main checkout and --separate-git-dir: rc 0)",
+             (_push790(_main / "scripts", "s1")[0], _push790(_sep / "scripts", "s2")[0]), (0, 0))
+        # `--git-dir` with no work tree: git takes the CURRENT directory as the top. From outside any tree, and from
+        # inside ANOTHER checkout (whose anchors also resolve, so only a refusal fails the push) — both REFUSE.
+        _outside = _td / "elsewhere"
+        _outside.mkdir()
+        _gd_out = _push790(_outside, "g1", f"--git-dir={_main / '.git'}")
+        _gd_in = _push790(_sep, "g2", f"--git-dir={_main / '.git'}")
+        case("⭐ #790 r3: `git --git-dir=… push` from OUTSIDE any tree REFUSES — no top points back to the git dir",
+             (_gd_out[0] != 0, "cannot tell which working tree" in _gd_out[1]), (True, True))
+        case("⭐ #790 r3: `git --git-dir=… push` from inside ANOTHER checkout REFUSES — that checkout is not the one "
+             "pushed (r1 X-H2's shape)", (_gd_in[0] != 0, "cannot tell which working tree" in _gd_in[1]), (True, True))
+        # r4 fold (CL4-M1) + the exhaustiveness pass over the hook's TWO identity checks. The world: R, committed, its
+        # own anchor UNBOUND; inside it an untracked nested COPY whose anchors resolve, and a nested SEPARATE repository
+        # whose anchors resolve too — so only a refusal fails any of these pushes. Each case names the ONE check that
+        # fails, and asserts the other did not.
+        _R = _commit_world(_td / "m1", "return 9")
+        _copy = _anchors_world(_R / "copy", {"am": "def f():\n    return 1\n"},
+                               {"am": _anc_entry("am", "am returns two", "return 1")})
+        _inner = _commit_world(_R / "inner", "return 1")
+        _a1 = _push790(_copy, "a1", _env={"GIT_DIR": str(_R / ".git")})
+        _a2 = _push790(_td, "a2", f"--git-dir={_R / '.git'}", f"--work-tree={_copy}")
+        _gdo = _push790(_inner, "gdo", _env={"GIT_DIR": str(_R / ".git")})
+
+        def _only(_res, _check, _other):
+            return (_res[0] != 0, f"the {_check} check" in _res[1], f"the {_other} check" in _res[1])
+        case("⭐ #790 r4 CL4-M1: `GIT_DIR=R/.git` run from a NESTED copy of R REFUSES — only the toplevel check fails "
+             "(the copy is not the root of its own tree)", _only(_a1, "toplevel", "git-dir"), (True, True, False))
+        case("⭐ #790 r4 CL4-M1: `--git-dir=R/.git --work-tree=R/copy` (a nested copy) REFUSES — only the toplevel "
+             "check fails", _only(_a2, "toplevel", "git-dir"), (True, True, False))
+        case("#790 r4 exhaustiveness: `GIT_DIR=R/.git` run from a nested SEPARATE repository REFUSES — only the git-dir "
+             "check fails (that tree is its own root, its git dir is not R's)", _only(_gdo, "git-dir", "toplevel"),
+             (True, True, False))
+
     _self_test_early_stop(case)   # backlog #481, plan Task 2
     print(f"\n{ok}/{ok+fail} passed")
     # The case count in the docstring is quoted in docs/dev-process.md. Derived, so
@@ -9846,6 +10505,9 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
                          "the mode that makes the evidence about the code that ships.")
     # ⚠ DERIVED from `SHARD_FLAGS`, never typed twice — round 7 H1. The dict is the single
     # declaration; this loop and the mode check in `main` are its only two readers.
+    ap.add_argument("--anchors", metavar="ROOT", nargs="?", const=".",
+                    help="Resolve every mutation anchor in ROOT/scripts/mutations (default ROOT: .) and run "
+                         "nothing else: rc 0 all resolve once, 1 any does not, 2 CANNOT RUN (backlog #790).")
     ap.add_argument("--only", metavar="SCRIPT", action="append",
                     help="With --mutate: run only the mutations targeting SCRIPT, written as the "
                          "manifest's `file` (e.g. scripts/check-x.py; repeatable). "
@@ -9908,6 +10570,21 @@ def main(argv: list[str], local_budget: "float | None" = None) -> int:
         return 2
     if a.self_test:
         return _self_test()
+    if a.anchors is not None:
+        # backlog #790 r1 CL-L3: `--anchors` is a mode of its own. Combined with another it used to WIN in silence —
+        # `--mutate . --anchors` resolved anchors, mutated nothing and exited 0 — so a combination is refused.
+        # `--self-test` is not listed: it is dispatched above, first, as for every other flag, and backlog #481's
+        # `stop_routing` reads that dispatch only in its plain form, so `a.self_test` is read nowhere else.
+        _with = [_f for _f, _v in (("--mutate", a.mutate), ("--only", a.only), ("--seeds", a.seeds),
+                                   ("--event", a.event), ("--changed", a.changed), ("--sample-key", a.sample_key),
+                                   ("--record", a.record), ("--allow-long-local", a.allow_long_local),
+                                   ("--evidence", a.evidence), ("--verify-evidence", a.verify_evidence),
+                                   ("--compare", a.compare), ("a plan path", a.plan)) if _v]
+        if _with:
+            print(f"CANNOT RUN — --anchors runs on its own; it was given with {', '.join(_with)}. "
+                  f"NOTHING WAS RESOLVED.", file=sys.stderr)
+            return 2
+        return anchors_main(pathlib.Path(a.anchors))
     # ⛔ PLAN MODE IS RETIRED (2026-09-08). Decided by the user after four adversarial review
     # rounds established that nothing exercises it: 0 of 92 plans and 0 of 93 specs on disk
     # reach the file path, and CI invokes this script only as `--mutate .` and `--self-test`.

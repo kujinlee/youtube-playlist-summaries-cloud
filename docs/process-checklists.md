@@ -156,10 +156,16 @@ something, and the table is the reason this is a condition and not a preference:
 3. **It is DECLARED before the next round is dispatched**, in that round's coordinator document,
    on a line that starts `FOLD: coordinator —` followed by the reason.
 4. **Every mutation anchor in every manifest is re-resolved after the fold.** This is the failure
-   the exception was measured to cause. ⚠ **There is NO cheap command for it today:** measured
-   2026-10-22, `check-plan-code.py --mutate .` does NOT refuse an unresolved anchor up front — with
-   one anchor deliberately broken it was still running at 60s — and `--self-test` never applies
-   anchors. Until backlog #252 lands (backlog #342 was its duplicate), the CI `mutation-sweep` job is the only thing that sees it.
+   the exception was measured to cause. **Run `python3 scripts/check-plan-code.py --anchors`** after
+   the fold and before the next round is dispatched (backlog #790): it resolves every anchor in every
+   manifest in about a second, runs no suite, and exits 1 naming the manifest and entry of any anchor
+   that matches 0 or 2+ times (2, CANNOT RUN, when it reads no manifest). `.githooks/pre-push` runs it
+   over the checkout being pushed, and CI's `verify` job runs it on every push. ⚠ The hook reads the
+   working tree, not the pushed commits; CI reads the commit. Both directions: an uncommitted fix can
+   hide a committed unbound anchor (CI catches it), and an uncommitted manifest or target edit that does
+   not resolve yet BLOCKS a push of commits that are clean. Remedy: commit the work in progress (or set it
+   aside as a temporary WIP commit on another branch), push, then restore it. `ALLOW_PLAN_LEAK=1` does
+   NOT skip this step. A tree with no `scripts/mutations/` is REFUSED, never stepped around.
 5. **The next round goes to Codex**, the half that did not author the fold — the coordinator IS
    the Claude side, so a Claude half reviewing a coordinator fold is not the independent reader
    the alternation rule exists to supply.
@@ -904,6 +910,29 @@ re-examination is the only thing that ever observes whether they are being follo
 
 ---
 
+## Architecture review: read the pages (added 2026-12-10)
+
+`check-page-types.py` gates what a script can read about the comprehensibility suite's pages. These three need a
+reader, so the architecture review does them and its record answers each one (backlog #479, backlog #813).
+"The spec" is [`2026-12-02-comprehensibility-suite-design.md`](superpowers/specs/2026-12-02-comprehensibility-suite-design.md).
+
+1. **The page types, and the legacy pages still in use.** Read every page TYPE against its row in the spec's §2,
+   the *Must NOT show* cell included. Read every legacy page that a live page links to. A legacy page is a line of
+   `scripts/legacy-explainer-pages.txt`, the two archives (`dashboard-archive.html`, `work-lines-archive.html`)
+   included; a live page is a generated page or a typed hand-written one. The record names the linked legacy
+   pages, or says none were linked.
+2. **Borrowed numbers.** For every number one page shows that another page owns, record which function computes
+   it. A number not computed by the owner page's own function is a finding **even when the two agree**: two
+   functions can agree on every input seen so far. Two numbers that differ are a separate finding. The gate checks
+   one such number, the open rows `/goal-tree` shows per node; look for any other.
+3. **Overlapping questions.** Read the question column of the spec's §2 for two questions that one reader could
+   take as the same. The gate refuses only identical wording.
+
+**FAILS IF** a review record written after 2026-12-10 names neither the linked legacy pages nor that there were
+none. No script reads the record for this.
+
+---
+
 ## A SIDE JOB gets a name before it gets work (added 2026-09-22)
 
 **Read when:** something arrives mid-session that is not the thread you are on — a user complaint,
@@ -1163,6 +1192,7 @@ measured cost attached — not as gates.
 | `scripts/check-arch-findings.py` | ratchet on architecture-review findings |
 | `scripts/check-ask-store.py` | every file in `docs/asks/` is a readable ask (A1) that only grows (F1, against the base), and the old store `docs/dashboard-entries.md` stays frozen to its pinned bytes (L1). ⟳ 2026-11-25 (dashboard-retire S2): it was `check-dashboard-entry.py`, and the per-PR entry rule and `NO-ENTRY:` are retired (`--self-test`) |
 | `scripts/check-plan-code.py` | **`--mutate .` is what CI runs** (backlog #70, 2026-08-29). ⛔ **2026-10-25, the owner: the FULL sweep is CI's, on shards; locally it is PARTIAL** — off CI, `--mutate` times each target's control and REFUSES a run estimated past 10 min (`--allow-long-local` lets THAT one run through; it cannot persist); `--only <script>` is the local diagnostic (backlog #208). Open the PR as a DRAFT once `ci-capacity.py --status` shows no heavy run in flight (the gate refuses it otherwise; backlog #811) so the sweep runs there — a draft asserts nothing about readiness. every mutation in `scripts/mutations/*.json` is applied to the DELIVERED scripts and must go red **via the case it names**, over a control proved green first. Coverage cannot shrink — `EXPECTED_MUTATIONS` pins it, and duplicate names/anchors are refused. ⟳ 2026-08-30: every spawned suite runs under a **redirected `HOME`**, so a mutation cannot reach the reader's live pages under `~/explainers/` — structural, not per-entry, because the per-entry version had already failed once. ⟳ 2026-09-08: `<plan>`/`--evidence`/`--compare`/`--verify-evidence` — **PLAN MODE — are RETIRED and now REFUSE with rc=2** naming the retirement; superseded by `--mutate .` (PR #176), which measures the shipped code rather than a document's copy of it. Refused, not deleted, so an old invocation gets a sentence instead of argparse's "unrecognized arguments" (`--self-test`). ⟳⟳ 2026-09-09 (PR 2 of 2): **the refusals stay; the CODE BEHIND THEM IS NOW DELETED** — 7 functions, 7 constants and 143 cases, `3,607 → 1,983` lines. `EXPECTED_MUTATIONS` for this file falls **44 → 23** and the declared sum **392 → 371**, which is the ONE permitted kind of fall: 20 anchors stop resolving because the code they name is gone, so the entries are *retired with their subject* rather than orphaned, recorded at both sites with the count and the reason. ⟳ 2026-09-07: the harness stages `HARNESS_TREE`, not `scripts/` alone — four guards resolve their SUBJECT from the repo root, so a scripts-only tree gave each a red control and left them unmanifested for weeks. ⚠ That tuple is **not** a containment boundary and reading it as one is what cost the four: `copytree` yields a COPY, and the boundary is `child_env`'s `$HOME` redirect above |
+| `scripts/check-page-types.py` | no two page types declare the same question and every type has one; every page tracked under `docs/explainers/` declares a hand-written type or is a line of `scripts/legacy-explainer-pages.txt`, never both, and none is a symbolic link; against the base, no new page is named `-brief-` and the list gains no line; no page there, legacy ones included, has the `<section>` of NEEDS YOU or of the agenda (known by tag and class) in its source, a comment or a script included: quote it as `&lt;section`; the open-row number `/goal-tree` draws is the one `/features` counts, links to it, and comes from that page's own function. It reads COMMITTED pages. ⚠ **CI runs it on a pull request without `--built`**, because CI builds no pages: whether a GENERATED page other than `/goal-tree` shows those two sections is checked only by hand, `--built <the served directory>`. What it cannot read is an item of *Architecture review: read the pages* above (backlog #479; `--self-test`) |
 | `scripts/check-plan-file-tags.py` | no document under `docs/` embeds code through a retired plan-mode tag. Retiring plan mode removed the ONLY reader of the `<!-- file: … -->` grammar, so "no plan embeds code" went from enforced to merely true — measured 2026-09-08 as 0 across 1,115 documents, and an empty corpus is **CANNOT RUN**, because a zero over nothing is not a finding. Prose ABOUT a tag (13 documents, all backticked) must keep passing; a bare substring test breaks every one of them, which `plan-mutation-retarget-r1` already paid for. ⚠ The fence rule is `extract`'s own, taken by RUNNING it: v1 reasoned about the parser instead, and its first live run flagged a committed review doc the parser had never seen (`--self-test`: 21 cases) |
 | `.github/workflows/ci.yml` | `tsc --noEmit`, unit suite, `service_role` confinement, on Node 22 |
 | `.github/workflows/schema-gates.yml` | ⟳ 2026-09-13: **the fifteen schema gates, in CI**, on a database built in a container by `scripts/ci/start-schema-db.sh` (27 migrations + 3 fixtures). ⟳ 2026-09-16 (backlog #137): **NO path filter — it runs on EVERY PR, so the check always reports and can therefore be REQUIRED.** A workflow-level `paths:` filter meant the context never appeared on a docs-only PR, and a required check that never reports leaves a PR *pending forever*; measured, the filter also protected nothing (median 110s beside a 516s `verify`, finishing first in all ten paired runs). ⚠ **Requiring the context is a repo SETTING and must land AFTER this** — the reverse order blocks every docs-only PR. Its `prod-drift` job is the only SCHEDULED gate — production drift is the one subject no push corresponds to. Runs `scripts/check-storage-independence.py`, which holds the fixture to its own claim: it parses with `ast` and derives its file set, because the `grep` it replaced survived 3 of 5 mutations |

@@ -6,4 +6,66 @@
 # `scripts/check-plan-leak.py --pre-push`, which is tested there. git aborts the push on ANY non-zero exit,
 # so a crash of the checker blocks too. Escape: ALLOW_PLAN_LEAK=1 in the push's environment.
 here=$(cd "$(dirname "$0")/.." && pwd)
+# backlog #790: FIRST, every mutation anchor in the checkout being pushed must resolve exactly once
+# (`check-plan-code.py --anchors`, about a second, no suite run). Any non-zero blocks the push, a CANNOT RUN
+# included (a tree with no `scripts/mutations/` is rc 2, so it REFUSES — r1 X-H2: it used to step aside).
+#
+# ⚠ IT READS THE WORKING TREE of that checkout, not the pushed commits (r1 CL-L4). Both directions:
+#   * an uncommitted FIX can hide a committed unbound anchor — CI's `verify` step (W-1) reads the commit;
+#   * an uncommitted manifest or target edit that does not resolve yet BLOCKS a push of commits that are clean.
+#     Remedy: commit the work in progress (or set it aside, e.g. a temporary WIP commit on another branch),
+#     push, then restore it. ALLOW_PLAN_LEAK=1 does NOT skip this step; it escapes the plan-leak scan only.
+#   * BOUND (land-1210c r1 CL1-L2): this holds for a push that only DELETES a remote ref, though it sends no commit.
+#
+# WHICH TREE (r3 fold, Phase 6 short form + the amended rule): `top=$(git rev-parse --show-toplevel)`, ACCEPTED
+# ONLY IF git, run in `top` with GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR cleared, resolves the same
+# `--absolute-git-dir` as this hook does (both compared as physical paths). Anything else REFUSES.
+#   * Why `--show-toplevel`: git starts a pre-push hook at the top of the work tree being pushed, so the tree is
+#     the hook's own directory — no recorded path (a worktree's `gitdir` file, a `.git` file's backlink) is read,
+#     so none can be stale or duplicated (r3 X3-H1: two `.git` files naming one git dir), and every layout git
+#     itself understands is read (r3 X3-M3: `--separate-git-dir`, a submodule-style `.git` file).
+#   * Why the points-back test: given a git dir and NO work tree (`git --git-dir=… push`, or GIT_DIR=…), git takes
+#     the CURRENT directory as the top and `--show-toplevel` succeeds. From inside ANOTHER checkout that would read
+#     the other checkout's anchors (r1 X-H2's shape). That directory's own git dir is not the pushing one: REFUSED.
+#     A bare repository, or `--git-dir` from outside any tree, has no top that points back either: REFUSED.
+#   * r4 fold (CL4-M1) — the TOPLEVEL check: git, run in `top` with GIT_* cleared, must ALSO name `top` itself as
+#     `--show-toplevel` (physical paths). A directory NESTED in the checkout (`GIT_DIR=R/.git` run from `R/copy`, or
+#     `--git-dir=R/.git --work-tree=R/copy`) finds R's git dir by discovery, so the git-dir check alone accepted it
+#     and read the nested copy's anchors. Fresh discovery there names `R`, not `R/copy`: REFUSED. In the main
+#     checkout, a subdirectory, a linked worktree and a `--separate-git-dir` checkout, discovery names `top` itself.
+#     Each refusal names the check that failed (the git-dir check or the toplevel check).
+#   * `unset` in a subshell, not `env -u`: `env -u` is not POSIX; the subshell keeps the hook's own GIT_* intact.
+#
+# WHICH REPOSITORY HAS THE FEATURE: the one whose hooks directory sits beside `scripts/check-plan-code.py`.
+# `here` is the hooks path's own checkout (the MAIN checkout's absolute `.githooks`, set by install-git-hooks),
+# so this does not depend on the directory or the git dir the push was started with. Only a checkout without
+# that script — the plan-leak suite's bare worlds, which copy this hook and not the checker — steps aside.
+if [ -f "$here/scripts/check-plan-code.py" ]; then
+  gd=$(git rev-parse --absolute-git-dir 2>/dev/null) && gd=$(cd "$gd" 2>/dev/null && pwd -P) || gd=""
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || top=""
+  own=""; self=""; topp=""
+  if [ -n "$top" ]; then
+    own=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd "$top" 2>/dev/null && git rev-parse --absolute-git-dir 2>/dev/null) \
+      && own=$(cd "$own" 2>/dev/null && pwd -P) || own=""
+    self=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd "$top" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) \
+      && self=$(cd "$self" 2>/dev/null && pwd -P) || self=""
+    topp=$(cd "$top" 2>/dev/null && pwd -P) || topp=""
+  fi
+  why=""
+  if [ -z "$gd" ] || [ -z "$own" ] || [ "$own" != "$gd" ]; then
+    why="the git-dir check: git dir ${gd:-unresolved}; top ${top:-none}, whose own git dir is ${own:-unresolved}"
+  elif [ -z "$self" ] || [ -z "$topp" ] || [ "$self" != "$topp" ]; then
+    why="the toplevel check: top $top is not the root of its own tree; git, asked fresh there, names ${self:-none}"
+  fi
+  if [ -n "$why" ]; then
+    echo "pre-push: REFUSED — cannot tell which working tree this push is from ($why), so its mutation anchors were NOT resolved (backlog #790)." >&2
+    exit 1
+  fi
+  python3 "$here/scripts/check-plan-code.py" --anchors "$top" </dev/null >&2 || {
+    echo "pre-push: REFUSED — the mutation anchors in $top did not all resolve exactly once (backlog #790); re-bind them, or see the CANNOT RUN above." >&2
+    exit 1
+  }
+else
+  echo "pre-push: no scripts/check-plan-code.py beside this hook ($here) — this repository has no mutation anchors to resolve" >&2
+fi
 exec python3 "$here/scripts/check-plan-leak.py" --pre-push "$@"

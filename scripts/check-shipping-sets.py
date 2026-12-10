@@ -865,13 +865,20 @@ def exec_edges(root: Path, rel: str) -> set[str]:
         text = path.read_text(errors="replace")
     except OSError as e:
         raise CannotRun(f"cannot read {rel}: {e}") from e
+    return exec_edges_text(root, rel, text)
+
+
+def exec_edges_text(root: Path, rel: str, text: str) -> set[str]:
+    """`exec_edges` over `text`, the content of `rel` as its caller read it ONCE: a caller that also scans that text
+    (check-explain-wave1's acceptance, backlog #789 r1) derives both from one decoding, never two."""
     outs: set[str] = set()
     if rel.endswith(".py"):
         outs |= python_loads(rel, text)[0]
     elif rel.endswith((".md", ".sh")):
         for m in EXEC_RE.finditer(text):
             outs.add(os.path.normpath(m.group(1)))
-    return {o for o in outs if not o.startswith(("..", "/")) and (root / o).is_file()}
+    # `os.path.isfile`, not `Path.is_file`: that one raises OSError on an over-long name on Python 3.12 (#789 r2 CL2-M2).
+    return {o for o in outs if not o.startswith(("..", "/")) and os.path.isfile(root / o)}
 
 
 def registered_hooks(root: Path) -> set[str]:
@@ -3583,7 +3590,17 @@ def _self_test_body() -> int:
         # against the merge base with origin/master names the gain and lists nothing lost.
         # ⟳ 2026-12-10 land-1209b r1 fold (CL1-L1): 409 -> 410. Gained `check-selftest-counts.py -> page_markup.py`, its
         # new POPULATION entry. Lost: none.
-        pinned = (410, "0be96dd6b063a1b7")
+        # ⟳ 2026-12-10 comprehensibility suite plan Task 11 (backlog #479, branch comp-suite-s4-gate): 410 + 4 = 414,
+        # measured with the new script tracked. Gained: `check-page-types.py` -> `explainer-serve.py` (the one reader of
+        # the registration), -> `page_markup.py` (the registry) and -> `fixture_git.py` (its self-test's isolation), and
+        # `check-selftest-counts.py` -> `check-page-types.py` (its pinned count). Lost: 0.
+        # ⟳ 2026-12-10 comprehensibility suite plan Task 12 (same branch): 414 + 2 = 416. Gained: `check-page-types.py` ->
+        # `goal-tree.py` (it draws the open-row numbers the gate reads) and -> `gen-features-page.py` (it owns them).
+        # Lost: 0, by `edges_at` on Task 11's tip against this tree.
+        # ⟳ 2026-12-10 land-1210c (merge of fix-790-anchors-only): 416 + 2 = 418. Gained, both from backlog #790:
+        # `check-plan-code.py` -> `.githooks/pre-push` (its self-test runs the real hook) and -> `gates-for-pr.py` (its
+        # self-test reads that script's reader of ci.yml). Lost: 0.
+        pinned = (418, "cf0d4f7c4eae8477")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

@@ -1,0 +1,27 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2567 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T15:36:04Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "cd8b853d65830fc6ee05f8359787b635bc136ce9",
+  "intrusions": [],
+  "loosening_answers": {
+    "6622a7e963b7": "not a loosening",
+    "67d8eefa80c1": "not a loosening",
+    "935d7b887b81": "not a loosening",
+    "c5042e378922": "not a loosening",
+    "fcb4a6237095": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-895-r2-codex.txt",
+  "reason": "2567 chars",
+  "refused": false,
+  "review": "fix-895-harness-version-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T15:32:54Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-895-harness-version"
+}

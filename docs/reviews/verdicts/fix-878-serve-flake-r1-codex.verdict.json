@@ -1,0 +1,30 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3072 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T12:01:01Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "69ed669124e94bbbdbe0f3688918fdc217e5dc10",
+  "intrusions": [],
+  "loosening_answers": {
+    "168e2ea0850e": "not a loosening",
+    "2084ccd15b0d": "finding",
+    "2aa15d04fbc1": "not a loosening",
+    "7b95b8aa2d37": "not a loosening",
+    "8b9a69e52a30": "finding",
+    "a178456bcaec": "finding",
+    "cc5153891081": "not a loosening",
+    "e91306cc57c5": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-878-serve-flake-r1-codex.txt",
+  "reason": "3072 chars",
+  "refused": false,
+  "review": "fix-878-serve-flake-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T11:55:08Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-878-serve-flake"
+}

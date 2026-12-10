@@ -172,6 +172,8 @@ POPULATION: frozenset[str] = frozenset({
     "check-regen-features-hook.py",
     # 2026-12-09, explain wave 2 plan Task 4 (backlog #788): pinned in the commit that creates it (the spend-log checker).
     "check-spend-log.py",
+    # 2026-12-10, comprehensibility suite plan Task 11 (backlog #479): pinned in the commit that creates it (the page-type gate).
+    "check-page-types.py",
     # ⟳ 2026-11-17, marketplace-inventory plan Task 8: pinned in the commit that creates it (the publishability scan).
     "check-publishability.py",
     # ⟳ 2026-11-12, backlog #586 slice 2: pinned in the commit that creates it (a library, no caller yet).
@@ -730,6 +732,7 @@ NODE_BINARY_ONLY: dict[str, str] = {
     "check-docs.py": _EXCLUDES,
     "check-explain-wave1.py": f"{_NOT_ARGV} — a program allow-list entry",
     "check-page-links.py": _BINARY,
+    "check-page-types.py": f"{_NOT_ARGV} — a goal-tree node key (64/64 with no `node_modules`, 2026-12-10)",
     "check-publishability.py": f"{_NOT_ARGV} — a program-name list",
     "check-selftest-counts.py": f"{_EXCLUDES} — this file, which probes for it",
     "check-stalled-work.py": f"{_EXCLUDES} — STRANDED_PRUNE, and fixture dirs it builds itself (backlog #849)",

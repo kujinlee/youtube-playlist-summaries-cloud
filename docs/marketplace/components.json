@@ -947,6 +947,18 @@
       "reason": "governance: loaded by path or run from an excluded governance script (codex-review.py's self-test loads it for the wave 2 P-T case that a Claude-half record carries no started_at/ended_at), never reached from a package entry-point"
     },
     {
+      "path": ".githooks/pre-push",
+      "reason": "governance: this repository's own hook, run only by check-plan-code.py's self-test (backlog #790: the case that a push checks the mutation anchors), never by the component's own run"
+    },
+    {
+      "path": "scripts/gates-for-pr.py",
+      "reason": "governance: loaded only by check-plan-code.py's self-test (backlog #790: the cases that read the anchors step in this repository's ci.yml), never by the component's own run"
+    },
+    {
+      "path": "scripts/check-python-pin.py",
+      "reason": "governance: loaded by gates-for-pr.py, which only check-plan-code.py's self-test reaches (backlog #790), never by the component's own run"
+    },
+    {
       "path": "docs/memory/access-tiers-vision.md",
       "reason": "walkthrough decision 5, group B: EXCLUDED from the shipped corpus (docs/marketplace/decision-5-suspect-files.md; backlog #697)"
     },
