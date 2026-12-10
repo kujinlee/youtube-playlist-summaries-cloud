@@ -257,8 +257,8 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "{type(exc).__name__}: {exc} — treat this as NOT RUN\", file=sys.stderr)\n        return 2",
-        "{type(exc).__name__}: {exc} — treat this as NOT RUN\", file=sys.stderr)\n        return 1"
+        "{type(exc).__name__}: {exc} \u2014 treat this as NOT RUN\", file=sys.stderr)\n        return 2",
+        "{type(exc).__name__}: {exc} \u2014 treat this as NOT RUN\", file=sys.stderr)\n        return 1"
       ]
     ],
     "expect": "anything else that raises is CANNOT RUN, not the exit code of a finding"
@@ -587,8 +587,8 @@
     "file": "scripts/check-page-types.py",
     "edits": [
       [
-        "(a.get(\"class\") or \"\").lower().split()",
-        "(a.get(\"class\") or \"\").split()"
+        "(a.get(\"class\") or \"\").lower())}",
+        "(a.get(\"class\") or \"\"))}"
       ]
     ],
     "expect": "12.2 a section is read from its tag: any attribute order, quoting, spacing, letter case or place in the class"
@@ -624,7 +624,7 @@
         "classes = {c.partition(\"-\")[0] for tag, a in"
       ]
     ],
-    "expect": "12.2 a class name that only contains the mark, another attribute, a comment, a script or quoted text passes"
+    "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
   },
   {
     "name": "a page whose tags cannot be read has none",
@@ -635,7 +635,7 @@
         "return []"
       ]
     ],
-    "expect": "a page whose tags html.parser cannot read is CANNOT RUN, naming it"
+    "expect": "a --built page whose tags html.parser cannot read is CANNOT RUN, naming it"
   },
   {
     "name": "the refresh button is searched for as text",
@@ -647,5 +647,126 @@
       ]
     ],
     "expect": "the refresh button is read from its tag: one in a comment or a script is none, and single quotes are one"
+  },
+  {
+    "name": "12.2: the parser says where a section is, on every page",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if name == GOAL_TREE else literal_sections(text, name)",
+        "if name else literal_sections(text, name)"
+      ]
+    ],
+    "expect": "12.2 nothing around a section hides it: a declaration, a comment, a script or a textarea, quoted there or not"
+  },
+  {
+    "name": "12.3: a section quoted in the goal tree counts as held",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "tags = start_tags(text, name) if name == GOAL_TREE else",
+        "tags = start_tags(text, name) if not name else"
+      ]
+    ],
+    "expect": "12.3 a goal tree whose sections are only quoted in a comment does not hold them"
+  },
+  {
+    "name": "12.2: a class is split at any Unicode space",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "re.split(r\"[ \\t\\n\\f\\r]+\", (a.get",
+        "re.split(r\"\\s+\", (a.get"
+      ]
+    ],
+    "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
+  },
+  {
+    "name": "12.2: a section tag is cut at 4000 characters",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "reader.rawdata = text\n",
+        "reader.rawdata = text[:m.start() + 4000]\n"
+      ]
+    ],
+    "expect": "12.2 a section tag is read to its end, however long and whatever its quoted values hold"
+  },
+  {
+    "name": "12.2: a section tag ends at the first >",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "reader.parse_starttag(m.start())",
+        "reader.rawdata = text[:text.find(\">\", m.start()) + 1 or None]\n        reader.parse_starttag(m.start())"
+      ]
+    ],
+    "expect": "12.2 a section tag is read to its end, however long and whatever its quoted values hold"
+  },
+  {
+    "name": "12.2: a section tag that never ends is none",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if not read or \"==\" in reader.get_starttag_text():",
+        "if read and \"==\" in reader.get_starttag_text():"
+      ]
+    ],
+    "expect": "12.2 a section tag that never ends, or holds ==, which html.parsers read differently, is CANNOT RUN"
+  },
+  {
+    "name": "12.2: a section tag holding == is taken as read",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        " or \"==\" in reader.get_starttag_text():",
+        ":"
+      ]
+    ],
+    "expect": "12.2 a section tag that never ends, or holds ==, which html.parsers read differently, is CANNOT RUN"
+  },
+  {
+    "name": "12.2: a Unicode space is left for html.parser to judge",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "OTHER_SPACE.sub(\"\\ufffd\", text)",
+        "text"
+      ]
+    ],
+    "expect": "12.2 a Unicode space inside a section tag separates nothing, whichever html.parser reads it"
+  },
+  {
+    "name": "12.2: an element whose name starts with section is one",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "<section(?=[ \\t\\n\\f\\r/>])",
+        "<section"
+      ]
+    ],
+    "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
+  },
+  {
+    "name": "12.2: a section tag with / after its name is not read",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "\\f\\r/>])",
+        "\\f\\r>])"
+      ]
+    ],
+    "expect": "12.2 nothing around a section hides it: a declaration, a comment, a script or a textarea, quoted there or not"
+  },
+  {
+    "name": "12.2: a letter that only folds to s opens a section",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "re.IGNORECASE | re.ASCII)",
+        "re.IGNORECASE)"
+      ]
+    ],
+    "expect": "12.2 a class name that only contains the mark, another attribute or element, or escaped text passes"
   }
 ]

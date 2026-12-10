@@ -14,10 +14,10 @@ WHAT IT CHECKS (comprehensibility-suite spec §5, the DECIDED clauses, and §6.2
               name, and the list holds no line it did not hold there. Where the fork point has no list (the branch
               that creates it, or one that moves it), the lines allowed are the pages untyped AT the fork point; with
               PAGES above, that makes the list exactly those pages less the ones typed or deleted since.
-  * SECTIONS  NEEDS YOU and the agenda are on no page but /goal-tree: no other page has a `<section>` tag with one
-              of their classes (SECTION_MARKS). Every page of PAGES is read, the legacy ones too, and with
-              `--built DIR` the generated ones, DIR/<type>.html each. The built goal tree must hold both, or a
-              renamed element would make this rule find nothing anywhere.
+  * SECTIONS  NEEDS YOU and the agenda are on no page but /goal-tree: no other page's source has a `<section>` tag
+              with one of their classes (SECTION_MARKS), in a comment or a script either. Every page of
+              PAGES is read, the legacy ones too, and with `--built DIR` the generated ones, DIR/<type>.html each. The
+              built goal tree must hold both, or a renamed element would make this rule find nothing anywhere.
   * NUMBER    the open-row number /goal-tree draws for a node is the one /features counts for it, is a link to the
               node there, and comes from /features' own function (`gen-features-page.open_rows_by_node`).
 
@@ -33,8 +33,8 @@ The base is `git merge-base HEAD <base>`, as check-sweep-growth.py takes it.
 
 EXIT: 0 clean; 1 a problem, each named; 2 CANNOT RUN (treat this as NOT RUN): git failed, the base names no
 commit or shares no history with HEAD (a shallow clone), a page or the list is not UTF-8, the registration is
-absent or refused, a `--built` page is absent or is not that page, the tree or the backlog did not read, a drawn
-number cannot be read, goal-tree.py has no `read_open_rows`, or anything raised.
+absent or refused, a `--built` page is absent or is not that page, a section tag never ends or
+holds `==`, the tree or the backlog did not read, a drawn number cannot be read, goal-tree.py has no `read_open_rows`, or anything raised.
 
 BOUNDS. Without `--base` the SINCE rules are not checked, nor without `--built` the SECTIONS of the generated pages;
 the last line says so. Read at the architecture review instead: two differently worded questions that overlap, a
@@ -44,7 +44,13 @@ difference is NUMBER's to see. The order of the list's lines, and a line repeate
 A type declared only inside `<template>`, `<noscript>` or `<svg>`, or on a meta tag with two `name` attributes, is
 accepted, though a browser may read no such declaration (round 1, CL1-L1, declined: no page builder here writes
 that). SECTIONS knows a section by its tag and class alone: the same content under another element or class, drawn
-by a script, or inside an iframe's `srcdoc` is not seen, and one inside `<template>` counts though it is not shown.
+by a script, or in a document the page embeds (an iframe's `srcdoc`, a `data:` address) is not seen. Pages are read as
+UTF-8: a tag spelled through another declared charset's escapes (ISO-2022-JP) is not seen.
+A DELIBERATE FALSE RED: such a tag written unescaped where a browser shows no section (a comment, a script, a
+`<textarea>`, a `<template>`, an attribute's value) is refused too. What surrounds a tag is not asked, because
+html.parser and a browser disagree about it (round 2, X2-H1, X2-M1). Escaped (`&lt;section`) it passes.
+`--built` catches an empty or misnamed file, not a forged one: a file holding only an inert button of its page's name
+(in a `<template>`, say) passes as that page (round 2, X2-M3, declined: our own page builders write these files).
 
 Callers: two steps of .github/workflows/ci.yml. On a pull request, the gate with `--base` and without `--built` (CI
 builds no pages); on every event, `--self-test`. The `--built` form has no caller: it is run by hand.
@@ -52,7 +58,7 @@ builds no pages); on every event, `--self-test`. The `--built` form has no calle
 Usage:
     python3 scripts/check-page-types.py --base origin/master
     python3 scripts/check-page-types.py --base origin/master --built DIR
-    python3 scripts/check-page-types.py --self-test  # 59 cases
+    python3 scripts/check-page-types.py --self-test  # 64 cases
 """
 from __future__ import annotations
 
@@ -85,6 +91,9 @@ BACKLOG_REL = "docs/backlog.md"
 GOAL_TREE = "goal-tree"
 # The class goal-tree.py gives the <section> of NEEDS YOU (`needs_html`) and of the agenda (`agenda_html`).
 SECTION_MARKS = ("needs", "agenda")
+# What every section tag in a page's source starts with. HTML's white space is these five characters and no other.
+SECTION_TAG = re.compile(r"<section(?=[ \t\n\f\r/>])", re.IGNORECASE | re.ASCII)
+OTHER_SPACE = re.compile(r"[^\S \t\n\f\r]")
 # The number in an open-row line, in `goal-tree.open_rows_line`'s two wordings.
 DRAWN_NUMBER = re.compile(r"^(0) open backlog rows on /features$|· (\d+) open on /features(?:,|$)")
 
@@ -240,14 +249,38 @@ def fork_point(repo: pathlib.Path, base: str) -> str:
     return _git(repo, "merge-base", "HEAD", base).decode("ascii").strip()
 
 
+def _tags(events) -> "list[tuple[str, dict]]":
+    """PURE. (tag, its attributes) for each start tag of page_markup's `events`. Of an attribute written twice the
+    first counts, as in a browser."""
+    return [(tag, dict(reversed(attrs))) for kind, _at, tag, attrs, _raw in events if kind in ("start", "startend")]
+
+
 def start_tags(text: str, what: str) -> "list[tuple[str, dict]]":
-    """PURE. (tag, its attributes) for every start tag in the page `what`, as page_markup's one reader of HTML gives
-    them: never a search of the text. Of an attribute written twice the first counts, as in a browser."""
+    """PURE. `_tags` of the whole page `what`, as page_markup's one reader of HTML finds them: what it takes for a
+    comment, a script or a declaration holds none."""
     try:
-        events = page_markup._events(text)
+        return _tags(page_markup._events(text))
     except page_markup.OutsideSubset as exc:
         raise CannotRun(f"{what} could not be read: {exc}") from None
-    return [(tag, dict(reversed(attrs))) for kind, _at, tag, attrs, _raw in events if kind in ("start", "startend")]
+
+
+def literal_sections(text: str, what: str) -> "list[tuple[str, dict]]":
+    """PURE. `_tags` of every literal `<section` in the page `what`, each read as ONE tag from that point by
+    page_markup's reader, whatever surrounds it. A browser opens no section without those characters, so no
+    disagreement about where a comment or a declaration ends can hide one. RAISES CannotRun on a tag that is not read:
+    one that never ends, or one holding `==`, which an older html.parser (3.12.9) takes for one `=`. That parser also
+    takes any Unicode space for a separator, so each is first made a character that is none."""
+    out, text = [], OTHER_SPACE.sub("\ufffd", text)
+    for m in SECTION_TAG.finditer(text):
+        reader = page_markup._Tokens("")
+        reader.rawdata = text
+        reader.parse_starttag(m.start())
+        read = _tags(reader.events)
+        if not read or "==" in reader.get_starttag_text():
+            line = text.count("\n", 0, m.start()) + 1
+            raise CannotRun(f"{what}, line {line}: a <section> tag that never ends, or holds '==', cannot be read")
+        out += read
+    return out
 
 
 def built_pages(where: pathlib.Path, generated: list[str]) -> dict[str, str]:
@@ -268,19 +301,22 @@ def built_pages(where: pathlib.Path, generated: list[str]) -> dict[str, str]:
 
 def section_problems(pages: dict[str, str]) -> list[str]:
     """PURE. 12.1-12.3: only the goal tree holds a <section> with a SECTION_MARKS class, and it holds both: a mark it
-    no longer draws would find nothing on any page. Whole class names are compared, letter case apart. `pages` is
-    keyed by generated type or by a hand-written page's path."""
+    no longer draws would find nothing on any page. The goal tree must HOLD them, so there a section quoted in a comment
+    does not count (`start_tags`); anywhere else it does (`literal_sections`). Whole class names are compared, letter
+    case apart. `pages` is keyed by generated type or by a hand-written page's path."""
     out = []
     for name, text in pages.items():
-        classes = {c for tag, a in start_tags(text, name) if tag == "section"
-                   for c in (a.get("class") or "").lower().split()}
+        tags = start_tags(text, name) if name == GOAL_TREE else literal_sections(text, name)
+        classes = {c for tag, a in tags if tag == "section"
+                   for c in re.split(r"[ \t\n\f\r]+", (a.get("class") or "").lower())}
         for mark in SECTION_MARKS:
             shown = f'<section class="{mark}">'
             if name == GOAL_TREE and mark not in classes:
                 out.append(f"the built {name} page holds no {shown!r}: the section was renamed or dropped, so this gate "
                            "cannot see it on another page (SECTION_MARKS)")
             elif name != GOAL_TREE and mark in classes:
-                out.append(f"{name} holds {shown!r}: only /{GOAL_TREE} shows that section")
+                out.append(f"{name} holds {shown!r}: only /{GOAL_TREE} shows that section (to quote the tag, even in a "
+                           "comment or a script, write &lt;section)")
     return out
 
 
@@ -701,13 +737,38 @@ def _cases(shelf: str) -> int:
          (1, [((f"s{i:02}", "needs" if i < len(spelled) else "agenda"),) for i in range(len(both))]))
     harmless = ('<section class="needs-analysis agenda-h">', '<section class="my-needs"><section class="agendas">',
                 '<section id="needs" data-class="agenda">', "<section class>", "<section>",
-                f"<!-- {NEEDS}{AGENDA} -->", f"<script>var s = '{NEEDS}{AGENDA}';</script>",
+                '<section class="foo&nbsp;needs">', '<section class="agenda\u00a0foo">', '<sectionx class="needs" a==b>',
+                '<\u017fection class="needs">',
                 "<pre>&lt;section class=\"needs\"&gt; &lt;section class=\"agenda\"&gt;</pre>")
-    case("12.2 a class name that only contains the mark, another attribute, a comment, a script or quoted text passes",
+    case("12.2 a class name that only contains the mark, another attribute or element, or escaped text passes",
          run({f"{X}h{i}.html": page("topic", text) for i, text in enumerate(harmless)})[:2], (0, []))
+
+    def refused(*texts: str) -> tuple:
+        """(whether the gate over one typed page per text exits 1, [(page, mark) of each problem])."""
+        rc, fails, _text = run({f"{X}c{i}.html": page("topic", text) for i, text in enumerate(texts)})
+        return rc, [pair for ln in fails for pair in re.findall(r'(c\d)\.html holds .<section class="(\w+)', ln)]
+
+    case("12.2 nothing around a section hides it: a declaration, a comment, a script or a textarea, quoted there or not",
+         refused(f"<![CDATA[>{NEEDS}]]>", f"<!-- a --!>{AGENDA}<!-- b -->", f"<script>var s = '{NEEDS}';</script>",
+                 f"<!-- {AGENDA} -->", f"<textarea>{NEEDS}</textarea>", f"<![foo]>{AGENDA}", "<p title='<section/class=needs>'>"),
+         (1, [(f"c{i}", "agenda" if i % 2 else "needs") for i in range(7)]))
+    case("12.2 a section tag is read to its end, however long and whatever its quoted values hold",
+         refused(f'<section title="{"x" * 70000}" class="needs">', '<section title ="a>b" class="agenda">'),
+         (1, [("c0", "needs"), ("c1", "agenda")]))
+    # Python 3.12.9's html.parser takes any Unicode space for a separator in a tag; a browser takes five characters. Its
+    # patterns are put back here, so the case holds on every Python.
+    wide = {n: re.compile(p.pattern.replace(r"\t\n\r\f ", r"\s"), p.flags) for n, p in vars(html.parser).items()
+            if n in ("attrfind_tolerant", "locatetagend")}
+    with mock.patch.multiple(html.parser, **wide):
+        case("12.2 a Unicode space inside a section tag separates nothing, whichever html.parser reads it",
+             refused('<section a=\u00a0"b class=needs>', '<section x\u2003class="foo" class="agenda">'),
+             (1, [("c0", "needs"), ("c1", "agenda")]))
+    case("12.2 a section tag that never ends, or holds ==, which html.parsers read differently, is CANNOT RUN",
+         [not_run(run({X + NEW: "<p>\n" + tag}), f"{X}{NEW}, line 2: ")
+          for tag in ('<section class="needs', '<section a==" class=needs title="">')], [NOT_RUN] * 2)
     with mock.patch.object(page_markup, "_events", side_effect=page_markup.OutsideSubset(["boom"])):
-        case("a page whose tags html.parser cannot read is CANNOT RUN, naming it",
-             not_run(run({}), f"{X}{OLD} could not be read"), NOT_RUN)
+        case("a --built page whose tags html.parser cannot read is CANNOT RUN, naming it",
+             not_run(run({}, site=SITE), "goal-tree.html could not be read"), NOT_RUN)
     gt, fp = _sibling("goal-tree.py"), _sibling("gen-features-page.py")
     plan = gt.derive_agenda(dict(gt.parse_agenda("window: w\n## g\n- x\n"), at="t", id=1, ticked=[]),
                             {"errors": {}, "backlog": {}, "prs": {}})
@@ -724,6 +785,9 @@ def _cases(shelf: str) -> int:
          (found(run({}, site={**SITE, "goal-tree": SITE["goal-tree"].replace("needs", "waits")}), '<section class="needs'),
           found(run({}, site={**SITE, "goal-tree": SITE["goal-tree"].replace("agenda", "plan")}), '<section class="agenda')),
          (ONE, ONE))
+    case("12.3 a goal tree whose sections are only quoted in a comment does not hold them",
+         [found(run({}, site={**SITE, "goal-tree": SITE["goal-tree"].replace(NEEDS + AGENDA, told)}), f'no \'<section class="{m}')
+          for m, told in (("needs", f"<!-- {NEEDS} -->{AGENDA}"), ("agenda", f"{NEEDS}<!-- {AGENDA} -->"))], [ONE] * 2)
     case("--built naming no directory is CANNOT RUN, naming it",
          not_run(gate(started(BASE), "--built", str(pathlib.Path(shelf) / "absent")), "absent"), NOT_RUN)
     case("--built without one of the generated pages is CANNOT RUN, naming the page",

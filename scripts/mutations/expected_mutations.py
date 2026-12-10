@@ -2893,7 +2893,12 @@ EXPECTED_MUTATIONS = {
     # refresh button searched for as text; a class in capitals, written twice, on a self-closed tag, or only starting
     # with the mark; unreadable tags taken as none; the legacy pages not judged; -BRIEF- in capitals; a link not
     # refused, a link read as a page, a submodule not refused. Five re-anchored, one of them renamed.
-    "scripts/check-page-types.py": 59,
+    # ⟳ 2026-12-10 its round-2 fold (X2-H1, X2-M1, X2-M2): 70 (59 + 11). ADDED: the parser asked where a section is; a
+    # section quoted in the goal tree taken as held; a class split at any Unicode space; a section tag cut at 4000
+    # characters, or at its first >; one that never ends, or holds ==, taken as read; a Unicode space left to
+    # html.parser; <sectionx, or a letter that folds to s, read as a section; <section/ not read. One re-anchored,
+    # two given their case's new name.
+    "scripts/check-page-types.py": 70,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.
