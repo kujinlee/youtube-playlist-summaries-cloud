@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/backlog.md": "100644 b8d42476356630aa6cbad74a0bdc6f783e7bb006",
+    "docs/reviews/claude/comp-suite-land-r2-claude.md": "100644 6de34f01caa09e24963d1d1b65904360f3ba4042",
+    "docs/reviews/coordinator/comp-suite-land-r2-coordinator.md": "100644 318ca02e05435f17c8f09579310780611f469af3"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ea52b8bddc0a58fc0895fce475af6c6c26736f74",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 4859 chars, names ea52b8bddc0a",
+  "refused": false,
+  "review": "comp-suite-land-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/comp-suite-land-s1s2",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

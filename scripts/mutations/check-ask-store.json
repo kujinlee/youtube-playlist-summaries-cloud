@@ -635,5 +635,41 @@
     "expect": "r1 F1: an unreadable frozen store is CANNOT RUN: L1 returns its err and main exits 2",
     "_note": "anchored on two lines: the one-line `if ask_err or l1_err:` is already the anchor of \"main ignores A1's err\", and the harness refuses a repeated anchor."
   },
-  {"name": "S3 an unreadable ask object reads as an empty ask", "file": "scripts/check-ask-store.py", "edits": [["            raise _AskGitError(f\"git ls-tree could not size {path}", "            out[name] = (b\"\", 0, None)\n            continue\n            raise _AskGitError(f\"git ls-tree could not size {path}"]], "expect": "S3: an ask git cannot read is CANNOT RUN rc 2, never A1 ok"}
+  {
+    "name": "S3 an unreadable ask object reads as an empty ask",
+    "file": "scripts/check-ask-store.py",
+    "edits": [
+      [
+        "            raise _AskGitError(f\"git ls-tree could not size {path}",
+        "            out[name] = (b\"\", 0, None)\n            continue\n            raise _AskGitError(f\"git ls-tree could not size {path}"
+      ]
+    ],
+    "expect": "S3: an ask git cannot read is CANNOT RUN rc 2, never A1 ok"
+  },
+  {
+    "name": "comp-suite Task 6: `want` ignored — the answered reader returns the open asks",
+    "file": "scripts/check-ask-store.py",
+    "edits": [
+      [
+        "        if (at is not None) != (want == \"answered\"):",
+        "        if at is not None:"
+      ]
+    ],
+    "expect": [
+      "comp-suite 6.6: the two readers split one directory — read_asks the open, read_answered_asks the answered"
+    ]
+  },
+  {
+    "name": "comp-suite Task 6: `asked` cut at a raw `## Answer` search, the fence ignored",
+    "file": "scripts/check-ask-store.py",
+    "edits": [
+      [
+        "            ask[\"asked\"] = \"\\n\".join(lines[1:at])",
+        "            ask[\"asked\"] = \"\\n\".join(lines[1:[l.rstrip() for l in lines].index(ANSWER)])"
+      ]
+    ],
+    "expect": [
+      "comp-suite 6.6b: `asked` stops at the answer line, by `answered`'s own rule (a fenced one is not it)"
+    ]
+  }
 ]

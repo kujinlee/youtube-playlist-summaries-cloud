@@ -57,6 +57,12 @@ The owner chose the record page (selection card, 2026-11-26).
 
 A later change of mind is another note appended below the answer, never a rewrite of it.
 
+**If the ask declares `decision: backlog #N` or `action: backlog #N`, write both in the SAME commit:**
+the answer here, and on that row of `docs/backlog.md` either `NEEDS-OWNER answered` (the marker followed by
+`answered`) or the row closed. Otherwise the row still reads as waiting on the owner. The goal tree marks such
+a row `⚠ answered in <ask> — if so, write NEEDS-OWNER answered`, but only for answers in this checkout's
+`docs/asks/`.
+
 ## The rules a gate enforces
 
 `scripts/check-ask-store.py` runs on every pull request (the `ask store` CI step):

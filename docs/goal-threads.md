@@ -118,7 +118,7 @@ PRIORITY 2026-11-12 "I would put dev-speed, token-saving, then others. but avoid
 > 2026-10-28 04:12 "when auto-compaction-guard is fully built, continue the works and test the effectiveness of the guard"
 - fix · backlog #361, PR #425 · a compaction leaves a snapshot of what is in flight and prints it back after
 
-## GOAL dashboard-decisions
+## GOAL needs-you
 > 2026-10-28 09:46 "⏳ dashboard asks triage — VERIFIED 06:47, WAITS ON YOU (confirm 27 / 2 / 7) -> what is this?"
 > 2026-10-28 10:23 "Meanwhile, 7 dashboard decisions are waiting for you. -> what is this?"
 - fix · PR #427 · the dashboard clears 29 of its 36 waiting asks that later work had settled

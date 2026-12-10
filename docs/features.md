@@ -209,8 +209,9 @@ state: absent
 for: Drew every plan as a line back to the plan it branched from.
 expected-because: retired 2026-10-28 into the goal-tree node above (the owner's decision D2, backlog #389) — two pages answering which threads are live left the reader with neither; a frozen record of it, with plan contents withheld pending backlog #194, is at http://127.0.0.1:7391/work-lines-archive.
 
-##### dashboard-decisions
+##### needs-you
 for: Shows the owner every decision waiting on them, and what each one is.
+was: dashboard-decisions
 
 #### explanation-on-demand
 state: built
