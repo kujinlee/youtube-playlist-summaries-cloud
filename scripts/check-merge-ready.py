@@ -315,8 +315,10 @@ ACCOUNTED_MENTIONS: dict[tuple[str, str], tuple[int, str]] = {
         # ⟳⟳⟳ 2026-11-28, backlog #755: 4 -> 5. `check-sweep-growth.py` (the sweep's growth brake) is PR-only for
         # the same reason — it measures what this branch ADDED against a base ref. Its `--self-test` is
         # unconditional, and the guard is locally runnable with `--base origin/master`.
-        (5, "the five pull-request-only steps: the two this script invokes itself, plus the "
-            "reference-namespace, doc-citations and sweep-growth gates, none of which can run "
+        # ⟳ 2026-12-10, backlog #479: 5 -> 6. `check-page-types.py` reads which pages are NEW from the fork point, so
+        # it needs a base ref too. Its `--self-test` is unconditional, and it runs locally with `--base origin/master`.
+        (6, "the six pull-request-only steps: the two this script invokes itself, plus the "
+            "reference-namespace, doc-citations, sweep-growth and page-types gates, none of which can run "
             "without a base ref"),
     # ⟳ 2026-11-02, backlog #405 r1: a concurrency SETTING keyed on the event — a pull request's
     # older run is cancelled, a push to master's never is. It gates no step.
@@ -2425,10 +2427,11 @@ def _self_test_body() -> int:
     check("the `${{ }}` wrapper form is recognised",
           pr_only_steps("      - name: x\n        if: ${{ github.event_name == 'pull_request' }}\n        run: y\n"), ["x"])
     # ⚠ The REAL workflow, not a fixture: the derivation must agree with what CI actually gates.
-    check("the derivation finds exactly the FIVE steps ci.yml gates today",
+    check("the derivation finds exactly the SIX steps ci.yml gates today",
           sorted(pr_only_steps(WORKFLOW.read_text())) if WORKFLOW.is_file() else [],
           ["ask store (pull request)", "check-review-recorded (PR only)",
-           "doc citations resolve", "reference namespaces are qualified", "sweep growth ratchet"])
+           "doc citations resolve", "page types (pull request; the generated pages are NOT checked here)",
+           "reference namespaces are qualified", "sweep growth ratchet"])
 
     check("the real workflow has pull-request-only steps — an empty answer here is CANNOT RUN",
           len(pr_only_steps(WORKFLOW.read_text())) > 0 if WORKFLOW.is_file() else True, True)

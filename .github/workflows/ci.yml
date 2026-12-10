@@ -1185,6 +1185,17 @@ jobs:
       - name: sweep-growth guard's own cases
         run: python3 scripts/check-sweep-growth.py --self-test
 
+      # backlog #479: each page type has its own question, a new page under docs/explainers/ declares its type, and
+      # the legacy list only shrinks. PR-only like its neighbours: "new" is read from the fork point, so it needs a
+      # base ref. CI builds no pages, so there is no `--built`, and the generated pages' sections are not read.
+      - name: page types (pull request; the generated pages are NOT checked here)
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/check-page-types.py --base "origin/$GITHUB_BASE_REF"
+
+      # ⚠ Unconditional, for the same reason as the siblings above.
+      - name: page-types guard's own cases
+        run: python3 scripts/check-page-types.py --self-test
+
       # backlog #754 C1: the cut's HEADROOM. The shards are balanced on the cost table's prices, and the runner is up
       # to 1.44x slower than them (`sweep-costs.py`'s SLOWDOWN, measured). Every event: the subject is the committed
       # manifest, table and this file's limits, N and seeds, not a diff. RED when 60 s setup + seeds x (the worst

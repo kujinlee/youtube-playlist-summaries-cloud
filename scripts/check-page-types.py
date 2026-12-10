@@ -40,7 +40,8 @@ the last line says so. Read at the architecture review instead: two differently 
 `read_open_rows` CALLS the owner's function is read from its source, not that it returns what the call gave; a
 difference is NUMBER's to see. The order of the list's lines, and a line repeated, are not judged.
 
-NO-CALLER: the CI step is the comprehensibility-suite plan's Task 13; until then it is run by hand.
+Callers: two steps of .github/workflows/ci.yml. On a pull request, the gate with `--base` and without `--built` (CI
+builds no pages); on every event, `--self-test`. The `--built` form has no caller: it is run by hand.
 
 Usage:
     python3 scripts/check-page-types.py --base origin/master
