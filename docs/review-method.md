@@ -191,7 +191,8 @@ rounds cleanly. Inverted, it is why PR #299 was right to run seventeen.
 2. keep the last fixes uncommitted so the reviewer sees what ships — `:358` calls this the
    documented way;
 3. declare `NO-REVIEW: <reason>` in the PR body;
-4. run another round — **last**.
+4. run another round — **last**. When the last round folded nothing and only a merge of master or a small
+   repair moved the code, that round is a **re-check** and uses up no round of the cap ((c), below).
 
 > ⛔ **Never spend a round on (b) before offering 1–3 to the human.** That is exactly what PR #302
 > cost, twice.
@@ -207,6 +208,28 @@ before any finding exists, so it is never decided mid-loop.
 | **4** | round 3's fold changed a guarded path | one half, scoped to that fold | each **FILED as a backlog row**, unless a **BLOCKER** (folded) |
 | **5** | round 4 folded a BLOCKER | one half, scoped to that fix — the **last** round | **all FILED**; a BLOCKER is also notified to the human **and HOLDS the PR** until they answer |
 | **6+** | never | — | — |
+
+**⟳ THE ROWS COUNT BUG HUNTS; A RE-CHECK USES UP NONE** (the owner, 2026-12-10, backlog #924). A re-check looks only at
+what changed after a round that folded nothing. **`check-review-decision.py:subject_kinds` decides which rounds are
+re-checks, never the author:** no header field claims one. Round N is a re-check when ALL of these hold:
+
+1. round N−1 **folded nothing**: no finding is `fixed`, and `fixes_nontrivial: false`;
+2. a guarded file of the branch moved between the commits the two rounds' verdict files name, **or** round N answers
+   flagged lines;
+3. at most **60** changed guarded lines are not what merging master gives; **0** if round N−1 left a finding `filed` or
+   `declined`, because git cannot tell a repair from a late fix of that finding.
+
+Anything missing, unreadable or undecidable is a **bug hunt** (no verdict file, uncommitted code, a rewritten branch), so
+a round recorded before verdict files existed counts, as it always did. What follows from it:
+
+- **Numbers stay one rising series.** A re-check takes the next number, because a finding is cleared only by a higher
+  round of the same half. So a subject may reach round 6 or later with five bug hunts or fewer.
+- **A BLOCKER found in a re-check** follows the BLOCKER rule below, and the round after its fold is a bug hunt.
+- **From round NUMBER 4, `filed` answers a finding; before that it stays open.** A filed BLOCKER is never answered.
+- **An empty re-check does not end thrashing** (Q5): the rounds on either side of it are consecutive.
+
+⚠ Bound: a fold of 60 lines or fewer, made after a round recorded as having no findings, still passes as a re-check.
+Measured over 1,409 recorded rounds: 44 are re-checks, 23 of them numbered 2–5, and all 23 were confirmed by hand.
 
 **⟳ A REDESIGN RESTARTS THE COUNT** (the owner, 2026-11-09 10:41: *"simply because some arbitrary cap prevent review doesn't
 sound correct"*). The cap bounds the rounds spent on **one design**. When a round's answer is REDESIGN (*The stop
@@ -245,8 +268,8 @@ about **25–35%** of Blocking/High, which is why round 1 keeps both. **31** rou
 made only to produce a verdict file, about **7.4%** of the Codex weekly limit — which is why a
 Claude half now writes its own (Q2 step 4).
 
-⚠ `scripts/check-review-decision.py` does not apply the cap yet: from round 3, read its
-*CONTINUE* through this rule.
+`scripts/check-review-decision.py` applies the cap, and prints *re-check* or *bug hunt* with the reason for each round.
+⚠ It knows a BLOCKER only as `severity: Blocking`; the three tests above are the coordinator's to apply.
 
 ### Q5 · Thrashing → architecture review
 
