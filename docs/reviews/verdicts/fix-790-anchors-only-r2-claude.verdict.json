@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-790-anchors-only-r2-claude.md": "100644 ebff4bb42fa512c7c2f3613f7590e6bae50be861"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "bfd28787f5deadb842c8aa4d932c3572c0c0cedd",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6760 chars, names bfd28787f5de",
+  "refused": false,
+  "review": "fix-790-anchors-only-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-790-anchors-only",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

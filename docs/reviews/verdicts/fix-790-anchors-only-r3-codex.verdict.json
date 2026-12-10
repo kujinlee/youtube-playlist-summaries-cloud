@@ -1,0 +1,19 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 4036 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "4d621b20f188690ad9955dec8714b897e7606dd2",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-790-r3-codex.txt",
+  "reason": "4036 chars",
+  "refused": false,
+  "review": "fix-790-anchors-only-r3-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-790-anchors-only"
+}
