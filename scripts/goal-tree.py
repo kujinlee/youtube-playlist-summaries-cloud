@@ -7398,16 +7398,17 @@ def _self_test_cases(st, *, outside: dict) -> None:
             if not out.is_file():
                 return "NO PAGE WRITTEN"
             page = out.read_text()
-        if '<p class="quiet">' not in page:
+        # its own opening word: NEEDS YOU, higher on the page, has quiet lines too (backlog #902)
+        if '<p class="quiet">QUIET' not in page:
             return None
-        q = page.split('<p class="quiet">', 1)[1].split("</p>", 1)[0]
+        q = "QUIET" + page.split('<p class="quiet">QUIET', 1)[1].split("</p>", 1)[0]
         # each quiet name: (its text, its id, its two cross-view links) — then the line's text without the links
         named = [(html.unescape(m.group(2)), m.group(1),
                   re.findall(r'href="([^"]+)"', m.group(3).split('<span id="', 1)[0]))
                  for m in re.finditer(r'<span id="([^"]+)">([^<]*)</span>(.*?)(?=<span id="|$)', q, re.S)]
         return re.sub(r"<[^>]+>", "", re.sub(r' <span class="xviews">.*?</span>', "", q)), named
     _rq = lambda nodes: [ln for ln in render_text(_sh1, nodes=nodes).split("\n") if ln.startswith("QUIET")]
-    _pq = lambda nodes: '<p class="quiet">' in render_page([_sh1], "2026-11-28 10:05", nodes=nodes)
+    _pq = lambda nodes: '<p class="quiet">QUIET' in render_page([_sh1], "2026-11-28 10:05", nodes=nodes)
     case("a quiet node is listed by name",
          _t20(lambda: (_quiet(_sh1), _quiet(_ts(_tg("quiet-one", _lt("fix", 2)), _tg("fast-ci"))), _quiet(_sh1, None),
                        _rq(_t20n), _rq(None), _pq(_t20n), _pq(None), _wq(_t20n), _wq(None))),
@@ -7436,8 +7437,8 @@ def _self_test_cases(st, *, outside: dict) -> None:
          _t20(lambda: (_home(_p1(), "goal-dev-speed-first"), _home(_p1(), "goal-token-usage-first"),
           _p1().count('id="goal-dev-speed-first"'), 'id="goal-dev-speed-first"' in render_tree_html(_sh1, nodes=_t20n))),
          ("goal-dev-speed", "goal-token-usage", 1, False))
-    _qids = lambda page: re.findall(r'id="([^"]+)"', page.split('<p class="quiet">', 1)[1].split("</p>", 1)[0]) \
-        if '<p class="quiet">' in page else []
+    _qids = lambda page: re.findall(r'id="([^"]+)"', page.split('<p class="quiet">QUIET', 1)[1].split("</p>", 1)[0]) \
+        if '<p class="quiet">QUIET' in page else []
     case("ids: a quiet node has its id",
          _t20(lambda: (_qids(_p1()), _qids(render_tree_html(_ts(_tg("quiet-one", _lt("fix", 2))), ids=True, nodes=_t20n)),
           _home(render_tree_html(_ts(_tg("quiet-one", _lt("fix", 2))), ids=True, nodes=_t20n), "goal-hush"))),
@@ -10472,13 +10473,17 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _n816 = "- fix · PR #30 · named · waits on the <reset>\n"
         case("⭐ backlog #816 FALSIFIER: an open PR two threads share stays under Running now when ONE waits, led by the "
              "thread that runs and naming the thread that waits; when BOTH wait it is Owed — page and recap agree, the PR "
-             "is in exactly one list — two inputs, ONE case",
-             [_w816(_n816 + t)[:3] for t in (_two, _twow)],
+             "is in exactly one list — three inputs, ONE case",
+             # the third input is the one the owner met (PR #696, 12-04): ONE row under two goals, so both threads have one label
+             [_w816(a + t)[:3] for a, t in ((_n816, _two), (_n816, _twow), (_n816.replace("PR #30", "backlog #11"), _two))],
              [(["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
                 "thread PR #30 (GOAL 1 · ga — named) waits for: the <reset>"],
                ["nothing owed"], "1 running and 0 owed"),
               (["nothing running"], ["GOAL 1 · gaGOAL 2 · gb PR #30 — named waits for: the <reset>; the owner"],
-               "0 running and 1 owed")])
+               "0 running and 1 owed"),
+              (["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
+                "thread backlog #11 (GOAL 1 · ga — named) waits for: the <reset>"],
+               ["nothing owed"], "1 running and 0 owed")])
         case("⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, "
              "the PR whose every thread waits is Owed under its own number; with no thread that runs both are ONE Owed item",
              [_w816("- fix · PR #21, PR #30 · both · waits on the owner\n" + t)[:3]
