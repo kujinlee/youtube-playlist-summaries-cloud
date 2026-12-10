@@ -551,7 +551,8 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-28, goal node tree Task 21 (G8): 36 -> 39. A card heading drops its /features or /goal-tree link,
     # and a bare card's one line loses both (+3).
     # ⟳ 2026-11-29, goal node tree S4 r1 fold (M1): 39 -> 41. `done:` and `was:` each keep a node off the bare line.
-    "scripts/gen-goals-page.py": 41,
+    # ⟳ 2026-12-09, backlog #886: 41 -> 42. The fragment opens with a plain <title>, no regenerated mark (+1).
+    "scripts/gen-goals-page.py": 42,
     # ⟳ 2026-09-19, the feature hub. TEN. ⚠ The plan assumed this file would need the
     # `NO-MUTATIONS:` escape instead — "it renders; it decides nothing" — and that was wrong on
     # its own terms: seven of the ten revert a DECISION the renderer makes (which band a fragment
@@ -587,7 +588,8 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-02, backlog #768: 93 -> 95. open_rows_by_node counting the whole band, or losing the glyphs (+2).
     # r1 fold: 95 -> 98 — an unread line dropped, an Items-less backlog read as zero, a no-area node read as [] (+3);
     # the whole-band and no-area-index entries re-bound to the moved lines (`claims_no_area`), same intent.
-    "scripts/gen-features-page.py": 98,
+    # ⟳ 2026-12-09, backlog #886: 98 -> 99. The fragment opens with a plain <title>, no regenerated mark (+1).
+    "scripts/gen-features-page.py": 99,
     # ⟳ 2026-09-10, backlog #110 review round 4. A SEED, not a full manifest, and the reason is
     # measured: `gen-backlog-page.py` is 3,000 lines with 160 cases and had ZERO mutations, so
     # `--mutate .` never touched it and no machine had ever asked whether any of those cases could
@@ -621,7 +623,8 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-20, agenda-row-state r3 (Phase 6, backlog-closed-rule): 84 -> 82. The r2 closing-word clause is
     # REVERTED with its three entries (-3); only the FIRST status mark is state — the last mark read instead (+1).
     # PR #637 r3 F3: +1 — `node_slugs` returning proposed nodes again, so an `epic:` may name one: 84 -> 85.
-    "scripts/gen-backlog-page.py": 85,
+    # ⟳ 2026-12-09, backlog #886: 85 -> 86. The fragment opens with a plain <title>, no regenerated mark (+1).
+    "scripts/gen-backlog-page.py": 86,
     # ⟳ 2026-09-10, backlog #106. This file had NO manifest while composing every page the
     # reader ever sees, and the cost was measurable rather than theoretical: it grew each page
     # by 1,515 bytes on every recompose until `goals.html` was 95.5% duplicate bytes and
@@ -1696,7 +1699,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-11-24, PR #628 review round 3 (Claude F3): 52 -> 57 — a decision card's click kept out of the paid
     # answerer: `pending()`'s filter, the page panel's, the anchored section shape, the `ANSWER: ` prefix, and
     # --status's skipped list.
-    "scripts/ask_answerer.py": 66,  # 65 -> 66 (backlog #851 r1 fold, R1-CX-M1: the mark honoured anywhere again, not only right after the head's </title>; killed by the new quoted-mark case); 62 -> 65 (backlog #851: a page its generator rebuilds is never recomposed or written into — the refusal removed, the mark never read, a non-bare generator name unrefused); 61 -> 62 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case); 60 -> 61 (explain wave 1 S6 review r1, backlog #762: the real half keyed on the shipping map, never on docs/explainers existing); 57 -> 60 (explain wave 1 S6 plan Task 9, backlog #762: the repo-reading cases split into a fixture half that always runs and a real half that is NOT RUN outside this tree)
+    "scripts/ask_answerer.py": 68,  # 66 -> 68 (backlog #886: `regenerated_head` writing a title the mark cannot follow unrefused, and `composer_calls` never counting the composer; both killed by the new head/probe case); 65 -> 66 (backlog #851 r1 fold, R1-CX-M1: the mark honoured anywhere again, not only right after the head's </title>; killed by the new quoted-mark case); 62 -> 65 (backlog #851: a page its generator rebuilds is never recomposed or written into — the refusal removed, the mark never read, a non-bare generator name unrefused); 61 -> 62 (backlog #798: a raise's message keeps the got-delimiter unbroken; killed by the new case); 60 -> 61 (explain wave 1 S6 review r1, backlog #762: the real half keyed on the shipping map, never on docs/explainers existing); 57 -> 60 (explain wave 1 S6 plan Task 9, backlog #762: the repo-reading cases split into a fixture half that always runs and a real half that is NOT RUN outside this tree)
     # ⟳ 2026-09-01, backlog #79: the theme-token coverage guard joins the manifest in the same
     # commit that adds it, rather than as a follow-up. Its four entries cover both ratchet
     # directions (a token stops being forced OUT of the allowlist; the allowlist may name a

@@ -3561,7 +3561,12 @@ def _self_test_body() -> int:
         # `regenerated_mark('goal-tree.py')`, which the reader counts as a reference). Lost: 0.
         # ⟳ 2026-12-09 comp-suite-land-s1s2: 400 -> 401, +1 from comp-suite S2 Task 4: `goal-tree.py` ->
         # `check-goal-status.py` (it loads `parse_status` to read a spec/plan Status line). Lost: 0.
-        pinned = (401, "04581281c7cda0fd")
+        # ⟳ 2026-12-09 fix-886-ask-mark: 400 -> 403, +3 from backlog #886, named by this case's diagnostic against the
+        # merge base with origin/master: `gen-backlog-page.py`, `gen-features-page.py` and `gen-goals-page.py` ->
+        # `ask_answerer.py` (each imports it for `regenerated_head`). No self-edge was gained: each generator already
+        # named itself before this change. Lost: 0.
+        # ⟳ 2026-12-09 land-1209: 401 + 3 = 404, the union of comp-suite S2 (+1) and backlog #886 (+3). Lost: 0.
+        pinned = (404, "539c5bc07049a98c")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

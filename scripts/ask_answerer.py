@@ -11,7 +11,7 @@ by a headless agent that is not the main session.
     python3 scripts/ask_answerer.py --answered ID  # ...and says it has answered it in the page
     python3 scripts/ask_answerer.py --retry ID     # make a failed or skipped question eligible again
     python3 scripts/ask_answerer.py --inbox        # instructions readers typed: print the unread, mark them read
-    python3 scripts/ask_answerer.py --self-test    # 132 cases; never runs the real `claude`
+    python3 scripts/ask_answerer.py --self-test    # 133 cases; never runs the real `claude`
 
 THE LOOP. `explainer-serve.py` appends every POSTed question to `<root>/questions.md`. The watcher stats that
 file once a second (no model call: an idle watcher costs no tokens) and, for each question the ledger has no
@@ -27,7 +27,8 @@ record of, in file order, one at a time — never a decision card's click (`is_d
      the heading the question came from, the page is recomposed by `brief-compose.py` into a temp folder, and
      the two files replace `<stem>.fragment.html` and `<stem>.html`. Nothing else in the tree is written
      but `<root>/.ask/` (git-ignored runtime state).
-     ⛔ backlog #851: a page whose fragment carries a generator's `regenerated_mark` (goal-tree) is rebuilt on
+     ⛔ backlog #851: a page whose fragment carries a generator's `regenerated_mark` (goal-tree; backlog #886: also
+     backlog-table, goals and features, through `regenerated_head`) is rebuilt on
      every Refresh, so neither file is written and nothing is recomposed: the answer is shown by the panel (4).
   4. records `answered` or `failed`. `explainer-serve.py` reads the same ledger and adds a panel to the page
      (`panel_html`): a question being answered, one that FAILED, and an answer the served copy does not hold
@@ -702,6 +703,38 @@ def regenerated_by(fragment: str) -> str:
     head (right after `</title>`); a mark anywhere else is a quotation, not a declaration."""
     m = _REGENERATED.match(fragment)
     return m.group(1) if m else ""
+
+
+def regenerated_head(title: str, generator: str) -> str:
+    """PURE. backlog #886: the `<title>` a generated page's fragment opens with, its mark right after it — the one
+    place the backlog-table, goals and features generators write that head, beside the ONE reader of it
+    (`regenerated_by`), so those three cannot each place the mark a little differently. ⚠ BOUND (r1 CL-L1):
+    goal-tree.py still writes its own head (`page_fragment`, backlog #851), unrefused here; its own case reads the
+    written fragment back through `regenerated_by`. A title the reader would not match there (one holding `<`) is
+    refused, never written as a mark nobody honours."""
+    head = f"<title>{title}</title>{regenerated_mark(generator)}"
+    if regenerated_by(head) != generator:
+        raise ValueError(f"a title the mark cannot follow: {title!r}")
+    return head
+
+
+def composer_calls(fragment: str) -> tuple[int, str]:
+    """(times the composer ran, the reason) for ONE ask on a page whose fragment is `fragment`, through the real
+    `write_into_page` in a temp folder, with a stub composer that only counts (it fails, so nothing is written).
+    backlog #886: the generators' suites ask it of the fragment each one writes — FAILS IF an ask on their page
+    reaches the composer — and of the same fragment unmarked, which must still reach it."""
+    import tempfile
+    calls: list[str] = []
+
+    def counting(f: pathlib.Path, _t: str, _o: pathlib.Path) -> tuple[int, str]:
+        calls.append(f.name)
+        return 1, "stub composer: counted, wrote nothing"
+    with tempfile.TemporaryDirectory() as td:
+        root = pathlib.Path(td)
+        (root / "probe.fragment.html").write_text(fragment, encoding="utf-8")
+        (root / "probe.html").write_text(fragment, encoding="utf-8")
+        _w, where = write_into_page(root, "probe.html", "abc123abc123", "", "<p>answer</p>", counting)
+    return len(calls), where
 
 
 def write_into_page(root: pathlib.Path, doc: str, qid: str, section: str, block: str,
@@ -1922,6 +1955,21 @@ sys.exit(mode.get("rc", 0))
               "a bare script name is refused",
               (regenerated_by("<title>T</title>" + regenerated_mark("gen-x_1.py") + "<p>x</p>"), regenerated_by(FRAG),
                refused), ("gen-x_1.py", "", "ValueError"))
+        # backlog #886: the head the generators write puts the mark where `regenerated_by` reads it, and refuses a title
+        # the reader would not match there; the probe the generators' suites use counts the composer both ways.
+        head_refused = ""
+        try:
+            regenerated_head("a <b>bold</b> title", "gen-x.py")
+        except ValueError:
+            head_refused = "ValueError"
+        _head = regenerated_head("Backlog — every item", "gen-x.py")
+        # r1 fold (check-fixture-variation): a second generator name, so the mark names the generator it is GIVEN.
+        check("backlog #886: `regenerated_head` writes the title and the mark where it is honoured and refuses a title "
+              "it cannot follow; `composer_calls` counts 0 composes for that head and 1 for a plain title",
+              (regenerated_by(_head + "<p>x</p>"), regenerated_by(regenerated_head("Goals", "gen-y_2.py")),
+               head_refused, composer_calls(_head + FRAG)[0],
+               composer_calls("<title>Backlog — every item</title>" + FRAG)[0]),
+              ("gen-x.py", "gen-y_2.py", "ValueError", 0, 1))
         # ⛔ backlog #851 r1 (R1-CX-M1, R1-CL-L2): the mark is honoured ONLY where a generator writes it — right after
         # the head's `</title>` (`goal-tree.page_fragment`; brief-compose keeps it there, after a newline). A page that
         # merely QUOTES it (a log line in a `<pre>`, a brief about the mark) is an ordinary page: written into, the
