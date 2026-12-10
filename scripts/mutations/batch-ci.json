@@ -1970,8 +1970,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            _drop_branch(run, root, out, branch, tip)\n",
-        "            run([\"git\", \"branch\", \"-D\", branch], root)\n"
+        "            # lost: GitHub holds the same commit, and `status` and `land` read the batch from there.\n            _drop_branch(run, root, out, branch, tip)\n",
+        "            # lost: GitHub holds the same commit, and `status` and `land` read the batch from there.\n            run([\"git\", \"branch\", \"-D\", branch], root)\n"
       ]
     ],
     "expect": [
@@ -1983,8 +1983,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        _drop_branch(run, root, out, branch, tip)   # re-run",
-        "        run([\"git\", \"branch\", \"-D\", branch], root)   # re-run"
+        "    if not admitted:                                # a refused or undecided push leaves no branch behind, so a\n        _drop_branch(run, root, out, branch, tip)   # re-run",
+        "    if not admitted:                                # a refused or undecided push leaves no branch behind, so a\n        run([\"git\", \"branch\", \"-D\", branch], root)   # re-run"
       ]
     ],
     "expect": [
