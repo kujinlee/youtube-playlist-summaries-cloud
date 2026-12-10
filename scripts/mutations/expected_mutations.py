@@ -2883,6 +2883,10 @@ EXPECTED_MUTATIONS = {
     # ignored; the clock-change refusal skipped on the machine-zone path (both killed by a child run under
     # TZ=America/Los_Angeles); a year the conversion cannot hold not refused first.
     "scripts/check-spend-log.py": 41,
+    # The page-type gate (backlog #479, comprehensibility suite plan Task 11). Pinned in the commit that creates it
+    # (25): at least one for each of the plan's rows 11.1-11.11, and one for each way an unread input or a skipped
+    # rule could count as a pass (undecodable bytes, a git failure, no page, an unexpected exception, no --base).
+    "scripts/check-page-types.py": 25,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

@@ -159,6 +159,8 @@ POPULATION: frozenset[str] = frozenset({
     "check-regen-features-hook.py",
     # 2026-12-09, explain wave 2 plan Task 4 (backlog #788): pinned in the commit that creates it (the spend-log checker).
     "check-spend-log.py",
+    # 2026-12-10, comprehensibility suite plan Task 11 (backlog #479): pinned in the commit that creates it (the page-type gate).
+    "check-page-types.py",
     # ⟳ 2026-11-17, marketplace-inventory plan Task 8: pinned in the commit that creates it (the publishability scan).
     "check-publishability.py",
     # ⟳ 2026-11-12, backlog #586 slice 2: pinned in the commit that creates it (a library, no caller yet).

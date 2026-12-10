@@ -3581,7 +3581,13 @@ def _self_test_body() -> int:
         # `check-goal-status.py` -> `page_markup.py` (it imports the grammar back); gone is S3's own
         # `explainer-serve.py` -> `check-goal-status.py`, which no merged master ever had, so this case's diagnostic
         # against the merge base with origin/master names the gain and lists nothing lost.
-        pinned = (409, "038eb2c1714dc909")
+        # ⟳ 2026-12-10 comprehensibility suite plan Task 11 (backlog #479, branch comp-suite-s4-gate): 410 + 4 = 414,
+        # measured with the new script tracked. Its base 17e89a3f already holds 410: `check-selftest-counts.py` ->
+        # `page_markup.py`, which land-1209b pins in its own later commit. Gained here: `check-page-types.py` ->
+        # `explainer-serve.py` (the one reader of the registration), -> `page_markup.py` (the registry) and ->
+        # `fixture_git.py` (its self-test's isolation), and `check-selftest-counts.py` -> `check-page-types.py` (its
+        # pinned count). Lost: 0.
+        pinned = (414, "2775b9cb0a1b5a28")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

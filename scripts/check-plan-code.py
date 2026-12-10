@@ -6892,6 +6892,8 @@ def _self_test_body() -> int:
                                       "scripts/check-merge-ready.py",
                                       "scripts/check-page-links.py",
                                       "scripts/check-paid-caller-arrival.py",
+                                      # backlog #479: the page-type gate (comprehensibility suite, plan Task 11), with its manifest.
+                                      "scripts/check-page-types.py",
                                       "scripts/check-plan-code.py",
                                       # ⟳ 2026-09-08: the plan-mode retirement's replacement
                                       # fence. A LIVE inventory entry, added with the guard.

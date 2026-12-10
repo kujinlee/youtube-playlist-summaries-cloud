@@ -1,0 +1,277 @@
+[
+  {
+    "name": "11.1: questions compared as written",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "folded = \" \".join(question.casefold().split())",
+        "folded = question"
+      ]
+    ],
+    "expect": "11.1 two types with one question (case and spacing apart) fail, naming both"
+  },
+  {
+    "name": "11.2: the generated types are not asked for a question",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for name in [*generated, *hand]:",
+        "for name in [*hand]:"
+      ]
+    ],
+    "expect": "11.2 a REGENERABLE key with no declared question fails, naming it"
+  },
+  {
+    "name": "11.2: a blank question counts as a declaration",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if not types.get(name, \"\").strip():",
+        "if name not in types:"
+      ]
+    ],
+    "expect": "11.2 a blank question is no declaration"
+  },
+  {
+    "name": "11.2: the hand-written types are not asked for a question",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "page_markup.PAGE_TYPES, page_markup.HAND_TYPES, generated_types(repo))",
+        "page_markup.PAGE_TYPES, (), generated_types(repo))"
+      ]
+    ],
+    "expect": "11.2 a hand-written type with no declared question fails, naming it"
+  },
+  {
+    "name": "11.3: an untyped, unlisted page passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "elif kind is None and name not in listed:",
+        "elif False:"
+      ]
+    ],
+    "expect": "11.3 an untyped page that is not in the list fails, naming it"
+  },
+  {
+    "name": "11.3: a refused declaration is read as none",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        return None, str(exc)\n",
+        "        return None, None\n"
+      ]
+    ],
+    "expect": "11.3 a page whose declaration page_type refuses fails with its reason, listed or not"
+  },
+  {
+    "name": "11.3: a fragment is read as a page",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        " and not path.lower().endswith(\".fragment.html\"))}",
+        ")}"
+      ]
+    ],
+    "expect": "11.3 a typed new page, its fragment and a non-page file pass"
+  },
+  {
+    "name": "11.4: a new -brief- name passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if RETIRED_NAME in name.rpartition(\"/\")[2]]",
+        "if False]"
+      ]
+    ],
+    "expect": "11.4 a typed page added with -brief- in its name fails, naming it"
+  },
+  {
+    "name": "11.5: a line the base did not hold passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "for line in listed if line not in allowed]",
+        "for line in listed if False]"
+      ]
+    ],
+    "expect": "11.5 a line the list did not hold at the base fails, naming it"
+  },
+  {
+    "name": "11.5: the base's tip instead of the fork point",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "return _git(repo, \"merge-base\", \"HEAD\", base).decode(\"ascii\").strip()",
+        "_git(repo, \"merge-base\", \"HEAD\", base)\n    return base"
+      ]
+    ],
+    "expect": "11.5 the base is the FORK POINT: a line the base dropped after the fork is not this branch's"
+  },
+  {
+    "name": "11.5: with no list at the base, HEAD's untyped pages are allowed",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "untyped(page_texts(there, fork)) if",
+        "untyped(pages) if"
+      ]
+    ],
+    "expect": "11.5 no list at the base: a page that was not untyped there may not be listed"
+  },
+  {
+    "name": "11.6: a line whose page is gone passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        if line not in pages:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "11.6 a line whose page is gone fails, naming the line"
+  },
+  {
+    "name": "11.7: a listed page that has a type passes",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "elif kind is not None and name in listed:",
+        "elif False and name:"
+      ]
+    ],
+    "expect": "11.7 a listed page that declares a type fails: remove the line"
+  },
+  {
+    "name": "11.8: a missing list is read as an empty one that nobody reports",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        out.append(f\"{LEGACY_REL} is missing from HEAD: it is",
+        "        str(f\"{LEGACY_REL} is missing from HEAD: it is"
+      ]
+    ],
+    "expect": "11.8 a missing list fails, exit 1, naming it"
+  },
+  {
+    "name": "11.9: an unreadable base skips the SINCE rules",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "raise CannotRun(f\"--base {base!r} names no commit in this repository\") from None",
+        "return \"HEAD\""
+      ]
+    ],
+    "expect": "11.9 a base that names no commit is CANNOT RUN"
+  },
+  {
+    "name": "11.9: an empty base is read as no base",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if base is not None:\n",
+        "    if base:\n"
+      ]
+    ],
+    "expect": "11.9 an EMPTY base is CANNOT RUN, never read as no base"
+  },
+  {
+    "name": "11.9: no merge base falls back to the base itself",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    return _git(repo, \"merge-base\", \"HEAD\", base)",
+        "    if subprocess.run([\"git\", \"-C\", str(repo), \"merge-base\", \"HEAD\", base], capture_output=True).returncode:\n        return base\n    return _git(repo, \"merge-base\", \"HEAD\", base)"
+      ]
+    ],
+    "expect": "11.9 a shallow clone that holds no merge base is CANNOT RUN"
+  },
+  {
+    "name": "11.10: a refused registration is read as no generated types",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "        raise CannotRun(str(exc)) from None\n    if runner",
+        "        return []\n    if runner"
+      ]
+    ],
+    "expect": "11.10 a registered runner with no REGENERABLE is CANNOT RUN"
+  },
+  {
+    "name": "11.10: an absent registration is read as no generated types",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if runner is None:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "11.10 an absent registration is CANNOT RUN"
+  },
+  {
+    "name": "11.11: every -brief- page is judged, not only a new one",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "since_problems(set(pages) - set(there),",
+        "since_problems(set(pages),"
+      ]
+    ],
+    "expect": "11.11 the real repository's shape passes, a page typed after it was named -brief- included"
+  },
+  {
+    "name": "undecodable bytes are replaced",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "return raw.decode(\"utf-8\")\n",
+        "return raw.decode(\"utf-8\", \"replace\")\n"
+      ]
+    ],
+    "expect": "a page that is not UTF-8 is CANNOT RUN, naming it"
+  },
+  {
+    "name": "a git failure is an empty answer",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if r.returncode != 0:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "a directory git cannot read is CANNOT RUN, though its registration reads"
+  },
+  {
+    "name": "no page at all is a clean gate",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if not blobs:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "a HEAD that tracks no page is CANNOT RUN, not a clean gate"
+  },
+  {
+    "name": "an unexpected exception exits 1",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "{type(exc).__name__}: {exc} — treat this as NOT RUN\", file=sys.stderr)\n        return 2",
+        "{type(exc).__name__}: {exc} — treat this as NOT RUN\", file=sys.stderr)\n        return 1"
+      ]
+    ],
+    "expect": "anything else that raises is CANNOT RUN, not the exit code of a finding"
+  },
+  {
+    "name": "the skipped SINCE rules are not announced",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if args.base is None:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "without --base the SINCE rules are NOT CHECKED, and the last line says so"
+  }
+]

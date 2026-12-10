@@ -311,6 +311,10 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-12-10, comprehensibility suite plan Task 11 (backlog #479): the page-type gate, pinned in the commit that
+    # creates it. DERIVED by running `analyse()` on the delivered source: 6 keys.
+    "check-page-types.py": ("generated_types.repo", "main.argv", "main.root", "registry_problems.generated",
+                            "registry_problems.hand", "registry_problems.types"),
     # 2026-12-09, explain wave 2 plan Task 4 (backlog #788): the spend-log checker, pinned in its round-1 fold (r1
     # CL-H3). DERIVED by running `analyse()` on the delivered source: 12 keys.
     "check-spend-log.py": ("check.descriptions", "check.legacy", "check.needles", "check.now", "check.section",
@@ -1530,6 +1534,8 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    "check-page-types.py:main.argv": "main() has ONE call site in the suite, the `gate` helper; its callers vary argv (no flag, --base with base, origin/base, origin/absent and an empty string)",
+    "check-page-types.py:main.root": "main() has ONE call site in the suite, the `gate` helper; its callers hand it a fresh repository per case (the trees vary through `world`), a shallow clone, and a directory that is no repository",
     # 2026-12-06, backlog #847 round-1 fold (R1-L1): the byte-identity reference is page_fragment's own output.
     "goal-tree.py:page_fragment.live": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
     "goal-tree.py:page_fragment.answers": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
