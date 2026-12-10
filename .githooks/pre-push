@@ -16,50 +16,33 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 #     Remedy: commit the work in progress (or set it aside, e.g. a temporary WIP commit on another branch),
 #     push, then restore it. ALLOW_PLAN_LEAK=1 does NOT skip this step; it escapes the plan-leak scan only.
 #
-# WHICH TREE (r1 X-H2): derived from the GIT DIR, never from `--show-toplevel`. With GIT_DIR set and no work
-# tree named (`git --git-dir=… push` run from another directory), git takes the CURRENT directory as the top,
-# so the old lookup read a directory with no `scripts/mutations/` and stepped aside in this repository. Order:
-# GIT_WORK_TREE when the push names one; a linked worktree's `<gitdir>/gitdir` (it holds `<tree>/.git`); a git
-# dir named `.git` (a main checkout: its parent). Anything else (a bare repository) has no tree to read: REFUSED.
+# WHICH TREE (r3 fold, Phase 6 short form + the amended rule): `top=$(git rev-parse --show-toplevel)`, ACCEPTED
+# ONLY IF git, run in `top` with GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR cleared, resolves the same
+# `--absolute-git-dir` as this hook does (both compared as physical paths). Anything else REFUSES.
+#   * Why `--show-toplevel`: git starts a pre-push hook at the top of the work tree being pushed, so the tree is
+#     the hook's own directory — no recorded path (a worktree's `gitdir` file, a `.git` file's backlink) is read,
+#     so none can be stale or duplicated (r3 X3-H1: two `.git` files naming one git dir), and every layout git
+#     itself understands is read (r3 X3-M3: `--separate-git-dir`, a submodule-style `.git` file).
+#   * Why the points-back test: given a git dir and NO work tree (`git --git-dir=… push`, or GIT_DIR=…), git takes
+#     the CURRENT directory as the top and `--show-toplevel` succeeds. From inside ANOTHER checkout that would read
+#     the other checkout's anchors (r1 X-H2's shape). That directory's own git dir is not the pushing one: REFUSED.
+#     A bare repository, or `--git-dir` from outside any tree, has no top that points back either: REFUSED.
+#   * `unset` in a subshell, not `env -u`: `env -u` is not POSIX; the subshell keeps the hook's own GIT_* intact.
 #
 # WHICH REPOSITORY HAS THE FEATURE: the one whose hooks directory sits beside `scripts/check-plan-code.py`.
 # `here` is the hooks path's own checkout (the MAIN checkout's absolute `.githooks`, set by install-git-hooks),
 # so this does not depend on the directory or the git dir the push was started with. Only a checkout without
 # that script — the plan-leak suite's bare worlds, which copy this hook and not the checker — steps aside.
-#
-# A LINKED WORKTREE'S TREE IS ACCEPTED ONLY IF IT POINTS BACK (r2 CL2-L1). `<gitdir>/gitdir` goes stale when a
-# worktree is moved without `git worktree repair`, and its old path can be re-occupied by another tree, which the
-# hook would read and pass. So a candidate counts only if its `.git` file names THIS git dir (physical paths
-# compared); else the current directory, under the same test (git starts the hook in the worktree top); else
-# REFUSED. r2 CL2-L2: both files may hold a RELATIVE path (`git worktree add --relative-paths`, git 2.48+):
-# `<gitdir>/gitdir` relative to the git dir, a `.git` file relative to its own tree.
-_points_back() {   # $1 a directory: does its `.git` FILE name this git dir?
-  [ -n "$1" ] && [ -f "$1/.git" ] || return 1
-  _pb=$(sed -n 's/^gitdir: //p' "$1/.git" | head -n 1)
-  [ -n "$_pb" ] || return 1
-  case "$_pb" in /*) ;; *) _pb="$1/$_pb" ;; esac
-  _pb=$(cd "$_pb" 2>/dev/null && pwd -P) || return 1
-  [ -n "$_pb" ] && [ "$_pb" = "$(cd "$gd" 2>/dev/null && pwd -P)" ]
-}
 if [ -f "$here/scripts/check-plan-code.py" ]; then
-  gd=$(git rev-parse --absolute-git-dir 2>/dev/null) || gd=""
-  top=""
-  if [ -n "${GIT_WORK_TREE:-}" ]; then
-    top=$(cd "$GIT_WORK_TREE" 2>/dev/null && pwd)
-  elif [ -n "$gd" ] && [ -f "$gd/gitdir" ]; then
-    _wt=$(head -n 1 "$gd/gitdir")
-    case "$_wt" in /*) ;; *) _wt="$gd/$_wt" ;; esac
-    _wt=$(cd "$(dirname "$_wt")" 2>/dev/null && pwd -P) || _wt=""
-    if _points_back "$_wt"; then
-      top=$_wt
-    elif _points_back "$(pwd -P)"; then
-      top=$(pwd -P)
-    fi
-  elif [ -n "$gd" ] && [ "$(basename "$gd")" = ".git" ]; then
-    top=$(dirname "$gd")
+  gd=$(git rev-parse --absolute-git-dir 2>/dev/null) && gd=$(cd "$gd" 2>/dev/null && pwd -P) || gd=""
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || top=""
+  own=""
+  if [ -n "$top" ]; then
+    own=$(unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd "$top" 2>/dev/null && git rev-parse --absolute-git-dir 2>/dev/null) \
+      && own=$(cd "$own" 2>/dev/null && pwd -P) || own=""
   fi
-  if [ -z "$top" ] || [ ! -d "$top" ]; then
-    echo "pre-push: REFUSED — cannot tell which working tree this push is from (git dir: ${gd:-unresolved}), so its mutation anchors were NOT resolved (backlog #790)." >&2
+  if [ -z "$gd" ] || [ -z "$own" ] || [ "$own" != "$gd" ]; then
+    echo "pre-push: REFUSED — cannot tell which working tree this push is from (git dir: ${gd:-unresolved}; top: ${top:-none}, whose own git dir is ${own:-unresolved}), so its mutation anchors were NOT resolved (backlog #790)." >&2
     exit 1
   fi
   python3 "$here/scripts/check-plan-code.py" --anchors "$top" </dev/null >&2 || {
