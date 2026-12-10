@@ -312,6 +312,11 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-12-09, explain wave 2 plan Task 4 (backlog #788): the spend-log checker, pinned in its round-1 fold (r1
+    # CL-H3). DERIVED by running `analyse()` on the delivered source: 12 keys.
+    "check-spend-log.py": ("check.descriptions", "check.legacy", "check.needles", "check.now", "check.section",
+                           "check.sessions", "check.text", "check.transcripts", "check.verdicts",
+                           "coordinator_minutes.session_file", "coordinator_minutes.worktrees", "main.argv"),
     # 2026-12-03, backlog #481 plan Task 1 (mutation early stop): pinned in the commit that adds it to the population.
     # DERIVED by running `analyse()` on the delivered source: 3 keys, each EXEMPT below with its helper's reason.
     "suite_stop.py": ("declared_tail.doc", "stop_arg.argv", "tail.st"),

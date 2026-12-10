@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade every run line of one spend-log section from the harness record it cites (explain wave 2, plan Task 4).
 
-    python3 scripts/check-spend-log.py --self-test  # 17 cases
+    python3 scripts/check-spend-log.py --self-test  # 26 cases
     python3 scripts/check-spend-log.py --wave "Wave 2 (backlog page)" [--transcripts DIR] [--verdicts DIR]
         [--spend-log FILE] [--sessions ID,ID] [--coordinator NEEDLE,NEEDLE] [--legacy-columns] [--no-descriptions]
 
@@ -39,8 +39,11 @@ private to the machine that ran the work, and no text of theirs enters the repos
 EXIT CODES
 ----------
   0  every line graded, no refusal
-  1  a refusal, each named by its line: two lines cite one id; an agent id matches two transcript files; a
-     `reconstructed` line has no typed Start and End; a typed time is unparsable; an End precedes its Start
+  1  a refusal, each named by its line: a run-table row has the wrong number of cells; two lines cite one
+     record (compared after a cite is resolved, so two legacy prefixes of one transcript are one record); an
+     agent id matches two transcript files; a cited transcript's timestamp does not parse, or its last precedes
+     its first; a `reconstructed` line has no typed Start and End; a typed Start or End is unparsable (each is
+     read on its own); an End precedes its Start, or is later than a day after now
   2  CANNOT RUN, never a pass: the transcript folder or the verdicts directory is unreadable, the spend log is
      unreadable, or the section is absent or holds no run line (nothing was graded)
 
@@ -53,7 +56,9 @@ FAILS IF
 BOUNDS — what this does not prove: that every run of the wave is listed, or that a listed run is the wave's
 (both are the coordinator's declaration; the listing is the audit aid); that a span holds no idle time; that a
 committed verdict was not edited afterwards. Typed times are local clock times (`date '+%m-%d %H:%M'`) with no
-year: the year is taken as the one that puts the time no later than a day after now.
+year: a Start takes the latest year that holds its date and puts it no later than a day after now (so `02-29`
+read in a non-leap year is the last leap year's); its End is read in the Start's year, or the next when a
+December Start has a January End. With no line carrying both typed times the unlisted listing says NOT RUN.
 """
 from __future__ import annotations
 
@@ -137,8 +142,13 @@ def _legacy_cite(source: str) -> str:
     return m.group(1) if m else ""
 
 
-def parse_runs(text: str, section: str, legacy: bool = False) -> list[Run]:
-    """The run lines of the table under `## <section>`; CannotRun when the section is absent."""
+def _separator(cells: list[str]) -> bool:
+    return all(re.fullmatch(r":?-+:?", c) for c in cells)
+
+
+def parse_runs(text: str, section: str, legacy: bool = False, malformed: list[str] | None = None) -> list[Run]:
+    """The run lines of the table under `## <section>`; CannotRun when the section is absent. A row of the run
+    table whose cell count differs from the header's is appended to `malformed` (a refusal), never skipped."""
     first, body = _section(text, section)
     want = LEGACY_COLUMNS if legacy else COLUMNS
     runs: list[Run] = []
@@ -151,9 +161,12 @@ def parse_runs(text: str, section: str, legacy: bool = False) -> list[Run]:
         if tuple(cells) == want:
             in_table = True
             continue
-        if not in_table or set("".join(cells)) <= set("-: "):
+        if not in_table or _separator(cells):
             continue
         if len(cells) != len(want):
+            if malformed is not None:
+                malformed.append(f"line {first + off}: a run-table row has {len(cells)} cells, the table has "
+                                 f"{len(want)} — not graded")
             continue
         if legacy:
             name, task, kind, start, end, _minutes, source = cells
@@ -179,30 +192,62 @@ def _blank(s: str) -> bool:
     return s.strip() in ("", "—", "-")
 
 
-def typed_time(s: str, now: dt.datetime) -> dt.datetime:
-    """A typed `MM-DD HH:MM` (wave 1 may add ` (:SS)`) as a naive LOCAL time; ValueError when unparsable."""
+def _typed_fields(s: str) -> tuple[int, int, int, int, int]:
     m = TYPED.match(s.strip())
     if not m:
         raise ValueError(f"unparsable time {s!r}")
     mo, d, h, mi, sec = (int(g) if g else 0 for g in m.groups())
-    t = dt.datetime(now.year, mo, d, h, mi, sec)
-    if t > now + dt.timedelta(days=1):
-        t = t.replace(year=now.year - 1)
-    return t
+    return mo, d, h, mi, sec
+
+
+def typed_time(s: str, now: dt.datetime) -> dt.datetime:
+    """A typed `MM-DD HH:MM` (wave 1 may add ` (:SS)`) as a naive LOCAL time, in the latest year that holds the
+    date and puts it no later than a day after now (so `02-29` read in a non-leap year is the last leap year's);
+    ValueError when unparsable or no such date."""
+    mo, d, h, mi, sec = _typed_fields(s)
+    for year in range(now.year, now.year - 9, -1):
+        try:
+            t = dt.datetime(year, mo, d, h, mi, sec)
+        except ValueError:
+            continue
+        if t <= now + dt.timedelta(days=1):
+            return t
+    raise ValueError(f"unparsable time {s!r} (no such date)")
 
 
 def typed_span(run: Run, now: dt.datetime) -> tuple[dt.datetime, dt.datetime] | None:
-    """The line's typed (start, end), local and naive; None when either is blank. ValueError on a bad time or an
-    End before its Start. A December Start with a January End crosses the year."""
-    if _blank(run.start) or _blank(run.end):
+    """The line's typed (start, end), local and naive; None when either is blank. Start and End are each parsed
+    on their own, so a blank one never silences the other. The End is read in the Start's year (the next one
+    when a December Start has a January End). ValueError, ONE per line naming every fault, on a bad time, an End
+    before its Start, or an End later than a day after now."""
+    faults, a, end = [], None, None
+    for label, s in (("Start", run.start), ("End", run.end)):
+        if _blank(s):
+            continue
+        try:
+            t = typed_time(s, now)
+        except ValueError as e:
+            faults.append(str(e))
+            continue
+        if label == "Start":
+            a = t
+        else:
+            end = t
+    if faults:
+        raise ValueError("; ".join(faults))
+    if a is None or end is None:
         return None
-    a, b = typed_time(run.start, now), typed_time(run.end, now)
-    if b.year == a.year - 1:          # End resolved into the year before (it is the later one): move it forward
-        b = b.replace(year=a.year)
+    mo, d, h, mi, sec = _typed_fields(run.end)
+    try:
+        b = dt.datetime(a.year, mo, d, h, mi, sec)
+    except ValueError:
+        raise ValueError(f"End {run.end!r} is no date in {a.year}, its Start's year") from None
     if b < a and a.month == 12 and b.month == 1:
         b = b.replace(year=a.year + 1)
     if b < a:
         raise ValueError(f"End {run.end!r} precedes Start {run.start!r}")
+    if b > now + dt.timedelta(days=1):
+        raise ValueError(f"End {run.end!r} is later than a day after now")
     return a, b
 
 
@@ -221,7 +266,8 @@ def transcript_index(transcripts: pathlib.Path) -> dict[str, list[pathlib.Path]]
 
 
 def transcript_span(path: pathlib.Path) -> tuple[dt.datetime, dt.datetime] | None:
-    """First and last `timestamp` of the transcript's records, in file order (UTC); None when it holds none."""
+    """First and last `timestamp` of the transcript's records, in file order (UTC); None when it holds none.
+    ValueError when a timestamp does not parse or carries no zone."""
     first = last = None
     with path.open(encoding="utf-8") as fh:
         for ln in fh:
@@ -233,7 +279,12 @@ def transcript_span(path: pathlib.Path) -> tuple[dt.datetime, dt.datetime] | Non
                 continue
             ts = rec.get("timestamp") if isinstance(rec, dict) else None
             if isinstance(ts, str):
-                t = _ts(ts)
+                try:
+                    t = _ts(ts)
+                except ValueError:
+                    raise ValueError(f"unparsable timestamp {ts!r}") from None
+                if t.tzinfo is None:
+                    raise ValueError(f"unparsable timestamp {ts!r} (no zone)")
                 first = first or t
                 last = t
     return (first, last) if first else None
@@ -255,21 +306,23 @@ def grade(run: Run, transcripts: pathlib.Path, verdicts: pathlib.Path, *, legacy
     errors: list[str] = []
     where = f"line {run.line} ({run.name})"
 
-    def reconstructed(why: str) -> Graded:
-        try:
-            span = typed_span(run, now)
-        except ValueError as e:
-            return Graded(run, "reconstructed", None, why, errors=errors + [f"{where}: {e}"])
-        if span is None:
-            return Graded(run, "reconstructed", None, why,
-                          errors=errors + [f"{where}: reconstructed ({why}) and has no typed Start and End"])
-        return Graded(run, "reconstructed", (span[1] - span[0]).total_seconds(), why, errors=errors)
-
-    # A typed time that is present must parse and be in order, whatever the grade.
+    # A typed time that is present must parse and be in order, whatever the grade. Read ONCE: its refusal is
+    # appended here and nowhere else (r1 CL-L1).
+    typed: tuple[dt.datetime, dt.datetime] | None = None
+    typed_bad = False
     try:
-        typed_span(run, now)
+        typed = typed_span(run, now)
     except ValueError as e:
         errors.append(f"{where}: {e}")
+        typed_bad = True
+
+    def reconstructed(why: str) -> Graded:
+        if typed_bad:
+            return Graded(run, "reconstructed", None, why, errors=errors)
+        if typed is None:
+            return Graded(run, "reconstructed", None, why,
+                          errors=errors + [f"{where}: reconstructed ({why}) and has no typed Start and End"])
+        return Graded(run, "reconstructed", (typed[1] - typed[0]).total_seconds(), why, errors=errors)
 
     if not run.cite:
         return reconstructed("the line cites no record")
@@ -287,10 +340,18 @@ def grade(run: Run, transcripts: pathlib.Path, verdicts: pathlib.Path, *, legacy
                       + ", ".join(p.parent.parent.name for p in paths))
         return reconstructed(f"agent id `{run.cite}` is ambiguous")
     if paths:
-        span = transcript_span(paths[0])
+        rid = paths[0].name[len("agent-"):-len(".jsonl")]
+        try:
+            span = transcript_span(paths[0])
+        except ValueError as e:
+            errors.append(f"{where}: transcript agent-{rid} has an {e}")
+            return reconstructed(f"transcript agent-{rid} has an {e}")
         if span is None:
             return reconstructed(f"transcript agent-{run.cite} holds no timestamp")
-        rid = paths[0].name[len("agent-"):-len(".jsonl")]
+        if span[1] < span[0]:
+            errors.append(f"{where}: transcript agent-{rid} ends before it starts (last timestamp "
+                          f"{span[1]:%m-%d %H:%M:%S}Z precedes first {span[0]:%m-%d %H:%M:%S}Z)")
+            return reconstructed(f"transcript agent-{rid} ends before it starts")
         return Graded(run, "measured", (span[1] - span[0]).total_seconds(),
                       f"{label} {paths[0].parent.parent.name}/agent-{rid}", description(paths[0]), rid, errors)
     vpath = verdicts / f"{run.cite}.verdict.json"
@@ -317,16 +378,21 @@ def grade(run: Run, transcripts: pathlib.Path, verdicts: pathlib.Path, *, legacy
                          f"no verdict {run.cite}.verdict.json")
 
 
-def duplicates(runs: list[Run]) -> list[str]:
+def duplicates(graded: list[Graded]) -> list[str]:
+    """Two lines naming one RECORD (r1 X-H2/CL-M3): the record a cite resolved to, else the cite itself, so two
+    different legacy prefixes of one transcript are a duplicate."""
     seen: dict[str, Run] = {}
     out = []
-    for r in runs:
+    for g in graded:
+        r = g.run
         if not r.cite:
             continue
-        if r.cite in seen:
-            out.append(f"line {r.line} ({r.name}): cites `{r.cite}`, already cited on line {seen[r.cite].line}")
+        key = g.record or r.cite
+        if key in seen:
+            same = "" if key == r.cite else f" (record `{key}`)"
+            out.append(f"line {r.line} ({r.name}): cites `{r.cite}`{same}, already cited on line {seen[key].line}")
         else:
-            seen[r.cite] = r
+            seen[key] = r
     return out
 
 
@@ -348,13 +414,14 @@ def window(runs: list[Run], now: dt.datetime) -> tuple[dt.datetime, dt.datetime]
 
 def unlisted(runs: list[Run], sessions: list[str], transcripts: pathlib.Path, *,
              cited: set[str] | None = None, now: dt.datetime | None = None,
-             descriptions: bool = True) -> list[str]:
+             descriptions: bool = True) -> list[str] | None:
     """Every subagent run in the sessions' folders that no line cites and whose first record falls inside the
-    window of the lines' typed times, with its description and span. A listing, never a check."""
+    window of the lines' typed times, with its description and span. A listing, never a check. None when no line
+    has both typed times, so there is no window and the listing did NOT run (r1 CL-M5)."""
     now = now or dt.datetime.now()
     win = window(runs, now)
     if win is None:
-        return []
+        return None
     cited = set(cited or ()) | {r.cite for r in runs if r.cite}
     out = []
     for sid in sessions:
@@ -362,7 +429,11 @@ def unlisted(runs: list[Run], sessions: list[str], transcripts: pathlib.Path, *,
             rid = p.name[len("agent-"):-len(".jsonl")]
             if rid in cited:
                 continue
-            span = transcript_span(p)
+            try:
+                span = transcript_span(p)
+            except ValueError as e:
+                out.append(f"{sid[:8]}/agent-{rid}  {e} — could not be placed against the window")
+                continue
             if span is None or not (win[0] <= span[0] <= win[1]):
                 continue
             mins = (span[1] - span[0]).total_seconds() / 60
@@ -390,7 +461,12 @@ def coordinator_minutes(session_file: pathlib.Path, worktrees: set[str]) -> int 
             calls = [json.dumps(c.get("input"), ensure_ascii=False) for c in content
                      if isinstance(c, dict) and c.get("type") == "tool_use"]
             if any(n in text for text in calls for n in worktrees):
-                times.append(_ts(rec["timestamp"]))
+                try:
+                    t = _ts(rec["timestamp"])
+                except (TypeError, ValueError, AttributeError):
+                    continue                  # an estimate: a record whose time does not parse is not placed
+                if t.tzinfo is not None:
+                    times.append(t)
     if not times:
         return None
     times.sort()
@@ -427,18 +503,19 @@ def check(text: str, section: str, transcripts: pathlib.Path, verdicts: pathlib.
         if not _readable_dir(d):
             print(f"CANNOT RUN: the {label} {d} is not a readable directory — treat this as NOT RUN")
             return 2
+    malformed: list[str] = []
     try:
-        runs = parse_runs(text, section, legacy)
+        runs = parse_runs(text, section, legacy, malformed)
         sess = parse_sessions(text, section) if sessions is None else sessions
     except CannotRun as e:
         print(f"CANNOT RUN: {e} — treat this as NOT RUN")
         return 2
-    if not runs:
+    if not runs and not malformed:
         print(f"CANNOT RUN: `## {section}` holds no run line — nothing was graded; treat this as NOT RUN")
         return 2
     idx = transcript_index(transcripts)
     graded = [grade(r, transcripts, verdicts, legacy=legacy, index=idx, now=now) for r in runs]
-    errors = duplicates(runs) + [e for g in graded for e in g.errors]
+    errors = malformed + duplicates(graded) + [e for g in graded for e in g.errors]
 
     print(f"spend log `## {section}`: {len(runs)} run lines{' (legacy columns)' if legacy else ''}")
     for g in graded:
@@ -461,9 +538,13 @@ def check(text: str, section: str, transcripts: pathlib.Path, verdicts: pathlib.
 
     cited = {g.record for g in graded if g.record}
     listing = unlisted(runs, sess, transcripts, cited=cited, now=now, descriptions=descriptions)
-    print(f"\nunlisted runs in sessions {', '.join(s[:8] for s in sess) or '(none named)'} inside the window "
-          f"(a listing, not a check): {len(listing)}")
-    for ln in listing:
+    named = ', '.join(s[:8] for s in sess) or '(none named)'
+    if listing is None:
+        print(f"\nunlisted runs in sessions {named}: listing NOT RUN — no line has a typed Start and End, so "
+              f"there is no window (a listing, not a check)")
+    else:
+        print(f"\nunlisted runs in sessions {named} inside the window (a listing, not a check): {len(listing)}")
+    for ln in listing or ():
         print(f"  {ln}")
 
     if needles:
@@ -741,7 +822,8 @@ def _self_test_body() -> int:
                      + call("2031-06-01T10:03:00Z", "ls elsewhere")
                      + call("2031-06-01T10:04:00Z", "git push origin wave-x-s2")
                      + call("2031-06-01T10:20:00Z", "cd worktrees/wave-x-s1")
-                     + call("2031-06-01T10:22:00Z", "worktrees/wave-x-s1", kind="text")
+                     # r1 CL-L3: 4 min after the 10:04 call, so COUNTING it would stretch that span to 8 min
+                     + call("2031-06-01T10:08:00Z", "worktrees/wave-x-s1", kind="text")
                      + call("2031-06-01T10:24:00Z", "cd worktrees/wave-x-s1"))
         empty = w / "empty.jsonl"
         empty.write_text("")
@@ -774,16 +856,26 @@ def _self_test_body() -> int:
     check_case("legacy columns resolve a truncated id to the one transcript it begins, refuse an ambiguous one",
                safe(c15), (0, True, True, 1, True))
 
-    # 16 — the command line: a spend log that is unreadable is CANNOT RUN; argparse errors are rc 2.
+    # 16 — the command line: a spend log that is unreadable is CANNOT RUN; argparse errors are rc 2; a spend log
+    # the case writes, over a world it builds, is read through main() and graded (r1 CL-H3: main() is driven).
     def c16():
         w = world()
-        buf = io.StringIO()
+        _transcript(w / "projects", SID, "cli1", ["2031-06-01T10:00:00Z", "2031-06-01T10:09:00Z"], "via main")
+        log = w / "spend-log.md"
+        log.write_text(f"# log\n\n## Wave T\n\nCoordinating sessions: none yet.\n\n{HEADER}"
+                       f"{line('cli', 'cli1')}\n## Next\n", encoding="utf-8")
+        buf, got = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
             rc_missing = main(["--wave", "Wave T", "--spend-log", str(w / "none.md"),
                                "--transcripts", str(w / "projects"), "--verdicts", str(w / "verdicts")])
             rc_usage = main(["--bogus"])
-        return rc_missing, "CANNOT RUN" in buf.getvalue(), rc_usage
-    check_case("an unreadable spend log or a bad argument is rc 2", safe(c16), (2, True, 2))
+        with contextlib.redirect_stdout(got):
+            rc_world = main(["--wave", "Wave T", "--spend-log", str(log),
+                             "--transcripts", str(w / "projects"), "--verdicts", str(w / "verdicts")])
+        return (rc_missing, "CANNOT RUN" in buf.getvalue(), rc_usage, rc_world,
+                "measured          9.0 min" in got.getvalue())
+    check_case("main() reads a spend log it is given and grades it; an unreadable one or a bad argument is rc 2",
+               safe(lambda: c16()), (2, True, 2, 0, True))
 
     # 17 — typed times carry no year: a December line read in January is last year's, and a run from 12-31 to
     # 01-01 spans the new year instead of being refused as an End before its Start.
@@ -795,6 +887,111 @@ def _self_test_body() -> int:
         return rc, "reconstructed    20.0 min" in out, rc_late, "reconstructed    45.0 min" in out_late
     check_case("a typed time carries no year: a December run read in January is last year's; 12-31 → 01-01 spans it",
                safe(c17), (0, True, 0, True))
+
+    # 18 — r1 X-H1/CL-H2: inside the run table, a row with the wrong number of cells (a missing cell, or an
+    # unescaped `|`) is a refusal naming its line, never skipped; the well-formed line beside it is still graded.
+    def c18():
+        w = world()
+        _transcript(w / "projects", SID, "ok1", ["2031-06-01T10:00:00Z", "2031-06-01T10:05:00Z"], "ok")
+        short = "| six | 1 | build | `zzz8` | 06-01 10:00 | 06-01 10:30 |\n"
+        long_ = "| eight | 1 | build | `zzz7` | 06-01 10:00 | 06-01 10:30 | R | extra |\n"
+        rc, out = _run(line("good", "ok1") + short + long_, world=w)
+        rc_only, out_only = _run(short, world=w)
+        return (rc, "line 10: a run-table row has 6 cells, the table has 7" in out,
+                "line 11: a run-table row has 8 cells, the table has 7" in out, "measured          5.0 min" in out,
+                rc_only, "CANNOT RUN" in out_only)
+    check_case("a run-table row with the wrong number of cells is refused (rc 1) naming its line, never skipped",
+               safe(c18), (1, True, True, True, 1, False))
+
+    # 19 — r1 X-H2/CL-M3: two legacy cites that are different strings but resolve to ONE transcript are refused
+    # as a duplicate (the RECORD is compared, not the cite text).
+    def c19():
+        w = world()
+        _transcript(w / "projects", SID, "aw1-build-0123456789", ["2031-06-01T10:00:00Z", "2031-06-01T10:07:00Z"], "b")
+
+        def leg(name, src):
+            return f"| {name} | 2 | build | 06-01 10:00 | 06-01 10:07 | 7 | {src} |\n"
+        rc, out = _run(leg("one", "subagent transcript `agent-aw1-build-01`")
+                       + leg("two", "subagent transcript `agent-aw1-build-012`"), world=w, legacy=True)
+        return rc, "already cited on line 9" in out and "aw1-build-0123456789" in out
+    check_case("two cites resolving to one record are refused as a duplicate (rc 1)", safe(c19), (1, True))
+
+    # 20 — r1 CL-M2: outside --legacy-columns a cite is an EXACT id: a cite that merely begins a transcript id is
+    # not measured from it (spec §7 item 1, "nothing is found by pattern").
+    def c20():
+        w = world()
+        _transcript(w / "projects", SID, "aw1-build-0123456789", ["2031-06-01T10:00:00Z", "2031-06-01T10:07:00Z"], "b")
+        rc, out = _run(line("prefix", "aw1-build-01"), world=w)
+        return rc, _any_measured(out), "reconstructed    30.0 min" in out, "no record `aw1-build-01`" in out
+    check_case("outside --legacy-columns a cite that only begins a transcript id is NOT measured from it",
+               safe(c20), (0, False, True, True))
+
+    # 21 — r1 X-M3: Start and End are parsed independently: a blank Start does not silence an unparsable End
+    # (on a MEASURED line, where neither is otherwise used). Control: both blank on a measured line is rc 0.
+    def c21():
+        w = world()
+        _transcript(w / "projects", SID, "m21", ["2031-06-01T10:00:00Z", "2031-06-01T10:05:00Z"], "m")
+        rc, out = _run(line("half", "m21", "—", "nonsense"), world=w)
+        rc_blank, _ = _run(line("blank", "m21", "—", "—"), world=w)
+        rc_s, out_s = _run(line("halfs", "m21", "nonsense", ""), world=w)
+        return (rc, "unparsable time 'nonsense'" in out, rc_blank, rc_s, "unparsable time 'nonsense'" in out_s)
+    check_case("a blank Start or End does not silence the other: an unparsable one is refused (rc 1)",
+               safe(c21), (1, True, 0, 1, True))
+
+    # 22 — r1 CL-H1: an End before its Start is refused even when the months straddle the reading date (no
+    # year-roll turns it into a year-long run), and an End later than a day after now is refused.
+    def c22():
+        w = world()
+        jan = dt.datetime(2032, 1, 2, 9, 0)
+        rc_swap, out_swap = _run(line("swapped", "zzz9", "01-01 00:10", "12-31 23:50"), world=w, now=jan)
+        jun = dt.datetime(2031, 6, 15, 9, 0)
+        rc_fut, out_fut = _run(line("future", "zzz9", "06-01 10:00", "07-01 10:00"), world=w, now=jun)
+        return (rc_swap, "(swapped): End '12-31 23:50'" in out_swap and "527" not in out_swap,
+                rc_fut, "(future)" in out_fut and "later than a day after now" in out_fut)
+    check_case("an End before its Start across the year, or an End in the future, is refused (rc 1)",
+               safe(c22), (1, True, 1, True))
+
+    # 23 — r1 CL-L1: one bad typed time is ONE refusal, not two.
+    def c23():
+        w = world()
+        _, out = _run(line("backwards", "zzz9", "06-01 10:30", "06-01 10:00"), world=w)
+        return out.count("REFUSED:"), "1 refusals; rc 1" in out
+    check_case("one bad typed time is refused once", safe(c23), (1, True))
+
+    # 24 — r1 X-M4: a transcript whose last timestamp precedes its first is refused, never a negative measure.
+    def c24():
+        w = world()
+        _transcript(w / "projects", SID, "rev", ["2031-06-01T10:05:00Z", "2031-06-01T10:00:00Z"], "r")
+        rc, out = _run(line("reversed", "rev"), world=w)
+        return rc, _any_measured(out), "(reversed): transcript" in out and "ends before it starts" in out
+    check_case("a transcript whose last timestamp precedes its first is refused (rc 1), not measured",
+               safe(c24), (1, False, True))
+
+    # 25 — r1 CL-L4: a transcript timestamp that does not parse (or carries no zone) is a refusal naming the run,
+    # not a traceback; a `02-29` typed time read in a non-leap year resolves to the last leap year.
+    def c25():
+        w = world()
+        _transcript(w / "projects", SID, "bad", ["not-a-time", "2031-06-01T10:00:00Z"], "b")
+        _transcript(w / "projects", SID, "naive", ["2031-06-01T10:00:00", "2031-06-01T10:05:00"], "n")
+        rc, out = _run(line("garbled", "bad"), world=w)
+        rc_n, out_n = _run(line("zoneless", "naive"), world=w)
+        rc_leap, out_leap = _run(line("leap", "zzz9", "02-29 10:00", "02-29 10:30"), world=w)
+        return (rc, "(garbled): transcript agent-bad has an unparsable timestamp" in out, _any_measured(out),
+                rc_n, "(zoneless): transcript agent-naive has an unparsable timestamp" in out_n,
+                rc_leap, "reconstructed    30.0 min" in out_leap)
+    check_case("an unparsable transcript timestamp is a named refusal; 02-29 resolves to a leap year",
+               safe(c25), (1, True, False, 1, True, 0, True))
+
+    # 26 — r1 CL-M5: with no line carrying both typed times there is no window, and the listing says it did NOT
+    # run — never `0`, which reads as "looked, found none".
+    def c26():
+        w = world()
+        p = w / "projects"
+        _transcript(p, SID, "m26", ["2031-06-01T10:00:00Z", "2031-06-01T11:00:00Z"], "m")
+        _transcript(p, SID, "stray", ["2031-06-01T10:30:00Z", "2031-06-01T10:40:00Z"], "s")
+        rc, out = _run(line("untimed", "m26", "", ""), world=w, sessions_line=f"`{SID}`")
+        return rc, "listing NOT RUN" in out, "(a listing, not a check): 0" in out
+    check_case("with no typed window the unlisted listing says NOT RUN, never 0", safe(c26), (0, True, False))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

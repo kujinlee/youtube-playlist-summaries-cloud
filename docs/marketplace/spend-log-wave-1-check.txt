@@ -1,7 +1,8 @@
 # The spend-log checker over wave 1 — the dry run of plan Task 4 (docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md)
 #
 # Taken 2026-12-09 17:42 local, on branch explain-w2-spend-checker (stacked on explain-w2-pt at 9f4d7278), on the
-# owner's machine, where the transcripts are. The command, whose whole output follows below the blank line:
+# owner's machine, where the transcripts are; re-run after the round-1 fold of the checker, and the output below
+# was byte-identical. The command, whose whole output follows below the blank line:
 #
 #   python3 scripts/check-spend-log.py --wave "Wave 1 (explain plugin)" --legacy-columns --no-descriptions \
 #     --sessions ca92d502-e60f-45ae-8940-518395e3c285 \
@@ -15,17 +16,29 @@
 #     record must. Rows are keyed by the Task cell; wave 1's two rows are sums of them:
 #       Cuts A and D (tasks 2–5):          164.2 + 176.4 + 87.2 + 153.3                 = 581.1 min (log: 579)
 #       Wave 1 component work (1, 6–12):  205.0 + 65.7 + 168.8 + 360.0 + 58.7 + 12.0  = 870.2 min (log: 871)
-#     The differences are the log's truncation to the minute; the checker reads seconds.
+#     The differences come from two sources of time, not truncation: the log's Minutes are its typed,
+#     minute-rounded clock times, while a measured line here is its transcript's first-to-last timestamp in
+#     seconds. No line differs from the log's Minutes by a minute or more (r1 CL-L2: within 0.95 min each).
 #   * Of 68 lines: 44 measured (39 by legacy prefix, 5 by exact id), 24 reconstructed — 21 Codex, the 2 coordinator
-#     lines (they cite no record), and 1 agent whose transcript is no longer in the folder (areview-673-r4-62151).
+#     lines (they cite no record), and 1 agent line whose cite has a TYPO: the log's Source cell reads
+#     `agent-areview-673-r4-62151`, but the run is `agent-areview-673-r4-6215cc1610905491` (…6215c…, not …62151).
+#     Its transcript IS in the folder — it is in the unlisted listing below, 12-01 23:48Z → 23:49Z, which is the
+#     line's typed 15:48 → 15:49 in the log's UTC−8 — so the line is reconstructed because of the typo, not because
+#     the transcript aged out (r1 CL-M1).
 #   * --no-descriptions: the .meta.json descriptions are withheld, because no text of a transcript is committed to
 #     this repository. Run without the flag on the owner's machine to see them.
-#   * The unlisted listing (18 runs) is an audit aid, never a check: most of it is other work of the same session.
+#   * The unlisted listing (18 runs) is an audit aid, never a check: most of it is other work of the same session,
+#     and at least one entry (agent-areview-673-r4-6215cc1610905491, above) is a wave-1 run the log mis-cites.
 #   * The coordinator row is an ESTIMATE under the plan's attribution rule (tool calls naming a wave-1 slice branch
-#     or worktree path; spans of records under 5 minutes apart, summed). It is never added to a ratio. Whether 127
-#     minutes is credible is a judgement this file does not make: it counts only the minutes in which the
-#     coordinator issued tool calls naming a wave-1 worktree, so it omits reading and thinking between them, and a
-#     command naming a wave-1 worktree for another thread's sake would be counted.
+#     or worktree path; spans of records under 5 minutes apart, summed). It is never added to a ratio.
+#     VERDICT (r1 CL-M4): the 127 minutes are NOT credible as wave 1's coordinator time, because the rule as written
+#     is not bounded by the wave's window. Of the 222 attributed tool calls (11-30 07:31Z to 12-02 08:53Z), 22 fall
+#     outside the window of the log's typed times (11-30 07:33Z to 12-02 07:07Z): 3 before its first Start, 19
+#     after its last End. Restricted to that window, the same rule gives 111 minutes over 200 calls — recomputed by
+#     the builder with the checker's own span rule, NOT printed by the checker. 111 is credible as an ESTIMATE, and a
+#     low one: it counts only minutes in which the coordinator issued tool calls naming a wave-1 worktree, so it omits
+#     reading and thinking between them; a command naming a wave-1 worktree for another thread's sake would be
+#     counted. So the rule stands (plan decision 8), but its figure is quoted bounded by the window.
 
 spend log `## Wave 1 (explain plugin)`: 68 run lines (legacy columns)
   measured         80.7 min  [task 2]  Task 2 build  ← transcript (legacy prefix of `aw1-task2-build-bdd028e68b7ebc0d`) ca92d502-e60f-45ae-8940-518395e3c285/agent-aw1-task2-build-bdd028e68b7ebc0d — (description withheld: --no-descriptions)

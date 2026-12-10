@@ -2850,7 +2850,11 @@ EXPECTED_MUTATIONS = {
     "scripts/check-regen-features-hook.py": 5,
     # ⟳ 2026-12-09 explain wave 2, plan Task 4: pinned in the commit that creates it (8) — one refusal removed each for
     # behaviours 5, 6, 7, 8, 9 (no run line; absent section) and 12, and the unlisted listing made to change the rc (11).
-    "scripts/check-spend-log.py": 8,
+    # ⟳ 2026-12-09 its round-1 fold: 19 (8 + 11) — one each for a malformed row skipped, a duplicate keyed by cite
+    # text, prefix matching outside --legacy-columns, a blank typed time silencing the other, a future End, a time
+    # refused twice, a reversed transcript, an unparsable transcript timestamp, 02-29, the NOT RUN listing, and the
+    # coordinator estimate counting a text message.
+    "scripts/check-spend-log.py": 19,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

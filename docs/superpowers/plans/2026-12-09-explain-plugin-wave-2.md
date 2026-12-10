@@ -948,7 +948,10 @@ Each is this plan's choice and can be overturned in Phase 2 review.
 7. **The spend-log checker is `scripts/check-spend-log.py --wave <section title>`**, and the run table gains a
    `Cites` and a `Row` column. *Structural for the log's shape; the name is transitional.*
 8. **The coordinator-time attribution rule** (tool calls naming the wave's branches or worktrees, 5-minute
-   joins). *Transitional:* the dry run of Task 4 may replace it with "not recorded".
+   joins). *Transitional:* the dry run of Task 4 may replace it with "not recorded". ⟳ Task 4 r1 (CL-M4): the
+   dry run KEEPS the rule, with a bound — wave 1's 127 attributed minutes include 22 tool calls outside the wave's
+   typed window; within it the rule gives 111, an estimate quoted bounded by the window
+   (`docs/marketplace/spend-log-wave-1-check.txt`). The checker itself does not bound it.
 9. **With no data file the page shows rows only** — no group or dependency section. *Structural.*
 10. **The hook asks the generator for the page path** (`--print-out`) rather than re-deriving the rule in
     shell. *Structural:* one rule, one place.
@@ -958,6 +961,12 @@ Each is this plan's choice and can be overturned in Phase 2 review.
     what done item 3 claims.*
 13. **Backlog #789 lands before the rename; backlog #790 before both.** *Transitional (ordering).*
 14. **`_kill` signals only a pid the instrument started** (backlog #789 left it to be decided). *Structural.*
+15. **The spend-log checker takes `--no-descriptions`** (Task 4; r1 CL-L5), which the spec does not name: spec §7
+    items 3–4 print each cited run's `.meta.json` description "so a reader can see what the cited run was", and
+    item 5 commits the whole output. A COMMITTED run withholds the descriptions (a `WITHHELD` marker in their
+    place), because transcripts are private to the machine that ran the work and no text of theirs enters the
+    repository; ids, times and the log's own run names still print. Run without the flag on that machine to see
+    them. *Structural:* it fixes what a committed check can show a reader.
 
 ## Self-review notes
 

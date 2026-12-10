@@ -15,8 +15,8 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "    errors = duplicates(runs) + [e for g in graded for e in g.errors]",
-        "    errors = [e for g in graded for e in g.errors]"
+        "    errors = malformed + duplicates(graded) + [e for g in graded for e in g.errors]",
+        "    errors = malformed + [e for g in graded for e in g.errors]"
       ]
     ],
     "expect": "two lines citing one id are refused (rc 1)"
@@ -48,7 +48,7 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "    if not runs:\n        print(f\"CANNOT RUN: `## {section}` holds no run line",
+        "    if not runs and not malformed:\n        print(f\"CANNOT RUN: `## {section}` holds no run line",
         "    if False:\n        print(f\"CANNOT RUN: `## {section}` holds no run line"
       ]
     ],
@@ -86,5 +86,126 @@
       ]
     ],
     "expect": "an End before its Start, or an unparsable time, is refused (rc 1) naming the line"
+  },
+  {
+    "name": "r1 X-H1/CL-H2: a run-table row with the wrong number of cells is skipped, not refused",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "            if malformed is not None:\n",
+        "            if False:\n"
+      ]
+    ],
+    "expect": "a run-table row with the wrong number of cells is refused (rc 1) naming its line, never skipped"
+  },
+  {
+    "name": "r1 X-H2/CL-M3: duplicates compare the cite text, so two prefixes of one transcript both count",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        key = g.record or r.cite\n",
+        "        key = r.cite\n"
+      ]
+    ],
+    "expect": "two cites resolving to one record are refused as a duplicate (rc 1)"
+  },
+  {
+    "name": "r1 CL-M2: a cite is resolved by prefix outside --legacy-columns",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if not paths and legacy:\n",
+        "    if not paths:\n"
+      ]
+    ],
+    "expect": "outside --legacy-columns a cite that only begins a transcript id is NOT measured from it"
+  },
+  {
+    "name": "r1 X-M3: a blank Start or End silences the other (neither is parsed)",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    faults, a, end = [], None, None\n",
+        "    if _blank(run.start) or _blank(run.end):\n        return None\n    faults, a, end = [], None, None\n"
+      ]
+    ],
+    "expect": "a blank Start or End does not silence the other: an unparsable one is refused (rc 1)"
+  },
+  {
+    "name": "r1 CL-H1: an End later than a day after now is accepted",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if b > now + dt.timedelta(days=1):\n        raise ValueError(f\"End {run.end!r} is later",
+        "    if False:\n        raise ValueError(f\"End {run.end!r} is later"
+      ]
+    ],
+    "expect": "an End before its Start across the year, or an End in the future, is refused (rc 1)"
+  },
+  {
+    "name": "r1 CL-L1: one bad typed time is refused twice",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        if typed_bad:\n            return Graded(run, \"reconstructed\", None, why, errors=errors)\n",
+        "        if typed_bad:\n            return Graded(run, \"reconstructed\", None, why, errors=errors + errors[-1:])\n"
+      ]
+    ],
+    "expect": "one bad typed time is refused once"
+  },
+  {
+    "name": "r1 X-M4: a transcript whose last timestamp precedes its first is measured (negative minutes)",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "        if span[1] < span[0]:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": "a transcript whose last timestamp precedes its first is refused (rc 1), not measured"
+  },
+  {
+    "name": "r1 CL-L4: an unparsable transcript timestamp is graded over without a refusal",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "            errors.append(f\"{where}: transcript agent-{rid} has an {e}\")\n",
+        "            pass\n"
+      ]
+    ],
+    "expect": "an unparsable transcript timestamp is a named refusal; 02-29 resolves to a leap year"
+  },
+  {
+    "name": "r1 CL-L4: a 02-29 typed time is read only in this year or the last, so a non-leap reading refuses it",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    for year in range(now.year, now.year - 9, -1):\n",
+        "    for year in range(now.year, now.year - 2, -1):\n"
+      ]
+    ],
+    "expect": "an unparsable transcript timestamp is a named refusal; 02-29 resolves to a leap year"
+  },
+  {
+    "name": "r1 CL-M5: with no typed window the unlisted listing reports 0 instead of NOT RUN",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "    if win is None:\n        return None\n",
+        "    if win is None:\n        return []\n"
+      ]
+    ],
+    "expect": "with no typed window the unlisted listing says NOT RUN, never 0"
+  },
+  {
+    "name": "r1 CL-L3: the coordinator estimate counts a text message naming a needle, not only tool calls",
+    "file": "scripts/check-spend-log.py",
+    "edits": [
+      [
+        "            calls = [json.dumps(c.get(\"input\"), ensure_ascii=False) for c in content\n                     if isinstance(c, dict) and c.get(\"type\") == \"tool_use\"]",
+        "            calls = [json.dumps(c, ensure_ascii=False) for c in content\n                     if isinstance(c, dict)]"
+      ]
+    ],
+    "expect": "the coordinator estimate sums spans of needle-naming tool calls under 5 minutes apart"
   }
 ]
