@@ -45,7 +45,12 @@ A type declared only inside `<template>`, `<noscript>` or `<svg>`, or on a meta 
 accepted, though a browser may read no such declaration (round 1, CL1-L1, declined: no page builder here writes
 that). SECTIONS knows a section by its tag and class alone: the same content under another element or class, drawn
 by a script, or in a document the page embeds (an iframe's `srcdoc`, a `data:` address) is not seen. Pages are read as
-UTF-8: a tag spelled through another declared charset's escapes (ISO-2022-JP) is not seen.
+UTF-8: a tag spelled through another declared charset's escapes (ISO-2022-JP), or a page a browser takes for UTF-16, is not seen.
+SECTIONS is for a section copied or drawn by mistake: the pages come from our own builders and agents, and a page
+built to hide one is out of scope (architecture review 2026-12-10).
+`==` anywhere in a section tag, a quoted value or a script's string included, is CANNOT RUN for the whole gate, though
+a browser reads it (round 3, CL3-L1): looking only outside quotes lets a marked section pass on Python 3.12.9.
+Thousands of `<section` that share one `>` take time that grows with the square of their number (CL3-L2).
 A DELIBERATE FALSE RED: such a tag written unescaped where a browser shows no section (a comment, a script, a
 `<textarea>`, a `<template>`, an attribute's value) is refused too. What surrounds a tag is not asked, because
 html.parser and a browser disagree about it (round 2, X2-H1, X2-M1). Escaped (`&lt;section`) it passes.
@@ -278,7 +283,8 @@ def literal_sections(text: str, what: str) -> "list[tuple[str, dict]]":
         read = _tags(reader.events)
         if not read or "==" in reader.get_starttag_text():
             line = text.count("\n", 0, m.start()) + 1
-            raise CannotRun(f"{what}, line {line}: a <section> tag that never ends, or holds '==', cannot be read")
+            raise CannotRun(f"{what}, line {line}: a <section> tag that never ends, or holds '==', cannot be read "
+                            "(in a value write = as &#61;; in a script's string write < as \\x3c)")
         out += read
     return out
 
