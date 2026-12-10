@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Assemble, judge and land a BATCH of ready pull requests under ONE full mutation sweep (backlog #534).
 
-    python3 scripts/batch-ci.py                          # = `plan`: assemble locally, print, push nothing
+    python3 scripts/batch-ci.py                          # = `plan`: assemble, print, push nothing
     python3 scripts/batch-ci.py plan [--exclude 12,40]   # leave PRs out (an ejected culprit, a bisection)
     python3 scripts/batch-ci.py plan --push              # push batch/<UTC yyyymmdd-hhmm>: CI runs the FULL sweep
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 228 cases
+    python3 scripts/batch-ci.py --self-test              # 226 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -15,7 +15,7 @@ WHY THIS EXISTS. A pull request's CI sweeps only the manifests its diff selects 
 defect that only ANOTHER manifest's suite catches is seen only by a full sweep, which ran only after merge, on
 master. This runs the full sweep BEFORE the merges, once for many PRs: the owner's design of 2026-11-06 18:20.
 
-  1. `plan` starts at origin/master and merges each READY PR head into `batch/<UTC yyyymmdd-hhmm>` one by one,
+  1. `plan` starts at origin/master and merges each READY PR head one by one, in a temporary worktree on no branch,
      PR number ascending — except that a PR whose READY rests on exact-tree loosening answers (backlog #508,
      `answer_records`) goes first and is admitted only if it merges with NO conflict (see THE LANDING REFRESH). READY = open, not a draft, its own CI green (`select`), AND `check-merge-ready.py --pr N`,
      run at the PR's head, admits it (`merge_ready_admits`): READY, or NOT READY only because it conflicts with
@@ -24,8 +24,9 @@ master. This runs the full sweep BEFORE the merges, once for many PRs: the owner
      added rows, entries and records whole; a conflict anywhere else EJECTS that PR (its merge is aborted, the
      reason printed, the rest go on). Every merge step, clean or resolved, must then pass `postcondition`, a
      WHOLE-FILE check of each union file both sides changed; a violation EJECTS the PR too (batch-ci r3).
-  2. `--push` pushes the branch. Its `push: batch/**` triggers run CI (the FULL sweep plus the ordinary suite, with
-     fail-fast shards: a batch needs a verdict, not an inventory) and Schema gates.
+  2. `--push` pushes the result to GitHub as `batch/<UTC yyyymmdd-hhmm>`, a branch that is never made here. Its
+     `push: batch/**` triggers run CI (the FULL sweep plus the ordinary suite, with fail-fast shards: a batch needs a
+     verdict, not an inventory) and Schema gates.
   3. `status` reads the LATEST run of each workflow at the tip. RED only when a job in it FAILED; cancelled,
      skipped, stale or still running is NO VERDICT (re-run, never eject), and so is a FIRST red whose log names
      no failing mutation or control (`first_red`: re-run the failed jobs once). On red, the ONE member whose diff
@@ -940,28 +941,6 @@ def _drop_worktree(run, root, wt: Path) -> None:
     shutil.rmtree(wt.parent, ignore_errors=True)
 
 
-def _drop_branch(run, root, out, branch: str, made: str) -> None:
-    """Delete the local `branch` only while it still points at `made`, the last commit THIS run put there: git compares
-    and deletes in one step, so a commit another session added is never lost (batch-ci LOWs r1, X1-H1). `update-ref`
-    ignores checkouts, so one checked out in any worktree is kept first. A branch that is kept is said in one line.
-    Nothing raises from here: the callers are reporting another failure, and that one stands.
-    ⚠ BOUND: the checkout look is a separate step. A worktree that checks the branch out between the look and the delete
-    is left on a branch with no commit; the commit it checked out is this run's own, never that session's. A worktree
-    part-way through a rebase of the branch is on no branch, so it does not count as a checkout."""
-    ref = f"refs/heads/{branch}"
-    try:
-        where = _git(run, root, "for-each-ref", "--format=%(worktreepath)", ref)    # one line if it exists, else none
-        if not where:
-            return                                  # never made, or already gone
-        if not where.strip():
-            _git(run, root, "update-ref", "-d", ref, made)
-            return
-        why = f"it is checked out at {where.strip()}"
-    except Exception as exc:                        # not deleted, and said below; the caller's own failure stands
-        why = " ".join(str(exc).split())
-    out(f"kept the local branch {branch}: {why}")
-
-
 def _merge_ready(run, root, n: int, head: str, conflict_ok: bool) -> tuple[bool, str]:
     """`check-merge-ready.py --pr n` run AT `head` (a temporary worktree), read by `merge_ready_admits`.
 
@@ -1003,8 +982,6 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
         f"+refs/pull/{p['number']}/head:refs/remotes/origin/batch-ci/pr/{p['number']}" for p in ready]
     _git(run, root, "fetch", "-q", "origin", *specs)
     base = _git(run, root, "rev-parse", REMOTE_BASE).strip()
-    if run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], root).returncode == 0:
-        raise CannotRun(f"the branch {branch} already exists here; wait a minute or delete it")
     # ⛔ R2-F3: a member whose READY rests on exact-tree answers can never take a landing refresh, so it must merge
     # with NO conflict at its step. Such members go FIRST (number order among them): the first lands onto the very
     # master it was reviewed against, so every batch lands at least one of them — none waits for ever.
@@ -1013,12 +990,11 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
     bound = {n: _answer_bound(run, root, base, h) for n, h in fetched.items()}
     ready = sorted(ready, key=lambda p: (not bound[p["number"]], p["number"]))
     members, ejected, held = [], [], []
-    done, wt = False, None
-    made = base                                     # the last commit THIS run put on the branch, for `_drop_branch`;
-    try:                                            # never read back from the branch, which another session can move
-        # ⟳ batch-ci r3 (R3-F3): created INSIDE the clean-up, because git can create the branch and then fail the
-        # checkout.
-        wt = _worktree(run, root, "-b", branch, base)
+    # ⛔ batch-ci LOWs r2: NO local batch branch is made, so there is none to clean up and none another session can move.
+    # `made` is this run's own commit: the id `commit-tree` printed for it, never read back from a ref.
+    made = base
+    wt = _worktree(run, root, "--detach", base)
+    try:
         for p in ready:
             n, head = p["number"], p["headRefOid"]
             got = fetched[n]
@@ -1037,21 +1013,22 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
             if why:
                 ejected.append((n, why))
                 continue
-            _git(run, wt, "commit", "-q", "-m", merge_message(n, head))
-            made = _git(run, wt, "rev-parse", "HEAD").strip()
+            _git(run, wt, "rev-parse", "--verify", "MERGE_HEAD")    # none = nothing merged: CANNOT RUN, no empty member
+            tree = _git(run, wt, "write-tree").strip()
+            new = _git(run, wt, "commit-tree", tree, "-p", made, "-p", head, "-m", merge_message(n, head)).strip()
+            # ⛔ X2-H1: moves HEAD only if it is still `made`: the merge above was onto HEAD, so a HEAD that someone else
+            # moved is CANNOT RUN. ⚠ BOUND: someone editing this worktree's FILES or index mid-merge is not seen.
+            _git(run, wt, "update-ref", "--no-deref", "HEAD", new, made)
+            _git(run, wt, "merge", "--quit")
+            made = new
             members.append((n, head))
-        done = True
     finally:
-        if wt is not None:
-            _drop_worktree(run, root, wt)
-        if not done:                                # R2-F5: a run that stopped part-way leaves no branch behind,
-            _drop_branch(run, root, out, branch, made)  # so a re-run in the same minute is not refused
+        _drop_worktree(run, root, wt)
     for n, why in held:
         out(f"  skip   PR #{n}: not admitted by check-merge-ready — {why}")
     for n, why in ejected:
         out(f"  EJECTED PR #{n}: {why}")
     if not members:
-        _drop_branch(run, root, out, branch, made)
         out("nothing to batch: every ready pull request was ejected")
         return 0
     tip = made
@@ -1059,29 +1036,26 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
     for n, head in members:
         out(f"  member PR #{n} at {head}")
     if not push:
-        out(f"DRY RUN — nothing pushed. Re-run with --push (or `git push origin {branch}`) for the full sweep.")
+        out(f"DRY RUN — nothing pushed, and no branch {branch} was made, here or on GitHub: the batch is commit {tip}. "
+            f"For the full sweep, re-run with --push, which assembles it again and asks for CI room first.")
         return 0
-    undecided = None
-    try:
-        admitted, rid = _ask(run, root, out, "batch", "--branch", branch, "--sha", tip, "--holder", "batch-ci")
-    except CannotRun as exc:
-        admitted, undecided = False, exc
-    if not admitted:                                # a refused or undecided push leaves no branch behind, so a
-        _drop_branch(run, root, out, branch, tip)   # re-run in the same minute is not refused
-        if undecided is not None:
-            raise undecided
+    admitted, rid = _ask(run, root, out, "batch", "--branch", branch, "--sha", tip, "--holder", "batch-ci")
+    if not admitted:
         return 1
-    left = False
     try:
-        _git(run, root, "push", "-q", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
-        left = True
-    finally:                                        # R1-CL-M1, R3-CL-L1: a push that never left holds no start, so
-        if rid and not left:                        # the reservation goes now, not at its expiry (a CANNOT RUN, a
-            _settle(run, root, out, "--release", rid)   # crash or a Ctrl-C alike); the failure stands
-        if not left:                                # backlog #837: nor is the local branch kept.
-            # ⚠ BOUND (r1 X1-L1): a push that reached GitHub but was REPORTED as failed lands here too. Nothing is
-            # lost: GitHub holds the same commit, and `status` and `land` read the batch from there.
-            _drop_branch(run, root, out, branch, tip)
+        # ⛔ X2-M1: the id the gate was asked about, never a name. The lease with an EMPTY value means "only if GitHub has
+        # no such branch": without it, git would move an existing batch branch that `tip` fast-forwards.
+        # ⚠ BOUND: no ref holds `tip` now. git keeps such a commit for two weeks by default; a `git gc --prune=now` in
+        # these seconds makes this push fail, never send something else.
+        _git(run, root, "push", "-q", f"--force-with-lease=refs/heads/{branch}:", "origin", f"{tip}:refs/heads/{branch}")
+    except BaseException:                           # R1-CL-M1, R3-CL-L1: a push that never left holds no start, so the
+        if rid:                                     # reservation goes now, not at its expiry (a CANNOT RUN, a crash or
+            try:                                    # a Ctrl-C alike). ⚠ BOUND (r1 X1-L1): so does that of a push which
+                _settle(run, root, out, "--release", rid)   # reached GitHub but was REPORTED as failed.
+            except Exception as exc:                # X2-M2: said, and the push's own failure stands
+                out(f"⚠ CI capacity: --release {rid} raised {type(exc).__name__}: {' '.join(str(exc).split())}. The "
+                    f"reservation ends at its expiry.")
+        raise
     out(f"pushed {branch}: CI runs the FULL sweep. Then: python3 scripts/batch-ci.py status {branch}")
     return 0
 
@@ -2264,8 +2238,17 @@ def _e2e_body(case, td: Path) -> None:
     gate_calls: list = []
     order: list = []
 
+    touched: list = []                              # every argv of this script that changed a LOCAL batch ref
+
+    def local_batches():
+        """{name: content} of every local `batch/` ref, read from its file, so a symbolic ref reads `ref: …`."""
+        d = root / ".git" / "refs" / "heads" / "batch"
+        return {p.name: p.read_text().strip() for p in d.iterdir()} if d.is_dir() else {}
+
     def fake_gate(cmd):
         gate_calls.append(cmd)
+        if hooks.get("release_crash") and cmd[2] == "--release":
+            raise OSError("the gate vanished\n(a fake release crash)")
         if gate["real"] is not None:
             return gate["real"](cmd)
         if cmd[2] != "--ask":
@@ -2282,10 +2265,17 @@ def _e2e_body(case, td: Path) -> None:
         order.append(list(cmd))
         if hooks.get("at_push") and cmd[:2] == ["git", "push"]:
             hooks["at_push"]()                      # backlog #836: what the REAL gate holds as the push goes out
-        if hooks.get("at_drop") and cmd[:3] == ["git", "worktree", "remove"] and _fx(cmd[-1], "branch", "--show-current"):
-            hooks["at_drop"]()                      # r1 X1-H1: plan's own worktree (the one on the batch branch) goes
-        if hooks.get("no_look") and cmd[:2] == ["git", "for-each-ref"]:
-            raise OSError("git vanished (a fake clean-up crash)")
+        was = local_batches()                       # before and after EACH command: made-then-deleted is seen too
+        r = act(cmd, cwd)
+        if local_batches() != was:
+            touched.append(cmd[:4])
+        for when, argvs in (("at_commit", (["git", "commit"], ["git", "commit-tree"])),
+                            ("at_advanced", (["git", "merge", "--quit"],))):
+            if hooks.get(when) and any(cmd[:len(a_)] == a_ for a_ in argvs):
+                hooks.pop(when)(cwd)                # another session acts just after that command, once
+        return r
+
+    def act(cmd, cwd):
         if cmd[0] == "python3" and cmd[1].endswith(GATE):
             return fake_gate(cmd)
         if cmd[0] == "gh":
@@ -2293,19 +2283,10 @@ def _e2e_body(case, td: Path) -> None:
         if cmd[0] == "python3" and cmd[1].endswith(MERGE_READY):
             return gh.merge_ready(cmd, cwd)
         if hooks.get("push_crash") and cmd[:2] == ["git", "push"]:
-            raise OSError("git vanished (a fake push crash)")   # R3-CL-L1: an error that is NOT CannotRun
+            raise hooks["push_crash"]               # R3-CL-L1: an error that is NOT CannotRun, or a Ctrl-C
         if hooks.get("push_fails") and cmd[:2] == ["git", "push"]:
             return subprocess.CompletedProcess(cmd, 1, "", "fatal: the remote hung up (a fake push failure)")
-        if hooks.get("wt_none") and cmd[:3] == ["git", "worktree", "add"] and "-b" in cmd:
-            return subprocess.CompletedProcess(cmd, 128, "", "fatal: disk full (a fake worktree failure)")
-        if hooks.get("wt_half") and cmd[:3] == ["git", "worktree", "add"] and "-b" in cmd:
-            # R3-F3: git CREATES the branch and then fails the checkout (Codex: a failing required smudge filter)
-            b_ = cmd[cmd.index("-b") + 1]
-            subprocess.run(["git", "branch", b_, cmd[-1]], capture_output=True, cwd=str(cwd or root))
-            return subprocess.CompletedProcess(cmd, 128, "", "fatal: smudge filter failed")
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(cwd or root))
-        if hooks.get("at_look") and cmd[:2] == ["git", "for-each-ref"]:
-            hooks["at_look"]()                      # r1 X1-H1: after the clean-up looked, before it deletes
         if hooks.get("bad_refresh") and cmd[:2] == ["git", "write-tree"] and r.returncode == 0:
             r = subprocess.CompletedProcess(cmd, 0, _plus_file(cwd, r.stdout.strip(), "bogus.txt") + "\n", "")
         return r
@@ -2332,25 +2313,27 @@ def _e2e_body(case, td: Path) -> None:
     pauses: list = []
     globals()["_pause"] = pauses.append             # restored by `_e2e`; the bound is asserted, not waited out
 
+    def theirs(b_, symbolic=False):
+        """ANOTHER session's local ref of the batch's own name: a branch, or a symbolic ref to a branch of theirs."""
+        c = _fx(root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "another session's")
+        _fx(root, "update-ref", "refs/heads/batch/aimed-at" if symbolic else f"refs/heads/{b_}", c)
+        if symbolic:
+            _fx(root, "symbolic-ref", f"refs/heads/{b_}", "refs/heads/batch/aimed-at")
+        return c
+    # The plans at these minutes before `now` (part-way, dry run, refused, gate cannot run, sent, failed, crashed) each
+    # run while another session holds a local branch of the batch's own name; the case is below, after the last of them
+    for m_ in (2, 7, 8, 9, 11, 16, 18):
+        theirs(batch_name(now - dt.timedelta(minutes=m_)))
+    planted = local_batches()
+
     def _boom(n):
         raise CannotRun("a worktree could not be made")
     gh.on_ready = _boom
     rc = go("plan", at=now - dt.timedelta(minutes=2))
     gh.on_ready = None
+    case("R2-F5: a plan that stops part-way is CANNOT RUN (rc 2), naming why", (rc, "could not be made" in text()),
+         (2, True))
     gh.ready_calls.clear()
-    case("⛔ R2-F5: a plan that stops part-way (CANNOT RUN, rc 2) deletes its local batch branch, so a re-run in the "
-         "same minute is not refused", (rc, _fx(root, "branch", "--list", "batch/20261106-1818")), (2, ""))
-    hooks["wt_half"] = True
-    rc = go("plan", at=now - dt.timedelta(minutes=3))
-    hooks["wt_half"] = False
-    case("⛔ R3-F3: a worktree creation that made the branch and then FAILED (CANNOT RUN, rc 2) deletes that branch "
-         "too, so a re-run in the same minute is not refused",
-         (rc, _fx(root, "branch", "--list", "batch/20261106-1817")), (2, ""))
-    gh.ready_calls.clear()
-    _fx(root, "branch", "batch/20261106-1819", "HEAD")
-    rc = go("plan", "--push", at=now - dt.timedelta(minutes=1))
-    case("R1-F7: plan refuses a batch name that already exists here (rc 2), naming why",
-         (rc, "already exists here" in text()), (2, True))
     # ── backlog #811 Task 7: the CI capacity gate, asked by this script for itself ──
     mark = len(order)
     rc = go("plan", at=now - dt.timedelta(minutes=7))
@@ -2362,24 +2345,21 @@ def _e2e_body(case, td: Path) -> None:
     case("T7 row 2: a refused batch push pushes nothing: rc 1, the output ends in a STOP carrying the gate's words",
          (rc, lines[-1].startswith("STOP — CI capacity:"), "PR #9's" in lines[-1], pushes(order[mark:])),
          (1, True, True, []))
-    case("T7: a refused batch push leaves no local branch, so a re-run in the same minute is not refused",
-         _fx(root, "branch", "--list", "batch/20261106-1812"), "")
     # R4 CI (PR #706 shard 1): the failing gate also prints an id-shaped line, so an rc 2 that fell through to the
     # id check would ADMIT and push; without it the no-id rule raised CANNOT RUN anyway and the case could not fail
     gate["rc"], gate["say"] = 2, f"CI capacity: NOT RUN — gh exited 1\n{'d' * 16}\n"
     mark = len(order)
     rc = go("plan", "--push", at=now - dt.timedelta(minutes=9))
-    case("T7 row 8: a gate that cannot run is CANNOT RUN (rc 2): nothing pushed, and no local branch left",
-         (rc, "CANNOT RUN" in text(), "Treat this as NOT RUN" in text(), pushes(order[mark:]),
-          _fx(root, "branch", "--list", "batch/20261106-1811")), (2, True, True, [], ""))
+    case("T7 row 8: a gate that cannot run is CANNOT RUN (rc 2): nothing pushed",
+         (rc, "CANNOT RUN" in text(), "Treat this as NOT RUN" in text(), pushes(order[mark:])), (2, True, True, []))
     # ── T7 round-1 fold: what an answer from the gate MEANS (R1-CX-M1 = R1-CL-M2, R1-CL-L1, L2, L4, R1-CL-M1) ──
     gate["rc"], gate["say"] = 0, "CI capacity: light runs: none\n"
     mark = len(order)
     rc = go("plan", "--push", at=now - dt.timedelta(minutes=12))
     case("T7 fold R1-CX-M1: an admit (rc 0) that prints no reservation id and no override line is CANNOT RUN (rc 2): "
-         "nothing pushed, nothing released, no local branch left",
-         (rc, "printed 0 reservation ids" in text(), pushes(order[mark:]), gated(order[mark:], "--release"),
-          _fx(root, "branch", "--list", "batch/20261106-1808")), (2, True, [], [], ""))
+         "nothing pushed, nothing released",
+         (rc, "printed 0 reservation ids" in text(), pushes(order[mark:]), gated(order[mark:], "--release")),
+         (2, True, [], []))
     gate["say"] = f"CI capacity: admitted\n{'a' * 16}\n{'b' * 16}\n"
     mark = len(order)
     rc = go("plan", "--push", at=now - dt.timedelta(minutes=13))
@@ -2408,7 +2388,7 @@ def _e2e_body(case, td: Path) -> None:
                               "merged."))
     gate["rc"], gate["say"] = 0, None
     hooks["push_fails"], next_id = True, f"{len(gate['ids']) + 1:016x}"   # the id this ask will print
-    mark, had = len(order), _fx(root, "branch", "--list", "batch/*")
+    mark = len(order)
     rc = go("plan", "--push", at=now - dt.timedelta(minutes=16))
     hooks.clear()
     case("T7 fold R1-CL-M1: a batch push that FAILS after an admit releases the id the ask printed, exactly once, and "
@@ -2416,11 +2396,7 @@ def _e2e_body(case, td: Path) -> None:
          (rc, "git push" in text() and "a fake push failure" in text(),
           [c[2:] for c in gated(order[mark:], "--release")], gated(order[mark:], "--bind")),
          (2, True, [["--release", next_id]], []))
-    case("backlog #837: a batch push that FAILS (CANNOT RUN) deletes the local branch this run made, and no other batch "
-         "branch", ("batch/20261106-1819" in had, _fx(root, "branch", "--list", "batch/*"), "kept the local" in text()),
-         (True, had, False))
-    had = _fx(root, "branch", "--list", "batch/*")
-    hooks["push_crash"], next_id = True, f"{len(gate['ids']) + 1:016x}"
+    hooks["push_crash"], next_id = OSError("git vanished (a fake push crash)"), f"{len(gate['ids']) + 1:016x}"
     mark = len(order)
     try:
         go("plan", "--push", at=now - dt.timedelta(minutes=18))
@@ -2432,75 +2408,101 @@ def _e2e_body(case, td: Path) -> None:
          "the ask printed exactly once, binds nothing, and the error propagates",
          (crashed, [c[2:] for c in gated(order[mark:], "--release")], gated(order[mark:], "--bind")),
          ("git vanished (a fake push crash)", [["--release", next_id]], []))
-    case("backlog #837: a batch push that RAISES a non-CannotRun error deletes the local branch this run made too",
-         _fx(root, "branch", "--list", "batch/*"), had)
-    gate["rc"] = 0
-    # ── batch-ci LOWs r1 (X1-H1, CL1-L3): a clean-up deletes the batch branch only while it is at the commit THIS run
-    # made and no worktree has it checked out. One member each, to keep them quick ──
+    # ── the redesign (batch-ci LOWs r2): `plan` makes no local branch. One member each, to keep them quick ──
 
-    def moved(b_):                                  # another session puts its own commit on the batch branch
-        c = _fx(root, "commit-tree", f"refs/heads/{b_}^{{tree}}", "-p", f"refs/heads/{b_}", "-m", "another session's")
-        _fx(root, "update-ref", f"refs/heads/{b_}", c)
-        return c
-
-    def checked_out(b_):                            # another session checks it out, and commits nothing
-        _fx(root, "worktree", "add", "-q", str(td / "theirs"), b_)
-        return _fx(root, "rev-parse", f"refs/heads/{b_}")
-
-    def raced(minutes, act, when, says, push=True, **faults):
-        """A `plan` during which another session does `act` at the moment `when`: (rc, the branch is still where `act`
-        left it, how many lines say it was kept, `says` was still printed). The branch is then removed."""
-        t = now - dt.timedelta(minutes=minutes)
-        b_, left = batch_name(t), []
-
-        def then(*_n):
-            if not left:
-                left.append(act(b_))
-            if faults.get("stop"):
-                raise CannotRun("a fake stop part-way")
-        hooks.update({when: then, **faults})
-        gh.on_ready = hooks.get("at_ready")
+    def short(minutes, *argv):
+        """(rc or what it raised, the argvs it ran, the batch's name) of a one-member `plan`; clears the hooks."""
+        t, mark_ = now - dt.timedelta(minutes=minutes), len(order)
         try:
-            rc_ = go("plan", "--exclude", "2,3,10", *(["--push"] if push else []), at=t)
-        except OSError as exc:                      # recorded, so the case names it rather than the harness
-            rc_ = f"raised {exc}"
-        finally:
-            hooks.clear()
-            gh.on_ready = None
-        there = _fx(root, "for-each-ref", "--format=%(objectname)", f"refs/heads/{b_}")
-        if (td / "theirs").exists():
-            _fx(root, "worktree", "remove", "--force", str(td / "theirs"))
-        if there:
-            _fx(root, "update-ref", "-d", f"refs/heads/{b_}")
-        return rc_, [there] == left, sum(x.startswith(f"kept the local branch {b_}: ") for x in lines), says in text()
+            rc_ = go("plan", "--exclude", "2,3,10", *argv, at=t)
+        except (OSError, KeyboardInterrupt) as exc:
+            rc_ = f"{type(exc).__name__}: {exc}"
+        hooks.clear()
+        gh.on_ready, gate["rc"] = None, 0
+        return rc_, order[mark_:], batch_name(t)
 
-    case("⛔ r1 X1-H1: a batch branch another session MOVED during a push that fails is kept with that session's commit, "
-         "one line says so, and the push failure is still reported (rc 2)",
-         raced(21, moved, "at_push", "a fake push failure", push_fails=True), (2, True, 1, True))
-    case("⛔ r1 X1-H1: a batch branch CHECKED OUT in another worktree during a push that fails is kept, though unmoved, "
-         "one line says so, and the push failure is still reported (rc 2)",
-         raced(22, checked_out, "at_push", "a fake push failure", push_fails=True), (2, True, 1, True))
-    case("r1 X1-H1: a clean-up that itself RAISES keeps the branch and says so, and never hides the push failure (rc 2)",
-         raced(23, moved, "at_push", "a fake push failure", push_fails=True, no_look=True), (2, True, 1, True))
-    gate["rc"] = 1
-    got = raced(24, moved, "at_drop", "STOP — CI capacity:")
-    gate["rc"] = 2
-    case("⛔ r1 X1-H1: after a REFUSED ask (branch moved as plan's worktree went) and an UNDECIDED one (moved between the "
-         "clean-up's look and its delete) the other session's commit is kept, one line says so, and the cause stands",
-         (got, raced(25, moved, "at_look", "gh exited 1")), ((1, True, 1, True), (2, True, 1, True)))
-    gate["rc"] = 0
-    case("⛔ r1 X1-H1: a plan that stops part-way keeps a batch branch another session moved, says so, and still reports "
-         "why it stopped (rc 2)",
-         raced(26, moved, "at_ready", "a fake stop part-way", push=False, stop=True), (2, True, 1, True))
+    def sent(b_):                                   # where GitHub's branch is, or ""
+        return _fx(origin, "for-each-ref", "--format=%(objectname)", f"refs/heads/{b_}")
+
+    def asked(cs):                                  # the commits the gate was asked about
+        return [c[c.index("--sha") + 1] for c in gated(cs, "--ask")]
+
+    theirs("batch/20261106-1759", symbolic=True)
+    was, ends = local_batches(), []
+    ends.append(short(21)[0])                       # a dry run
+    dry = lines[-1]
     gh.ready_override[1] = gh.ready_override[10]
-    case("⛔ r1 X1-H1: a plan that admits NO member keeps a batch branch another session moved, and says so (rc 0)",
-         raced(27, moved, "at_ready", "nothing to batch", push=False), (0, True, 1, True))
+    ends.append(short(21, "--push")[0])             # no member admitted
     del gh.ready_override[1]
-    hooks["wt_none"] = True
-    rc = go("plan", at=now - dt.timedelta(minutes=28))
-    hooks.clear()
-    case("r1 X1-H1: a plan whose batch branch was never made does not say it kept one (rc 2, the failure reported)",
-         (rc, "a fake worktree failure" in text(), "kept the local" in text()), (2, True, False))
+    for rc_ in (1, 2):                              # refused; the gate cannot run
+        gate["rc"] = rc_
+        ends.append(short(21, "--push")[0])
+
+    def _crash(n):
+        raise OSError("a crash part-way")
+    gh.on_ready = _crash
+    ends.append(short(21, "--push")[0])
+    masked = []
+    for fault in ({"push_fails": True}, {"push_crash": OSError("the send crashed")},
+                  {"push_crash": KeyboardInterrupt("Ctrl-C")}):
+        hooks.update(fault, release_crash=True)
+        next_id = f"{len(gate['ids']) + 1:016x}"
+        rc_, cs, _b = short(21, "--push")
+        masked.append((rc_, "a fake push failure" in text(), [c[2:] for c in gated(cs, "--release")] ==
+                       [["--release", next_id]], [x for x in lines if "a fake release crash" in x and "\n" not in x
+                                                  and x.startswith(f"⚠ CI capacity: --release {next_id} ")] != []))
+    rc_, cs, b_ = short(21, "--push")
+    ends += [x[0] for x in masked] + [rc_]
+    case("⛔ redesign: nine plans in ONE minute (dry run, none admitted, refused, gate cannot run, crash part-way, three "
+         "failed sends, then a good one) each end for their own reason, and the last is sent: no re-run is refused",
+         (ends, [sent(b_)] == asked(cs)),
+         ([0, 0, 1, 2, "OSError: a crash part-way", 2, "OSError: the send crashed", "KeyboardInterrupt: Ctrl-C", 0],
+          True))
+    case("⛔ redesign X2-H2: through all nine, another session's SYMBOLIC ref of the batch's own name, and the branch it "
+         "points to, are untouched",
+         (was.get("20261106-1759"), "aimed-at" in was, local_batches() == was),
+         ("ref: refs/heads/batch/aimed-at", True, True))
+    case("⛔ redesign X2-M2: a release that RAISES after a failed send (CANNOT RUN, a crash, a Ctrl-C) was tried once, is "
+         "said in one line, and never replaces the send's own failure", masked,
+         [(2, True, True, True), ("OSError: the send crashed", False, True, True),
+          ("KeyboardInterrupt: Ctrl-C", False, True, True)])
+    ids_ = re.findall(r"\b[0-9a-f]{40}\b", dry)
+    case("redesign: a dry run prints the batch's name and the full id of the commit it made, and says to re-run with "
+         "--push, never to push by hand",
+         ([m["pr"] for i in ids_ for m in members_of(run, root, i)], "batch/20261106-1759" in dry, "--push" in dry,
+          "git push" in dry), ([1], True, True, False))
+
+    moved: list = []
+    hooks.update(at_advanced=lambda cwd: (_fx(cwd, "commit", "-q", "--allow-empty", "-m", "another session's"),
+                                          moved.append("HEAD")),
+                 at_push=lambda: moved.append(theirs("batch/20261106-1758")))
+    rc_, cs, b_ = short(22, "--push")
+    case("⛔ redesign X2-M1: the commit sent IS the one the gate was asked about, and is this run's own, though another "
+         "session moved the worktree's HEAD and then a local branch of that name before the send",
+         (rc_, [sent(b_)] == asked(cs), _fx(origin, "log", "-1", "--format=%s", f"refs/heads/{b_}"),
+          ["HEAD", _fx(root, "rev-parse", f"refs/heads/{b_}")] == moved), (0, True, merge_message(1, h1), True))
+    hooks["at_commit"] = lambda cwd: _fx(cwd, "commit", "-q", "--allow-empty", "-m", "another session's")
+    rc_, cs, b_ = short(23, "--push")
+    case("⛔ redesign X2-H1: a commit another session adds in the worktree as this run makes its own is never taken for "
+         "this run's: CANNOT RUN (rc 2), the gate not asked, nothing sent",
+         (rc_, asked(cs), pushes(cs), sent(b_)), (2, [], [], ""))
+    before = _fx(origin, "rev-parse", "refs/heads/master")
+    hooks["at_commit"] = lambda cwd: (_fx(root, "update-ref", "refs/heads/batch/attached", before),
+                                      _fx(cwd, "symbolic-ref", "HEAD", "refs/heads/batch/attached"))
+    rc_, cs, b_ = short(26)
+    case("⛔ redesign: a branch another session attached to the worktree's HEAD, at this run's own commit, is not moved",
+         (rc_, _fx(root, "rev-parse", "refs/heads/batch/attached") == before), (0, True))
+    _fx(origin, "update-ref", "refs/heads/batch/20261106-1756", before)
+    rc_, cs, b_ = short(24, "--push")
+    case("⛔ redesign: a branch of that name already on GitHub is never moved, not even by a fast-forward: CANNOT RUN "
+         "(rc 2), and the reservation is released",
+         (rc_, len(pushes(cs)), sent(b_) == before, len(gated(cs, "--release"))), (2, 1, True, 1))
+    make_pr(20, {"docs/inner.md": lambda s: "x\n"}, base=make_pr(21, {"docs/outer.md": lambda s: "y\n"}))
+    rc = go("plan", "--exclude", "1,2,3,10", at=now - dt.timedelta(minutes=25))
+    case("redesign: a PR whose head an earlier member already contains merges nothing, and is still CANNOT RUN (rc 2), "
+         "never an empty member", (rc, "member PR" in text()), (2, False))
+    del gh.prs[20], gh.prs[21]
+    gh.ready_calls.clear()
 
     import importlib.util
     import os
@@ -2540,7 +2542,6 @@ def _e2e_body(case, td: Path) -> None:
         rc = go("plan", "--push", at=now - dt.timedelta(minutes=11))
         cs = order[mark:]
         a, p_ = gated(cs, "--ask"), pushes(cs)
-        local_kept = _fx(root, "branch", "--list", "batch/20261106-1809").strip()
         admitted = (rc, len(a), len(p_), bool(a and p_) and at(cs, a[0]) < at(cs, p_[0]),
                     gated(cs, "--release"), gated(cs, "--bind"))   # R3-CL-M1: a pushed batch keeps its reservation
         # T7 round-1 fold (R1-CX-M1): the REAL gate's words through `_ask`, so a change to how the gate prints its
@@ -2580,7 +2581,9 @@ def _e2e_body(case, td: Path) -> None:
     case("T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); "
          "with none it is admitted and the push follows the ask (rc 0)",
          (refused, admitted), ((1, True, [], 1), (0, 1, 1, True, [], [])))
-    case("backlog #837: a batch push that SUCCEEDS keeps its local branch", local_kept, "batch/20261106-1809")
+    case("⛔ redesign: another session's local BRANCH of the batch's own name is untouched by a plan that stopped "
+         "part-way, a dry run, a refusal, a gate that cannot run, a sent batch, a failed send and a crashed one",
+         (len(planted), {k: v for k, v in local_batches().items() if k in planted} == planted), (7, True))
     case("T7 fold R1-CX-M1: the REAL gate's admit is read as exactly the one id the reservation file holds, and its "
          "release leaves the file empty, nothing else said", real_admit, (True, True, [], []))
     case("T7 fold R1-CX-M1: the REAL gate's override admit of a CANNOT RUN (no reservation written) is the one admit "
@@ -2995,7 +2998,7 @@ def _e2e_body(case, td: Path) -> None:
     h12 = make_pr(12, {"docs/backlog.md": row(12), VERDICT_DIR + "r-r1.json": answers})
     make_pr(13, {"docs/backlog.md": row(13), VERDICT_DIR + "s-r1.json": answers})
     rc = go("plan", "--push", "--exclude", "3,9", at=now + dt.timedelta(minutes=6))
-    t7 = _fx(root, "rev-parse", "refs/heads/batch/20261106-1826")
+    t7 = _fx(origin, "rev-parse", "refs/heads/batch/20261106-1826")
     case("⛔ R2-F3: a member whose READY rests on exact-tree loosening answers is placed FIRST, ahead of a lower PR, "
          "so it lands onto the master it was reviewed against", [m["pr"] for m in members_of(run, root, t7)], [12, 11])
     case("⛔ R2-F3: a SECOND such member that conflicts with the first is EJECTED, never refreshed later: it needs "
@@ -3034,6 +3037,9 @@ def _e2e_body(case, td: Path) -> None:
     case("status/land refuse a branch that is not batch/*, before running anything (rc 2)",
          ([main([c, "master"], run=_no_run, root=root, out=lambda _l: None) for c in ("status", "land")], _ran),
          ([2, 2], []))
+
+    case("⛔ redesign: no command this script ran in this suite (every plan, status and land) made, moved or removed a "
+         "local batch ref", touched, [])
 
     built = [c[2:] for c in gate_calls]
     misspelled = [[{"--branch": "--brnch", "--holder": "--holdr"}.get(w, w) for w in c] for c in built

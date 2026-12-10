@@ -494,19 +494,6 @@
     ]
   },
   {
-    "name": "R1-F7: an existing batch branch name is not refused up front",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "    if run([\"git\", \"rev-parse\", \"--verify\", \"--quiet\", f\"refs/heads/{branch}\"], root).returncode == 0:\n",
-        "    if False:\n"
-      ]
-    ],
-    "expect": [
-      "R1-F7: plan refuses a batch name that already exists here (rc 2), naming why"
-    ]
-  },
-  {
     "name": "R1-F1: plan batches a PR check-merge-ready did not admit",
     "file": "scripts/batch-ci.py",
     "edits": [
@@ -1047,19 +1034,6 @@
     ]
   },
   {
-    "name": "R2-F5: a plan that stops part-way keeps its branch",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        if not done:",
-        "        if False:"
-      ]
-    ],
-    "expect": [
-      "⛔ R2-F5: a plan that stops part-way (CANNOT RUN, rc 2) deletes its local batch branch, so a re-run in the same minute is not refused"
-    ]
-  },
-  {
     "name": "R3-F1-CLEAN: a clean merge is accepted without the postcondition",
     "file": "scripts/batch-ci.py",
     "edits": [
@@ -1241,23 +1215,6 @@
     ]
   },
   {
-    "name": "R3-F3: the worktree is created before the clean-up",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        wt = _worktree(run, root, \"-b\", branch, base)\n        for p in ready:\n",
-        "        for p in ready:\n"
-      ],
-      [
-        "    try:                                            # never read back from the branch",
-        "    wt = _worktree(run, root, \"-b\", branch, base)\n    try:                                            # never read back from the branch"
-      ]
-    ],
-    "expect": [
-      "⛔ R3-F3: a worktree creation that made the branch and then FAILED (CANNOT RUN, rc 2) deletes that branch too, so a re-run in the same minute is not refused"
-    ]
-  },
-  {
     "name": "#495 r1 Codex 5: a FLAKY line is read as a failing mutation",
     "file": "scripts/batch-ci.py",
     "edits": [
@@ -1403,8 +1360,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        admitted, rid = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n",
-        "        admitted, rid = True, None\n"
+        "    admitted, rid = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n",
+        "    admitted, rid = True, None\n"
       ]
     ],
     "expect": [
@@ -1416,25 +1373,12 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    if not admitted:                                # a refused or undecided push",
-        "    if undecided is not None:                       # a refused or undecided push"
+        "    if not admitted:\n        return 1\n    try:\n        # ⛔ X2-M1",
+        "    try:\n        # ⛔ X2-M1"
       ]
     ],
     "expect": [
       "T7 row 2: a refused batch push pushes nothing: rc 1, the output ends in a STOP carrying the gate's words"
-    ]
-  },
-  {
-    "name": "T7: a refused batch push leaves its local branch behind",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        _drop_branch(run, root, out, branch, tip)   # re-run",
-        "        pass   # re-run"
-      ]
-    ],
-    "expect": [
-      "T7: a refused batch push leaves no local branch, so a re-run in the same minute is not refused"
     ]
   },
   {
@@ -1542,7 +1486,7 @@
       ]
     ],
     "expect": [
-      "T7 row 8: a gate that cannot run is CANNOT RUN (rc 2): nothing pushed, and no local branch left"
+      "T7 row 8: a gate that cannot run is CANNOT RUN (rc 2): nothing pushed"
     ]
   },
   {
@@ -1563,8 +1507,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        admitted, rid = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n    except CannotRun as exc:\n",
-        "        admitted, rid = run([\"python3\", _gate(root), \"--status\"], root).returncode == 0, None\n    except CannotRun as exc:\n"
+        "    admitted, rid = _ask(run, root, out, \"batch\", \"--branch\", branch, \"--sha\", tip, \"--holder\", \"batch-ci\")\n    if not admitted:\n",
+        "    admitted, rid = run([\"python3\", _gate(root), \"--status\"], root).returncode == 0, None\n    if not admitted:\n"
       ]
     ],
     "expect": [
@@ -1633,7 +1577,7 @@
       ]
     ],
     "expect": [
-      "T7 fold R1-CX-M1: an admit (rc 0) that prints no reservation id and no override line is CANNOT RUN (rc 2): nothing pushed, nothing released, no local branch left"
+      "T7 fold R1-CX-M1: an admit (rc 0) that prints no reservation id and no override line is CANNOT RUN (rc 2): nothing pushed, nothing released"
     ]
   },
   {
@@ -1693,8 +1637,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        if rid and not left:",
-        "        if rid and not left and not isinstance(sys.exc_info()[1], CannotRun):"
+        "        if rid:                                     # reservation goes now",
+        "        if rid and not isinstance(sys.exc_info()[1], CannotRun):                                     # reservation goes now"
       ]
     ],
     "expect": [
@@ -1715,81 +1659,16 @@
     ]
   },
   {
-    "name": "T7 fold r3: the batch push's release drops its did-the-push-leave guard",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        if rid and not left:  ",
-        "        if rid:  "
-      ]
-    ],
-    "expect": [
-      "T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); with none it is admitted and the push follows the ask (rc 0)"
-    ]
-  },
-  {
     "name": "T7 fold r3: the batch push releases only on CannotRun (a crash keeps the reservation)",
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        if rid and not left:                        # the reservation goes now, not at its expiry (a CANNOT RUN, a",
-        "        if rid and not left and isinstance(sys.exc_info()[1], CannotRun):                        # the reservation goes now, not at its expiry (a CANNOT RUN, a"
+        "        if rid:                                     # reservation goes now, not at its expiry",
+        "        if rid and isinstance(sys.exc_info()[1], CannotRun):  # reservation goes now, not at its expiry"
       ]
     ],
     "expect": [
       "T7 fold R3-CL-L1: a batch push that RAISES a non-CannotRun error (OSError) after an admit releases the id the ask printed exactly once, binds nothing, and the error propagates"
-    ]
-  },
-  {
-    "name": "backlog #837: a FAILED batch push (CannotRun) leaves its local branch behind",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        if not left:                                # backlog #837",
-        "        if not left and not isinstance(sys.exc_info()[1], CannotRun):                                # backlog #837"
-      ]
-    ],
-    "expect": [
-      "backlog #837: a batch push that FAILS (CANNOT RUN) deletes the local branch this run made, and no other batch branch"
-    ]
-  },
-  {
-    "name": "backlog #837: a batch push that crashed leaves its local branch behind",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        if not left:                                # backlog #837: nor is the local branch kept.",
-        "        if not left and isinstance(sys.exc_info()[1], CannotRun):                                # backlog #837: nor is the local branch kept."
-      ]
-    ],
-    "expect": [
-      "backlog #837: a batch push that RAISES a non-CannotRun error deletes the local branch this run made too"
-    ]
-  },
-  {
-    "name": "backlog #837: a batch push that succeeded loses its local branch",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        if not left:                                # backlog #837: nor",
-        "        if True:                                    # backlog #837: nor"
-      ]
-    ],
-    "expect": [
-      "backlog #837: a batch push that SUCCEEDS keeps its local branch"
-    ]
-  },
-  {
-    "name": "backlog #837: a failed batch push deletes every batch branch here",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "            _drop_branch(run, root, out, branch, tip)\n",
-        "            run([\"bash\", \"-c\", \"git branch -D $(git for-each-ref --format='%(refname:short)' refs/heads/batch)\"], root)\n"
-      ]
-    ],
-    "expect": [
-      "backlog #837: a batch push that FAILS (CANNOT RUN) deletes the local branch this run made, and no other batch branch"
     ]
   },
   {
@@ -1884,166 +1763,6 @@
     ]
   },
   {
-    "name": "r1 X1-H1: the clean-up deletes the branch wherever it points",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "            _git(run, root, \"update-ref\", \"-d\", ref, made)\n",
-        "            _git(run, root, \"update-ref\", \"-d\", ref)\n"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: a batch branch another session MOVED during a push that fails is kept with that session's commit, one line says so, and the push failure is still reported (rc 2)"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: the clean-up compares, then deletes in a second step (not atomic)",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        where = _git(run, root, \"for-each-ref\"",
-        "        at = _git(run, root, \"rev-parse\", ref).strip()\n        where = _git(run, root, \"for-each-ref\""
-      ],
-      [
-        "            _git(run, root, \"update-ref\", \"-d\", ref, made)\n",
-        "            if at != made:\n                raise CannotRun(\"it moved\")\n            _git(run, root, \"update-ref\", \"-d\", ref)\n"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: after a REFUSED ask (branch moved as plan's worktree went) and an UNDECIDED one (moved between the clean-up's look and its delete) the other session's commit is kept, one line says so, and the cause stands"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: the clean-up ignores that the branch is checked out",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        if not where.strip():\n",
-        "        if True:\n"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: a batch branch CHECKED OUT in another worktree during a push that fails is kept, though unmoved, one line says so, and the push failure is still reported (rc 2)"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: a branch that is kept is not said",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "    out(f\"kept the local branch {branch}: {why}\")\n",
-        "    _ = why\n"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: a batch branch another session MOVED during a push that fails is kept with that session's commit, one line says so, and the push failure is still reported (rc 2)"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: an error in the clean-up replaces the failure being reported",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "    except Exception as exc:                        # not deleted",
-        "    except CannotRun as exc:                        # not deleted"
-      ]
-    ],
-    "expect": [
-      "r1 X1-H1: a clean-up that itself RAISES keeps the branch and says so, and never hides the push failure (rc 2)"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: a branch that was never made is said to be kept",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        if not where:\n            return                                  # never made, or already gone\n",
-        ""
-      ]
-    ],
-    "expect": [
-      "r1 X1-H1: a plan whose batch branch was never made does not say it kept one (rc 2, the failure reported)"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: the failed push's clean-up deletes by name",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "            # lost: GitHub holds the same commit, and `status` and `land` read the batch from there.\n            _drop_branch(run, root, out, branch, tip)\n",
-        "            # lost: GitHub holds the same commit, and `status` and `land` read the batch from there.\n            run([\"git\", \"branch\", \"-D\", branch], root)\n"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: a batch branch another session MOVED during a push that fails is kept with that session's commit, one line says so, and the push failure is still reported (rc 2)"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: the refused ask's clean-up deletes by name",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "    if not admitted:                                # a refused or undecided push leaves no branch behind, so a\n        _drop_branch(run, root, out, branch, tip)   # re-run",
-        "    if not admitted:                                # a refused or undecided push leaves no branch behind, so a\n        run([\"git\", \"branch\", \"-D\", branch], root)   # re-run"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: after a REFUSED ask (branch moved as plan's worktree went) and an UNDECIDED one (moved between the clean-up's look and its delete) the other session's commit is kept, one line says so, and the cause stands"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: the tip is read back from the branch, so another session's commit passes as this run's",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "    tip = made\n",
-        "    tip = _git(run, root, \"rev-parse\", f\"refs/heads/{branch}\").strip()\n"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: after a REFUSED ask (branch moved as plan's worktree went) and an UNDECIDED one (moved between the clean-up's look and its delete) the other session's commit is kept, one line says so, and the cause stands"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: the commit this run made is not followed past the base",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "            made = _git(run, wt, \"rev-parse\", \"HEAD\").strip()\n            members",
-        "            members"
-      ]
-    ],
-    "expect": [
-      "T7: a refused batch push leaves no local branch, so a re-run in the same minute is not refused"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: a plan that stops part-way deletes its branch by name",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "            _drop_branch(run, root, out, branch, made)  # so",
-        "            run([\"git\", \"branch\", \"-D\", branch], root)  # so"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: a plan that stops part-way keeps a batch branch another session moved, says so, and still reports why it stopped (rc 2)"
-    ]
-  },
-  {
-    "name": "r1 X1-H1: a plan that admits no member deletes its branch by name",
-    "file": "scripts/batch-ci.py",
-    "edits": [
-      [
-        "        _drop_branch(run, root, out, branch, made)\n        out(\"nothing",
-        "        run([\"git\", \"branch\", \"-D\", branch], root)\n        out(\"nothing"
-      ]
-    ],
-    "expect": [
-      "⛔ r1 X1-H1: a plan that admits NO member keeps a batch branch another session moved, and says so (rc 0)"
-    ]
-  },
-  {
     "name": "r1 CL1-L4: a renewal whose ask cannot run is swallowed, and the refresh goes out with no reservation",
     "file": "scripts/batch-ci.py",
     "edits": [
@@ -2080,6 +1799,190 @@
     ],
     "expect": [
       "⛔ r1 CL1-L4: a renewal whose ASK cannot run pushes nothing and holds nothing: the error stands (rc 2), and the id already released is not released again (no warning)"
+    ]
+  },
+  {
+    "name": "redesign: the batch is built on a named local branch again",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    wt = _worktree(run, root, \"--detach\", base)\n    try:\n",
+        "    wt = _worktree(run, root, \"-b\", branch, base)\n    try:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ redesign: no command this script ran in this suite (every plan, status and land) made, moved or removed a local batch ref"
+    ]
+  },
+  {
+    "name": "redesign: a local branch of the batch's name refuses the plan again",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    made = base\n",
+        "    made = base\n    if run([\"git\", \"rev-parse\", \"--verify\", \"--quiet\", f\"refs/heads/{branch}\"], root).returncode == 0:\n        raise CannotRun(\"the branch already exists here\")\n"
+      ]
+    ],
+    "expect": [
+      "⛔ redesign: nine plans in ONE minute (dry run, none admitted, refused, gate cannot run, crash part-way, three failed sends, then a good one) each end for their own reason, and the last is sent: no re-run is refused"
+    ]
+  },
+  {
+    "name": "redesign: the plan deletes the local branch of the batch's name when its worktree goes",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt)\n",
+        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt)\n        run([\"git\", \"update-ref\", \"-d\", f\"refs/heads/{branch}\"], root)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ redesign: no command this script ran in this suite (every plan, status and land) made, moved or removed a local batch ref",
+      "⛔ redesign: another session's local BRANCH of the batch's own name is untouched by a plan that stopped part-way, a dry run, a refusal, a gate that cannot run, a sent batch, a failed send and a crashed one",
+      "⛔ redesign X2-H2: through all nine, another session's SYMBOLIC ref of the batch's own name, and the branch it points to, are untouched"
+    ]
+  },
+  {
+    "name": "redesign: X2-H1: this run's commit is read back from HEAD",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            made = new\n",
+        "            made = _git(run, wt, \"rev-parse\", \"HEAD\").strip()\n"
+      ]
+    ],
+    "expect": [
+      "⛔ redesign X2-M1: the commit sent IS the one the gate was asked about, and is this run's own, though another session moved the worktree's HEAD and then a local branch of that name before the send"
+    ]
+  },
+  {
+    "name": "redesign: X2-H1: HEAD is moved without comparing it first",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _git(run, wt, \"update-ref\", \"--no-deref\", \"HEAD\", new, made)\n",
+        "            _git(run, wt, \"update-ref\", \"--no-deref\", \"HEAD\", new)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ redesign X2-H1: a commit another session adds in the worktree as this run makes its own is never taken for this run's: CANNOT RUN (rc 2), the gate not asked, nothing sent"
+    ]
+  },
+  {
+    "name": "redesign: HEAD is moved through the branch it is attached to",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "\"update-ref\", \"--no-deref\", \"HEAD\"",
+        "\"update-ref\", \"HEAD\""
+      ]
+    ],
+    "expect": [
+      "⛔ redesign: a branch another session attached to the worktree's HEAD, at this run's own commit, is not moved"
+    ]
+  },
+  {
+    "name": "redesign: a head that merges nothing becomes an empty member",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _git(run, wt, \"rev-parse\", \"--verify\", \"MERGE_HEAD\")    # none = nothing merged: CANNOT RUN, no empty member\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "redesign: a PR whose head an earlier member already contains merges nothing, and is still CANNOT RUN (rc 2), never an empty member"
+    ]
+  },
+  {
+    "name": "redesign: X2-M1: a local branch of the batch's name is sent in place of the id the gate was asked about",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "f\"{tip}:refs/heads/{branch}\"",
+        "(run([\"git\", \"rev-parse\", \"-q\", \"--verify\", f\"refs/heads/{branch}\"], root).stdout.strip() or tip) + f\":refs/heads/{branch}\""
+      ]
+    ],
+    "expect": [
+      "⛔ redesign X2-M1: the commit sent IS the one the gate was asked about, and is this run's own, though another session moved the worktree's HEAD and then a local branch of that name before the send"
+    ]
+  },
+  {
+    "name": "redesign: an existing GitHub batch branch is fast-forwarded",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "f\"--force-with-lease=refs/heads/{branch}:\", ",
+        ""
+      ]
+    ],
+    "expect": [
+      "⛔ redesign: a branch of that name already on GitHub is never moved, not even by a fast-forward: CANNOT RUN (rc 2), and the reservation is released"
+    ]
+  },
+  {
+    "name": "redesign: a dry run prints only a short id",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "the batch is commit {tip}. ",
+        "the batch is commit {tip[:12]}. "
+      ]
+    ],
+    "expect": [
+      "redesign: a dry run prints the batch's name and the full id of the commit it made, and says to re-run with --push, never to push by hand"
+    ]
+  },
+  {
+    "name": "redesign: a dry run advises a push by hand, past the gate",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "re-run with --push, which assembles",
+        "re-run with --push (or `git push origin {tip}:refs/heads/{branch}`), which assembles"
+      ]
+    ],
+    "expect": [
+      "redesign: a dry run prints the batch's name and the full id of the commit it made, and says to re-run with --push, never to push by hand"
+    ]
+  },
+  {
+    "name": "redesign: X2-M2: an error raised by the release replaces the push failure",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            except Exception as exc:                # X2-M2",
+        "            except CannotRun as exc:                # X2-M2"
+      ]
+    ],
+    "expect": [
+      "⛔ redesign X2-M2: a release that RAISES after a failed send (CANNOT RUN, a crash, a Ctrl-C) was tried once, is said in one line, and never replaces the send's own failure"
+    ]
+  },
+  {
+    "name": "redesign: X2-M2: the release's error is said on more than one line",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "{' '.join(str(exc).split())}. The \"",
+        "{exc}. The \""
+      ]
+    ],
+    "expect": [
+      "⛔ redesign X2-M2: a release that RAISES after a failed send (CANNOT RUN, a crash, a Ctrl-C) was tried once, is said in one line, and never replaces the send's own failure"
+    ]
+  },
+  {
+    "name": "redesign: a Ctrl-C during the batch push keeps the reservation",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    except BaseException:                           # R1-CL-M1",
+        "    except Exception:                               # R1-CL-M1"
+      ]
+    ],
+    "expect": [
+      "⛔ redesign X2-M2: a release that RAISES after a failed send (CANNOT RUN, a crash, a Ctrl-C) was tried once, is said in one line, and never replaces the send's own failure"
     ]
   }
 ]

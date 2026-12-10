@@ -43,9 +43,9 @@
    "mutations": 324
   },
   "scripts/batch-ci.py": {
-   "control": 8.747,
-   "recontrol": 7.877,
-   "mutation": 7.463,
+   "control": 9.618,
+   "recontrol": 8.661,
+   "mutation": 8.205,
    "samples": 6,
    "mutations": 306
   },
