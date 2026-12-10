@@ -509,8 +509,8 @@ def run_self_test(script: Path, env: dict[str, str], timeout: float = 600,
     ⛔ `subprocess.run(timeout=…)` kills only the direct child. A suite that started a helper and
     hung left that helper running after CANNOT RUN — holding a core the pool's other slots wanted,
     and writing into a temp HOME that was being deleted (PR #487 r1). So the whole group gets
-    SIGTERM, then SIGKILL after `grace`. A descendant that leaves the group (`setsid`) is not
-    reached — the same stated bound as the repo's hooks."""
+    SIGTERM, then SIGKILL after `grace`. A descendant that leaves the group (`setsid` or `setpgid`)
+    is not reached — the same stated bound as the repo's hooks."""
     proc = subprocess.Popen([sys.executable, str(script), "--self-test"], cwd=str(ROOT), env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             errors="replace",       # what it prints may stop inside a character

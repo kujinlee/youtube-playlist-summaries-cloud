@@ -8,7 +8,7 @@ halves:
   claude: ran
   codex: gap
 findings:
-  - {id: CL2-L1, severity: Low, aim: deliverable, fix_induced: false, component: kill-group, disposition: filed}
+  - {id: CL2-L1, severity: Low, aim: deliverable, fix_induced: false, component: kill-group, disposition: fixed}
 ```
 
 REVIEW GAP: codex — Codex unavailable: twice stopped after about 80 s without answering the flagged lines; a Claude adversarial review ran in its place (house fallback)
@@ -31,3 +31,5 @@ empty TCP connect to the owner's explainer server and closed it; no bytes, no si
 **All 65 flagged ids answered**, "not a loosening".
 
 **Next:** round 3, the Codex half, retried with a shorter prompt.
+
+⟳ 2026-12-10, after round 3: CL2-L1 was first filed as backlog #939. It was then fixed on this branch with a comment-only change, so its disposition now reads `fixed` (see the round 3 coordinator).
