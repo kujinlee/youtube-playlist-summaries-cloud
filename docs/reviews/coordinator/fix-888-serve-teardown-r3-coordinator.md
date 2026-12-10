@@ -10,8 +10,8 @@ halves:
   claude: ran
   codex: "GAP: alternation"
 findings:
-  - {id: CL-L1, severity: Low, aim: deliverable, fix_induced: true, component: real-sigint-cases, disposition: filed}
-  - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: true, component: real-sigint-cases, disposition: filed}
+  - {id: CL-L1, severity: Low, aim: deliverable, fix_induced: true, component: real-sigint-cases, disposition: fixed}
+  - {id: CL-L2, severity: Low, aim: deliverable, fix_induced: true, component: real-sigint-cases, disposition: fixed}
 ```
 
 Claude (Opus) reviewed head `b49c0164` (the r2 fold): no BLOCKER, HIGH or MEDIUM; no defect in production code. The
@@ -47,3 +47,5 @@ r2 fold added `_SleepRaises`, so at `b49c0164` the branch had one module-global 
 that review proposed (`reap_child(pid, *, kill=os.kill, waitpid=os.waitpid, sleep=time.sleep)`, its cases driven on a
 model child, the probes waiting on the observed deferral) removed both swaps from the component; the same class
 outside the component is filed as backlog #900.
+
+⟳ 2026-12-09 18:20: CL-L1 and CL-L2 dispositions `filed` → `fixed` — the Phase 6 redesign (`51eca1f7`) removed both (no fixed sleep, no module-global swap in the component); r4 (Codex) found nothing.
