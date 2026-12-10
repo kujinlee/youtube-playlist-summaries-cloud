@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 531 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 534 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -105,6 +105,7 @@ import argparse
 import ast
 import contextlib
 import datetime as _dt
+import errno
 import fcntl
 import hashlib
 import hmac
@@ -119,6 +120,7 @@ import posixpath
 import re
 import shlex
 import secrets
+import select
 import signal
 import socket
 import stat
@@ -1837,25 +1839,52 @@ LEAK_CASE = ("#863 no server this self-test started is still alive at its end �
 # bound it, and the OS hands a released port to anyone: MEASURED on Linux, other processes binding port 0 were handed
 # 8 of 2,920 such ports within 0.2 s. `start` then rightly refuses (rc 3, "NOT this server"), and the case is red.
 # So a port comes from below every default ephemeral range (Linux from 32768, macOS from 49152), where no bind(0) and
-# no outgoing connection lands, and it is RESERVED for this process's life by holding the UDP socket of the same
-# number: TCP and UDP ports are separate, so the server can still bind it, and another shard (or another suite on this
-# machine) cannot reserve it. BOUND: a program that asks for one of these numbers by name can still take it.
+# no outgoing connection lands, and it is RESERVED until its case ends (`case_ports`) by holding the UDP socket of the
+# same number: TCP and UDP ports are separate, so the server can still bind it, and another shard (or another suite on
+# this machine) cannot reserve it. BOUNDS: a program that asks for one of these numbers by name can still take it; so
+# can any bind(0) on a machine whose ephemeral range was WIDENED over them (Linux `ip_local_port_range` 1024-65535) —
+# there a collision is as rare as it was before this, and the suite is not red for the setting itself (r1 CL1-L1).
 SUITE_PORTS = range(20000, 30000)
-_SUITE_PORT_HOLDS: dict = {}     # port -> the UDP socket that reserves it
+_SUITE_PORT_HOLDS: list = []     # one {port: the UDP socket that reserves it} per open `case_ports()`, innermost last
+
+
+@contextlib.contextmanager
+def case_ports():
+    """The life of the ports `suite_port` gives inside this block: released on every exit from it. The suite runs each
+    case in one, so a run never holds more sockets than one case asked for (r1 X1-L2)."""
+    _SUITE_PORT_HOLDS.append({})
+    try:
+        yield
+    finally:
+        for hold in _SUITE_PORT_HOLDS.pop().values():
+            hold.close()
+
+
+def drop_port_holds() -> None:
+    """In a forked CHILD: close its copies of every reservation. The suite's own stay open, so each port is still
+    reserved until its case ends — and a server that outlives the suite keeps none of them (r1 X1-L1)."""
+    for holds in _SUITE_PORT_HOLDS:
+        for hold in holds.values():
+            hold.close()
+        holds.clear()
 
 
 def suite_port(ports: range = SUITE_PORTS) -> int:
-    """A TCP port of `ports` that nothing holds, reserved for this process until it exits. Raises when none is left."""
+    """A TCP port of `ports` that nothing holds, reserved until the innermost `case_ports()` block ends; outside one it
+    raises. RuntimeError when every port is taken; any other failure (no file descriptor left) is raised as it is."""
+    held = _SUITE_PORT_HOLDS[-1]
     for port in secrets.SystemRandom().sample(ports, len(ports)):
         hold = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             hold.bind((HOST, port))
             with socket.socket() as s:
                 s.bind((HOST, port))
-        except OSError:     # reserved by another suite, or a program holds it: try the next
+        except OSError as e:
             hold.close()
-            continue
-        _SUITE_PORT_HOLDS[port] = hold
+            if e.errno != errno.EADDRINUSE:     # not about THIS port, so the next one cannot help (r1 CL1-L2)
+                raise
+            continue     # reserved by another suite, or a program holds it: try the next
+        held[port] = hold
         return port
     raise RuntimeError(f"no free port in {ports}")
 
@@ -2028,6 +2057,7 @@ def fork_claimed(claim: "str | None", token: str) -> "tuple[int, str | None]":
         pid = os.fork()
         if pid == 0:
             seen.clear()     # a fork child inherits no pending signal (POSIX), so it inherits no deferred one
+            drop_port_holds()     # backlog #878 r1 X1-L1: nor the suite's port reservations (none outside a self-test)
             return 0, None
         return pid, (claim_child(claim, pid, token) if claim else None)
 
@@ -8728,7 +8758,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#631 r1 X2 lsof_pids: pids, nothing, or None for output that is not pids",
              lambda: (lsof_pids("123\n456\n"), lsof_pids(""), lsof_pids("COMMAND PID\n")) == ({123, 456}, set(), None))
 
-        # ── backlog #878: a port the suite will start a server on is nobody else's until this process exits ──────────
+        # ── backlog #878: a port the suite will start a server on is nobody else's until its case ends ───────────────
         def _port_reserved():
             """What a second request for a port it gave answers, at two ports; each is then bound as a server would."""
             out = []
@@ -8740,7 +8770,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 with socket.socket() as s:
                     s.bind((HOST, port))     # raises, and the case is red, if the reservation blocked the server
             return out
-        case("#878 suite_port: a port it gave is not given again while this process lives, and a server can bind it",
+        case("#878 suite_port: a port it gave is not given again while its case runs, and a server can bind it",
              lambda: _equal_or_say(_port_reserved(), ["reserved"] * 2))
 
         def _port_held_by_a_program():
@@ -8750,7 +8780,7 @@ def _self_test_body(shard: "str | None" = None) -> int:
             with socket.socket() as s:
                 s.bind((HOST, port))
                 s.listen(1)
-                _SUITE_PORT_HOLDS.pop(port).close()
+                _SUITE_PORT_HOLDS[-1].pop(port).close()
                 try:
                     return suite_port(range(port, port + 1))
                 except RuntimeError as e:
@@ -8758,18 +8788,90 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#878 suite_port: a port a program already listens on is never given",
              lambda: _equal_or_say(_port_held_by_a_program(), True))
 
-        def _handed_out(n):
-            """`n` ports as the OS hands them to bind(0), all held at once."""
-            with contextlib.ExitStack() as held:
-                socks = [held.enter_context(socket.socket()) for _ in range(n)]
-                for s in socks:
-                    s.bind((HOST, 0))
-                return {s.getsockname()[1] for s in socks}
-        case("#878 SUITE_PORTS lies below every default ephemeral range, holds neither 7391 nor a port bind(0) hands "
-             "out here, and is where suite_port picks",
-             lambda: _equal_or_say((SUITE_PORTS.stop <= 32768, 7391 in SUITE_PORTS,
-                                    _handed_out(50) & set(SUITE_PORTS), suite_port() in SUITE_PORTS),
-                                   (True, False, set(), True)))
+        # r1 CL1-L1: the ranges are GIVEN here, never read from this machine — a host whose range was widened over
+        # SUITE_PORTS (the last one) is a stated bound of `suite_port`, not a defect in this file, so it is not a red.
+        case("#878 SUITE_PORTS is clear of the default ephemeral ranges (Linux 32768-60999, macOS 49152-65535) and of "
+             "7391, a range widened to 1024-65535 does cover it, and it is where suite_port picks",
+             lambda: _equal_or_say(([bool(set(SUITE_PORTS) & set(eph)) for eph in
+                                     (range(32768, 61000), range(49152, 65536), range(1024, 65536))],
+                                    7391 in SUITE_PORTS, suite_port() in SUITE_PORTS),
+                                   ([False, False, True], False, True)))
+
+        def _given_again(ports):
+            """For each port: can it be given now ("free"), or is it still "reserved"?"""
+            out = []
+            for port in ports:
+                try:
+                    with case_ports():
+                        suite_port(range(port, port + 1))
+                    out.append("free")
+                except RuntimeError:
+                    out.append("reserved")
+            return out
+
+        def _released_at_case_end():
+            """Two ports from a case that returned and two from one that raised, beside one this case still holds."""
+            mine, theirs = suite_port(), []
+            for raises in (False, True):
+                with contextlib.suppress(ZeroDivisionError), case_ports():
+                    theirs += [suite_port(), suite_port()]
+                    if raises:
+                        raise ZeroDivisionError
+            return _given_again([*theirs, mine])
+        case("#878 r1 (X1-L2) case_ports: a case's ports are released when it ends, by a return or by a raise, and no "
+             "other case's are",
+             lambda: _equal_or_say(_released_at_case_end(), ["free"] * 4 + ["reserved"]))
+
+        def _ports_under_fd_limit(limit):
+            """A child process that may open `limit` files asks for ports until it cannot have one: what it was told."""
+            r = subprocess.run([sys.executable, "-c",
+                                "import errno, importlib.util, resource, sys\n"
+                                "spec = importlib.util.spec_from_file_location('es_fd_probe', sys.argv[1])\n"
+                                "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+                                "hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]\n"
+                                "resource.setrlimit(resource.RLIMIT_NOFILE, (int(sys.argv[2]), hard))\n"
+                                "n, said = 0, None\n"
+                                "with m.case_ports():\n"
+                                "    while said is None and n < 100:     # ends even if no port is held\n"
+                                "        try:\n"
+                                "            m.suite_port(m.SUITE_PORTS[:200])\n"
+                                "            n += 1\n"
+                                "        except Exception as e:\n"
+                                "            said = errno.errorcode.get(getattr(e, 'errno', None), str(e))\n"
+                                "print(n > 0, said)\n", str(SCRIPT_FILE), str(limit)],
+                               capture_output=True, text=True, timeout=60)
+            return r.stdout.strip() or f"rc {r.returncode}: {r.stderr.strip()[-160:]}"
+        case("#878 r1 (CL1-L2) suite_port: running out of file descriptors is raised as EMFILE, never 'no free port', at "
+             "two limits",
+             lambda: _equal_or_say([_ports_under_fd_limit(20), _ports_under_fd_limit(30)], ["True EMFILE"] * 2))
+
+        def _ports_a_forked_server_keeps():
+            """Two ports reserved, then a fork as `start` makes one; the case's block ends while that child lives. The
+            child says when it is past `fork_claimed`, and ends by itself if this process dies first."""
+            r, w = os.pipe()
+            pid = 0
+            try:
+                with case_ports():
+                    ports = [suite_port(), suite_port()]
+                    pid, _why = fork_claimed(None, "tk-878")
+                    if pid == 0:
+                        try:
+                            os.write(w, b"x")
+                            time.sleep(60)
+                        finally:
+                            os._exit(0)     # never back into the suite
+                    if not select.select([r], [], [], 30)[0]:
+                        return "the child never said it was up"
+                    while_open = _given_again(ports)
+                return while_open, _given_again(ports), pid_alive(pid)
+            finally:
+                if pid:
+                    reap_child(pid)
+                os.close(r)
+                os.close(w)
+        case("#878 r1 (X1-L1) a forked server keeps none of the suite's port reservations: they hold while the case runs, "
+             "and are free once it ends though the server lives on",
+             lambda: _equal_or_say(_ports_a_forked_server_keeps(), (["reserved"] * 2, ["free"] * 2, True)))
 
         class _Listener:
             """A listener on an ephemeral port. `body=None`: a silent TCP socket that never answers; else a
@@ -10308,18 +10410,27 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: _equal_or_say(_stalled_own_server(), [(0, True), (0, True)]))
 
         # ── backlog #861 r1 (R1-1): the patience is spent only on SILENCE — a listener that never answers costs the
-        # whole patience and never more (2 s, 3 s), a quick non-JSON answer is final at once, and an answering
-        # explainer-serve's answer comes back carrying the proof for the nonce it was ASKED with, at two nonces.
+        # whole patience (2 s, 3 s), a quick non-JSON answer is final at once, and an answering explainer-serve's
+        # answer comes back carrying the proof for the nonce it was ASKED with, at two nonces.
+        # ⟳ backlog #878 r1 (CL1-M1): NO UPPER LIMIT on the clock. This asserted that the time taken ROUNDS to the
+        # patience, so a 0.75 s pause of this process was a red. "Never more" is the tries each call made (what each was
+        # allowed), and the clock is read only for "not less", which a pause cannot break. The quick answer is asked
+        # for on a clock that stands still: a pause there would read as silence.
         def _patience_spent():
             lns = [_Listener(), _Listener(), _Listener(b"<html>not json"),
                    _Listener(_ans(os.getpid(), "/p/861", 9861, "tok-861"))]
             out = []
             try:
-                for call in (lambda: patient_identity(HOST, lns[0].port, _N, 2.0),
-                             lambda: patient_identity(HOST, lns[1].port, _N2, 3.0),
-                             lambda: patient_identity(HOST, lns[2].port, _N, 4.0)):
+                for ln, nonce, patience, clock in ((lns[0], _N, 2.0, time.monotonic), (lns[1], _N2, 3.0, time.monotonic),
+                                                   (lns[2], _N, 4.0, lambda: 0.0)):
+                    allowed = []
+
+                    def ask(host, port, per, n):
+                        allowed.append(per)
+                        return listener_identity(host, port, per, n)
                     began = time.monotonic()
-                    out.append((call(), round(time.monotonic() - began)))
+                    got = patient_identity(HOST, ln.port, nonce, patience, ask=ask, clock=clock)
+                    out.append((got, allowed, ln is lns[2] or time.monotonic() - began >= 0.9 * patience))
                 out.append([patient_identity(HOST, lns[3].port, n) == _prove(_ans(os.getpid(), "/p/861", 9861,
                                                                                     "tok-861"), n)
                             for n in (_N, _N2)])
@@ -10327,9 +10438,10 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 for ln in lns:
                     ln.close()
             return out
-        case("#861 r1 (R1-1) patient_identity: a silent listener is None after the WHOLE patience (2 s, 3 s), a non-JSON "
-             "answer is None at once",
-             lambda: _equal_or_say(_patience_spent(), [(None, 2), (None, 3), (None, 0), [True, True]]))
+        case("#861 r1 (R1-1) patient_identity: a silent listener is None after the WHOLE patience (2 s, 3 s) and the tries "
+             "it holds, a non-JSON answer is None after one",
+             lambda: _equal_or_say(_patience_spent(), [(None, [1.5, 0.5], True), (None, [1.5, 1.5], True),
+                                                       (None, [1.5], True), [True, True]]))
 
         # ── backlog #914: a pause of the WHOLE machine costs one try, not the patience. The clock is a model: each
         # try moves it by what that try "took", so a 60 s pause needs no waiting.
@@ -10941,7 +11053,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
         for name, fn in cases:
             executed.append([at[len(executed)], name])     # R2-CX-B1: WHICH case ran, reported to `_run_shards`
             try:
-                result = fn()          # called EXACTLY once — a case may have side effects
+                with case_ports():     # backlog #878 r1 X1-L2: its ports are released when it ends
+                    result = fn()      # called EXACTLY once — a case may have side effects
                 if result:
                     ok += 1
                 else:
