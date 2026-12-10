@@ -3513,7 +3513,7 @@
     ],
     "expect": [
       "⭐ r1 Codex M1: one open PR reached by two declarations (its number; a row whose title resolves to it) is ONE running item",
-      "⭐ r1 Codex M1: …and a wait declared on EITHER declaration holds that one item as owed"
+      "⭐ r1 Codex M1: …and a wait declared on ONE declaration is kept on that one item, which runs (backlog #816, owner 12-10); declared on BOTH, it holds the item as owed"
     ]
   },
   {
@@ -3527,7 +3527,7 @@
     ],
     "expect": [
       "⭐ r1 Codex M1: one open PR reached by two declarations (its number; a row whose title resolves to it) is ONE running item",
-      "⭐ r1 Codex M1: …and a wait declared on EITHER declaration holds that one item as owed"
+      "⭐ r1 Codex M1: …and a wait declared on ONE declaration is kept on that one item, which runs (backlog #816, owner 12-10); declared on BOTH, it holds the item as owed"
     ]
   },
   {
@@ -3553,7 +3553,7 @@
       ]
     ],
     "expect": [
-      "⭐ r2 Codex M1: a thread naming TWO open PRs is one item with a row resolved to its SECOND, and that row's wait holds it"
+      "⭐ r2 Codex M1: a thread naming TWO open PRs is one item with a row resolved to its SECOND, and that row's wait is kept on it"
     ]
   },
   {
@@ -9397,6 +9397,149 @@
     ],
     "expect": [
       "⛔ needs-lows CL3-M1: a dangling link at the specs directory, or at the ledger's, makes that source NOT READ, never the all-clear; the same directory truly missing holds nothing"
+    ]
+  },
+  {
+    "name": "backlog #816: one thread's wait holds an open PR another thread runs",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "        if runs and g[\"item\"][\"waits\"]:   #",
+        "        if False:   #"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #816 FALSIFIER: an open PR two threads share stays under Running now when ONE waits, led by the thread that runs and naming the thread that waits; when BOTH wait it is Owed — page and recap agree, the PR is in exactly one list — two inputs, ONE case"
+    ]
+  },
+  {
+    "name": "backlog #816: a PR whose every thread waits runs",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "if x.get(\"running\") and x.get(\"prs\")]",
+        "if x.get(\"prs\")]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #816 FALSIFIER: an open PR two threads share stays under Running now when ONE waits, led by the thread that runs and naming the thread that waits; when BOTH wait it is Owed — page and recap agree, the PR is in exactly one list — two inputs, ONE case"
+    ]
+  },
+  {
+    "name": "backlog #816: work with no open PR runs despite a wait declared on it",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " and x.get(\"prs\")]",
+        "]"
+      ]
+    ],
+    "expect": [
+      "⭐ owner 15:45: one item under two goals with a wait declared under EITHER is owed, whichever comes first"
+    ]
+  },
+  {
+    "name": "backlog #816: a running PR's line does not name the thread that waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        " + _held_html(x, d[\"at\"], repo)",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #816 FALSIFIER: an open PR two threads share stays under Running now when ONE waits, led by the thread that runs and naming the thread that waits; when BOTH wait it is Owed — page and recap agree, the PR is in exactly one list — two inputs, ONE case"
+    ]
+  },
+  {
+    "name": "backlog #816: a running item is led by the thread that waits",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "label=runs[0][\"label\"]",
+        "label=g[\"item\"][\"label\"]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #816 FALSIFIER: an open PR two threads share stays under Running now when ONE waits, led by the thread that runs and naming the thread that waits; when BOTH wait it is Owed — page and recap agree, the PR is in exactly one list — two inputs, ONE case"
+    ]
+  },
+  {
+    "name": "backlog #816: a waiting thread's unshared PR runs with its shared one",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "for x in _split_held(d[\"now\"]):",
+        "for x in d[\"now\"]:"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, the PR whose every thread waits is Owed under its own number; with no thread that runs both are ONE Owed item"
+    ]
+  },
+  {
+    "name": "backlog #816: the Owed half of a split thread keeps the label naming the running PR",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "dict(x, label=\", \".join(f\"PR #{n}\" for n in held), prs=held)]",
+        "dict(x, prs=held)]"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, the PR whose every thread waits is Owed under its own number; with no thread that runs both are ONE Owed item"
+    ]
+  },
+  {
+    "name": "backlog #816: joining two items drops the later one's waiting thread",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "; g[\"parts\"] += o[\"parts\"]",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ r3 Codex L1: joining two items keeps a wait from EITHER, and running from either when none waits"
+    ]
+  },
+  {
+    "name": "backlog #816: a waiting thread of an open PR is said to be not started",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "_owed_html(dict(w, builds=[{\"state\": \"building\"}]), at, repo)",
+        "_owed_html(w, at, repo)"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #816: a waiting thread whose declared date PASSED says so on the running PR's line, and the session block does not call that PR owed and idle; with every thread's date passed it does — two inputs, ONE case"
+    ]
+  },
+  {
+    "name": "backlog #902: an empty group that was read is a heading",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "</p>' if quiet else f\"<h2>",
+        "</p>' if False else f\"<h2>"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #902 FALSIFIER: an empty group that was READ is a quiet line, never a heading; the same group NOT READ stays a heading — and both groups keep --print's words and order — two inputs, ONE case"
+    ]
+  },
+  {
+    "name": "backlog #902: an empty group NOT READ is said quietly",
+    "file": "scripts/goal-tree.py",
+    "edits": [
+      [
+        "not gi and g not in unread))",
+        "not gi))"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #902 FALSIFIER: an empty group that was READ is a quiet line, never a heading; the same group NOT READ stays a heading — and both groups keep --print's words and order — two inputs, ONE case"
     ]
   }
 ]

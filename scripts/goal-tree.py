@@ -5,7 +5,7 @@
     python3 scripts/goal-tree.py --print                     # print the tree (what /goal-tree runs after the build)
     python3 scripts/goal-tree.py --page --out <file>         # a preview from THIS tree; the served page is refused
                                                              # here unless REGEN_MAIN_CHECKOUT is set (backlog #610)
-    python3 scripts/goal-tree.py --self-test                 # 777 cases
+    python3 scripts/goal-tree.py --self-test                 # 781 cases
     (an Owed item's prerequisite is DECLARED on its ledger entry: `session-state.py --add … --after 'PR #N'`
     or `--after none`, `--set-after <id> <refs>` later; this script reads it, never prose — backlog #650)
 
@@ -3041,9 +3041,9 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
                 # backlog #514 r2 (Codex MAJOR): the thread line's `· waits on` AND every wait an entry naming the
                 # thread declares — both shown, the line's first; neither hides the other
                 waits = _join_waits(t.get("waits"), *(x.get("waits") for x in t.get("entries") or []))
-                # agenda-row-state r1 C3, kept: an EXPIRED declared wait (`⚠ wait expired …`) still keeps the item OWED.
-                # It is still DECLARED (owner card A: RUNNING is an open PR nothing declares a wait on), and OWED is
-                # where the flag is shown — a Running item renders no `waits`, so moving it there would hide the flag
+                # agenda-row-state r1 C3, kept: an EXPIRED declared wait (`⚠ wait expired …`) still keeps the THREAD owed.
+                # It is still DECLARED (owner card A: RUNNING is an open PR nothing declares a wait on). backlog #816: a
+                # PR it shares with a thread that runs is Running, and that line shows the wait, flag included
                 now.append(_run_if_building(
                     {"label": label, "goal": goal_head(i, g["slug"]), "what": t.get("what") or "",
                      "running": bool(ops or t["state"] == "open") and not waits,
@@ -3186,36 +3186,61 @@ def _one_line(text, limit: int = 140) -> str:
     return t if len(t) <= limit else t[:limit - 1] + "…"
 
 
+def _split_held(now: list[dict]) -> list[dict]:
+    """PURE (backlog #816). The NOW entries, with a WAITING thread of several open PRs cut in two when a thread that runs
+    shares only some of them: the shared PRs (Running), and the PRs whose every thread waits, under their own numbers
+    (Owed). So after the fold no item holds both kinds, and no PR is in both lists."""
+    live = {n for x in now if x.get("running") for n in x.get("prs") or []}
+    out = []
+    for x in now:
+        prs = x.get("prs") or []
+        held = [n for n in prs if n not in live] if x.get("waits") else []
+        if held and len(held) < len(prs):
+            out += [dict(x, prs=[n for n in prs if n in live]),
+                    dict(x, label=", ".join(f"PR #{n}" for n in held), prs=held)]
+        else:
+            out.append(x)
+    return out
+
+
 def agenda_now_items(d: dict) -> list[dict]:
     """PURE. The digest's NOW entries merged BY WORK ITEM, in first-seen order: one item serving two goals is one entry
-    carrying both goals, so the page lists each piece of work once."""
+    carrying both goals, so the page lists each piece of work once.
+    backlog #816 (owner 12-10): an open PR that ANY of its threads runs is running; the item is then led by that thread
+    and `held` carries the entries that wait, for its line to name. A PR whose every thread waits is Owed, and so is work
+    with no open PR that declares a wait anywhere (owner 11-05 15:45)."""
     # running-vs-owed r2 Codex M1: two entries are ONE item when they share a label or ANY open PR, and an entry that
     # shares with two items joins them — so a thread naming PR #21 and PR #30 is one item with a row resolved to #30
     groups: list[dict] = []
-    for x in d["now"]:
+    for x in _split_held(d["now"]):
         prs = set(x.get("prs") or [])
         hits = [g for g in groups if x["label"] in g["labels"] or prs & g["prs"]]
         if not hits:
-            hits = [{"labels": set(), "prs": set(), "item": {"label": x["label"], "goals": [], "what": "",
+            hits = [{"labels": set(), "prs": set(), "parts": [], "item": {"label": x["label"], "goals": [], "what": "",
                                                             "running": False, "waits": None}}]
             groups.append(hits[0])
         g = hits[0]
         for o in hits[1:]:                           # the later items fold into the first, in first-seen order
-            g["labels"] |= o["labels"]; g["prs"] |= o["prs"]
+            g["labels"] |= o["labels"]; g["prs"] |= o["prs"]; g["parts"] += o["parts"]
             _fold_item(g["item"], o["item"]["goals"], o["item"])
             groups.remove(o)
-        g["labels"].add(x["label"]); g["prs"] |= prs
+        g["labels"].add(x["label"]); g["prs"] |= prs; g["parts"].append(x)
         _fold_item(g["item"], [x["goal"]], x)
     for g in groups:   # backlog #652 r1 F4: an item with no declared date carries no `undated_waits`, as before
         if "until" not in g["item"]:
             g["item"].pop("undated_waits", None)
         if g["prs"]:      # backlog #816: the open PRs the item IS, so its line can say their CI state
             g["item"]["prs"] = sorted(g["prs"])
+        runs = [x for x in g["parts"] if x.get("running") and x.get("prs")]
+        if runs and g["item"]["waits"]:   # backlog #816: one thread's wait does not hold a PR another thread runs
+            g["item"].update(running=True, label=runs[0]["label"], what=next((x["what"] for x in runs if x["what"]), ""),
+                             held=[x for x in g["parts"] if x.get("waits")])
     return [g["item"] for g in groups]
 
 
 def _fold_item(it: dict, goals: list, x: dict) -> None:
-    """One entry folded into an item: its goals, its purpose if the item has none, a wait under ANY goal holds it."""
+    """One entry folded into an item: its goals, its purpose if the item has none, a wait under ANY goal holds it
+    (an open PR another thread runs is put back to running by `agenda_now_items`, backlog #816)."""
     for gl in goals:
         if gl not in it["goals"]:
             it["goals"].append(gl)
@@ -3840,12 +3865,12 @@ def groups_not_read(not_read: list[str]) -> set[str]:
     return out
 
 
-def needs_groups(snap: dict) -> list[tuple[str, str, list[dict]]]:
-    """PURE. `(group, heading, items)` for each of NEEDS_GROUPS, in order — the ONE reading `needs_lines` and
+def needs_groups(snap: dict) -> list[tuple[str, str, list[dict], bool]]:
+    """PURE. `(group, heading, items, quiet)` for each of NEEDS_GROUPS, in order — the ONE reading `needs_lines` and
     `needs_html` both draw (so --print and the page cannot disagree). Inside a group, today's order: decisions,
     then actions, each in `consolidate`'s order. An empty group that a NOT READ source leaves unknown says NOT READ,
     never nothing — and a snapshot with no list of needs (`needs_items`; `needs_state` calls it not-read) leaves BOTH
-    unknown."""
+    unknown. `quiet` — the group was READ and is empty (backlog #902): the page says it as a muted line."""
     items = needs_items(snap)
     unread = set(NEEDS_GROUPS) if items is None else groups_not_read(snap.get("needs_not_read"))
     items = items or []
@@ -3863,7 +3888,7 @@ def needs_groups(snap: dict) -> list[tuple[str, str, list[dict]]]:
             head = f"{title}: NOT READ — a source it depends on could not be read, so empty is not an all-clear"
         else:
             head = f"{title}: nothing"
-        out.append((g, head, gi))
+        out.append((g, head, gi, not gi and g not in unread))
     return out
 
 
@@ -3879,7 +3904,7 @@ def needs_lines(snap: dict) -> list[str]:
     if st == "not-read":
         out.append("NEEDS YOU — NOT KNOWN: a source was NOT READ, so an empty list here is not an "
                    "all-clear")
-    for _g, head, group in needs_groups(snap):
+    for _g, head, group, _quiet in needs_groups(snap):
         out.append(head)
         for i, n in enumerate(group):
             last = i == len(group) - 1
@@ -3924,8 +3949,9 @@ def needs_html(snap: dict) -> str:
         parts.append(f'<p class="quiet" title="{html.escape(heads[0])}">Needs you — nothing</p>')
     elif st != "items":
         parts.append(f"<h2>{html.escape(heads[0])}</h2>")
-    for _g, head, group in (needs_groups(snap) if st != "none" else []):
-        parts.append(f"<h2>{html.escape(head)}</h2>")
+    for _g, head, group, quiet in (needs_groups(snap) if st != "none" else []):
+        # backlog #902 (owner 12-10): an empty group that was READ is said quietly too; a NOT READ one stays a heading
+        parts.append(f'<p class="quiet">{html.escape(head)}</p>' if quiet else f"<h2>{html.escape(head)}</h2>")
         if not group:
             continue
         parts.append("<ul>")
@@ -3965,6 +3991,16 @@ def _owed_html(x: dict, at, repo) -> str:
     waits, alarm, _ = owed_reason(x, at)
     return ((f' <span class="waits">waits for: {_html_line(waits, repo)}</span>' if waits else "")
             + (f' <span class="waits warn">{_html_line(alarm, repo)}</span>' if alarm else ""))
+
+
+def _held_html(x: dict, at, repo) -> str:
+    """backlog #816: each thread that WAITS on a running item's PR, named (its refs, goal and purpose: two threads can name
+    one row) with its reason as `_owed_html` says it. Its worktree is left to the item's own `builds` line, and an open PR
+    is work that started, so no reason here says `not started`."""
+    return "".join(
+        f' <span class="waits">thread {_html_line(w["label"], repo)} ({html.escape(w["goal"])}'
+        + (f' — {_html_line(w["what"], repo)}' if w["what"] else "") + ")</span>"
+        + _owed_html(dict(w, builds=[{"state": "building"}]), at, repo) for w in x.get("held") or [])
 
 
 # A snapshot's records of a source NOT read. r2 N1: NOT `ledger_problems` — in a logged snapshot that key holds only
@@ -4099,7 +4135,8 @@ def agenda_html(snap: dict, now=None) -> str:
     unread = d.get("checkouts_unread")
     # owner 11-05 15:45 (card A): RUNNING apart from OWED, and each owed item says what it waits for
     parts.append('<div class="digest"><div><h3>Running now</h3><ul>'
-        + "".join(item(x, ci(x) + busy(x) + (f' <span class="waits warn">{html.escape(x["note"])}</span>'
+        + "".join(item(x, ci(x) + busy(x) + _held_html(x, d["at"], repo)
+                                          + (f' <span class="waits warn">{html.escape(x["note"])}</span>'
                                              if x.get("note") else "")) for x in run)
         # backlog #815: the checkouts unread is CANNOT RUN, and then the section never says `nothing running`
         + (f'<li class="warn">⚠ CANNOT RUN — {html.escape(unread)}: a checkout no ledger entry declares cannot be '
@@ -8986,6 +9023,15 @@ def _self_test_cases(st, *, outside: dict) -> None:
           [(r, _page_group(r)) for r, _ in _under(needs_lines(_s10))] == _under(needs_lines(_s10)),
           [g for _, g in _under(needs_lines(_s10))]),
          (True, True, ["blocking", "waiting", "waiting"]))
+    # backlog #902 (owner 12-10, option A): one empty group — READ, then NOT READ — beside a group that holds an item
+    _s902 = [{"needs": consolidate(_a5), "needs_not_read": nr} for nr in ([], ["backlog: z — NOT READ"])]
+    _u902 = _WH + ": NOT READ — a source it depends on could not be read, so empty is not an all-clear"
+    case("⭐ backlog #902 FALSIFIER: an empty group that was READ is a quiet line, never a heading; the same group NOT READ "
+         "stays a heading — and both groups keep --print's words and order — two inputs, ONE case",
+         [([(tag, html.unescape(t)) for tag, t in re.findall(r'<(h2|p class="quiet")>(.*?)</', needs_html(s))],
+           [ln for ln in needs_lines(s) if ln.startswith("NEEDS YOU")]) for s in _s902],
+         [([("h2", _BH + ": 1"), ('p class="quiet"', _WH + ": nothing")], [_BH + ": 1", _WH + ": nothing"])]
+         + [([("h2", _BH + ": 1"), ("h2", _u902)], [_BH + ": 1", _u902])])
     case("⭐ Y7: the page says it REPLAYS a snapshot, when, and how to refresh it",
          ('This page replays the snapshot taken at <time class="replayed">t</time>' in _pg,
           "python3 scripts/regen-pages.py --page goal-tree" in _pg,
@@ -10406,14 +10452,50 @@ def _self_test_cases(st, *, outside: dict) -> None:
         _two = ('## GOAL gb\n> 2026-11-01 09:00 "b"\n- fix · backlog #11 · via its row\n')
         case("⭐ r1 Codex M1: one open PR reached by two declarations (its number; a row whose title resolves to it) is ONE running item",
              _rv(_rt("- fix · PR #30 · named\n" + _two)), [("PR #30", True, None)])
-        case("⭐ r1 Codex M1: …and a wait declared on EITHER declaration holds that one item as owed",
-             _rv(_rt("- fix · PR #30 · named\n" + _two.replace("via its row", "via its row · waits on the owner"))),
-             [("PR #30", False, "the owner")])
+        _twow = _two.replace("via its row", "via its row · waits on the owner")
+        case("⭐ r1 Codex M1: …and a wait declared on ONE declaration is kept on that one item, which runs (backlog #816, "
+             "owner 12-10); declared on BOTH, it holds the item as owed",
+             (_rv(_rt("- fix · PR #30 · named\n" + _twow)), _rv(_rt("- fix · PR #30 · named · waits on the reset\n" + _twow))),
+             ([("PR #30", True, "the owner")], [("PR #30", False, "the reset; the owner")]))
         case("⭐ r2 Codex H1: a thread naming an open PR, its row unread and NO ledger entry, is still listed as running",
              _rv(_rt("- fix · PR #30, backlog #11 · w\n"), fates=None), [("PR #30, backlog #11", True, None)])
-        case("⭐ r2 Codex M1: a thread naming TWO open PRs is one item with a row resolved to its SECOND, and that row's wait holds it",
-             _rv(_rt("- fix · PR #21, PR #30 · both\n" + _two.replace("via its row", "via its row · waits on the owner"))),
-             [("PR #21, PR #30", False, "the owner")])
+        case("⭐ r2 Codex M1: a thread naming TWO open PRs is one item with a row resolved to its SECOND, and that row's wait is kept on it",
+             _rv(_rt("- fix · PR #21, PR #30 · both\n" + _twow)), [("PR #21, PR #30", True, "the owner")])
+        # backlog #816 (owner 12-10, option A): one PR, several threads — read off every reader of the folded item
+        def _w816(body, ledger=()):
+            snap = dict(derive(_rt(body), src(ledger=list(ledger)), "2026-11-05 16:00"), agenda=dict(_a509, steps=[]),
+                        repo="o/r", undeclared=[])
+            lis = [[html.unescape(re.sub(r"<[^>]+>", "", li)).strip() for li in re.findall(r"<li>(.*?)</li>", part)]
+                   for part in agenda_html(snap).split("<h3>Running now</h3>", 1)[1].split("<h3>Focus", 1)[0].split("<h3>Owed", 1)]
+            idle = [ln.strip() for ln in owed_idle_lines(snap, "2026-11-05 16:00") if not ln.startswith("===")]
+            return lis[0], lis[1], agenda_recap(agenda_digest(snap, snap["agenda"])).split(" across")[0], idle
+        _n816 = "- fix · PR #30 · named · waits on the <reset>\n"
+        case("⭐ backlog #816 FALSIFIER: an open PR two threads share stays under Running now when ONE waits, led by the "
+             "thread that runs and naming the thread that waits; when BOTH wait it is Owed — page and recap agree, the PR "
+             "is in exactly one list — two inputs, ONE case",
+             [_w816(_n816 + t)[:3] for t in (_two, _twow)],
+             [(["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
+                "thread PR #30 (GOAL 1 · ga — named) waits for: the <reset>"],
+               ["nothing owed"], "1 running and 0 owed"),
+              (["nothing running"], ["GOAL 1 · gaGOAL 2 · gb PR #30 — named waits for: the <reset>; the owner"],
+               "0 running and 1 owed")])
+        case("⭐ backlog #816: a waiting thread of TWO open PRs, one shared with a thread that runs: the shared PR is Running, "
+             "the PR whose every thread waits is Owed under its own number; with no thread that runs both are ONE Owed item",
+             [_w816("- fix · PR #21, PR #30 · both · waits on the owner\n" + t)[:3]
+              for t in ("- fix · PR #21 · solo\n", "- fix · PR #21 · solo · waits on the reset\n")],
+             [(["GOAL 1 · ga PR #21 — solo · PR #21 CI: 1 pass thread PR #21, PR #30 (GOAL 1 · ga — both) waits for: the owner"],
+               ["GOAL 1 · ga PR #30 — both waits for: the owner"], "1 running and 1 owed"),
+              (["nothing running"], ["GOAL 1 · ga PR #21, PR #30 — both waits for: the owner; the reset"],
+               "0 running and 1 owed")])
+        _l816 = [{"id": "w", "what": "held PR #30", "on_done": "d", "at": "11-01 09:00", "waits": "the cut",
+                  "until": "2026-11-04"}]
+        case("⭐ backlog #816: a waiting thread whose declared date PASSED says so on the running PR's line, and the session "
+             "block does not call that PR owed and idle; with every thread's date passed it does — two inputs, ONE case",
+             [(r, i) for r, _o, _c, i in (_w816("- fix · PR #30 · named\n" + t, _l816) for t in (_two, ""))],
+             [(["GOAL 1 · gaGOAL 2 · gb backlog #11 — via its row · PR #30 CI: NO CHECKS "
+                "thread PR #30 (GOAL 1 · ga — named) wait date passed 11-04"],
+               []),
+              (["nothing running"], ["PR #30 — wait date passed 11-04, not started · named"])])
         case("⭐ r3 Codex M1: a thread whose TWO rows resolve to two open PRs owns both — the second is not stray running work",
              _rv(_rt("- fix · backlog #11, backlog #12 · two rows · waits on the owner\n"),
                  open={30: {"number": 30, "title": "a (backlog #11)"}, 31: {"number": 31, "title": "b (backlog #12)"}}),
@@ -10429,7 +10511,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                  open={30: {"number": 30, "title": "a (backlog #11)"}, 31: {"number": 31, "title": "b (backlog #12)"},
                        32: {"number": 32, "title": "other"}}), "t")["undeclared"]], [32])
         case("⭐ r3 Codex L1: joining two items keeps a wait from EITHER, and running from either when none waits",
-             [(x["running"], x["waits"]) for x in agenda_now_items({"now": [
+             [(x["running"], x["waits"], [h["label"] for h in x.get("held") or []]) for x in agenda_now_items({"now": [
                  {"label": "a", "goal": "g1", "what": "", "running": True, "waits": None, "prs": [21]},
                  {"label": "b", "goal": "g2", "what": "", "running": False, "waits": "w", "prs": [30]},
                  {"label": "c", "goal": "g3", "what": "", "running": True, "waits": None, "prs": [21, 30]}]})
@@ -10437,7 +10519,7 @@ def _self_test_cases(st, *, outside: dict) -> None:
                  {"label": "a", "goal": "g1", "what": "", "running": False, "waits": None, "prs": [21]},
                  {"label": "b", "goal": "g2", "what": "", "running": True, "waits": None, "prs": [30]},
                  {"label": "c", "goal": "g3", "what": "", "running": False, "waits": None, "prs": [21, 30]}]})],
-             [(False, "w"), (True, None)])
+             [(True, "w", ["b"]), (True, None, [])])   # backlog #816: each PR has a thread that runs; b is the one that waits
         case("r2 Codex M1: an entry sharing a PR with TWO items joins them into one, in first-seen order",
              [(x["label"], x["goals"]) for x in agenda_now_items({"now": [
                  {"label": "a", "goal": "g1", "what": "", "running": True, "waits": None, "prs": [21]},
