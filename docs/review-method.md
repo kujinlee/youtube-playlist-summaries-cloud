@@ -237,7 +237,9 @@ like a bug hunt, but never counts towards the 4 below, so less evidence never gi
   are consecutive. The merge gate leaves such a round out only if its own reader accepts the document.
 
 ⚠ Bounds: 60 lines or fewer, changed after a bug hunt that left nothing unfixed, still pass as a re-check even if they
-are a late fix. A flagged line is known by its id alone. Measured 2026-12-10 over 1,296 recorded rounds of 305 subjects:
+are a late fix. A re-check on a tree that moved by up to 60 lines may record and fix new Highs and still not count
+towards the cap; each such round needs a round before it that folded nothing, and at the cap a non-trivial fix still
+HOLDs. A flagged line is known by its id alone. Measured 2026-12-10 over 1,296 recorded rounds of 305 subjects:
 22 re-checks (the largest has 28 such lines), 405 undecidable.
 
 **⟳ A REDESIGN RESTARTS THE COUNT** (the owner, 2026-11-09 10:41: *"simply because some arbitrary cap prevent review doesn't

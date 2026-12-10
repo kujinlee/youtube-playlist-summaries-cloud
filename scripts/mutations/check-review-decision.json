@@ -1153,7 +1153,7 @@
     "edits": [
       [
         "pair = [side[0].get(p, crr.ABSENT_ENTRY), now.get(p, crr.ABSENT_ENTRY)]\n            if crr.master_explains(p, side, pair[1]):",
-        "pair = [crr.select_entries(crr.parse_ls_tree(ask(iso, *crr.ls_tree_argv(a))), changed).get(p, crr.ABSENT_ENTRY), now.get(p, crr.ABSENT_ENTRY)]\n            if pair[0] == pair[1]:"
+        "pair = [crr.select_entries(crr.parse_ls_tree(ask(iso, *crr.ls_tree_argv(a))), counted).get(p, crr.ABSENT_ENTRY), now.get(p, crr.ABSENT_ENTRY)]\n            if pair[0] == pair[1]:"
       ]
     ],
     "expect": [

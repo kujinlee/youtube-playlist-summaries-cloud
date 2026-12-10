@@ -2,7 +2,7 @@
 """What does the review loop do next? — answered from recorded evidence, not recall.
 
     python3 scripts/check-review-decision.py              # decide for the current branch
-    python3 scripts/check-review-decision.py --self-test  # 271 cases
+    python3 scripts/check-review-decision.py --self-test  # 274 cases
 
 WHY THIS EXISTS
 ---------------
@@ -196,25 +196,32 @@ def _moved_and_lines(crr, git, base: str, a: str, b: str) -> "tuple[bool, int]":
     ask(git, "merge-base", "--is-ancestor", a, b)
     fork = ask(git, "merge-base", base, b).strip()
     names = lambda x: crr.guarded_changes(crr.split_nul(ask(git, "diff", "--name-only", "-z", "--no-renames", x, b)))
-    changed = names(a)
-    if not changed:
+    changed, branch = names(a), names(fork)
+    # ⛔ r3 CL3-M1: lines are counted over the branch's own files too. A merge that keeps the branch's copy of a file
+    # master changed leaves that file as it was at `a`, so `changed` misses it, yet the tree drops master's lines.
+    counted = sorted(set(changed) | set(branch))
+    if not counted:
         return False, 0
     lines = 0
     with crr._isolated_git(git) as iso:
-        side = iso and crr._master_side(a, fork, changed, git, isolate=lambda _g: contextlib.nullcontext(iso))
+        side = iso and crr._master_side(a, fork, counted, git, isolate=lambda _g: contextlib.nullcontext(iso))
         if not side:
             raise Undecidable(f"the merge of master into {a[:9]} could not be built")
-        now = crr.select_entries(crr.parse_ls_tree(ask(iso, *crr.ls_tree_argv(b))), changed)
+        now = crr.select_entries(crr.parse_ls_tree(ask(iso, *crr.ls_tree_argv(b))), counted)
         empty = ask(iso, "hash-object", "-w", "-t", "blob", "/dev/null").strip()
-        for p in changed:
+        for p in counted:
             pair = [side[0].get(p, crr.ABSENT_ENTRY), now.get(p, crr.ABSENT_ENTRY)]
             if crr.master_explains(p, side, pair[1]):
+                continue
+            # Absent from both is no line, not an unknown: both lookups list the WHOLE tree (`ls_tree_argv`), so
+            # neither can miss a name. A file the branch removed before the round is then in `counted` (r3 fold).
+            if all(map(crr.is_absent, pair)) and p not in side[1]:
                 continue
             stat = ask(iso, "diff", "--numstat", *(empty if crr.is_absent(e) else e.split()[1] for e in pair)).split()
             if not stat[:1] or not stat[0].isdigit():      # a mode change, an empty file, or a binary one
                 raise Undecidable(f"{p} changed in a way that has no line count")
             lines += int(stat[0]) + int(stat[1])
-    return bool(set(changed) & set(names(fork))), lines
+    return bool(set(changed) & set(branch)), lines
 
 
 def _subject_records(subject: str, paths: list[str], read) -> "tuple[dict, dict, str | None]":
@@ -2192,7 +2199,7 @@ def _self_test_body() -> int:
     _a1 = b"branch\n" + _a0
     _edited = b"new\n" * 3 + _a1[:-len(b"a38\na39\n")]           # 3 lines added, 2 removed
     # (name, parents, {path: bytes, or (mode, bytes), or None for a removal}). Master moves twice: m.py, then a.py.
-    _worlds = [("base", [], {"a.py": _a0, "m.py": b"m\n"}),
+    _worlds = [("base", [], {"a.py": _a0, "m.py": b"m\n", "k.py": b"k\n"}),
                ("s", ["base"], {"a.py": _a1, "b.py": _num("b", 70)}),
                ("mm", ["base"], {"m.py": _master_m}), ("ma", ["mm"], {"a.py": _master_a}),
                ("merged-m", ["s", "mm"], {"m.py": _master_m}),
@@ -2205,7 +2212,12 @@ def _self_test_body() -> int:
                # a chain of 30-line commits, one that takes the first back, and one line after the merge of master
                ("p1", ["s"], {"p.py": _num("p", 30)}), ("p2", ["p1"], {"p.py": _num("p", 60)}),
                ("p3", ["p2"], {"p.py": _num("p", 90)}), ("back", ["p1"], {"p.py": None}),
-               ("merged-e", ["merged"], {"e.py": b"e\n"})]
+               ("merged-e", ["merged"], {"e.py": b"e\n"}),
+               # r3 CL3-M1: a merge of master that keeps the branch's own m.py, so master's 80 lines are dropped
+               ("reverted", ["s", "ma"], {"m.py": b"m\n", "a.py": b"branch\n" + _master_a}),
+               # a branch that removed a file of master's before the round, then added one line
+               ("sk", ["s"], {"k.py": None}), ("sk-e", ["sk"], {"e.py": b"e\n"}),
+               ("sk-merged", ["sk-e", "ma"], {"m.py": _master_m, "a.py": b"branch\n" + _master_a})]
     _mark, _stream = {w[0]: f":{i}" for i, w in enumerate(_worlds, 1)}, []
     for _wn, _ps, _fs in _worlds:
         _stream.append(f"commit refs/heads/{_wn}\nmark {_mark[_wn]}\ncommitter t <t@t> 0 +0000\ndata 0\n".encode())
@@ -2273,6 +2285,13 @@ def _self_test_body() -> int:
          [(True, 5), (True, 0), (False, 0), (True, 75)])
     case("#924 r1 CL1-L2 a RENAME is a removal and an addition: both names are counted",
          _facts924("renamed"), (True, 140))
+    case("⭐ #924 r3 CL3-M1 a merge of master that KEEPS the branch's old m.py drops master's 80 lines: a hunt",
+         (_facts924("reverted"), _k924(_h924(1), "reverted")), ((True, 80), "hunt"))
+    case("#924 r3 CL3-M1 ...while a clean merge of master, then one line of the branch's own, counts that one line",
+         (_facts924("merged-e"), _k924(_h924(1), "merged-e")), ((True, 1), "recheck"))
+    case("#924 r3 CL3-M1 ...and a file the branch removed BEFORE the round is no line, merged with master or not",
+         [_try(lambda: _moved_and_lines(_crr924, _git924, "origin/master", _sha["sk"], _sha[w]))
+          for w in ("sk-e", "sk-merged")], [(True, 1), (True, 1)])
     case("#924 ...and after a finding left unfixed the limit is 0: one line is a hunt, none is a re-check",
          [_try(lambda: round_kind([{"round": 1, "fixes_nontrivial": False, "findings": [_f924("filed")]}],
                                   lambda: {"moved": True, "answers": True, "found": False, "lines": n})[0])
