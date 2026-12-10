@@ -3,7 +3,7 @@
 
     python3 scripts/check-merge-ready.py           # this branch's PR
     python3 scripts/check-merge-ready.py --pr 324
-    python3 scripts/check-merge-ready.py --self-test # 464 cases
+    python3 scripts/check-merge-ready.py --self-test # 468 cases
     python3 scripts/check-merge-ready.py --pr 324 --app-tests-passed <head sha>   # after a local
                                                  # test:integration + test:e2e run at that head
     python3 scripts/check-merge-ready.py --flagged-block   # the review-prompt section for this
@@ -1889,11 +1889,19 @@ def coordinator_subjects(files: list[str]) -> list[str]:
     return sorted({m["subject"] for m in map(COORD_DOC.match, files) if m})
 
 
-def last_two_docs(tree_paths: list[str], subject: str) -> "list[tuple[int, str]]":
-    """PURE. (round, path) of `subject`'s two highest-numbered coordinator docs in the tree, ascending."""
+def last_two_docs(tree_paths: list[str], subject: str, hidden: list[int]) -> "list[tuple[int, str]]":
+    """PURE. (round, path) of `subject`'s two highest-numbered coordinator docs in the tree, ascending, leaving out
+    the rounds in `hidden` (the empty re-checks; backlog #924). Required, so a caller cannot skip it."""
     docs = sorted((int(m["n"]), m.group(0)) for m in map(COORD_DOC.match, tree_paths)
-                  if m and m["subject"] == subject)
+                  if m and m["subject"] == subject and int(m["n"]) not in hidden)
     return docs[-2:]
+
+
+def _exact_rounds(got) -> "list[int]":
+    """`hidden_rounds`' answer as a FRESH list of exact ints."""
+    if type(got) is not list or any(type(n) is not int for n in got):
+        raise TypeError("hidden_rounds returned something other than a list of round numbers")
+    return list(got)
 
 
 def thrash_holds(files: list[str], rounds_by_subject: dict, thrashing, counted) -> list[str]:
@@ -1935,7 +1943,8 @@ def thrash_holds(files: list[str], rounds_by_subject: dict, thrashing, counted) 
     return out
 
 
-def thrash_gate(read, files: list[str], head: str = "HEAD", src: Path | None = None, *, fs: list[dict]) -> list[str]:
+def thrash_gate(read, files: list[str], head: str = "HEAD", src: Path | None = None, *, fs: list[dict],
+                git=None) -> list[str]:
     """The thrashing HOLD reasons for the range, reading each subject's last two coordinator docs AT `head`.
 
     RAISES `ThrashUnjudgeable` when the sibling cannot be imported or its rule raises; `read` raising (a
@@ -1956,7 +1965,9 @@ def thrash_gate(read, files: list[str], head: str = "HEAD", src: Path | None = N
     ⚠ BOUND (r1 C5): the rounds are the subject's two highest-numbered docs IN THE HEAD TREE. A PR that
     DELETES a subject's newest coordinator docs is judged on the older pair that remains (or on nothing,
     if one or none remains) — the deletion is in the range, so the subject is named, but its rounds are
-    gone."""
+    gone.
+    ⟳ backlog #924: "last two" leaves out an EMPTY RE-CHECK, which `check-review-decision.hidden_rounds` names from
+    the records at `head`. `git` runs its git questions; None is this checkout's."""
     subjects = coordinator_subjects(files)
     if not subjects:
         return []
@@ -1965,7 +1976,9 @@ def thrash_gate(read, files: list[str], head: str = "HEAD", src: Path | None = N
     rounds_by_subject = {}
     for subject in subjects:
         rounds = []
-        for n, path in last_two_docs(tree, subject):
+        hidden = _cross(lambda s: crd.hidden_rounds(s, tree, lambda p: read(["git", "cat-file", "blob", f"{head}:{p}"]),
+                                                    git), subject, reduce=_exact_rounds, error=ThrashUnjudgeable)
+        for n, path in last_two_docs(tree, subject, hidden):
             text = read(["git", "cat-file", "blob", f"{head}:{path}"])
             try:
                 r = _cross(_parse_or_malformed, crd, text, reduce=_exact_round, error=ThrashUnjudgeable)
@@ -4823,6 +4836,53 @@ def _self_test_body() -> int:
           _tgate({3: _doc(3, _ind), 4: _doc(4, _ind)}), _armed)
     check("#680 real git: only the LAST TWO rounds are judged — thrashing in r1/r2, then a clean r3, does not HOLD",
           _tgate({1: _doc(1, _ind), 2: _doc(2, _ind), 3: _doc(3, _cln)}), [])
+    # ── backlog #924: an EMPTY RE-CHECK does not hide thrashing. Round 4 is one only by its evidence: r3 folded
+    # nothing, both verdicts name a commit, and one line of a file of the branch moved between them.
+    def _t924(r2, r3, r4, moved=1):
+        shutil.rmtree(_tg / "docs", ignore_errors=True)
+        _ids = [i for i in _tgread(["git", "rev-list", "HEAD"]).split()]
+        _tgread(["git", "update-ref", "refs/remotes/origin/master", _ids[0]])
+        heads = []
+        for text in ("a\n" * 9, "a\n" * 9 + "b\n" * moved):
+            (_tg / "lib924.py").write_text(text)
+            _tgread(["git", "add", "-A"])
+            _tgread(["git", "commit", "-qm", "c"])
+            heads.append(_tgread(["git", "rev-parse", "HEAD"]).strip())
+        files = {f"docs/reviews/coordinator/s-r{n}-coordinator.md": t for n, t in ((2, r2), (3, r3), (4, r4))}
+        files.update({f"docs/reviews/verdicts/s-r{n}-codex.verdict.json":
+                      json.dumps({"gate_ran": True, "head": h, "dirty": {}}) for n, h in zip((3, 4), heads)})
+        for rel, t in files.items():
+            (_tg / rel).parent.mkdir(parents=True, exist_ok=True)
+            (_tg / rel).write_text(t)
+        _tgread(["git", "add", "-A"])
+        _tgread(["git", "commit", "-qm", "records"])
+        _git924 = lambda *a: subprocess.run(["git", *a], cwd=_tg, capture_output=True, text=True,
+                                            env=fixture_git.env(HOME=str(_tg)))
+        out = thrash_gate(_tgread, sorted(files)[2:3], fs=[], git=_git924)
+        _tgread(["git", "rm", "-qr", "lib924.py"])
+        _tgread(["git", "commit", "-qm", "c"])
+        return out
+    def _s924(*a, **k):
+        try:
+            return _t924(*a, **k)
+        except Exception as exc:
+            return f"RAISED {exc.__class__.__name__}"
+    _fil = _ind.replace("narrowed", "filed").replace("aim: deliverable", "aim: instrument")
+    _arm23 = [_armed[0].replace("both r3 and r4", "both r2 and r3")]
+    check("⭐ #924 real git: thrashing in r2 and r3, then an EMPTY RE-CHECK r4, still HOLDS on r2 and r3",
+          _s924(_doc(2, _fil), _doc(3, _fil.replace("filed", "refuted")), _doc(4, _cln)), _arm23)
+    check("#924 real git: ...a clean BUG HUNT r4 (61 new lines) ends it, as before",
+          _s924(_doc(2, _fil), _doc(3, _fil.replace("filed", "refuted")), _doc(4, _cln), moved=61), [])
+    check("#924 real git: ...and an UNREADABLE r4 is never skipped: it HOLDS as cannot-judge",
+          _s924(_doc(2, _fil), _doc(3, _fil.replace("filed", "refuted")), "# Round 4\n\nno header here\n"),
+          ["cannot judge thrashing for s r4: ValueError: no ```yaml header block — read it, or " + PHASE6_FIX])
+    def _x924(v):
+        try:
+            return _exact_rounds(v)
+        except TypeError:
+            return "REFUSED"
+    check("#924 the skipped rounds cross the sibling seam as exact ints in a list, or are REFUSED",
+          [_x924(v) for v in ([3, 4], [], (3,), [True], ["3"], None)], [[3, 4], []] + ["REFUSED"] * 4)
     check("#680 real git (e): an unparseable last-round YAML HOLDS with the cannot-judge reason",
           _tgate({3: _doc(3, _ind), 4: "# Round 4\n\nno header here\n"}),
           ["cannot judge thrashing for s r4: ValueError: no ```yaml header block — read it, or " + PHASE6_FIX])

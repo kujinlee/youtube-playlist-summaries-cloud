@@ -2600,5 +2600,31 @@
    ]
   ],
   "expect": "⭐ #680 r3 C5: an EMPTY new review clears nothing"
+ },
+ {
+  "name": "backlog #924: an empty re-check is one of the last two rounds again, so it hides thrashing",
+  "file": "scripts/check-merge-ready.py",
+  "edits": [
+   [
+    " and int(m[\"n\"]) not in hidden)",
+    ")"
+   ]
+  ],
+  "expect": [
+   "⭐ #924 real git: thrashing in r2 and r3, then an EMPTY RE-CHECK r4, still HOLDS on r2 and r3"
+  ]
+ },
+ {
+  "name": "backlog #924: whatever the sibling returns is taken as the rounds to skip",
+  "file": "scripts/check-merge-ready.py",
+  "edits": [
+   [
+    "    if type(got) is not list or any(type(n) is not int for n in got):\n        raise TypeError(\"hidden_rounds",
+    "    if False:\n        raise TypeError(\"hidden_rounds"
+   ]
+  ],
+  "expect": [
+   "#924 the skipped rounds cross the sibling seam as exact ints in a list, or are REFUSED"
+  ]
  }
 ]

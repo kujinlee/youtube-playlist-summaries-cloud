@@ -3,7 +3,8 @@
   "_why_pinned_and_not_computed_at_read_time": "A comparator recomputed on every run cannot detect that the thing it compares against has moved. Pinned so drift is visible; scripts/check-decision-scheme.py --rederive recomputes and reports the delta.",
   "derived_at": "2026-10-20T00:00:00-07:00",
   "derived_from_head": "ffeb2a2c86c98b99dc39c0dcf494158b178f8404",
-  "derivation": "subjects = basename(docs/reviews/{codex,claude,coordinator}/*.md) parsed by check-review-rounds.SHAPES; a subject counts when it has >=2 distinct round numbers; rounds_to_termination = count of distinct round numbers",
+  "derivation": "subjects = basename(docs/reviews/{codex,claude,coordinator}/*.md) parsed by check-review-rounds.SHAPES; a subject counts when it has >=2 distinct round numbers; rounds_to_termination = count of distinct round numbers that are BUG HUNTS (since 2026-12-10, backlog #924; see _bug_hunts_2026_12_10)",
+  "_bug_hunts_2026_12_10": "check-decision-scheme.py now counts bug hunts only: check-review-decision.subject_kinds names the re-checks and they are left out of both today's figures and the log's rounds_at_termination. The pinned figures were RE-DERIVED the same way at derived_from_head, in a checkout that has the reviewed commits: the rule finds 0 re-checks in that corpus, so median 4, mean 4.84 and the 81 subjects are unchanged. They are not edited because nothing moved, not because it was not checked.",
   "corpus": {
     "subjects_with_any_round": 105,
     "subjects_with_ge2_rounds": 81,

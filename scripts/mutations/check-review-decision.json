@@ -357,7 +357,7 @@
     "name": "ARCH 2026-10-21 F1: the `disposition` rendering is replaced by the demand backlog #329 abolished, so the diagnostic tells a reader to produce an artifact the workflow cannot make — the fourth evasion shape, now pinned",
     "edits": [
       [
-        "\"disposition\": (\"What reaches convergence is recording a disposition — `fixed`, \"\n                               \"`declined` or `refuted` — on each of them, which is evidence this workflow \"\n                               \"already produces. `filed` does not count: a backlog deferral is \"\n                               \"not an answer about THIS branch\"),",
+        "\"disposition\": (\"What reaches convergence is recording a disposition — `fixed`, \"\n                               \"`declined` or `refuted` — on each of them, which is evidence this workflow \"\n                               \"already produces. `filed` counts from round 4, and never for a \"\n                               \"Blocking: before that a backlog deferral is not an answer about THIS branch\"),",
         "\"disposition\": \"produce a review with ZERO FINDINGS\","
       ]
     ],
@@ -397,8 +397,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "        if f.get(\"disposition\") in ANSWERED:\n            continue\n        if f.get(\"severity\")",
-        "        if f.get(\"disposition\") in (\"fixed\", \"declined\"):\n            continue\n        if f.get(\"severity\")"
+        "        if f.get(\"disposition\") in ANSWERED:\n            continue\n",
+        "        if f.get(\"disposition\") in (\"fixed\", \"declined\"):\n            continue\n"
       ]
     ],
     "expect": [
@@ -819,6 +819,346 @@
     ],
     "expect": [
       "#661 r4 BLOCKER an unreadable unrelated round file leaves a's read untouched"
+    ]
+  },
+  {
+    "name": "backlog #924: a `fixed` finding in the previous round no longer counts as a fold, so the round that reviews the fix is excused",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        " or \"fixed\" in left:",
+        ":"
+      ]
+    ],
+    "expect": [
+      "#924 a round after a FOLD is a bug hunt: the previous round has a `fixed` finding"
+    ]
+  },
+  {
+    "name": "backlog #924: `fixes_nontrivial: true` no longer counts as a fold",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if prev.get(\"fixes_nontrivial\") is not False or \"fixed\" in left:",
+        "if \"fixed\" in left:"
+      ]
+    ],
+    "expect": [
+      "#924 ...and so is one after `fixes_nontrivial: true` with no `fixed` finding"
+    ]
+  },
+  {
+    "name": "backlog #924: the size limit is raised by one line",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "RECHECK_LINES = 60\n",
+        "RECHECK_LINES = 61\n"
+      ]
+    ],
+    "expect": [
+      "#924 the size limit: 60 changed lines master does not explain pass, 61 are new logic"
+    ]
+  },
+  {
+    "name": "backlog #924: a finding left unfixed allows the full size limit, so one filed and then fixed anyway is excused",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "limit = 0 if left - {\"refuted\"} else RECHECK_LINES",
+        "limit = RECHECK_LINES"
+      ]
+    ],
+    "expect": [
+      "#924 a finding FILED and then fixed anyway counts: any unexplained line after a filed finding is a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924: a `refuted` finding is treated as one left unfixed",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "limit = 0 if left - {\"refuted\"} else",
+        "limit = 0 if left else"
+      ]
+    ],
+    "expect": [
+      "#924 ...as does one after a `declined` finding, while a `refuted` one leaves nothing to fix"
+    ]
+  },
+  {
+    "name": "backlog #924: a round is a re-check though no file of the branch moved and it answers nothing",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if not (got[\"moved\"] or got[\"answers\"]):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "#924 no branch file moved: a hunt, unless this round answers flagged lines"
+    ]
+  },
+  {
+    "name": "backlog #924: an answered flagged line no longer makes a re-check",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if not (got[\"moved\"] or got[\"answers\"]):",
+        "if not got[\"moved\"]:"
+      ]
+    ],
+    "expect": [
+      "#924 no branch file moved: a hunt, unless this round answers flagged lines"
+    ]
+  },
+  {
+    "name": "backlog #924: an inline `findings:` value is read as a clean round",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "or not (empty or listed):\n",
+        ":\n"
+      ]
+    ],
+    "expect": [
+      "#924 an inline `findings: [X1]` is read by nobody, so it is never a clean round"
+    ]
+  },
+  {
+    "name": "backlog #924: a round that reviewed uncommitted code is judged by its commit alone",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if crr.guarded_changes(list(crr.reviewed_map(rec))):",
+        "if False:"
+      ]
+    ],
+    "expect": [
+      "#924 an uncommitted guarded file makes the reviewed state unknown: a hunt; uncommitted prose does not"
+    ]
+  },
+  {
+    "name": "backlog #924: a rewritten branch is compared as if the old commit were its ancestor",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    ask(git, \"merge-base\", \"--is-ancestor\", a, b)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "#924 a rewritten branch (the previous reviewed commit is not an ancestor) is a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924: a change with no line count is counted as zero lines",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "                raise Undecidable(f\"{p} changed in a way that has no line count\")",
+        "                continue"
+      ]
+    ],
+    "expect": [
+      "#924 a binary change and a mode-only change have no line count: hunts"
+    ]
+  },
+  {
+    "name": "backlog #924: only one of the previous round's two reviewed commits is compared",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "for a in was for b in now]",
+        "for a in was[-1:] for b in now]"
+      ]
+    ],
+    "expect": [
+      "#924 EVERY pair of reviewed commits must pass: one half that saw an older tree makes it a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924: two documents for the previous round are read as the first one",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "        if len(before) > 1:\n",
+        "        if False:\n"
+      ]
+    ],
+    "expect": [
+      "#924 two documents for the previous round are undecidable: a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924: a document that names no round is dropped instead of making the record undecidable",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "                broken = f\"{name} does not say which round it is\"",
+        "                pass"
+      ]
+    ],
+    "expect": [
+      "#924 a document whose round number is unknown makes every later round a hunt, and raises nothing"
+    ]
+  },
+  {
+    "name": "backlog #924: an empty re-check takes part in thrashing again, so its silence hides it",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "return [r for r in rounds if not r.get(\"recheck\") or induced(r)]",
+        "return list(rounds)"
+      ]
+    ],
+    "expect": [
+      "#924 an EMPTY re-check between two rounds does not hide thrashing",
+      "#924 ...nor does one AFTER them"
+    ]
+  },
+  {
+    "name": "backlog #924: a re-check with a fix-induced finding is left out of thrashing",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "return [r for r in rounds if not r.get(\"recheck\") or induced(r)]",
+        "return [r for r in rounds if not r.get(\"recheck\")]"
+      ]
+    ],
+    "expect": [
+      "#924 a re-check that itself carries a fix-induced finding takes part in thrashing"
+    ]
+  },
+  {
+    "name": "backlog #924: a re-check that holds a fix-induced finding is hidden from check-merge-ready",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "if kind == RECHECK and docs.get(n) and not any(induced(clean_read(t)) for t in docs[n]):",
+        "if kind == RECHECK and docs.get(n) and [clean_read(t) for t in docs[n]]:"
+      ]
+    ],
+    "expect": [
+      "#924 hidden_rounds: a re-check with no fix-induced finding; never an unreadable one, never a hunt"
+    ]
+  },
+  {
+    "name": "backlog #924: the convergence window stops reaching back to the last bug hunt",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "for r in rounds[min(hunt, len(rounds) - need):]:",
+        "for r in rounds[len(rounds) - need:]:"
+      ]
+    ],
+    "expect": [
+      "#924 re-checks cannot outwait an open finding: the last bug hunt is always in the window"
+    ]
+  },
+  {
+    "name": "backlog #924: `filed` answers a finding one round early",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "FILED_ANSWERS_FROM = 4",
+        "FILED_ANSWERS_FROM = 3"
+      ]
+    ],
+    "expect": [
+      "#924 `filed` at round 3 is OPEN, at round 4 ANSWERED"
+    ]
+  },
+  {
+    "name": "backlog #924: a BLOCKER that is only filed reads as answered",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "f.get(\"disposition\") == \"filed\" and f.get(\"severity\") != \"Blocking\"\n",
+        "f.get(\"disposition\") == \"filed\"\n"
+      ]
+    ],
+    "expect": [
+      "#924 a BLOCKER that is only filed is never answered, at any round"
+    ]
+  },
+  {
+    "name": "backlog #924: the cap counts re-checks",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    hunts = sum(1 for r in rounds if not r.get(\"recheck\"))\n    if hunts < CAP_HUNTS:",
+        "    hunts = len(rounds)\n    if hunts < CAP_HUNTS:"
+      ]
+    ],
+    "expect": [
+      "#924 the cap counts BUG HUNTS: three hunts and a re-check still owe the 4th hunt"
+    ]
+  },
+  {
+    "name": "backlog #924: the cap ignores a BLOCKER in the last round",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if blocker:\n        return \"ROUND_OWED\"",
+        "    if False:\n        return \"ROUND_OWED\""
+      ]
+    ],
+    "expect": [
+      "#924 a BLOCKER found in a RE-CHECK follows the BLOCKER rule: the round after its fold is owed"
+    ]
+  },
+  {
+    "name": "backlog #924: a BLOCKER after five bug hunts owes yet another round",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if blocker and hunts >= LAST_HUNT:",
+        "    if False:"
+      ]
+    ],
+    "expect": [
+      "#924 after 5 bug hunts no round is ever owed, and a BLOCKER then HOLDS for the human"
+    ]
+  },
+  {
+    "name": "backlog #924: an open finding passes at the cap",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    if still:\n        return \"HOLD\"",
+        "    if False:\n        return \"HOLD\""
+      ]
+    ],
+    "expect": [
+      "#924 an open finding at the cap HOLDS: never STOP, and never another bug hunt"
+    ]
+  },
+  {
+    "name": "backlog #924: the marks never reach main()'s decision",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    rounds = mark_rechecks(rounds, kinds)\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "⭐ #924 main() decides on the MARKED rounds: the empty re-check r3 is counted as none, and hides nothing"
+    ]
+  },
+  {
+    "name": "backlog #924: the master side is the previous reviewed commit itself, so master's own lines are charged to the branch",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "pair = [side[0].get(p, crr.ABSENT_ENTRY), now.get(p, crr.ABSENT_ENTRY)]\n            if crr.master_explains(p, side, pair[1]):",
+        "pair = [crr.select_entries(crr.parse_ls_tree(ask(iso, *crr.ls_tree_argv(a))), changed).get(p, crr.ABSENT_ENTRY), now.get(p, crr.ABSENT_ENTRY)]\n            if pair[0] == pair[1]:"
+      ]
+    ],
+    "expect": [
+      "#924 a round after a clean round and a CLEAN MERGE of 200 master lines is a re-check",
+      "#924 ...but a clean merge after a filed finding is still a re-check"
     ]
   }
 ]

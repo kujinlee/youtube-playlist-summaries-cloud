@@ -1043,7 +1043,7 @@
     "file": "scripts/check-decision-scheme.py",
     "edits": [
       [
-        "(\"9 DEFERRAL COMPOSED\", t9_deferral_composed(rows, pinned_rounds[\"median\"])),",
+        "(\"9 DEFERRAL COMPOSED\", t9_deferral_composed(hunted, pinned_rounds[\"median\"])),",
         "(\"9 DEFERRAL COMPOSED\", None),"
       ]
     ],
@@ -1682,7 +1682,7 @@
     "file": "scripts/check-decision-scheme.py",
     "edits": [
       [
-        "t4 = t4_no_improvement(rows, pinned_rounds[\"median\"])",
+        "t4 = t4_no_improvement(hunted, pinned_rounds[\"median\"])",
         "t4 = None"
       ]
     ],
@@ -1703,6 +1703,71 @@
     "expect": [
       "⭐ trigger 4 at median 4 reaches the CLI as a WARN naming backlog #327, exit 0",
       "⭐ trigger 4 at median 9 reaches the CLI as a WARN naming backlog #327, exit 0"
+    ]
+  },
+  {
+    "name": "backlog #924: the re-checks are found and then not taken off, so the corpus is counted in rounds again",
+    "file": "scripts/check-decision-scheme.py",
+    "edits": [
+      [
+        "r - set(skipped.get(s, ()))",
+        "set(r)"
+      ]
+    ],
+    "expect": [
+      "#924 a re-check is not counted: z's three rounds are two bug hunts when r3 is a re-check"
+    ]
+  },
+  {
+    "name": "backlog #924: the shared rule is not what runs by default",
+    "file": "scripts/check-decision-scheme.py",
+    "edits": [
+      [
+        "(rechecks or _recheck_rounds)(",
+        "(rechecks or (lambda _d, _s: {}))("
+      ]
+    ],
+    "expect": [
+      "⭐ #924 by default the SHARED rule counts: r2 follows a fold (counted), r3 does not (a re-check)"
+    ]
+  },
+  {
+    "name": "backlog #924: a re-check AFTER the recorded end is taken off the log's round number",
+    "file": "scripts/check-decision-scheme.py",
+    "edits": [
+      [
+        "n <= r[\"rounds_at_termination\"] for n in",
+        "True for n in"
+      ]
+    ],
+    "expect": [
+      "#924 a log row's rounds_at_termination is read in bug hunts: its subject's re-checks up to it come off"
+    ]
+  },
+  {
+    "name": "backlog #924: trigger 4 reads the log's raw round numbers against a median of bug hunts",
+    "file": "scripts/check-decision-scheme.py",
+    "edits": [
+      [
+        "t4_no_improvement(hunted,",
+        "t4_no_improvement(rows,"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 five subjects ending at r4 with one re-check each ended after 3 bug hunts: trigger 4 quiet, 9 speaks"
+    ]
+  },
+  {
+    "name": "backlog #924: trigger 9 reads the log's raw round numbers against a median of bug hunts",
+    "file": "scripts/check-decision-scheme.py",
+    "edits": [
+      [
+        "t9_deferral_composed(hunted,",
+        "t9_deferral_composed(rows,"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 five subjects ending at r4 with one re-check each ended after 3 bug hunts: trigger 4 quiet, 9 speaks"
     ]
   }
 ]
