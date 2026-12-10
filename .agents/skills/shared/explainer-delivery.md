@@ -91,7 +91,9 @@ every one of them reads `~/explainers/` instead — one rule, in all three scrip
 page has no tray to lift yet: compose it with
 `--source .agents/skills/explain-topic/seed-page.html`; the composer creates the missing
 `docs/explainers/` itself (only that exact path — any other missing root is refused). It also refuses
-a project whose `docs` or `docs/explainers/` is a link or a file. ⚠ That guards a MISCONFIGURED project:
+a `docs` or `docs/explainers/` that is a link, but only when `EXPLAINER_SERVE_ROOT` names the project's
+own `docs/explainers` and the composer runs from the project's top directory; run from a subdirectory,
+or with another root, it follows the link. ⚠ That guards a MISCONFIGURED project:
 it is checked once, when the composer starts, and is not a boundary against another process changing
 the tree while the composer runs. *(On this repository's own machine
 `~/explainers/` is a symlink to its `docs/explainers/`, so the unset default lands in the same place;
