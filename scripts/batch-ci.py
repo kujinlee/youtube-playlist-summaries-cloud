@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 226 cases
+    python3 scripts/batch-ci.py --self-test              # 233 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -932,13 +932,39 @@ def _union_violation(run, wt, sha: str) -> "str | None":
 
 def _worktree(run, root, *args) -> Path:
     wt = Path(tempfile.mkdtemp(prefix="batch-ci-wt-")) / "wt"
-    _git(run, root, "worktree", "add", "-q", *args[:-1], str(wt), args[-1])
+    try:
+        _git(run, root, "worktree", "add", "-q", *args[:-1], str(wt), args[-1])
+    except BaseException as failed:                 # X1-L1: git can fail, or be interrupted, with the worktree registered
+        try:
+            _drop_worktree(run, root, wt)
+        except Exception:                           # the add's own failure is the one raised
+            raise failed
+        raise
     return wt
 
 
 def _drop_worktree(run, root, wt: Path) -> None:
-    run(["git", "worktree", "remove", "--force", str(wt)], root)
-    shutil.rmtree(wt.parent, ignore_errors=True)
+    """Remove the worktree and its temporary parent. The folder goes FIRST and `--force` is given twice: git refuses to
+    remove a half-made worktree whose folder has no `.git`, and one still locked by an interrupted `add`.
+    ⚠ BOUND: an `add` killed before git wrote where the worktree is leaves an entry no git command lists."""
+    try:
+        shutil.rmtree(wt, ignore_errors=True)
+        run(["git", "worktree", "remove", "--force", "--force", str(wt)], root)
+    finally:
+        shutil.rmtree(wt.parent, ignore_errors=True)
+
+
+def _require_merge(run, wt, n: int, head: str) -> None:
+    """CannotRun unless the merge in progress in `wt` is of exactly `head`: with nothing merged, PR #n would become an
+    EMPTY member. CL-L3: git's own file is read, since the NAME also finds a local branch or tag called MERGE_HEAD."""
+    path = Path(wt) / _git(run, wt, "rev-parse", "--git-path", "MERGE_HEAD").rstrip("\n")    # it may be relative to `wt`
+    try:
+        found = path.read_bytes().split()
+    except OSError as exc:
+        raise CannotRun(f"PR #{n}: no merge of its head {head[:12]} is in progress, so nothing new was merged "
+                        f"(MERGE_HEAD: {exc.strerror})")
+    if found != [head.encode()]:
+        raise CannotRun(f"PR #{n}: the merge in progress is not of its head {head[:12]} alone")
 
 
 def _merge_ready(run, root, n: int, head: str, conflict_ok: bool) -> tuple[bool, str]:
@@ -1013,11 +1039,13 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
             if why:
                 ejected.append((n, why))
                 continue
-            _git(run, wt, "rev-parse", "--verify", "MERGE_HEAD")    # none = nothing merged: CANNOT RUN, no empty member
+            _require_merge(run, wt, n, head)
             tree = _git(run, wt, "write-tree").strip()
+            # ⚠ BOUND (CL-L4): `commit-tree` neither signs the commit (`commit.gpgsign`) nor runs commit hooks.
             new = _git(run, wt, "commit-tree", tree, "-p", made, "-p", head, "-m", merge_message(n, head)).strip()
-            # ⛔ X2-H1: moves HEAD only if it is still `made`: the merge above was onto HEAD, so a HEAD that someone else
-            # moved is CANNOT RUN. ⚠ BOUND: someone editing this worktree's FILES or index mid-merge is not seen.
+            # ⛔ X2-H1: moves HEAD only if it is still at `made`, the commit merged onto; at another commit HERE is CANNOT
+            # RUN. ⚠ BOUNDS: a HEAD re-pointed between members can make the next merges fail first, and those PRs are
+            # then EJECTED (CL-L6); someone editing this worktree's FILES or index mid-merge is not seen.
             _git(run, wt, "update-ref", "--no-deref", "HEAD", new, made)
             _git(run, wt, "merge", "--quit")
             made = new
@@ -1048,13 +1076,11 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
         # ⚠ BOUND: no ref holds `tip` now. git keeps such a commit for two weeks by default; a `git gc --prune=now` in
         # these seconds makes this push fail, never send something else.
         _git(run, root, "push", "-q", f"--force-with-lease=refs/heads/{branch}:", "origin", f"{tip}:refs/heads/{branch}")
-    except BaseException:                           # R1-CL-M1, R3-CL-L1: a push that never left holds no start, so the
-        if rid:                                     # reservation goes now, not at its expiry (a CANNOT RUN, a crash or
-            try:                                    # a Ctrl-C alike). ⚠ BOUND (r1 X1-L1): so does that of a push which
-                _settle(run, root, out, "--release", rid)   # reached GitHub but was REPORTED as failed.
-            except Exception as exc:                # X2-M2: said, and the push's own failure stands
-                out(f"⚠ CI capacity: --release {rid} raised {type(exc).__name__}: {' '.join(str(exc).split())}. The "
-                    f"reservation ends at its expiry.")
+    except BaseException:
+        # R1-CL-M1, R3-CL-L1: a push that never left holds no start, so the reservation goes now, not at its expiry (a
+        # CANNOT RUN, a crash or a Ctrl-C alike). ⚠ BOUND (r1 X1-L1): so does that of a push which reached GitHub but
+        # was REPORTED as failed.
+        _release_at_exit(run, root, out, rid)
         raise
     out(f"pushed {branch}: CI runs the FULL sweep. Then: python3 scripts/batch-ci.py status {branch}")
     return 0
@@ -1251,8 +1277,8 @@ def land(run, root, branch: str, do_land: bool, out) -> int:
     try:
         return _land_steps(run, root, branch, members, trees, k, master, out, renew, bind)
     finally:
-        if rid and not pushed:                      # every exit with no refresh push, a STOP or a crash included
-            _settle(run, root, out, "--release", rid)
+        if not pushed:                              # every exit with no refresh push, a STOP or a crash included
+            _release_at_exit(run, root, out, rid)
 
 
 def _land_steps(run, root, branch: str, members: list, trees: list, k: int, master: str, out, renew,
@@ -1427,6 +1453,19 @@ def _settle(run, root, out, *args: str) -> None:
         said = " ".join(f"{r.stdout or ''} {r.stderr or ''}".split())[:300]
         out(f"⚠ CI capacity: {args[0]} {args[1]} failed (rc {r.returncode}): {said}. The reservation ends when its "
             f"run appears or at its expiry.")
+
+
+def _release_at_exit(run, root, out, rid: "str | None") -> None:
+    """Release what `plan` or `land` still holds as it ends (None: nothing). An error RAISED here is said and goes no
+    further (X2-M2, CL-L5): a failure already on its way out stands, and so does the result of a run that had none. A
+    LANDED or a STOP is true whatever became of the reservation, as `_settle` already treats a release that failed."""
+    if not rid:
+        return
+    try:
+        _settle(run, root, out, "--release", rid)
+    except Exception as exc:
+        out(f"⚠ CI capacity: --release {rid} raised {type(exc).__name__}: {' '.join(str(exc).split())}. The "
+            f"reservation ends at its expiry.")
 
 
 def _give_up(run, root, rid: str) -> None:
@@ -2160,12 +2199,14 @@ class _FakeGitHub:
 
 def _e2e(case) -> None:
     td = Path(tempfile.mkdtemp(prefix="batch-ci-"))
-    pause = _pause
+    pause, tmp = _pause, tempfile.tempdir
+    (td / "tmp").mkdir()
+    tempfile.tempdir = str(td / "tmp")              # this suite's own: another run's temporary folders are not counted
     try:
         _e2e_body(case, td)
         _e2e_union(case, td)
     finally:
-        globals()["_pause"] = pause
+        globals()["_pause"], tempfile.tempdir = pause, tmp
         shutil.rmtree(td, ignore_errors=True)
 
 
@@ -2326,13 +2367,63 @@ def _e2e_body(case, td: Path) -> None:
         theirs(batch_name(now - dt.timedelta(minutes=m_)))
     planted = local_batches()
 
+    def kept():
+        """(worktrees of `root` beyond its own, temporary worktree folders): what a run left behind."""
+        return (_fx(root, "worktree", "list", "--porcelain").count("worktree ") - 1,
+                len(list((td / "tmp").glob("batch-ci-wt-*"))))
+
+    during: list = []
+
     def _boom(n):
+        during.append(kept())
         raise CannotRun("a worktree could not be made")
     gh.on_ready = _boom
     rc = go("plan", at=now - dt.timedelta(minutes=2))
     gh.on_ready = None
-    case("R2-F5: a plan that stops part-way is CANNOT RUN (rc 2), naming why", (rc, "could not be made" in text()),
-         (2, True))
+    case("R2-F5: a plan that stops part-way is CANNOT RUN (rc 2), naming why, and neither its worktree nor the one "
+         "check-merge-ready ran in is left, registered or as a folder",
+         (rc, "could not be made" in text(), during, kept()), (2, True, [(2, 2)], (0, 0)))
+
+    def failed_add(how, drop_raises=False):
+        """(what `_worktree` raised, `kept()`) when `git worktree add` ends as `how(cmd)` says."""
+        def broken(cmd, cwd=None):
+            if cmd[1:3] == ["worktree", "add"]:
+                return how(cmd)
+            if drop_raises and cmd[1:3] == ["worktree", "remove"]:
+                raise OSError("a fake clean-up crash")
+            return run(cmd, cwd)
+        try:
+            _worktree(broken, root, "--detach", REMOTE_BASE)
+            said = "made"
+        except (CannotRun, OSError, KeyboardInterrupt) as exc:
+            said = f"{type(exc).__name__}: {exc}"
+        left = kept()
+        for d in (td / "tmp").glob("batch-ci-wt-*"):    # the next input starts clean
+            shutil.rmtree(d / "wt", ignore_errors=True)
+            subprocess.run(["git", "worktree", "remove", "-f", "-f", str(d / "wt")], cwd=str(root), capture_output=True)
+            shutil.rmtree(d, ignore_errors=True)
+        return said, left
+
+    def no_ref(cmd):                                # nothing registered: only the temporary parent exists
+        return run([*cmd[:-1], "no-such-ref"], root)
+
+    def hook_fails(cmd):                            # a failing post-checkout hook: git says rc 1 and KEEPS the worktree
+        run(cmd, root)
+        return subprocess.CompletedProcess(cmd, 1, "", "a fake hook failure")
+
+    def killed(cmd):                                # git killed part-way: still locked, its folder without a `.git`
+        run(cmd, root)
+        (Path(_fx(cmd[-2], "rev-parse", "--absolute-git-dir")) / "locked").write_text("initializing")
+        (Path(cmd[-2]) / ".git").unlink()
+        raise KeyboardInterrupt("Ctrl-C")
+    got = [failed_add(no_ref), failed_add(hook_fails), failed_add(killed)]
+    case("⛔ X1-L1: a `git worktree add` that fails on its ref, fails after it registered the worktree, or is interrupted "
+         "part-way leaves no worktree and no temporary folder, and its own error is the one raised",
+         [(x[0].split(": ")[0], w in x[0], x[1]) for x, w in zip(got, ("no-such-ref", "a fake hook failure", "Ctrl-C"))],
+         [("CannotRun", True, (0, 0)), ("CannotRun", True, (0, 0)), ("KeyboardInterrupt", True, (0, 0))])
+    got = failed_add(no_ref, drop_raises=True)
+    case("⛔ X1-L1: a clean-up that itself RAISES after a failed `git worktree add` never replaces that failure, and the "
+         "temporary folder still goes", (got[0].split(": ")[0], "no-such-ref" in got[0], got[1]), ("CannotRun", True, (0, 0)))
     gh.ready_calls.clear()
     # ── backlog #811 Task 7: the CI capacity gate, asked by this script for itself ──
     mark = len(order)
@@ -2497,10 +2588,41 @@ def _e2e_body(case, td: Path) -> None:
     case("⛔ redesign: a branch of that name already on GitHub is never moved, not even by a fast-forward: CANNOT RUN "
          "(rc 2), and the reservation is released",
          (rc_, len(pushes(cs)), sent(b_) == before, len(gated(cs, "--release"))), (2, 1, True, 1))
+    rc_, cs, b_ = short(27, "--push")
+    first = sent(b_)
+    mark = len(order)
+    rc = go("plan", "--push", "--exclude", "1,3,10", at=now - dt.timedelta(minutes=27))
+    case("⛔ CL-L2: of two `plan --push` in ONE minute from one clone, with different members, the second is CANNOT RUN "
+         "(rc 2): the first batch stays on GitHub as sent, and the second's reservation is released",
+         (rc_, [first] == asked(cs), rc, [first] != asked(order[mark:]), len(pushes(order[mark:])), sent(b_) == first,
+          [c[3] for c in gated(order[mark:], "--release")] == gate["ids"][-1:]), (0, True, 2, True, 1, True, True))
     make_pr(20, {"docs/inner.md": lambda s: "x\n"}, base=make_pr(21, {"docs/outer.md": lambda s: "y\n"}))
     rc = go("plan", "--exclude", "1,2,3,10", at=now - dt.timedelta(minutes=25))
     case("redesign: a PR whose head an earlier member already contains merges nothing, and is still CANNOT RUN (rc 2), "
          "never an empty member", (rc, "member PR" in text()), (2, False))
+    got = []
+    for ref, at_ in (("heads", before), ("heads", gh.head(21)), ("tags", gh.head(21))):
+        _fx(root, "update-ref", f"refs/{ref}/MERGE_HEAD", at_)
+        rc = go("plan", "--exclude", "1,2,3,10", at=now - dt.timedelta(minutes=25))
+        _fx(root, "update-ref", "-d", f"refs/{ref}/MERGE_HEAD")
+        got.append((rc, "PR #21" in lines[-1], "member PR" in text()))
+    case("⛔ CL-L3: ...also when a local branch called MERGE_HEAD exists (elsewhere, or exactly at that head), or a tag at "
+         "that head: CANNOT RUN (rc 2), naming the PR", got, [(2, True, False)] * 3)
+
+    def merging(body):
+        """What `_require_merge` says in `dev`, a MAIN checkout (git prints a RELATIVE path there), of a MERGE_HEAD
+        file holding `body`."""
+        (dev / ".git" / "MERGE_HEAD").write_text(body)
+        try:
+            _require_merge(run, dev, 21, h1)
+            return "ok"
+        except Exception as exc:                    # any other error is recorded, so the case names it
+            return type(exc).__name__
+        finally:
+            (dev / ".git" / "MERGE_HEAD").unlink()
+    case("⛔ CL-L3: the merge in progress must be of EXACTLY the member's head: its file is found from the worktree, and "
+         "another commit, or a second one beside it, is CANNOT RUN",
+         [merging(x) for x in (f"{h1}\n", f"{h2}\n", f"{h1}\n{h2}\n")], ["ok", "CannotRun", "CannotRun"])
     del gh.prs[20], gh.prs[21]
     gh.ready_calls.clear()
 
@@ -2818,6 +2940,23 @@ def _e2e_body(case, td: Path) -> None:
     case("r1 CL1-L4: a renewal that starts with NO reservation id (the override admitted both asks, reserving nothing) "
          "releases and binds nothing, and the refresh is pushed",
          (got, len(gated(cs, "--ask")), gated(cs, "--release"), gated(cs, "--bind")), ((1, [[]], []), 2, [], []))
+    got = []
+    for fault in ({"push_fails": True}, {"push_crash": KeyboardInterrupt("Ctrl-C")}, None):
+        if fault:                                   # the renewal's release works; the one at land's exit raises
+            hooks.update(fault, at_push=lambda: hooks.update(release_crash=True))
+        else:                                       # no failure at all: land STOPS for a reason of its own
+            hooks["release_crash"], gh.prs[2]["base"] = True, "other"
+        try:
+            rc_ = go("land", branch, "--land")
+        except (OSError, KeyboardInterrupt) as exc:
+            rc_ = f"{type(exc).__name__}: {exc}"
+        hooks.clear()
+        gh.prs[2]["base"] = "master"
+        got.append((rc_, "a fake push failure" in text(), "not master" in text(), gh.head(2) == before,
+                    len([x for x in lines if x.startswith(f"⚠ CI capacity: --release {gate['ids'][-1]} raised ")])))
+    case("⛔ CL-L5: a release that RAISES at land's exit is said once, and never replaces what land ended with: a failed "
+         "refresh push (CANNOT RUN), a Ctrl-C in it, or a STOP", got,
+         [(2, True, False, True, 1), ("KeyboardInterrupt: Ctrl-C", False, False, True, 1), (1, False, True, True, 1)])
     gh.unknown_views[2] = 99
     rc = go("land", branch, "--land")
     case("⛔ R2-F5: a member whose mergeability stays UNKNOWN is re-read a BOUNDED number of times, then land STOPS, "
@@ -2976,6 +3115,14 @@ def _e2e_body(case, td: Path) -> None:
     case("a clean two-member batch lands whole (rc 0), master's tree == the batch's",
          (rc, _fx(origin, "rev-parse", "refs/heads/master^{tree}"), gh.prs[6]["state"], gh.prs[7]["state"]),
          (0, _fx(origin, "rev-parse", f"{t5}^{{tree}}"), "MERGED", "MERGED"))
+    hooks["release_crash"] = True
+    try:
+        rc = go("land", b5, "--land")
+    except OSError as exc:
+        rc = f"OSError: {exc}"
+    hooks.clear()
+    case("⛔ CL-L5: ...and a landing that is whole stays rc 0 and LANDED, with the failed release said",
+         (rc, [x.split(" ")[0] for x in lines[-2:]]), (0, ["LANDED", "⚠"]))
 
     # ── R1-F3: a stacked member whose batch tree GitHub's squash would NOT reproduce ──
     h8 = make_pr(8, {"docs/stack.md": lambda s: s.replace("a\n", "a\nL\n")})

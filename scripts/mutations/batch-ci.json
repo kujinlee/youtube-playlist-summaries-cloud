@@ -1442,8 +1442,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "not pushed:                      # every exit with no refresh push, a STOP or a crash included\n            _settle(run, root, out, \"--release\", rid)\n",
-        "not pushed:                      # every exit with no refresh push, a STOP or a crash included\n            pass\n"
+        "            _release_at_exit(run, root, out, rid)\n\n\ndef _land_steps",
+        "            pass\n\n\ndef _land_steps"
       ]
     ],
     "expect": [
@@ -1455,8 +1455,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        if rid and not pushed:",
-        "        if rid:"
+        "        if not pushed:   ",
+        "        if True:         "
       ]
     ],
     "expect": [
@@ -1637,8 +1637,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        if rid:                                     # reservation goes now",
-        "        if rid and not isinstance(sys.exc_info()[1], CannotRun):                                     # reservation goes now"
+        "        _release_at_exit(run, root, out, rid)\n        raise\n",
+        "        if not isinstance(sys.exc_info()[1], CannotRun):\n            _release_at_exit(run, root, out, rid)\n        raise\n"
       ]
     ],
     "expect": [
@@ -1663,8 +1663,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        if rid:                                     # reservation goes now, not at its expiry",
-        "        if rid and isinstance(sys.exc_info()[1], CannotRun):  # reservation goes now, not at its expiry"
+        "        _release_at_exit(run, root, out, rid)\n        raise\n",
+        "        if isinstance(sys.exc_info()[1], CannotRun):\n            _release_at_exit(run, root, out, rid)\n        raise\n"
       ]
     ],
     "expect": [
@@ -1886,7 +1886,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            _git(run, wt, \"rev-parse\", \"--verify\", \"MERGE_HEAD\")    # none = nothing merged: CANNOT RUN, no empty member\n",
+        "            _require_merge(run, wt, n, head)\n",
         ""
       ]
     ],
@@ -1951,12 +1951,14 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            except Exception as exc:                # X2-M2",
-        "            except CannotRun as exc:                # X2-M2"
+        "    except Exception as exc:\n        out(f\"⚠ CI capacity: --release {rid} raised",
+        "    except CannotRun as exc:\n        out(f\"⚠ CI capacity: --release {rid} raised"
       ]
     ],
     "expect": [
-      "⛔ redesign X2-M2: a release that RAISES after a failed send (CANNOT RUN, a crash, a Ctrl-C) was tried once, is said in one line, and never replaces the send's own failure"
+      "⛔ redesign X2-M2: a release that RAISES after a failed send (CANNOT RUN, a crash, a Ctrl-C) was tried once, is said in one line, and never replaces the send's own failure",
+      "⛔ CL-L5: a release that RAISES at land's exit is said once, and never replaces what land ended with: a failed refresh push (CANNOT RUN), a Ctrl-C in it, or a STOP",
+      "⛔ CL-L5: ...and a landing that is whole stays rc 0 and LANDED, with the failed release said"
     ]
   },
   {
@@ -1977,12 +1979,196 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "    except BaseException:                           # R1-CL-M1",
-        "    except Exception:                               # R1-CL-M1"
+        "    except BaseException:\n        # R1-CL-M1",
+        "    except Exception:\n        # R1-CL-M1"
       ]
     ],
     "expect": [
       "⛔ redesign X2-M2: a release that RAISES after a failed send (CANNOT RUN, a crash, a Ctrl-C) was tried once, is said in one line, and never replaces the send's own failure"
+    ]
+  },
+  {
+    "name": "CL-L1: plan removes its worktree only when every member was handled",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt)\n",
+        "            members.append((n, head))\n    except CannotRun:\n        raise\n    else:\n        _drop_worktree(run, root, wt)\n"
+      ]
+    ],
+    "expect": [
+      "R2-F5: a plan that stops part-way is CANNOT RUN (rc 2), naming why, and neither its worktree nor the one check-merge-ready ran in is left, registered or as a folder"
+    ]
+  },
+  {
+    "name": "CL-L2: the lease compares with the remote-tracking ref, not with `no such branch`",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "f\"--force-with-lease=refs/heads/{branch}:\"",
+        "f\"--force-with-lease=refs/heads/{branch}\""
+      ]
+    ],
+    "expect": [
+      "⛔ CL-L2: of two `plan --push` in ONE minute from one clone, with different members, the second is CANNOT RUN (rc 2): the first batch stays on GitHub as sent, and the second's reservation is released"
+    ]
+  },
+  {
+    "name": "X1-L1: a failed `git worktree add` cleans nothing up",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _drop_worktree(run, root, wt)\n        except Exception:",
+        "            pass\n        except Exception:"
+      ]
+    ],
+    "expect": [
+      "⛔ X1-L1: a `git worktree add` that fails on its ref, fails after it registered the worktree, or is interrupted part-way leaves no worktree and no temporary folder, and its own error is the one raised",
+      "⛔ X1-L1: a clean-up that itself RAISES after a failed `git worktree add` never replaces that failure, and the temporary folder still goes"
+    ]
+  },
+  {
+    "name": "X1-L1: an interrupted `git worktree add` cleans nothing up",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    except BaseException as failed:",
+        "    except Exception as failed:"
+      ]
+    ],
+    "expect": [
+      "⛔ X1-L1: a `git worktree add` that fails on its ref, fails after it registered the worktree, or is interrupted part-way leaves no worktree and no temporary folder, and its own error is the one raised"
+    ]
+  },
+  {
+    "name": "X1-L1: a worktree still locked by an interrupted add stays registered",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "\"remove\", \"--force\", \"--force\", str(wt)",
+        "\"remove\", \"--force\", str(wt)"
+      ]
+    ],
+    "expect": [
+      "⛔ X1-L1: a `git worktree add` that fails on its ref, fails after it registered the worktree, or is interrupted part-way leaves no worktree and no temporary folder, and its own error is the one raised"
+    ]
+  },
+  {
+    "name": "X1-L1: the folder of a half-made worktree is left to git, which refuses it",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        shutil.rmtree(wt, ignore_errors=True)\n        run([",
+        "        run(["
+      ]
+    ],
+    "expect": [
+      "⛔ X1-L1: a `git worktree add` that fails on its ref, fails after it registered the worktree, or is interrupted part-way leaves no worktree and no temporary folder, and its own error is the one raised"
+    ]
+  },
+  {
+    "name": "X1-L1: an error raised by the clean-up replaces the failed add's",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            raise failed\n",
+        "            raise\n"
+      ]
+    ],
+    "expect": [
+      "⛔ X1-L1: a clean-up that itself RAISES after a failed `git worktree add` never replaces that failure, and the temporary folder still goes"
+    ]
+  },
+  {
+    "name": "X1-L1: a clean-up that raises leaves the temporary parent",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    finally:\n        shutil.rmtree(wt.parent, ignore_errors=True)\n",
+        "    except ZeroDivisionError:\n        pass\n    else:\n        shutil.rmtree(wt.parent, ignore_errors=True)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ X1-L1: a clean-up that itself RAISES after a failed `git worktree add` never replaces that failure, and the temporary folder still goes"
+    ]
+  },
+  {
+    "name": "CL-L3: MERGE_HEAD is looked up by name, so a branch or tag at the head passes",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _require_merge(run, wt, n, head)\n",
+        "            if _git(run, wt, \"rev-parse\", \"--verify\", \"MERGE_HEAD\").strip() != head:\n                raise CannotRun(f\"PR #{n}: nothing merged\")\n"
+      ]
+    ],
+    "expect": [
+      "⛔ CL-L3: ...also when a local branch called MERGE_HEAD exists (elsewhere, or exactly at that head), or a tag at that head: CANNOT RUN (rc 2), naming the PR"
+    ]
+  },
+  {
+    "name": "CL-L3: a merge of any commit passes for the member's",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if found != [head.encode()]:\n",
+        "    if not found:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ CL-L3: the merge in progress must be of EXACTLY the member's head: its file is found from the worktree, and another commit, or a second one beside it, is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "CL-L3: a second commit merged beside the member's head passes",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if found != [head.encode()]:\n",
+        "    if head.encode() not in found:\n"
+      ]
+    ],
+    "expect": [
+      "⛔ CL-L3: the merge in progress must be of EXACTLY the member's head: its file is found from the worktree, and another commit, or a second one beside it, is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "CL-L3: git's relative path is read from the process's cwd",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    path = Path(wt) / _git(run, wt, \"rev-parse\", \"--git-path\", \"MERGE_HEAD\").rstrip(\"\\n\")",
+        "    path = Path(_git(run, wt, \"rev-parse\", \"--git-path\", \"MERGE_HEAD\").rstrip(\"\\n\"))"
+      ]
+    ],
+    "expect": [
+      "⛔ CL-L3: the merge in progress must be of EXACTLY the member's head: its file is found from the worktree, and another commit, or a second one beside it, is CANNOT RUN"
+    ]
+  },
+  {
+    "name": "CL-L3: a head that merged nothing is refused without naming its PR",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "f\"PR #{n}: no merge of its head",
+        "f\"no merge of its head"
+      ]
+    ],
+    "expect": [
+      "⛔ CL-L3: ...also when a local branch called MERGE_HEAD exists (elsewhere, or exactly at that head), or a tag at that head: CANNOT RUN (rc 2), naming the PR"
+    ]
+  },
+  {
+    "name": "CL-L5: land's exit releases with no guard",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            _release_at_exit(run, root, out, rid)\n\n\ndef _land_steps",
+        "            _settle(run, root, out, \"--release\", rid)\n\n\ndef _land_steps"
+      ]
+    ],
+    "expect": [
+      "⛔ CL-L5: a release that RAISES at land's exit is said once, and never replaces what land ended with: a failed refresh push (CANNOT RUN), a Ctrl-C in it, or a STOP",
+      "⛔ CL-L5: ...and a landing that is whole stays rc 0 and LANDED, with the failed release said"
     ]
   }
 ]
