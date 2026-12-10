@@ -58,20 +58,24 @@ THE SIX SIGNALS:
   (e) OVER-CAPACITY (backlog #811 Task 8, layer 4) — more heavy CI runs in flight than `scripts/ci-capacity.json`'s
       `heavy_runs_in_flight.limit`. The count is ci-capacity.py's own (`gh_in_flight`, `heavy_in_flight`,
       `load_table`, loaded by path): its five `--status` queries, issued together through THIS check's deadline,
-      never `gh_runs` (a sixth query did not fit `DEADLINE_S`). It reports what GitHub is running; reservations are
+      plus (backlog #840) the runs of the recent query the cancelled-run line below already makes, joined by
+      ci-capacity's own `_union`, so it is the set the gate counts and costs no query more. It reports what GitHub is running; reservations are
       not counted. The line names every heavy run in KEEP order and says to cancel down to the limit: it keeps
       `limit` runs and names only the excess for `gh run cancel` (#811 T8 r1, R1-CX-B2 + R1-CL-M3). Keep order:
       a run whose status word is `in_progress` before any other (queued, waiting, requested, pending), then the
       earlier `createdAt`, then the lower run id. ⚠ BOUND: `gh_in_flight` returns no `startedAt`, so "already
       running" is read from the status word alone, and two running runs are ordered by creation, not by start.
-      Its age is how long the limit has been exceeded: since the (limit+1)-th oldest of them was created, never
-      below 0 (a clock-skewed future `createdAt`). It is the FIRST line of the hook's first tier, so the 8-line cap
+      Its age only ORDERS the lines, it is not printed: since the (limit+1)-th oldest run in flight NOW was created,
+      never below 0 (a clock-skewed future `createdAt`). ⚠ BOUND (backlog #842): that is not how long the limit has
+      been exceeded. Runs that overlapped and have finished are not seen, so it is usually a LOWER bound; a re-run
+      keeps its first `createdAt`, so it can also be too high. It is the FIRST line of the hook's first tier, so the 8-line cap
       never cuts it (at most one exists). A runs query that cannot answer (gh failing, bad JSON, a list that may be
       truncated, an unreadable table, or its own share of the deadline spent) is ONE NOTE `heavy CI run count NOT
       RUN`, and the hook prints that note even when nothing is stalled, as it does the stale-agenda note. The five
       queries get HALF the deadline (`CAPACITY_SHARE`) of their own, so a slow `gh run list` costs that note, not
-      the whole check; every other line is unchanged. ⚠ BOUND: a run whose status word is not among the five is
-      not counted here (the gate still sees it in its recent 100).
+      the whole check; every other line is unchanged. The recent answer only ADDS: late or failed, the count is the
+      five's alone. ⚠ BOUND: a run whose status word is not among the five is then not counted, and the only sign is
+      the `cancelled CI run check NOT RUN` note.
       ⟳ #811 Task 12 (S1b-2): also an OVER-CAPACITY line per open PR whose head's newest `CI` pull-request run was
       CANCELLED with no later `CI` pull-request run FOR THAT PR (its head sha AND branch; round 1 F3 — a later
       run of another event on that sha cannot supply the PR's check, and two PRs on one sha are two PRs) — nothing
@@ -125,7 +129,7 @@ or the check could not run.
 ONE DEADLINE (r2 R2-2): the whole measurement runs against one monotonic deadline, `--deadline`
 (DEADLINE_S, half the hook's timeout). Every git and gh call is given the time REMAINING, as a
 process group killed whole at expiry, and expiry is a framed CANNOT RUN — whatever the number of
-branches. A per-call timeout bounded nothing: 64 branches of 4 s calls ran 36 s, each call in time.
+branches. Past it a call waits only for its killed child to end (at most 1 s), never on its pipes (backlog #841). A per-call timeout bounded nothing: 64 branches of 4 s calls ran 36 s, each call in time.
 
 THE HOOK BLOCK IS CAPPED; THE CLI IS NOT (measured 2026-10-30: 70 items against the real repo, 66 of
 them old unfolded halves, on EVERY prompt).
@@ -138,7 +142,7 @@ them old unfolded halves, on EVERY prompt).
       `stalled-work-cache` and filed as its own backlog row.
 
     python3 scripts/check-stalled-work.py --scratch <dir>
-    python3 scripts/check-stalled-work.py --self-test  # 336 cases
+    python3 scripts/check-stalled-work.py --self-test  # 338 cases
 
 EXIT CODES (repo convention): 0 = nothing stalled · 1 = something stalled · 2 = CANNOT RUN (git or
 gh failed, or the deadline passed; never a pass). `--hook` always exits 0 — it is advice, and its
@@ -371,22 +375,22 @@ class Budget:
             out, err = p.communicate(stdin, timeout=left)
         except subprocess.TimeoutExpired:
             # r3 F4: on macOS killpg raises PermissionError when the group holds only the zombie leader, and a
-            # grandchild that left the group in its own session still holds the pipes — so neither the kill nor
-            # the drain may raise or wait unbounded.
+            # grandchild that left the group in its own session still holds the pipes — so the kill may not raise,
+            # and (backlog #841) the pipes are closed, never drained: a 1 s drain returned 1 s past the deadline.
             for kill in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):
                 try:
                     kill()
                 except OSError:
                     pass
-            try:
-                p.communicate(timeout=1)
-            except subprocess.TimeoutExpired:
-                for pipe in (p.stdout, p.stderr):
+            for pipe in (p.stdin, p.stdout, p.stderr):
+                if pipe is not None:
                     pipe.close()
-                try:
-                    p.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    pass
+            # The killed child itself is still waited for: a caller may look next at what it was changing
+            # (prune-merged-worktrees.py after `git worktree move`). BOUND: one the kernel is slow to end costs up to 1 s.
+            try:
+                p.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
             raise CannotRun(f"{self.name} passed its {self.seconds:g}s deadline during {what}") from None
         return p.returncode, out, err
 
@@ -839,8 +843,9 @@ def agenda_facts(main: Path, gt_loader=None) -> tuple[list[dict], list[str]]:
 def capacity_item(f: dict, now: float) -> Item:
     """PURE. More heavy CI runs in flight than the table's limit -> the OVER-CAPACITY Item. The runs come in KEEP
     order (`capacity_facts`); the first `limit` are kept and ONLY the excess is named for cancelling (#811 T8 r1
-    R1-CX-B2 + R1-CL-M3). Its age is how long the limit has been exceeded — since the (limit+1)-th oldest createdAt —
-    and a clock-skewed future createdAt is 0, never negative (R1-CL-L1). Every branch name passes through `shape`."""
+    R1-CX-B2 + R1-CL-M3). Its age, a sort key that is not printed, is since the (limit+1)-th oldest createdAt of the
+    runs in flight now, NOT how long the limit has been exceeded (backlog #842, the module docstring's bound);
+    a clock-skewed future createdAt is 0, never negative (R1-CL-L1). Every branch name passes through `shape`."""
     runs, limit = f["runs"], f["limit"]
     named = ", ".join(f"{shape(br, 'branch name')} run {rid}" for br, rid, _ in runs)
     keep = ", ".join(f"run {rid}" for _, rid, _ in runs[:limit])
@@ -1236,13 +1241,13 @@ def merged_tip(b: Budget, repo: str, sha: str, trunk: "Trunk | None" = None) -> 
 def gh_heavy_runs(repo: str, b: Budget) -> list:
     """The `CI` runs in flight: ci-capacity's `gh_in_flight` ALONE (its five `--status` queries, issued together),
     every one through THIS measurement's `Budget` — never ci-capacity's own runner or deadline (#811 round-1 L5).
-    Not `gh_runs`: its sixth query did not fit `DEADLINE_S` (second Phase 6, R5-3)."""
+    Not `gh_runs`: one late answer of its six would lose the count. `_collect` adds the recent answer (#840)."""
     return ci_capacity().gh_in_flight(lambda argv: b.call("gh run list", argv, cwd=repo))
 
 
 def gh_recent_runs(repo: str, b: Budget) -> list:
     """The newest `CI` runs, completed or not: ci-capacity's `gh_recent` (ONE query, no `--status`) through THIS
-    measurement's `Budget`. It feeds the cancelled-run line only, never the heavy count (Task 8: that is the five)."""
+    measurement's `Budget`. It feeds the cancelled-run line, and adds its runs to the heavy count (backlog #840)."""
     return ci_capacity().gh_recent(lambda argv: b.call("gh run list", argv, cwd=repo))
 
 
@@ -1427,10 +1432,14 @@ def _collect(b: Budget, repo: str, scratch: "Path | None", now: float, limit_s: 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
     try:
         pr_future = pool.submit(prs, repo, b)
-        capacity_future = pool.submit(lambda: capacity_facts(runs, repo, b.share(CAPACITY_SHARE, HOOK_UNREAD[
-            CAPACITY_UNREAD]), ci_capacity().TABLE))
+        # submitted BEFORE the count, which waits on it: the pool starts them in order, so that wait cannot deadlock
         recent_future = pool.submit(lambda: recent_read(recent, repo, b.share(RECENT_SHARE, HOOK_UNREAD[
             CANCELLED_UNREAD])))
+
+        def counted(repo, share):  # backlog #840: the gate's set; a recent answer that is late or failed is [] here
+            return ci_capacity()._union(runs(repo, share), recent_future.result()[0])
+        capacity_future = pool.submit(lambda: capacity_facts(counted, repo, b.share(CAPACITY_SHARE, HOOK_UNREAD[
+            CAPACITY_UNREAD]), ci_capacity().TABLE))
         every_tree = parse_worktrees(git(b, repo, "worktree", "list", "--porcelain", "-z"))
         # backlog #849: the ledger lives in the MAIN checkout, which porcelain lists FIRST. The pass gets a deadline
         # of its OWN (r1 R1-CL-M1), so a slow worktree costs its NOT READ notes and never the git calls below
@@ -2381,6 +2390,29 @@ def _self_test_body() -> int:
           lambda: (lambda t0: (_cr(lambda: Budget(1).call("gh", [sys.executable, "-c", GRAND])),
                                time.monotonic() - t0 < 4))(time.monotonic()),
           ("the check passed its 1s deadline during gh", True))
+
+    def waits_at_deadline():
+        """-> (the CannotRun text, each wait the call made on the child in order, was every one bounded?). The waits are
+        RECORDED, never timed: the overrun was one second, which a loaded machine adds by itself."""
+        seen, real = [], subprocess.Popen
+
+        class Recorded(real):
+            def communicate(self, input=None, timeout=None):
+                seen.append(("pipes", timeout))
+                return super().communicate(input, timeout)
+
+            def wait(self, timeout=None):
+                seen.append(("child", timeout))
+                return super().wait(timeout)
+        subprocess.Popen = Recorded
+        try:
+            got = _cr(lambda: Budget(0.2).call("gh", [sys.executable, "-c", GRAND]))
+        finally:
+            subprocess.Popen = real
+        return got, [on for on, _ in seen], all(s is not None for _, s in seen)
+    check("#841: past the deadline the call never waits on the PIPES again (an escaped grandchild may hold them), only, "
+          "bounded, on the killed child",
+          waits_at_deadline, ("the check passed its 0.2s deadline during gh", ["pipes", "child"], True))
     check("Budget: a call inside the deadline returns its rc and output",
           lambda: Budget(5).call("sh", ["sh", "-c", "echo hi; exit 3"])[:2], (3, "hi\n"))
 
@@ -2896,12 +2928,13 @@ def _self_test_body() -> int:
               ["OVER-CAPACITY ci       3 heavy CI runs in flight, limit 2: m-b run 8, m-c run 9, m-a run 7 — cancel "
                "down to the limit, keeping run 8, run 9 (running first, then oldest): gh run cancel 7"])
 
-        # R1-CL-L1: the age is since the limit was first exceeded — the (limit+1)-th oldest createdAt, whatever the
-        # keep order — and a clock-skewed future createdAt is 0, never negative.
+        # R1-CL-L1: the age is since the (limit+1)-th oldest createdAt of the runs in flight now, whatever the keep
+        # order (backlog #842: not since the limit was first exceeded) — and a clock-skewed future createdAt is 0, never negative.
         def _r1_age(listed):
             facts = capacity_facts(lambda repo, b=None: list(listed), str(QUIET), None, ci_capacity().TABLE)[0]
             return [i.age_s for i in items_from(facts, NOW, 1800, 3 * 3600, None)]
-        check("811 T8 r1 L1: the line's age is since the limit was first exceeded, and a future createdAt is 0",
+        check("811 T8 r1 L1: the line's age is since the (limit+1)-th oldest run in flight was created, and a future "
+              "createdAt is 0",
               lambda: (_r1_age([_wr(10, status="queued", age=900), _wr(11, age=300)]),
                        _r1_age([_wr(12, age=900), _wr(13, age=-100)])), ([300], [0]))
 
@@ -3062,6 +3095,42 @@ def _self_test_body() -> int:
                     sum(1 for c in calls if c.startswith("run list") and "--status" not in c))
         check("811 T12 wiring: with NO recent=, main --hook asks gh ONE no-status run list and prints the line",
               _t12_production, (True, 1))
+
+        def _840_count():
+            """The heavy count `main` prints, and whether the recent read's NOT RUN note is there, when the recent answer
+            (a) repeats run 501 and adds run 601 in a status word none of the five queries asks for, (b) fails, and
+            (c) is late: its share of the deadline is 0, so THIS check's CannotRun is raised, with nothing timed."""
+            global RECENT_SHARE
+            share0, path0 = RECENT_SHARE, os.environ.get("PATH", "")
+            (wbin / "runs-").write_text(json.dumps([
+                {"databaseId": i, "workflowName": "CI", "event": "pull_request", "headBranch": br, "headSha": "a" * 40,
+                 "status": st, "conclusion": "",
+                 "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 900))}
+                for i, br, st in ((501, "wire-0", "in_progress"), (601, "wire-new", "new_status"))]))
+            os.environ["PATH"] = f"{wbin}{os.pathsep}{path0}"
+            got = []
+
+            def drive():
+                text = _drive_main(["--repo", str(QUIET)], None, [], NOW, runs=None)[1]
+                got.append(([ln.split(":")[0].split("ci ")[1].strip() for ln in text.splitlines()
+                             if ln.startswith("OVER-CAPACITY")], CANCELLED_UNREAD in text))
+            try:
+                drive()
+                (wbin / "fail-").write_text("fake gh: no network\n")
+                drive()
+                (wbin / "fail-").unlink()
+                RECENT_SHARE = 0
+                drive()
+            finally:
+                RECENT_SHARE = share0
+                os.environ["PATH"] = path0
+                for f in ("runs-", "fail-"):
+                    (wbin / f).unlink(missing_ok=True)
+            return got
+        check("#840: the heavy count adds the recent answer's runs, each once — a status word the five do not ask for is "
+              "counted — and a recent answer that fails or is late loses none of the five's",
+              _840_count, [(["3 heavy CI runs in flight, limit 1"], False), (["2 heavy CI runs in flight, limit 1"], True),
+                           (["2 heavy CI runs in flight, limit 1"], True)])
         # backlog #647, END TO END: the hook over a checkout whose newest goal-tree snapshot has a stale agenda
         (QUIET / ".claude/goal-tree-log.jsonl").write_text(json.dumps(AG_SNAP) + "\n")
         try:

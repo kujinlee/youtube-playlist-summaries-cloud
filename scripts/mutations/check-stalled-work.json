@@ -1016,8 +1016,8 @@
     "file": "scripts/check-stalled-work.py",
     "edits": [
       [
-        "                p.communicate(timeout=1)\n",
-        "                p.communicate()\n"
+        "            for pipe in (p.stdin, p.stdout, p.stderr):\n",
+        "            p.communicate()\n            for pipe in (p.stdin, p.stdout, p.stderr):\n"
       ]
     ],
     "expect": [
@@ -2221,7 +2221,7 @@
       ]
     ],
     "expect": [
-      "811 T8 r1 L1: the line's age is since the limit was first exceeded, and a future createdAt is 0"
+      "811 T8 r1 L1: the line's age is since the (limit+1)-th oldest run in flight was created, and a future createdAt is 0"
     ]
   },
   {
@@ -2889,6 +2889,58 @@
     ],
     "expect": [
       "⭐ #881 r3 --hook with CLAUDE_CODE_SCRATCHPAD_DIR set reads NO scratchpad (neither the override nor the existing short one) and prints the override note; --scratch beats it; without --hook it does not matter"
+    ]
+  },
+  {
+    "name": "backlog #841: the 1 s drain of the pipes comes back, so the call returns a second past the deadline",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "            for pipe in (p.stdin, p.stdout, p.stderr):\n",
+        "            try:\n                p.communicate(timeout=1)\n            except subprocess.TimeoutExpired:\n                pass\n            for pipe in (p.stdin, p.stdout, p.stderr):\n"
+      ]
+    ],
+    "expect": [
+      "#841: past the deadline the call never waits on the PIPES again (an escaped grandchild may hold them), only, bounded, on the killed child"
+    ]
+  },
+  {
+    "name": "backlog #840: the heavy count is the five --status answers alone; a status word GitHub adds later is missed",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "ci_capacity()._union(runs(repo, share), recent_future.result()[0])",
+        "runs(repo, share)"
+      ]
+    ],
+    "expect": [
+      "#840: the heavy count adds the recent answer's runs, each once — a status word the five do not ask for is counted — and a recent answer that fails or is late loses none of the five's"
+    ]
+  },
+  {
+    "name": "backlog #840: a run in both the five's answer and the recent one is counted twice",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "ci_capacity()._union(runs(repo, share), recent_future.result()[0])",
+        "runs(repo, share) + recent_future.result()[0]"
+      ]
+    ],
+    "expect": [
+      "#840: the heavy count adds the recent answer's runs, each once — a status word the five do not ask for is counted — and a recent answer that fails or is late loses none of the five's"
+    ]
+  },
+  {
+    "name": "backlog #840: a recent answer past its share of the deadline is not caught, so it takes the heavy count and the whole check with it",
+    "file": "scripts/check-stalled-work.py",
+    "edits": [
+      [
+        "    except (CannotRun, ci_capacity().CannotRun) as exc:\n        return [], [f\"recent-unread:{exc}\"]",
+        "    except ci_capacity().CannotRun as exc:\n        return [], [f\"recent-unread:{exc}\"]"
+      ]
+    ],
+    "expect": [
+      "#840: the heavy count adds the recent answer's runs, each once — a status word the five do not ask for is counted — and a recent answer that fails or is late loses none of the five's"
     ]
   }
 ]
