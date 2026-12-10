@@ -268,8 +268,8 @@
     "file": "scripts/check-spend-log.py",
     "edits": [
       [
-        "    if len(plausible) == 1:\n        return plausible[0]\n",
-        "    if plausible:\n        return plausible[-1]\n"
+        "    if len(plausible) == 1:\n        return plausible[0]\n    if plausible:\n",
+        "    if plausible:\n        return plausible[-1]\n    if plausible:\n"
       ]
     ],
     "expect": "a typed time is placed only when exactly ONE year is plausible; two, or none, refuse it (rc 1)"
