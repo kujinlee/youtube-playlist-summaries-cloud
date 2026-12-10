@@ -9224,6 +9224,10 @@
     "file": "scripts/goal-tree.py",
     "edits": [
       [
+        "    known = needs_items(prev) is not None and needs_items(cur) is not None",
+        "    known = True"
+      ],
+      [
         "needs_items(prev) or []}",
         "prev.get(\"needs\") or []}"
       ],
