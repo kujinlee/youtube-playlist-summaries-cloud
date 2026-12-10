@@ -1125,5 +1125,60 @@
       ]
     ],
     "expect": "#793 r1 L-b: an unwritable verdict after rc 0 / rc 3 says a review EXISTS and not to re-run; after rc 1 it says re-run"
+  },
+  {
+    "name": "P-T: main's verdict call drops the started_at/ended_at arguments",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "started_at=span[\"started_at\"], ended_at=span[\"ended_at\"],",
+        ""
+      ]
+    ],
+    "expect": "⭐ P-T a wrapper run records both started_at and ended_at, the start not after the end"
+  },
+  {
+    "name": "P-T: verdict_record writes both keys even when they were not passed",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "    if started_at is not None:\n        rec[\"started_at\"] = started_at\n    if ended_at is not None:\n        rec[\"ended_at\"] = ended_at\n",
+        "    rec[\"started_at\"] = started_at\n    rec[\"ended_at\"] = ended_at\n"
+      ]
+    ],
+    "expect": "P-T (regression) verdict_record without started_at/ended_at writes neither key"
+  },
+  {
+    "name": "P-T: verdict_record defaults started_at to the current clock",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "    if started_at is not None:\n        rec[\"started_at\"] = started_at\n    if ended_at",
+        "    if started_at is None:\n        started_at = utc_stamp()\n    if started_at is not None:\n        rec[\"started_at\"] = started_at\n    if ended_at"
+      ]
+    ],
+    "expect": "P-T (regression) a record-review-verdict record carries neither field"
+  },
+  {
+    "name": "P-T: main takes started_at from the clock when emit is defined, before the refusal checks",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "    span = {\"started_at\": None, \"ended_at\": None}",
+        "    span = {\"started_at\": utc_stamp(), \"ended_at\": None}"
+      ]
+    ],
+    "expect": "P-T (regression) a refusal before any Codex run carries neither field"
+  },
+  {
+    "name": "P-T: started_at is re-taken before EACH candidate, so the span misses the first",
+    "file": "scripts/codex-review.py",
+    "edits": [
+      [
+        "    span[\"started_at\"] = utc_stamp()   # before the FIRST run_codex call\n    for slug in models:\n",
+        "    for slug in models:\n        span[\"started_at\"] = utc_stamp()\n"
+      ]
+    ],
+    "expect": "⭐ P-T the span covers every candidate model: started before the first run_codex call, ended after the second"
   }
 ]

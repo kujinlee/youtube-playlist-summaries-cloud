@@ -943,6 +943,10 @@
       "reason": "governance: loaded by path or run from an excluded governance script (review r1 CB1: the reader now counts a sibling loaded by path), never reached from a package entry-point"
     },
     {
+      "path": "scripts/record-review-verdict.py",
+      "reason": "governance: loaded by path or run from an excluded governance script (codex-review.py's self-test loads it for the wave 2 P-T case that a Claude-half record carries no started_at/ended_at), never reached from a package entry-point"
+    },
+    {
       "path": "docs/memory/access-tiers-vision.md",
       "reason": "walkthrough decision 5, group B: EXCLUDED from the shipped corpus (docs/marketplace/decision-5-suspect-files.md; backlog #697)"
     },
