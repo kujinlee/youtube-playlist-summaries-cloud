@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 501 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 505 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -3704,9 +3704,10 @@ def after_fork(pid: int, token: str) -> int:
             break
         time.sleep(0.1)
     held = port_busy(HOST, PORT)
-    if not exited:
-        reap_child(pid)
-    left = forget_own(ROOT, PORT, pid, token)
+    with interrupts_deferred():     # backlog #888 r1 X-H1: an unclaimed child is SIGKILLed and waited for, never left
+        if not exited:
+            reap_child(pid)
+        left = forget_own(ROOT, PORT, pid, token)
     print(f"FAIL: forked pid {pid} but {HOST}:{PORT} never answered as it"
           + (" — ANOTHER program holds the port, and it was left alone" if held
              else f" — nothing is listening; the child's reason, if it gave one, is in {ROOT / SERVE_LOG}")
@@ -3716,8 +3717,9 @@ def after_fork(pid: int, token: str) -> int:
 
 def reap_child(pid: int) -> None:
     """SIGTERM our own child and wait for it (bounded), SIGKILL if it will not go. Raises nothing of its own. Safe to
-    signal: the pid is our UNREAPED child, so no other process can hold it. Called from `claim_child`, it runs inside
-    `fork_claimed`'s deferral (backlog #888), so an interrupt never lands in its wait."""
+    signal: the pid is our UNREAPED child, so no other process can hold it. Both callers run it with SIGINT deferred
+    (backlog #888), so an interrupt never lands in its wait: `claim_child` inside `fork_claimed`'s deferral, and
+    `after_fork`'s failure tail inside its own (r1 X-H1). Bounded: 2 s for the SIGTERM, then SIGKILL and its wait."""
     try:
         os.kill(pid, signal.SIGTERM)
     except OSError:
@@ -5999,10 +6001,13 @@ def _run_shards() -> int:
 def end_run(procs: list, grace: float, claims_root: str, files: list) -> list:
     """The suite's cleanup, on every exit from `_run_shards`: end the shards still running (`end_shards`), then end
     what a killed shard's servers left running (`sweep_claims`), then close the shards' output files. Returns the
-    sweep's `[(pid, found, left)]`. The root is removed only when the sweep left it empty (backlog #888)."""
+    sweep's `[(pid, found, left)]`. The root is removed only when the sweep left it empty (backlog #888). Both steps
+    run with SIGINT deferred (backlog #888; `end_shards` since r1 X-H2): a second Ctrl-C is delivered after each
+    step, never inside one. `end_shards` is bounded by `grace` (SHARD_WATCHDOG_GRACE, 3 s) plus a SIGKILL's reap."""
     swept: list = []
     try:
-        end_shards(procs, grace)     # backlog #863 P6-1: an interrupted suite lets its shards unwind
+        with interrupts_deferred():     # backlog #888 r1 X-H2: no stuck shard is left unkilled, nor writing claims
+            end_shards(procs, grace)     # backlog #863 P6-1: an interrupted suite lets its shards unwind
     finally:
         try:
             with interrupts_deferred():     # backlog #888: the sweep is not a cancellation point
@@ -9084,7 +9089,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
         # ── backlog #863 Phase 6 (P6-1): an interrupted suite ends its shards with SIGINT first, so each unwinds its
         # `suite_servers()` blocks; one that will not exit within the grace is killed. Two children this case starts
-        # (their own Popen handles): one exits on SIGINT after writing a mark, one ignores SIGINT.
+        # (their own Popen handles): one exits on SIGINT after writing a mark, one ignores SIGINT. ⟳ #888 r1: and the
+        # grace is READ — a third that ignores SIGINT, alone under a 0.1 s grace, is killed well before the 1 s one is
+        # (the wait spans the whole grace, so 1.0 s is a floor, not a measurement).
         def _end_shards_interrupts():
             with tempfile.TemporaryDirectory() as t:
                 mark = pathlib.Path(t) / "unwound"
@@ -9094,16 +9101,26 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 hard = _popen_ready([sys.executable, "-c",
                                      "import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\n"
                                      "print('up', flush=True)\ntime.sleep(60)\n"])
+                brief = None
                 try:
                     t0 = time.monotonic()
                     end_shards([soft, hard], 1.0)
                     took = time.monotonic() - t0
-                    return mark.exists(), soft.returncode is not None, hard.returncode == -signal.SIGKILL, took < 10
+                    brief = _popen_ready([sys.executable, "-c",
+                                          "import signal, time\nsignal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+                                          "print('up', flush=True)\ntime.sleep(60)\n"])
+                    t1 = time.monotonic()
+                    end_shards([brief], 0.1)
+                    took_brief = time.monotonic() - t1
+                    return (mark.exists(), soft.returncode is not None, hard.returncode == -signal.SIGKILL,
+                            1.0 <= took < 10, brief.returncode == -signal.SIGKILL and 0.1 <= took_brief < 1.0)
                 finally:
                     _kill(soft)
                     _kill(hard)
+                    if brief is not None:
+                        _kill(brief)
         case("#863 P6-1 end_shards interrupts a shard so it unwinds, and kills one that ignores the interrupt",
-             lambda: _equal_or_say(_end_shards_interrupts(), (True, True, True, True)))
+             lambda: _equal_or_say(_end_shards_interrupts(), (True, True, True, True, True)))
 
         # ── backlog #863 Phase 6: the claim is ONE JSON line {pid, token, stamp}; a missing claim is None, and one that
         # is there but malformed (an empty token or stamp included) RAISES. Written O_EXCL: a second write is refused.
@@ -9215,44 +9232,20 @@ def _self_test_body(shard: "str | None" = None) -> int:
              "with two: the child is claimed, alive, and the interrupt still arrives",
              lambda: _equal_or_say(_fork_claimed_under_sigint(), [[True, True, True], [True, True, True]]))
 
-        # ── Codex r2: suite_servers() whose end is INTERRUPTED keeps its claims, so the orchestrator's sweep ends
-        # the server anyway; one whose end completes leaves no claim behind.
-        def _interrupted_end_keeps_claims():
-            out = []
-            for interrupt in (True, False):
-                with tempfile.TemporaryDirectory() as t:
-                    child = subprocess.Popen(["sleep", "30"], start_new_session=True)
-                    real_end = globals()["end_server"]
+        # ── RETIRED (backlog #888 r1, CL-L3): "#863 r2 an interrupted suite_servers() end keeps its claim and the sweep
+        # ends the server; a completed end leaves none". Its only mutation (`if ended:` -> `if True:`) retired with
+        # `ended`, and what it pinned is now pinned elsewhere, each with a mutation: a claim is removed only by
+        # `end_claims` after it saw that server gone ("#888 a suite_servers() claim is removed only after ..."; a
+        # raise inside `end_server` never reaches the unlink), the block exit removes its directory only when empty
+        # (same case, the `rmtree` row), and the sweep ends what a claim names ("#863 r1 H1 sweep_claims ends ...").
+        # A REAL interrupt in the block exit is deferred, not raised: "#888 r1 X-M3 suite_servers()' block exit ...".
 
-                    def end_raises(server, ask):
-                        raise KeyboardInterrupt
-                    prev = os.environ.get(CLAIMS_ROOT_ENV)
-                    os.environ[CLAIMS_ROOT_ENV] = t
-                    if interrupt:
-                        globals()["end_server"] = end_raises
-                    try:
-                        try:
-                            with suite_servers(ask=lambda server: False, registry=[]) as start:
-                                start(lambda: write_claim(_CLAIM_TLS.path, child.pid, "tk",
-                                                          process_stamp(child.pid)), "/r", 1)
-                        except KeyboardInterrupt:
-                            pass
-                    finally:
-                        globals()["end_server"] = real_end
-                        if prev is None:
-                            os.environ.pop(CLAIMS_ROOT_ENV, None)
-                        else:
-                            os.environ[CLAIMS_ROOT_ENV] = prev
-                    swept = sweep_claims(t)
-                    child.wait(10)
-                    out.append([r[1:] for r in swept])
-            return out
-        case("#863 r2 an interrupted suite_servers() end keeps its claim and the sweep ends the server; a completed "
-             "end leaves none", lambda: _equal_or_say(_interrupted_end_keeps_claims(), [[("alive", "gone")], []]))
-
-        # ── backlog #888 (the review's E3, P6-871-2): ONE interrupt in `start` after the launch returned and before
-        # the server is tracked. The claim is on disk, so the block's exit still ends the server, and only then is the
-        # claim removed. Before: tracked by nobody, the claim deleted, the child alive.
+        # ── backlog #888 (the review's E3, P6-871-2): a KeyboardInterrupt RAISED in `start` after the launch returned
+        # and before the server is tracked. The claim is on disk, so the block's exit still ends the server — read from
+        # the DIRECTORY, not the registry — and only then is the claim removed. Before: tracked by nobody, the claim
+        # deleted, the child alive. ⟳ r1 (X-M3): a raise is not a signal, so this case says nothing about the deferral;
+        # it stands for an interrupt that lands between the launch's return and the deferral's entry, or any raise in
+        # the section. A REAL SIGINT inside the section is deferred: "#888 r1 X-M3 start's tracking ...".
         def _interrupt_after_launch():
             child = subprocess.Popen(["sleep", "30"], start_new_session=True)
             real_read, calls, seen = globals()["read_claim"], [0], []
@@ -9284,12 +9277,14 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 child.kill()
                 child.wait(10)
             return how, ended, os.path.exists(seen[0]), os.path.exists(os.path.dirname(seen[0]))
-        case("#888 E3 an interrupt in start after the launch, before tracking: the block's exit still ends the claimed "
-             "server, then removes its claim and directory",
+        case("#888 E3 a KeyboardInterrupt raised in start after the launch, before tracking: the block's exit still ends "
+             "the claimed server, read from its directory, then removes its claim and directory",
              lambda: _equal_or_say(_interrupt_after_launch(), ("interrupted", True, False, False)))
 
-        # ── backlog #888 (the review's E4, P6-871-3): an interrupt inside the suite's sweep. Every claim the sweep did
-        # not see gone stays on disk, with the root, so a later sweep can still end its server — then the root goes.
+        # ── backlog #888 (the review's E4, P6-871-3): a KeyboardInterrupt RAISED inside the suite's sweep. Every claim
+        # the sweep did not see gone stays on disk, with the root, so a sweep run again can still end its server — then
+        # the root goes. ⟳ r1 (X-M3): a raise is not a signal, so this case pins only what is left ON DISK; a REAL
+        # SIGINT in the sweep is deferred and the sweep completes: "#888 r1 X-M3 the suite's sweep ...".
         # A sweep that COMPLETES but sees a server not go keeps the root and its claim too (the interrupted sweep never
         # reaches the root's removal, so only this step tells `os.rmdir` from a removal of the whole root).
         def _interrupted_suite_sweep():
@@ -9337,8 +9332,8 @@ def _self_test_body(shard: "str | None" = None) -> int:
                 for c in [*pathlib.Path(root).glob("*/claim-*"), *pathlib.Path(root).glob("*"), pathlib.Path(root)]:
                     with contextlib.suppress(OSError):
                         c.unlink() if c.is_file() else c.rmdir()
-        case("#888 E4 an interrupt in the suite's sweep keeps the root and every claim not seen gone; a later sweep "
-             "ends both servers and removes the root",
+        case("#888 E4 a KeyboardInterrupt raised in the suite's sweep keeps the root and every claim not seen gone; a "
+             "sweep run again ends both servers and removes the root",
              lambda: _equal_or_say(_interrupted_suite_sweep(),
                                    ("interrupted", (True, [True, True]), (True, [True, True]),
                                     [("alive", "gone"), ("alive", "gone")],
@@ -9371,6 +9366,120 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("#888 a suite_servers() claim is removed only after its server was observed gone: gone removes the claim "
              "and its directory, alive keeps both",
              lambda: _equal_or_say(_claim_removed_only_when_gone(), [("gone", False, False), ("alive", True, True)]))
+
+        # ── backlog #888 r1 (X-H1, X-H2, X-M3): EVERY deferral site under a REAL SIGINT. A raise from a stub passes
+        # through a deferral exactly as without one (E3 and E4 cannot tell them apart), so each case here SENDS the
+        # signal — `os.kill(os.getpid(), SIGINT)` from a wrapper around the call the guarded section makes, then a 0.2 s
+        # sleep — and without the deferral the KeyboardInterrupt lands in that wrapper, before the step's real work.
+        # Each runs in a CHILD PROCESS (E2's pattern), so this shard's own handler is never touched and the signal
+        # reaches that process alone; its root is a temp dir and its port a free ephemeral one, never 7391. Every
+        # process a probe starts is its own child, and the probe ends and waits for any still running before it exits.
+        # `state`: "reaped" — exited and waited for by the code under test; "exited" — dead, not waited for; "alive".
+        _DEFERRAL_PROBE = ("import json, os, pathlib, signal, subprocess, sys, time, importlib.util\n"
+                           "spec = importlib.util.spec_from_file_location('es_deferral_probe', sys.argv[1])\n"
+                           "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+                           "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+                           "mode, tmp, kids = sys.argv[2], pathlib.Path(sys.argv[3]), []\n"
+                           "def poke(fn):\n"
+                           "    calls = [0]\n"
+                           "    def at_entry(*a, **k):\n"
+                           "        calls[0] += 1\n"
+                           "        if calls[0] == 1:\n"
+                           "            os.kill(os.getpid(), signal.SIGINT)\n"
+                           "            time.sleep(0.2)\n"
+                           "        return fn(*a, **k)\n"
+                           "    return at_entry\n"
+                           "def spawn(ignore=None, cls=subprocess.Popen, **kw):\n"
+                           "    pre = (lambda: signal.signal(ignore, signal.SIG_IGN)) if ignore else None\n"
+                           "    p = cls(['sleep', '30'], preexec_fn=pre, **kw)\n"
+                           "    kids.append(p)\n"
+                           "    return p\n"
+                           "def state(p):\n"
+                           "    try:\n"
+                           "        got = os.waitpid(p.pid, os.WNOHANG)\n"
+                           "    except ChildProcessError:\n"
+                           "        return 'reaped'\n"
+                           "    return 'alive' if got[0] == 0 else 'exited'\n"
+                           "def launch_for(child, seen):\n"
+                           "    def launch():\n"
+                           "        seen.append(m._CLAIM_TLS.path)\n"
+                           "        return m.write_claim(m._CLAIM_TLS.path, child.pid, 'tk', m.process_stamp(child.pid))\n"
+                           "    return launch\n"
+                           "def run(fn):\n"
+                           "    try:\n"
+                           "        fn()\n"
+                           "        return False\n"
+                           "    except KeyboardInterrupt:\n"
+                           "        return True\n"
+                           "try:\n"
+                           "    if mode == 'after_fork':\n"
+                           "        child = spawn(signal.SIGTERM)\n"
+                           "        m.AFTER_FORK_WAIT = 0.3\n"
+                           "        m.reap_child = poke(m.reap_child)\n"
+                           "        out = [run(lambda: m.after_fork(child.pid, 'tk-probe')), state(child)]\n"
+                           "    elif mode == 'end_shards':\n"
+                           "        class Shard(subprocess.Popen):\n"
+                           "            send_signal = poke(subprocess.Popen.send_signal)\n"
+                           "        shard, root = spawn(signal.SIGINT, Shard), tmp / 'claims'\n"
+                           "        root.mkdir()\n"
+                           "        began = time.monotonic()\n"
+                           "        hit = run(lambda: m.end_run([shard], 0.5, str(root), []))\n"
+                           "        out = [hit, state(shard), root.exists(), time.monotonic() - began < 3.0]\n"
+                           "    elif mode == 'sweep':\n"
+                           "        root, servers = tmp / 'claims', [spawn(start_new_session=True) for _ in (1, 2)]\n"
+                           "        for n, p in enumerate(servers, 1):\n"
+                           "            (root / f'shard{n}').mkdir(parents=True)\n"
+                           "            m.write_claim(str(root / f'shard{n}' / 'claim-1'), p.pid, 'tk', m.process_stamp(p.pid))\n"
+                           "        m.end_server = poke(m.end_server)\n"
+                           "        hit = run(lambda: m.end_run([], 0, str(root), []))\n"
+                           "        out = [hit, [state(p) == 'alive' for p in servers], root.exists()]\n"
+                           "    elif mode in ('block_exit', 'start'):\n"
+                           "        os.environ[m.CLAIMS_ROOT_ENV] = str(tmp)\n"
+                           "        child, seen, registry = spawn(start_new_session=True), [], []\n"
+                           "        if mode == 'block_exit':\n"
+                           "            m.end_server = poke(m.end_server)\n"
+                           "        else:\n"
+                           "            m.read_claim = poke(m.read_claim)\n"
+                           "        def block():\n"
+                           "            with m.suite_servers(ask=lambda server: 'refused', registry=registry) as start:\n"
+                           "                start(launch_for(child, seen), '/r', 1)\n"
+                           "        hit = run(block)\n"
+                           "        claim = pathlib.Path(seen[0])\n"
+                           "        out = [hit, [s.pid == child.pid for s in registry], state(child) == 'alive',\n"
+                           "               claim.exists(), claim.parent.exists()]\n"
+                           "    else:\n"
+                           "        out = 'unknown mode ' + mode\n"
+                           "finally:\n"
+                           "    for p in kids:\n"
+                           "        try:\n"
+                           "            p.kill()\n"
+                           "            p.wait(5)\n"
+                           "        except Exception:\n"
+                           "            pass\n"
+                           "print(json.dumps(out))\n")
+
+        def _deferral_probe(mode):
+            with tempfile.TemporaryDirectory() as t:
+                env = {**os.environ, "EXPLAINER_SERVE_ROOT": t, "EXPLAINER_SERVE_PORT": str(_free_port())}
+                env.pop(CLAIMS_ROOT_ENV, None)
+                env.pop(CLAIM_ENV, None)
+                r = subprocess.run([sys.executable, "-c", _DEFERRAL_PROBE, str(pathlib.Path(__file__).resolve()), mode,
+                                    t], capture_output=True, text=True, timeout=60, env=env)
+                return json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else r.stderr[-300:]
+        case("#888 r1 X-H1 after_fork's reap of a timed-out child that ignores SIGTERM, under a REAL SIGINT: the child "
+             "is SIGKILLed and waited for, and the interrupt still arrives",
+             lambda: _equal_or_say(_deferral_probe("after_fork"), [True, "reaped"]))
+        case("#888 r1 X-H2 end_shards under a REAL SIGINT: a shard that ignores SIGINT is still killed and waited for "
+             "past its grace, the empty root goes, the wait stays bounded, and the interrupt still arrives",
+             lambda: _equal_or_say(_deferral_probe("end_shards"), [True, "reaped", False, True]))
+        case("#888 r1 X-M3 the suite's sweep under a REAL SIGINT: both claimed servers are ended and the root goes, and "
+             "the interrupt still arrives", lambda: _equal_or_say(_deferral_probe("sweep"), [True, [False, False], False]))
+        case("#888 r1 X-M3 suite_servers()' block exit under a REAL SIGINT: its claimed server is ended, its claim and "
+             "directory go, and the interrupt still arrives",
+             lambda: _equal_or_say(_deferral_probe("block_exit"), [True, [True], False, False, False]))
+        case("#888 r1 X-M3 start's tracking under a REAL SIGINT: the claimed server is tracked before the interrupt "
+             "arrives, and the block exit still ends it",
+             lambda: _equal_or_say(_deferral_probe("start"), [True, [True], False, False, False]))
 
         # ── Codex r1 H1: suite_servers() claims UNDER the shard's claims root when one is set, so the orchestrator's
         # sweep can find a killed shard's claims; with none set it claims in the system temp dir.
@@ -9409,14 +9518,15 @@ def _self_test_body(shard: "str | None" = None) -> int:
                                                                     else json.dumps(body) + "\n")
                     got = sweep_claims(t)
                     live.wait(5)
+                    gone_root = sweep_claims(pathlib.Path(t) / "removed")     # #888 r1: a root already gone is no claim
                     return [(r[0] == live.pid, r[1], r[2]) if i == 0 else (r[1], r[2] if r[1] != "unreadable"
-                                                                         else "why") for i, r in enumerate(got)]
+                                                                         else "why") for i, r in enumerate(got)] + [gone_root]
                 finally:
                     with contextlib.suppress(Exception):
                         live.kill()
                         live.wait(5)
         case("#863 r1 H1 sweep_claims ends a killed shard's live server, reports a malformed claim, and finds a dead one gone",
-             lambda: _equal_or_say(_sweep_three(), [(True, "alive", "gone"), ("unreadable", "why"), ("gone", "gone")]))
+             lambda: _equal_or_say(_sweep_three(), [(True, "alive", "gone"), ("unreadable", "why"), ("gone", "gone"), []]))
 
         # ── backlog #863: observe reads ONE server — this process with its own stamp is "alive", the same pid under
         # another stamp is "gone" (a reused pid), and a freed pid is "gone". Three distinct servers, one call each.
