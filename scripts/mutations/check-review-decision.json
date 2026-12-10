@@ -904,8 +904,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "if not (got[\"moved\"] or got[\"answers\"]):",
-        "if not got[\"moved\"]:"
+        "got[\"moved\"] or got[\"answers\"]",
+        "got[\"moved\"]"
       ]
     ],
     "expect": [
@@ -1022,8 +1022,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "return [r for r in rounds if not r.get(\"recheck\") or induced(r)]",
-        "return [r for r in rounds if not r.get(\"recheck\")]"
+        " or induced(r)]\n",
+        "]\n"
       ]
     ],
     "expect": [

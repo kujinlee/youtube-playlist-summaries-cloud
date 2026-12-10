@@ -2096,43 +2096,52 @@ def _self_test_body() -> int:
                                             for k, v in f.items()) + "}\n" for f in findings)
         return (f"# t\n```yaml\nsubject: s\nround: {n}\nfixes_nontrivial: {str(nontrivial).lower()}\n"
                 f"findings:{' ' + inline if inline else '' if findings else ' []'}\n{items}```\n")
+    def _run924(root):
+        return lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "gc.auto=0", "-C",
+                                          str(root), *a], capture_output=True, text=True)
+    def _save924(git, msg):
+        git("add", "-A")
+        git("commit", "-qm", msg)
+        return git("rev-parse", "HEAD").stdout.strip()
+    # The repository every case starts from, built ONCE and copied, once per change: the suite is paid for once per mutation.
+    import functools, shutil
+    _tpl924 = tempfile.TemporaryDirectory()
+    _worlds, _troot = {}, Path(_tpl924.name) / "base"
+    _troot.mkdir()
+    _tgit = _run924(_troot)
+    _tgit("init", "-q", "--template=", "-b", "master")
+    (_troot / "a.py").write_text("".join(f"a{i}\n" for i in range(40)))
+    (_troot / "m.py").write_text("m\n")
+    _save924(_tgit, "base")
+    _tgit("update-ref", "refs/remotes/origin/master", "HEAD")
+    _tgit("checkout", "-qb", "s")
+    (_troot / "a.py").write_text("branch\n" + (_troot / "a.py").read_text())
+    (_troot / "b.py").write_text("".join(f"b{i}\n" for i in range(70)))
+    _h1 = _save924(_tgit, "the branch's work")
     def _w924(prev, act, *, answers=None, dirty=None, drop=(), extra=None, gate=True,
               ask=lambda *a: subject_kinds(*a)[2]):
         """The kind of round 2, after round 1 recorded as `prev` and the branch changed by `act(root, git)`.
         `ask` is what is asked of the record, given (subject, paths, read, git)."""
-        with tempfile.TemporaryDirectory() as _t:
-            root = Path(_t)
-            def git(*a):
-                return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", _t, *a],
-                                      capture_output=True, text=True)
-            def save(msg):
-                git("add", "-A")
-                git("commit", "-qm", msg)
-                return git("rev-parse", "HEAD").stdout.strip()
-            git("init", "-q", "-b", "master")
-            (root / "a.py").write_text("".join(f"a{i}\n" for i in range(40)))
-            (root / "m.py").write_text("m\n")
-            save("base")
-            git("update-ref", "refs/remotes/origin/master", "HEAD")
-            git("checkout", "-qb", "s")
-            (root / "a.py").write_text("branch\n" + (root / "a.py").read_text())
-            (root / "b.py").write_text("".join(f"b{i}\n" for i in range(70)))
-            h1 = save("the branch's work")
-            act(root, git)
-            h2 = save("round 2")
-            v = lambda h, **k: json.dumps({"gate_ran": True, "head": h, "dirty": {}, **k})
-            files = {"docs/reviews/coordinator/s-r1-coordinator.md": prev,
-                     "docs/reviews/coordinator/s-r2-coordinator.md": _h924(2),
-                     "docs/reviews/verdicts/s-r1-codex.verdict.json": v(h1),
-                     "docs/reviews/verdicts/s-r2-claude.verdict.json":
-                         v(h2, loosening_answers=answers or {}, **({"dirty": dirty} if dirty else {}),
-                           **({} if gate else {"gate_ran": False}))}
-            files.update(extra(h1, h2, v) if extra else {})
-            files = {p: t for p, t in files.items() if p not in drop}
-            return _try(lambda: ask("s", list(files), files.__getitem__, git))
-    def _add924(n, path="a.py"):
-        return lambda root, git: (root / path).write_text((root / path).read_text() + "new\n" * n)
-    def _merge924(root, git, then=None, touch="a.py"):
+        if act not in _worlds:                         # nothing under test writes to the repository it reads
+            root = Path(_tpl924.name) / f"w{len(_worlds)}"
+            shutil.copytree(_troot, root)
+            act(root, _run924(root))
+            _worlds[act] = (_run924(root), _save924(_run924(root), "round 2"))
+        (git, h2), h1 = _worlds[act], _h1
+        v = lambda h, **k: json.dumps({"gate_ran": True, "head": h, "dirty": {}, **k})
+        files = {"docs/reviews/coordinator/s-r1-coordinator.md": prev,
+                 "docs/reviews/coordinator/s-r2-coordinator.md": _h924(2),
+                 "docs/reviews/verdicts/s-r1-codex.verdict.json": v(h1),
+                 "docs/reviews/verdicts/s-r2-claude.verdict.json":
+                     v(h2, loosening_answers=answers or {}, **({"dirty": dirty} if dirty else {}),
+                       **({} if gate else {"gate_ran": False}))}
+        files.update(extra(h1, h2, v) if extra else {})
+        files = {p: t for p, t in files.items() if p not in drop}
+        return _try(lambda: ask("s", list(files), files.__getitem__, git))
+    @functools.lru_cache(None)
+    def _add924(n):
+        return lambda root, git: (root / "a.py").write_text((root / "a.py").read_text() + "new\n" * n)
+    def _merge924(root, git, touch="a.py"):
         """Master adds 200 lines to `touch`, and the branch takes them by a clean merge."""
         git("checkout", "-q", "--detach", "origin/master")
         (root / touch).write_text((root / touch).read_text() + "master\n" * 200)
@@ -2142,7 +2151,7 @@ def _self_test_body() -> int:
         git("merge", "-q", "--no-edit", "origin/master")
     _k924 = lambda *a, **k: (lambda r: r[0] if isinstance(r, tuple) else r)(_w924(*a, **k))
     case("#924 a round after a FOLD is a bug hunt: the previous round has a `fixed` finding",
-         _k924(_h924(1, _f924("fixed")), _add924(1)), "hunt")
+         (_k924(_h924(1, _f924("fixed")), _add924(1)), _k924(_h924(1, _f924("fixed")), _merge924)), ("hunt", "hunt"))
     case("#924 ...and so is one after `fixes_nontrivial: true` with no `fixed` finding",
          _k924(_h924(1, nontrivial=True), _add924(1)), "hunt")
     case("#924 a round after a clean round and a CLEAN MERGE of 200 master lines is a re-check",
@@ -2259,6 +2268,7 @@ def _self_test_body() -> int:
          (_hid(_h924(1), _h924(2)), _hid(_h924(1), _h924(2, _f924())), _hid(_h924(1), _h924(2, _ind)),
           _hid(_h924(1), "# prose\n"), _hid(_h924(1, _f924()), _h924(2))), ([2], [2], [], [], []))
 
+    _tpl924.cleanup()
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
