@@ -1,0 +1,24 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-886-ask-mark-r1-claude.md": "100644 d8d6ac1236979c95855aaff00d0a46f6d4db3f18",
+    "docs/reviews/codex/fix-886-ask-mark-r1-codex.md": "100644 2424fc321bfb15e995257ab1f75a5f7ed83dc0bc",
+    "docs/reviews/coordinator/fix-886-ask-mark-r1-coordinator.md": "100644 4763c69086ae02f0aa9c42874c93f320dee8eeb0",
+    "docs/reviews/verdicts/fix-886-ask-mark-r1-codex.verdict.json": "100644 1413de4aee7bd44964066e33141a8a00f4cf9675"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "5511ea285b732cee0502e0896fd6d253e30e7666",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8592 chars, names 5511ea285b73",
+  "refused": false,
+  "review": "fix-886-ask-mark-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-886-ask-mark",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

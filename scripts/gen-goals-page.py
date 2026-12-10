@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 94 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 95 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -55,6 +55,7 @@ import tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
+import ask_answerer  # noqa: E402  (backlog #886: the regenerated mark)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -945,7 +946,8 @@ def build(anchors: list[dict], sha: str, stamp: str, generated_at: str = "") -> 
     hidden = excluded_count(total_docs, docs)
     body = render_cards(anchors)
     bare = sum(1 for a in anchors if a.get("bare"))
-    return f"""<title>Goals — what this project is pursuing, and where each stands</title>
+    # ⛔ backlog #886: the head carries the mark that tells the Ask answerer this page is REBUILT on every Refresh.
+    return f"""{ask_answerer.regenerated_head("Goals — what this project is pursuing, and where each stands", "gen-goals-page.py")}
 <style>{CSS}
 {page_chrome.chrome_css()}</style>
 <div class="wrap">
@@ -1683,6 +1685,21 @@ def _self_test_body() -> int:
            [(_xv(h_), page_markup.subset_problems(h_), "\n" in h_) for h_ in (_bare_html, _doc_html)],
            [(["/features#goal-probe-bare", "/goal-tree#goal-probe-bare"], [], False),
             (["/features#goal-probe-doc", "/goal-tree#goal-probe-doc"], [], True)])
+
+    # ⛔ backlog #886: the fragment `main` writes beside the page (build, then link_html) tells the Ask answerer this
+    # script rebuilds the page, so an ask never reaches the composer (backlog-table measured 23.6 s) and never writes
+    # an answer the next Refresh erases. From the other side: the SAME fragment unmarked still reaches it.
+    # r1 fold (check-fixture-variation): built at TWO distinct inputs — no cards and a busy card, two shas, two stamps,
+    # with and without a provenance line — since the head must not depend on what the page holds.
+    _gf = page_markup.link_html(build([], "sha", "2026-01-01"), page_markup.REPO)
+    _gf2 = page_markup.link_html(build([_busy], "abc1234", "2026-02-02", "generated 2026-02-02 10:00"),
+                                 page_markup.REPO)
+    eq("⛔ backlog #886: an ask on the goals page never reaches the composer — its fragment names gen-goals-page.py "
+       "as its generator — while the same fragment without the mark is recomposed as before",
+       [(ask_answerer.regenerated_by(f_), ask_answerer.composer_calls(f_)[0],
+         ask_answerer.composer_calls(f_.replace(ask_answerer.regenerated_mark("gen-goals-page.py"), ""))[0])
+        for f_ in (_gf, _gf2)],
+       [("gen-goals-page.py", 0, 1)] * 2)
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

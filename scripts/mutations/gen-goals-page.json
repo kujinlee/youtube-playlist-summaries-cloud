@@ -471,5 +471,16 @@
       ]
     ],
     "expect": "cards: a node with done or was is a full card"
+  },
+  {
+    "name": "backlog #886: the goals fragment opens with a plain <title> again, no regenerated mark, so an ask recomposes it",
+    "file": "scripts/gen-goals-page.py",
+    "edits": [
+      [
+        "{ask_answerer.regenerated_head(\"Goals — what this project is pursuing, and where each stands\", \"gen-goals-page.py\")}",
+        "<title>Goals — what this project is pursuing, and where each stands</title>"
+      ]
+    ],
+    "expect": "⛔ backlog #886: an ask on the goals page never reaches the composer — its fragment names gen-goals-page.py as its generator — while the same fragment without the mark is recomposed as before"
   }
 ]

@@ -1,0 +1,24 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: try_next \u2014 final message was only 18 chars (< 200) \u2014 this is the silent no-op, NOT a clean review",
+    "  gpt-6.1-sol: try_next \u2014 CLI wrote no final message (exit 1)",
+    "  gpt-6-astra: try_next \u2014 final message was only 18 chars (< 200) \u2014 this is the silent no-op, NOT a clean review",
+    "  gpt-6-sol: try_next \u2014 final message was only 32 chars (< 200) \u2014 this is the silent no-op, NOT a clean review",
+    "  gpt-6-luna: try_next \u2014 final message was only 32 chars (< 200) \u2014 this is the silent no-op, NOT a clean review",
+    "  gpt-5.6-luna: ok \u2014 776 chars"
+  ],
+  "dirty": {},
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "5511ea285b732cee0502e0896fd6d253e30e7666",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-5.6-luna",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-886-r1-codex.txt",
+  "reason": "776 chars",
+  "refused": false,
+  "review": "fix-886-ask-mark-r1-codex.md",
+  "schema": 3,
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-886-ask-mark"
+}

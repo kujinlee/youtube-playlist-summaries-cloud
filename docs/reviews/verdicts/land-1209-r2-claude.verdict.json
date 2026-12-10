@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/land-1209-r2-claude.md": "100644 0c4aacdf5def15239d6363476057f1e85c431bc0"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "a077471e3f5d055c328e89b6a7b0795200ac75d5",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7314 chars, names a077471e3f5d",
+  "refused": false,
+  "review": "land-1209-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/rec-a077",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

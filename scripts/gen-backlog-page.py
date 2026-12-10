@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 253 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 254 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -82,6 +82,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import page_chrome  # noqa: E402
 import page_markup  # noqa: E402
+import ask_answerer  # noqa: E402  (backlog #886: the regenerated mark)
 import tempfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -2146,7 +2147,8 @@ def build(rows: list[dict], sha: str, edited: str, stamp: str,
                f'<th>What its status says</th></tr></thead><tbody>{flagrows}</tbody></table></div>'
                f'</details>') if flagged else ""
 
-    return f"""<title>Backlog — every item, in plain sight</title>
+    # ⛔ backlog #886: the head carries the mark that tells the Ask answerer this page is REBUILT on every Refresh.
+    return f"""{ask_answerer.regenerated_head("Backlog — every item, in plain sight", "gen-backlog-page.py")}
 <style>
 :root{{
   --ink:#12161c; --ink-2:#39424f; --ink-3:#6b7686; --ink-faint:#6b7686;
@@ -4336,6 +4338,17 @@ def _self_test_body() -> int:
     # ⚠ The name stays ALONE on the `[FAIL]` line. Appending `[raised …]` to it — which this did —
     # rewrites the very string the harness extracts, so an `expect` naming the case would match
     # nothing. The exception goes on its own line, where it is for a human and for nobody else.
+    # ⛔ backlog #886: the fragment `main` writes beside the page (build, then link_html) tells the Ask answerer this
+    # script rebuilds the page, so an ask never reaches the composer (measured 23.6 s here) and never writes an answer
+    # the next Refresh erases. From the other side: the SAME fragment unmarked still reaches it.
+    def _ask_seen() -> tuple:
+        _bf = page_markup.link_html(_built([]), page_markup.REPO)
+        return (ask_answerer.regenerated_by(_bf), ask_answerer.composer_calls(_bf)[0],
+                ask_answerer.composer_calls(_bf.replace(ask_answerer.regenerated_mark("gen-backlog-page.py"), ""))[0])
+    case("⛔ backlog #886: an ask on the backlog-table page never reaches the composer — its fragment names "
+         "gen-backlog-page.py as its generator — while the same fragment without the mark is recomposed as before",
+         lambda: _ask_seen() == ("gen-backlog-page.py", 0, 1))
+
     for name, fn in cases:
         why = ""
         try:
