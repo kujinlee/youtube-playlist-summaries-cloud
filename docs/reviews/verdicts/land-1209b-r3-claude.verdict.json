@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/land-1209b-r3-claude.md": "100644 3ad969df41f424f0b1300cb9badff317b19b6153"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "3a541545264b0f2018f9e7bdba7021df801e91c3",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 5015 chars, names 3a541545264b",
+  "refused": false,
+  "review": "land-1209b-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/land-1209b",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
