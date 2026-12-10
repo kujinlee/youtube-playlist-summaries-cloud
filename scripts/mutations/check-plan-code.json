@@ -5181,13 +5181,13 @@
   {
     "name": "backlog #790 r1 X-M3: the W-1 reader stops refusing a step-level `if:`",
     "file": "scripts/check-plan-code.py",
-    "edits": [["(\"if\", \"continue-on-error\")", "(\"continue-on-error\",)"]],
+    "edits": [["frozenset({\"name\", \"run\"})", "frozenset({\"name\", \"run\", \"if\"})"]],
     "expect": "#790 r1 X-M3: W-1 given `if: false` -> a problem naming it"
   },
   {
     "name": "backlog #790 r1 X-M3: the W-1 reader stops refusing a step-level `continue-on-error:`",
     "file": "scripts/check-plan-code.py",
-    "edits": [["\"continue-on-error\") if k in keys]", "\"if\") if k in keys]"]],
+    "edits": [["        if sk not in ANCHORS_STEP_KEYS:", "        if sk not in ANCHORS_STEP_KEYS and sk != \"continue-on-error\":"]],
     "expect": "#790 r1 X-M3: W-1 given `continue-on-error: true` -> a problem naming it"
   },
   {
@@ -5199,7 +5199,12 @@
   {
     "name": "backlog #790 r1 X-M3: the W-1 reader looks for the step in the whole file, not in verify",
     "file": "scripts/check-plan-code.py",
-    "edits": [["if \"--anchors\" in \"\\n\".join(st.body)]", "if \"--anchors\" in \"\\n\".join(st.body)] if False else [g.step_keys(st) for st in pin._steps(ci_text) if \"--anchors\" in \"\\n\".join(st.body)]"]],
+    "edits": [["    found = [st for st in pin._steps(body) if", "    found = [st for st in pin._steps(ci_text) if"]],
     "expect": "#790 r1 X-M3: W-1 MOVED out of verify (its run line still in the file) -> a problem: verify has none"
-  }
+  },
+    {"name": "backlog #790 r2 CL2-L3: the W-1 step's allow-list goes back to a two-key denylist, so `shell:` passes", "file": "scripts/check-plan-code.py", "edits": [["        if sk not in ANCHORS_STEP_KEYS:\n            out.append(", "        if sk in (\"if\", \"continue-on-error\"):\n            out.append("]], "expect": "⭐ #790 r2 CL2-L3: W-1 given `shell: true {0}` (it runs `true`, never the check) -> a problem"},
+    {"name": "backlog #790 r2 CL2-L3: the W-1 step reader skips a QUOTED key line", "file": "scripts/check-plan-code.py", "edits": [["        if not ln.strip() or ln.lstrip().startswith(\"#\"):\n            continue\n        sk = _yaml_key(ln)", "        if not ln.strip() or ln.lstrip().startswith((\"#\", \"\\\"\", \"'\")):\n            continue\n        sk = _yaml_key(ln)"]], "expect": ["#790 r2 CL2-L3: W-1 given a QUOTED `\"if\": false` -> a problem: only name and run are allowed", "#790 r2 CL2-L3: W-1 given a QUOTED `'continue-on-error': true` -> a problem: only name and run are allowed"]},
+    {"name": "backlog #790 r2 CL2-L3: the verify job reader skips a QUOTED key line", "file": "scripts/check-plan-code.py", "edits": [["        if not re.match(r\"^    \\S\", ln) or ln.lstrip().startswith(\"#\"):", "        if not re.match(r\"^    \\S\", ln) or ln.lstrip().startswith((\"#\", \"\\\"\", \"'\")):"]], "expect": "#790 r2 CL2-L3: the verify JOB given a QUOTED `\"if\": false` -> a problem naming the job"},
+    {"name": "backlog #790 r2 CL2-L3: the verify job no longer refuses `defaults:`", "file": "scripts/check-plan-code.py", "edits": [["ANCHORS_JOB_REFUSED = frozenset({\"if\", \"continue-on-error\", \"defaults\"})", "ANCHORS_JOB_REFUSED = frozenset({\"if\", \"continue-on-error\"})"]], "expect": "#790 r2 CL2-L3: the verify JOB given `defaults: run: shell: true {0}` -> a problem naming the job"},
+    {"name": "backlog #790 r2 CL2-L3: a workflow-level `defaults:` is no longer refused", "file": "scripts/check-plan-code.py", "edits": [["and _yaml_key(ln) == \"defaults\":", "and _yaml_key(ln) == \"defaults\" and False:"]], "expect": "#790 r2 CL2-L3: the WORKFLOW given `defaults: run: shell: true {0}` -> a problem naming it"}
 ]
