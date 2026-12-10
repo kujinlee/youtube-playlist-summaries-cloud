@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-836-batch-ci-lows-r1-claude.md": "100644 26c9afd1c2d9124791395818d24addc9fb36486d",
+    "docs/reviews/codex/fix-836-batch-ci-lows-r1-codex.md": "100644 28e56153631cd61da7d0f2edb352fd7547ff5c79",
+    "docs/reviews/verdicts/fix-836-batch-ci-lows-r1-codex.verdict.json": "100644 60af13399218f4a7cfe6e480e3d9047102e6fed3"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "aee1f50a31d9a4e3689e850b3577f19aedbf9765",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8650 chars, names aee1f50a31d9",
+  "refused": false,
+  "review": "fix-836-batch-ci-lows-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-836-batch-ci-lows",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
