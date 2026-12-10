@@ -331,7 +331,7 @@
     "name": "⭐ r4 CLAUDE H3 / CODEX finding 5: the clean-round rule is RE-DERIVED here instead of asked of `round_blocker`, which is how `converged` and this function contradicted each other from birth (backlog #329 added the `disposition` clause to one copy only). ⟳ ANCHOR RE-POINTED 2026-10-21 at r5: the rule MOVED into `unreachable_reason` when the diagnostic was restructured, so this is a re-point, NOT a retirement — the subject is alive and only its address changed.",
     "edits": [
       [
-        "    if any(round_blocker(r) is None for r in rounds):\n        return None",
+        "    if any(why is None for why in blockers):\n        return None",
         "    if any(not r.get(\"fixes_nontrivial\")\n           and not any(f.get(\"severity\") in (\"Blocking\", \"High\")\n                       or f.get(\"aim\") == \"deliverable\"\n                       for f in r.get(\"findings\", []))\n           for r in rounds):\n        return None"
       ]
     ],
@@ -357,7 +357,7 @@
     "name": "ARCH 2026-10-21 F1: the `disposition` rendering is replaced by the demand backlog #329 abolished, so the diagnostic tells a reader to produce an artifact the workflow cannot make — the fourth evasion shape, now pinned",
     "edits": [
       [
-        "\"disposition\": (\"What reaches convergence is recording a disposition — `fixed`, \"\n                               \"`declined` or `refuted` — on each of them, which is evidence this workflow \"\n                               \"already produces. `filed` counts from round 4, and never for a \"\n                               \"Blocking: before that a backlog deferral is not an answer about THIS branch\"),",
+        "\"disposition\": (\"What reaches convergence is recording a disposition — `fixed`, \"\n                               \"`declined` or `refuted` — on each of them, which is evidence this workflow \"\n                               \"already produces. `filed` counts from the 4th bug hunt, and never for a \"\n                               \"Blocking: before that a backlog deferral is not an answer about THIS branch\"),",
         "\"disposition\": \"produce a review with ZERO FINDINGS\","
       ]
     ],
@@ -1048,8 +1048,8 @@
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
-        "for r in rounds[min(hunt, len(rounds) - need):]:",
-        "for r in rounds[len(rounds) - need:]:"
+        "round_blockers(rounds)[min(hunt, len(rounds) - need):]",
+        "round_blockers(rounds)[len(rounds) - need:]"
       ]
     ],
     "expect": [
@@ -1057,7 +1057,7 @@
     ]
   },
   {
-    "name": "backlog #924: `filed` answers a finding one round early",
+    "name": "backlog #924: `filed` answers a finding one bug hunt early",
     "file": "scripts/check-review-decision.py",
     "edits": [
       [
@@ -1066,7 +1066,7 @@
       ]
     ],
     "expect": [
-      "#924 `filed` at round 3 is OPEN, at round 4 ANSWERED"
+      "#924 `filed` at the 3rd bug hunt is OPEN, at the 4th ANSWERED, whatever the round's number"
     ]
   },
   {
@@ -1079,7 +1079,7 @@
       ]
     ],
     "expect": [
-      "#924 a BLOCKER that is only filed is never answered, at any round"
+      "#924 a BLOCKER that is only filed is never answered, at any bug hunt"
     ]
   },
   {
@@ -1159,6 +1159,32 @@
     "expect": [
       "#924 a round after a clean round and a CLEAN MERGE of 200 master lines is a re-check",
       "#924 ...but a clean merge after a filed finding is still a re-check"
+    ]
+  },
+  {
+    "name": "backlog #924: a re-check counts toward the bug hunts that let `filed` answer",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    hunts = itertools.accumulate(not r.get(\"recheck\") for r in rounds)",
+        "    hunts = itertools.accumulate(1 for r in rounds)"
+      ]
+    ],
+    "expect": [
+      "⭐ #924 `filed` answers by BUG HUNTS, not by round number: filed at r4 after 3 hunts + 1 re-check is OPEN, after 4 hunts ANSWERED"
+    ]
+  },
+  {
+    "name": "backlog #924: hunts held after a finding was filed answer it",
+    "file": "scripts/check-review-decision.py",
+    "edits": [
+      [
+        "    hunts = itertools.accumulate(not r.get(\"recheck\") for r in rounds)",
+        "    hunts = [sum(not r.get(\"recheck\") for r in rounds)] * len(rounds)"
+      ]
+    ],
+    "expect": [
+      "#924 ...and later hunts do not answer it after the fact: what counts is the hunts when it was filed"
     ]
   }
 ]

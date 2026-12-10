@@ -1238,7 +1238,10 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-10, backlog #924: 62 -> 88. Re-checks: what makes one (15), what they do to thrashing, the
     #   convergence window and the cap (10), and main()'s wiring (1). None retired; TWO RE-BOUND (the `disposition`
     #   rendering's new wording, and #318's, whose anchor a new clause split).
-    "scripts/check-review-decision.py": 88,  # backlog #661 + #656: +7 (severity scale aliases, --subject resolution); Phase 6 round ownership: +10 (round_owner refusals, suffix exemption, candidate scoping, comment strip, recorded_subjects by owner), -1 (the r1 directory-loop mutation: its loop no longer exists); r4: +1 (an unreadable round file refuses for its own candidates)
+    # ⟳ 2026-12-10, backlog #924 again: 88 -> 90. `filed` answers by bug hunts, not by round number: a re-check is not
+    #   counted (1), nor is a hunt held after the filing (1). None retired; THREE RE-BOUND onto `round_blockers`' callers
+    #   and the new wording.
+    "scripts/check-review-decision.py": 90,  # backlog #661 + #656: +7 (severity scale aliases, --subject resolution); Phase 6 round ownership: +10 (round_owner refusals, suffix exemption, candidate scoping, comment strip, recorded_subjects by owner), -1 (the r1 directory-loop mutation: its loop no longer exists); r4: +1 (an unreadable round file refuses for its own candidates)
     # ⟳ 2026-10-23: check-decision-scheme 86 -> 106. Trigger 3 changed its question (route
     # collapse -> a lost bet whose next route was never logged) and the `missed-escalation`
     # acknowledgment row joined. TWO entries RETIRED WITH THEIR SUBJECT — the collapse floor and

@@ -225,7 +225,8 @@ a round recorded before verdict files existed counts, as it always did. What fol
 - **Numbers stay one rising series.** A re-check takes the next number, because a finding is cleared only by a higher
   round of the same half. So a subject may reach round 6 or later with five bug hunts or fewer.
 - **A BLOCKER found in a re-check** follows the BLOCKER rule below, and the round after its fold is a bug hunt.
-- **From round NUMBER 4, `filed` answers a finding; before that it stays open.** A filed BLOCKER is never answered.
+- **`filed` answers a finding once 4 bug hunts are recorded, up to and including the round that filed it;** before that
+  it stays open. Re-checks do not count towards the 4. A filed BLOCKER is never answered.
 - **An empty re-check does not end thrashing** (Q5): the rounds on either side of it are consecutive.
 
 ⚠ Bound: a fold of 60 lines or fewer, made after a round recorded as having no findings, still passes as a re-check.
