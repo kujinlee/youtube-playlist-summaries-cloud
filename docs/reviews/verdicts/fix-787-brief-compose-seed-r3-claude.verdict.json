@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-787-brief-compose-seed-r3-claude.md": "100644 b016c4249892ca2b6eaa2e29c19c8f1f9cd34354"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "8367629c91f6491d335d46aaffab0782009e035c",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 5783 chars, names 8367629c91f6",
+  "refused": false,
+  "review": "fix-787-brief-compose-seed-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-787-brief-compose-seed",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

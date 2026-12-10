@@ -1731,11 +1731,14 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "                         f\"create it and re-run with\\n  {SEED_REMEDY}\")",
+        "                         f\"re-run with\\n  {SEED_REMEDY}\")",
         "                         f\"create it.\")"
       ]
     ],
-    "expect": "⭐ an empty root with no --source is refused, and the refusal's last line gives the --source argument; so does a missing ~/explainers (explain wave 1 Task 10)"
+    "expect": [
+      "⭐ an empty root with no --source is refused, and the refusal's last line gives the --source argument; so does a missing ~/explainers (explain wave 1 Task 10)",
+      "backlog #783 F3: a missing page root, a fresh project's or ~/explainers, is refused with the --source remedy and is never told to \"create it\""
+    ]
   },
   {
     "name": "the composer changes the tray script it emits and the seed is not re-shipped (explain wave 1 Task 10, S6 r2: on compose_page, the one path main and seed_now share)",
@@ -1753,8 +1756,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    seed = (repo / SEED_PAGE).read_text(encoding=\"utf-8\") if (repo / SEED_PAGE).is_file() else \"\"\n",
-        "    seed = (repo / SEED_PAGE).read_text(encoding=\"utf-8\").replace(\"#qbox{width:100%\", \"#qbox{width:99%\") if (repo / SEED_PAGE).is_file() else \"\"\n"
+        "        seed = (repo / SEED_PAGE).read_text(encoding=\"utf-8\") if (repo / SEED_PAGE).is_file() else \"\"\n",
+        "        seed = (repo / SEED_PAGE).read_text(encoding=\"utf-8\").replace(\"#qbox{width:100%\", \"#qbox{width:99%\") if (repo / SEED_PAGE).is_file() else \"\"\n"
       ]
     ],
     "expect": "⭐ the seed is current: the shipped seed's bytes equal the whole page this composer emits for the seed's fragment with the tray of this repository's newest page (explain wave 1 Task 10, S6 r2)"
@@ -1797,8 +1800,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    return bool(seed) and now is not None and seed == now\n",
-        "    return bool(seed) and now is not None and extract_tray(seed) == extract_tray(now)\n"
+        "        if seed and seed == now:\n",
+        "        if seed and now is not None and extract_tray(seed) == extract_tray(now):\n"
       ]
     ],
     "expect": "⭐ an extractor change the seed was not re-shipped for goes red: with extract_tray emitting #qbox at width 99%, the shipped seed is no longer current (S6 r2, Codex H1)"
@@ -2091,5 +2094,215 @@
     "expect": [
       "comp-suite 9.22 (CL2-L4): the send's re-read carries the page's `?source=local` (`&source=local`), and a page without it does not — both clicks post"
     ]
+  },
+  {
+    "name": "backlog #787: the shipped seed is looked up in REPO, whatever repository was given",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "(repo / SEED_PAGE).read_text(encoding=\"utf-8\") if (repo / SEED_PAGE).is_file()",
+        "(REPO / SEED_PAGE).read_text(encoding=\"utf-8\") if (REPO / SEED_PAGE).is_file()"
+      ]
+    ],
+    "expect": "⭐ backlog #787: the shipped seed is looked up in the repository GIVEN — a second repository's own seed is current, altered it is not, removed it is not"
+  },
+  {
+    "name": "backlog #787: the seed's fragment is read from REPO, whatever repository was given",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    content = (repo / SEED_FRAGMENT).read_text(encoding=\"utf-8\")\n",
+        "    content = (REPO / SEED_FRAGMENT).read_text(encoding=\"utf-8\")\n"
+      ]
+    ],
+    "expect": [
+      "backlog #787: ...and so is the seed's fragment: seed_now composes the second repository's own fragment with the tray of its newest page",
+      "⭐ backlog #783 F2: a red seed case names its cause and --reship-seed on ONE line of its own, the [FAIL] line unchanged — no seed, no dated page, a refusal, a missing fragment"
+    ]
+  },
+  {
+    "name": "backlog #783 F2: a page whose name has no date can be picked as the newest tray page",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "if DATED_NAME.match(q.name) and \".fragment.\" not in q.name",
+        "if \".fragment.\" not in q.name"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #783 F2: the newest tray page is picked among DATED names only, and a page with another name is never picked, even alone; composing a page (find_source) still lifts from it",
+      "⭐ backlog #783 F2: a red seed case names its cause and --reship-seed on ONE line of its own, the [FAIL] line unchanged — no seed, no dated page, a refusal, a missing fragment"
+    ]
+  },
+  {
+    "name": "backlog #783 F2: a composer refusal escapes the seed check, so the suite aborts",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    except (SystemExit, OSError, UnicodeDecodeError) as exc:\n        why",
+        "    except (OSError, UnicodeDecodeError) as exc:\n        why"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #783 F2: when the composer refuses the seed, or its fragment is missing, the seed is NOT current and nothing raises",
+      "⭐ backlog #783 F2: a red seed case names its cause and --reship-seed on ONE line of its own, the [FAIL] line unchanged — no seed, no dated page, a refusal, a missing fragment"
+    ]
+  },
+  {
+    "name": "backlog #783 F2: a missing seed fragment escapes the seed check as a traceback",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    except (SystemExit, OSError, UnicodeDecodeError) as exc:\n",
+        "    except (SystemExit, UnicodeDecodeError) as exc:\n"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #783 F2: when the composer refuses the seed, or its fragment is missing, the seed is NOT current and nothing raises",
+      "⭐ backlog #783 F2: a red seed case names its cause and --reship-seed on ONE line of its own, the [FAIL] line unchanged — no seed, no dated page, a refusal, a missing fragment"
+    ]
+  },
+  {
+    "name": "backlog #783 F2: a red seed case no longer names --reship-seed",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "re-run `python3 scripts/brief-compose.py --reship-seed`\"",
+        "re-ship it\""
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2: a red seed case names its cause and --reship-seed on ONE line of its own, the [FAIL] line unchanged — no seed, no dated page, a refusal, a missing fragment"
+  },
+  {
+    "name": "backlog #783 F2: a red case's detail is never printed",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "(f\"\\n    why: {' '.join(detail.split())}\" if detail else \"\")",
+        "\"\""
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2: a red seed case names its cause and --reship-seed on ONE line of its own, the [FAIL] line unchanged — no seed, no dated page, a refusal, a missing fragment"
+  },
+  {
+    "name": "backlog #783 F3: the missing-directory refusal says \"create it\" again, though the composer creates it",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "f\"re-run with\\n  {SEED_REMEDY}\")\n    skip",
+        "f\"create it and re-run with\\n  {SEED_REMEDY}\")\n    skip"
+      ]
+    ],
+    "expect": "backlog #783 F3: a missing page root, a fresh project's or ~/explainers, is refused with the --source remedy and is never told to \"create it\""
+  },
+  {
+    "name": "backlog #783 F2 (review r1): a seed file that is not UTF-8 escapes the seed check, so its reason names no file",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "(SystemExit, OSError, UnicodeDecodeError) as exc:",
+        "(SystemExit, OSError) as exc:"
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2 (review r1): the reason a red case was given is PRINTED under its [FAIL] line, naming the broken file, and a green case prints none"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): composing from a broken seed page aborts the suite",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "_rc5 = _tried(main, [",
+        "_rc5 = main(["
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2 (review r1): a seed fragment or a seed page that is missing, or is not UTF-8, turns the cases that read it red and no other, and every one of them still runs"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): the extractor case aborts the suite on a broken seed fragment",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "_tried(seed_now, repo) or \"\"",
+        "seed_now(repo) or \"\""
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2 (review r1): a seed fragment or a seed page that is missing, or is not UTF-8, turns the cases that read it red and no other, and every one of them still runs"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): the extractor case aborts the suite on a broken seed page",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "_tried(lambda: (repo / SEED_PAGE).read_text(encoding=\"utf-8\"))",
+        "(repo / SEED_PAGE).read_text(encoding=\"utf-8\")"
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2 (review r1): a seed fragment or a seed page that is missing, or is not UTF-8, turns the cases that read it red and no other, and every one of them still runs"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): the --reship-seed case aborts the suite on a broken seed fragment",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "_tried(main, [\"--reship-seed\", \"--out\", str(_reshipped)])",
+        "main([\"--reship-seed\", \"--out\", str(_reshipped)])"
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2 (review r1): a seed fragment or a seed page that is missing, or is not UTF-8, turns the cases that read it red and no other, and every one of them still runs"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): the seed case is given no reason",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "report(_name_seed, not _why_seed, _why_seed)",
+        "report(_name_seed, not _why_seed)"
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2 (review r1): the reason a red case was given is PRINTED under its [FAIL] line, naming the broken file, and a green case prints none"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): the recorder drops a case's reason",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "cases.append((name, ok, detail))",
+        "cases.append((name, ok, \"\"))"
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2 (review r1): the reason a red case was given is PRINTED under its [FAIL] line, naming the broken file, and a green case prints none"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): the printer drops a case's reason",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "print(_report_line(n, ok, detail))",
+        "print(_report_line(n, ok))"
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2 (review r1): the reason a red case was given is PRINTED under its [FAIL] line, naming the broken file, and a green case prints none"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): a reason of several lines is printed as it came",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "{' '.join(detail.split())}",
+        "{detail}"
+      ]
+    ],
+    "expect": "backlog #783 F2 (review r1): a reason of several lines is folded onto ONE line, so a line of it that starts with the failure marker is never read as another case"
+  },
+  {
+    "name": "backlog #783 F2 (review r1): a name that only starts with a digit counts as dated",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "DATED_NAME = re.compile(r\"[0-9]{4}-[0-9]{2}-[0-9]{2}-\")",
+        "DATED_NAME = re.compile(r\"[0-9]\")"
+      ]
+    ],
+    "expect": "⭐ backlog #783 F2: the newest tray page is picked among DATED names only, and a page with another name is never picked, even alone; composing a page (find_source) still lifts from it"
   }
 ]

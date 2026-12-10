@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 304 cases
+    python3 scripts/brief-compose.py --self-test  # 313 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -109,6 +109,14 @@ def served_root(env=os.environ) -> pathlib.Path:
     each component below it — `docs`, then `docs/explainers` — is `lstat`-checked: a symlink, or a
     file, is REFUSED whether or not it exists. Nothing is created here; `main` makes the root only after
     the source is found and the page composes, so an invalid fragment or source creates nothing.
+
+    BOUND (backlog #783 F1): these refusals guard a MISCONFIGURED project — a `docs` or `docs/explainers`
+    that is a link or a file when the composer starts. A link is refused only when the variable names the
+    project's own `docs/explainers` AND the composer runs from the project's top directory; run from a
+    subdirectory, or with another root, it is followed. All are checked ONCE, here. They are not a boundary
+    against another process changing the tree while the composer runs: a directory swapped for a link after
+    this returns is followed by `main`'s `mkdir` and by its write. A second check would not close that
+    (measured: a swap between the check and the write still writes outside), so there is none.
     """
     raw = (env.get("EXPLAINER_SERVE_ROOT") or "").strip()
     if not raw:
@@ -838,7 +846,7 @@ def find_source(explicit: str | None, root: pathlib.Path | None = None,
         return p
     if not root.is_dir():
         raise SystemExit(f"brief-compose: no explainer directory at {root}. For a project's first page, "
-                         f"create it and re-run with\n  {SEED_REMEDY}")
+                         f"re-run with\n  {SEED_REMEDY}")
     skip = exclude.resolve() if exclude else None
     for p in sorted(root.glob("*.html"), key=lambda f: f.stat().st_mtime, reverse=True):
         if skip and p.resolve() == skip:
@@ -858,16 +866,28 @@ def compose_page(content: str, title: str, src_text: str, generated_at: str) -> 
     return compose(content, title, css, markup, script, generated_at)
 
 
+# A page's name starts with its date (explainer-delivery.md §1). Only such a name can be ordered by time.
+DATED_NAME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}-")
+
+
 def newest_tray_page(d: pathlib.Path) -> pathlib.Path | None:
     """The newest page in `d` that carries a tray, newest by NAME — a page's name carries its date, and a fresh
-    checkout gives every file one mtime. Fragments are skipped."""
+    checkout gives every file one mtime. Fragments are skipped, and so is a name with no date (backlog #783 F2):
+    `how-to-ask.html` sorts above every date, so it was "newest" however old its tray. None when no dated page has
+    a tray. Only the SEED is chosen here (`seed_now`); a compose picks its source with `find_source`, by mtime."""
     return next((q for q in sorted(d.glob("*.html"), key=lambda q: q.name, reverse=True)
-                 if ".fragment." not in q.name and has_tray(q.read_text(encoding="utf-8", errors="ignore"))), None)
+                 if DATED_NAME.match(q.name) and ".fragment." not in q.name
+                 and has_tray(q.read_text(encoding="utf-8", errors="ignore"))), None)
+
+
+def no_seed_source(repo: pathlib.Path) -> str:
+    """Why `seed_now` is None, for `--reship-seed` and `seed_problem` alike."""
+    return f"no page named YYYY-MM-DD-….html in {repo / 'docs' / 'explainers'} has a tray to re-ship the seed from"
 
 
 def seed_now(repo: pathlib.Path = REPO) -> str | None:
     """The WHOLE seed page the CURRENT composer emits: the seed's fragment, title and stamp, with the tray of
-    this repository's newest tray-bearing page. None when the repository has no such page.
+    this repository's newest dated tray-bearing page. None when the repository has no such page.
 
     ⟳ S6 r2 (Codex H1): r1 compared `extract_tray(seed) == extract_tray(page)`, one transform applied to
     BOTH operands, so a change in that transform moved both sides together and was invisible (Codex set the
@@ -881,11 +901,30 @@ def seed_now(repo: pathlib.Path = REPO) -> str | None:
     return compose_page(content, SEED_TITLE, src.read_text(encoding="utf-8"), SEED_STAMP)
 
 
+def seed_problem(repo: pathlib.Path = REPO) -> str:
+    """Why the shipped seed is not exactly the page `seed_now` emits, and the remedy; "" when it is.
+
+    A composer that REFUSES the seed, or a seed file that is missing or cannot be read, is a reason and not a raise
+    (backlog #783 F2): raised, it ended the self-test before the remaining cases, and nothing printed named
+    `--reship-seed`. The reason names the file, because a decoding error does not."""
+    step = f"{SEED_PAGE} cannot be read"
+    try:
+        seed = (repo / SEED_PAGE).read_text(encoding="utf-8") if (repo / SEED_PAGE).is_file() else ""
+        step = f"the seed cannot be composed from {SEED_FRAGMENT}"
+        now = seed_now(repo)
+    except (SystemExit, OSError, UnicodeDecodeError) as exc:
+        why = f"{step}: {exc}"
+    else:
+        if seed and seed == now:
+            return ""
+        why = (no_seed_source(repo) if now is None else
+               f"{SEED_PAGE} {'is not the page the composer emits now' if seed else 'is missing or empty'}")
+    return f"{why} — once any cause named here is fixed, re-run `python3 scripts/brief-compose.py --reship-seed`"
+
+
 def seed_is_current(repo: pathlib.Path = REPO) -> bool:
-    """The shipped seed's bytes are exactly the page `seed_now` emits. Re-ship with `--reship-seed`."""
-    seed = (repo / SEED_PAGE).read_text(encoding="utf-8") if (repo / SEED_PAGE).is_file() else ""
-    now = seed_now(repo)
-    return bool(seed) and now is not None and seed == now
+    """The shipped seed's bytes are exactly the page `seed_now` emits. `seed_problem` says why not."""
+    return not seed_problem(repo)
 
 
 def has_tray(html: str) -> bool:
@@ -2105,9 +2144,9 @@ def main(argv: list[str]) -> int:
     if a.self_test:
         return self_test()
     if a.reship_seed:
-        doc = seed_now()
+        doc = seed_now(REPO)
         if doc is None:
-            raise SystemExit(f"brief-compose: no page in {REPO / 'docs' / 'explainers'} has a tray to re-ship the seed from")
+            raise SystemExit(f"brief-compose: {no_seed_source(REPO)}")
         dest = pathlib.Path(a.out).expanduser() if a.out else REPO / SEED_PAGE
         dest.write_text(doc, encoding="utf-8")
         print(f"✅  {dest}  ({len(doc)} bytes, the seed re-shipped)")
@@ -2223,7 +2262,7 @@ def _refusal_text() -> str:
     return ""
 
 
-def _report_line(name: str, ok: bool) -> str:
+def _report_line(name: str, ok: bool, detail: str = "") -> str:
     """The ONE line `check-plan-code.parse_fail_names` reads, as code rather than as a convention.
 
     ⚠ THAT NAME IS NOW TRUE. It previously said `check-plan-code.attribute`, and no such function
@@ -2238,8 +2277,24 @@ def _report_line(name: str, ok: bool) -> str:
     asserting it. A producer-side case has no false-positive class — it calls this function
     instead of pattern-matching source text, which is what defeated the abandoned pre-flight in
     `check-plan-code._self_test` (prose quoting the marker satisfied a test for the marker).
+
+    A red case's `detail` (backlog #783 F2) is folded onto ONE line of its own below, so the name stays alone.
     """
-    return f"  ok     {name}" if ok else f"  [FAIL] {name}"
+    if ok:
+        return f"  ok     {name}"
+    return f"  [FAIL] {name}" + (f"\n    why: {' '.join(detail.split())}" if detail else "")
+
+
+def _recorder(cases: list[tuple[str, bool, str]]):
+    """The `case(name, ok, detail)` that fills `cases`; `detail` is the reason a red case prints."""
+    def case(name: str, ok: bool, detail: str = "") -> None:
+        cases.append((name, ok, detail))
+    return case
+
+
+def _print_cases(cases: list[tuple[str, bool, str]]) -> None:
+    for n, ok, detail in cases:
+        print(_report_line(n, ok, detail))
 
 
 def self_test() -> int:
@@ -2260,7 +2315,7 @@ def _self_test_suite() -> int:
     108-case run printed NOTHING. A case that DIES from its defect is weaker than one that
     REPORTS it — so the abort is now itself a named failing case.
     """
-    cases: list[tuple[str, bool]] = []
+    cases: list[tuple[str, bool, str]] = []
     why = ""
     try:
         _self_test_body(cases)
@@ -2268,11 +2323,10 @@ def _self_test_suite() -> int:
         # ⚠ THE NAME STAYS ALONE ON THE `[FAIL]` LINE. `check-plan-code` extracts the case name
         # with `[7:]`, so folding the exception into the name rewrites the very string an
         # `expect` must equal — the mistake `gen-backlog-page.py` records at its own printer.
-        cases.append(("the suite runs to completion without raising", False))
+        cases.append(("the suite runs to completion without raising", False, ""))
         why = repr(exc)
-    failed = [n for n, ok in cases if not ok]
-    for n, ok in cases:
-        print(_report_line(n, ok))
+    failed = [n for n, ok, _ in cases if not ok]
+    _print_cases(cases)
     if why:
         print(f"    raised: {why}")
     import fixture_git      # the ONE rule for a suite's rc (explain wave 1, plan Task 8; spec §8 Q8-A)
@@ -2281,9 +2335,8 @@ def _self_test_suite() -> int:
     return fixture_git.suite_rc(len(cases) - len(failed), len(cases), not_run)
 
 
-def _self_test_body(cases: list[tuple[str, bool]]) -> None:
-    def case(name: str, ok: bool) -> None:
-        cases.append((name, ok))
+def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
+    case = _recorder(cases)
 
     good = (
         "<style>#tray{a:1}\n#qbox{b:2}\n.askbtn{c:3}\nbody{d:4}</style>"
@@ -2311,6 +2364,10 @@ def _self_test_body(cases: list[tuple[str, bool]]) -> None:
          _report_line("a case", False) == "  [FAIL] a case"
          and _report_line("a case", False).strip()[7:] == "a case"
          and not _report_line("a case", True).strip().startswith("[FAIL] "))
+
+    case("backlog #783 F2 (review r1): a reason of several lines is folded onto ONE line, so a line of it that starts "
+         "with the failure marker is never read as another case",
+         _report_line("a case", False, "one\n  [FAIL] two\n\nthree") == "  [FAIL] a case\n    why: one [FAIL] two three")
 
     # ⛔ THE SUBTRACTION MUST NOT EMPTY THE TRAY (backlog #106, r1 Codex fix). A fragment CAN
     # declare every rule the tray has: the backlog #88 fixture below composes from a page that
@@ -4486,17 +4543,19 @@ const out = {};
         # a typo one letter off included — is still refused. Driven as a CHILD whose cwd is the fresh project.
         _proj = _t / "fresh-project"
         _proj.mkdir()
-        _fresh_runs = []
+        _fresh_runs, _fresh_errs = [], []
         for _r in ("docs/explainers", "docs/explaners"):
             _cp = subprocess.run([sys.executable, str(pathlib.Path(__file__).resolve()), "--content", str(_f),
                                   "--slug", "first", "--source", str(REPO / SEED_PAGE)],
                                  cwd=_proj, capture_output=True, text=True, timeout=120,
                                  env={**os.environ, "HOME": str(_home), "EXPLAINER_SERVE_ROOT": str(_proj / _r)})
+            _fresh_errs.append(" ".join(_cp.stderr.splitlines()[-1:]))
             _fresh_runs.append((_cp.returncode, len(list((_proj / _r).glob("*-topic-first.html")))
                                 if (_proj / _r).is_dir() else "absent", "EXPLAINER_SERVE_ROOT" in _cp.stderr))
         case("⭐ a fresh project's first compose creates <cwd>/docs/explainers and writes its page there; a root one "
              "letter off is still refused and nothing is created (explain wave 1 Task 10, S6 r1)",
-             _fresh_runs == [(0, 1, False), (1, "absent", True)])
+             _fresh_runs == [(0, 1, False), (1, "absent", True)],
+             f"--source {REPO / SEED_PAGE}: {_fresh_runs}, the last line of each run: {_fresh_errs}")
         # ⟳ S6 r2 (Codex M1): the r1 creation guard RESOLVED both paths before comparing, so `project/docs -> outside`
         # made `outside/explainers` look like the project's own root, and compose created it — even for an invalid
         # fragment, because the root was made before anything was read. Run IN-PROCESS with cwd = the project.
@@ -4570,59 +4629,164 @@ const out = {};
         case("⭐ an empty root with no --source is refused, and the refusal's last line gives the --source "
              "argument; so does a missing ~/explainers (explain wave 1 Task 10)",
              all(m and m.splitlines()[-1].rstrip().endswith(SEED_REMEDY) for m in _msgs))
-        _seed = REPO / SEED_PAGE
-        _out5 = _empty / "2026-01-02-brief-seeded.html"
-        with _env_as(HOME=str(_home), EXPLAINER_SERVE_ROOT=str(_empty)), contextlib.redirect_stdout(io.StringIO()):
+        # backlog #783 F3: `main` makes a missing root itself, so neither run may tell the reader to create it.
+        _fresh3 = _t / "fresh-no-source"
+        _fresh3.mkdir()
+        _msgs3 = [str(_compose_in(_fresh3, _f, None)), _msgs[1]]
+        case("backlog #783 F3: a missing page root, a fresh project's or ~/explainers, is refused with the --source "
+             "remedy and is never told to \"create it\"",
+             all("no explainer directory at" in m and SEED_REMEDY in m and "create it" not in m for m in _msgs3))
+
+        def _tried(fn, *args):
+            """`fn(*args)`, or the text of what it raised: a raise is a red case, never the end of the suite."""
             try:
-                _rc5 = main(["--content", str(_f), "--slug", "seeded", "--source", str(_seed), "--out", str(_out5)])
-            except SystemExit as _e:
-                _rc5 = f"refused: {_e}"
-        case("⭐ following the remedy — the same empty root, --source the seed page — composes a page that "
-             "holds id=\"qbox\" (explain wave 1 Task 10)",
-             _rc5 == 0 and _out5.is_file() and 'id="qbox"' in _out5.read_text(encoding="utf-8"))
+                return fn(*args)
+            except (Exception, SystemExit) as _e:       # noqa: BLE001 - reported as a value no case expects
+                return f"raised: {type(_e).__name__}: {_e}"     # not repr: a decoding error's holds the whole file
+
+        def _remedy_case(repo, report):
+            """The case that composes from `repo`'s shipped seed page, reported to `report`."""
+            _out5 = _empty / "2026-01-02-brief-seeded.html"
+            with _env_as(HOME=str(_home), EXPLAINER_SERVE_ROOT=str(_empty)), contextlib.redirect_stdout(io.StringIO()):
+                _rc5 = _tried(main, ["--content", str(_f), "--slug", "seeded", "--source", str(repo / SEED_PAGE),
+                                     "--out", str(_out5)])
+            report("⭐ following the remedy — the same empty root, --source the seed page — composes a page that "
+                   "holds id=\"qbox\" (explain wave 1 Task 10)",
+                   _rc5 == 0 and _out5.is_file() and 'id="qbox"' in _out5.read_text(encoding="utf-8"),
+                   f"--source {repo / SEED_PAGE}: {_rc5}")
+
+        _remedy_case(REPO, case)
         # ⟳ S6 r2 (Codex H1): r1's operand was independent of the seed but both sides went through `extract_tray`, so an
         # extractor change moved them together. Now the shipped seed's BYTES — nothing applied — equal the WHOLE page
         # the current composer emits for the seed's fragment, title and stamp (`seed_now`). Outside this repository
         # there is no page set to lift from, so it is NOT RUN; inside it, a missing page set is a FAILURE.
         import fixture_git
+
+        # ── backlog #787 and #783 F2: the seed check against repositories the suite WRITES, so it runs anywhere ──
+        def _seed_repo(name, pages, fragment):
+            """A repository with these pages (all carrying a tray) and this seed fragment (None: no fragment)."""
+            _r = _t / name
+            for _rel in ("docs/explainers", pathlib.Path(SEED_PAGE).parent, pathlib.Path(SEED_FRAGMENT).parent):
+                (_r / _rel).mkdir(parents=True, exist_ok=True)
+            for _n, _text in pages.items():
+                (_r / "docs" / "explainers" / _n).write_text(_text, encoding="utf-8")
+            if fragment is not None:
+                (_r / SEED_FRAGMENT).write_text(fragment, encoding="utf-8")
+            return _r
+
+        _old_tray, _odd_tray = (good.replace("#tray{a:1}", "#tray{a:%d}" % n) for n in (7, 8))
+        _sr = _seed_repo("seed-repo", {"2026-01-02-topic-new.html": good, "2026-01-01-topic-old.html": _old_tray},
+                         content + "<p>the fixture repository's own seed fragment</p>")
+        _made_seed = str(_tried(seed_now, _sr))
+        (_sr / SEED_PAGE).write_text(_made_seed, encoding="utf-8")
+        _cur_with = _tried(seed_is_current, _sr)
+        (_sr / SEED_PAGE).write_text(_made_seed + " ", encoding="utf-8")
+        _cur_drift = _tried(seed_is_current, _sr)
+        (_sr / SEED_PAGE).unlink()
+        case("⭐ backlog #787: the shipped seed is looked up in the repository GIVEN — a second repository's own seed is "
+             "current, altered it is not, removed it is not",
+             (_cur_with, _cur_drift, _tried(seed_is_current, _sr)) == (True, False, False))
+        case("backlog #787: ...and so is the seed's fragment: seed_now composes the second repository's own fragment "
+             "with the tray of its newest page",
+             "the fixture repository's own seed fragment" in _made_seed and "#tray{a:1}" in _made_seed)
+        _sr2 = _seed_repo("odd-name-repo", {"how-to-ask.html": _odd_tray, "9-ways.html": _odd_tray,  # both sort last
+                                            "2026-01-01-topic-old.html": _old_tray}, content)
+        _sr3 = _seed_repo("only-odd-repo", {"how-to-ask.html": _odd_tray}, content)
+        _picks = [getattr(_tried(newest_tray_page, _r / "docs" / "explainers"), "name", None) for _r in (_sr, _sr2, _sr3)]
+        case("⭐ backlog #783 F2: the newest tray page is picked among DATED names only, and a page with another name is "
+             "never picked, even alone; composing a page (find_source) still lifts from it",
+             _picks == ["2026-01-02-topic-new.html", "2026-01-01-topic-old.html", None]
+             and find_source(None, root=_sr3 / "docs" / "explainers").name == "how-to-ask.html")
+        _sr4 = _seed_repo("refused-repo", {"2026-01-01-topic-old.html": _old_tray}, "<p>no style block</p>")
+        _sr5 = _seed_repo("no-fragment-repo", {"2026-01-01-topic-old.html": _old_tray}, None)
+        for _r in (_sr3, _sr4, _sr5):
+            (_r / SEED_PAGE).write_text("a shipped seed", encoding="utf-8")
+        _refused = _refusal_for_fn(lambda: seed_now(_sr4))
+        _lines = [_report_line("a seed case", False, str(_tried(lambda r=_r: seed_problem(r)))).splitlines()
+                  for _r in (_sr, _sr3, _sr4, _sr5)]
+        case("⭐ backlog #783 F2: when the composer refuses the seed, or its fragment is missing, the seed is NOT current "
+             "and nothing raises",
+             [_tried(seed_is_current, _r) for _r in (_sr4, _sr5)] == [False, False])
+        case("⭐ backlog #783 F2: a red seed case names its cause and --reship-seed on ONE line of its own, the [FAIL] "
+             "line unchanged — no seed, no dated page, a refusal, a missing fragment",
+             bool(_refused) and all(len(_l) == 2 and _l[0] == "  [FAIL] a seed case" and "--reship-seed" in _l[1]
+                                    and "raised:" not in _l[1] and _c in _l[1] for _l, _c in
+                                    zip(_lines, (SEED_PAGE, "YYYY-MM-DD-", " ".join(_refused.split()), SEED_FRAGMENT)))
+             and _report_line("a seed case", True, "unused") == "  ok     a seed case")
         _name_seed = ("⭐ the seed is current: the shipped seed's bytes equal the whole page this composer emits for "
                       "the seed's fragment with the tray of this repository's newest page (explain wave 1 Task 10, S6 r2)")
         _name_xtr = ("⭐ an extractor change the seed was not re-shipped for goes red: with extract_tray emitting #qbox "
                      "at width 99%, the shipped seed is no longer current (S6 r2, Codex H1)")
         _name_reship = "--reship-seed writes exactly the page seed_now emits (S6 r2)"
-        if not fixture_git.is_source_repository(REPO):
-            for _n in (_name_seed, _name_xtr, _name_reship):
-                fixture_git.not_run(_n, f"this is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
-        else:
-            case(_name_seed, seed_is_current(REPO))
-            # A second repository, with no page set and no shipped seed: the repo parameter is READ, not a constant.
-            _bare = _t / "bare-repo"
-            (_bare / "docs" / "explainers").mkdir(parents=True, exist_ok=True)
-            case("a repository with no tray-bearing page has no seed: seed_now is None and the seed is not current "
-                 "(the repo parameter is read, S6 r5)",
-                 seed_now(_bare) is None and seed_is_current(_bare) is False)
-            _real_extract = globals()["extract_tray"]
+
+        def _shipped_cases(repo, report):
+            """The three cases on `repo`'s shipped seed, reported to `report`. A seed file that is missing or cannot be
+            read turns them red with the reason; it never raises, so the cases after them still run."""
+            _why_seed = _tried(lambda: seed_problem(repo))
+            report(_name_seed, not _why_seed, _why_seed)
+            _real_extract, _real_repo = globals()["extract_tray"], globals()["REPO"]
 
             def _extract_99(*args, **kw):
                 c, m, sc = _real_extract(*args, **kw)
                 return c.replace("#qbox{width:100%", "#qbox{width:99%"), m, sc
             globals()["extract_tray"] = _extract_99
             try:
-                _now99 = seed_now(REPO) or ""
-                _cur99 = seed_is_current(REPO)
+                _now99, _cur99 = _tried(seed_now, repo) or "", _tried(lambda: seed_is_current(repo))
             finally:
                 globals()["extract_tray"] = _real_extract
-            case(_name_xtr, "#qbox{width:99%" in _now99 and "#qbox{width:100%" in _seed.read_text(encoding="utf-8")
-                 and _cur99 is False)
+            _shipped = _tried(lambda: (repo / SEED_PAGE).read_text(encoding="utf-8"))
+            report(_name_xtr, "#qbox{width:99%" in _now99 and "#qbox{width:100%" in _shipped and _cur99 is False,
+                   _why_seed)
             _reshipped = _t / "reshipped-seed.html"
-            with contextlib.redirect_stdout(io.StringIO()):
-                try:
-                    _rc7 = main(["--reship-seed", "--out", str(_reshipped)])
-                except SystemExit as _e:
-                    _rc7 = f"refused: {_e}"
-            case(_name_reship, _rc7 == 0 and _reshipped.is_file()
-                 and _reshipped.read_text(encoding="utf-8") == seed_now(REPO))
+            globals()["REPO"] = repo                    # the repository `--reship-seed` reads
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    _rc7 = _tried(main, ["--reship-seed", "--out", str(_reshipped)])
+            finally:
+                globals()["REPO"] = _real_repo
+            report(_name_reship, _rc7 == 0 and _reshipped.read_text(encoding="utf-8") == seed_now(repo),
+                   f"{_rc7}; {_why_seed}")
 
+        # Backlog #783 F2, review r1 (F1, X1-M1; F2): the same four cases on repositories whose seed files are broken,
+        # and on a healthy one, through the recorder and the printer the suite itself uses.
+        _wide = good.replace("#qbox{b:2}", "#qbox{width:100%}")
+        _sr6 = _seed_repo("broken-seed-repo", {"2026-01-01-topic-old.html": _wide}, content)
+        _whole = {SEED_FRAGMENT: content.encode("utf-8"), SEED_PAGE: str(_tried(seed_now, _sr6)).encode("utf-8")}
+        _ran, _printed = [], []
+        for _broken, _bytes in ((None, b""), (SEED_FRAGMENT, None), (SEED_FRAGMENT, b"\xff"), (SEED_PAGE, None),
+                                (SEED_PAGE, b"\xff")):
+            for _rel, _b in {**_whole, **({_broken: _bytes} if _broken else {})}.items():
+                (_sr6 / _rel).unlink(missing_ok=True)
+                if _b is not None:
+                    (_sr6 / _rel).write_bytes(_b)
+            _got: list[tuple[str, bool, str]] = []
+            _end = [_tried(_fn, _sr6, _recorder(_got)) for _fn in (_remedy_case, _shipped_cases)]
+            _ran.append((_end, [_ok for _, _ok, _ in _got]))
+            with contextlib.redirect_stdout(io.StringIO()) as _o:
+                _print_cases(_got)
+            _printed.append((_broken, _o.getvalue().splitlines()))
+        case("⭐ backlog #783 F2 (review r1): a seed fragment or a seed page that is missing, or is not UTF-8, turns the "
+             "cases that read it red and no other, and every one of them still runs",
+             _ran == [([None, None], _oks) for _oks in ([True] * 4, [True, False, False, False],
+                      [True, False, False, False], [False, False, False, True], [False, False, False, True])],
+             str(_ran))
+        case("⭐ backlog #783 F2 (review r1): the reason a red case was given is PRINTED under its [FAIL] line, naming the "
+             "broken file, and a green case prints none",
+             all(len([_l for _l in _ls9 if _l.startswith("  [FAIL] ")]) == (3 if _broken else 0)
+                 and all(_n.startswith("    why: ") and _broken in _n for _l, _n in zip(_ls9, _ls9[1:] + [""])
+                         if _l.startswith("  [FAIL] "))
+                 and len(_ls9) == (7 if _broken else 4) for _broken, _ls9 in _printed))
+        if not fixture_git.is_source_repository(REPO):
+            for _n in (_name_seed, _name_xtr, _name_reship):
+                fixture_git.not_run(_n, f"this is not this repository (it holds no {fixture_git.SOURCE_MARKER})")
+        else:
+            # A second repository, with no page set and no shipped seed: the repo parameter is READ, not a constant.
+            _bare = _t / "bare-repo"
+            (_bare / "docs" / "explainers").mkdir(parents=True, exist_ok=True)
+            case("a repository with no tray-bearing page has no seed: seed_now is None and the seed is not current "
+                 "(the repo parameter is read, S6 r5)",
+                 seed_now(_bare) is None and seed_is_current(_bare) is False)
+            _shipped_cases(REPO, case)
 
     # ── COMPREHENSIBILITY SUITE Task 8 (Q4-A; backlog #813 item 2): THE COMPOSER READS THE TYPE ─────────────────
     # `compose_kind`'s four rules, each driven through `main` in-process, with the served root and the cwd (the
