@@ -9,7 +9,7 @@ recommended option (§8 records the answers). Written 2026-12-02 while the owner
 round 3's Phase 6 review of §7 applied (`docs/reviews/coordinator/architecture-review-2026-12-02-w2-spec-timing.md`). Nothing is implemented.
 Every open decision is a question in §8, each with options, a recommended option and its cost. Where a recorded
 wave-1 decision's own text settles a question, §8 marks it **DECIDED** with its citation instead of asking it.
-The owner decides the rest on a walkthrough page built from this document. Until then no plan is written.
+The owner decides the rest on a walkthrough page built from this document. ⟳ 2026-12-09: the plan is written and merged (pull request #727, `docs/superpowers/plans/2026-12-09-explain-plugin-wave-2.md`).
 This is a Phase 1 artifact. It follows the shape of the wave-1 spec
 (`docs/superpowers/specs/2026-11-29-explain-plugin-wave-1-design.md`), which is DONE (roadmap box
 "Explain-plugin wave 1", pull requests #666, #668, #670, #671, #673, #674, #676).

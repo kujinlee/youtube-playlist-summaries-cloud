@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 509 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 511 cases in 6 shard processes (backlog #822), binds only ephemeral ports, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -555,7 +555,7 @@ def _goal_status():
     return _GOAL_STATUS
 
 
-def approval_verdict(page_html: str, repo: pathlib.Path, page: str = "the page") -> str:
+def approval_verdict(page_html: str, repo: pathlib.Path | None, page: str = "the page", read=None) -> str:
     """The approval state a walkthrough page shows, read from the Status line of the document it WALKS
     (comprehensibility suite Task 9). One line: `none` | `unread <path>: <why>` | `obsolete <path>` |
     `approved <date[ time]> <path>` | `open <path>`, decided in this order:
@@ -565,7 +565,10 @@ def approval_verdict(page_html: str, repo: pathlib.Path, page: str = "the page")
       4. its state is obsolete → `obsolete <path>`;
       5. `approval()` finds the owner's sentence → `approved …`; otherwise `open <path>`.
     ⚠ An unread state is NEVER `open`: the page then shows a warning and its cards still send, but it does
-    not claim a state it could not read. `repo` is the caller's `walk_repo(ROOT, REPO)`."""
+    not claim a state it could not read. `repo` is the caller's `walk_repo(root, None)`.
+    ⟳ 2026-12-09 comp-suite S3 r1: `repo` None (Codex X-M4) — the served root is no project's docs/explainers — is
+    `unread`, never a guess at the server's own checkout; `read` (Claude CL-H1), when given, reads the walked path
+    from the tree the PAGE was served from (master's objects), raising OSError/ValueError for unread."""
     try:
         kind = page_markup.page_type(page_html)
     except ValueError as exc:
@@ -578,11 +581,17 @@ def approval_verdict(page_html: str, repo: pathlib.Path, page: str = "the page")
         return f"unread {page}: {exc}"
     if walked is None:
         return f"unread {page}: a walkthrough names no {page_markup.WALKS_META} document"
+    if repo is None:
+        return (f"unread {walked}: the served root is not a project's docs/explainers, so there is no repository "
+                "to read it from")
     try:
-        doc = (repo / walked).resolve()
-        if not doc.is_relative_to(repo.resolve()):
-            return f"unread {walked}: it resolves outside {repo}"
-        text = doc.read_text(encoding="utf-8")
+        if read is not None:
+            text = read(walked)
+        else:
+            doc = (repo / walked).resolve()
+            if not doc.is_relative_to(repo.resolve()):
+                return f"unread {walked}: it resolves outside {repo}"
+            text = doc.read_text(encoding="utf-8")
     except (OSError, ValueError) as exc:
         return f"unread {walked}: {exc}"
     try:
@@ -597,6 +606,27 @@ def approval_verdict(page_html: str, repo: pathlib.Path, page: str = "the page")
         return f"obsolete {walked}"
     when = cgs.approval(text)
     return f"approved {when} {walked}" if when else f"open {walked}"
+
+
+def master_reader(copy: pathlib.Path, sha: str):
+    """comp-suite S3 r1 (Claude CL-H1): a `read` for `approval_verdict` over master's tree at `sha` in the serve
+    copy — the tree a page served from master came from. Only a REGULAR blob is read (`_REGULAR`, as for pages);
+    an absent path, a symlink or a git failure raises, so the verdict is `unread`, never the working tree's."""
+    def read(walked: str) -> str:
+        rc, out = _git_bytes(["ls-tree", "-z", sha, "--", walked], copy)
+        if rc != 0:
+            raise OSError(f"master's tree at {sha[:12]} cannot be listed (git rc {rc})")
+        meta, _, path = out.decode("utf-8", "surrogateescape").rstrip("\0").partition("\t")
+        parts = meta.split()
+        if len(parts) != 3 or path != walked:
+            raise OSError(f"not in master's tree at {sha[:12]}")
+        if parts[0] not in _REGULAR:
+            raise ValueError(f"master's entry is not a regular file (mode {parts[0]})")
+        rc, blob = _git_bytes(["cat-file", "blob", parts[2]], copy)
+        if rc != 0:
+            raise OSError(f"master's blob {parts[2][:12]} cannot be read (git rc {rc})")
+        return blob.decode("utf-8")
+    return read
 
 
 def _js_code_only(js: str) -> str:
@@ -3459,15 +3489,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # comp-suite Task 9: "is the document this walkthrough walks approved?" — read from that document's
             # Status line on every request, so the answer follows the document and the page file never changes.
             # An unknown page (or `%00`, which `resolve_page` refuses) answers `none`: it walks nothing.
+            # ⟳ 2026-12-09 S3 r1 (Claude CL-H1): the page is the one the GET serves (`served_page`, the same
+            # decision), and a page served from MASTER walks master's document — read from the serve copy's tree at
+            # its HEAD — while every other kind (local, overlay, asked-local, no-copy, preview) walks the working
+            # tree's. ⚠ BOUND: an approval written in the working tree and not yet merged is not seen while master's
+            # page is served; and the copy can move between the page's decision and the document's read.
+            # ⟳ (Codex X-M4): a root that is no project's docs/explainers gets NO repository — `unread`, never REPO.
             qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
-            target = resolve_page((qs.get("p") or [""])[0], ROOT)
-            if target is None or not target.is_file():
+            setup, _fetcher = serve_state()
+            served = served_page((qs.get("p") or [""])[0], setup)
+            if served is None:
                 return self._send(200, b"none", "text/plain; charset=utf-8")
-            try:
-                page_html = target.read_text(encoding="utf-8", errors="replace")
-            except OSError as exc:
-                return self._send(200, f"unread {target.name}: {exc}".encode(), "text/plain; charset=utf-8")
-            verdict = approval_verdict(page_html, page_markup.walk_repo(ROOT, REPO), page=target.name)
+            page_html = served.body.decode("utf-8", errors="replace")
+            sha = copy_head(setup.copy) if served.kind in ("master", "master+bar") else None
+            if served.kind in ("master", "master+bar") and sha is None:
+                return self._send(200, f"unread {served.rel}: master's copy has no HEAD to read from".encode(),
+                                  "text/plain; charset=utf-8")
+            verdict = approval_verdict(page_html, page_markup.walk_repo(setup.root, None), page=served.rel,
+                                       read=master_reader(setup.copy, sha) if sha else None)
             return self._send(200, verdict.encode(), "text/plain; charset=utf-8")
         if path == "/_stale":
             # "Is this page BEHIND its source?" — a DIFFERENT question from `/_rev`'s "has this
@@ -4928,6 +4967,50 @@ def _serve_copy_cases(case) -> None:
                 "FAILED" in out["failed"] and "<p>B v2</p>" in out["failed"],
                 rev3.endswith(":master:fetch-failed") and rev3.split(":")[0] == rev2.split(":")[0],
                 "still running" in out["pending"]]
+    # ⟳ 2026-12-09 comp-suite S3 r1 (Claude CL-H1): `/_approval` reads the page, and the document it walks, from the
+    # tree the page itself is SERVED from. The fixture is a real checkout BEHIND master — 9.12's blind spot: there,
+    # the root was no git checkout, so master's copy never entered. `main` holds the page and the document still
+    # open; master holds the document APPROVED; the page is served from master, so the verdict is master's. The
+    # adjacent case: a page only in the working tree walks a document only in the working tree — read from there.
+    def _approval_through_handler(root, copy, sync, work, main, **_):
+        spec = "docs/superpowers/specs/x.md"
+        page = ('<meta name="page-type" content="walkthrough">'
+                f'<meta name="walks" content="{spec}"><h1>w</h1>')
+        (work / "docs" / "superpowers" / "specs").mkdir(parents=True, exist_ok=True)
+        (work / spec).write_text("# X\n\n**Status:** 🟠 current — walked, not decided.\n")
+        (work / "docs" / "explainers" / "w.html").write_text(page)
+        git(work, "add", "-A")
+        git(work, "commit", "--quiet", "-m", "page + open doc")
+        git(work, "push", "--quiet", "origin", "HEAD:master")
+        git(main, "pull", "--quiet", "--ff-only", "origin", "master")
+        (work / spec).write_text("# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-09 10:00\n")
+        git(work, "commit", "--quiet", "-am", "approved")
+        git(work, "push", "--quiet", "origin", "HEAD:master")
+        sync()
+        (main / "docs" / "superpowers" / "specs" / "only-here.md").write_text(
+            "# Y\n\n**Status:** 🟠 current — walked, not decided.\n")
+        (root / "w2.html").write_text(page.replace("x.md", "only-here.md"))
+        real = (globals()["ROOT"], dict(_STATE), os.environ.get("EXPLAINER_SERVE_COPY"))
+        globals()["ROOT"] = root
+        os.environ["EXPLAINER_SERVE_COPY"] = str(copy)
+        _STATE.clear()
+        try:
+            return (_drive("/_approval?p=/w.html")[1], _drive("/_approval?p=/w2.html")[1],
+                    (main / spec).read_text().count("APPROVED"))
+        finally:
+            globals()["ROOT"] = real[0]
+            _STATE.clear()
+            _STATE.update(real[1])
+            if real[2] is None:
+                os.environ.pop("EXPLAINER_SERVE_COPY", None)
+            else:
+                os.environ["EXPLAINER_SERVE_COPY"] = real[2]
+    case("comp-suite 9.12c (CL-H1): on a checkout BEHIND master, `/_approval` reads master's document for master's "
+         "page (approved, though the working tree's copy is still open), and the working tree's for a local page",
+         lambda: world(lambda **w: _approval_through_handler(**w))
+         == ("approved 2026-12-09 10:00 docs/superpowers/specs/x.md",
+             "open docs/superpowers/specs/only-here.md", 0))
+
     # backlog #625 — the Ask panel, THROUGH do_GET: a question's state reaches the page it was asked on, and /_rev.
     def _ask_through_handler(root, copy, merge, **_):
         real = (globals()["ROOT"], dict(_STATE), os.environ.get("EXPLAINER_SERVE_COPY"), globals()["FETCH_WAIT"])
@@ -7844,6 +7927,23 @@ def _self_test_body(shard: "str | None" = None) -> int:
             return got[0] == 200 and got[1] == f"open {_SPEC9}".encode()
         case("comp-suite 9.12: the route reads the SERVED project's document (`<B>/docs/explainers` → B), not the "
              "checkout the server was loaded from", _c912)
+
+        # ⟳ 2026-12-09 comp-suite S3 r1 (Codex X-M4): a served root that is NOT a project's docs/explainers has no
+        # repository for a walked document — the route says so (`unread`), never reading the SERVER's own checkout.
+        # The adjacent negative: a topic page under the same root still answers `none` (it walks nothing).
+        def _c912b():
+            a = root / "ap912b-A"
+            _doc9(a, "# X\n\n**Status:** 🟠 current — APPROVED by the owner 2026-12-03\n")
+            served = root / "ap912b-served" / "explainers"
+            served.mkdir(parents=True, exist_ok=True)
+            (served / "w.html").write_text(_WALKPAGE9)
+            (served / "t.html").write_text('<meta name="page-type" content="topic"><h1>t</h1>')
+            w = _route9(served, a, "/_approval?p=/w.html")
+            t = _route9(served, a, "/_approval?p=/t.html")
+            return (w[0], w[1].decode().startswith(f"unread {_SPEC9}: ") and "docs/explainers" in w[1].decode(),
+                    t[1]) == (200, True, b"none")
+        case("comp-suite 9.12b (X-M4): a served root outside any project's docs/explainers answers `unread` naming "
+             "why — never the server's own checkout's verdict; a topic page there still answers `none`", _c912b)
 
         # ⛔ r2 MEDIUM 5 — `do_POST`'s whole preamble was uncased, including the length wiring.
         case("do_POST refuses an unknown route before reading any body",

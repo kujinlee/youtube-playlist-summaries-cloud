@@ -5,7 +5,7 @@
 
 **Status:** ✅ shipped — APPROVED by the owner 2026-11-29 21:10, on the walkthrough page (21:05–21:10 PST), with the answers recorded
 in §8: Q1-A1, Q2-A, Q3-A, Q4-A, Q7-A, Q8-A. Written 2026-11-29; review rounds 1, 2 and 3 folded the same day.
-Nothing here is implemented. Round 3 redesigned §5 and measured its targets on a scratch prototype (§9).
+⟳ 2026-12-09: wave 1 is implemented and merged (pull requests #666, #668, #670, #671, #673, #674, #676). Round 3 redesigned §5 and measured its targets on a scratch prototype (§9).
 This is a Phase 1 artifact. The plan is `docs/superpowers/plans/2026-11-29-explain-plugin-wave-1.md`.
 ⚠ The answer to §8 Q2 changes the owner's H4 answer: cut C leaves wave 1 (noted in §1, §7 and §8 Q2).
 Dispositions: `docs/reviews/coordinator/explain-wave1-spec-r1-coordinator.md`,

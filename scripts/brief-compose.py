@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 300 cases
+    python3 scripts/brief-compose.py --self-test  # 303 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -1525,12 +1525,34 @@ def _foreign_refusal(tag: str) -> str:
 # is the global the served page's RELOAD_JS sets from `/_approval` (explainer-serve): `open` and `unread` let a card
 # send (an unread state is a WARNING, not a closure); anything else — `approved`, `obsolete` — closes the cards, and
 # while no verdict has arrived the click is refused with a retry message rather than sent blind.
+# ⟳ 2026-12-09 S3 r1 (Codex X-H2, X-H3; Claude CL-L4): the load's verdict is only the FIRST check. A click it lets
+# through RE-READS `/_approval` before the POST, and posts only when that answer is `open` or `unread`; a failed
+# re-read (no answer, an HTTP error) closes the click — so neither a failed fetch nor an approval made while the page
+# is open can let an answer through. ⚠ BOUND: an approval written in the instant between the re-read's answer and
+# the POST is not seen; and a server-read `unread` (the document's Status not readable) still sends, by design.
+# ⟳ 2026-12-09 S3 r1 (Claude CL-L5): no verdict WALK_VERDICT_WAIT_MS after load means the server never sent one —
+# the likely cause is a server started before this gate existed — so the card says to restart it (still closed).
 # ⚠ BOUND: a page opened from a file (`LIVE` false) has no server and no gate; it copies to the clipboard as before.
 WALK_GATE_MARKER = "/*EX-WALK-GATE*/"
-WALK_GATE_JS = ("if (LIVE && globalThis.exApproval !== 'open' && globalThis.exApproval !== 'unread') {"
-                " fail(box, globalThis.exApproval === undefined"
-                " ? '⚠ checking whether the document is approved — try again in a moment'"
-                " : 'closed — the document is ' + globalThis.exApproval); return; }")
+WALK_VERDICT_WAIT_MS = 15000
+WALK_GATE_JS = ("if (LIVE && !box.exGated) {"
+                " var ap = globalThis.exApproval;"
+                " if (ap !== 'open' && ap !== 'unread') {"
+                " fail(box, ap !== undefined ? 'closed — the document is ' + ap"
+                f" : (typeof performance === 'object' && performance.now() > {WALK_VERDICT_WAIT_MS})"
+                f" ? '⚠ no approval verdict {WALK_VERDICT_WAIT_MS // 1000} s after the page loaded — the page server"
+                " is probably older than this page: restart explainer-serve.py, then reload (nothing was sent)'"
+                " : '⚠ checking whether the document is approved — try again in a moment'); return; }"
+                " busy(box, true);"
+                " fetch('/_approval?p=' + encodeURIComponent(location.pathname), { cache: 'no-store' })"
+                ".then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })"
+                ".then(function (v) { var k = String(v).trim().split(' ')[0]; globalThis.exApproval = k;"
+                " busy(box, false);"
+                " if (k !== 'open' && k !== 'unread') { fail(box, 'closed — the document is ' + k); return; }"
+                " box.exGated = true; try { send(tag, box, answer); } finally { box.exGated = false; } },"
+                " function (e) { busy(box, false); fail(box, '⚠ could not re-read whether the document is approved ('"
+                " + e.message + ') — nothing was sent; try again'); });"
+                " return; }")
 
 
 # ⟳ r5 (Claude F1): what JS `\s` matches, exactly — the set `norm` in DECISION_JS folds and trims. Python's
@@ -3699,21 +3721,30 @@ function trayHeadings(body){ body.querySelectorAll('h2, h3').forEach(h => {
   const b = el('button', 'askbtn'); b.type = 'button'; b.textContent = 'ask'; h.appendChild(b); }); }
 // comp-suite Task 9: `script` (optional) is a COMPOSED page's own pick script, read by path; `verdict` sets the
 // global the served page's RELOAD_JS writes (`exApproval`), as the server's answer arriving would.
+// ⟳ 2026-12-09 S3 r1 (X-H2, X-H3, CL-L5): the gate RE-READS `/_approval` at the send. That GET is answered by
+// `server(v)` — a verdict text, or 'FAIL' to reject — and by default agrees with the page's own `exApproval`; it is
+// counted in `gets`, never in `posts`. `clock(ms)` sets `performance.now()`, the time since the page loaded.
 function page(protocol, kids, store, status, tray, script){
-  const posts = [], body = el('body', '', kids);
-  const ctx = {location: {protocol, pathname: '/page.html'},
+  const posts = [], gets = [], body = el('body', '', kids);
+  let apAnswer = null, now = 0;
+  const ctx = {location: {protocol, pathname: '/page.html'}, performance: {now: () => now},
     document: {querySelectorAll: s => body.querySelectorAll(s), createElement: t => el(t)},
     localStorage: {getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
       removeItem: k => { delete store[k]; }},
     navigator: {}, Promise, JSON, Math,
-    fetch: (u, o) => { posts.push({u, body: JSON.parse(o.body)});
+    fetch: (u, o) => { if (String(u).indexOf('/_approval') === 0) { gets.push(u);
+        const v = apAnswer === null ? ctx.exApproval + ' docs/x.md' : apAnswer;
+        return v === 'FAIL' ? Promise.reject(new Error('down'))
+          : Promise.resolve({ok: true, text: () => Promise.resolve(v)}); }
+      posts.push({u, body: JSON.parse(o.body)});
       return Promise.resolve(status ? {ok: false, status} : {ok: true}); }};
   vm.runInNewContext(script === undefined ? src : script, ctx);
   if (tray) trayHeadings(body);
   const boxes = body.querySelectorAll('.ex-pick');
   const labels = b => b.childNodes.map(c => c.tagName === 'INPUT' ? '<input>' : c.textContent);
   const click = (b, text) => { const x = b.childNodes.find(c => c.textContent.endsWith(text)); if (x) x.handlers.click(); else out_missing.push(text); };
-  return {posts, body, boxes, labels, click, verdict: v => { ctx.exApproval = v; }};
+  return {posts, gets, body, boxes, labels, click, verdict: v => { ctx.exApproval = v; },
+    server: v => { apAnswer = v; }, clock: ms => { now = ms; }};
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 const key = (n, ev) => (n && n.handlers.keydown) ? n.handlers.keydown(ev) : out_missing.push('keydown');
@@ -3850,6 +3881,23 @@ const out = {};
     v.verdict('open'); v.click(v.boxes[0], 'Yes'); await tick(); await tick(); out.w15_open = v.posts.length;
     v.click(v.boxes[0], 'change'); v.verdict('unread'); v.click(v.boxes[0], 'No'); await tick(); await tick();
     out.w15_unread = v.posts.length;
+    // 9.18 (X-H2): the load's fetch FAILED (RELOAD_JS sets `unread`) and the server still does not answer: no post.
+    const f = page('http:', wq(), {}, 0, false, rd(process.argv[4]));
+    f.verdict('unread'); f.server('FAIL'); f.click(f.boxes[0], 'Yes'); await tick(); await tick();
+    out.w18_posts = f.posts.length; out.w18_err = err(f.boxes[0]); out.w18_gets = f.gets.length;
+    // 9.19 (X-H3): loaded `open`; the document is approved while the page is open — the click is refused; then
+    // (the adjacent positive) the server says `open` again and the same click posts.
+    const g = page('http:', wq(), {}, 0, false, rd(process.argv[4]));
+    g.verdict('open'); g.server('approved 2026-12-09 10:00 docs/x.md'); g.click(g.boxes[0], 'Yes');
+    await tick(); await tick();
+    out.w19_approved = [g.posts.length, err(g.boxes[0])];
+    g.verdict('open'); g.server('open docs/x.md'); g.click(g.boxes[0], 'Yes'); await tick(); await tick();
+    out.w19_open = g.posts.length;
+    // 9.20 (CL-L5): no verdict, 1 s after load → checking; 20 s after load → the server is likely stale. No post.
+    const z = page('http:', wq(), {}, 0, false, rd(process.argv[4]));
+    z.clock(1000); z.click(z.boxes[0], 'Yes'); await tick(); const z1 = err(z.boxes[0]);
+    z.clock(20000); z.click(z.boxes[0], 'Yes'); await tick();
+    out.w20 = [z1, err(z.boxes[0]), z.posts.length, z.gets.length];
   }
   if (process.argv[5]) {
     const u = page('http:', wq(), {}, 0, false, rd(process.argv[5]));
@@ -4049,6 +4097,17 @@ const out = {};
              == (0, _chk9, 0, "closed — the document is approved"))
         case("comp-suite 9.15: unset → 0 posts; `open` → the click posts; `change`, then `unread` → it posts again",
              (_o.get("w15_unset"), _o.get("w15_open"), _o.get("w15_unread")) == (0, 1, 2))
+        # ⟳ 2026-12-09 S3 r1: the verdict is RE-READ at the send, and any failure to read it closes the card.
+        case("comp-suite 9.18 (X-H2): a FAILED verdict fetch never lets a click post — loaded `unread` by the failure, "
+             "the send's re-read fails too: no post, the box says nothing was sent",
+             (_o.get("w18_posts"), _o.get("w18_gets"), "nothing was sent" in (_o.get("w18_err") or "")) == (0, 1, True))
+        case("comp-suite 9.19 (X-H3, CL-L4): a document approved WHILE the page is open stops the next click "
+             "(`closed — the document is approved`); the server saying `open` again lets the same click post",
+             (_o.get("w19_approved"), _o.get("w19_open")) == ([0, "closed — the document is approved"], 1))
+        case("comp-suite 9.20 (CL-L5): no verdict 1 s after load says checking; 20 s after load it says the server is "
+             "probably older than the page and needs a restart — and still sends nothing",
+             (_o.get("w20") or [None] * 4)[0] == _chk9 and "restart" in str((_o.get("w20") or [None] * 4)[1])
+             and (_o.get("w20") or [None] * 4)[2:] == [0, 0])
         case("comp-suite 9.16: an UNTYPED page (composed through main as goal-tree) carries DECISION_JS with the "
              "marker removed and no gate — a click before any verdict posts once",
              _s16 == DECISION_JS.replace(_marker, "") and _marker in DECISION_JS and _o.get("w16_posts") == 1)

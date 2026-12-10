@@ -5,7 +5,7 @@
 
 **Status:** 🟠 current — APPROVED by the owner 2026-12-03 15:48 on the walkthrough page (Q1 D, Q2 A, Q3 A — each the
 recommended option; §9 records the answers). Written for backlog #811; review rounds 1 to 3 are folded (§11
-to §13); nothing here is built yet. This is a Phase 1 artifact. The owner's approval on the walkthrough page
+to §13); ⟳ 2026-12-09: slices S1 and S1b are built and merged (the CI capacity gate and the shared ci-heavy concurrency group, pull requests #698 to #723). This is a Phase 1 artifact. The owner's approval on the walkthrough page
 (`docs/explainers/2026-12-03-brief-concurrency-control-spec-walkthrough.html`) is the gate. §9 lists three
 questions for the owner, each with options and a recommendation, and four decisions the coordinator made.
 Measurements were taken at `origin/master` `a26af4c6`; every number says whether it is MEASURED, RECORDED

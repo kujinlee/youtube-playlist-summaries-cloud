@@ -2,7 +2,7 @@
 """Every living spec and plan says whether it is alive — and the goals page renders it.
 
     python3 scripts/check-goal-status.py              # enforce for the armed nodes
-    python3 scripts/check-goal-status.py --self-test  # 58 cases
+    python3 scripts/check-goal-status.py --self-test  # 60 cases
 
 WHY THIS EXISTS, AND IT IS A DEFECT THE OWNER FOUND BY READING THE PAGE
 ----------------------------------------------------------------------
@@ -151,6 +151,21 @@ STATUS_LINE = re.compile(r"^\*\*Status:\*\*\s*(.+)$", re.M)
 # optionally `yet`. MOVED here verbatim from goal-tree (backlog #496 clause 1, `settled_in_prose`), which now reads
 # THIS object, so the goal tree and the walkthrough banner (Task 9's `approval`) cannot disagree about negation.
 NEGATED = re.compile(r"\b(?:not|never)(?:\s+yet)?\s*$", re.I)
+
+
+def negated(prefix: str) -> bool:
+    """PURE. Does `prefix` END in a negation (`NEGATED`), read through the Markdown emphasis wrapped around it?
+
+    ⟳ 2026-12-09 S3 r1 (Claude CL-M2): `NEGATED` must end the text it searches, so `**not** APPROVED` and
+    `not *APPROVED` — this repository bolds its negations routinely — were read as assertions. Every `*` / `_`
+    run at a word's EDGE (`EMPHASIS`: an emphasis marker, never the `_` inside `snake_case`) becomes a space
+    first. ONE rule for both readers: `approval` here, and goal-tree's `settled_in_prose`, which calls this
+    rather than `NEGATED` directly."""
+    return NEGATED.search(EMPHASIS.sub(" ", prefix)) is not None
+
+
+# A Markdown emphasis marker: a `*` / `_` run not BETWEEN two word characters.
+EMPHASIS = re.compile(r"(?<![A-Za-z0-9])[*_]+|[*_]+(?![A-Za-z0-9])")
 # The `Anchor:` slugs are NOT read here: `check-anchors.anchor_claims` is their one tokenizer (r1
 # MINOR-4; backlog #731). This bounds STATUS only.
 HEAD_LINES = 18
@@ -399,9 +414,28 @@ def approval(text: str) -> str | None:
         para.append(line)
     paragraph = "\n".join(para)
     for m in APPROVAL.finditer(paragraph):
-        if NEGATED.search(paragraph[:m.start()]) is None:
+        if not _not_an_assertion(paragraph[:m.start()]):
             return m.group(1) + (f" {m.group(2)}" if m.group(2) else "")
     return None
+
+
+# ⟳ 2026-12-09 S3 r1 (Claude CL-M2): a sentence RETRACTED by the word before it — `approval WITHDRAWN (was
+# APPROVED by the owner …)` — records a past approval, not the current state. Read after `(`, `[` and emphasis.
+RETRACTED = re.compile(r"\b(?:was|formerly|previously)\s*$", re.I)
+
+
+def _not_an_assertion(before: str) -> bool:
+    """PURE. Is an `APPROVAL` match whose paragraph text before it is `before` NOT the owner's assertion?
+
+    ⟳ 2026-12-09 S3 r1 (Codex X-H1, Claude CL-M2): True when the match is inside a code span (an odd count of
+    backticks before it), inside a quotation (an odd count of `"`, or more `“` than `”`), negated (`negated`,
+    through emphasis), or retracted (`RETRACTED`, through emphasis and an opening bracket). A quotation or code
+    span CLOSED before the sentence does not count — the counts are even again.
+    ⚠ BOUND: a negation that does not END the text before the sentence (`not, as I said, APPROVED by …`) is still
+    read as approval, as goal-tree's rule always has; and a single-quoted example is not recognised."""
+    if before.count("`") % 2 or before.count('"') % 2 or before.count("“") > before.count("”"):
+        return True
+    return negated(before) or RETRACTED.search(EMPHASIS.sub(" ", before).rstrip(" \t\r\n([")) is not None
 
 
 def _self_test() -> int:
@@ -866,6 +900,38 @@ def _self_test_body() -> int:
             _ap("**Status:** ✅ approved — the owner walked the page 2026-12-03.\n"),
             _ap("**Status:** 🟠 current — spec approved 2026-12-03.\n")],
          ["2026-12-03", None, None, None, None, None, None])
+    # ⟳ 2026-12-09 S3 r1 (Codex X-H1, Claude CL-M2 — one root): the sentence QUOTED, in a code span, behind an
+    # emphasised negation, or retracted (`was`) is not the owner's approval. Every input the two reviewers measured,
+    # and in the SAME case the adjacent positives — the same characters closed BEFORE the sentence, or wrapping an
+    # assertion — so a reader that refuses every quote, backtick or star cannot pass it.
+    _neg_in = ("do not write “APPROVED by the owner 2026-12-03” until review",
+               'do not write "APPROVED by the owner 2026-12-03" until review',
+               "**not** APPROVED by the owner 2026-12-03.",
+               "**NOT** APPROVED by the owner 2026-12-03.",
+               "not *APPROVED by the owner 2026-12-03*.",
+               "_not_ APPROVED by the owner 2026-12-03.",
+               "will be `APPROVED by the owner 2026-12-10` once walked.",
+               "approval WITHDRAWN (was APPROVED by the owner 2026-12-03).",
+               "it was **APPROVED by the owner 2026-12-03**, then reopened.")
+    _pos_in = ("**APPROVED by the owner 2026-12-03** on the page.",
+               "*APPROVED by the owner 2026-12-03* on the page.",
+               "the “draft” is APPROVED by the owner 2026-12-03.",
+               'approved "with your answers" (APPROVED by the owner 2026-12-03 21:22).',
+               "(`docs/explainers/w.html`) APPROVED by the owner 2026-12-03, was drafted 12-01.",
+               "not a draft any more: APPROVED by the owner 2026-12-03.")
+    case("9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters "
+         "closed before it, or wrapping an assertion, still are",
+         ([_ap(f"**Status:** 🟠 current — {s}\n") for s in _neg_in],
+          [_ap(f"**Status:** 🟠 current — {s}\n") for s in _pos_in]),
+         ([None] * len(_neg_in), ["2026-12-03", "2026-12-03", "2026-12-03", "2026-12-03 21:22", "2026-12-03",
+                                  "2026-12-03"]))
+    # The negation rule is ONE function both readers call: goal-tree's `settled_in_prose` reads `negated` too.
+    _ng = globals().get("negated") or (lambda _p: "MISSING negated()")
+    case("9.4c: `negated` sees a negation through Markdown emphasis (`**not** `, `not *`, `_never_ `), and not a "
+         "`not` far before",
+         [_ng(p) for p in ("it is **not** ", "it is not *", "_never_ ", "it is not yet ", "not the case; it is ",
+                           "it is ")],
+         [True, True, True, True, False, False])
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0

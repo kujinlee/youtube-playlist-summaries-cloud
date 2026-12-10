@@ -925,10 +925,12 @@ def walks(document: str) -> str | None:
     return value
 
 
-def walk_repo(served_root: pathlib.Path, fallback: pathlib.Path) -> pathlib.Path:
+def walk_repo(served_root: pathlib.Path, fallback: pathlib.Path | None) -> pathlib.Path | None:
     """PURE, lexical, no resolve. The repository a `walks` path resolves against: `served_root.parent.parent`
     when the served root is a project's `docs/explainers` (the shape brief-compose's served-root rule
-    recognises), else `fallback`."""
+    recognises), else `fallback`.
+    ⟳ 2026-12-09 comp-suite S3 r1 (Codex X-M4): `fallback` may be None — the server passes None, so a root
+    outside any project answers "no repository" instead of the server's own checkout; compose passes its cwd."""
     if served_root.name == "explainers" and served_root.parent.name == "docs":
         return served_root.parent.parent
     return fallback
@@ -1527,6 +1529,11 @@ def _self_test_body() -> int:
          walk_repo(_pl.Path("/u/me/explainers"), _pl.Path("/fb2")), _pl.Path("/fb2"))
     case("walk_repo: <p>/notdocs/explainers -> the fallback",
          walk_repo(_pl.Path("/w/proj/site/explainers"), _pl.Path("/fb")), _pl.Path("/fb"))
+    # ⟳ 2026-12-09 comp-suite S3 r1 (Codex X-M4): the server passes NO fallback — a root that is not a project's
+    # docs/explainers has no repository to read a walked document from, and says so rather than guessing one.
+    case("walk_repo: no fallback -> None for a non-project root, the project for <p>/docs/explainers",
+         (walk_repo(_pl.Path("/u/me/explainers"), None), walk_repo(_pl.Path("/w/proj/docs/explainers"), None)),
+         (None, _pl.Path("/w/proj")))
 
     for f in failures:
         print(f)

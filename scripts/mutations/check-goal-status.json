@@ -267,12 +267,64 @@
     "file": "scripts/check-goal-status.py",
     "edits": [
       [
-        "        if NEGATED.search(paragraph[:m.start()]) is None:\n",
+        "        if not _not_an_assertion(paragraph[:m.start()]):\n",
         "        if True:\n"
       ]
     ],
     "expect": [
       "9.4: the positive control is read; not / never / not yet before it, the date-first word order, a lower-case `approved`, and `spec approved` are not"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (CL-M2): negated() reads past emphasis no more — `**not** APPROVED` is approval",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    return NEGATED.search(EMPHASIS.sub(\" \", prefix)) is not None",
+        "    return NEGATED.search(prefix) is not None"
+      ]
+    ],
+    "expect": [
+      "9.4c: `negated` sees a negation through Markdown emphasis (`**not** `, `not *`, `_never_ `), and not a `not` far before"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H1): a quoted approval sentence is read as approval",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "before.count('\"') % 2 or before.count(\"“\") > before.count(\"”\")",
+        "False"
+      ]
+    ],
+    "expect": [
+      "9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters closed before it, or wrapping an assertion, still are"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H1): a backticked approval sentence is read as approval",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    if before.count(\"`\") % 2 or ",
+        "    if "
+      ]
+    ],
+    "expect": [
+      "9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters closed before it, or wrapping an assertion, still are"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H1): a retraction (`WITHDRAWN (was APPROVED …)`) is read as approval",
+    "file": "scripts/check-goal-status.py",
+    "edits": [
+      [
+        "    return negated(before) or RETRACTED.search(",
+        "    return negated(before) or False and RETRACTED.search("
+      ]
+    ],
+    "expect": [
+      "9.4b: a QUOTED, code-span, emphasised-negation or retracted sentence is not approval; the same characters closed before it, or wrapping an assertion, still are"
     ]
   }
 ]

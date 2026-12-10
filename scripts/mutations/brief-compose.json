@@ -2005,8 +2005,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "globalThis.exApproval !== 'open'",
-        "globalThis.exApproval === 'open'"
+        " if (ap !== 'open' && ap !== 'unread') {",
+        " if (ap === 'open' && ap !== 'unread') {"
       ]
     ],
     "expect": [
@@ -2025,6 +2025,58 @@
     ],
     "expect": [
       "comp-suite 9.14: a walkthrough's card posts NOTHING before the verdict, and nothing once it is `approved` — every button and Other… → Enter refused; the box says checking, then closed"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H2): a failed send-time re-read sends the answer anyway",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "\" function (e) { busy(box, false); fail(box, ",
+        "\" function (e) { busy(box, false); box.exGated = true; send(tag, box, answer); box.exGated = false; return; fail(box, "
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.18 (X-H2): a FAILED verdict fetch never lets a click post — loaded `unread` by the failure, the send's re-read fails too: no post, the box says nothing was sent"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H3): the send-time re-read's answer is ignored — an approval made while open posts",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        " if (k !== 'open' && k !== 'unread') { fail(",
+        " if (false) { fail("
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.19 (X-H3, CL-L4): a document approved WHILE the page is open stops the next click (`closed — the document is approved`); the server saying `open` again lets the same click post"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (X-H3, CL-L4): the send trusts the load's verdict — no re-read at the send",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "                \" busy(box, true);\"",
+        "                \" box.exGated = true; try { send(tag, box, answer); } finally { box.exGated = false; } return; busy(box, true);\""
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.19 (X-H3, CL-L4): a document approved WHILE the page is open stops the next click (`closed — the document is approved`); the server saying `open` again lets the same click post"
+    ]
+  },
+  {
+    "name": "comp-suite S3 r1 (CL-L5): no verdict for any wait never says the server is stale",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "performance.now() > {WALK_VERDICT_WAIT_MS})",
+        "performance.now() > 1e15)"
+      ]
+    ],
+    "expect": [
+      "comp-suite 9.20 (CL-L5): no verdict 1 s after load says checking; 20 s after load it says the server is probably older than the page and needs a restart — and still sends nothing"
     ]
   }
 ]
