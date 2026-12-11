@@ -7,7 +7,7 @@
     python3 scripts/batch-ci.py status batch/20261106-1820          # green? on red, which PR to eject
     python3 scripts/batch-ci.py land batch/20261106-1820            # DRY RUN: the merge plan
     python3 scripts/batch-ci.py land batch/20261106-1820 --land     # squash-merge each member, in order
-    python3 scripts/batch-ci.py --self-test              # 233 cases
+    python3 scripts/batch-ci.py --self-test              # 240 cases
 
     0 = assembled / green / landed   1 = red, or a land STOPPED   2 = CANNOT RUN (treat as NOT RUN)
 
@@ -936,22 +936,39 @@ def _worktree(run, root, *args) -> Path:
         _git(run, root, "worktree", "add", "-q", *args[:-1], str(wt), args[-1])
     except BaseException as failed:                 # X1-L1: git can fail, or be interrupted, with the worktree registered
         try:
-            _drop_worktree(run, root, wt)
-        except Exception:                           # the add's own failure is the one raised
+            _drop_worktree(run, root, wt, reraise=True)
+        except Exception:                           # the clean-up's error was said; the add's own failure is raised
             raise failed
         raise
     return wt
 
 
-def _drop_worktree(run, root, wt: Path) -> None:
-    """Remove the worktree and its temporary parent. The folder goes FIRST and `--force` is given twice: git refuses to
-    remove a half-made worktree whose folder has no `.git`, and one still locked by an interrupted `add`.
-    ⚠ BOUND: an `add` killed before git wrote where the worktree is leaves an entry no git command lists."""
+def _drop_worktree(run, root, wt: Path, out=None, reraise: bool = False) -> None:
+    """Remove the worktree and its temporary parent. `--force` is given twice, for one still locked by an interrupted
+    `add`. Git is asked FIRST (backlog #933, CL3-L1): it drops the entry even when something in the folder cannot be
+    deleted. Only if it refuses — a half-made worktree whose folder has no `.git` — does the folder go, and git is asked
+    again. An Exception RAISED here is said in one line (`out`, else stderr) and goes no further (CL3-L3), as
+    `_release_at_exit` does: a failure already on its way out stands, and so does the result of a run that had none.
+    `reraise` (r1 CL1-F2): the error is said AND raised, for a caller that must know the clean-up failed and itself
+    keeps its first failure standing (`_worktree` after a failed `add`).
+    ⚠ BOUND: an `add` killed before git wrote where the worktree is leaves an entry no git command lists; an entry a
+    raising clean-up leaves goes at the next `git worktree prune`."""
+    remove = ["git", "worktree", "remove", "--force", "--force", str(wt)]
     try:
-        shutil.rmtree(wt, ignore_errors=True)
-        run(["git", "worktree", "remove", "--force", "--force", str(wt)], root)
+        if run(remove, root).returncode:
+            shutil.rmtree(wt, ignore_errors=True)
+            run(remove, root)
+    except Exception as exc:
+        (out or _stderr)(f"⚠ batch-ci: removing the temporary worktree {wt} raised {type(exc).__name__}: "
+                         f"{' '.join(str(exc).split())}. `git worktree prune` drops what is left of it.")
+        if reraise:
+            raise
     finally:
         shutil.rmtree(wt.parent, ignore_errors=True)
+
+
+def _stderr(line: str) -> None:
+    print(line, file=sys.stderr)
 
 
 def _require_merge(run, wt, n: int, head: str) -> None:
@@ -1051,7 +1068,7 @@ def plan(run, root, exclude: set[int], push: bool, now: dt.datetime, out) -> int
             made = new
             members.append((n, head))
     finally:
-        _drop_worktree(run, root, wt)
+        _drop_worktree(run, root, wt, out)
     for n, why in held:
         out(f"  skip   PR #{n}: not admitted by check-merge-ready — {why}")
     for n, why in ejected:
@@ -1390,7 +1407,7 @@ def _refresh(run, root, branch: str, m: dict, v: dict, want: str, out, renew, bi
         why = merge_into(run, wt, m["head"])
         tree = None if why else _git(run, wt, "write-tree").strip()
     finally:
-        _drop_worktree(run, root, wt)
+        _drop_worktree(run, root, wt, out)
     if why:
         out(f"STOP — PR #{n} conflicts with master and the batch's resolution could not be re-created: {why}")
         return 1
@@ -1439,7 +1456,7 @@ def _ask(run, root, out, kind: str, *opts: str,
     if not ids and GATE_NO_RESERVATION in said:
         return True, None
     for i in dict.fromkeys(ids):                    # R1-CL-L4: one ask is one start; more ids is no answer, and
-        _settle(run, root, out, "--release", i)     # what it reserved goes now
+        _release_at_exit(run, root, out, i)         # what it reserved goes now; a raise is said (backlog #933 CL3-L4)
     # R2-CX-B1: dict.fromkeys keeps first-seen order and releases each DISTINCT id once, never once per line
     raise CannotRun(f"the CI capacity gate admitted (rc 0) but printed {len(ids)} reservation ids, not one, and no "
                     f"override line: its output format is not the one this script reads")
@@ -2293,6 +2310,9 @@ def _e2e_body(case, td: Path) -> None:
         gate_calls.append(cmd)
         if hooks.get("release_crash") and cmd[2] == "--release":
             raise OSError("the gate vanished\n(a fake release crash)")
+        if hooks.get("release_crash_once") and cmd[2] == "--release":
+            hooks.pop("release_crash_once")         # backlog #933 (4): only the FIRST release raises
+            raise OSError("the gate vanished (a fake first-release crash)")
         if gate["real"] is not None:
             return gate["real"](cmd)
         if cmd[2] != "--ask":
@@ -2330,6 +2350,11 @@ def _e2e_body(case, td: Path) -> None:
             raise hooks["push_crash"]               # R3-CL-L1: an error that is NOT CannotRun, or a Ctrl-C
         if hooks.get("push_fails") and cmd[:2] == ["git", "push"]:
             return subprocess.CompletedProcess(cmd, 1, "", "fatal: the remote hung up (a fake push failure)")
+        if hooks.get("write_tree_fails") and cmd[:2] == ["git", "write-tree"]:
+            hooks["remove_crash"] = True            # backlog #933 (3): the clean-up that follows raises
+            return subprocess.CompletedProcess(cmd, 1, "", "THE-REAL-FAILURE")
+        if hooks.get("remove_crash") and cmd[1:3] == ["worktree", "remove"]:
+            raise OSError("CLEANUP-ERROR\n(a fake clean-up crash)")
         r = subprocess.run(cmd, capture_output=True, text=True, cwd=str(cwd or root))
         if hooks.get("bad_refresh") and cmd[:2] == ["git", "write-tree"] and r.returncode == 0:
             r = subprocess.CompletedProcess(cmd, 0, _plus_file(cwd, r.stdout.strip(), "bogus.txt") + "\n", "")
@@ -2393,7 +2418,7 @@ def _e2e_body(case, td: Path) -> None:
             if cmd[1:3] == ["worktree", "add"]:
                 return how(cmd)
             if drop_raises and cmd[1:3] == ["worktree", "remove"]:
-                raise OSError("a fake clean-up crash")
+                raise drop_raises if isinstance(drop_raises, BaseException) else OSError("a fake clean-up crash")
             return run(cmd, cwd)
         try:
             _worktree(broken, root, "--detach", REMOTE_BASE)
@@ -2427,6 +2452,27 @@ def _e2e_body(case, td: Path) -> None:
     got = failed_add(no_ref, drop_raises=True)
     case("⛔ X1-L1: a clean-up that itself RAISES after a failed `git worktree add` never replaces that failure, and the "
          "temporary folder still goes", (got[0].split(": ")[0], "no-such-ref" in got[0], got[1]), ("CannotRun", True, (0, 0)))
+    got = failed_add(no_ref, drop_raises=KeyboardInterrupt("Ctrl-C in the clean-up"))
+    _fx(root, "worktree", "prune")                  # the entry a raising clean-up leaves; the FOLDER is the point
+    case("backlog #933 (3): a Ctrl-C in the clean-up after a failed `git worktree add` still takes the temporary folder",
+         (got[0].split(": ")[0], got[1][1]), ("KeyboardInterrupt", 0))
+
+    def undeletable():
+        """`kept()` after `_drop_worktree` of a worktree holding a folder of mode 0500 with a file in it (CL3-L1)."""
+        wt_ = _worktree(run, root, "--detach", REMOTE_BASE)
+        ro = wt_ / "ro"
+        ro.mkdir()
+        (ro / "f").write_text("x\n")
+        ro.chmod(0o500)
+        try:
+            _drop_worktree(run, root, wt_)
+            return kept()
+        finally:                                    # the next input starts clean
+            ro.chmod(0o700)
+            shutil.rmtree(wt_.parent, ignore_errors=True)
+            _fx(root, "worktree", "prune")
+    case("backlog #933 (1) CL3-L1: a temporary worktree holding something that cannot be deleted is still dropped from "
+         "git's list (git is asked FIRST); only the folder is left", undeletable(), (0, 1))
     gh.ready_calls.clear()
     # ── backlog #811 Task 7: the CI capacity gate, asked by this script for itself ──
     mark = len(order)
@@ -2592,6 +2638,8 @@ def _e2e_body(case, td: Path) -> None:
          "(rc 2), and the reservation is released",
          (rc_, len(pushes(cs)), sent(b_) == before, len(gated(cs, "--release"))), (2, 1, True, 1))
     rc_, cs, b_ = short(27, "--push")
+    case("backlog #933 (2) CL3-L2: a SUCCESSFUL `plan --push` keeps no temporary worktree, registered or as a folder",
+         (rc_, kept()), (0, (0, 0)))
     first = sent(b_)
     mark = len(order)
     rc = go("plan", "--push", "--exclude", "1,3,10", at=now - dt.timedelta(minutes=27))
@@ -2599,6 +2647,37 @@ def _e2e_body(case, td: Path) -> None:
          "(rc 2): the first batch stays on GitHub as sent, and the second's reservation is released",
          (rc_, [first] == asked(cs), rc, [first] != asked(order[mark:]), len(pushes(order[mark:])), sent(b_) == first,
           [c[3] for c in gated(order[mark:], "--release")] == gate["ids"][-1:]), (0, True, 2, True, 1, True, True))
+    hooks["write_tree_fails"] = True
+    rc_, cs, b_ = short(28, "--push")
+    _fx(root, "worktree", "prune")
+    said = [x for x in lines if "CLEANUP-ERROR" in x]
+    case("⛔ backlog #933 (3) CL3-L3: a clean-up that RAISES after a failed `plan` never replaces that failure: CANNOT "
+         "RUN (rc 2) with the first failure, and the clean-up's error said in ONE line",
+         (rc_, "THE-REAL-FAILURE" in text(), len(said), all("\n" not in x and x.startswith("⚠") for x in said),
+          pushes(cs), kept()), (2, True, 1, True, [], (0, 0)))
+    hooks["write_tree_fails"] = True
+    lines.clear()
+    try:
+        _refresh(run, root, "batch/x", {"pr": 1, "head": h1}, {}, "", lines.append, None, None)
+        got = "returned"
+    except Exception as exc:
+        got = f"{type(exc).__name__}: {exc}"
+    hooks.clear()
+    _fx(root, "worktree", "prune")
+    said = [x for x in lines if "CLEANUP-ERROR" in x]
+    case("⛔ backlog #933 (3) CL3-L3: ...and in a landing refresh (`_refresh`): its first failure (CannotRun) is the one "
+         "raised, and the clean-up's error is said in ONE line",
+         (got.split(": ")[0], "THE-REAL-FAILURE" in got, len(said), all("\n" not in x for x in said), kept()),
+         ("CannotRun", True, 1, True, (0, 0)))
+    gate["say"] = f"CI capacity: admitted\n{'e' * 16}\n{'f' * 16}\n"
+    hooks["release_crash_once"] = True
+    rc_, cs, b_ = short(29, "--push")
+    gate["say"] = None
+    case("⛔ backlog #933 (4) CL3-L4: two printed ids whose FIRST release raises: CANNOT RUN (rc 2), the raise said in "
+         "one line, and the second id is still released; nothing pushed",
+         (rc_, [c[3] for c in gated(cs, "--release")],
+          len([x for x in lines if x.startswith(f"⚠ CI capacity: --release {'e' * 16} raised ")]), pushes(cs)),
+         (2, ["e" * 16, "f" * 16], 1, []))
     make_pr(20, {"docs/inner.md": lambda s: "x\n"}, base=make_pr(21, {"docs/outer.md": lambda s: "y\n"}))
     rc = go("plan", "--exclude", "1,2,3,10", at=now - dt.timedelta(minutes=25))
     case("redesign: a PR whose head an earlier member already contains merges nothing, and is still CANNOT RUN (rc 2), "
@@ -2652,7 +2731,7 @@ def _e2e_body(case, td: Path) -> None:
         rc_ = cc.main(cmd[2:], run=fake_gh, now=gate["now"], out=said.append)
         return subprocess.CompletedProcess(cmd, rc_, "".join(f"{x}\n" for x in said), "")
     gate["real"] = real
-    kept = os.environ.pop(cc.OVERRIDE, None)
+    saved_override = os.environ.pop(cc.OVERRIDE, None)
     try:
         in_flight[:] = [{"databaseId": 9001, "workflowName": "CI", "event": "pull_request", "headBranch": "feat-9",
                          "headSha": "9" * 40, "status": "in_progress", "conclusion": "",
@@ -2701,8 +2780,8 @@ def _e2e_body(case, td: Path) -> None:
         gh_down.clear()
     finally:
         gate["real"] = None
-        if kept is not None:
-            os.environ[cc.OVERRIDE] = kept
+        if saved_override is not None:
+            os.environ[cc.OVERRIDE] = saved_override
     case("T7 row 12: the REAL gate decides: one heavy run in flight refuses the batch push (rc 1, STOP, no push); "
          "with none it is admitted and the push follows the ask (rc 0)",
          (refused, admitted), ((1, True, [], 1), (0, 1, 1, True, [], [])))
@@ -2972,6 +3051,8 @@ def _e2e_body(case, td: Path) -> None:
     t7_refresh = order[mark:]
     case("⛔ R2-F5: ...an UNKNOWN that turns DIRTY within the bound takes the REFRESH path, never the READY one",
          (len(pauses), gh.unknown_views[2], "REFRESHED PR #2" in text()), (2, 0, True))
+    case("backlog #933 (2) CL3-L2: ...and that landing refresh keeps no temporary worktree, registered or as a folder",
+         kept(), (0, 0))
     refreshed = gh.head(2)
     cs = t7_refresh
     case("T7 row 6: a land's refresh renews its reservation once: ask, release of that id, ask, the refresh push, then "

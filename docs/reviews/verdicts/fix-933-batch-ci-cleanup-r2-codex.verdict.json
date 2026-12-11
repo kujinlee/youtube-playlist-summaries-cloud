@@ -1,0 +1,30 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: try_next \u2014 timed out \u2014 any partial message is an incomplete review",
+    "  gpt-6.1-sol: ok \u2014 947 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-11T10:14:02Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d177b5b49426096a8233cfe0702f04d5388d7514",
+  "intrusions": [],
+  "loosening_answers": {
+    "4910f4f18e21": "not a loosening",
+    "4c467a5f407d": "finding",
+    "7082d8adacb2": "not a loosening",
+    "ab9b9f8b4cb2": "finding",
+    "d50653ab2001": "not a loosening",
+    "d6cb52dd704d": "not a loosening",
+    "e010913f2cd3": "finding"
+  },
+  "model": "gpt-6.1-sol",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-933-r2.txt",
+  "reason": "947 chars",
+  "refused": false,
+  "review": "fix-933-batch-ci-cleanup-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-11T09:48:20Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-933-batch-ci-cleanup"
+}

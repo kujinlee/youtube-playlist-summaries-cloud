@@ -1,0 +1,24 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/backlog.md": "100644 34f8e5159d1c9eb5480d69bff2e9cffafce1eb48",
+    "docs/reviews/claude/fix-933-batch-ci-cleanup-r5-claude.md": "100644 844ed70a8848b15b4b5b78415eaf00011bfbbe32",
+    "docs/reviews/coordinator/fix-933-batch-ci-cleanup-r5-coordinator.md": "100644 8af648cc4e5734191baeb874c93c20778deec9d7",
+    "scripts/check-fixture-variation.py": "100644 2ccc265c8564695a758532eb6e94650aae11aadb"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "478fd9a96adc112d81f517479e32c8ab9ea956db",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7584 chars, names 478fd9a96adc",
+  "refused": false,
+  "review": "fix-933-batch-ci-cleanup-r5-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-933-batch-ci-cleanup",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

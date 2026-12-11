@@ -1617,6 +1617,11 @@ EXEMPT: dict[str, str] = {
     "batch-ci.py:members_of.root": "members_of() is called against the ONE fixture clone, like main(); what it decides on is the TIP, varied (a batch with members, and master with none)",
     "batch-ci.py:members_of.run": "the e2e's ONE runner, real git over the fixture clone; a second runner would vary nothing members_of decides on, which is the tip's history",
     "batch-ci.py:merge_into.run": "merge_into() is driven through ONE helper (`merged`) in the union fixture, whose runner is real git; what it decides on is the two sides' CONTENT, varied across five real merges (and through plan/land in the main e2e)",
+    # backlog #933 (2026-12-11): the self-test now calls `_refresh` directly, so `land`'s two closures are reached through
+    # `_refresh`'s parameters. One call site each: no added case could vary the EXPRESSION. The run-time gap is backlog #940.
+    "batch-ci.py:renew.n": "`_refresh` calls `land`'s closures through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see. At run time the suite refreshes ONE member, PR 2 on `pr2` (batch-ci.py:3052-3062): a value hard-coded to it would pass too — backlog #940",
+    "batch-ci.py:bind.head_branch": "`_refresh` calls `land`'s closures through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see. At run time the suite refreshes ONE member, PR 2 on `pr2` (batch-ci.py:3052-3062): a value hard-coded to it would pass too — backlog #940",
+    "batch-ci.py:bind.sha": "`_refresh` calls `land`'s closures through its own `renew`/`bind` PARAMETERS, one call site each. The sha is not supplied by a case: it is the commit `_refresh` builds itself with `commit-tree` (batch-ci.py:1417) and pushes, and T7 row 6 asserts the bind carries the pushed sha (batch-ci.py:3062)",
     # backlog #440 (2026-11-01): check-compaction-boundary.py's main() is driven once.
     # backlog #457 (2026-11-01): check-agent-large-read.py's main() is driven from one helper.
     # backlog #685 (2026-11-20): the hook has one mode; `--self-test` is reached through `sys.argv`, not `main(argv)`.

@@ -1,0 +1,27 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1680 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-11T08:58:52Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e06a3baf35005c8795c52b898b755f50d0dad9a5",
+  "intrusions": [],
+  "loosening_answers": {
+    "4c467a5f407d": "finding",
+    "7082d8adacb2": "not a loosening",
+    "d50653ab2001": "not a loosening",
+    "d6cb52dd704d": "finding",
+    "e010913f2cd3": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-933-r1.txt",
+  "reason": "1680 chars",
+  "refused": false,
+  "review": "fix-933-batch-ci-cleanup-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-11T08:51:53Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-933-batch-ci-cleanup"
+}
