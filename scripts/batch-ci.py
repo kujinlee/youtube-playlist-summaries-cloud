@@ -2282,9 +2282,12 @@ def _e2e_body(case, td: Path) -> None:
     touched: list = []                              # every argv of this script that changed a LOCAL batch ref
 
     def local_batches():
-        """{name: content} of every local `batch/` ref, read from its file, so a symbolic ref reads `ref: …`."""
-        d = root / ".git" / "refs" / "heads" / "batch"
-        return {p.name: p.read_text().strip() for p in d.iterdir()} if d.is_dir() else {}
+        """{name: content} of every local `batch/` ref — a symbolic ref reads `ref: <its target>`, any other its sha.
+        Asked of git, never read from `.git/refs` files: git 2.56 (CI) packs refs after a fetch, so the loose files
+        vanish while no ref moved, and a file reader saw the fetch as touching three batch refs (PR #735's CI red)."""
+        out = subprocess.run(["git", "for-each-ref", "--format=%(refname:lstrip=3)\t%(symref)\t%(objectname)",
+                              "refs/heads/batch/"], cwd=root, capture_output=True, text=True, check=True).stdout
+        return {n: (f"ref: {s}" if s else o) for n, s, o in (ln.split("\t") for ln in out.splitlines())}
 
     def fake_gate(cmd):
         gate_calls.append(cmd)

@@ -4955,7 +4955,10 @@ def _self_test_body() -> int:
     # ── r1 fold (C4): only a `ValueError` from `parse_round` (its contract for a malformed header) means the
     # DOCUMENT is unreadable. Anything else is a broken RULE: CANNOT RUN, never a HOLD that blames the doc.
     _bk = Path(tempfile.mkdtemp())
+    # ⟳ land-1210d: backlog #924 made the gate ask `hidden_rounds` FIRST, so a stub without it went CANNOT RUN on
+    # an AttributeError and never reached `parse_round` — the C4 mutation survived CI. It hides nothing here.
     (_bk / "broken_crd.py").write_text("def parse_round(text):\n    raise TypeError('a broken rule')\n\n"
+                                       "def hidden_rounds(subject, paths, read, git=None):\n    return []\n\n"
                                        "def thrashing_component(rounds):\n    return None\n")
     check("#680 r1 C4: parse_round raising a TypeError (a broken rule) is CANNOT RUN, not a cannot-judge HOLD",
           _tgate({3: _doc(3, _ind), 4: _doc(4, _ind)}, src=_bk / "broken_crd.py"), "CANNOT RUN: ThrashUnjudgeable")

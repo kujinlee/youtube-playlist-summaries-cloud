@@ -2467,7 +2467,7 @@
     " and False for r in rounds):\n"
    ]
   ],
-  "expect": "#680 r1 C3: an unreadable r3 beside a readable CLEAN r4 does not HOLD"
+  "expect": "#680 r1 C3 (pure): a readable clean round beside an unreadable one does not HOLD"
  },
  {
   "name": "backlog #680 (2) r1 C4: ANY exception from parse_round reads as an unreadable doc, not a broken rule",
