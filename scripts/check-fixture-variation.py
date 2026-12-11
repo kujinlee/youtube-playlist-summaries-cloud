@@ -1618,6 +1618,1141 @@ EXEMPT: dict[str, str] = {
     "batch-ci.py:members_of.run": "the e2e's ONE runner, real git over the fixture clone; a second runner would vary nothing members_of decides on, which is the tip's history",
     "batch-ci.py:merge_into.run": "merge_into() is driven through ONE helper (`merged`) in the union fixture, whose runner is real git; what it decides on is the two sides' CONTENT, varied across five real merges (and through plan/land in the main e2e)",
     # backlog #933 (2026-12-11): the self-test now calls `_refresh` directly, so `land`'s two closures are reached through
+    # `_refresh`'s parameters. One call site each: no added case could vary the EXPRESSION. The run-time gap is backlog #940.
+    "batch-ci.py:renew.n": "`_refresh` calls `land`'s closures through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see. At run time the suite refreshes ONE member, PR 2 on `pr2` (batch-ci.py:3052-3058): a value hard-coded to it would pass too — backlog #940",
+    "batch-ci.py:bind.head_branch": "`_refresh` calls `land`'s closures through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see. At run time the suite refreshes ONE member, PR 2 on `pr2` (batch-ci.py:3052-3058): a value hard-coded to it would pass too — backlog #940",
+    "batch-ci.py:bind.sha": "`_refresh` calls `land`'s closures through its own `renew`/`bind` PARAMETERS, one call site each. The sha is not supplied by a case: it is the commit `_refresh` builds itself with `commit-tree` (batch-ci.py:1417) and pushes, and T7 row 6 asserts the bind carries the pushed sha",
+    # backlog #440 (2026-11-01): the PreCompact boundary hook, pinned in the commit that creates it. DERIVED by
+    # running `analyse()` on the delivered source; every parameter varied except main.*, EXEMPT with its reason.
+    # ⟳ r1 fold: + `ceiling.w`, `log_path.*`, `read_tail.*`, `sentinel_armed.*` — the clamp, the log's fallback, the
+    # cut tail and the sentinel's `paused:`/`session:`. Re-derived by running `analyse()`.
+    # backlog #455 (2026-11-01): the subagent long-call hook, pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source; `decide` is varied by every rule case, main.* EXEMPT with its reason.
+    # backlog #457 (2026-11-01): the subagent large-read hook, pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source; `decide` is varied by every rule case, main.* EXEMPT with its reason.
+    # ⟳ r1 fold: the re-read rule and its state removed, so `decide.now`, `decide.state_dir` and `main.state_dir`
+    # are gone with it. Re-derived by running `analyse()`.
+    "check-agent-large-read.py": (
+        "decide.doc", "decide.env", "main.argv", "main.env", "main.stdin_bytes",
+    ),
+    # backlog #685 (2026-11-20): the rm-backup hook, pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source; `main.argv` EXEMPT with its reason.
+    "check-rm-backup.py": (
+        "decide.environ", "decide.now", "decide.payload", "decide.root", "main.argv", "main.env", "main.stdin_bytes",
+        "plan.environ", "plan.payload", "plan.root", "prune.now", "prune.root",
+    ),
+    "check-agent-long-call.py": (
+        "decide.doc", "decide.env", "main.argv", "main.env", "main.stdin_text",
+    ),
+    # backlog #811 S1 Task 1: the CI capacity gate's count and table, pinned in the commit that creates it. DERIVED
+    # by running `analyse()` on the delivered source; every parameter varied, none exempt.
+    # ⟳ Task 2 (reading GitHub): re-derived — 14 -> 30 keys, none lost. `deadline_run`, the five `gh_*` readers and
+    # `main` join; all varied by a case except `main.now`/`main.stdin_text`, EXEMPT with their reason.
+    "ci-capacity.py": (
+        "ci_heavy_jobs.ci_text", "deadline_run.seconds", "decide.limit", "decide.reservations", "decide.runs",
+        "decide.start", "dispatch_triggers.text", "gh_in_flight.limit", "gh_in_flight.run", "gh_light.limit",
+        "gh_light.run", "gh_prs.limit", "gh_prs.run", "gh_recent.limit", "gh_recent.run", "gh_runs.limit",
+        "gh_runs.run", "heavy_in_flight.runs", "in_flight.runs", "is_heavy.r", "load_table.path", "main.argv",
+        "main.now", "main.out", "main.run", "main.stdin_text", "pull_request_types.text", "table_drift.ci_text",
+        "table_drift.strace_text", "table_drift.table",
+    ),
+    # The idle-stop guard (owner 2026-11-16 02:51), pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source; `decide` is varied by every rule case, main.* EXEMPT with its reason.
+    # ⟳ round-1 fold: − `asks_owner.text` (the prose question test is GONE: XM2/CM1); + `decide.own`,
+    # `moved_worktrees.own`/`.budget_s`/`.clock` (own checkout, walk budget) and `run_gh.root`/`.timeout_s`.
+    # ⟳ Phase 6 fold (option D): − `decide.tail`, `last_tool_asked.tail`, `read_tail.cap`, `read_tail.path` — the
+    # transcript reader is GONE (re-derived by `analyse()` on the folded source).
+    # ⟳ r4 fold (XB1): − `decide.main`, `decide.own`, every `moved_worktrees.*` and `window_text.s` — the
+    # builder-worktree recency signal (b) is REMOVED, not narrowed (re-derived by `analyse()` on the folded source).
+    "check-idle-stop.py": (
+        "decide.cache_text", "decide.doc", "decide.gh", "decide.now", "main.argv",
+        "main.gh", "main.home", "main.now", "main.root", "main.stdin_bytes",
+        "pending_ci.out", "pending_ci.rc", "run_gh.root", "run_gh.timeout_s",
+    ),
+    # backlog #657 (2026-11-16): the agent watchdog, pinned in the commit that creates it. DERIVED by running this
+    # check on the delivered source; `main`'s clock and sleep are varied by the case that refuses bad arguments
+    # before either is used.
+    "agent-watchdog.py": (
+        "main.argv", "main.clock", "main.sleep",
+    ),
+    "check-compaction-boundary.py": (
+        "ceiling.w", "decide.ctx", "decide.last_at", "decide.now", "decide.sigs", "decide.trigger", "decide.w", "hook.env", "hook.home", "hook.now", "hook.payload_text", "hook.snapshot", "iso_epoch.stamp", "log_path.env", "log_path.payload_text", "main.argv", "main.env", "main.now", "main.snapshot", "main.stdin_fd", "read_tail.cap", "read_tail.path", "scan.lines", "sentinel_armed.fields", "sentinel_armed.session", "signals.now", "signals.plan_armed", "signals.scanned", "summary.log_text", "window.env_value", "window.files", "window.model",),
+    # review-round cap (2026-10-31): a Claude half's verdict, pinned in the commit that creates it. DERIVED
+    # by running `analyse()` on the delivered source; every parameter varied by a case, none exempt.
+    # ⟳ PR #457 r1: + `claude_record.dirty`/`.verdict`, `review_problem.resolve`, `declared_heads.text`,
+    # `review_verdict.text` — the observed overlay, the parsed verdict and the declaration rule.
+    # ⟳ r2: `declared_heads` -> `declared_head` and `review_problem.resolve` is GONE — the first line
+    # carries the full sha and is compared to the head, so no token is resolved.
+    "record-review-verdict.py": ("claude_record.chars", "claude_record.dirty", "claude_record.head", "claude_record.prompt", "claude_record.review_id", "claude_record.tree", "claude_record.verdict", "declared_head.text", "main.argv", "main.root", "review_problem.body", "review_problem.head", "review_verdict.text", "writer_problem.review_id",),
+    # backlog #410 (2026-10-30): every parameter varied except main.*, EXEMPT with its reason.
+    # ⟳ r2: `unpushed_item.times` is gone — the oldest time and the count are measured into a FACT.
+    "check-stalled-work.py": (
+        "coordinator_rounds.names_by_tree", "fmt_age.seconds", "hook_block.lines", "hook_block.rc",
+        "iso_epoch.stamp", "main.argv", "main.now", "main.prs", "main.stdin_text", "parse_refs.text",
+        "parse_worktrees.porcelain", "pr_item.commit_ts", "pr_item.draft_limit_s", "pr_item.now",
+        "pr_item.pr", "render.counts", "render.items", "render.notes", "review_items.halves",
+        "review_items.now", "review_items.rounds", "run.argv", "run.now", "run.prs",
+        "run.stdin_text", "scratch_for.project_dir", "scratch_for.session_id", "scratch_for.tmpdir",
+        "scratch_for.uid", "unpushed_item.branch", "unpushed_item.limit_s", "unpushed_item.now",
+        "unpushed_item.count", "unpushed_item.oldest", "unpushed_item.path", "unpushed_item.where",
+        "own_prs.rows", "safe_ref.name",),
+    # backlog #393 (2026-10-29): the plan-leak push gate, pinned in the commit that creates it. DERIVED by
+    # running `analyse()` on the delivered source; every parameter varied by a case, none exempt.
+    # ⟳ PR #443 r1: re-derived after the redesign onto git's pre-push hook.
+    "check-plan-leak.py": (
+        'candidate_windows.n', 'candidate_windows.removed', 'candidate_windows.runs', 'candidate_windows.win',
+        'hooks_status.root', 'judged_text.body', 'judged_text.key', 'judged_text.removed', 'leak_hits.n',
+        'leak_hits.public', 'leak_hits.removed', 'leak_hits.runs', 'leak_hits.win', 'main.argv', 'main.err',
+        'main.out', 'main.root', 'main.stdin', 'main.tty', 'parse_added_paths.text', 'parse_log.log_text',
+        'parse_messages.text', 'parse_updates.stdin_text', 'plan_strings.serving', 'plan_strings.text',
+        'public_in.cands', 'public_in.texts', 'report.hits', 'report.n', 'report.n_runs', 'report.n_strings',
+        'report.n_windows', 'session_start.root', 'show_lines.hits', 'tag_run.sha', 'tag_run.tag_text',
+        'tag_target.tag_text', 'unquote_path.raw', 'windows.n', 'windows.sources', 'words.s',
+    ),
+    # PR #440 r2: the shared bounded reader, pinned in the commit that creates it.
+    "bounded_read.py": (
+        "hostile_payloads.d",
+        "non_regular_payloads.d",
+        "parse_json.data",
+        "parse_jsonl.data",
+        "read_file.cap",
+        "read_file.path",
+        "read_stream.cap",
+        "read_stream.stream",
+        "read_stream.wait",
+        "read_text.path",
+        "stop_transcript.payload",
+    ),
+    # backlog #399 (2026-10-30): every parameter varied by a case; none exempt.
+    "check-usage-pace.py": (
+        # ⟳ PR #446 r1 fold: override_active and spawn_output are gone (the override now expires and is read
+        # from the MAIN checkout; the spawn and wake gates share gate_output), so their keys go with them.
+        # ⟳ PR #446 r2 fold: addressed_home is gone (the wake gate reads the caller's agent_id, never the
+        # recipient), so its key goes with it; sent_by_subagent, parse_json and the read's deadline are new.
+        "sent_by_subagent.payload", "parse_json.text", "read_regular.deadline", "count.x", "evaluate.missing", "evaluate.now", "evaluate.text",
+        "gate_output.message", "gate_output.override", "gate_output.verdict", "local_time.t",
+        "evaluate.path", "locate_override.env", "locate_override.now", "locate_override.root",
+        "main.argv", "main.env", "main.payload", "main_checkout.root", "override_path.root", "override_rule.now", "override_rule.reason", "override_rule.text",
+        "pct.p", "prompt_output.message", "prompt_output.override", "prompt_output.verdict",
+        "read_regular.limit", "read_regular.path", "safe_time.t", "session_of.payload",
+        "told_this_session.payload", "told_this_session.root",
+    ),
+    # backlog #251 (2026-10-26): every parameter varied by a case; none exempt.
+    "check-diff-coverage.py": (
+        "binary_paths.diff_text",
+        "decision_lines.source",
+        "diff_path.raw",
+        "edited_lines.edits",
+        "edited_lines.source",
+        "main.argv",
+        "main.root",
+        "measurable.src",
+        "parse_diff.diff_text",
+        "run_check.base",
+        "run_check.root",
+        "run_check.run",
+        "self_test_lines.source",
+        "uncovered.changed",
+        "uncovered.edits",
+        "uncovered.sources",
+    ),
+    # backlog #361 (2026-10-28): pinned in the commit that creates it; re-pinned at the PR #425 r2 REDESIGN the r3 SPLIT (`mentioned` deleted) and the r4 DEFER (`audit`, `explicit_names`, `bound_keys` deleted).
+    # backlog #428 (2026-11-08): the push gate's detection, pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source: `segments.cmd`, varied by 26 direct call sites.
+    # ⟳ 2026-11-08, PR #542 round 3 fold (Phase 6 design (b)): `segments` is DELETED with the r2 reader, so its
+    # key is removed deliberately; the fold's two public functions replace it. RE-DERIVED by running `analyse()`
+    # on the delivered source: `decide.cmd/cur/default/has_remote` and `lex.cmd`, every one varied.
+    "push-command.py": ("decide.cmd", "decide.cur", "decide.default", "decide.has_remote", "lex.cmd"),
+    "compaction-state.py": (
+        "main.argv",
+        "main.aux_timeout",
+        "main.capture_timeout",
+        "main.child",
+        "main.now",
+        "main.root",
+        "main.started",
+        "main.stdin_text",
+        "open_session_dir.create",
+        "open_session_dir.root",
+        "open_session_dir.session_id",
+        "owner_items.records",
+        "owner_items.session_id",
+        "owner_section.answers",
+        "owner_section.budget",
+        "owner_section.err",
+        "owner_section.prompts",
+        "owner_section.text_turns",
+        "owner_section.window",
+        "pending_asks.root",
+        "read_in.cap",
+        "read_in.dfd",
+        "read_in.name",
+        "read_payload.cap",
+        "read_payload.fd",
+        "read_payload.stdin_text",
+        "read_payload.wait",
+        "read_receipt.sdir",
+        "read_transcript.path",
+        "render_print.now",
+        "render_print.receipt",
+        "render_print.receipt_err",
+        "render_print.session_id",
+        "render_print.snap_err",
+        "render_print.snap_text",
+        "run_capture.cmd",
+        "run_capture.timeout",
+        "session_dir.root",
+        "session_dir.session_id",
+        "snapshot.asks",
+        "snapshot.nonce",
+        "snapshot.now",
+        "snapshot.payload",
+        "snapshot.payload_err",
+        "snapshot.root",
+        "snapshot.run",
+        "snapshot.transcript",
+        "withhold_pasted.text",
+        "worktree_section.budget",
+        "worktree_section.err",
+        "worktree_section.wts",
+        "worktrees.root",
+        "worktrees.run",
+    ),
+    # PR #496 r2 X1 (2026-11-04): the sweep-red alert helper, pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source; every parameter varied by a case, none exempt. ⟳ PR #496 r3: auto-close
+    # REMOVED, so `green_actions` and `recorded_shas` are deleted with their parameters, not renamed.
+    # ⟳ backlog #495 r1 (2026-11-11): + the FLAKY filing's pure parser, body and directory read, each varied by a case.
+    # ⟳ backlog #619 R1 (2026-11-13): the log parser and the shard-file read RETIRED with the grep they read; the
+    # record reader and its checker in their place. DERIVED by `analyse()` on the delivered source.
+    "sweep-red-alert.py": ("check_records.records", "flaky_body.event", "flaky_body.names", "flaky_body.run_url",
+                           "flaky_body.sha", "read_records.record_dir", "red_body.event", "red_body.run_url",
+                           "red_body.sha", "red_body.sweep", "step_run_block.workflow_text"),
+    # 2026-12-04, side job transcript-page: the explainer server's /transcripts page, pinned in the commit that creates
+    # it. DERIVED by running `analyse()` on the delivered source: 7 keys, each varied by a case.
+    "transcript_browser.py": ("build.days", "build.out", "build.projects", "default_out.repo", "parse_days.raw",
+                              "projects_dir.repo", "refresh_response.payload"),
+    # backlog #588 (2026-11-14): the sweep cost-table builder, pinned in the PR that creates it. DERIVED by running
+    # `analyse()` on the delivered source: 7 keys, each varied by a case that names what the second value decides.
+    "sweep-costs.py": ("attribute.mine", "attribute.parsed", "attribute.render", "build_table.records",
+                       "build_table.sources", "main.argv", "parse_log.text"),
+    # backlog #362 (2026-10-26; re-pinned at the r2 REDESIGN and again at the r3 SPLIT, which removed the branch reads).
+    "session-state.py": (
+        "check_summary.rollup",
+        "clean.value",
+        "clean.width",
+        "failing_names.rollup",
+        "collect.now",
+        "collect.root",
+        "collect.run",
+        "ledger_add.id_",
+        "ledger_add.now",
+        "ledger_add.on_done",
+        "ledger_add.path",
+        "ledger_add.what",
+        "ledger_done.id_",
+        "ledger_done.path",
+        "main.argv",
+        "main.root",
+        "main.run",
+        "read_ledger.path",
+        "render.ledger",
+        "render.ledger_problems",
+        "render.now",
+        "render.pr_error",
+        "render.prs",
+        "render.truncated",
+    ),
+    # backlog #373 (2026-10-27): the fixture-git guard varies every parameter but `main.argv` (EXEMPT, reason
+    # below); the helper's one parameter is its extras, varied by the HOME and author-identity callers.
+    "check-fixture-git-isolation.py": (
+        "check_source.rel", "check_source.src", "main.argv", "main.exempt", "main.root",),
+    "fixture_git.py": ("env.extra",),
+    # backlog #364 (2026-10-27): the launcher's world runner. The world plumbing is EXEMPT with its
+    # reason (one built world per suite run); everything a case decides is varied.
+    "check-run-hook.py": (
+        "apply_mutant.m", "apply_mutant.text", "build.launcher", "build.x", "cases.w", "discard.w",
+        "kill_report.markers", "kill_report.mutants", "kill_report.real", "kill_report.w", "main.argv",
+        "main.launcher", "no_git_base.candidates", "red_names.results", "run_worlds.markers", "run_worlds.only",
+        "run_worlds.w", "verdict.got", "verdict.want",),
+    # backlog #223 (2026-10-26): every parameter varied except `main.argv`, EXEMPT with its reason.
+    "check-hook-commands.py": (
+        "check.path", "check.root", "check.unregistered",
+        "field_problems.settings",
+        "main.argv", "main.root", "main.unregistered", "problems.commands", "problems.on_disk",
+        "problems.unregistered",),
+    # The work-lines backfill (2026-10-22). Every parameter is varied by a case; none is exempt.
+    # ⟳ r1 fold: `read_transcripts.root` left — every checkout is read now, keyed in `replay`.
+    "backfill-work-lines.py": (
+        "apply_marker.marker", "apply_marker.text", "classify.args", "decide.births",
+        "decide.plans", "decide.seen", "find_calls.cmd", "find_calls.cwd", "ground_truth.root",
+        "ground_truth.tdir", "read_transcripts.tdir",
+        "render_table.rows", "replay.events", "replay.root", "replay.stats", "run.births",
+        "run.plan_dir",
+        "run.root", "run.tdir", "run.write",
+    ),
+    # ⟳ dashboard-retire S2 Task 10: `needs_from_dashboard.text` left with its function (the old store is no
+    # longer read); `needs_from_asks.directory` (dashboard-retire S1) is examined in its place.
+    # The logged goal tree (backlog #363; `row_fates`, backlog #484). Every parameter is varied by a
+    # case; none is exempt.
+    "goal-tree.py": (
+        "append_if_changed.path", "append_if_changed.snap", "changes.cur", "changes.prev",
+        "collect.root", "collect.run", "consolidate.items", "counts_conflict.item", "derive.goals",
+        "derive.now", "derive.src", "derive_thread.src", "derive_thread.t", "identity.text",
+        "main.argv", "main.now", "main.root", "main.run", "multiplicity.text",
+        "needs_from_asks.directory", "needs_from_backlog.text", "needs_from_ledger.entries",
+        "needs_html.snap", "needs_lines.snap", "needs_owner.row", "needs_state.snap",
+        "parse_threads.text", "read_log.path", "render_page.built", "render_page.live",
+        "render_page.log", "render_text.snap", "row_fates.text",
+        # ⟳ backlog #470: `segments.*` leave — `segments` moved into `page_markup.key_segments` (the
+        # name in goal-tree is now an alias, not a definition), and is examined by page_markup's suite.
+        "tree_lines.snap",
+        "write_page.built", "write_page.live", "write_page.log", "write_page.out",
+    ),
+    # Every generated page rebuilt on merge (owner decision D3). Every parameter varied; none exempt.
+    "regen-pages.py": (
+        "main.argv", "main.pages", "main.run", "main.stdin", "may_merge.cmd", "pages_for.pages",
+        "pages_for.payload", "regen.names", "regen.pages", "regen.run", "regen.timeout",
+        "registered_events.settings", "report.results", "report.wall",
+    ),
+    # The plan-file reader (the work-lines PAGE retired, backlog #389: `render.*` and `main.plan_dir`
+    # leave with the renderer and the page-writing main). `main.argv` is EXEMPT, with its reason.
+    "gen-work-lines.py": (
+        "build_forest.plans",
+        "line_state.node",
+        "main.argv",
+        "parse_plan.name",
+        "parse_plan.text",
+        "parse_plan.touched",
+    ),
+    # The status guard's verdict. ⟳ 2026-12-09: `parse_status.text` left with the grammar, for page_markup.py's
+    # entry below, where its cases now call it. `main.argv` is exempted above (its second value
+    # re-enters the suite); everything else is varied by a case.
+    "check-goal-status.py": (
+        "main.argv",
+        "main.armed_override",
+        "main.repo",
+        "verdict.armed",
+        "verdict.docs",
+    ),
+    # ⟳ 2026-10-20, the transcript reference guard (backlog #328's sibling, owner-requested).
+    # Ten parameters, every one varied by a case rather than exempted — the guard's first run
+    # reported four unvaried (`transcript_for.td`, `.second`, `main.argv`, `main.log`) and each
+    # was fixed by supplying a SECOND REAL INPUT, not by writing an exemption: a second temp
+    # directory, a different closing message, the no-action argv branch, and a second log path
+    # that must stay UNWRITTEN on a quiet turn.
+    "check-transcript-references.py": (
+        "assistant.text", "bare_references.text", "judge.payload", "main.argv", "main.log",
+        "main.stdin", "transcript_for.first", "transcript_for.second", "transcript_for.td",
+        "user.text",
+    ),
+    # ⟳ 2026-10-14, the round-6 one-canonical-source redesign. ⟳⟳ r6 CLAUDE M5: **FOUR**
+    # parameters, all varied by cases — the word "Three" stood here while the enumeration below it
+    # listed four and this guard reported "4 parameter(s) examined", the third instance on this
+    # branch of a number sitting beside the data that contradicts it. They are: `audit.root` and
+    # `main.root` over synthetic trees and the real repo, `audit.canons` over the live table and a
+    # synthetic one-canon spec, and `main.argv` (see below).
+    # ⛔ AND THE DIRECTION THIS PIN IS UNGUARDED IN, STATED HERE BECAUSE NOTHING ELSE WILL SAY IT
+    # (r6 CLAUDE M5): under-pinning is SILENT. Measured on a copy over a green control and a green
+    # re-control — removing `main.argv` from this tuple, which is the exact defect this entry was
+    # corrected for, gives **rc=0, undetected**; adding a bogus `main.bogus` gives rc=1, caught.
+    # The comparison is `pinned - keys` only, so a parameter added to `audit` or `main` with no pin
+    # update produces NO signal. Re-derivation is what established this value and is all there is.
+    # ⚠ `main.argv` IS here, and the route to it is the point: this check caught both driving
+    # cases passing `[]`, so `argv` was indistinguishable from a constant. Removing the
+    # parameter satisfied THIS guard and then broke `check-main-drivable.py`, whose
+    # `_passes_extra_world` reads `positional[1:] | kwonly` and so needs the world to sit
+    # BEYOND argv (ADR-0014 D1). So argv stays and carries real behaviour — an unknown flag
+    # exits 2 — which is what makes it varied rather than exempted.
+    "check-canonical-source.py": (
+        "audit.canons",
+        "audit.root",
+        "main.argv",
+        "main.root",
+    ),
+    # ⟳ 2026-10-16: the claim-propagation guard arrives. Key set DERIVED by running this
+    # file's own `analyse()` against it, as the refusal message instructs — not guessed.
+    "check-claim-propagation.py": (
+        "audit.root",
+    ),
+    "check-main-drivable.py": (
+        # ⟳ 2026-10-03, THE SCOPED ARCHITECTURE REVIEW. `reads_the_live_world` and
+        # `case_locals` are GONE, deliberately: the review measured that the rule
+        # dispatched on an expression's TOP NODE and defaulted to True — 21 of 21
+        # element-level credits on disk exited that default without a child being
+        # examined — so the whole expression rule was replaced by `world_class`, three
+        # leaf classes recursing over the grammar. Those keys retire WITH their
+        # functions and `world_class`'s own parameters take their place.
+        # ⚠ DERIVED BY RUNNING `analyse()`, not edited by hand: a first attempt added
+        # `_bound_values` and `guard_world_globals`, which this guard does not examine
+        # because the suite does not drive them at two call sites — and it said so.
+        "argv_forwarders.tree",
+        "assess.debt",
+        "assess.texts",
+        "assess.whole",
+        "classify.path",
+        "classify.text",
+        "computed_argv.expr",
+        "computed_argv.fn",
+        "computed_argv.tree",
+        "computed_argv.world",
+        "dispatches_a_suite.tree",
+        "global_writes.aliased",
+        "global_writes.fn",
+        "globals_aliases.aliased",
+        "globals_aliases.fn",
+        "live_substitutions.aliased",
+        "live_substitutions.fn",
+        "live_substitutions.lineno",
+        "live_substitutions.writes",
+        "main.argv",
+        "main.root",
+        "module_globals.tree",
+        "note_globals_imports.tree",
+        "suite_main_calls.tree",
+        "suite_reachable.tree",
+        "world_class.depth",
+        "world_class.expr",
+        "world_class.fn",
+        "world_class.tree",
+        "world_class.world",
+        "world_names.start",
+        "world_names.tree",
+    ),
+    # ⟳ 2026-09-30, backlog #201/#202: the guard that reconciles the matcher's exit codes with its
+    # hook's `case` arms. Pinned in the same commit that creates it — this guard REFUSED the file
+    # until it was. DERIVED by running this module's own `analyse()` on the delivered source, not
+    # transcribed: six keys over four pure functions, `findings = []` on the first run.
+    # ⟳ 2026-10-01 — THREE KEYS RETIRED WITH THEIR SUBJECT, and this guard was right to demand
+    # the deletion be deliberate. `dangling_detail` is GONE, and `verdict` no longer takes
+    # `dangling`. R3 was four successive PROXIES for a semantic property — "does this sentence
+    # promise a detail it does not have?" — and each proxy had a boundary a later round found:
+    # adjacency (r3 M4), label spellings (r5 H1), the position of $OUT (r6 B1), render-invariance
+    # (the r6 repair, defeated the same day). Measured over one eleven-arm corpus: the label
+    # vocabulary caught 5 of 11, the render comparison that replaced it caught 3 — FEWER — and the
+    # equality that replaced both catches 11. So the rule is now `undeclared_render`: what the hook
+    # renders with no detail must EQUAL a hand-authored sentence in DECLARED_RENDER. No judgement
+    # is computed; it moved to a human in a diff, which is the only authority a semantic question
+    # has. The three keys below are its replacements.
+    # ⟳ 2026-10-15, the reference-namespace guard. Four parameters, all varied by cases:
+    # `violations.diff_text` over diffs the cases build, `violations.scope` over the live
+    # tuple and a one-element one, and `main.argv`/`main.root` over TWO worlds — a spine-doc
+    # world and a hook world, each driven in both directions.
+    # ⚠ `main.root` took one value until THIS guard refused the file ("3x `bad`"), which is
+    # the second world existing at all. The key set is DERIVED by calling `analyse()`, not
+    # typed from reading the source.
+    # ⟳ 2026-10-30, PR #442 r2: `violations.diff_text` RETIRES with the multi-file diff it parsed —
+    # the exemption now reads the base file per path, so `violations` takes one path's added lines
+    # and a budget, and the fetch is `scan`. Derived by calling `analyse()`; `scan.root`/`scan.base`
+    # are passed by unpacking a world, which the analyser does not examine.
+    "check-reference-namespace.py": (
+        'added_lines.one_path_diff', 'exemption_budget.base', 'exemption_budget.head',
+        'main.argv', 'main.root', 'scan.head', 'scan.scope',
+        'violations.added', 'violations.budget', 'violations.path', 'violations.scope',
+    ),
+    "check-rc-contract.py": (
+        'dead_arms.defined', 'dead_arms.hook_src', 'dead_arms.probe_max',
+        'defined_codes.matcher_src', 'handled_codes.codes', 'handled_codes.hook_src',
+        'observe.hook_src', 'observe.out', 'observe.rc', 'verdict.dead',
+        'verdict.defined', 'verdict.handled'),
+
+    # ⟳ 2026-10-01, backlog #196 + round 7 B2 — THE HOOK'S OWN GUARD, pinned in the commit that
+    # creates it. R3 moved here from `check-rc-contract.py`, which is why THREE keys retired there
+    # in the same change: `dangling_detail.codes`, `dangling_detail.hook_src` and
+    # `verdict.dangling` — the keys a reader will actually see leaving, measured against HEAD.
+    # ⚠ ROUND 7 L2 — THE FIRST VERSION OF THIS COMMENT NAMED `undeclared_render.*` AND
+    # `verdict.undeclared`, which only ever existed in an intermediate uncommitted state during
+    # the fold. It described a retirement no reviewer could find in the diff. A comment about a
+    # change must be true of the change as it will be READ, not of a state it passed through.
+    # Why it moved: R3's subject is the HOOK'S RENDERED TEXT, so it was never a cross-file rule —
+    # every Blocking in rounds 3 to 7 landed on it while R1/R2 produced none. And the cross-file
+    # guard observed the hook by STAGING A MINIMAL TREE, a proxy for the repo; this one runs the
+    # REAL hook IN THE REAL REPO through one ARGV seam, so round 7 B2 (an arm branching
+    # on `.claude/settings.json` rendering a dangling `Detail:` while the guard said clean) cannot
+    # exist. DERIVED by running this module's own `analyse()` on the delivered source.
+    # ⟳ 2026-11-28, backlog #755: the sweep-growth ratchet, pinned in the commit that creates it. Its four
+    # `run_check` parameters were flagged never-varied; a direct-call case was added rather than an exemption.
+    "check-sweep-growth.py": (
+        'main.argv', 'main.root', 'row_problem.row', 'run_check.base', 'run_check.root', 'run_check.subject',
+        'run_check.today', 'within.allow_s', 'within.growth_ms'),
+    "check-surface-recall.py": (
+        'coverage.declared', 'coverage.defined', 'render.hook',
+        'render.out', 'render.rc', 'undeclared_render.declared',
+        'undeclared_render.hook'),
+
+    # ⟳ 2026-09-30, backlog #194: the memory-link guard, pinned in the commit that creates
+    # it. Its `tracked` parameter was flagged here as never-varied and two cases were added
+    # rather than an exemption taken — the comparison that reads it is now guarded.
+    # ⟳ 2026-10-19: the memory-index injection budget, pinned in the commit that creates it
+    # — this guard REFUSED the file until it was. DERIVED by running `analyse()` on the frozen
+    # source, not transcribed: 8 keys, `findings = []`. ⚠ It reported FOUR keys on the first
+    # draft; `main.index`, `main.limit` and `budget_verdict.label` exist because
+    # `check-main-drivable.py` (ADR-0014 D1) demanded main() take its world as parameters, and
+    # driving it that way immediately printed a CANNOT RUN naming `docs/memory/MEMORY.md`
+    # about a temp fixture it had never opened. The pin and that defect have the same cause.
+    "check-memory-index-budget.py": ('budget_facts.label', 'budget_facts.limit', 'budget_facts.n_chars', 'budget_verdict.label', 'budget_verdict.limit', 'budget_verdict.n_chars', 'index_chars.path', 'main.argv', 'main.index', 'main.limit', 'render.f', 'unknown_args.argv', 'warn_threshold.limit'),
+    # backlog #470 (2026-11-03): the key-link guard, pinned in the commit that creates it. DERIVED by running
+    # `analyse()` on the delivered source; every parameter varied by a case, none exempt.
+    # ⟳ review round 1: + rules 1b, 4, 5 and the page-set / node parameters of `check_pages`, re-derived.
+    "check-page-links.py": ("built_hrefs.name", "built_hrefs.text", "check_pages.d", "check_pages.names",
+                            "check_pages.node", "check_sources.root", "dangling.pages", "duplicate_ids.page",
+                            "fragment_targets.own", "fragment_targets.page", "ids.page", "inline_scripts.page",
+                            "main.argv", "main.root", "nested_anchors.page", "script_errors.node",
+                            "script_errors.pages", "unlinked_keys.page"),
+    # ⟳ 2026-11-19 (memory hygiene option B, part 1): the memory-shape guard, pinned in the commit
+    # that creates it. DERIVED by running `analyse()` on the delivered source: 7 keys, no findings —
+    # after `main.argv`, `main.memdir`, `link_targets.text` and `unknown_args.argv` were each varied
+    # by a second call site rather than exempted.
+    # ⟳ 2026-11-20, PR #605 review r1 fold: + `scalar_problem.value` (the YAML-scalar check), re-derived
+    # with `analyse()`: 8 keys, no findings.
+    # ⟳ 2026-11-20, PR #605 Phase 6 fold (the link reader brackets instead of parsing): `link_targets`
+    # is gone; + `link_reading.text`, `uncertain_regions.text`, `index_violations.index_text` and
+    # `index_violations.texts` (the CANNOT-READ message cases call it directly). Re-derived with
+    # `analyse()`: 11 keys, no findings.
+    "check-memory-shape.py": ('index_violations.index_text', 'index_violations.texts',
+                              'link_reading.text', 'main.argv', 'main.memdir', 'parse_frontmatter.text',
+                              'scalar_problem.value', 'shape_violations.index_text',
+                              'shape_violations.texts', 'uncertain_regions.text', 'unknown_args.argv'),
+    "check-memory-link.py": ('link_verdict.is_symlink', 'link_verdict.link_exists', 'link_verdict.n_entries', 'link_verdict.target', 'link_verdict.tracked', 'slug_for.repo'),
+    # ⟳ 2026-09-29, backlog #191: the LLM recall matcher, pinned in the commit that creates it
+    # — this guard REFUSED the file until it was, the fifth time it has caught a new script
+    # arriving unmeasured. DERIVED by running `analyse()` on the delivered source AFTER the module
+    # was frozen, not transcribed: 33 keys, `findings = []`. Nine were findings on the first run
+    # (all six parameters of `cache_document`, plus `load_triggers.d` and `memory_files.d`) and
+    # every one was fixed by VARYING the value, never by an EXEMPT row — a second cache document
+    # differing in all six arguments, a second corpus directory and an empty one.
+    'recall-llm.py': (
+        'build_prompt.steps',
+        'build_prompt.triggers',
+        'cache_document.corpus_size',
+        'cache_document.picks',
+        'cache_document.plan',
+        'cache_document.plan_text',
+        'cache_document.triggers',
+        'cache_document.when',
+        'cache_path.slug',
+        'cache_verdict.cache',
+        'cache_verdict.plan_text',
+        'corpus_verdict.n_files',
+        'corpus_verdict.n_triggers',
+        'fire_output.entry',
+        'fire_output.trigger',
+        'first_unticked.plan_text',
+        'frontmatter_description.text',
+        'load_triggers.d',
+        'lookup.cache',
+        'lookup.step',
+        'memory_files.d',
+        'parse_cache.text',
+        'parse_response.step_numbers',
+        'parse_response.text',
+        'parse_response.valid_names',
+        'parse_trigger.description',
+        'paused.sentinel_text',
+        'plan_fingerprint.plan_text',
+        'plan_steps.plan_text',
+        'plan_verdict.steps',
+        'render.entry',
+        'render.trigger',
+        'sentinel_plan.sentinel_text',
+    ),
+    # ⟳ 2026-09-23, backlog #166 + #170: the ONE owner of the observer-log record, pinned in the
+    # commit that adds it — this guard refused the file until it was, which is now the fourth time
+    # it has caught a new script arriving unmeasured. DERIVED by running `analyse()` on the final
+    # source, not transcribed: ⚠ an earlier slice derived this honestly and then invalidated it
+    # with a later edit IN THE SAME COMMIT, so it is re-derived after the module is frozen.
+    # It reports NO findings — all EIGHT parameters are genuinely varied by the suite.
+    # ⛔ **r3 M3 — THE COMMENT ABOVE DESCRIBED ITS OWN DEFECT AND THEN COMMITTED IT.** It said "all
+    # six" and "re-derived after the module is frozen"; round 3 added a FIFTH function,
+    # `append_or_raise`, and did not re-derive, so `append_or_raise.line` and `append_or_raise.path`
+    # were missing — the two parameters of the fold's own headline fix.
+    # ⚠ **NOTHING CATCHES THIS, BY DESIGN, AND THAT IS THE DURABLE PART OF THE FINDING:** the check
+    # iterates `sorted(pinned - keys)`, so a parameter LEAVING is a finding and a parameter ARRIVING
+    # is not. The live guard was `rc=0` with a pin that under-described its file by two keys. No
+    # coverage was missing (`findings = []`, the suite varies `path` and `line` for both functions),
+    # so this was a derivation defect — but a pin that cannot notice a new parameter is a pin whose
+    # silence means nothing, which is the same one-directional asymmetry r2 M1 was about.
+    # RE-DERIVED by running this guard's own `analyse(src, "observer_log.py")` on the delivered
+    # module: 8 keys, `findings = []`, `pinned - keys` empty in both directions.
+    'observer_log.py': (
+        'append.line',
+        'append.path',
+        'append_or_raise.line',
+        'append_or_raise.path',
+        'col.v',
+        'record.fields',
+        'record.session',
+        'record.when',
+    ),
+    # ⟳ 2026-09-20: the closing-table guard, pinned in the commit that adds it — this guard
+    # refused it until it was, which is the third time in two days it has caught a new file
+    # arriving unmeasured. DERIVED by running `analyse()`, not transcribed. It reports NO
+    # findings: all six parameters are genuinely varied by the suite.
+    # ⟳ 2026-10-15, backlog #49. `read` is varied by two cases that differ ONLY in the injected
+    # reader at one identical citation — this guard refused the suite until they existed.
+    # ⟳ 2026-10-15 — 3 KEYS BECAME 23 when that guard's `violations` stopped taking diff text.
+    # ⟳⟳ 2026-10-16, backlog #291 — 23 BECOME 25, and FOUR ARE RETIRED WITH THEIR SUBJECTS:
+    # `added_lines.diff_text` and `violations.doc_lines` (the guard no longer parses a diff or
+    # indexes a document's lines), and `findings_for.fetch_file_diff` / `main.fetch_file_diff` (the
+    # per-file diff is gone; both images come from `git cat-file`). Six arrive with the new core:
+    # `added_citations.pre`/`.post`, `blob.ref_path`/`.root`, `findings_for.fetch_blob`,
+    # `main.fetch_blob`. ⚠ This guard REFUSED the stale `main.fetch_file_diff` exemption as DEAD in
+    # the same run, which is its own rule about exemptions working on its own population.
+    'check-doc-citations.py': (
+        'added_citations.post', 'added_citations.pre', 'blob.ref_path', 'blob.root',
+        'changed_files.base', 'changed_files.root', 'findings_for.base',
+        'findings_for.fetch_blob', 'findings_for.path', 'findings_for.read', 'findings_for.root',
+        'findings_for.source', 'findings_for.tracked', 'in_scope.path', 'main.argv',
+        'main.fetch_blob', 'main.fetch_changed', 'main.fetch_tracked', 'main.make_reader',
+        'main.root', 'tracked_files.root', 'violations.added', 'violations.path',
+        'violations.read', 'violations.tracked',),
+    'check-closing-table.py': (
+        'closing_acts_of.records',
+        'coalesce_injected.make',
+        'coalesce_injected.windows_in',
+        'command_segments.command',
+        'decide.acts',
+        'decide.final_text',
+        'final_text_of.texts',
+        'has_closing_table.text',
+        'mask_heredocs.command',
+        'mask_quotes.command',
+        'run_decide.payload',
+    ),
+    # ⟳ 2026-09-20: the merge-readiness checker, pinned in the commit that adds it —
+    # this guard refused it until it was, one day after doing the same to the feature
+    # hub's two scripts. DERIVED by running `analyse()`, not transcribed: the lesson
+    # recorded just above is that a written key set goes stale between measuring and
+    # pinning. `analyse()` reports NO findings here — every parameter is genuinely
+    # varied by the suite.
+    'check-merge-ready.py': (
+        'ci_conclusion.checks',
+        'pr_only_steps.workflow',
+        'verdict.results',
+    ),
+    # ⟳ 2026-09-19: the feature hub's two scripts, pinned in the commit that wires them into CI —
+    # this guard REFUSED both files until they were, which is the population half of the rule
+    # doing its job on files added the same day. `analyse()` reports NO findings for either: every
+    # parameter below is genuinely varied by the suite, not merely present in a signature.
+    # ⚠ `sev_glyphs.severity` is the reason this set was DERIVED rather than copied from the
+    # handover that measured it. That handover recorded six keys for `gen-features-page.py`,
+    # correctly, and then a review fix added a seventh function an hour later — so the written set
+    # was already stale when it was handed over, and pinning it would have red-ed this guard with
+    # a key set that disagreed with the file by exactly the parameter the fix existed to cover.
+    'check-features.py': (
+        'backlog_areas.text',
+        # ⟳ goal node tree Task 7: `check_cross.anchors_declared` left with the registry it read.
+        'check_cross.areas_in_use',
+        'check_cross.nodes',
+        'check_nodes.nodes',
+        'parse_features.text',
+    ),
+    'gen-features-page.py': (
+        'render.built_at',
+        'render.fragments',
+        'render.generated_at',
+        'render.nodes',
+        'render.notes',
+        'render.problems',
+        'sev_glyphs.severity',
+    ),
+    # ⟳ 2026-09-17: the python-pin guard, pinned in the commit that creates it — this guard
+    # REFUSED the file until it was. ⭐ And it earned its keep immediately: `analyse()` reported TWO
+    # unvaried parameters on the first draft (`job_blocks.text` passed one value twice,
+    # `verdict.exempt` omitted at all 13 call sites). Both were VARIED rather than exempted, which
+    # is backlog #137's round-4 lesson applied one day later, to its own author.
+    'check-python-pin.py': (
+        'declared_pins.text', 'job_blocks.text', 'job_names.text',
+        'running_version.version_info', 'unpinned_jobs.exempt', 'unpinned_jobs.workflows',
+        'verdict.exempt', 'verdict.in_ci', 'verdict.running', 'verdict.workflows',),
+    # ⟳ 2026-09-14: the review decision procedure's rules. Pinned in the commit that
+    # creates them — this guard REFUSED the file until it was, which is the population
+    # half of the rule doing its job. `analyse()` reports NO findings: every parameter
+    # below is genuinely varied by the suite, not merely present in a signature.
+    # NEW 2026-10-20 — the route-escalation promise. Pinned on arrival with ZERO findings:
+    # every parameter is varied by at least two call sites, including `main()`'s world,
+    # which is built inline per case because a helper's return is opaque to
+    # `check-main-drivable.py` and one wrapper is one call site to THIS guard.
+    # ⟳ 2026-10-20 r1 FOLD: `subjects_starved.added` and `.since` are GONE — the
+    # starvation rule was REDESIGNED, not patched. It asked which path ARRIVED; it now
+    # asks what the tree HELD before arming, so the parameters are `armed` and `before`.
+    # `derive_routes_tried`, `derive_outcome`, `group_by_unit`, `unit_key`,
+    # `parse_armed_at`, `tree_at` and `shallow_refusal` joined with it.
+    # ⟳ 2026-10-20 r2 FOLD: `derive_outcome.tally` -> `seen` and `subjects_starved.before`
+    # -> `before_rounds`, both RENAMED BY THE REDESIGN rather than dropped.
+    # `derive_outcome` stopped taking scope_tally's COUNTS and now takes a round SET
+    # (r2 YL7 — a count cannot answer a question about position); `subjects_starved`
+    # stopped taking a set of PATHS and now takes (subject, round) pairs (r2 YH2 — a path
+    # is not a stable identity). `component_rounds`, `rounds_in_paths`, `round_shapes`
+    # and `empty_listing_refusal` joined with them.
+    # ⟳ 2026-10-23: `t3_routes_collapsed.rows` is GONE WITH ITS FUNCTION — trigger 3 changed
+    # its question (route collapse -> a lost bet whose next route was never logged). Retired
+    # with its subject; `lost_bets`, `t3_lost_bet_not_escalated` and `t10_escalated_in_hindsight`
+    # join, each varied by two distinct inputs per branch. ⟳ r1 fold: t10 is renamed
+    # `t10_missed_escalation_acknowledged`, and `invalid_rows` (extracted from `main`) joins.
+    # ⟳ r3 fold: the in-log acknowledgment is REMOVED (thrashing), and every key that belonged
+    # to it goes WITH its subject — `acknowledgment_rejection`, `half_verdict`, `review_rounds`,
+    # `main.rounds` and the `rounds` parameter of the trigger-3 readers. t10 is renamed
+    # `t10_pre_trigger_lost_bet`; the readers take `pinned`, and `pinned_lost_bets` joins.
+    # ⟳ r5 fold: trigger 2's WARN half, `t11_ladder_exhausted_closed`, joins; so do
+    # `ladder_restarts` and `t12_ladder_restarted`, the owner's restart containment.
+    'check-decision-scheme.py': (
+        'component_rounds.rounds',
+        'derive_outcome.after_round',
+        'derive_outcome.seen',
+        'derive_outcome.subject',
+        'derive_outcome.unit',
+        'derive_routes_tried.prior',
+        'empty_listing_refusal.paths',
+        'empty_listing_refusal.sha',
+        'group_by_unit.rows',
+        'invalid_rows.rows',
+        'ladder_restarts.rows',
+        'lost_bets.rows',
+        'main.argv',
+        'main.baseline_path',
+        'main.corpus',
+        'main.log_path',
+        'main.starved',
+        'parse_armed_at.raw',
+        'pinned_lost_bets.baseline',
+        'read_log.path',
+        'rounds_in_paths.paths',
+        'rounds_in_paths.shapes',
+        'route_next.tried',
+        'route_sequence_error.tried',
+        'shallow_refusal.flag',
+        'subjects_starved.armed',
+        'subjects_starved.before_rounds',
+        'subjects_starved.docs',
+        't1_not_fed.rows',
+        't1_not_fed.subjects_since_arming',
+        't2_non_termination.rows',
+        't10_pre_trigger_lost_bet.pinned',
+        't10_pre_trigger_lost_bet.rows',
+        't11_ladder_exhausted_closed.rows',
+        't12_ladder_restarted.rows',
+        't3_lost_bet_not_escalated.pinned',
+        't3_lost_bet_not_escalated.rows',
+        't4_no_improvement.baseline_median',
+        't4_no_improvement.rows',
+        't5_ranker_miss.rows',
+        't6_denominator_moved.now',
+        't6_denominator_moved.pinned',
+        't6_denominator_moved.tol',
+        't7_sample_reached.floor',
+        't7_sample_reached.rows',
+        'tree_at.epoch',
+        'unit_key.row',
+        'validate_row.prior',
+        'validate_row.row',
+    ),
+    # ⟳ 2026-10-20 r1 FOLD: `rounds_for.base`, `.subject` and `.writers` are GONE, not
+    # unexamined — the halves-relocation they belonged to was removed by route SPLIT
+    # (backlog #320), so `rounds_for` is back to one parameter. Retired with their
+    # subject, which is the one permitted kind of fall. `scope_lead`/`scope_tally`/
+    # `scope_lead_lines` joined for the margin and abstention.
+    # dashboard-retire S3 Task 15: K8's scanner. Its cases drive `scan` through many worlds.
+    'check-retired-references.py': (
+        'scan.root',),
+    'check-review-decision.py': (
+        'converged.rounds',
+        'converged.scope',
+        'decide.rounds',
+        'decide.scope',
+        'decide.tree_reviewed',
+        'exit_code_for.decision',
+        'parse_header.text',
+        'review_scope.rounds',
+        'scope_for.is_prose',
+        'scope_for.paths',
+        'scope_lead.rounds',
+        'scope_lead_lines.lead',
+        'scope_tally.rounds',
+        'sequence_error.rounds',
+        'thrashing_component.rounds',
+    ),
+    # ⟳ 2026-09-13: the CI storage fixture's falsifier. Pinned in the commit that creates it —
+    # this guard REFUSED the file until it was, which is §21's population half doing its job.
+    'check-storage-independence.py': (
+        'gate_files.root',
+        'namespace_scopes.sql',
+        'problems.files',
+        'problems.root',
+        'storage_refs.src',
+    ),
+    'begin-plan.py': (
+        'cmd_begin.slug_raw', 'cmd_begin.step_args', 'cmd_pause.why',
+        'first_unticked.steps', 'normalise_slug.raw', 'parse_steps.plan_text',
+        'pp_count_drift.actual', 'pp_count_drift.doc', 'render_banner.index',
+        'render_banner.steps', 'render_plan.slug', 'render_plan.steps',
+        'render_plan.today', 'render_sentinel.now', 'render_sentinel.plan_rel',
+        'split_step.arg', 'tick.index', 'tick.plan_text',),
+    'brief-compose.py': (
+        'assert_theme_complete.also_read', 'assert_theme_complete.fragment_css',
+        'assert_theme_complete.live_control', 'chrome_for.content',
+        'chrome_for.generated_at', 'compose.content', 'compose.css',
+        'compose.generated_at', 'compose.markup', 'compose.script', 'compose.title',
+        'css_of.document', 'declared_vars.css', 'extract_tray.fragment_css',
+        'extract_tray.html', 'find_source.exclude', 'find_source.explicit',
+        'find_source.root', 'has_tray.html', 'light_palette_tokens.fragment_css',
+        'main.argv', 'referenced_vars.css', 'shim_dark_tokens.shim',
+        'vars_read_anywhere.css',),
+    'build-m4-schema.py': (
+        'apply_edits.s03', 'apply_edits.s04', 'assert_end_state.sql',
+        'strip_comments.sql',),
+    'check-anchors.py': (
+        'audit.cutoff', 'audit.docs', 'audit.floor', 'audit.roots_text', 'audit.subdirs',),
+    'check-anon-exposure.py': (
+        'derive_no_session_access.relations', 'derive_no_session_access.spec_text',
+        'evaluate.allow', 'evaluate.baseline', 'evaluate.funcs', 'evaluate.money',
+        'evaluate_m4.expect_roles', 'evaluate_m4.m4rel', 'evaluate_m4.no_access',
+        'evaluate_m4_functions.expect_roles', 'evaluate_m4_functions.m4fn',
+        'evaluate_m4_reads.expect_roles', 'evaluate_m4_reads.m4rel',
+        'evaluate_m4_reads.no_access', 'm4_functions.manifest_text',
+        'm4_relations.manifest_text', 'parse_rows.stdout', 'pg_bool.s',
+        'session_readable.spec_text',),
+    'check-arch-findings.py': (
+        'line_counts.line', 'line_counts.rx', 'line_counts.skip_comments',),
+    'check-backlog-closure.py': (
+        'closing_ids.subjects', 'findings.closes', 'findings.markers',
+        'row_markers.text',),
+    'check-banner-armed.py': (
+        'assistant_texts_since_last_user.lines', 'decide.armed', 'decide.edited',
+        'decide.steps', 'decide.texts', 'edited_paths_of.records',
+        'highest_banner.texts', 'is_judgable.window', 'judged_window.wins',
+        'log_line.detail', 'log_line.reason', 'log_line.session', 'log_line.when',
+        'records_since_last_user.lines', 'run_decide.payload', 'texts_of.records',
+        'windows.records',),
+    'check-catalog-coverage.py': (
+        'classify.column', 'classify.digested', 'digested_columns.sql',),
+    # ⟳ 2026-09-22 — 7 -> 15. The warn log's producers (`log_line`, `warn_reason`, `_col`)
+    # and the payload readers (`run_decide.payload`, `payload_from.stream`). ⚠ DERIVED by
+    # running `analyse()` over the file, NOT transcribed: r1 Medium 4 measured that the pin
+    # is compared in ONE direction (`pinned - keys`), so an ARRIVAL is silent at key level —
+    # coverage leaving the new code would go unnoticed exactly as it is caught for the old.
+    # ⟳ 2026-09-22 — 7 -> 17, RE-DERIVED AFTER THE CODE WAS FINAL (r2 Medium 1).
+    # ⛔ THE FIRST ATTEMPT WAS DERIVED AND STILL WRONG, which is the part worth keeping: it ran
+    # `analyse()` honestly, pinned 15, and THEN the same commit added `main(argv, stream)` — so
+    # the derived value went stale inside the commit whose message said it was derived rather
+    # than transcribed. Deriving is not a property of the method, it is a property of WHEN you
+    # run it. r2 proved the gap by construction: renaming `main` to `_main` left this guard
+    # GREEN while renaming `payload_from` turned it RED.
+    # ⚠ The pin is compared in ONE direction (`pinned - keys`), so an ARRIVAL is silent at key
+    # level — nothing would ever have told me.
+    'check-ci-watched.py': (
+        'decide.head_sha',
+        'decide.rows',
+        'decide.watching_sha',
+        'log_line.detail',
+        'log_line.reason',
+        'log_line.session',
+        'log_line.when',
+        'main.argv',
+        'main.stream',
+        'parse_sentinel.text',
+        'payload_from.stream',
+        'payload_from.wait',
+        'render_sentinel.sha',
+        'render_sentinel.when',
+        'run_decide.payload',
+        'unresolved_checks.rows',
+        'warn_reason.head_sha',
+        'warn_reason.watching_sha',
+    ),
+    # ⟳ dashboard-retire S2: R1's `verdict`, `added_entry_problems` and `added_reference_errors`
+    # are deleted with the entry ratchet, so their eight keys leave this table.
+    'check-ask-store.py': (
+        'decision_errors.category',
+        'decision_errors.plain', 'decisions.plain', 'exemption_reason.marker',
+        'exemption_reason.pr_body', 'fence_closes.open_run', 'fence_closes.rest',
+        'fence_closes.run', 'fenced_lines.text',),
+    'check-docs.py': (
+        'backlog_marker_errors.label', 'backlog_marker_errors.lines',
+        'backlog_marker_errors.ok_lines', 'backlog_shape_errors.label',
+        'backlog_shape_errors.lines',),
+    'check-explainer-delivery.py': (
+        'audit.page_skills', 'audit.shared_rel', 'audit.skills_dir',),
+    'check-fixture-variation.py': (
+        'analyse.exempt', 'analyse.path', 'analyse.source', 'dead_exemptions.sources',
+        'main.argv', 'population.root', 'population_drift.found',
+        'population_drift.pinned',),
+    'check-function-revokes.py': (
+        'audit.allow', 'audit.files', 'migrations.d',),
+    'check-gate-falsifiability.py': (
+        'find_gate_defects.current_release', 'find_gate_defects.known_scripts',
+        'find_gate_defects.path', 'find_gate_defects.sections', 'find_gate_defects.text',),
+    'check-group-claims.py': (
+        'claim_errors.all_nums', 'claim_errors.groups', 'claim_errors.open_nums',
+        'duplicate_errors.groups', 'load_rows.text',),
+    'check-guard-coverage.py': (
+        'evaluate.covered_by', 'evaluate.exempt', 'evaluate.guards', 'evaluate.labels',
+        'evaluate.live',),
+    'check-handoff-path.py': (
+        'check_file.path', 'check_text.text',),
+    'check-live-schema.py': (
+        'ambiguous.live', 'ambiguous.manifest', 'forbidden.live', 'load_accepted.path',
+        'owned_relations.manifest', 'residue.live', 'residue.manifest', 'residue.mode',
+        'split_residue.live', 'split_residue.manifest', 'unexpected.accepted',
+        'unexpected.live', 'unexpected.manifest', 'verdict.accepted', 'verdict.live',
+        'verdict.manifest', 'verdict.mode',),
+    'check-paid-caller-arrival.py': (
+        'report.migrations_dir', 'report.root', 'report.use_live',),
+    'check-plan-code.py': (
+        'count_drift.actual', 'count_drift.doc', 'diagnostic_tail.stderr',
+        'diagnostic_tail.stdout', 'diagnostic_tail.window', 'home_escapes.src',
+        'load_manifests.root', 'main.argv', 'mutate_delivered.progress',
+        'mutate_delivered.root', 'parse_fail_names.out', 'progress_line.done',
+        'progress_line.label', 'progress_line.total', 'run_mutations.d',
+        'run_mutations.known', 'run_mutations.muts', 'run_mutations.progress',
+        'run_suite.d', 'run_suite.name', 'run_suite_parts.d', 'run_suite_parts.name',
+        'stage_tree.dest', 'stage_tree.root', 'stderr_progress.done',
+        'stderr_progress.label', 'stderr_progress.total', 'tally_line.ok',
+        'tally_line.verdict',),
+    'check-plan-file-tags.py': (
+        'audit.root', 'coverage_shortfall.docs_root', 'coverage_shortfall.seen',
+        'main.argv',),
+    'check-plan-progress.py': (
+        'count_steps.plan_text', 'decide.plan_text', 'decide.prev_unticked',
+        'decide.sentinel_text', 'decide.stop_hook_active',
+        'next_pending_task.plan_text', 'parse_sentinel.text', 'strip_field.key',
+        'strip_field.text',),
+    'check-plan-task-order.py': (
+        'forward_refs.consumes', 'forward_refs.preexisting', 'forward_refs.produces',
+        'identifiers_in.line', 'parse_plan.text',),
+    'check-producer-enumeration.py': (
+        'bare_alias.expr', 'branches_in.expr', 'defining_expression.ident',
+        'defining_expression.line_no', 'defining_expression.path', 'find_table.lines',),
+    'check-ratchet-contract.py': (
+        'check_caller.caller_blob', 'check_caller.path', 'check_caller.text',
+        'check_contract.path', 'check_contract.text', 'discover_guards.script_paths',
+        'discover_ratchets.ci_yaml', 'discover_ratchets.script_texts',
+        'evaluate.caller_blob_for', 'evaluate.manifest_stems', 'evaluate.texts',),
+    'check-review-recorded.py': (
+        'guarded_changes.paths', 'review_added.paths', 'verdict.added',
+        'verdict.changed', 'verdict.pr_body', 'verdict.reason_of',),
+    'check-review-rounds.py': (
+        'audit.known', 'audit.reviews', 'has_gap_line.text', 'parse.name',
+        'read_verdicts.directory', 'verdict_problems.records',
+        'verdict_problems.review_names',),
+    'check-roadmap-consistency.py': (
+        'find_inconsistencies.sources',),
+    'check-selection-card.py': (
+        'card_problems.questions', 'payload_of.raw',),
+    'check-selftest-counts.py': (
+        'borrow_errors.mod', 'declares.count_drift', 'declares.src',
+        'population_errors.found', 'population_errors.pinned', 'printed_total.out',),
+    'check-sentinel-meanings.py': (
+        'evaluate.conjunction_ok', 'evaluate.live', 'evaluate.meanings',),
+    'check-storage-grant-pin.py': (
+        'digest.sql', 'extract_policy.text',),
+    'check-test-counts.py': (
+        'actual_counts.results', 'assert_describes_this_tree.config',
+        'assert_describes_this_tree.results', 'compare.actual', 'compare.documented',
+        'documented_counts.roadmap_text', 'load_results.path', 'test_sources.config',),
+    'check-theme-token-coverage.py': (
+        'audit.known_gap', 'audit.light', 'audit.shim', 'css_block_tokens.selector',
+        'css_block_tokens.text', 'shim_tokens.text',),
+    'check-vocabulary-collisions.py': (
+        'evaluate.allowed', 'evaluate.cols', 'evaluate.stems',),
+    # ⟳ 2026-09-23, backlog #176 — RE-DERIVED by running `analyse()` over the frozen source, not
+    # edited by hand, and it grew 28 -> 49. THREE pins left for cause and the guard named all three
+    # by refusing: `verdict_path.out_path`, `verdict_path.override` and `verdict_record.out_path`
+    # are gone because the review's identity stopped being derived from the scratch `--out` and is
+    # now SUPPLIED (`--review-id`). That is a subject deleted, not coverage quietly dropped — the
+    # distinction this dict exists to force someone to state. What arrived with it: the promotion
+    # (`promotion_path`, `promote`), the one overwrite policy (`overwrite_refusal`), the id's
+    # validation (`review_identity`), and the pure helpers this file already had cases for but had
+    # never pinned (`case_line`, `timeout_advice`, `unredirected`, `reviewed_state.repo_root`).
+    # ⚠ DERIVED BY RUNNING `analyse()`, not written by hand — this dict's own rule.
+    # Newly examined 2026-10-07: the file gained a `--self-test`, which is what puts it in
+    # this population at all. `usable_models` is the pure ordering rule split out of the
+    # cache read so it could be cased on a machine with no `~/.codex` — which CI is.
+    'codex-frontier-model.py': (
+        'refusal_message.data',
+        'usable_models.data',
+    ),
+    'codex-review.py': (
+        'case_line.got', 'case_line.name', 'case_line.ok', 'case_line.reason',
+        'case_line.want', 'classify.exit_code', 'classify.message', 'classify.min_chars',
+        'classify.out_path', 'classify.stdout', 'classify.timed_out',
+        'dir_snapshot.directory', 'intrusions.after', 'intrusions.before', 'intrusions.ours',
+        'overwrite_refusal.allow_overwrite', 'overwrite_refusal.exists',
+        'overwrite_refusal.path', 'overwrite_refusal.what', 'promote.allow_overwrite',
+        'promote.body', 'promote.dest', 'promotion_path.review_id', 'promotion_path.who',
+        'prompt_demands_a_file.text', 'quarantine.created', 'quarantine.dest',
+        'review_identity.review_id', 'reviewed_state.repo_root', 'timeout_advice.attempts',
+        'timeout_advice.timeout', 'unexpected_writes.after', 'unexpected_writes.before',
+        'unexpected_writes.written_by_us', 'unredirected.env', 'verdict_path.review_id',
+        'verdict_record.attempts', 'verdict_record.dirty', 'verdict_record.exit_code',
+        'verdict_record.gate_ran', 'verdict_record.head', 'verdict_record.intrusions_seen',
+        'verdict_record.model', 'verdict_record.prompt', 'verdict_record.reason',
+        'verdict_record.review_id', 'watched_dirs.out_path', 'write_verdict.path',
+        'write_verdict.record',),
+    'coverage_verdict.py': (
+        'not_measured_reason.cause', 'not_measured_reason.declared',
+        'not_measured_reason.entries',),
+    # ⟳ 2026-09-15, PR #295 — the `src_root_help` keys are pinned HERE, in the entry that
+    # WINS, and the reason is r5's High: they were first added as a SECOND `'explainer-serve.py'`
+    # key earlier in this literal. A duplicate key in a dict literal is not an error — the last
+    # one silently replaces the first — so all three pins were discarded at import, and the guard
+    # stayed green while the remedies for r1 H1 and r2 High were unprotected.
+    #
+    # ⚠ AND THE FIRST ATTEMPT PINNED NAMES THE REDESIGN HAD ALREADY DELETED — `env_value` and
+    # `repo`, copied from a comment written BEFORE r3 changed the signature to `(observed,
+    # pidfile)`. The guard refused immediately and said so by name, which is the pin working in
+    # the direction it is built for: `pinned - examined` is exactly "coverage left and nobody
+    # noticed". A pin copied from prose is a pin about the prose.
+    'explainer-serve.py': (
+        'explainers.root', 'format_question_entry.now', 'format_question_entry.payload',
+        'index_html.root', 'is_fragment.p', 'is_standing.p', 'latest_target.root',
+        'md_render.text', 'pid_alive.pid', 'question_text.payload', 'resolve_page.root',
+        'resolve_page.url_path', 'revision.p', 'safe_path.url_path',
+        'src_root_help.observed', 'src_root_help.pidfile',
+        'stale_verdict.built_ns', 'stale_verdict.newest_source_ns',),
+    'gen-backlog-page.py': (
+        'build.edited', 'build.generated_at', 'build.rows', 'build.sha', 'build.stamp',
+        'build.unread', 'bundle_options.rows', 'bundle_tags.raw',
+        'changes_from_versions.versions', 'contradiction_errors.rows', 'dep_rank.num',
+        'dependency_mermaid.by_num', 'dependency_svg.by_num', 'depends_errors.depends',
+        'depends_errors.open_nums', 'depends_errors.roots', 'drift_notes_for.rows',
+        'drift_notes_for.unread', 'is_delimiter.line', 'link_contrast_errors.minimum',
+        'link_contrast_errors.page', 'link_rule_drift.page', 'md.text', 'parse.lines',
+        'parse.unread', 'plain.text', 'report_run.rows', 'report_run.unread',
+        'report_unread.unread', 'row_ish.line', 'rows_of.text',
+        # ⛔ `undescribed.groups` and `undescribed.open_nums` REMOVED 2026-09-11, deliberately and
+        # with a reason, which is what this guard's message asks for. `undescribed()` is DELETED,
+        # not renamed and not made private: under backlog #90's adopted policy an open item that
+        # belongs to no group is normal rather than debt, so the question the function answered
+        # ("which open items has nobody described?") stopped being a question. Two keys retired
+        # WITH THEIR SUBJECT. `sanitise_groups` keeps both of its keys — it survived the change.
+        'sanitise_groups.groups', 'sanitise_groups.open_nums',
+        'unread_note.unread', 'waiting_on.size',
+        'word_diff.after', 'word_diff.before',),
+    'gen-goals-page.py': (
+        'parse_adr.text', 'parse_header.head_lines', 'parse_header.text',
+        'parse_milestones.text', 'parse_roots.text',),
+    'gen-m4-manifest.py': (
+        'derive.source', 'has_m4.catalog', 'has_m4.manifest', 'psql.db', 'psql.sql',),
+    'page_chrome.py': (
+        'assert_wired.page', 'assert_wired.where', 'chrome_bar.refresh',
+        'chrome_bar.slug', 'chrome_bar.when', 'contrast_ratio.bg', 'contrast_ratio.fg',
+        'has_control.page', 'missing_palettes.page', 'provenance.now', 'provenance.root',
+        'stamp.when',),
+    # ⟳ 2026-09-16 — `peer-sites.py` arrives pinned rather than as debt. Note `parse_hunks.diff`
+    # in this set: the RULE was split out of `changed_lines` because this very guard refused the
+    # welded version, so the pin records not just what is examined but that the split happened.
+    'peer-sites.py': (
+        'changed_lines.path', 'changed_lines.ref', 'containers.src',
+        'parse_hunks.diff', 'report.src', 'report.touched',),
+    # ⟳ backlog #470: + the key-link functions, re-derived by running `analyse()`.
+    # ⟳ review round 1: + `page_tokens`, `render_unlinked`, `use_rows`, re-derived.
+    # ⟳ 2026-12-09: + the document-Status grammar moved from check-goal-status.py (`parse_status`, `head_lines`).
+    'page_markup.py': (
+        'escape.s', 'head_lines.n', 'head_lines.text', 'key_link.key', 'key_link.kind', 'key_link.repo', 'key_segments.repo',
+        'key_segments.text', 'link_html.page', 'link_html.repo', 'link_keys.repo', 'link_keys.text',
+        'page_tokens.page', 'parse_status.text', 'render_unlinked.s', 'repo_from_remote.url', 'safe_href.url', 'scan.keys',
+        'scan.s', 'thread_id.key', 'trim_url_tail.url', 'use_repo.repo', 'use_rows.rows',),
+    'prior-art.py': (
+        'search.show_all', 'search.terms',),
+    'subject_status.py': (
+        'last_commit.path', 'runtime_references.tables', 'subject_banner.script',
+        'subject_banner.subject', 'subject_tables.subject',),
+    'verify-exclusion-reasons.py': (
+        'md5_payloads.sql',),
+}
+
+# ── EXEMPTIONS, EACH WITH ITS REASON ─────────────────────────────────────────────────────
+# `"<function>.<parameter>": "<why one value is right>"`. A parameter genuinely decided by one
+# value is not a defect; an UNWRITTEN one is. Prose here is the artefact that says the question
+# was asked and answered, which is what r4 L1 proved is needed.
+# ⛔ KEYED `file:function.parameter` — r8 H2. `KNOWN_UNVARIED` was keyed by file and this was
+# not, so an exemption written for one script silenced the same `function.parameter` in EVERY
+# script. r7 widened the population from 2 files to 48 and gave only one of the two ratchets a
+# file dimension; a brand-new script defining a function called `run_suite_parts` would have
+# inherited an excuse written about a different file entirely.
+EXEMPT: dict[str, str] = {
+    "check-page-types.py:main.argv": "main() has ONE call site in the suite, the `gate` helper; its callers vary argv (no flag, --base with base, origin/base, origin/absent and an empty string; --built with a whole directory, one lacking a page, one holding a wrong page, and none)",
+    "check-page-types.py:main.root": "main() has ONE call site in the suite, the `gate` helper; its callers hand it a fresh repository per case (the trees vary through `world`), a shallow clone, a directory that is no repository, and for the owned number a plain directory holding the tree and the backlog",
+    # 2026-12-06, backlog #847 round-1 fold (R1-L1): the byte-identity reference is page_fragment's own output.
+    "goal-tree.py:page_fragment.live": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.answers": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.answers_error": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.judge": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.nodes": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    "goal-tree.py:page_fragment.open_rows": "page_fragment has TWO suite call sites, both in backlog #847's round-1 cases, and both build the INDEPENDENT reference a write_page output is compared with, so each must pass exactly what that write_page call was given; every one of these parameters is varied at write_page's own call sites, which forward it to page_fragment unchanged",
+    # 2026-12-03, backlog #481 plan Tasks 1-2 (mutation early stop): suite_stop.py and check-plan-code.py's stop.
+    "suite_stop.py:declared_tail.doc": "declared_tail has ONE suite call site, case 29's `dt` helper, whose callers vary the doc (three declaration forms, and no declaration at all) and the count it is checked against; `dt.doc` is what the cases vary",
+    "suite_stop.py:stop_arg.argv": "stop_arg has ONE suite call site, case 30's `sa` helper, whose callers vary argv (no flag, the flag with a value, the flag with none) while sys.argv holds a DIFFERENT value, so a read of sys.argv goes red",
+    "suite_stop.py:tail.st": "tail is the closure declared_tail RETURNS; its one suite call site is inside `dt`, which builds a fresh state per call from the varied `ran` count (3 and 4), so the state it reads is varied",
+    "check-plan-code.py:control_parts.d": "control_parts' ONE direct suite call site is #481 case 3, which asks one question — does a control of an OPTED-IN target get a stop — so it needs one opted-in tree; every other control is driven end to end through run_mutations, whose cases vary the tree, the target name and the seeds",
+    "check-plan-code.py:control_parts.name": "control_parts' ONE direct suite call site is #481 case 3, which asks one question — does a control of an OPTED-IN target get a stop — so it needs one opted-in tree; every other control is driven end to end through run_mutations, whose cases vary the tree, the target name and the seeds",
+    "check-plan-code.py:control_parts.seeds": "control_parts' ONE direct suite call site is #481 case 3, which asks one question — does a control of an OPTED-IN target get a stop — so it needs one opted-in tree; every other control is driven end to end through run_mutations, whose cases vary the tree, the target name and the seeds",
+    "check-plan-code.py:control_parts.trees": "trees is read only when seeds are given (it is forwarded to seed_apply/seed_revert's callers); its ONE suite call site is #481 case 3, an UNSEEDED control asserting no stop is passed, where trees is unread; seeded controls are driven end to end through run_mutations, whose own trees argument the seeded cases vary",
+    "check-regen-features-hook.py:main.argv": "main() has ONE call site in the suite, case 1's drive of the whole suite; its only other argv is a usage error (rc 2) that reads no world. A second suite-driving call site would not recurse (only a run over the real hook nests, `if hook == _HOOK`), but it could only pass `--self-test` again: the argv decides nothing but whether the suite runs at all",
+    "check-regen-features-hook.py:main.hook": "main() has ONE call site, which hands it a constructed path that does not exist; the real hook is the default every run of the suite uses, and passing it from a case would drive the suite inside itself without end",
+    # 2026-11-30, explain wave 1 plan Task 1 (backlog #762): check-explain-wave1.py and check-shipping-sets.py's closure.
+    "check-explain-wave1.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (no flag, --require a, a,b, a,c, all, --only, an unknown id) and `run.argv` is examined and varied",
+    "check-explain-wave1.py:main.root": "main() has ONE call site, the `run` helper, which hands it a fresh copy of the fixture source tree each call; what main decides on is the targets' observations, varied through `run.targets`, and root only reaches the fetches, whose own cases vary the tree (src, src_today, registered, tracked)",
+    "check-explain-wave1.py:main.targets": "main() has ONE call site, the `run` helper, which forwards targets unchanged; `run.targets` is examined and varied (the fake MET / NOT MET / NOT RUN three, and the raising fetch)",
+    "check-explain-wave1.py:served.root": "served() has ONE direct suite call site, `_serve_get`, which serves the default root; the root a project uses (docs/explainers) is passed only by fetch_page_root, which target 16 runs end to end on the real tree under CI's --require, and `_env.root`, which builds it, is examined and varied (a root alone, a port alone, neither)",
+    "check-explain-wave1.py:served.tree": "served() has ONE direct suite call site, `_serve_get`; every fetch case starts it over a different tree (wave1_tree of src or src_today, registered or not, tracked_tree), and those fetches' own keys are examined and varied",
+    "check-shipping-sets.py:component_closure.m": "the closure cases share ONE fixture world and its map, whose edges are what each case reads; the start component is what the closure decides on and is varied (skill, run, opt), and the `--component-closure` CLI cases reach it through main over their own maps",
+    "check-shipping-sets.py:component_closure.root": "the closure cases share ONE fixture world `cw`; root only locates the files whose loads are read, and the start component, the varied input, decides the result; a second identical world would vary the path and nothing the closure decides on",
+    # backlog #631 (2026-11-27): explainer-serve.py — the server binds LOOPBACK only, and after_fork is driven through
+    # ONE helper, `_after_fork_with`, whose callers vary what the listener answers and what the parent owns.
+    "explainer-serve.py:listener_identity.host": "HOST is the module constant 127.0.0.1, the only address the server ever binds or probes; no caller passes another, and a second host would test a path that does not exist",
+    "explainer-serve.py:patient_identity.host": "HOST is the module constant 127.0.0.1, the only address the server ever binds or probes; patient_identity only forwards it to listener_identity, whose host is exempt for the same reason (backlog #861)",
+    "explainer-serve.py:port_busy.host": "HOST is the module constant 127.0.0.1, the only address the server ever binds or probes; no caller passes another",
+    # backlog #748 (2026-12-02): the signed stop is sent to the same loopback address the server binds.
+    "explainer-serve.py:request_stop.host": "HOST is the module constant 127.0.0.1, the only address the server ever binds or a signed stop is sent to; every caller (stop_by_record, --stop, the suite) passes it, and a second host would test a path that does not exist",
+    # backlog #888 Phase 6 (2026-12-09): reap_child's logic is driven on a model child through ONE helper, `_drive_reap`.
+    "explainer-serve.py:reap_child.pid": "reap_child has ONE suite call site, `_drive_reap`, whose callers vary the model child it is handed (one that ignores SIGTERM, one whose sleep raises, one whose waitpid raises after the reap, a plain one), so what each injected call does is varied; every model has its own pid and records a kill naming any other. The real defaults are driven by the X-H1 probe, in a child process this analysis does not read (backlog #888 Phase 6, the test seam)",
+    "explainer-serve.py:reap_child.kill": "reap_child has ONE suite call site, `_drive_reap`, whose callers vary the model child it is handed (one that ignores SIGTERM, one whose sleep raises, one whose waitpid raises after the reap, a plain one), so what each injected call does is varied; every model has its own pid and records a kill naming any other. The real defaults are driven by the X-H1 probe, in a child process this analysis does not read (backlog #888 Phase 6, the test seam)",
+    "explainer-serve.py:reap_child.waitpid": "reap_child has ONE suite call site, `_drive_reap`, whose callers vary the model child it is handed (one that ignores SIGTERM, one whose sleep raises, one whose waitpid raises after the reap, a plain one), so what each injected call does is varied; every model has its own pid and records a kill naming any other. The real defaults are driven by the X-H1 probe, in a child process this analysis does not read (backlog #888 Phase 6, the test seam)",
+    "explainer-serve.py:reap_child.sleep": "reap_child has ONE suite call site, `_drive_reap`, whose callers vary the model child it is handed (one that ignores SIGTERM, one whose sleep raises, one whose waitpid raises after the reap, a plain one), so what each injected call does is varied; every model has its own pid and records a kill naming any other. The real defaults are driven by the X-H1 probe, in a child process this analysis does not read (backlog #888 Phase 6, the test seam)",
+    "explainer-serve.py:after_fork.pid": "the pid must be a real child the parent can reap, so the helper always forks one; the callers vary the ANSWER's pid against it (the child's, 1, the test process's), and the manifest entry that drops the pid compare dies via the case naming it",
+    # backlog #750 (2026-11-27): check-idle-stop.py — `decide_why` is the reason-returning core; `decide` and `main` forward to it.
+    "check-idle-stop.py:decide_why.now": "driven through `decide()` and `main()`, which forward it unchanged; their call sites across the suite vary it (every D-series and END TO END case), and this one direct call reads the third element, the reason, which `decide` drops",
+    # backlog #625 (2026-11-13): ask_answerer.py — two PURE functions each driven by ONE table loop. This scan
+    # compares argument EXPRESSIONS, so a loop variable reads as one value; the ROWS vary.
+    # goal node tree Task 6 (2026-11-24): check-anchors.py — each case builds its OWN tree under `tmp`, bound to
+    # one name; this scan compares argument EXPRESSIONS, so a reassigned name reads as one value.
+    "check-anchors.py:anchored_slugs.docs": "every case binds a freshly built tree to `d` (a spec, a plan and an ADR naming one slug; an ADR with no header), and the two expected maps differ; guarded by the manifest entry that drops docs/adr from the directories read, which dies via the case naming it",
+    "check-anchors.py:read_tree.path": "one table loop of 4 files (missing, malformed, no node, a good tree), only the last readable; guarded by the manifest entry that reads a malformed tree as a vocabulary, which dies via the case naming it",
+    "ask_answerer.py:page_name.doc": "one table loop of 13 rows (a page, a slug, a query string, a path that leaves the folder, the state folder, a fragment, an encoded slash); guarded by the manifest entry that drops the containment test, which dies via the case naming it",
+    "ask_answerer.py:parse_reply.text": "one table loop of 6 rows (instruction, question, a KIND line in the wrong case, the label inside a sentence, an unknown kind, a KIND line alone); guarded by the manifest entry that reads every reply as a question, which dies via the case naming it",
+    # ⟳ comp-suite Task 9: the six `write_into_page` exemptions (backlog #851 r1) leave — comp-suite Task 8's
+    # direct --replaces calls of write_into_page vary every parameter, so each exemption guarded nothing.
+    # backlog #495 r1 (2026-11-11): check-plan-code.py's re-run snapshot is threaded through run_mutations' OWN
+    # recursion — every external caller passes None and run_mutations sets it to `rerun_snapshot()`'s result.
+    "check-plan-code.py:run_mutations.rerun_from": "an internal recursion parameter: every external call passes None and run_mutations replaces it with `rerun_snapshot(d, ...)` before any mutant runs; the snapshot's effect is varied by the FLAKY end-to-end cases (a suite writing state BESIDE itself must NOT become FLAKY — red when the re-run reuses the first run's tree) and `rerun_fresh`'s direct cases (a CANNOT RUN string, a real snapshot)",
+    # backlog #586 slice 1 (2026-11-10): strace-measure.py — its two entry points are driven through ONE helper each
+    # (`_read` for analyse_log, `_merge` for merge), which forward their arguments; the helpers' CALLERS vary them.
+    "strace-measure.py:analyse_log.samples": "driven through ONE helper, `_read`; its callers vary samples: an EMPTY store, which must gain the line credited to `who` (case `r2 X3`, red under both of review round 2's mutations: no insert, a wrong owner), and one already holding a key, which must keep its first owner",
+    "strace-measure.py:analyse_log.shapes": "driven through ONE helper, `_read`; its callers vary shapes (an empty store per case, and the store `_stores` reads back to check each shape's owner)",
+    "strace-measure.py:analyse_log.who": "driven through ONE helper, `_read`; its callers vary who (`case`, and `second.py`, whose lines must be credited to it and not to the store's earlier owner)",
+    "strace-measure.py:analyse_log.log": "a temp-file path written by `_read`; analyse_log decides on the file's CONTENT, which every case varies",
+    "strace-measure.py:merge.dirs": "driven through ONE helper, `_merge`; its callers vary dirs: one directory, and two directories each holding one shard, where BOTH targets and BOTH shards must be merged (cases `r2 X4`, red under review round 2's mutation that reads only the last directory)",
+    "strace-measure.py:merge.jobs": "driven through ONE helper, `_merge`; its callers vary jobs (None, and a `gh run view --json jobs` view with a job that has no completedAt)",
+    "strace-measure.py:merge.out": "a temp-file path `_merge` reads back; merge writes the same document wherever it goes",
+    # backlog #397 (2026-11-09): ci-durations.py — temp-file paths, and the three entry points driven through ONE
+    # helper each (`rec`, `rep`, `cli`), so their parameters have one call site; the helpers' CALLERS vary them.
+    # ⟳ r1 fold: `fetch.*` and `append_log.path` exemptions deleted (now varied at direct call sites); the wrong
+    # `main.argv` reason ("the record path needs the network") deleted — main takes an injected gh (R1-F6).
+    "ci-durations.py:read_log.path": "a temp-file path; read_log decides on the file's content, which parse_log's own cases vary",
+    "ci-durations.py:record_main.budget_s": "driven through ONE helper, `rec`, which forwards **kw; its callers vary budget_s (the default, 35 with a fake clock, and -1)",
+    "ci-durations.py:record_main.clock": "driven through ONE helper, `rec`, which forwards **kw; its callers vary clock (time.monotonic, and a fake clock that advances 10 s per gh call)",
+    "ci-durations.py:main.gh": "driven through ONE helper, `cli`; its callers vary gh (a broken gh on the --report paths, and a fake gh whose PR is already logged on the record + report paths)",
+    "ci-durations.py:main.argv": "driven through ONE helper, `cli`; its callers vary argv (--report with --week 2026-W45, with --week 2025-W53, without --week; and the default record + report, with and without --budget-s -1, over two logs)",
+    "ci-durations.py:main.today": "driven through ONE helper, `cli`; its callers vary today (2026-11-10, and a non-date that must crash into rc 2)",
+    # backlog #534 (2026-11-06): batch-ci.py's main() runs against ONE fixture clone — every repository, PR and run
+    # it acts on lives inside that clone and its fake gh, and those ARE varied (five batches, eight PRs, three runs).
+    "batch-ci.py:main.root": "main() is driven against ONE fixture clone: building a second clone would vary the path and nothing main decides on; what it decides on (the batches, PRs, runs and trees inside that clone and the fake gh) is varied across the e2e's calls",
+    # batch-ci r1 fold: the direct calls added for R1-F7 run over that same one clone, and the union fixture's one repo.
+    "batch-ci.py:members_of.root": "members_of() is called against the ONE fixture clone, like main(); what it decides on is the TIP, varied (a batch with members, and master with none)",
+    "batch-ci.py:members_of.run": "the e2e's ONE runner, real git over the fixture clone; a second runner would vary nothing members_of decides on, which is the tip's history",
+    "batch-ci.py:merge_into.run": "merge_into() is driven through ONE helper (`merged`) in the union fixture, whose runner is real git; what it decides on is the two sides' CONTENT, varied across five real merges (and through plan/land in the main e2e)",
+    # backlog #933 (2026-12-11): the self-test now calls `_refresh` directly, so `land`'s two closures are reached through
     # `_refresh`'s parameters. One call site each: no added case could vary the EXPRESSION, only the value it holds.
     "batch-ci.py:renew.n": "`_refresh` calls them through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see; the PR number it carries is each member's own, varied by the e2e's land runs over several members (the #933 case passes None for both, since it stops before either is called)",
     "batch-ci.py:bind.head_branch": "`_refresh` calls them through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see; the head branch comes from the PR view `v`, varied across the e2e's members",

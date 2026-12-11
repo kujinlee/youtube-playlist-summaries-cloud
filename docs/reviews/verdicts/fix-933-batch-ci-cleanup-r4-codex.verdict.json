@@ -1,0 +1,31 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2592 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-11T11:24:15Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d5940ac879eeb96189b06c44f6717a86925674fa",
+  "intrusions": [
+    "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/r4-codex/run.log: OVERWRITTEN during the run (writer unattributed)"
+  ],
+  "loosening_answers": {
+    "4910f4f18e21": "not a loosening",
+    "4c467a5f407d": "finding",
+    "7082d8adacb2": "not a loosening",
+    "ab9b9f8b4cb2": "finding",
+    "d50653ab2001": "not a loosening",
+    "d6cb52dd704d": "not a loosening",
+    "e010913f2cd3": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-933-r4.txt",
+  "reason": "2592 chars",
+  "refused": false,
+  "review": "fix-933-batch-ci-cleanup-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-11T11:21:57Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-933-batch-ci-cleanup"
+}
