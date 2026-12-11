@@ -1611,8 +1611,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        _release_at_exit(run, root, out, i)         # what it reserved goes now",
-        "        pass"
+        "        _release_at_exit(run, root, out, i)         # what it reserved goes now; a raise is said (backlog #933 CL3-L4)\n",
+        "        pass\n"
       ]
     ],
     "expect": [
@@ -2018,7 +2018,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            _drop_worktree(run, root, wt)\n        except Exception:",
+        "            _drop_worktree(run, root, wt, reraise=True)\n        except Exception:",
         "            pass\n        except Exception:"
       ]
     ],

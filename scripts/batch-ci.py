@@ -936,19 +936,21 @@ def _worktree(run, root, *args) -> Path:
         _git(run, root, "worktree", "add", "-q", *args[:-1], str(wt), args[-1])
     except BaseException as failed:                 # X1-L1: git can fail, or be interrupted, with the worktree registered
         try:
-            _drop_worktree(run, root, wt)
-        except Exception:                           # the add's own failure is the one raised
+            _drop_worktree(run, root, wt, reraise=True)
+        except Exception:                           # the clean-up's error was said; the add's own failure is raised
             raise failed
         raise
     return wt
 
 
-def _drop_worktree(run, root, wt: Path, out=None) -> None:
+def _drop_worktree(run, root, wt: Path, out=None, reraise: bool = False) -> None:
     """Remove the worktree and its temporary parent. `--force` is given twice, for one still locked by an interrupted
     `add`. Git is asked FIRST (backlog #933, CL3-L1): it drops the entry even when something in the folder cannot be
     deleted. Only if it refuses — a half-made worktree whose folder has no `.git` — does the folder go, and git is asked
     again. An Exception RAISED here is said in one line (`out`, else stderr) and goes no further (CL3-L3), as
     `_release_at_exit` does: a failure already on its way out stands, and so does the result of a run that had none.
+    `reraise` (r1 CL1-F2): the error is said AND raised, for a caller that must know the clean-up failed and itself
+    keeps its first failure standing (`_worktree` after a failed `add`).
     ⚠ BOUND: an `add` killed before git wrote where the worktree is leaves an entry no git command lists; an entry a
     raising clean-up leaves goes at the next `git worktree prune`."""
     remove = ["git", "worktree", "remove", "--force", "--force", str(wt)]
@@ -959,6 +961,8 @@ def _drop_worktree(run, root, wt: Path, out=None) -> None:
     except Exception as exc:
         (out or _stderr)(f"⚠ batch-ci: removing the temporary worktree {wt} raised {type(exc).__name__}: "
                          f"{' '.join(str(exc).split())}. `git worktree prune` drops what is left of it.")
+        if reraise:
+            raise
     finally:
         shutil.rmtree(wt.parent, ignore_errors=True)
 
@@ -2309,9 +2313,6 @@ def _e2e_body(case, td: Path) -> None:
         if hooks.get("release_crash_once") and cmd[2] == "--release":
             hooks.pop("release_crash_once")         # backlog #933 (4): only the FIRST release raises
             raise OSError("the gate vanished (a fake first-release crash)")
-        if hooks.get("release_crash_once") and cmd[2] == "--release":
-            hooks.pop("release_crash_once")         # backlog #933 (4): only the FIRST release raises
-            raise OSError("the gate vanished (a fake first-release crash)")
         if gate["real"] is not None:
             return gate["real"](cmd)
         if cmd[2] != "--ask":
@@ -2349,11 +2350,6 @@ def _e2e_body(case, td: Path) -> None:
             raise hooks["push_crash"]               # R3-CL-L1: an error that is NOT CannotRun, or a Ctrl-C
         if hooks.get("push_fails") and cmd[:2] == ["git", "push"]:
             return subprocess.CompletedProcess(cmd, 1, "", "fatal: the remote hung up (a fake push failure)")
-        if hooks.get("write_tree_fails") and cmd[:2] == ["git", "write-tree"]:
-            hooks["remove_crash"] = True            # backlog #933 (3): the clean-up that follows raises
-            return subprocess.CompletedProcess(cmd, 1, "", "THE-REAL-FAILURE")
-        if hooks.get("remove_crash") and cmd[1:3] == ["worktree", "remove"]:
-            raise OSError("CLEANUP-ERROR\n(a fake clean-up crash)")
         if hooks.get("write_tree_fails") and cmd[:2] == ["git", "write-tree"]:
             hooks["remove_crash"] = True            # backlog #933 (3): the clean-up that follows raises
             return subprocess.CompletedProcess(cmd, 1, "", "THE-REAL-FAILURE")
