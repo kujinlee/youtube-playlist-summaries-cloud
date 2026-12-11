@@ -43,7 +43,7 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "BARE = re.compile(r\"(?<![\\w/#])#(\\d{1,4})\\b\")\n",
+        "BARE = re.compile(r\"(?:(?<![\\w/#])|(?<=(?<![\\w#])#\\d/)|(?<=(?<![\\w#])#\\d\\d/)|(?<=(?<![\\w#])#\\d{3}/)\"\n                  r\"|(?<=(?<![\\w#])#\\d{4}/))#(\\d{1,4})\\b\")\n",
         "BARE = re.compile(r\"#(\\d{1,4})\\b\")\n"
       ]
     ],
@@ -319,5 +319,49 @@
       ]
     ],
     "expect": "⭐ another .html under .agents/skills/ carrying `See #762` is still judged (S6 r1)"
+  },
+  {
+    "name": "backlog #943: the slash-list alternative goes (the pre-#943 pattern), so the second key of `#201/#202` is never read",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "|(?<=(?<![\\w#])#\\d/)|(?<=(?<![\\w#])#\\d\\d/)|(?<=(?<![\\w#])#\\d{3}/)\"\n                  r\"|(?<=(?<![\\w#])#\\d{4}/))#",
+        ")#"
+      ]
+    ],
+    "expect": "#943: every key of a slash-joined list is read, and a fragment after a path is not"
+  },
+  {
+    "name": "backlog #943: `/` leaves the first alternative, so a fragment straight after a path separator (`docs/page/#12`) is read as a key -- the shape the `/` was there for, which no case pinned before",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "BARE = re.compile(r\"(?:(?<![\\w/#])|",
+        "BARE = re.compile(r\"(?:(?<![\\w#])|"
+      ]
+    ],
+    "expect": "#943: every key of a slash-joined list is read, and a fragment after a path is not"
+  },
+  {
+    "name": "backlog #943: a list's head may not follow `/`, so the third key of `#5/#67/#890` is lost",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "|(?<=(?<![\\w#])#\\d\\d/)|",
+        "|(?<=(?<![\\w/#])#\\d\\d/)|"
+      ]
+    ],
+    "expect": "#943: every key of a slash-joined list is read, and a fragment after a path is not"
+  },
+  {
+    "name": "backlog #943: the qualifier is looked for before the key itself, not before its list, so `backlog #201/#202` fires on `#202`",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "            head = chain_head(body, m.start())\n",
+        "            head = m.start()\n"
+      ]
+    ],
+    "expect": "#943: a qualifier before a list qualifies EVERY key of it, and a bare list fires once per key"
   }
 ]

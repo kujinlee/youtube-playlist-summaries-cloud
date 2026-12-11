@@ -103,5 +103,16 @@
     "expect": [
       "⭐ r3 C4: a transcript_path that is not a regular file — a FIFO, a directory, /dev/zero — is refused through --decide BY NAME, never read as empty and refused for something else"
     ]
+  },
+  {
+    "name": "backlog #943: the qualifier is looked for before the key itself, not before its list, so `backlog #321/#323` warns on `#323`",
+    "file": "scripts/check-transcript-references.py",
+    "edits": [
+      [
+        "            head = crn.chain_head(line, m.start())",
+        "            head = m.start()"
+      ]
+    ],
+    "expect": "backlog #943: every key of a slash-joined list is read, and a qualifier before the list covers each"
   }
 ]

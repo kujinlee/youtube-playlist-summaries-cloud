@@ -39,7 +39,8 @@ So the list decides only how far a QUALIFIER and a backtick span reach. A tag mi
 kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font>`); it never hides a key.
   ⚠ BOUND, toward a report: a `#N` a tag separates from a word, slash or `#` is reported (`v1<b>#2</b>`), and
   a lone `#` directly followed, with no whitespace, by an element that starts with digits is read as one key
-  (`<th>#</th><th>12</th>`). Neither shape is in the 44 fragments (the count is 1125 before and after).
+  (`<th>#</th><th>12</th>`). Neither shape is in the 44 fragments (the count was 1125 before and after that
+  change; 1128 since backlog #943, which reads every key of a slash-joined list).
   ⚠ BOUND, toward a miss: an `INLINE` element the page's CSS displays as a block still carries a qualifier or
   a backtick across (`<span>next task</span> <span>#4</span>` is `task #4`, as the same words in plain text
   are), and a tag NOT in `INLINE` inside a backtick span splits the span, which can change which side of a
@@ -48,6 +49,8 @@ kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font
 WHAT COUNTS AS A KEY (each reported once, with its file and line):
   * `backlog #N` and `PR #N` / `pull request #N` -- the qualifier names a namespace a page can link to;
   * a bare `#N` -- no qualifier at all, which is the reference-namespace rule's own violation.
+Every key of a slash-joined list counts (`backlog #201/#202` is two backlog keys): the qualifier written once
+before a list names each key of it (backlog #943, the shared `chain_head`).
 A `#N` another qualifier names (`Phase 6 #1`, `round #2`, `task #4`) is an ordinal or a namespace with no
 page, and is not reported.
 
