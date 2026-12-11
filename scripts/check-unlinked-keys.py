@@ -26,7 +26,7 @@ ONE STRING PER BLOCK (r1). The rule is run over the joined visible text of ONE b
 the fragment's top level between them. So a key split across inline elements (`backlog <b>#</b>123`) is
 read as the reader sees it, a backtick span is judged over the whole block, and a qualifier never reaches
 across a block boundary: a word ending the previous cell, item or paragraph does not qualify the key that
-starts the next one. Each SVG label (`text`, `tspan`) and form label ends a block too (r2 R2-M1).
+starts the next one. Each SVG label (`text`) and form label ends a block too (r2 R2-M1); a `tspan` styles part of one label, so it does not (r3 R3-H1).
 BOUND: inline elements are joined with nothing between them, so two adjacent pills with no space
 (`<span>open</span><span>#12</span>`) read as `open#12` and the key is not reported; a space between them
 would break `backlog <b>#</b>123`. None of the 44 fragments has that shape today.
@@ -87,7 +87,7 @@ BLOCK = frozenset({
     "ul", "ol", "dl", "table", "thead", "tbody", "tfoot", "caption", "section", "article", "header", "footer",
     "nav", "main", "aside", "figure", "figcaption", "details", "summary", "hr", "body", "html", "head",
     # r2 R2-M1: each SVG label and form label is read as its own line, so two are never glued into `open#12`.
-    "svg", "g", "text", "tspan", "foreignobject", "label", "button", "legend", "fieldset", "option",
+    "svg", "g", "text", "foreignobject", "label", "button", "legend", "fieldset", "option",
 })
 
 
@@ -342,6 +342,9 @@ def _self_test_body() -> int:
           labels("<svg><text>Review</text><text><tspan>#8</tspan></text></svg>"),
           labels("<label>open</label><label>#3</label>")),
          (["line 1: #12"], ["line 1: #8"], ["line 1: #3"]))
+    case("R3-H1: a tspan styles part of ONE label, so a key split across it is reported",
+         (labels("<svg><text>backlog #<tspan>123</tspan></text></svg>"), labels("<svg><text>#<tspan>9</tspan></text></svg>")),
+         (["line 1: backlog #123"], ["line 1: #9"]))
     case("a key split with its digits linked is not reported",
          (labels('<p>#<a href="x">12</a></p>'), labels('<p>#<b>12</b></p>')), ([], ["line 1: #12"]))
     case("a key whose qualifier is in an earlier node of the same block reports the key's own line",

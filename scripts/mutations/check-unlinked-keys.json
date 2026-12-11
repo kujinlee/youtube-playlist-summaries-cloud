@@ -202,10 +202,21 @@
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "    \"svg\", \"g\", \"text\", \"tspan\", \"foreignobject\", \"label\", \"button\", \"legend\", \"fieldset\", \"option\",\n",
+        "    \"svg\", \"g\", \"text\", \"foreignobject\", \"label\", \"button\", \"legend\", \"fieldset\", \"option\",\n",
         ""
       ]
     ],
     "expect": "R2-M1: two SVG labels or form labels are never glued, so a key after a word is reported"
+  },
+  {
+    "name": "a tspan ends a block",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "\"text\", \"foreignobject\"",
+        "\"text\", \"tspan\", \"foreignobject\""
+      ]
+    ],
+    "expect": "R3-H1: a tspan styles part of ONE label, so a key split across it is reported"
   }
 ]
