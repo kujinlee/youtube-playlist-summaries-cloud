@@ -11,9 +11,16 @@
 #
 #     bash .claude/hooks/regen-pages.sh --self-test     # runs scripts/regen-pages.py --self-test
 #
-# NEVER BLOCKS, NEVER FAILS THE TOOL CALL: exit 0 unconditionally (as the retired dashboard hook did). Each
-# generator has its own timeout and one failing never stops the others; every page NOT rebuilt is
-# named in the output. ⚠ So this hook's exit code carries NO information.
+# NEVER BLOCKS, NEVER FAILS THE TOOL CALL (PostToolUse and PostToolUseFailure run after it). Each generator
+# has its own timeout and one failing never stops the others; every page NOT rebuilt is named in the output.
+# ⟳ backlog #493: the exit code now carries information — 0 when every page rebuilt (or none was due, silent
+# unless the runner spoke), 2 when any did not, with the whole report on stderr.
+# ⟳ backlog #493: A FAILURE EXITS 2 WITH ITS MESSAGE ON STDERR. Before, it printed "NOT regenerated … STALE" on
+# stdout and exited 0 — and PostToolUse stdout at exit 0 reaches nobody (measured 2026-09-11, the GROUPS refusal:
+# docs/memory/a-gates-channel-can-be-weaker-than-the-gate.md). Claude Code's hook reference, PostToolUse at exit 2:
+# "Shows stderr to Claude; the tool already ran" — so it reaches the model and still cannot fail the tool call.
+# The page itself says so too: regen-pages.py leaves `<page>.html.regen-failed` beside it, and the server's
+# `/_stale` banner reads it. Success stays silent on stderr and exits 0.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,5 +29,14 @@ if [ "${1:-}" = "--self-test" ]; then
   exec python3 "$REPO/scripts/regen-pages.py" --self-test
 fi
 
-python3 "$REPO/scripts/regen-pages.py" --hook || echo "⚠  regen-pages.py exited $? — generated pages may be STALE"
+OUT=$(python3 "$REPO/scripts/regen-pages.py" --hook 2>&1)
+RC=$?
+if [ "$RC" -ne 0 ]; then
+  {
+    [ -n "$OUT" ] && printf '%s\n' "$OUT"
+    echo "⚠  regen-pages.py exited $RC — generated pages NOT rebuilt are STALE (each carries a banner)."
+  } >&2
+  exit 2
+fi
+[ -n "$OUT" ] && printf '%s\n' "$OUT"
 exit 0

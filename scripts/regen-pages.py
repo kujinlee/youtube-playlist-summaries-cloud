@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 133 cases
+    python3 scripts/regen-pages.py --self-test             # 139 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -29,8 +29,11 @@ added there is rebuilt on merge without touching this file. After an edit of `do
 the goal tree is rebuilt. The goals page reads that file too (its owner requests), and is NOT rebuilt on the edit:
 its `/_stale` banner (PAGE_SOURCES) marks it behind until the next merge rebuilds every page.
 
-⛔ ADVISORY AND BOUNDED. `--hook` exits 0 whatever happens: a page that failed to rebuild is stale, not a
-reason to fail the merge that already happened. Each generator runs in its own process with its own
+⛔ ADVISORY AND BOUNDED. A page that failed to rebuild is stale, not a reason to fail the merge that already happened
+— and a PostToolUse hook cannot fail it anyway. ⟳ backlog #493: `--hook` now exits like `--all` (below), and
+`.claude/hooks/regen-pages.sh` turns a non-zero into exit 2 with the report on stderr, the one PostToolUse channel
+Claude Code shows the model. Every page NOT rebuilt also gets `<page>.html.regen-failed` beside it (`mark_pages`),
+which the server's `/_stale` reads to put a banner on the stale page; a page that rebuilt has its marker removed. Each generator runs in its own process with its own
 timeout (TIMEOUT s); they run concurrently, and one that fails, hangs or crashes never stops the others.
 Every failure is NAMED in the report with its exit code — a timeout says it timed out — so the reader is
 told which page is behind instead of reading silence as success.
@@ -98,8 +101,8 @@ commit; this runner's report and `--page` add `built from origin/master <sha>`.
 ⛔ CANNOT RUN IS LOUD AND NEVER FALLS BACK: when the fetch, the clone, the read-back or the lock fails,
 NO generator runs, the reason is printed as `CANNOT RUN`, and the served pages are left as they were.
 
-EXIT CODES: `--hook` is always 0. `--all` is 0 when every page rebuilt, 1 when any did not, 2 when the
-fresh tree could not be produced. `--page` is the generator's own exit code, or 2 (CANNOT RUN / unknown).
+EXIT CODES: `--all` and `--hook` (backlog #493) are 0 when every page rebuilt (or none was due), 1 when any did not,
+2 when the fresh tree could not be produced. `--page` is the generator's own exit code, or 2 (CANNOT RUN / unknown).
 """
 from __future__ import annotations
 
@@ -575,6 +578,27 @@ def report(results: list[dict], wall: float, sha: str = "") -> list[str]:
     return out
 
 
+def mark_pages(results: list[dict], served: pathlib.Path | None = None) -> list[str]:
+    """backlog #493: leave the server's failed-rebuild marker beside every page that was NOT rebuilt, and remove it
+    beside every page that was, so `/_stale` raises a banner on the stale page itself without the failing generator
+    running again. `served` is the server's ROOT (where every generator's DEFAULT_OUT writes) unless a caller names
+    one. NEVER RAISES: a marker that cannot be written or removed is RETURNED as a ⚠ line for the caller to print."""
+    root = _server().ROOT if served is None else served
+    said = []
+    for r in results:
+        mark = _server().failed_marker(root / f"{r['page']}.html")
+        try:
+            if r["rc"] == 0:
+                mark.unlink(missing_ok=True)
+            else:
+                mark.write_text(f"exit {r['rc']}: " + " ".join(str(r.get("tail", "")).split())[-200:] + "\n",
+                                encoding="utf-8")
+        except OSError as exc:
+            said.append(f"⚠  the failed-rebuild marker {mark} could not be updated ({exc}) — "
+                        f"the page's STALE banner may be wrong")
+    return said
+
+
 def after_edit_line(page: str, sha: str) -> str:
     """PURE. What an EDIT hook prints after `--page` rebuilt its page (review r1 C2): the page shows master,
     not the edit that fired the hook — said in the success line itself, never implied by "regenerated"."""
@@ -588,7 +612,7 @@ def cannot_run_line(exc: Exception) -> str:
 
 
 def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, tree_for=fresh,
-         serve_line=serve_copy_line) -> int:
+         serve_line=serve_copy_line, served: pathlib.Path | None = None) -> int:
     ap = argparse.ArgumentParser(description="Rebuild every generated page (owner decision D3).")
     ap.add_argument("--hook", action="store_true", help="read a PostToolUse payload on stdin")
     ap.add_argument("--all", action="store_true", help="rebuild every page now")
@@ -599,7 +623,11 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
     a = ap.parse_args(sys.argv[1:] if argv is None else argv)
     if a.self_test:
         return _self_test()
-    loud = a.all or a.page is not None                # a command, not a hook: its exit code means something
+    # ⟳ backlog #493: `--hook` is loud too. Its exit code used to be 0 whatever happened, so the shell hook could not
+    # tell a failure from a success and printed it on PostToolUse stdout at exit 0 — a channel that reaches nobody.
+    # Now the runner says what happened, and `.claude/hooks/regen-pages.sh` turns a non-zero into exit 2 + stderr,
+    # which Claude Code shows the model and which never fails the (already finished) tool call.
+    loud = a.all or a.hook or a.page is not None
     try:
         _bind_server()                                # after parsing, so `--help` and a bad flag never load it
     except _Stopped:                                  # a stop signal during the load is a stop, not a failed load
@@ -633,7 +661,11 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
                 results = regen(names, table, run, tree=tree)
         except CannotRun as exc:
             print(cannot_run_line(exc))
+            for line in mark_pages([{"page": n, "rc": 2, "tail": f"CANNOT RUN: {exc}"} for n in names], served):
+                print(line)
             return 2 if loud else 0
+        for line in mark_pages(results, served):
+            print(line)
         if copy_said:
             print(copy_said)
         if a.page is not None:
@@ -644,7 +676,7 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
                   f"⚠  {a.page} NOT rebuilt (exit {results[0]['rc']}) from {REMOTE}/{BRANCH} {sha[:12]}")
             return results[0]["rc"]
         print("\n".join(report(results, time.monotonic() - t0, sha)))
-        if a.all and any(r["rc"] != 0 for r in results):
+        if (a.all or a.hook) and any(r["rc"] != 0 for r in results):
             return 1
     except Exception as exc:                          # noqa: BLE001 - advisory: say it, never fail the call
         print(f"⚠  pages NOT rebuilt — regen-pages.py could not run ({type(exc).__name__}: {exc}). "
@@ -852,14 +884,18 @@ def _self_test_cases() -> int:
     def fake_tree():
         yield pathlib.Path("/fresh/t"), _SHA
 
-    def drive(argv, stdin_text, run=fake, pages=table, tree_for=fake_tree):
+    # backlog #493: every drive names a served directory of its own, so a failed-rebuild marker never lands beside
+    # a real page — `main` writes one for each page that was not rebuilt.
+    served_dir = pathlib.Path(tempfile.mkdtemp(prefix="regen-served-"))
+
+    def drive(argv, stdin_text, run=fake, pages=table, tree_for=fake_tree, served=served_dir):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = main(argv, stdin=io.StringIO(stdin_text), run=run, pages=pages, tree_for=tree_for)
+            rc = main(argv, stdin=io.StringIO(stdin_text), run=run, pages=pages, tree_for=tree_for, served=served)
         return rc, buf.getvalue()
     rc, said = drive(["--hook"], json.dumps(bash("gh pr merge 9")))
-    case("⛔ --hook exits 0 even when every generator failed, and the report reaches stdout",
-         (rc, "NOT rebuilt" in said), (0, True))
+    case("⛔ backlog #493: --hook exits 1 when a generator failed (it used to be 0), and the report reaches stdout",
+         (rc, "NOT rebuilt" in said), (1, True))
     case("--hook on an unrelated command is silent and launches nothing",
          drive(["--hook"], json.dumps(bash("ls")), run=lambda s, t, w: 1 / 0), (0, ""))
     case("⛔ --hook on garbage stdin exits 0 and launches nothing",
@@ -872,8 +908,8 @@ def _self_test_cases() -> int:
         def __iter__(self):
             raise RuntimeError("table unreadable")
     rc, said = drive(["--hook"], json.dumps(bash("gh pr merge 9")), pages=Broken(a="a.py"))
-    case("⛔ --hook that cannot run at all still exits 0, and SAYS the pages may be stale",
-         (rc, "may be STALE" in said), (0, True))
+    case("⛔ backlog #493: --hook that cannot run at all exits 1 (it used to be 0), and SAYS the pages may be stale",
+         (rc, "may be STALE" in said), (1, True))
     case("--all exits 1 when a page did not rebuild (it is a command, not a hook)",
          drive(["--all"], "", pages={"backlog-table": "gen-backlog-page.py"})[0], 1)
     with contextlib.redirect_stdout(io.StringIO()) as _quiet:
@@ -881,6 +917,67 @@ def _self_test_cases() -> int:
                      tree_for=fake_tree)
     case("--all exits 0 when every page rebuilt, and reports it",
          (rc_ok, _quiet.getvalue().startswith("↻ pages rebuilt: 1 of 1")), (0, True))
+
+    # ── backlog #493: a failed rebuild is MARKED beside its page, and the marker goes when the page rebuilds ──────
+    _mk = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+    (_mk / "b.html.regen-failed").write_text("exit 1: an earlier failure\n")
+    _said_mk = mark_pages([{"page": "a", "rc": 1, "tail": "boom\nlast line"}, {"page": "b", "rc": 0, "tail": ""}],
+                          _mk)
+    case("⛔ backlog #493: mark_pages leaves `<page>.html.regen-failed` beside a page NOT rebuilt (naming its exit) "
+         "and removes it beside a page that was",
+         ((_mk / "a.html.regen-failed").is_file()
+          and (_mk / "a.html.regen-failed").read_text().startswith("exit 1: boom last line"),
+          (_mk / "b.html.regen-failed").exists(), _said_mk), (True, False, []))
+    _mk2 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+    drive(["--hook"], json.dumps(bash("gh pr merge 9")), served=_mk2)
+    _failed_after = sorted(p.name for p in _mk2.iterdir())
+    drive(["--hook"], json.dumps(bash("gh pr merge 9")), run=lambda s, t, w: (0, ""), served=_mk2)
+    case("⛔ backlog #493: a --hook run marks exactly the pages whose generator failed, and the next clean run "
+         "removes every marker",
+         (_failed_after, sorted(p.name for p in _mk2.iterdir())),
+         (["backlog-table.html.regen-failed", "goal-tree.html.regen-failed", "goals.html.regen-failed"], []))
+
+    # ── backlog #493: THE FOUR SHELL HOOKS, RUN. Each is copied into a scratch repository whose
+    # `scripts/regen-pages.py` (and, for the backlog hook, `scripts/gen-backlog-page.py`) is a FAKE that exits with
+    # the code the case names — so no case reaches a real generator or a real page. `$HOME` is scratch too.
+    # FAILS IF a runner failure exits 0, or leaves its message on stdout (PostToolUse stdout at exit 0 reaches
+    # nobody — measured 2026-09-11, the GROUPS refusal), or a success writes to stderr or exits non-zero.
+    _HOOKS_493 = {"regen-backlog-page.sh": "docs/backlog.md", "regen-goals-page.sh": "docs/adr/0001-x.md",
+                  "regen-features-page.sh": "docs/features.md", "regen-pages.sh": "docs/goal-threads.md"}
+
+    def run_hook_493(name, regen_rc, val_rc=0):
+        src = ROOT / ".claude" / "hooks" / name
+        if not src.is_file():
+            return ("CANNOT RUN", f"{src} is absent from this tree")
+        w = pathlib.Path(tempfile.mkdtemp(prefix="regen-hook-"))
+        (w / ".claude" / "hooks").mkdir(parents=True)
+        shutil.copy2(src, w / ".claude" / "hooks" / name)
+        (w / "scripts").mkdir()
+        (w / "docs").mkdir()
+        (w / "docs" / "backlog.md").write_text("# backlog\n")
+        (w / "home" / "explainers").mkdir(parents=True)
+        for script, code in (("regen-pages.py", regen_rc), ("gen-backlog-page.py", val_rc)):
+            (w / "scripts" / script).write_text(
+                f"import sys\nsys.stdin.close()\nprint('fake {script}: the generator raised' if {code} else "
+                f"'fake {script}: ok')\nsys.exit({code})\n")
+        payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                              "tool_input": {"file_path": str(w / _HOOKS_493[name]),
+                                             "command": "gh pr merge 9"}})
+        p = subprocess.run(["bash", str(w / ".claude" / "hooks" / name)], input=payload, capture_output=True,
+                           text=True, timeout=60, cwd=w, env={**os.environ, "HOME": str(w / "home")})
+        return p.returncode, p.stdout, p.stderr
+    _fail_493 = {n: run_hook_493(n, 1) for n in _HOOKS_493}
+    case("⛔ backlog #493: each of the four regen hooks, when its runner FAILS, exits 2 with the STALE message on "
+         "stderr (the PostToolUse channel the model sees) and nothing on stdout",
+         {n: (r[0], "STALE" in r[-1], r[1] if len(r) == 3 else r) for n, r in _fail_493.items()},
+         {n: (2, True, "") for n in _HOOKS_493})
+    _ok_493 = {n: run_hook_493(n, 0) for n in _HOOKS_493}
+    case("backlog #493: each of the four regen hooks, when its runner succeeds, exits 0 and writes nothing to stderr",
+         {n: (r[0], r[-1]) for n, r in _ok_493.items()}, {n: (0, "") for n in _HOOKS_493})
+    _val_493 = run_hook_493("regen-backlog-page.sh", 0, val_rc=1)
+    case("⛔ backlog #493: regen-backlog-page.sh exits 2 with the refusal on stderr when THIS checkout's generator "
+         "rejects the edit (the GROUPS refusal), even though the page itself was published",
+         (_val_493[0], "FAILS the backlog generator" in _val_493[-1]), (2, True))
     # ⟳ dashboard-retire S3: the dashboard page retired, so the real table is the four live pages.
     # ⟳ explain wave 1 plan Task 4 review r1 (Codex Medium, Claude H1): THIS case is the one check of the runner's
     # REAL tables — the server's suite now registers a fixture of its own, so its coverage cases read that. Before
@@ -1431,8 +1528,14 @@ def _self_test_cases() -> int:
         seen.append(w)
         return 0, "⚠  WITHOUT the Ask tray\n   missing token: x\nwrote /x"
     rc_h, said_h = drive(["--hook"], json.dumps(bash("gh pr merge 9")), run=rec, tree_for=no_tree)
-    case("⛔ backlog #408: --hook with no fresh tree exits 0, says CANNOT RUN, and runs NO generator",
-         (rc_h, "CANNOT RUN — pages NOT rebuilt" in said_h, "offline" in said_h, seen), (0, True, True, []))
+    case("⛔ backlog #408: --hook with no fresh tree exits 2 (backlog #493; it used to be 0), says CANNOT RUN, and "
+         "runs NO generator",
+         (rc_h, "CANNOT RUN — pages NOT rebuilt" in said_h, "offline" in said_h, seen), (2, True, True, []))
+    _mk3 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+    drive(["--hook"], json.dumps(bash("gh pr merge 9")), run=rec, tree_for=no_tree, served=_mk3)
+    case("⛔ backlog #493: a CANNOT RUN marks every page it was asked to rebuild — none of them was",
+         sorted(p.name for p in _mk3.iterdir()),
+         ["backlog-table.html.regen-failed", "goal-tree.html.regen-failed", "goals.html.regen-failed"])
     case("⛔ ...--all and --page with no fresh tree exit 2 (a command: CANNOT RUN is a failure, never a pass)",
          [drive(["--all"], "", run=rec, tree_for=no_tree)[0],
           drive(["--page", "goals"], "", run=rec, tree_for=no_tree)[0], seen], [2, 2, []])
@@ -1983,10 +2086,10 @@ def _self_test_cases() -> int:
          (0, True, 2, True, False))
     rows = [lazy_run(src, *argv, stdin=stdin) for src in (None, _raising)
             for argv, stdin in ((["--all"], ""), (["--hook"], _merge))]
-    case("⛔ Task 2 r1: a server that is missing or RAISES on load is a NAMED CANNOT RUN — `--all` exits 2, `--hook` "
-         "exits 0 — and never a traceback",
+    case("⛔ Task 2 r1: a server that is missing or RAISES on load is a NAMED CANNOT RUN — `--all` and `--hook` exit 2 "
+         "(backlog #493) — and never a traceback",
          [(rc, "CANNOT RUN" in out, "explainer-serve.py did not load" in out, "Traceback" in out) for rc, out in rows],
-         [(2, True, True, False), (0, True, True, False)] * 2)
+         [(2, True, True, False), (2, True, True, False)] * 2)
     case("⛔ Task 2 r1: the CANNOT RUN line itself carries the server's own error",
          [ln for ln in rows[2][1].splitlines()
           if "CANNOT RUN" in ln and "RuntimeError: lazy-load probe: this server cannot load" in ln] != [], True)

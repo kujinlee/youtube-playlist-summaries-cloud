@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 534 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 536 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -511,6 +511,26 @@ def unwatchable(page_sources: dict, repo: pathlib.Path) -> list[str]:
 # ⟳ backlog #389: EMPTY now — its one member, the work-lines page, retired. The case below still
 # holds this set equal to the pages with no sources, so the next exemption must be named here.
 STALE_EXEMPT: dict[str, str] = {}
+# ⛔ backlog #493: A FAILED REBUILD LEAVES A MARKER BESIDE THE PAGE, AND `/_stale` ANSWERS "failed" FOR IT.
+# Every generator writes through `link_html` only at the end, so a generator that raises keeps the OLD page whole
+# — stale, and looking exactly as current as a fresh one. `scripts/regen-pages.py` (the one runner every regen
+# hook, the merge hook and the Refresh button go through) writes `<page>.html.regen-failed` when a page was NOT
+# rebuilt and removes it when one was; this file only READS it, so the failing generator never has to run for
+# the page to say it is behind. A marker OLDER than its page is ignored: something rebuilt the page after it.
+REGEN_FAILED_SUFFIX = ".regen-failed"
+
+
+def failed_marker(page: pathlib.Path) -> pathlib.Path:
+    """The ONE spelling of a page's failed-rebuild marker, read by `/_stale` and written by regen-pages.py."""
+    return page.with_name(page.name + REGEN_FAILED_SUFFIX)
+
+
+def rebuild_failed(page: pathlib.Path) -> bool:
+    """True when the page's marker exists and is not older than the page (an unreadable one reads as absent)."""
+    try:
+        return failed_marker(page).stat().st_mtime_ns >= page.stat().st_mtime_ns
+    except OSError:
+        return False
 # ⛔ A RETIRED PAGE REDIRECTS TO ITS ARCHIVE, AND IS NEVER LISTED (backlog #389). A stale copy of the
 # old file may still sit in a checkout's served directory (it was never tracked); serving or listing it
 # would present a retired page as current, which is that row's FAILS-IF. ⟳ r1 (both halves): this was a
@@ -3422,7 +3442,10 @@ RELOAD_JS = """
         // that had not changed — on the one page whose entire job is saying what to look at.
         var stale = v.indexOf('stale') === 0;
         var src = stale ? v.slice('stale'.length).trim() : '';
-        staleMsg = stale
+        // backlog #493: "failed" — the last rebuild of this page did NOT complete, so it is an older state.
+        staleMsg = v.indexOf('failed') === 0
+          ? 'the last rebuild of this page FAILED — it shows an older state; press Refresh to retry'
+          : stale
           ? (src || 'this page’s source') + ' has changed since this page was built — press Refresh'
           : '';
         render();
@@ -3658,6 +3681,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             slug = (qs.get("p") or [""])[0].strip("/").removesuffix(".html")
             target = resolve_page((qs.get("p") or [""])[0], ROOT)
             sources = PAGE_SOURCES.get(slug)
+            # backlog #493: a failed rebuild outranks the mtime question — the page is behind whatever the sources say.
+            if target is not None and target.is_file() and rebuild_failed(target):
+                return self._send(200, b"failed", "text/plain; charset=utf-8")
             if target is None or not target.is_file() or not sources:
                 return self._send(200, b"fresh", "text/plain; charset=utf-8")
             try:
@@ -7784,12 +7810,21 @@ def _self_test_body(shard: "str | None" = None) -> int:
         #
         # So the world is BUILT: a page in a sandbox `ROOT`, its source in a sandbox `REPO`, and a
         # `PAGE_SOURCES` entry wiring them — all restored in a `finally`.
-        def _drive_stale(*, declare_source=True, page_newer=True, slug="yps-stale", suffix="", asks=None):
+        def _drive_stale(*, declare_source=True, page_newer=True, slug="yps-stale", suffix="", asks=None,
+                         failed=None):
             _root, _repo = root / "stale-root", root / "stale-repo"
             _root.mkdir(exist_ok=True); _repo.mkdir(exist_ok=True)
             if asks is not None:
                 return _drive_stale_asks(asks, _root, _repo, slug)
             (_root / f"{slug}.html").write_text("<p>page</p>")
+            # backlog #493: `failed` is None (no marker), "newer" (a marker after the page's build) or "older"
+            # (a marker before it — the page was rebuilt since, so the marker is ignored).
+            _mark = _root / f"{slug}.html.regen-failed"
+            _mark.unlink(missing_ok=True)
+            if failed is not None:
+                _mark.write_text("exit 1\n")
+                _built = 500 if page_newer else 100
+                os.utime(_mark, (_built + 50,) * 2 if failed == "newer" else (_built - 50,) * 2)
             # ⛔ TWO SOURCES, AND THE SECOND ONE IS THE CASE — r3 MEDIUM 3. With a single-source
             # fixture every multi-source property was unfalsifiable: `max(...)` -> `min(...)`
             # (the OLDEST source decides, so a stale page reads fresh) and dropping the
@@ -7920,6 +7955,17 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: _raises(lambda: _drive_stale(declare_source=False, page_newer=False),
                              Exception) is False
                      and _drive_stale(declare_source=False, page_newer=False)[1] == b"fresh")
+        # ⛔ backlog #493: a generator that RAISED kept the old page whole, and it looked current. regen-pages.py leaves
+        # `<page>.html.regen-failed` beside it; `/_stale` must answer `failed` for it — over a page whose sources are
+        # OLDER than it (the mtime question alone says `fresh`) and over a page with no declared sources at all.
+        case("⛔ backlog #493: /_stale answers `failed` when a failed-rebuild marker is newer than the page, even where "
+             "the sources alone say fresh, and for a page with no declared sources",
+             lambda: [_drive_stale(page_newer=True, failed="newer")[1],
+                      _drive_stale(declare_source=False, page_newer=True, failed="newer")[1]]
+                     == [b"failed", b"failed"])
+        case("backlog #493: a failed-rebuild marker OLDER than its page is ignored — the page was rebuilt after it",
+             lambda: [_drive_stale(page_newer=True, failed="older")[1],
+                      _drive_stale(page_newer=False, failed="older")[1]] == [b"fresh", b"stale src.md"])
 
         # ── comp-suite Task 9: A WALKTHROUGH PAGE SHOWS ITS DOCUMENT'S APPROVAL ─────────────────────────────────────
         # `approval_verdict` read directly over constructed repositories (9.5–9.7, 9.10, 9.11); the `/_approval` route

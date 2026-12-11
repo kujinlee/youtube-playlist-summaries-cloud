@@ -22,9 +22,15 @@
 # silently ahead of the banner that is supposed to describe it, which is the residual this hook
 # cannot close and `/_stale` does not attempt to.
 #
-# NEVER BLOCKS, NEVER FAILS THE TURN. Exits 0 unconditionally. The generator is cheap (~1s) because
+# NEVER BLOCKS, NEVER FAILS THE TURN (a PostToolUse hook cannot: the tool already ran). The generator is cheap (~1s) because
 # this case list fires on every `docs/reviews/*` and `docs/superpowers/plans/*` write, which happen
 # constantly in this repo's own process — a slow or blocking hook here would tax every review round.
+# ⟳ backlog #493: A FAILURE EXITS 2 WITH ITS MESSAGE ON STDERR. Before, it printed "NOT regenerated … STALE" on
+# stdout and exited 0 — and PostToolUse stdout at exit 0 reaches nobody (measured 2026-09-11, the GROUPS refusal:
+# docs/memory/a-gates-channel-can-be-weaker-than-the-gate.md). Claude Code's hook reference, PostToolUse at exit 2:
+# "Shows stderr to Claude; the tool already ran" — so it reaches the model and still cannot fail the tool call.
+# The page itself says so too: regen-pages.py leaves `<page>.html.regen-failed` beside it, and the server's
+# `/_stale` banner reads it. Success stays silent on stderr and exits 0.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -70,10 +76,12 @@ esac
 # ⛔ backlog #408: built from a FRESH origin/master by regen-pages.py, never from this checkout's tree — so
 # the page shows MASTER, not the edit that fired this hook, and the success line says exactly that (review r1 C2).
 OUT=$(python3 "$REPO/scripts/regen-pages.py" --page features --after-edit 2>&1) || {
-  echo "⚠  a features source changed but the page was NOT regenerated:"
-  echo "$OUT" | tail -4
-  echo "   The page at http://127.0.0.1:7391/features is now STALE."
-  exit 0
+  {
+    echo "⚠  a features source changed but the page was NOT regenerated:"
+    echo "$OUT" | tail -4
+    echo "   The page at http://127.0.0.1:7391/features is now STALE."
+  } >&2
+  exit 2
 }
 
 echo "$OUT" | grep 'this edit appears after it merges' || echo "↻ features rebuilt from origin/master"
