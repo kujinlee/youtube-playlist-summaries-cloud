@@ -7162,6 +7162,8 @@ def _self_test_body() -> int:
                                       "scripts/check-test-counts.py",
                                       "scripts/check-theme-token-coverage.py",
                                       "scripts/check-transcript-references.py",
+                                      # backlog #476: the report-only unlinked-key check, with its manifest.
+                                      "scripts/check-unlinked-keys.py",
                                       "scripts/check-usage-pace.py",
                                       "scripts/check-vocabulary-collisions.py",
                                       # backlog #811 S1: the CI capacity gate, with its manifest.

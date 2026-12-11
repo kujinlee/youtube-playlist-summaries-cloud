@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 677 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-11T20:05:10Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "61589ea75ad791f0afdcbc9078501e43e49e050f",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-476-r3.txt",
+  "reason": "677 chars",
+  "refused": false,
+  "review": "fix-476-unlinked-keys-r3-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-11T20:04:33Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-476-unlinked-keys"
+}

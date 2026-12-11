@@ -311,6 +311,9 @@ KNOWN_UNVARIED: dict[str, tuple[str, ...]] = {
 #   * the honest boundary: this guard proves a parameter was THOUGHT ABOUT in the source. It
 #     does not prove the source it read is the code that runs.
 EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
+    # 2026-12-11, backlog #476: the report-only unlinked-key check, pinned in the commit that creates it. DERIVED by
+    # running `analyse()` on the delivered source: 3 keys.
+    "check-unlinked-keys.py": ("main.argv", "main.root", "unlinked_keys.html"),
     # 2026-12-10, comprehensibility suite plan Task 11 (backlog #479): the page-type gate, pinned in the commit that
     # creates it. DERIVED by running `analyse()` on the delivered source: 6 keys. ⟳ Task 12: 8, with
     # `owned_number_problems.repo` and `section_problems.pages`.
@@ -1536,6 +1539,9 @@ EXAMINED_KEYS: dict[str, tuple[str, ...]] = {
 # file dimension; a brand-new script defining a function called `run_suite_parts` would have
 # inherited an excuse written about a different file entirely.
 EXEMPT: dict[str, str] = {
+    # 2026-12-11, backlog #476: check-unlinked-keys.py.
+    "check-unlinked-keys.py:main.argv": "main() has ONE call site in the suite, the `run` helper; its callers vary argv (none, and an unknown flag, which is CANNOT RUN)",
+    "check-unlinked-keys.py:main.root": "main() has ONE call site in the suite, the `run` helper, which hands it a fresh temporary root per call; its callers vary what that root holds (fragments with keys beside a composed page, no explainer directory, no fragment, a fragment that is not UTF-8), and `run.files` is what the cases vary",
     "check-page-types.py:main.argv": "main() has ONE call site in the suite, the `gate` helper; its callers vary argv (no flag, --base with base, origin/base, origin/absent and an empty string; --built with a whole directory, one lacking a page, one holding a wrong page, and none)",
     "check-page-types.py:main.root": "main() has ONE call site in the suite, the `gate` helper; its callers hand it a fresh repository per case (the trees vary through `world`), a shallow clone, a directory that is no repository, and for the owned number a plain directory holding the tree and the backlog",
     # 2026-12-06, backlog #847 round-1 fold (R1-L1): the byte-identity reference is page_fragment's own output.

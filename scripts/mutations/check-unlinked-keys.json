@@ -1,0 +1,266 @@
+[
+  {
+    "name": "<a> stops being a linked element, so a linked key is reported",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "SKIP = frozenset({\"a\", \"code\",",
+        "SKIP = frozenset({\"code\","
+      ]
+    ],
+    "expect": "a key inside <a> is linked, not reported"
+  },
+  {
+    "name": "<code> stops being a quotation, so a quoted key is reported",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "SKIP = frozenset({\"a\", \"code\", \"pre\",",
+        "SKIP = frozenset({\"a\", \"pre\","
+      ]
+    ],
+    "expect": "a key inside <code> is quoted, not reported"
+  },
+  {
+    "name": "PR stops being a linkable namespace, so a PR key goes unreported",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "LINKABLE = frozenset({\"backlog\", \"pr\", \"pull request\"})",
+        "LINKABLE = frozenset({\"backlog\", \"pull request\"})"
+      ]
+    ],
+    "expect": "FAILS IF: backlog #N, PR #N and a bare #N in prose are each reported"
+  },
+  {
+    "name": "a key with no qualifier is dropped instead of reported as bare",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    if m is None:\n        return \"bare\"",
+        "    if m is None:\n        return None"
+      ]
+    ],
+    "expect": "FAILS IF: backlog #N, PR #N and a bare #N in prose are each reported"
+  },
+  {
+    "name": "a backtick quotation in the block is judged",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        if ns.in_inline_code(text, here):\n            continue\n",
+        ""
+      ]
+    ],
+    "expect": "a key in backticks is quoted, not reported"
+  },
+  {
+    "name": "the line of a key is its segment's first line",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        at = line + seg.count(\"\\n\", 0, here - starts[first])",
+        "        at = line"
+      ]
+    ],
+    "expect": "FAILS IF: backlog #N, PR #N and a bare #N in prose are each reported"
+  },
+  {
+    "name": "the text before the key in its block is forgotten, so a qualifier in a preceding inline element stops qualifying",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        kind = key_kind(text[:here])",
+        "        kind = key_kind(text[starts[first]:here])"
+      ]
+    ],
+    "expect": "a qualifier in a preceding element still qualifies"
+  },
+  {
+    "name": "invisible text (CSS) is kept in the block",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        if any(self.depth.get(tag, 0) for tag in INVISIBLE):\n            return\n",
+        ""
+      ]
+    ],
+    "expect": "a style block's text never qualifies the key after it"
+  },
+  {
+    "name": "<title> becomes judged prose",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "SKIP = frozenset({\"a\", \"code\", \"pre\", \"kbd\", \"samp\", \"script\", \"style\", \"title\"})",
+        "SKIP = frozenset({\"a\", \"code\", \"pre\", \"kbd\", \"samp\", \"script\", \"style\"})"
+      ]
+    ],
+    "expect": "a key in the tab title is not reported, the same key in a heading is"
+  },
+  {
+    "name": "an unclosed element hides its keys silently",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    if unclosed:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "an unclosed <a> is reported, never silent"
+  },
+  {
+    "name": "zero fragments is read as a clean result",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    if not paths:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "zero fragments is CANNOT RUN"
+  },
+  {
+    "name": "a finding becomes a failure exit",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    return OK\n\n\n# ─── self-test",
+        "    return 1 if total else OK\n\n\n# ─── self-test"
+      ]
+    ],
+    "expect": "main reports findings and still exits 0"
+  },
+  {
+    "name": "composed pages join the scanned set",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "FRAGMENT_GLOB = \"*.fragment.html\"",
+        "FRAGMENT_GLOB = \"*.html\""
+      ]
+    ],
+    "expect": "main counts keys over fragments only, never a composed page"
+  },
+  {
+    "name": "an unreadable fragment is skipped instead of CANNOT RUN",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "            return cannot_run(f\"{rel} could not be read as UTF-8 ({exc}).\")",
+        "            continue"
+      ]
+    ],
+    "expect": "a fragment that is not UTF-8 is CANNOT RUN, naming it"
+  },
+  {
+    "name": "an unknown argument is ignored and the tree scanned anyway",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    if argv:\n        return cannot_run(",
+        "    if False:\n        return cannot_run("
+      ]
+    ],
+    "expect": "an unknown argument is CANNOT RUN, never a silent scan"
+  },
+  {
+    "name": "a block tag no longer ends the block, so a qualifier in the previous cell suppresses the key",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    def _end_block(self) -> None:\n        if self.current:\n            self.blocks.append(self.current)\n        self.current = []\n",
+        "    def _end_block(self) -> None:\n        pass\n"
+      ]
+    ],
+    "expect": "CL1-H1: a qualifier ending the previous cell, item or row does not suppress the key"
+  },
+  {
+    "name": "an <a> without an href counts as a link",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "            self.links.append(any(name == \"href\" for name, _ in attrs))",
+        "            self.links.append(True)"
+      ]
+    ],
+    "expect": "CL1-L1: an <a> without an href is not a link"
+  },
+  {
+    "name": "a key partly inside a link or quotation is judged",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        if not all(segs[i][2] for i in range(first, last + 1)):",
+        "        if not segs[first][2]:"
+      ]
+    ],
+    "expect": "a key split with its digits linked is not reported"
+  },
+  {
+    "name": "text before a tag glues to the # after it, so two pills or two SVG labels hide the key",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        before = \"\" if here in joints else text[here - 1:here]",
+        "        before = text[here - 1:here]"
+      ]
+    ],
+    "expect": "P6: text a tag separates from the # does not glue to it, and still qualifies it"
+  },
+  {
+    "name": "a tag after the digits no longer ends the key",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "({j for j in joints if here < j <= here + KEY_REACH}",
+        "(set()"
+      ]
+    ],
+    "expect": "P6: a tag after the digits may end the key"
+  },
+  {
+    "name": "digits past a tag that ended the block are not read",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "\n                               | {min(len(seen), here + KEY_REACH + 1)})",
+        ")"
+      ]
+    ],
+    "expect": "P6: digits an unlisted tag cut off are still read, under the qualifier before them"
+  },
+  {
+    "name": "an SVG label joins the inline list, so a qualifier in the previous label suppresses the key",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    \"tspan\", \"textpath\",\n",
+        "    \"tspan\", \"textpath\", \"text\",\n"
+      ]
+    ],
+    "expect": "P6: a tag that is not in INLINE ends a block, so a qualifier before it never suppresses the key"
+  },
+  {
+    "name": "tspan leaves the inline list, so a qualifier before it is lost",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "\"tspan\", \"textpath\"",
+        "\"textpath\""
+      ]
+    ],
+    "expect": "P6: an INLINE tag carries the qualifier across, in SVG as in HTML"
+  },
+  {
+    "name": "an unrendered element ends a block",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        if tag in INVISIBLE:\n            return  # not rendered: the text on both sides of it is seen as one run\n",
+        ""
+      ]
+    ],
+    "expect": "a style block's text never qualifies the key after it"
+  }
+]
