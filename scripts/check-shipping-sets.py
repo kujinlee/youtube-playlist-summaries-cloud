@@ -3603,7 +3603,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-10 land-1210d (merge of fix-924-recheck-rounds): 418 + 1 = 419. Gained, from backlog #924:
         # `check-decision-scheme.py` -> `check-review-decision.py` (it reads `subject_kinds`, the ONE re-check rule).
         # fix-924's own tip never moved the pin. Lost: 0.
-        pinned = (419, "50093bc25daa5ea4")
+        # ⟳ 2026-12-11 fix-476-unlinked-keys: 419 + 2 = 421. Gained, from backlog #476: `check-unlinked-keys.py` ->
+        # `check-reference-namespace.py` (it reuses that script's `#N` rule) and -> `fixture_git.py` (its self-test
+        # runs isolated). Lost: 0.
+        pinned = (421, "9066284bb82b7c28")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
