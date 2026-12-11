@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1154 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-11T22:49:22Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "fa679b4562d91d068ad45386123bc74d5e5f7517",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-943-r1.txt",
+  "reason": "1154 chars",
+  "refused": false,
+  "review": "fix-943-slash-keys-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-11T22:48:26Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-943-slash-keys"
+}
