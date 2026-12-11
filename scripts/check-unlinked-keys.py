@@ -21,15 +21,29 @@ which marks are stripped before it is asked, and what an inline-code quotation i
 `in_inline_code`, imported, never copied. This file adds only what is particular to HTML: which text a
 reader sees, where a block of it ends, and which elements make a key inside them linked or quoted.
 
-ONE STRING PER BLOCK (r1). The rule is run over the joined visible text of ONE block -- a `p`, `li`, `td`,
-`th`, `dt`, `dd`, `h1`-`h6`, `blockquote`, `div`, `tr`, the text between two `br`, and so on (`BLOCK`), or
-the fragment's top level between them. So a key split across inline elements (`backlog <b>#</b>123`) is
-read as the reader sees it, a backtick span is judged over the whole block, and a qualifier never reaches
-across a block boundary: a word ending the previous cell, item or paragraph does not qualify the key that
-starts the next one. Each SVG label (`text`) and form label ends a block too (r2 R2-M1); a `tspan` styles part of one label, so it does not (r3 R3-H1).
-BOUND: inline elements are joined with nothing between them, so two adjacent pills with no space
-(`<span>open</span><span>#12</span>`) read as `open#12` and the key is not reported; a space between them
-would break `backlog <b>#</b>123`. None of the 44 fragments has that shape today.
+ONE STRING PER BLOCK (r1). The rule is run over the joined visible text of ONE block, so a backtick span is
+judged over the whole block and a qualifier never reaches across a block boundary: a word ending the previous
+cell, item, paragraph or SVG label does not qualify the key that starts the next one.
+
+WHERE A BLOCK ENDS, AND WHAT THAT DECIDES (Phase 6, 2026-12-11:
+`docs/reviews/architecture-review-2026-12-11-unlinked-keys-block-rule.md`). Three review rounds each moved one
+tag across a hand-kept block list, and each move hid a key. Two rules replace the list:
+  1. `INLINE` is an ALLOW-list, quoted from the HTML standard's text-level semantics (section 4.5, less `br`)
+     and edits (`ins`, `del`), plus SVG's text content child elements (`tspan`, `textPath`). EVERY OTHER TAG,
+     known or not, ends a block. `script`, `style` and `title` are not rendered, so they are no boundary at all.
+  2. WHETHER A KEY EXISTS NEVER DEPENDS ON THAT LIST. Where a tag sits beside a `#N`, both readings are tried:
+     the text before the `#` does not glue to it (`<span>open</span><span>#12</span>` and two SVG labels are
+     reported), a tag after the digits may end the key (`<b>#12</b><b>th</b>`), and digits a tag cut off are
+     still read (`backlog #<font>123</font>`, whatever `font` is).
+So the list decides only how far a QUALIFIER and a backtick span reach. A tag missing from it costs a key its
+kind (`backlog #5` reported as `#5`) or reports an ordinal (`task <font>#4</font>`); it never hides a key.
+  ⚠ BOUND, toward a report: a `#N` a tag separates from a word, slash or `#` is reported (`v1<b>#2</b>`), and
+  a lone `#` directly followed, with no whitespace, by an element that starts with digits is read as one key
+  (`<th>#</th><th>12</th>`). Neither shape is in the 44 fragments (the count is 1125 before and after).
+  ⚠ BOUND, toward a miss: an `INLINE` element the page's CSS displays as a block still carries a qualifier or
+  a backtick across (`<span>next task</span> <span>#4</span>` is `task #4`, as the same words in plain text
+  are), and a tag NOT in `INLINE` inside a backtick span splits the span, which can change which side of a
+  backtick a later key in that block is on. No tag rule can see CSS.
 
 WHAT COUNTS AS A KEY (each reported once, with its file and line):
   * `backlog #N` and `PR #N` / `pull request #N` -- the qualifier names a namespace a page can link to;
@@ -81,14 +95,19 @@ SKIP = frozenset({"a", "code", "pre", "kbd", "samp", "script", "style", "title"}
 INVISIBLE = frozenset({"script", "style", "title"})
 # The qualifiers that name a namespace with a page to link to. Every other QUALIFIER word is skipped.
 LINKABLE = frozenset({"backlog", "pr", "pull request"})
-# Where a block of prose starts and ends: a qualifier never reaches across one of these (r1 CL1-H1, CX1-M1).
-BLOCK = frozenset({
-    "p", "li", "td", "th", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "div", "tr", "br",
-    "ul", "ol", "dl", "table", "thead", "tbody", "tfoot", "caption", "section", "article", "header", "footer",
-    "nav", "main", "aside", "figure", "figcaption", "details", "summary", "hr", "body", "html", "head",
-    # r2 R2-M1: each SVG label and form label is read as its own line, so two are never glued into `open#12`.
-    "svg", "g", "text", "foreignobject", "label", "button", "legend", "fieldset", "option",
+# The elements that do NOT end a block (see WHERE A BLOCK ENDS): a qualifier and a backtick span reach across
+# these and across nothing else (r1 CL1-H1, CX1-M1). QUOTED, not chosen: the HTML standard's text-level semantics
+# (https://html.spec.whatwg.org/multipage/text-level-semantics.html, less `br`, which is a line break) and edits,
+# then SVG 2's text content child elements. ⛔ Do not add a tag because a review found one: a tag missing here
+# cannot hide a key, and the pre-committed retreat is an EMPTY list (the architecture review's stop condition).
+INLINE = frozenset({
+    "a", "em", "strong", "small", "s", "cite", "q", "dfn", "abbr", "ruby", "rt", "rp", "data", "time", "code",
+    "var", "samp", "kbd", "sub", "sup", "i", "b", "u", "mark", "bdi", "bdo", "span", "wbr",
+    "ins", "del",
+    "tspan", "textpath",
 })
+# How far past its `#` a key can reach: four digits (the shared `BARE`) and the one character that must end them.
+KEY_REACH = 5
 
 
 def _namespace():
@@ -114,8 +133,9 @@ def key_kind(before: str) -> str | None:
     return "backlog" if word == "backlog" else "PR"
 
 
-# One text node of a block: (its first line, its text, whether it is judged).
-Segment = tuple[int, str, bool]
+# One text node of a block: (its first line, its text, whether it is judged, whether a rendered tag sits right
+# before it -- always true of a block's first node).
+Segment = tuple[int, str, bool, bool]
 
 
 class _Blocks(HTMLParser):
@@ -129,6 +149,14 @@ class _Blocks(HTMLParser):
         self.current: list[Segment] = []
         self.depth: dict[str, int] = {}
         self.links: list[bool] = []  # one per open `<a>`: does it carry an href (is it a link)?
+        self.joint = True  # has a rendered tag been seen since the last text node?
+
+    def _tag(self, tag: str) -> None:
+        if tag in INVISIBLE:
+            return  # not rendered: the text on both sides of it is seen as one run
+        self.joint = True
+        if tag not in INLINE:
+            self._end_block()
 
     def _end_block(self) -> None:
         if self.current:
@@ -136,8 +164,7 @@ class _Blocks(HTMLParser):
         self.current = []
 
     def handle_starttag(self, tag, attrs):
-        if tag in BLOCK:
-            self._end_block()
+        self._tag(tag)
         if tag == "a":
             self.links.append(any(name == "href" for name, _ in attrs))
             if not self.links[-1]:
@@ -146,8 +173,7 @@ class _Blocks(HTMLParser):
             self.depth[tag] = self.depth.get(tag, 0) + 1
 
     def handle_endtag(self, tag):
-        if tag in BLOCK:
-            self._end_block()
+        self._tag(tag)
         if tag == "a" and self.links and not self.links.pop():
             return
         if tag in SKIP and self.depth.get(tag, 0) > 0:
@@ -157,7 +183,8 @@ class _Blocks(HTMLParser):
         if any(self.depth.get(tag, 0) for tag in INVISIBLE):
             return
         judged = not any(self.depth.values())
-        self.current.append((self.getpos()[0], data if judged else data.replace("`", " "), judged))
+        self.current.append((self.getpos()[0], data if judged else data.replace("`", " "), judged, self.joint))
+        self.joint = False
 
     def close(self):
         super().close()
@@ -172,37 +199,65 @@ def blocks(html: str) -> tuple[list[list[Segment]], list[str]]:
     return parser.blocks, sorted(tag for tag, n in parser.depth.items() if n > 0)
 
 
-def block_keys(block: list[Segment]) -> list[str]:
-    """Findings over ONE block: the shared rule run over the block's joined text. PURE."""
+def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
+    """Findings over ONE block: the shared rule asked at each `#` of the block's joined text. `after` is the
+    text that follows the block, read only for the digits of a key a tag cut off. PURE."""
     ns = _namespace()
-    text = "".join(seg for _, seg, _ in block)
+    segs = [*block, *after]
+    text = "".join(seg[1] for seg in block)
+    seen = text + "".join(seg[1] for seg in after)
     starts: list[int] = []
     offset = 0
-    for _, seg, _ in block:
+    for seg in segs:
         starts.append(offset)
-        offset += len(seg)
+        offset += len(seg[1])
+    joints = {start for start, seg in zip(starts, segs) if seg[3]}
     out: list[str] = []
-    for m in ns.BARE.finditer(text):
-        first, last = bisect_right(starts, m.start()) - 1, bisect_right(starts, m.end() - 1) - 1
-        if not all(block[i][2] for i in range(first, last + 1)):
-            continue  # some of the key is linked or quoted
-        if ns.in_inline_code(text, m.start()):
+    at_hash = text.find("#")
+    while at_hash != -1:
+        here, at_hash = at_hash, text.find("#", at_hash + 1)
+        # A tag before the `#` means the reader may see a gap there: what precedes it does not glue to it.
+        before = "" if here in joints else text[here - 1:here]
+        # Where the key may end: the block's own text first, then each tag inside its reach, longest first --
+        # a tag after the digits may end them, and digits past a tag that ended the block are still read.
+        own = min(len(text), here + KEY_REACH + 1)
+        ends = [own] + sorted(({j for j in joints if here < j <= here + KEY_REACH}
+                               | {min(len(seen), here + KEY_REACH + 1)}) - {own}, reverse=True)
+        m = next(filter(None, (ns.BARE.match(before + seen[here:end], len(before)) for end in ends)), None)
+        if m is None:
             continue
-        kind = key_kind(text[:m.start()])
+        key = m.group(0)
+        first, last = bisect_right(starts, here) - 1, bisect_right(starts, here + len(key) - 1) - 1
+        if not all(segs[i][2] for i in range(first, last + 1)):
+            continue  # some of the key is linked or quoted
+        if ns.in_inline_code(text, here):
+            continue
+        kind = key_kind(text[:here])
         if kind is None:
             continue
-        label = m.group(0) if kind == "bare" else f"{kind} {m.group(0)}"
-        line, seg, _ = block[first]
-        at = line + seg.count("\n", 0, m.start() - starts[first])
-        context = " ".join(text[:m.end()].split())[-60:]
+        label = key if kind == "bare" else f"{kind} {key}"
+        line, seg = segs[first][0], segs[first][1]
+        at = line + seg.count("\n", 0, here - starts[first])
+        context = " ".join((text[:here] + key).split())[-60:]
         out.append(f"line {at}: {label} — …{context}")
+    return out
+
+
+def _after(found: list[list[Segment]], i: int) -> list[Segment]:
+    """The text nodes that follow block `i`, as far as a key starting at its last character can reach. PURE."""
+    out: list[Segment] = []
+    for block in found[i + 1:]:
+        for seg in block:
+            out.append(seg)
+            if sum(len(s[1]) for s in out) >= KEY_REACH:
+                return out
     return out
 
 
 def unlinked_keys(html: str) -> list[str]:
     """Findings over one fragment's HTML: `line N: <kind> #K — <context>`. PURE."""
     found, unclosed = blocks(html)
-    out = [item for block in found for item in block_keys(block)]
+    out = [item for i, block in enumerate(found) for item in block_keys(block, _after(found, i))]
     if unclosed:
         out.append(f"unclosed <{'>, <'.join(unclosed)}>: every key after it is NOT JUDGED")
     return out
@@ -345,13 +400,37 @@ def _self_test_body() -> int:
     case("R3-H1: a tspan styles part of ONE label, so a key split across it is reported",
          (labels("<svg><text>backlog #<tspan>123</tspan></text></svg>"), labels("<svg><text>#<tspan>9</tspan></text></svg>")),
          (["line 1: backlog #123"], ["line 1: #9"]))
+    # ── Phase 6 (2026-12-11): whether a key EXISTS never depends on which tags are inline ──────
+    case("P6: text a tag separates from the # does not glue to it, and still qualifies it",
+         (labels("<p><span>open</span><span>#12</span></p>"), labels("<p><span>open</span><span>#<b>34</b></span></p>"),
+          labels("<p>open#12</p>"), labels("<p><span>task</span><span>#4</span></p>"),
+          labels("<p><span>PR</span><span>#4</span></p>")),
+         (["line 1: #12"], ["line 1: #34"], [], [], ["line 1: PR #4"]))
+    case("P6: a tag after the digits may end the key",
+         (labels("<p><b>#12</b><b>th</b></p>"), labels("<p>#12th</p>"), labels("<p>#1234<b>5</b></p>")),
+         (["line 1: #12"], [], ["line 1: #1234"]))
+    case("P6: digits an unlisted tag cut off are still read, under the qualifier before them",
+         (labels("<p>backlog #<font>123</font></p>"), labels("<p>see <tt>#</tt>45 here</p>"),
+          labels("<tr><td>#12</td><td>34</td></tr>")),
+         (["line 1: backlog #123"], ["line 1: #45"], ["line 1: #12"]))
+    case("P6: a tag that is not in INLINE ends a block, so a qualifier before it never suppresses the key",
+         (labels("<x-card>next task</x-card> <x-card>#12</x-card>"), labels("<svg><text>task</text>\n<text>#12</text></svg>"),
+          labels("<p>task <font>#4</font></p>")),
+         (["line 1: #12"], ["line 2: #12"], ["line 1: #4"]))
+    case("P6: an INLINE tag carries the qualifier across, in SVG as in HTML",
+         (labels("<svg><text>backlog <tspan>#123</tspan></text></svg>"), labels("<svg><text>task <tspan>#4</tspan></text></svg>"),
+          labels("<svg><text><textPath>PR #</textPath><tspan>7</tspan></text></svg>")),
+         (["line 1: backlog #123"], [], ["line 1: PR #7"]))
+    case("P6: an unrendered element is no gap -- the text on both sides of it is one run",
+         (labels("<p>open<style>x{}</style>#12</p>"), labels("<p>open<b></b>#12</p>")), ([], ["line 1: #12"]))
     case("a key split with its digits linked is not reported",
-         (labels('<p>#<a href="x">12</a></p>'), labels('<p>#<b>12</b></p>')), ([], ["line 1: #12"]))
+         (labels('<p>#<a href="x">12</a></p>'), labels('<p>#<b>12</b></p>'),
+          labels('<div>#<font><a href="x">12</a></font></div>')), ([], ["line 1: #12"], []))
     case("a key whose qualifier is in an earlier node of the same block reports the key's own line",
          labels("<p>see\nthe <b>PR\n#9</b></p>"), ["line 3: PR #9"])
 
     def texts(parsed: tuple[list[list[Segment]], list[str]]) -> list[tuple[str, ...]]:
-        return [tuple(seg for _, seg, _ in block) for block in parsed[0]]
+        return [tuple(seg[1] for seg in block) for block in parsed[0]]
 
     # Two distinct inputs in ONE case: the block builder's split follows the markup, not a constant.
     case("the block builder ends a block at a block tag and only there",

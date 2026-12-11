@@ -48,7 +48,7 @@
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "        if ns.in_inline_code(text, m.start()):\n            continue\n",
+        "        if ns.in_inline_code(text, here):\n            continue\n",
         ""
       ]
     ],
@@ -59,7 +59,7 @@
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "        at = line + seg.count(\"\\n\", 0, m.start() - starts[first])",
+        "        at = line + seg.count(\"\\n\", 0, here - starts[first])",
         "        at = line"
       ]
     ],
@@ -70,8 +70,8 @@
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "        kind = key_kind(text[:m.start()])",
-        "        kind = key_kind(text[starts[first]:m.start()])"
+        "        kind = key_kind(text[:here])",
+        "        kind = key_kind(text[starts[first]:here])"
       ]
     ],
     "expect": "a qualifier in a preceding element still qualifies"
@@ -191,32 +191,76 @@
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "        if not all(block[i][2] for i in range(first, last + 1)):",
-        "        if not block[first][2]:"
+        "        if not all(segs[i][2] for i in range(first, last + 1)):",
+        "        if not segs[first][2]:"
       ]
     ],
     "expect": "a key split with its digits linked is not reported"
   },
   {
-    "name": "SVG and form labels are not block boundaries",
+    "name": "text before a tag glues to the # after it, so two pills or two SVG labels hide the key",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "    \"svg\", \"g\", \"text\", \"foreignobject\", \"label\", \"button\", \"legend\", \"fieldset\", \"option\",\n",
+        "        before = \"\" if here in joints else text[here - 1:here]",
+        "        before = text[here - 1:here]"
+      ]
+    ],
+    "expect": "P6: text a tag separates from the # does not glue to it, and still qualifies it"
+  },
+  {
+    "name": "a tag after the digits no longer ends the key",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "({j for j in joints if here < j <= here + KEY_REACH}",
+        "(set()"
+      ]
+    ],
+    "expect": "P6: a tag after the digits may end the key"
+  },
+  {
+    "name": "digits past a tag that ended the block are not read",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "\n                               | {min(len(seen), here + KEY_REACH + 1)})",
+        ")"
+      ]
+    ],
+    "expect": "P6: digits an unlisted tag cut off are still read, under the qualifier before them"
+  },
+  {
+    "name": "an SVG label joins the inline list, so a qualifier in the previous label suppresses the key",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    \"tspan\", \"textpath\",\n",
+        "    \"tspan\", \"textpath\", \"text\",\n"
+      ]
+    ],
+    "expect": "P6: a tag that is not in INLINE ends a block, so a qualifier before it never suppresses the key"
+  },
+  {
+    "name": "tspan leaves the inline list, so a qualifier before it is lost",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "\"tspan\", \"textpath\"",
+        "\"textpath\""
+      ]
+    ],
+    "expect": "P6: an INLINE tag carries the qualifier across, in SVG as in HTML"
+  },
+  {
+    "name": "an unrendered element ends a block",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        if tag in INVISIBLE:\n            return  # not rendered: the text on both sides of it is seen as one run\n",
         ""
       ]
     ],
-    "expect": "R2-M1: two SVG labels or form labels are never glued, so a key after a word is reported"
-  },
-  {
-    "name": "a tspan ends a block",
-    "file": "scripts/check-unlinked-keys.py",
-    "edits": [
-      [
-        "\"text\", \"foreignobject\"",
-        "\"text\", \"tspan\", \"foreignobject\""
-      ]
-    ],
-    "expect": "R3-H1: a tspan styles part of ONE label, so a key split across it is reported"
+    "expect": "a style block's text never qualifies the key after it"
   }
 ]
