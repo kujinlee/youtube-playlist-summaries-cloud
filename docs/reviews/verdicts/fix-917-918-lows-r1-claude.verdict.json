@@ -1,0 +1,33 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-917-918-lows-r1-claude.md": "100644 211c9a29a2aa78aed8725bdeb6e9c5c522e7e660",
+    "docs/reviews/codex/fix-917-918-lows-r1-codex.md": "100644 a1d8664d5dde3c9ac964076d6c85af1ea7505b9d",
+    "docs/reviews/verdicts/fix-917-918-lows-r1-codex.verdict.json": "100644 3dcae1305f0e9c7e0a3fdfb69a1d0b283ebf7fa9"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "587a7fe076a5d19df150737d1d712644f870f1c7",
+  "intrusions": [],
+  "loosening_answers": {
+    "2cc4712ec19a": "not a loosening",
+    "2d3b5fd83e12": "not a loosening",
+    "3f4645ce7df5": "not a loosening",
+    "6414dce13074": "not a loosening",
+    "69b1456f8b74": "not a loosening",
+    "69f548ea3797": "not a loosening",
+    "70c62b6bd5ed": "not a loosening",
+    "b221af20679c": "not a loosening",
+    "b4150cf4ea2d": "not a loosening"
+  },
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8729 chars, names 587a7fe076a5",
+  "refused": false,
+  "review": "fix-917-918-lows-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-917-918-lows",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

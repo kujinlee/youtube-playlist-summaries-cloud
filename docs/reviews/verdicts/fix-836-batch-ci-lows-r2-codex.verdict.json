@@ -1,0 +1,28 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 5670 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T13:01:47Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2319f33139498a722a81af2fb2b5ae7d3d61ccf2",
+  "intrusions": [],
+  "loosening_answers": {
+    "0948cebf4c08": "not a loosening",
+    "0d8806ba0e02": "not a loosening",
+    "22d947f6da22": "not a loosening",
+    "8ee005f28c22": "not a loosening",
+    "a3d1e5e238db": "not a loosening",
+    "c41cbc175ad6": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-836-r2-codex.txt",
+  "reason": "5670 chars",
+  "refused": false,
+  "review": "fix-836-batch-ci-lows-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T12:53:20Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-836-batch-ci-lows"
+}

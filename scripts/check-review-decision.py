@@ -2,7 +2,7 @@
 """What does the review loop do next? — answered from recorded evidence, not recall.
 
     python3 scripts/check-review-decision.py              # decide for the current branch
-    python3 scripts/check-review-decision.py --self-test  # 198 cases
+    python3 scripts/check-review-decision.py --self-test  # 274 cases
 
 WHY THIS EXISTS
 ---------------
@@ -33,6 +33,9 @@ it is making this a step nobody can skip.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import itertools
+import json
 import re
 import subprocess
 import sys
@@ -66,18 +69,29 @@ REPO = Path(__file__).resolve().parent.parent
 # ⚠ The classifier is INJECTED, so the rule stays PURE and cheap to case; `main()` passes
 # the real one. A default-None that silently imports would make every case depend on the
 # repository, which is how a rule stops being testable.
-def _repo_is_prose():
-    """`check-review-recorded.is_prose`, loaded lazily. RAISES if it cannot be loaded —
+def _review_recorded():
+    """The `check-review-recorded` module, loaded once. RAISES if it cannot be loaded —
     guessing at blast radius is worse than refusing to answer."""
     import importlib.util
     src = REPO / "scripts" / "check-review-recorded.py"
+    if getattr(sys.modules.get("_crr"), "__file__", None) == str(src):
+        return sys.modules["_crr"]
     spec = importlib.util.spec_from_file_location("_crr", src)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {src}")
     mod = importlib.util.module_from_spec(spec)
     sys.modules["_crr"] = mod
-    spec.loader.exec_module(mod)
-    return mod.is_prose
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException:
+        del sys.modules["_crr"]              # a half-loaded module must not be the next call's answer
+        raise
+    return mod
+
+
+def _repo_is_prose():
+    """`check-review-recorded.is_prose`: the one path taxonomy."""
+    return _review_recorded().is_prose
 
 
 def scope_for(paths: list[str], is_prose) -> str:
@@ -90,6 +104,245 @@ def scope_for(paths: list[str], is_prose) -> str:
         if not is_prose(p):
             return "full-loop"
     return "one-round"
+
+
+# ------------------------------------------- bug hunt or re-check (backlog #924)
+# The rule is stated ONCE for people, in `docs/review-method.md` §0 Q4 (c); this is its one implementation.
+# `check-merge-ready.py` and `check-decision-scheme.py` call `subject_kinds`/`hidden_rounds`; neither re-derives it.
+# ⛔ Nothing here reads a field in which the author CLAIMS a re-check. Where the evidence is missing or unreadable the
+# round is UNDECIDABLE, which takes the stricter side of every question: it uses up the cap like a hunt, and never
+# counts towards the hunts that let `filed` answer. So a clone that lacks the commits cannot decide more loosely.
+HUNT, RECHECK, UNKNOWN = "hunt", "recheck", "undecidable"
+# The most guarded lines (added + deleted) a re-check may contain beyond what master explains. Measured 2026-12-10
+# over 1296 recorded rounds: the largest round excused has 28; the smallest refused for passing the 60 itself, 62.
+RECHECK_LINES = 60
+VERDICT_FILE = re.compile(r"^docs/reviews/verdicts/(?P<subject>.+)-r(?P<n>\d+)-(?:claude|codex)\.verdict\.json$")
+COORDINATOR_DIR = "docs/reviews/coordinator/"
+
+
+class Undecidable(Exception):
+    """Why a round can be shown to be neither a bug hunt nor a re-check."""
+
+
+def clean_read(text: str) -> dict:
+    """`parse_header`, refusing a `findings:` whose items this reader would miss. RAISES ValueError.
+
+    `parse_header` reads `findings: [X1]` as NO findings. That is tolerable where a round is then judged again, and
+    not where "no findings" EXCUSES the next round: measured, it excused `ci-ghcr-schema-image` round 2, a bug hunt."""
+    head, shape = parse_header(text), parse_round(text)
+    empty = re.match(r"\[\][ \t]*(?:#.*)?$", shape["findings_inline"]) and shape["findings_rest"] == 0
+    listed = shape["findings_inline"] == "" and shape["findings_dashes"] == len(head["findings"]) > 0
+    if shape["findings_keys"] != 1 or shape["findings_dup_fields"] or not (empty or listed):
+        raise ValueError("its `findings:` is neither `[]` nor a list whose every item was read")
+    return head
+
+
+def folded(head: dict) -> bool:
+    """PURE. Did this round fold a fix? The next one then reviews new code: a bug hunt, whatever git says."""
+    return head.get("fixes_nontrivial") is not False or any(f.get("disposition") == "fixed" for f in head["findings"])
+
+
+def round_kind(since: list[dict], facts) -> "tuple[str, str]":
+    """PURE given `facts`. `(HUNT | RECHECK, why)` for the round after `since`: the `clean_read` headers from the last
+    bug hunt to the round before this one. ⛔ ONE allowance covers all of them, so re-checks cannot be chained.
+
+    `facts()` is asked only when the round before folded nothing: `{"moved", "answers", "found", "lines"}`, or it
+    RAISES Undecidable."""
+    if folded(since[-1]):
+        return HUNT, f"r{since[-1]['round']} folded a fix"
+    got, hunt = facts(), f"r{since[0]['round']}"
+    if not (got["moved"] or got["answers"]):
+        return HUNT, "no file of the branch moved, and no new flagged line was answered"
+    if got["found"] and not got["moved"]:
+        return HUNT, "it recorded a finding on a tree that had not moved"
+    # ⛔ A finding left UNFIXED allows no line at all: git cannot tell a repair of CI from a fix of that finding.
+    # Measured: `serve-signed-stop` r3 filed its findings, fixed them anyway (53 lines), and r4 hunted in the fix.
+    left = [r["round"] for r in since if any(f.get("disposition") != "refuted" for f in r["findings"])]
+    limit = 0 if left else RECHECK_LINES
+    if got["lines"] > limit:
+        return HUNT, f"{got['lines']} changed line(s) since {hunt} that master does not explain; {limit} allowed" + (
+            f", because r{left[0]} left a finding unfixed" if left else "")
+    return RECHECK, f"nothing was folded since the bug hunt {hunt}, and {got['lines']} changed line(s) are not master's"
+
+
+def _reviewed_heads(crr, records: list) -> list[str]:
+    """The commits one round's halves reviewed. RAISES Undecidable when they do not name exactly what was seen."""
+    heads = []
+    for rec in records:
+        head, state = crr.classify_verdict(rec)
+        if state == crr.SKIP:
+            continue
+        if state != crr.USABLE:
+            raise Undecidable("a verdict file does not say which commit was reviewed")
+        if crr.guarded_changes(list(crr.reviewed_map(rec))):
+            raise Undecidable("a half reviewed uncommitted code, so what it saw is not a commit")
+        heads.append(head)
+    if not heads:
+        raise Undecidable("no verdict file says which commit was reviewed")
+    return sorted(set(heads))
+
+
+def _moved_and_lines(crr, git, base: str, a: str, b: str) -> "tuple[bool, int]":
+    """From reviewed commit `a` to `b`: did a guarded file of the branch move, and how many guarded lines are not
+    what merging master into `a` gives. "What master explains" is `check-review-recorded`'s. RAISES Undecidable."""
+    def ask(run, *argv):
+        r = run(*argv)
+        if r.returncode != 0:
+            raise Undecidable(f"git {argv[0]} could not answer for {a[:9]}..{b[:9]}")
+        return r.stdout
+    ask(git, "cat-file", "-e", a + "^{commit}")      # two equal names of a commit that is gone prove nothing
+    if a == b:
+        return False, 0
+    ask(git, "merge-base", "--is-ancestor", a, b)
+    fork = ask(git, "merge-base", base, b).strip()
+    names = lambda x: crr.guarded_changes(crr.split_nul(ask(git, "diff", "--name-only", "-z", "--no-renames", x, b)))
+    changed, branch = names(a), names(fork)
+    # ⛔ r3 CL3-M1: lines are counted over the branch's own files too. A merge that keeps the branch's copy of a file
+    # master changed leaves that file as it was at `a`, so `changed` misses it, yet the tree drops master's lines.
+    counted = sorted(set(changed) | set(branch))
+    if not counted:
+        return False, 0
+    lines = 0
+    with crr._isolated_git(git) as iso:
+        side = iso and crr._master_side(a, fork, counted, git, isolate=lambda _g: contextlib.nullcontext(iso))
+        if not side:
+            raise Undecidable(f"the merge of master into {a[:9]} could not be built")
+        now = crr.select_entries(crr.parse_ls_tree(ask(iso, *crr.ls_tree_argv(b))), counted)
+        empty = ask(iso, "hash-object", "-w", "-t", "blob", "/dev/null").strip()
+        for p in counted:
+            pair = [side[0].get(p, crr.ABSENT_ENTRY), now.get(p, crr.ABSENT_ENTRY)]
+            if crr.master_explains(p, side, pair[1]):
+                continue
+            # Absent from both is no line, not an unknown: both lookups list the WHOLE tree (`ls_tree_argv`), so
+            # neither can miss a name. A file the branch removed before the round is then in `counted` (r3 fold).
+            if all(map(crr.is_absent, pair)) and p not in side[1]:
+                continue
+            stat = ask(iso, "diff", "--numstat", *(empty if crr.is_absent(e) else e.split()[1] for e in pair)).split()
+            if not stat[:1] or not stat[0].isdigit():      # a mode change, an empty file, or a binary one
+                raise Undecidable(f"{p} changed in a way that has no line count")
+            lines += int(stat[0]) + int(stat[1])
+    return bool(set(changed) & set(branch)), lines
+
+
+def _subject_records(subject: str, paths: list[str], read) -> "tuple[dict, dict, str | None]":
+    """`({round: [document text]}, {round: [verdict path]}, why the record cannot be trusted | None)`.
+
+    Whose round a document is, is `round_owner`'s answer. One it refuses for this subject, or one that does not say
+    which round it is, leaves every round of the subject undecidable."""
+    docs, verdicts, broken = {}, {}, None
+    for p in paths:
+        v = VERDICT_FILE.match(p)
+        if v and v["subject"] == subject:
+            verdicts.setdefault(int(v["n"]), []).append(p)
+        name = p[len(COORDINATOR_DIR):] if p.startswith(COORDINATOR_DIR) else ""
+        if subject in (name_claims(name) or ()):
+            try:
+                text = read(p)
+                owner, n = round_owner(name, text)
+            except (RoundRefusal, OSError, UnicodeDecodeError) as exc:
+                broken = f"{name} cannot be placed ({type(exc).__name__})"
+                continue
+            strict = ROUND_FILE.match(name)
+            if owner == subject and n is None and not (strict and strict["subject"] == subject):
+                broken = f"{name} does not say which round it is"
+            elif owner == subject:
+                docs.setdefault(n if n is not None else int(strict["n"]), []).append(text)
+    return docs, verdicts, broken
+
+
+def subject_kinds(subject: str, paths: list[str], read, git=None, base: str = "origin/master") -> dict:
+    """`{round: (HUNT | RECHECK | UNKNOWN, why)}` for every recorded round of `subject` — THE ONE SHARED FUNCTION (#924).
+
+    `paths` are repository paths and `read(path)` gives a file's text, so a caller can read the working tree or a
+    commit. ⚠ BOUND: the reviewed commits leave every branch at a squash merge, so a fresh clone (CI) lacks old ones
+    and calls those rounds undecidable. The branch under review still has its own.
+    ⚠ BOUND: an answered flagged line is known by its id alone; one that no earlier VERDICT FILE answered is new."""
+    docs, verdicts, broken = _subject_records(subject, paths, read)
+    out: dict = {}
+
+    def doc(n, reader=clean_read):
+        texts = docs.get(n, [])
+        if len(texts) != 1:
+            raise Undecidable(f"r{n} has {len(texts)} documents")
+        try:
+            return reader(texts[0])
+        except ValueError as exc:
+            raise Undecidable(f"r{n}'s document is unreadable: {exc}") from exc
+
+    def evidence(hunt, n):
+        try:
+            crr = _review_recorded()
+            run = git or crr._git
+            if run("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+                raise Undecidable("this clone's history is cut short, so what moved cannot be measured")
+            recs = {m: [json.loads(read(p)) for p in verdicts.get(m, [])] for m in range(1, n + 1)}
+            now = _reviewed_heads(crr, recs[n])
+            # From the last hunt, and from the round before: a tree either of them saw has nothing to re-check.
+            got = {m: [_moved_and_lines(crr, run, base, a, b) for a in _reviewed_heads(crr, recs[m]) for b in now]
+                   for m in (hunt, n - 1)}
+            ids = [{i for r in recs[m] for i in r.get("loosening_answers") or {}} for m in range(1, n + 1)]
+            moved = all(any(m for m, _l in pairs) for pairs in got.values())
+            return {"moved": moved, "lines": max(l for _m, l in got[hunt]),
+                    "answers": bool(ids[-1].difference(*ids[:-1])), "found": not moved and bool(doc(n)["findings"])}
+        except (OSError, ValueError, ImportError, RuntimeError, AttributeError, TypeError) as exc:
+            raise Undecidable(f"its evidence cannot be read ({type(exc).__name__})") from exc
+
+    def kind(n):
+        if n == 1:
+            return HUNT, "round 1"
+        since = [doc(n - 1, parse_header)]      # a fold it states is a fold, whatever else cannot be read
+        if not folded(since[0]):
+            if broken:
+                raise Undecidable(broken)
+            hunt = max(m for m in out if out[m][0] != RECHECK)
+            if out[hunt][0] == UNKNOWN:
+                raise Undecidable(f"r{hunt} is undecidable, so the last bug hunt before this round is not known")
+            since = [doc(m) for m in range(hunt, n)]
+        return round_kind(since, lambda: evidence(since[0]["round"], n))
+
+    for n in sorted(set(docs) | set(verdicts)):
+        try:
+            out[n] = kind(n)
+        except Undecidable as exc:
+            out[n] = UNKNOWN, str(exc)
+    return out
+
+
+def mark_kinds(rounds: list[dict], kinds: dict) -> list[dict]:
+    """PURE. `rounds`, each carrying `recheck: True` or `undecidable: True` as `kinds` says, or neither: a bug hunt.
+    Only this function writes the marks, so a header that claims one is ignored. A round `kinds` lacks is undecidable."""
+    marks = {HUNT: {}, RECHECK: {"recheck": True}, UNKNOWN: {"undecidable": True}}
+    return [{**{k: v for k, v in r.items() if k not in ("recheck", "undecidable")},
+             **marks[kinds.get(r["round"], (UNKNOWN,))[0]]} for r in rounds]
+
+
+def is_hunt(r: dict) -> bool:
+    """PURE. Is this marked round KNOWN to be a bug hunt?"""
+    return not (r.get("recheck") or r.get("undecidable"))
+
+
+def induced(r: dict) -> set:
+    """PURE. The components of a round's fix-induced findings."""
+    return {f.get("component") for f in r.get("findings", []) if f.get("fix_induced")}
+
+
+def thrash_window(rounds: list[dict]) -> list[dict]:
+    """PURE. The rounds thrashing is judged over. A bug hunt's silence ends a run of fix-induced findings; a re-check
+    looked for no new bugs, so its silence does not (#924), nor does that of a round that may be one."""
+    return [r for r in rounds if is_hunt(r) or induced(r)]
+
+
+def hidden_rounds(subject: str, paths: list[str], read, git=None) -> list[int]:
+    """The round numbers `thrash_window` leaves out, for `check-merge-ready`, which parses rounds its own way. An
+    unreadable round is never left out: what it found is unknown."""
+    docs, out = _subject_records(subject, paths, read)[0], []
+    for n, (kind, _why) in subject_kinds(subject, paths, read, git).items():
+        try:
+            if kind != HUNT and docs.get(n) and not any(induced(clean_read(t)) for t in docs[n]):
+                out.append(n)
+        except ValueError:
+            continue
+    return out
 
 
 # ----------------------------------------------------------- Q5: thrashing
@@ -208,13 +461,11 @@ def thrashing_component(rounds: list[dict]) -> str | None:
 
     ⚠ Deliberately the LAST TWO, not any two. "Two consecutive rounds" is the arming
     condition; a component that thrashed early and was then fixed must not arm it forever.
+    ⟳ #924: the last two of `thrash_window`, which leaves out an empty round not known to be a hunt.
     """
+    rounds = thrash_window(rounds)
     if len(rounds) < 2:
         return None
-
-    def induced(r: dict) -> set:
-        return {f.get("component") for f in r.get("findings", []) if f.get("fix_induced")}
-
     shared = induced(rounds[-2]) & induced(rounds[-1])
     return sorted(c for c in shared if c)[0] if any(shared) else None
 
@@ -232,16 +483,45 @@ def converged(rounds: list[dict], scope: str) -> tuple[bool, str]:
     need = 1 if scope == "one-round" else 2
     if len(rounds) < need:
         return False, f"{len(rounds)} round(s) recorded; a {scope} change needs {need}"
-    for r in rounds[-need:]:
-        why = round_blocker(r)
+    # ⟳ #924: back to the last BUG HUNT at least, so a run of re-checks cannot outwait a finding it left open; and a
+    # Blocking that was FILED is never outwaited, whichever round filed it: only a later answer closes it.
+    hunt = max((i for i, r in enumerate(rounds) if is_hunt(r)), default=0)
+    filed = [{"round": r.get("round"), "findings": [f for f in r.get("findings", []) if _filed_blocking(f)]}
+             for r in close_filed(rounds)]
+    for why in round_blockers(filed) + round_blockers(rounds)[min(hunt, len(rounds) - need):]:
         if why:
             return False, why
     return True, (f"{need} round(s) with every Blocking/High and every deliverable finding "
                   f"dispositioned, and trivial fixes")
 
 
-def round_blocker(r: dict) -> str | None:
-    """PURE. Why this ONE round is not clean, else None. **The only owner of that rule.**
+def _filed_blocking(f: dict) -> bool:
+    return f.get("severity") == "Blocking" and f.get("disposition") == "filed"
+
+
+def close_filed(rounds: list[dict]) -> list[dict]:
+    """PURE. `rounds`, where a `filed` Blocking carries the answer a LATER round recorded for the same finding: same
+    id, component and severity (ids alone are re-used: 78 of 160 readable subjects, 2026-12-10)."""
+    out, answers = [], {}
+    for r in reversed(rounds):
+        fs = r.get("findings", [])
+        key = lambda f: (f.get("id"), f.get("component"), f.get("severity"))
+        out.append({**r, "findings": [{**f, "disposition": answers.get(key(f), "filed")} if _filed_blocking(f) else f
+                                      for f in fs]})
+        answers.update({key(f): f["disposition"] for f in fs if f.get("id") and f.get("disposition") in ANSWERED})
+    return out[::-1]
+
+
+def round_blockers(rounds: list[dict]) -> "list[str | None]":
+    """PURE. `round_blocker` of every round, each given the KNOWN bug hunts up to and including it, and in all. Every
+    caller asks through here, because one round cannot know the others (#924)."""
+    hunts = list(itertools.accumulate((is_hunt(r) for r in rounds), initial=0))
+    return [round_blocker(r, n, hunts[-1]) for r, n in zip(close_filed(rounds), hunts[1:])]
+
+
+def round_blocker(r: dict, hunts: int, total: int) -> str | None:
+    """PURE. Why this ONE round is not clean, else None. **The only owner of that rule.** `hunts`, `total`: see
+    `round_blockers`.
 
     ⛔ EXTRACTED 2026-10-21, r4 — found by BOTH halves (CLAUDE H3, CODEX finding 5), and it is
     the 18th instance of `a-second-implementation-of-one-rule-drifts` in this repository. The
@@ -261,8 +541,11 @@ def round_blocker(r: dict) -> str | None:
     sentence for its refusal and `convergence_unreachable` needs only `is None`. A bool here would
     have forced one caller to re-derive the message, which is how the rule split the first time.
 
-    ⭐ `filed` counts as OPEN on purpose: a finding moved to the backlog is deferred, not
-    answered, and convergence is a claim about THIS branch.
+    ⭐ `filed` counts as OPEN before bug hunt FILED_ANSWERS_FROM: a finding moved to the backlog is deferred,
+    not answered, and convergence is a claim about THIS branch. ⟳ #924: from that hunt the cap says FILE,
+    so filing IS the answer there, and once the cap is reached it answers a Medium or Low of ANY round; a High
+    filed earlier stays open. ⛔ Never for a Blocking one: the cap folds a BLOCKER or holds the PR.
+    ⛔ Hunts, never the round's NUMBER: re-checks take numbers too, and would reach the cap's answer early.
     """
     for f in r.get("findings", []):
         # ⟳ 2026-10-20, owner decision, backlog #329. This used to refuse on the mere PRESENCE of
@@ -273,6 +556,9 @@ def round_blocker(r: dict) -> str | None:
         # same thing about good work and bad. What it asks now is whether the finding is still
         # OPEN, reading `disposition` — evidence that EXISTS — instead of evidence nobody writes.
         if f.get("disposition") in ANSWERED:
+            continue
+        reached = {"Blocking": 0, "High": hunts}.get(f.get("severity"), total)
+        if f.get("disposition") == "filed" and reached >= FILED_ANSWERS_FROM:
             continue
         if f.get("severity") in ("Blocking", "High"):
             return (f"r{r.get('round')}'s {f.get('severity')} is still open "
@@ -315,8 +601,8 @@ _UNREACHABLE_PROSE = {
               "work": "UNREACHABLE because the work is defective"},
     "remedy": {"disposition": ("What reaches convergence is recording a disposition — `fixed`, "
                                "`declined` or `refuted` — on each of them, which is evidence this workflow "
-                               "already produces. `filed` does not count: a backlog deferral is "
-                               "not an answer about THIS branch"),
+                               "already produces. `filed` counts from the 4th bug hunt, and never for a "
+                               "Blocking: before that a backlog deferral is not an answer about THIS branch"),
                "clean-round": "What reaches convergence is a round that finds nothing"},
 }
 
@@ -329,11 +615,12 @@ def unreachable_reason(rounds: list[dict]) -> dict | None:
     """
     if not rounds:
         return None
-    if any(round_blocker(r) is None for r in rounds):
+    blockers = round_blockers(rounds)
+    if any(why is None for why in blockers):
         return None
     return {"about": UNREACHABLE_ABOUT,
             "remedy": UNREACHABLE_REMEDY,
-            "blockers": [round_blocker(r) for r in rounds]}
+            "blockers": blockers}
 
 
 def render_unreachable(reason: dict) -> str:
@@ -421,6 +708,43 @@ def sequence_error(rounds: list[dict]) -> "str | None":
     return None
 
 
+# ------------------------------------------------------------ Q4c: the round cap
+CAP_HUNTS, LAST_HUNT = 4, 5
+
+
+def capped(rounds: list[dict], ok: bool, why: str) -> "tuple[str, str] | None":
+    """PURE. What the round cap answers, else None: the cap says nothing, and the caller's rules decide.
+
+    ⟳ #924: it counts BUG HUNTS; only a round marked `recheck` uses up none. From CAP_HUNTS another hunt is owed only
+    for a BLOCKER in the last round; from LAST_HUNT never, and such a BLOCKER HOLDS for the human. ⛔ An open
+    finding never becomes a pass here, nor does a last fix that no round will see, nor a cap reached only by counting
+    undecidable rounds. What does ("CAPPED"): an EARLIER round's non-trivial fix, which a later round has seen."""
+    used = sum(1 for r in rounds if not r.get("recheck"))
+    if used < CAP_HUNTS:
+        return None
+    last = rounds[-1]
+    rn, after = f"r{last.get('round')}", f"after {used} bug hunts"
+    if any(f.get("severity") == "Blocking" and f.get("disposition") in ("fixed", "filed")
+           for f in last.get("findings", [])):
+        if used >= LAST_HUNT:
+            return "HOLD", f"{rn} has a BLOCKER {after}; no further round is owed — notify the human, who decides"
+        return "ROUND_OWED", f"{rn} has a BLOCKER — fold it, and one more bug hunt, scoped to that fix, reviews it"
+    if ok:
+        return None
+    still = next(filter(None, round_blockers([{**r, "fixes_nontrivial": False} for r in rounds])), None)
+    if still:
+        return "HOLD", (f"{still}, and {after} the cap owes no further one — answer it on this "
+                        f"branch, or take it to the human")
+    if last.get("fixes_nontrivial"):
+        return "HOLD", (f"{rn}'s fix is non-trivial and no further round will review it: {after} the cap owes one only "
+                        f"for a BLOCKER — take the fix out and file its finding, or take it to the human")
+    known = sum(map(is_hunt, rounds))
+    if known < CAP_HUNTS:
+        return "HOLD", (f"{why}; the cap owes no further round, but only {known} of the {used} rounds it counts are "
+                        f"known to be bug hunts — judge this where the reviewed commits exist, or take it to the human")
+    return "CAPPED", f"{used} bug hunts, every finding answered, and the cap owes no further one ({why})"
+
+
 def decide(rounds: list[dict], scope: str, tree_reviewed: bool) -> tuple[str, str]:
     """PURE. One decision and the reason for it.
 
@@ -435,10 +759,16 @@ def decide(rounds: list[dict], scope: str, tree_reviewed: bool) -> tuple[str, st
         return "CANNOT_RUN", f"{seq} — refusing to infer adjacency from list position"
     th = thrashing_component(rounds)
     if th:
+        was, now = thrash_window(rounds)[-2:]
         return ("ARCHITECTURE_REVIEW",
                 f"thrashing: '{th}' carried fix-induced findings in "
-                f"r{rounds[-2].get('round')} and r{rounds[-1].get('round')}")
+                f"r{was.get('round')} and r{now.get('round')}")
     ok, why = converged(rounds, scope)
+    cap = capped(rounds, ok, why)
+    if cap and cap[0] != "CAPPED":
+        return cap
+    if cap:
+        ok, why = True, cap[1]
     if not ok:
         # ⛔ #329: say WHAT EVIDENCE IS MISSING, not only which round failed. Measured over
         # the corpus, 0 of 12 subjects converge and only 1 round in 48 is clean, because a
@@ -447,9 +777,10 @@ def decide(rounds: list[dict], scope: str, tree_reviewed: bool) -> tuple[str, st
         unreachable = convergence_unreachable(rounds)
         return "ROUND_OWED", (f"{why} — ⚠ {unreachable}" if unreachable else why)
     if not tree_reviewed:
-        return "TREE", "converged, but no round saw the merging tree; cheapest first: " + \
+        return "TREE", ("the cap is reached" if cap else "converged") + \
+                       ", but no round saw the merging tree; cheapest first: " + \
                        "; ".join(f"({i}) {a}" for i, a in enumerate(TREE_ANSWERS, 1))
-    return "STOP", f"converged — {why} — and a round saw the merging tree"
+    return "STOP", f"{'capped' if cap else 'converged'} — {why} — and a round saw the merging tree"
 
 
 # --------------------------------------------------------- reading the record
@@ -602,10 +933,12 @@ ROUND_REQUIRED = {"fixes_nontrivial": {True, False}}
 #   fixed     the defect was real and is fixed on this branch
 #   declined  the defect is real, and we are not fixing it — the reason goes in prose
 #   refuted   this was NOT a defect — the finding was checked and is wrong (backlog #318)
-#   filed     deferred to the backlog — OPEN, because convergence is a claim about THIS branch
+#   filed     deferred to the backlog — OPEN, because convergence is a claim about THIS branch; an answer
+#             from bug hunt FILED_ANSWERS_FROM, where the cap files findings (#924): `round_blocker` says for which
 # ⭐ backlog #318: `refuted` was refused here and `ship-src-root-alone`'s header was unreadable for
 # that one value. Folding it into `declined` would lose the distinction the author recorded.
 ANSWERED = ("fixed", "declined", "refuted")
+FILED_ANSWERS_FROM = 4
 
 REQUIRED = {
     "severity": {"Blocking", "High", "Medium", "Low"},
@@ -842,6 +1175,14 @@ def read_round_files(d: "Path | None" = None) -> "list[tuple[str, str | None]]":
         except (OSError, UnicodeDecodeError):
             out.append((f.name, None))
     return out
+
+
+def review_paths(reviews: "Path | None" = None) -> list[str]:
+    """The repository path of every coordinator document and verdict file under `reviews` (default: this checkout's
+    `docs/reviews`), for `subject_kinds`. A directory that does not exist holds none."""
+    reviews = reviews or REPO / "docs" / "reviews"
+    return [f"docs/reviews/{d}/{f.name}" for d in ("coordinator", "verdicts")
+            if (reviews / d).is_dir() for f in sorted((reviews / d).iterdir())]
 
 
 def recorded_subjects(files: "list[tuple[str, str | None]]") -> list[str]:
@@ -1268,8 +1609,8 @@ def _self_test_body() -> int:
          "finding, an open deliverable-aimed finding, or fixes it declared non-trivial. ⚠ What "
          "reaches convergence is recording a disposition — `fixed`, `declined` or `refuted` — on "
          "each of them, "
-         "which is evidence this workflow already produces. `filed` does not count: a backlog "
-         "deferral is not an answer about THIS branch. See backlog #329 for why the record, not the "
+         "which is evidence this workflow already produces. `filed` counts from the 4th bug hunt, and "
+         "never for a Blocking: before that a backlog deferral is not an answer about THIS branch. See backlog #329 for why the record, not the "
          "work, is what this is about")
     case("...and what `decide` hands a reader is that same rendered string, not a paraphrase",
          render_unreachable({"about": "record", "remedy": "disposition", "blockers": []})
@@ -1284,8 +1625,8 @@ def _self_test_body() -> int:
          _UNREACHABLE_PROSE["remedy"]["disposition"],
          "What reaches convergence is recording a disposition — `fixed`, `declined` or `refuted` — "
          "on each of "
-         "them, which is evidence this workflow already produces. `filed` does not count: a backlog "
-         "deferral is not an answer about THIS branch")
+         "them, which is evidence this workflow already produces. `filed` counts from the 4th bug hunt, and "
+         "never for a Blocking: before that a backlog deferral is not an answer about THIS branch")
     case("the `clean-round` rendering is pinned — the demand backlog #329 abolished",
          _UNREACHABLE_PROSE["remedy"]["clean-round"],
          "What reaches convergence is a round that finds nothing")
@@ -1337,11 +1678,11 @@ def _self_test_body() -> int:
     _open = {"round": 2, "fixes_nontrivial": False,
              "findings": [{"severity": "Blocking", "aim": "instrument", "disposition": "filed"}]}
     case("round_blocker is the owner — converged's refusal IS its sentence (non-trivial fixes)",
-         converged([_nt], "one-round")[1] == round_blocker(_nt), True)
+         converged([_nt], "one-round")[1] == round_blocker(_nt, 1, 1), True)
     case("...and at a SECOND, differently-blocking input (an open Blocking)",
-         converged([_open], "one-round")[1] == round_blocker(_open), True)
+         converged([_open], "one-round")[1] == round_blocker(_open, 2, 2), True)
     case("...and those two inputs really do produce DIFFERENT sentences",
-         round_blocker(_nt) != round_blocker(_open), True)
+         round_blocker(_nt, 1, 1) != round_blocker(_open, 2, 2), True)
     case("a High blocks convergence even when aimed at the instrument",
          converged([_R(1, [inst]), _R(2, [high])], "full-loop")[0], False)
     case("a deliverable finding blocks convergence",
@@ -1483,11 +1824,11 @@ def _self_test_body() -> int:
     case("#661 a Major left filed blocks convergence, as a High does",
          _try(lambda: round_blocker(parse_header(
              "```yaml\nround: 1\nfixes_nontrivial: false\nfindings:\n  - {id: X, severity: Major, aim: instrument,"
-             " fix_induced: false, component: c, disposition: filed}\n```")) is not None), True)
+             " fix_induced: false, component: c, disposition: filed}\n```"), 1, 1) is not None), True)
     case("#661 ...and a Minor left filed does not",
          _try(lambda: round_blocker(parse_header(
              "```yaml\nround: 1\nfixes_nontrivial: false\nfindings:\n  - {id: X, severity: Minor, aim: instrument,"
-             " fix_induced: false, component: c, disposition: filed}\n```"))), None)
+             " fix_induced: false, component: c, disposition: filed}\n```"), 1, 1)), None)
     case("a finding with no component REFUSES — thrashing is judged per component",
          _raises(lambda: parse_header(
              "```yaml\nround: 1\nfixes_nontrivial: false\nfindings:\n  - {id: X, severity: Low, aim: instrument,"
@@ -1786,20 +2127,45 @@ def _self_test_body() -> int:
         _cd.mkdir(parents=True)
         (_cd / "hse-b-r1-coordinator.md").write_text("# t\n" + _hdr.format(1))
         _g = globals()
-        _saved = {k: _g[k] for k in ("REPO", "_git", "subprocess", "_repo_is_prose")}
+        _saved = {k: _g[k] for k in ("REPO", "_git", "subprocess", "_repo_is_prose", "_review_recorded")}
+        _crr924 = _review_recorded()                   # the real one, before REPO moves
         _g.update(REPO=Path(_td5), _git=lambda *a: "hse" if a[0] == "rev-parse" else "",
-                  _repo_is_prose=lambda: (lambda p: False),
+                  _repo_is_prose=lambda: (lambda p: False), _review_recorded=lambda: _crr924,
                   subprocess=types.SimpleNamespace(
                       CalledProcessError=_saved["subprocess"].CalledProcessError,
                       run=lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="", stderr="")))
-        _buf, _buf2 = io.StringIO(), io.StringIO()
+        _buf, _buf2, _buf3 = io.StringIO(), io.StringIO(), io.StringIO()
+        # backlog #924: subject `rc` thrashed in r1 and r2; r3 answers a flagged line at r2's own commit, so it is an
+        # empty re-check. The git is a stand-in in which every commit exists; it records which base it is asked about.
+        _asked924 = []
+        _real_git924, _crr924._git = _crr924._git, lambda *a: (_asked924.append(a), types.SimpleNamespace(
+            returncode=0, stdout="false\n" if a[0] == "rev-parse" else "", stderr=""))[1]
+        (_cd.parent / "verdicts").mkdir()
+        for _n, _disp in ((1, "refuted"), (2, "refuted"), (3, None)):
+            (_cd / f"rc-r{_n}-coordinator.md").write_text(
+                f"# t\n```yaml\nsubject: rc\nround: {_n}\nfixes_nontrivial: false\nfindings:" + (
+                    f"\n  - {{id: A, severity: Low, aim: instrument, fix_induced: true, component: c, "
+                    f"disposition: {_disp}}}" if _disp else " []") + "\n```\n")
+            (_cd.parent / "verdicts" / f"rc-r{_n}-codex.verdict.json").write_text(json.dumps(
+                {"gate_ran": True, "head": "a" * 40, "dirty": {}, "loosening_answers": {"0f": "x"} if _n == 3 else {}}))
+            (_cd / f"mv-r{_n}-coordinator.md").write_text(
+                f"# t\n```yaml\nsubject: mv\nround: {_n}\nfixes_nontrivial: false\nfindings: []\n```\n")
+            (_cd.parent / "verdicts" / f"mv-r{_n}-codex.verdict.json").write_text(json.dumps(
+                {"gate_ran": True, "head": f"{_n}" * 40, "dirty": {}}))
         try:
             with contextlib.redirect_stdout(_buf):
                 _rc = _try(lambda: main([]))
             with contextlib.redirect_stdout(_buf2):
                 _try(lambda: main(["--subject", "zz"]))
+            with contextlib.redirect_stdout(_buf3):
+                _rc3 = _try(lambda: main(["--subject", "rc"]))
+            _asked924.clear()
+            with contextlib.redirect_stdout(io.StringIO()):
+                for _b924 in ("one", "two"):
+                    _try(lambda: main(["--subject", "mv", "--base", _b924]))
         finally:
             _g.update(_saved)
+            _crr924._git = _real_git924
         _out, _out2 = _buf.getvalue(), _buf2.getvalue()
         case("#661 r1 CL2 main() reads the slice the branch resolves to, not the branch",
              ("subject=hse-b" in _out, "rounds=1" in _out, isinstance(_rc, int)), (True, True, True))
@@ -1807,6 +2173,349 @@ def _self_test_body() -> int:
              ("subject=zz" in _out2, "rounds=0" in _out2, "no rounds are recorded as 'zz'" in _out2),
              (True, True, True))
 
+        case("⭐ #924 main() decides on the MARKED rounds: the empty re-check r3 is counted as none, and hides nothing",
+             (_buf3.getvalue().split(" ")[0], "rounds=3  bug_hunts=2" in _buf3.getvalue(),
+              "r3: 0 finding(s) [none]  re-check: " in _buf3.getvalue(), _rc3), ("ARCHITECTURE_REVIEW", True, True, 1))
+        case("#924 r1 CL1-L2 main() asks for the kinds against the --base it was given",
+             sorted({a[1] for a in _asked924 if a[0] == "merge-base" and "--is-ancestor" not in a}), ["one", "two"])
+
+    # ── backlog #924: a re-check of changed code is not a bug hunt, and `round_kind` decides which is which.
+    # Driven over a REAL repository: a branch, its rounds' headers and verdicts, and what moved between them.
+    def _f924(disp="fixed", sev="Medium", aim="instrument", induced=False, comp="c"):
+        return {"id": "X", "severity": sev, "aim": aim, "fix_induced": induced, "component": comp,
+                "disposition": disp}
+    def _h924(n, *findings, nontrivial=False, inline=None):
+        items = "".join("  - {" + ", ".join(f"{k}: {str(v).lower() if isinstance(v, bool) else v}"
+                                            for k, v in f.items()) + "}\n" for f in findings)
+        return (f"# t\n```yaml\nsubject: s\nround: {n}\nfixes_nontrivial: {str(nontrivial).lower()}\n"
+                f"findings:{' ' + inline if inline else '' if findings else ' []'}\n{items}```\n")
+    # ONE repository, written by one `git fast-import`: every world is a branch of it, named for what changed after
+    # round 1. The suite runs once per mutation, so it may not start a process it does not need.
+    _tpl924 = tempfile.TemporaryDirectory()
+    _troot = Path(_tpl924.name)
+    _raw924 = lambda *a, **k: subprocess.run(["git", "-C", str(_troot), *a], capture_output=True, **k)
+    _num = lambda c, n: "".join(f"{c}{i}\n" for i in range(n)).encode()
+    _a0, _master_m, _master_a = _num("a", 40), b"m\n" + _num("n", 80), _num("a", 40) + _num("z", 120)
+    _a1 = b"branch\n" + _a0
+    _edited = b"new\n" * 3 + _a1[:-len(b"a38\na39\n")]           # 3 lines added, 2 removed
+    # (name, parents, {path: bytes, or (mode, bytes), or None for a removal}). Master moves twice: m.py, then a.py.
+    _worlds = [("base", [], {"a.py": _a0, "m.py": b"m\n", "k.py": b"k\n"}),
+               ("s", ["base"], {"a.py": _a1, "b.py": _num("b", 70)}),
+               ("mm", ["base"], {"m.py": _master_m}), ("ma", ["mm"], {"a.py": _master_a}),
+               ("merged-m", ["s", "mm"], {"m.py": _master_m}),
+               ("merged", ["s", "ma"], {"m.py": _master_m, "a.py": b"branch\n" + _master_a}),
+               ("edited", ["s"], {"a.py": _edited}),
+               ("rewritten", ["base"], {"a.py": _edited, "b.py": _num("b", 70)}),
+               ("binary", ["s"], {"a.py": b"\0\1"}), ("mode", ["s"], {"a.py": ("100755", _a1)}),
+               ("removed", ["s"], {"a.py": _edited, "b.py": None}),
+               ("renamed", ["s"], {"b.py": None, "c.py": _num("b", 70)}),
+               # a chain of 30-line commits, one that takes the first back, and one line after the merge of master
+               ("p1", ["s"], {"p.py": _num("p", 30)}), ("p2", ["p1"], {"p.py": _num("p", 60)}),
+               ("p3", ["p2"], {"p.py": _num("p", 90)}), ("back", ["p1"], {"p.py": None}),
+               ("merged-e", ["merged"], {"e.py": b"e\n"}),
+               # r3 CL3-M1: a merge of master that keeps the branch's own m.py, so master's 80 lines are dropped
+               ("reverted", ["s", "ma"], {"m.py": b"m\n", "a.py": b"branch\n" + _master_a}),
+               # a branch that removed a file of master's before the round, then added one line
+               ("sk", ["s"], {"k.py": None}), ("sk-e", ["sk"], {"e.py": b"e\n"}),
+               ("sk-merged", ["sk-e", "ma"], {"m.py": _master_m, "a.py": b"branch\n" + _master_a})]
+    _mark, _stream = {w[0]: f":{i}" for i, w in enumerate(_worlds, 1)}, []
+    for _wn, _ps, _fs in _worlds:
+        _stream.append(f"commit refs/heads/{_wn}\nmark {_mark[_wn]}\ncommitter t <t@t> 0 +0000\ndata 0\n".encode())
+        _stream += [f"{k} {_mark[q]}\n".encode() for k, q in zip(("from", "merge"), _ps)]
+        for _fp, _fc in _fs.items():
+            _fm, _fb = _fc if isinstance(_fc, tuple) else ("100644", _fc)
+            _stream.append(f"D {_fp}\n".encode() if _fb is None else
+                           f"M {_fm} inline {_fp}\ndata {len(_fb)}\n".encode() + _fb + b"\n")
+    _raw924("init", "-q", "--bare", "--template=")
+    _raw924("fast-import", "--quiet", input=b"".join(_stream) + b"reset refs/remotes/origin/master\nfrom "
+            + _mark["ma"].encode() + b"\n\n")
+    _sha = dict(l.split() for l in _raw924("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads",
+                                           text=True).stdout.splitlines())
+    def _once924(run):
+        """`run`, asking git each distinct question once. No commit here ever changes, so an answer cannot either.
+        Only git is remembered: every line under test still runs, for every case, and a mutant that asks git
+        something else is a different question."""
+        seen = {}
+        return lambda *a: seen[a] if a in seen else seen.setdefault(a, run(*a))
+    _git924 = _once924(lambda *a: _raw924(*a, text=True))
+    try:
+        _crr924 = _review_recorded()
+    except Exception:                                  # the cases below then go red by name, not by a traceback
+        import types
+        _crr924 = types.SimpleNamespace(_isolated_git=lambda git: contextlib.nullcontext(None))
+    _real_iso = _crr924._isolated_git
+    _iso_cm = _real_iso(_git924)                       # one isolated repository for the suite, not one per question
+    _iso924 = _iso_cm.__enter__()
+    _iso924 = _iso924 and _once924(_iso924)
+    _crr924._isolated_git = lambda git: contextlib.nullcontext(_iso924)
+    _facts924 = lambda w, base="origin/master": _try(
+        lambda: _moved_and_lines(_crr924, _git924, base, _sha["s"], _sha[w]))
+    def _w924(prev, world, *, answers=None, dirty=None, drop=(), extra=None, gate=True,
+              query=lambda *a: subject_kinds(*a)[2]):
+        """The kind of round 2, after round 1 recorded as `prev` and the branch moved from `s` to `world`.
+        `query` is what is asked of the record, given (subject, paths, read, git)."""
+        h1, h2 = _sha.get("s"), _sha.get(world)
+        v = lambda h, **k: json.dumps({"gate_ran": True, "head": h, "dirty": {}, **k})
+        files = {"docs/reviews/coordinator/s-r1-coordinator.md": prev,
+                 "docs/reviews/coordinator/s-r2-coordinator.md": _h924(2),
+                 "docs/reviews/verdicts/s-r1-codex.verdict.json": v(h1),
+                 "docs/reviews/verdicts/s-r2-claude.verdict.json":
+                     v(h2, loosening_answers=answers or {}, **({"dirty": dirty} if dirty else {}),
+                       **({} if gate else {"gate_ran": False}))}
+        files.update(extra(h1, h2, v) if extra else {})
+        files = {p: t for p, t in files.items() if p not in drop}
+        return _try(lambda: query("s", list(files), files.__getitem__, _git924))
+    _k924 = lambda *a, **k: (lambda r: r[0] if isinstance(r, tuple) else r)(_w924(*a, **k))
+    case("#924 a round after a FOLD is a bug hunt: the previous round has a `fixed` finding",
+         (_k924(_h924(1, _f924("fixed")), "edited"), _k924(_h924(1, _f924("fixed")), "merged")), ("hunt", "hunt"))
+    case("#924 ...and so is one after `fixes_nontrivial: true` with no `fixed` finding",
+         _k924(_h924(1, nontrivial=True), "edited"), "hunt")
+    case("#924 a round after a clean round and a CLEAN MERGE of 200 master lines is a re-check",
+         _k924(_h924(1), "merged"), "recheck")
+    case("#924 what master explains is asked of `base`: against a base without those 200 lines, the merge is a hunt",
+         [_k924(_h924(1), "merged", query=lambda s, ps, rd, g: subject_kinds(s, ps, rd, g, base=b)[2])
+          for b in ("origin/master", f"{_sha.get('s')}~1")], ["recheck", "hunt"])
+    case("#924 the size limit: 60 changed lines master does not explain pass, 61 are new logic",
+         [_try(lambda: round_kind([{"round": 1, "fixes_nontrivial": False, "findings": []}],
+                                  lambda: {"moved": True, "answers": False, "found": False, "lines": n})[0])
+          for n in (60, 61)],
+         ["recheck", "hunt"])
+    case("#924 ...and what git counts: 3 lines added and 2 removed are 5; a merge of master is 0, on a branch file or not",
+         [_facts924(w) for w in ("edited", "merged", "merged-m", "removed")],
+         [(True, 5), (True, 0), (False, 0), (True, 75)])
+    case("#924 r1 CL1-L2 a RENAME is a removal and an addition: both names are counted",
+         _facts924("renamed"), (True, 140))
+    case("⭐ #924 r3 CL3-M1 a merge of master that KEEPS the branch's old m.py drops master's 80 lines: a hunt",
+         (_facts924("reverted"), _k924(_h924(1), "reverted")), ((True, 80), "hunt"))
+    case("#924 r3 CL3-M1 ...while a clean merge of master, then one line of the branch's own, counts that one line",
+         (_facts924("merged-e"), _k924(_h924(1), "merged-e")), ((True, 1), "recheck"))
+    case("#924 r3 CL3-M1 ...and a file the branch removed BEFORE the round is no line, merged with master or not",
+         [_try(lambda: _moved_and_lines(_crr924, _git924, "origin/master", _sha["sk"], _sha[w]))
+          for w in ("sk-e", "sk-merged")], [(True, 1), (True, 1)])
+    case("#924 ...and after a finding left unfixed the limit is 0: one line is a hunt, none is a re-check",
+         [_try(lambda: round_kind([{"round": 1, "fixes_nontrivial": False, "findings": [_f924("filed")]}],
+                                  lambda: {"moved": True, "answers": True, "found": False, "lines": n})[0])
+          for n in (0, 1)],
+         ["recheck", "hunt"])
+    case("#924 a finding FILED and then fixed anyway counts: any unexplained line after a filed finding is a hunt",
+         _k924(_h924(1, _f924("filed")), "edited"), "hunt")
+    case("#924 ...as does one after a `declined` finding, while a `refuted` one leaves nothing to fix",
+         (_k924(_h924(1, _f924("declined")), "edited"), _k924(_h924(1, _f924("refuted")), "edited")),
+         ("hunt", "recheck"))
+    case("#924 ...but a clean merge after a filed finding is still a re-check",
+         _k924(_h924(1, _f924("filed")), "merged"), "recheck")
+    case("#924 an UNREADABLE previous record is undecidable: an unknown disposition, no header, no document",
+         (_k924(_h924(1, _f924("deferred")), "edited"), _k924("# prose\n", "edited"),
+          _k924(_h924(1), "edited", drop=("docs/reviews/coordinator/s-r1-coordinator.md",))),
+         ("undecidable",) * 3)
+    case("#924 an inline `findings: [X1]` is read by nobody, so it is never a clean round",
+         _k924(_h924(1, inline="[X1]"), "edited"), "undecidable")
+    case("#924 two documents for the previous round are undecidable",
+         _k924(_h924(1), "edited",
+               extra=lambda a, b, v: {"docs/reviews/coordinator/s-r1-b-coordinator.md": _h924(1)}), "undecidable")
+    case("#924 no branch file moved: a hunt, unless this round answers flagged lines",
+         (_k924(_h924(1), "merged-m"),
+          _k924(_h924(1), "s"),
+          _k924(_h924(1), "s", answers={"0f": "not a loosening"})), ("hunt", "hunt", "recheck"))
+    case("#924 a missing verdict on either side, or one whose gate did not run, is undecidable",
+         (_k924(_h924(1), "edited", drop=("docs/reviews/verdicts/s-r1-codex.verdict.json",)),
+          _k924(_h924(1), "edited", drop=("docs/reviews/verdicts/s-r2-claude.verdict.json",)),
+          _k924(_h924(1), "edited", gate=False)), ("undecidable",) * 3)
+    case("#924 an uncommitted guarded file makes the reviewed state unknown: undecidable; uncommitted prose does not",
+         (_k924(_h924(1), "edited", dirty={"lib/x.ts": "100644 " + "0" * 40}),
+          _k924(_h924(1), "edited", dirty={"docs/x.md": "100644 " + "0" * 40})), ("undecidable", "recheck"))
+    case("#924 a rewritten branch (the previous reviewed commit is not an ancestor) is undecidable",
+         _k924(_h924(1), "rewritten"), "undecidable")
+    case("#924 a binary change and a mode-only change have no line count: undecidable",
+         (_k924(_h924(1), "binary"), _k924(_h924(1), "mode")), ("undecidable", "undecidable"))
+    case("#924 a branch file REMOVED again is counted, though it has left the branch's diff",
+         _k924(_h924(1), "removed"), "hunt")
+    case("#924 EVERY pair of reviewed commits must pass: one half whose commit is gone makes it undecidable",
+         _k924(_h924(1), "edited",
+               extra=lambda a, b, v: {"docs/reviews/verdicts/s-r1-claude.verdict.json": v("0" * 40)}), "undecidable")
+    case("#924 round 1 is always a hunt, and the reason is said",
+         _try(lambda: subject_kinds("s", ["docs/reviews/coordinator/s-r1-coordinator.md"],
+                                    lambda p: _h924(1), git=None)), {1: ("hunt", "round 1")})
+    _sx = (["docs/reviews/verdicts/s-x-r2-codex.verdict.json", "docs/reviews/coordinator/s-x-r1-coordinator.md"],
+           lambda p: _h924(1).replace("subject: s", "subject: s-x"))
+    case("#924 another subject's files are not read: `s-x` is not `s`",
+         (_try(lambda: subject_kinds("s", *_sx)), _try(lambda: sorted(subject_kinds("s-x", *_sx)))), ({}, [1, 2]))
+
+    case("#924 a document whose round number is unknown makes every later round undecidable, and raises nothing",
+         _k924(_h924(1), "edited", extra=lambda a, b, v: {
+             "docs/reviews/coordinator/s-r1x-coordinator.md": _h924(1).replace("round: 1\n", "")}), "undecidable")
+    case("#924 r1 CL1-L2 ...and so does one that cannot be placed (its name and its header disagree on the round)",
+         _k924(_h924(1), "edited", extra=lambda a, b, v: {
+             "docs/reviews/coordinator/s-r7-coordinator.md": _h924(5)}), "undecidable")
+
+    # Round 1's review: everything is measured from the LAST BUG HUNT, so re-checks cannot be chained.
+    def _q924(*rs, git=_git924):
+        """The kinds of rounds 1..N, each `(header, the worlds its halves reviewed, the flagged lines each answered)`.
+        A world that is not in the repository is a commit that does not exist."""
+        files = {}
+        for n, (head, worlds, *ans) in enumerate(rs, 1):
+            files[f"docs/reviews/coordinator/s-r{n}-coordinator.md"] = head
+            for half, w, a in zip(("codex", "claude"), worlds.split(), [*ans, "", ""]):
+                files[f"docs/reviews/verdicts/s-r{n}-{half}.verdict.json"] = json.dumps(
+                    {"gate_ran": True, "head": _sha.get(w, "0" * 40), "dirty": {},
+                     "loosening_answers": {i: "x" for i in a.split()}})
+        return _try(lambda: " ".join(k for k, _w in subject_kinds("s", list(files), files.__getitem__, git).values()))
+    case("⭐ #924 r1 X1-H2 the 60 lines are ONE allowance since the last bug hunt: 30, 60, then 90 is a hunt",
+         _q924((_h924(1), "s"), (_h924(2), "p1"), (_h924(3), "p2"), (_h924(4), "p3")), "hunt recheck recheck hunt")
+    case("#924 r1 CL1-M2 an empty re-check does not restore it: a finding the last hunt left unfixed still allows 0",
+         [_q924((_h924(1, *f), "s"), (_h924(2), "merged"), (_h924(3), "merged-e"))
+          for f in ([_f924("filed")], [])], ["hunt recheck hunt", "hunt recheck recheck"])
+    case("#924 r1 CL1-L2 one round's halves on different commits: the LARGER change decides, whichever half saw it",
+         [_q924((_h924(1), "s"), (_h924(2), w)) for w in ("p1 p3", "p3 p1", "p1 p2")],
+         ["hunt hunt", "hunt hunt", "hunt recheck"])
+    case("#924 r1 CL1-L2 ...one half that saw the branch move is enough, and so is one that answered a flagged line",
+         [_q924((_h924(1), "s"), (_h924(2), *w)) for w in (("s p1",), ("s s", "0f", ""), ("s s", "", "0f"), ("s s",))],
+         ["hunt recheck"] * 3 + ["hunt hunt"])
+    case("#924 a round on the tree the PREVIOUS round saw, or on the one the last hunt saw, has nothing to re-check",
+         [_q924((_h924(1), "s"), (_h924(2), "p1"), (_h924(3), w)) for w in ("p1", "back", "p2")],
+         ["hunt recheck hunt", "hunt recheck hunt", "hunt recheck recheck"])
+    case("⭐ #924 r1 X1-H1 two equal commits that do not EXIST prove nothing, flagged lines answered or not",
+         [_q924((_h924(1), w), (_h924(2), w, "0f")) for w in ("gone", "s")], ["hunt undecidable", "hunt recheck"])
+    case("⭐ #924 r1 CL1-M3 a flagged line counts once: an id that ANY earlier round answered proves nothing",
+         [_q924((_h924(1), "s", "0a"), (_h924(2), "s", "0b"), (_h924(3), "s", a)) for a in ("0a", "0b", "0a 0c")],
+         ["hunt recheck hunt", "hunt recheck hunt", "hunt recheck recheck"])
+    case("#924 r1 CL1-M3 a round that records a FINDING on a tree that did not move is a hunt",
+         [_q924((_h924(1), "s"), (_h924(2, _f924("filed")), w, "0f")) for w in ("s", "p1")],
+         ["hunt hunt", "hunt recheck"])
+    case("⭐ #924 r1 CL1-M4 after an undecidable round nothing can be measured, until a fold makes the next a hunt",
+         _q924((_h924(1), "s"), (_h924(2), "gone"), (_h924(3), "p1"), (_h924(4, _f924()), "p2"), (_h924(5), "p3")),
+         "hunt undecidable undecidable undecidable hunt")
+    case("#924 a fold that a document STATES is a fold, though its findings cannot all be read",
+         [_q924((_h924(1, inline="[X1]", nontrivial=t), "s"), (_h924(2), "p1")) for t in (True, False)],
+         ["hunt hunt", "hunt undecidable"])
+    case("#924 r1 CL1-M4 a SHALLOW clone has no history to measure in: undecidable, but a fold is still a fold",
+         [_q924((_h924(1, *f), "s"), (_h924(2), "p3"), git=lambda *a: subprocess.CompletedProcess(a, 0, "true\n", "")
+                if a == ("rev-parse", "--is-shallow-repository") else _git924(*a)) for f in ([], [_f924()])],
+         ["hunt undecidable", "hunt hunt"])
+
+    def _r924(n, *findings, nontrivial=False, recheck=False, unknown=False):
+        return {"round": n, "findings": list(findings), "fixes_nontrivial": nontrivial,
+                **({"recheck": True} if recheck else {}), **({"undecidable": True} if unknown else {})}
+    _d924 = lambda rs, tree=True: _try(lambda: decide(rs, "full-loop", tree)[0])
+    _ind = _f924(induced=True)
+    case("#924 an EMPTY re-check between two rounds does not hide thrashing",
+         _d924([_r924(1), _r924(2, _ind), _r924(3, recheck=True), _r924(4, _ind)]), "ARCHITECTURE_REVIEW")
+    case("#924 ...nor does one AFTER them", _d924([_r924(1, _ind), _r924(2, _ind), _r924(3, recheck=True)]),
+         "ARCHITECTURE_REVIEW")
+    case("#924 ...while an empty BUG HUNT still ends it",
+         _d924([_r924(1, _ind), _r924(2, _ind), _r924(3)]), "STOP")
+    case("#924 a re-check that itself carries a fix-induced finding takes part in thrashing",
+         _d924([_r924(1), _r924(2, _ind), _r924(3, _ind, recheck=True)]), "ARCHITECTURE_REVIEW")
+    case("#924 the thrashing reason names the two rounds that thrashed, not the last two recorded",
+         _try(lambda: decide([_r924(1, _ind), _r924(2, _ind), _r924(3, recheck=True)], "full-loop", True)[1]),
+         "thrashing: 'c' carried fix-induced findings in r1 and r2")
+    _fh, _fb = _f924("filed", "High"), _f924("filed", "Blocking", "deliverable")
+    case("#924 `filed` at the 3rd bug hunt is OPEN, at the 4th ANSWERED, whatever the round's number",
+         [round_blocker(_r924(n, _fh), h, 4) is None for n, h in ((3, 3), (9, 3), (4, 4), (9, 4))],
+         [False, False, True, True])
+    case("#924 a deliverable-aimed Medium follows the same rule",
+         [round_blocker(_r924(n, _f924("filed", aim="deliverable")), n, n) is None for n in (3, 4)], [False, True])
+    case("#924 a BLOCKER that is only filed is never answered, at any bug hunt",
+         [round_blocker(_r924(n, _fb), n, n) is None for n in (3, 4, 5, 9)], [False] * 4)
+    _filed_after = lambda *rs: (lambda d: (d[0], "still open (disposition 'filed')" in d[1]))(
+        _try(lambda: decide(list(rs), "full-loop", True)))
+    case("⭐ #924 `filed` answers by BUG HUNTS, not by round number: filed at r4 after 3 hunts + 1 re-check is OPEN, "
+         "after 4 hunts ANSWERED",
+         (_filed_after(_r924(1), _r924(2), _r924(3, recheck=True), _r924(4, _fh)),
+          _filed_after(_r924(1), _r924(2), _r924(3), _r924(4, _fh))), (("ROUND_OWED", True), ("STOP", False)))
+    case("#924 ...a RE-CHECK that files counts the hunts before it: 3 leave the finding open, 4 answer it",
+         (_filed_after(_r924(1), _r924(2), _r924(3), _r924(4, _fh, recheck=True)),
+          _filed_after(_r924(1), _r924(2), _r924(3), _r924(4), _r924(5, _fh, recheck=True))),
+         (("ROUND_OWED", True), ("STOP", False)))
+    case("#924 ...and later hunts do not answer it after the fact: what counts is the hunts when it was filed",
+         ([w is None for w in round_blockers([_r924(1), _r924(2), _r924(3, recheck=True), _r924(4, _fh), _r924(5, _fh)])],
+          [w is None for w in round_blockers([_r924(1), _r924(2), _r924(3, _fh), _r924(4, _fh)])]),
+         ([True, True, True, False, True], [True, True, False, True]))
+    case("#924 re-checks cannot outwait an open finding: the last bug hunt is always in the window",
+         _d924([_r924(1), _r924(2, _fh), _r924(3, recheck=True), _r924(4, recheck=True)]), "ROUND_OWED")
+    case("#924 a clean re-check after a clean hunt still completes two clean rounds",
+         _d924([_r924(1, nontrivial=True), _r924(2), _r924(3, recheck=True)]), "STOP")
+    _nt = lambda n, *f: _r924(n, *f, nontrivial=True)
+    case("#924 the cap: after 3 bug hunts a 4th is owed; after 4 none is, unless the 4th has a BLOCKER",
+         (_d924([_nt(1), _nt(2), _nt(3)], False), _d924([_nt(1), _nt(2), _nt(3), _r924(4)], False),
+          _d924([_nt(1), _nt(2), _nt(3), _r924(4)], True),
+          _d924([_nt(1), _nt(2), _nt(3), _nt(4, _f924("fixed", "Blocking"))], False)),
+         ("ROUND_OWED", "TREE", "STOP", "ROUND_OWED"))
+    case("#924 the cap counts BUG HUNTS: three hunts and a re-check still owe the 4th hunt",
+         (_d924([_nt(1), _nt(2), _nt(3), _r924(4, recheck=True)], False),
+          _d924([_nt(1), _nt(2), _r924(3, recheck=True), _nt(4), _r924(5)], False)), ("ROUND_OWED", "TREE"))
+    case("#924 a BLOCKER found in a RE-CHECK follows the BLOCKER rule: the round after its fold is owed",
+         _d924([_nt(1), _nt(2), _nt(3), _r924(4), _r924(5, _f924("fixed", "Blocking"), recheck=True)], False),
+         "ROUND_OWED")
+    _five = [_nt(1), _nt(2), _nt(3), _nt(4, _f924("fixed", "Blocking"))]
+    case("#924 after 5 bug hunts no round is ever owed, and a BLOCKER then HOLDS for the human",
+         (_d924(_five + [_r924(5)], False), _d924(_five + [_r924(5, _fb)]),
+          _d924(_five + [_r924(5, _f924("fixed", "Blocking"))]),
+          _d924(_five + [_r924(5), _r924(6, _fb, recheck=True)]),
+          _d924(_five + [_r924(5, _f924("refuted", "Blocking"))])), ("TREE", "HOLD", "HOLD", "HOLD", "STOP"))
+    case("#924 an open finding at the cap HOLDS: never STOP, and never another bug hunt",
+         _d924([_nt(1), _nt(2), _r924(3, _fh), _r924(4)]), "HOLD")
+    case("#924 ...and an EARLIER round's open finding holds it too, outside the last two rounds",
+         _d924([_nt(1), _nt(2, _fh), _nt(3), _nt(4)]), "HOLD")
+    # Round 1's review: the undecidable kind, and what `filed` and a last fix mean at the cap.
+    _u924 = lambda n, *f, **k: _r924(n, *f, unknown=True, **k)
+    case("⭐ #924 r1 CL1-M4 an undecidable round never helps `filed` to answer: the same record, as a hunt and as unknown",
+         [_d924([_r924(1, _f924("fixed", "High"), nontrivial=True), _r924(2), *r]) for r in (
+             [_r924(3, recheck=True), _r924(4, _fh)], [_u924(3), _u924(4, _fh)], [_r924(3), _r924(4, _fh)])],
+         ["ROUND_OWED", "HOLD", "STOP"])
+    case("#924 r1 CL1-M4 ...it uses up the cap and never gives the cap's pass: r4 a re-check, undecidable, a hunt",
+         [_d924([_nt(1), _nt(2), _nt(3), r]) for r in (_r924(4, recheck=True), _u924(4), _r924(4))],
+         ["ROUND_OWED", "HOLD", "STOP"])
+    case("#924 r1 CL1-M4 ...a BLOCKER in the 5th round that may be a hunt HOLDS",
+         [_d924([_nt(1), _nt(2), r, _nt(4), _r924(5, _f924("fixed", "Blocking"))])
+          for r in (_r924(3, recheck=True), _u924(3), _r924(3))], ["ROUND_OWED", "HOLD", "HOLD"])
+    case("#924 r1 CL1-M4 ...it cannot outwait an open finding, and an empty one does not hide thrashing",
+         (_d924([_r924(1), _r924(2, _fh), _u924(3), _u924(4)]),
+          _d924([_r924(1, _ind), _r924(2, _ind), _u924(3)])), ("HOLD", "ARCHITECTURE_REVIEW"))
+    _fm = _f924("filed", "Medium", "deliverable")
+    case("⭐ #924 r1 CL1-M5 at the cap `filed` answers a Medium or Low of ANY round, never an earlier High",
+         [_d924([_nt(1), _nt(2), _nt(3, f), _r924(4)]) for f in (_fm, {**_fm, "severity": "Low"}, _fh)],
+         ["STOP", "STOP", "HOLD"])
+    case("#924 r1 CL1-M5 ...only once 4 rounds are KNOWN hunts",
+         [_d924([_nt(1), _nt(2), _r924(3, _fm), r]) for r in (_r924(4, recheck=True), _u924(4))], ["ROUND_OWED", "HOLD"])
+    case("⭐ #924 r1 X1-H3 a Blocking FILED and never closed is never outwaited: r1 files it, then clean rounds",
+         [_d924([_r924(1, _fb), *(_r924(n) for n in range(2, m))]) for m in (4, 5, 7)], ["ROUND_OWED", "HOLD", "HOLD"])
+    _cl = lambda **k: _d924([_r924(1, _fb), _r924(2, {**_fb, "disposition": "fixed", **k}), _r924(3), _r924(4)])
+    case("#924 r1 X1-H3 ...a later round closes it by recording the SAME finding as answered: id, component, severity",
+         (_cl(), _cl(disposition="refuted"), _cl(disposition="filed"), _cl(id="Y"), _cl(component="d"), _cl(severity="Low")),
+         ("STOP", "STOP", "HOLD", "HOLD", "HOLD", "HOLD"))
+    case("#924 r1 X1-H3 ...and an EARLIER answer closes nothing",
+         _d924([_r924(1, {**_fb, "disposition": "fixed"}), _r924(2, _fb), _r924(3), _r924(4)]), "HOLD")
+    case("#924 r1 CL1-L2 a BLOCKER in the last round, filed as well as fixed, owes the 5th hunt",
+         [_d924([_nt(1), _nt(2), _nt(3), _r924(4, _f924(d, "Blocking"))]) for d in ("filed", "fixed", "declined")],
+         ["ROUND_OWED", "ROUND_OWED", "STOP"])
+    case("⭐ #924 r1 CL1-L1 a non-trivial fix in the last allowed round HOLDS, with its own sentence: no round will see it",
+         [(lambda d: (d[0], "r4's fix is non-trivial and no further round will review it" in d[1]))(
+             _try(lambda: decide([_nt(1), _nt(2), _nt(3), r], "full-loop", True)))
+          for r in (_nt(4, _f924("fixed", "High")), _r924(4, _f924("fixed", "High")))], [("HOLD", True), ("STOP", False)])
+    case("#924 a HOLD exits 1", exit_code_for("HOLD"), 1)
+    case("#924 mark_kinds marks what the rule named, and a round it did not name is undecidable",
+         [_try(lambda: mark_kinds([_r924(n) for n in (1, 2, 3, 4)],
+                                  {1: ("hunt", ""), 2: ("recheck", ""), 3: ("undecidable", "")})),
+          _try(lambda: mark_kinds([_u924(1), _r924(2, recheck=True)], {1: ("recheck", ""), 2: ("hunt", "")}))],
+         [[_r924(1), _r924(2, recheck=True), _u924(3), _u924(4)], [_r924(1, recheck=True), _r924(2)]])
+    _hid = lambda prev, r2: _w924(prev, "edited", query=lambda *a: hidden_rounds(*a), extra=lambda a, b, v: {
+        "docs/reviews/coordinator/s-r2-coordinator.md": r2})
+    case("#924 hidden_rounds asks the git it is given: a clean hunt is seen, and one git cannot judge is left out",
+         _w924(_h924(1), "p3", query=lambda s, ps, rd, g: [hidden_rounds(s, ps, rd, git=g), hidden_rounds(
+             s, ps, rd, git=lambda *a: subprocess.CompletedProcess(a, 128, "", ""))]), [[], [2]])
+    case("#924 hidden_rounds answers for the subject it is given: the same record filed as `z`, asked as `z` and as `s`",
+         _w924(_h924(1), "edited", query=lambda s, ps, rd, g: (lambda zp, zr: [
+             hidden_rounds("z", zp, zr, git=g), hidden_rounds("s", zp, zr, git=g)])(
+             [p.replace("/s-r", "/z-r") for p in ps],
+             lambda p: rd(p.replace("/z-r", "/s-r")).replace("subject: s", "subject: z"))), [[2], []])
+    case("#924 hidden_rounds: a re-check with no fix-induced finding; never an unreadable one, never a hunt",
+         (_hid(_h924(1), _h924(2)), _hid(_h924(1), _h924(2, _f924())), _hid(_h924(1), _h924(2, _ind)),
+          _hid(_h924(1), "# prose\n"), _hid(_h924(1, _f924()), _h924(2))), ([2], [2], [], [], []))
+
+    _crr924._isolated_git = _real_iso
+    _iso_cm.__exit__(None, None, None)
+    _tpl924.cleanup()
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
 
@@ -1840,6 +2549,13 @@ def main(argv: list[str]) -> int:
         print(f"CANNOT RUN — a round document for '{subject}' cannot be read: {exc}")
         return 2
 
+    try:
+        kinds = subject_kinds(subject, review_paths(), lambda p: (REPO / p).read_text(encoding="utf-8"),
+                              base=args.base)
+    except OSError as exc:
+        print(f"CANNOT RUN — the review records cannot be listed: {exc}")
+        return 2
+    rounds = mark_kinds(rounds, kinds)
     scope = scope_for(paths, _repo_is_prose())
     # `check-review-recorded.py` owns the tree question; read ITS exit code rather than
     # re-deriving the rule, which is how a weaker second implementation gets written.
@@ -1865,6 +2581,7 @@ def main(argv: list[str]) -> int:
     decision, why = decide(rounds, scope, tree_reviewed)
     print(f"{decision} — {why}")
     print(f"  branch={branch}  subject={subject}  scope={scope}  rounds={len(rounds)}  "
+          f"bug_hunts={sum(map(is_hunt, rounds))}  undecidable={sum('undecidable' in r for r in rounds)}  "
           f"tree_reviewed={tree_reviewed}")
     if note:
         print(f"  {note}")
@@ -1874,7 +2591,9 @@ def main(argv: list[str]) -> int:
         print(line)
     for r in rounds:
         aims = ",".join(f.get("aim", "?") for f in r["findings"]) or "none"
-        print(f"    r{r['round']}: {len(r['findings'])} finding(s) [{aims}]")
+        kind, reason = kinds.get(r["round"], (UNKNOWN, "not judged"))
+        print(f"    r{r['round']}: {len(r['findings'])} finding(s) [{aims}]  "
+              f"{ {HUNT: 'bug hunt', RECHECK: 're-check'}.get(kind, kind)}: {reason}")
     return exit_code_for(decision)
 
 

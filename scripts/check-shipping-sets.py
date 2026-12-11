@@ -3600,7 +3600,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-10 land-1210c (merge of fix-790-anchors-only): 416 + 2 = 418. Gained, both from backlog #790:
         # `check-plan-code.py` -> `.githooks/pre-push` (its self-test runs the real hook) and -> `gates-for-pr.py` (its
         # self-test reads that script's reader of ci.yml). Lost: 0.
-        pinned = (418, "cf0d4f7c4eae8477")
+        # ⟳ 2026-12-10 land-1210d (merge of fix-924-recheck-rounds): 418 + 1 = 419. Gained, from backlog #924:
+        # `check-decision-scheme.py` -> `check-review-decision.py` (it reads `subject_kinds`, the ONE re-check rule).
+        # fix-924's own tip never moved the pin. Lost: 0.
+        pinned = (419, "50093bc25daa5ea4")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.

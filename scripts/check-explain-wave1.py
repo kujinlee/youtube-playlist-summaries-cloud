@@ -23,6 +23,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import urllib.error
@@ -469,7 +470,8 @@ def fetch_refuses_start(ctx):
     return obs
 
 
-def fetch_stop_under_bad(ctx):
+def fetch_stop_under_bad(ctx, wait=5.0):
+    """`wait`: the seconds a stopped server's port has to close. A case whose --stop refuses passes a shorter one."""
     obs = []
     for v in BAD_RUNNERS:
         tree = wave1_tree(ctx.src, Path(tempfile.mkdtemp(dir=ctx.scratch)) / "t", files=_registered())
@@ -481,7 +483,7 @@ def fetch_stop_under_bad(ctx):
             (tree / REGISTRATION).write_text(json.dumps({"runner": v}) + "\n")
             status_rc = run_child(tree, [SERVER, "--status"], s.port, timeout=30)[0]
             stop_rc = run_child(tree, [SERVER, "--stop"], s.port, timeout=30)[0]
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + wait
             while socket_answers(s.port) and time.monotonic() < deadline:
                 time.sleep(0.1)
             obs.append({"variant": v, "status_rc": status_rc, "stop_rc": stop_rc, "closed": not socket_answers(s.port)})
@@ -1296,7 +1298,7 @@ STANDIN_SERVER = r'''#!/usr/bin/env python3
 
     python3 scripts/explainer-serve.py --self-test  # 2 cases
 """
-import http.server, json, os, pathlib, signal, socket, subprocess, sys, time
+import json, os, pathlib, signal, socket, sys, time    # http.server and subprocess where used: each start pays them
 TREE = pathlib.Path(__file__).resolve().parent.parent
 PORT = int(os.environ.get("EXPLAINER_SERVE_PORT") or 0)
 PID = TREE / f".standin-{PORT}.pid"
@@ -1318,6 +1320,7 @@ def registration():
 
 
 def serve(table):
+    import http.server, subprocess
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -1397,15 +1400,16 @@ try:
 except ValueError as e:
     print(f"FAIL: {e}", file=sys.stderr)
     sys.exit(2)
+import subprocess
 p = subprocess.Popen([sys.executable, __file__, "--serve"], start_new_session=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      env={**os.environ, "STANDIN_TABLE": json.dumps(table)})
 PID.write_text(str(p.pid))
-for _ in range(100):
+for _ in range(500):
     if up():
         print(f"serving {TREE} on http://127.0.0.1:{PORT}  (pid {p.pid})")
         sys.exit(0)
-    time.sleep(0.05)
+    time.sleep(0.01)
 print("FAIL: the stand-in did not come up", file=sys.stderr)
 sys.exit(1)
 '''
@@ -1830,7 +1834,7 @@ def _self_test_body() -> int:
         case("fetch_stop_under_bad: r1 M1 — a --stop that refuses under a bad registration is seen to refuse in "
              "each run (so the fetch really made the registration bad), and target 10 is NOT MET",
              lambda: (lambda obs: ([(o["variant"], o["stop_rc"]) for o in obs], stop_rule(obs)[0]))(
-                 fetch_stop_under_bad(ctx(src_tree(defects=("STOP_READS_REGISTRATION",))))),
+                 fetch_stop_under_bad(ctx(src_tree(defects=("STOP_READS_REGISTRATION",))), wait=0.2)),
              ([("brief-compose.py", 2), ("gone.py", 2)], False))
         case("fetch_stop_under_bad: a server that does not read the registration is NOT RUN (no registration exists)",
              lambda: fetch_stop_under_bad(ctx(src_today)),
@@ -1884,7 +1888,7 @@ def _self_test_body() -> int:
         s_src = sets_src()
         # The stand-in server's two loads the reader cannot resolve are LISTED (PR #673 r1 H1), then the tally.
         tally = "\n".join([f"explain-wave-1: unresolved: scripts/explainer-serve.py:{n} — a load this reader did not "
-                           "resolve to a file in the tree: listed, not checked" for n in (58, 107)]
+                           "resolve to a file in the tree: listed, not checked" for n in (59, 109)]
                           + ["explain-wave-1: 0 cwd-relative hand-off(s), 0 external read(s)"])
         case("fetch_subset_closed: the fixture's subset is closed, rc 0 `0 gaps`, and the rule says MET",
              lambda: (lambda o: (o, subset_closed_rule(o)[0]))(fetch_subset_closed(ctx(s_src))),
@@ -1957,6 +1961,27 @@ def _self_test_body() -> int:
                     "`python3 scripts/explainer-serve.py`.\nRead `docs/never-there.md`, then `docs/never-there.md` "
                     "again, and `docs/other/gone.md`; `scripts/brief-compose.py` is there.\n")
 
+        def together(fn, args):
+            """[fn(a) for a in args], at the same time. Only for runs that share nothing: each has its own world and its
+            own port, and the ports were handed out together, so no two are the same (backlog #929)."""
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(5) as pool:
+                return list(pool.map(fn, args))
+
+        def ports(n):
+            """`n` different free ports: each is held until the last is found."""
+            held = []
+
+            def bind():
+                held.append(socket.socket())
+                held[-1].bind(("127.0.0.1", 0))
+                return held[-1].getsockname()[1]
+            try:
+                return [free_port(bind) for _ in range(n)]
+            finally:
+                for s in held:
+                    s.close()
+
         def gone_pid():
             p = subprocess.Popen(["true"])
             p.wait()
@@ -1974,19 +1999,20 @@ def _self_test_body() -> int:
         def reap(*pids):
             """End the processes a case ITSELF started, whatever it found of them."""
             for p in pids:
-                for _ in range(50):
+                for _ in range(250):
                     if not _pid_alive(p):
                         break
                     with contextlib.suppress(OSError):
                         os.kill(p, signal.SIGKILL)
-                    time.sleep(0.05)
+                    time.sleep(0.01)
 
-        def listener(port, cwd, on_term=None, start=detached):
-            """A live process, no child of this one, LISTENING on `port` from `cwd`: node, which no audit hook sees, or
-            with `on_term` a Python whose SIGTERM handler runs that statement (`s` is its socket) and lives on."""
-            argv = ["node", "-e", f'require("net").createServer().listen({port}, "127.0.0.1")'] if on_term is None else [
-                sys.executable, "-I", "-S", "-c",
-                f"import os, signal, socket, time\nsignal.signal(signal.SIGTERM, lambda *a: {on_term})\n"
+        def listener(port, cwd, on_term=None, start=detached, node=False):
+            """A live process, no child of this one, LISTENING on `port` from `cwd`: a Python, which starts in a third of
+            node's time; with `on_term` its SIGTERM handler runs that statement (`s` is its socket) and it lives on; with
+            `node`, node, which no audit hook sees."""
+            argv = ["node", "-e", f'require("net").createServer().listen({port}, "127.0.0.1")'] if node else [
+                sys.executable, "-I", "-S", "-c", "import os, signal, socket, time\n"
+                + (f"signal.signal(signal.SIGTERM, lambda *a: {on_term})\n" if on_term else "") +
                 f"s = socket.create_server(('127.0.0.1', {port}))\nend = time.monotonic() + 60\n"
                 f"while time.monotonic() < end: time.sleep(0.05)"]
             pid, deadline = start(argv, cwd), time.monotonic() + 20
@@ -2073,7 +2099,7 @@ def _self_test_body() -> int:
                 return dst
             return make
 
-        n_stub = 0
+        n_stub, stub_lock = 0, threading.Lock()
 
         def _quiet(fn, *a):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -2083,9 +2109,11 @@ def _self_test_body() -> int:
             # `false` prints nothing and exits 1, which is how lsof says "nothing": a stub world starts no process, and
             # the real lsof costs 0.1 s a run. A case about who listens passes lsof="lsof".
             nonlocal n_stub
-            n_stub += 1
+            with stub_lock:                 # `together` runs some at the same time
+                n_stub += 1
+                world = work / f"stub-{n_stub}"
             stub = stub or Stub()
-            got = acceptance(tree or stub_tree(), work / f"stub-{n_stub}", port=port or free_port(), iso=stub,
+            got = acceptance(tree or stub_tree(), world, port=port or free_port(), iso=stub,
                              lsof=lsof, **kw)
             return got, stub
 
@@ -2263,11 +2291,11 @@ def _self_test_body() -> int:
              lambda: teardown(named), spared)
         stopped = "teardown: pid SERVER, a server this run left on port N: stopped"
 
-        def silent(world, port, pids):
-            pids["SERVER"] = listener(port, world.root / "repo")
+        def silent(world, port, pids, node=False):
+            pids["SERVER"] = listener(port, world.root / "repo", node=node)
             return {"status": {"pid": pids["SERVER"]}}
         case("backlog #789 r1 CL1-L4: a server in the world that writes no audit event (node) is stopped",
-             lambda: teardown(silent), (1, ["NOT MET"], [stopped], {"SERVER": False}))
+             lambda: teardown(functools.partial(silent, node=True)), (1, ["NOT MET"], [stopped], {"SERVER": False}))
 
         def unreported(world, port, pids):
             silent(world, port, pids)
@@ -2277,7 +2305,8 @@ def _self_test_body() -> int:
             silent(world, port, pids)
             raise iso_real.CannotRun("timed out after 900 s")
         case("backlog #789 r1 X1-H1: a driver that ends before it reports a pid, and one that times out, while its "
-             "server is listening: the server is stopped", lambda: [teardown(unreported), teardown(raising)],
+             "server is listening: the server is stopped",
+             lambda: together(lambda a: teardown(*a), zip((unreported, raising), ports(2))),
              [(1, ["NOT MET"], [stopped], {"SERVER": False}),
               (2, [], ["CANNOT RUN: timed out after 900 s", stopped], {"SERVER": False})])
 
@@ -2312,8 +2341,8 @@ def _self_test_body() -> int:
              "the server is this run's and is stopped", lambda: teardown(moved),
              (1, ["NOT MET"], [stopped], {"SERVER": False}))
 
-        def unasked_of(during):
-            rc, v4, out, alive = teardown(during)
+        def unasked_of(during, port):
+            rc, v4, out, alive = teardown(during, port)
             return rc, v4, [l.startswith("CANNOT RUN: the teardown could not ask the OS") and "nothing was signalled" in l
                             for l in out if l.startswith("CANNOT RUN")], alive
 
@@ -2334,7 +2363,7 @@ def _self_test_body() -> int:
                 (d.parent / name).symlink_to(world.root)
         case("backlog #789 r2 CL2-M1, CL2-L1: a listener whose working directory was deleted, and one whose deleted "
              "directory left a link into the world at its name: not signalled, rc 2, CANNOT RUN saying the OS could not "
-             "be asked", lambda: [unasked_of(cwd_gone), unasked_of(cwd_replaced)],
+             "be asked", lambda: together(lambda a: unasked_of(*a), zip((cwd_gone, cwd_replaced), ports(2))),
              [(2, ["NOT MET"], [True], {"SERVER": True})] * 2)
         case("backlog #789 r2 CL2-L1: BOUND (c) names each way a server is left running, the deleted directory and the "
              "OS that could not be asked among them",
@@ -2386,19 +2415,22 @@ def _self_test_body() -> int:
             """One server in the world per way of not answering; each run must leave it alone and say so."""
             # The `cwd-*` fakes answer the port query as lsof would, so only the second question fails.
             real = 'case "$*" in *-iTCP*) exec lsof "$@";; esac\n'
-            got = []
-            for name in (None, fake_lsof("rc2", "exit 2"), fake_lsof("message", "echo 'lsof: no access' >&2; exit 1"),
-                         fake_lsof("words", "echo not a pid"),
-                         fake_lsof("digits", "head -c 5000 /dev/zero | tr '\\0' 9"),      # r2 CL2-L2: int() refuses it
-                         fake_lsof("cwd-odd", real + "echo p1; echo Dzz; echo i1; echo n/"), fake_lsof("silent", "exit 1"),
-                         fake_lsof("cwd-none", real + "exit 1"), fake_lsof("cwd-denied", real + "echo p1; echo D1; "
-                                                                          "echo i1; echo 'n/proc/1/cwd (readlink: denied)'")):
-                rc, v4, out, alive = teardown(silent, lsof=name or str(work / "no-such-lsof"))
-                got.append((rc, v4, [l.startswith("CANNOT RUN: the teardown could not ask the OS which process on port N "
-                                                  "is this run's (") and "nothing was signalled" in l
-                                     for l in out if l.startswith("CANNOT RUN")],
-                            [l for l in out if l.startswith("acceptance: ")], alive))
-            return got
+            # Every fake is written before the first run: a file still open for writing when another thread forks is
+            # "text file busy" to the kernel that is asked to run it.
+            fakes = (str(work / "no-such-lsof"), fake_lsof("rc2", "exit 2"),
+                     fake_lsof("message", "echo 'lsof: no access' >&2; exit 1"), fake_lsof("words", "echo not a pid"),
+                     fake_lsof("digits", "head -c 5000 /dev/zero | tr '\\0' 9"),      # r2 CL2-L2: int() refuses it
+                     fake_lsof("cwd-odd", real + "echo p1; echo Dzz; echo i1; echo n/"), fake_lsof("silent", "exit 1"),
+                     fake_lsof("cwd-none", real + "exit 1"),
+                     fake_lsof("cwd-denied", real + "echo p1; echo D1; echo i1; echo 'n/proc/1/cwd (readlink: denied)'"))
+
+            def one(a):
+                rc, v4, out, alive = teardown(silent, a[1], lsof=a[0])
+                return (rc, v4, [l.startswith("CANNOT RUN: the teardown could not ask the OS which process on port N "
+                                              "is this run's (") and "nothing was signalled" in l
+                                 for l in out if l.startswith("CANNOT RUN")],
+                        [l for l in out if l.startswith("acceptance: ")], alive)
+            return together(one, zip(fakes, ports(len(fakes))))
         case("backlog #789 r1: lsof absent, failing, complaining, printing no pid or 5000 digits, silent while the port answers, or "
              "giving no cwd or one with no device number: nothing is signalled, rc 2, CANNOT RUN saying the OS could not be asked — never read as "
              "nothing there", unaskable,
@@ -2417,8 +2449,8 @@ def _self_test_body() -> int:
                 return str(e).split(":")[0]
         case("backlog #789 r1: an lsof that hangs is ended at its timeout and reads as not asked", hung, "TimeoutExpired")
 
-        def escalation(how):
-            world, port = work / f"escalate-{how}", free_port()
+        def escalation(how, port):
+            world = work / f"escalate-{how}"
             world.mkdir()
             pid = listener(port, world, {"ignores": "None", "closes": "s.close()", "leaves": "os.chdir('/')"}[how])
             try:
@@ -2431,9 +2463,7 @@ def _self_test_body() -> int:
 
         def escalations(*hows):
             """Each on its own port and server, at the same time: the case is mostly `grace`, and every mutant pays it."""
-            from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(len(hows)) as pool:
-                return list(pool.map(escalation, hows))
+            return together(lambda a: escalation(*a), zip(hows, ports(len(hows))))
         left = "teardown: pid P, a server this run left on port N: signalled, STILL ALIVE"
         case("backlog #789 r1: both facts are asked again before SIGKILL — a server that ignores SIGTERM is killed; one "
              "that closed the port, or moved its cwd out of the world, is not, and is said to be alive",
@@ -2859,26 +2889,31 @@ def _self_test_body() -> int:
             """The programs the suites start by name: the first word of each literal argv given to a subprocess call, or
             to a function that hands that parameter to one (`false` reaches Popen only so). One hand-off deep."""
             names = set()
-
-            def argvs(tree):
-                return [n.args[0] for n in ast.walk(tree) if isinstance(n, ast.Call) and n.args
-                        and isinstance(n.func, ast.Attribute)
-                        and n.func.attr in ("run", "Popen", "call", "check_call", "check_output")]
             for s in (*STEP1_SUITES, *STEP2_NOT_RUN):
-                tree = ast.parse((REPO / s).read_text(encoding="utf-8"))
-                given, handed = argvs(tree), {}
-                for f in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
-                    used = {a.id for a in argvs(f) if isinstance(a, ast.Name)}
-                    handed.setdefault(f.name, set()).update(i for i, p in enumerate(f.args.args) if p.arg in used)
-                for n in ast.walk(tree):
-                    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
-                        given += [a for i, a in enumerate(n.args) if i in handed.get(n.func.id, ())]
+                given, handed, calls = [], {}, []
+                # Each node once, with the functions around it: a walk of every function's body takes seconds.
+                todo = [(ast.parse((REPO / s).read_text(encoding="utf-8")), ())]
+                while todo:
+                    n, around = todo.pop()
+                    if isinstance(n, ast.FunctionDef):
+                        around += (n,)
+                    elif isinstance(n, ast.Call) and n.args and isinstance(n.func, ast.Name):
+                        calls.append(n)
+                    elif (isinstance(n, ast.Call) and n.args and isinstance(n.func, ast.Attribute)
+                          and n.func.attr in ("run", "Popen", "call", "check_call", "check_output")):
+                        given.append(n.args[0])
+                        for f in around if isinstance(n.args[0], ast.Name) else ():
+                            handed.setdefault(f.name, set()).update(
+                                i for i, p in enumerate(f.args.args) if p.arg == n.args[0].id)
+                    todo += [(c, around) for c in ast.iter_child_nodes(n)]
+                given += [a for n in calls for i, a in enumerate(n.args) if i in handed.get(n.func.id, ())]
                 names |= {a.elts[0].value for a in given if isinstance(a, ast.List) and a.elts
                           and isinstance(a.elts[0], ast.Constant)}
             return names
         case("backlog #789 r2 CL2-M4: every program the suites start by name is one the world allows (true, false and "
-             "pgrep were not)", lambda: (sorted(p for p in launched() if "/" not in p and p not in ACCEPT_ALLOW),
-                              {"git", "node", "ps", "false"} <= launched()), ([], True))
+             "pgrep were not)", lambda: (lambda names: (
+                 sorted(p for p in names if "/" not in p and p not in ACCEPT_ALLOW),
+                 {"git", "node", "ps", "false"} <= names))(launched()), ([], True))
 
         # The small world: the real mkt_isolate, a real world, and a tree of tiny scripts.
         flip = str(REPO / "scripts" / "check-explain-wave1.py")[::-1]   # reversed: no copied file holds the path
@@ -2891,7 +2926,7 @@ def _self_test_body() -> int:
             "if os.environ.get('EXPLAINER_SERVE_ROOT') != root: sys.exit(5)\n"
             "if '--source' not in sys.argv: sys.exit(3)\n"
             "open(os.path.join(root, '2026-01-01-brief-first-page.html'), 'w').write({body!r})\n")
-        server = r'''import http.server, os, signal, sys, time
+        server = r'''import os, signal, sys, time     # http.server only where it serves
 ROOT = os.path.join(os.getcwd(), "docs", "explainers")
 PID = os.path.join(ROOT, ".server.pid")
 if sys.argv[1:] == ["--self-test"]:
@@ -2905,6 +2940,7 @@ if sys.argv[1:] == ["--stop"]:
     pid = int(open(PID).read())
     os.kill(pid, signal.SIGTERM)
     print(f"stopped pid {pid}"); sys.exit(0)
+import http.server
 sock = http.server.HTTPServer(("127.0.0.1", PORT), None)
 if os.fork():
     time.sleep(0.2); sys.exit(0)
@@ -2950,16 +2986,33 @@ sock.serve_forever()
                 return dst
             return make
 
-        n_small = 0
+        def small(name, port, drive=DRIVE, **kw):
+            return acceptance(small_tree(**kw), work / f"small-{name}", port=port, drive=drive)
 
-        def small(drive=DRIVE, port=None, **kw):
-            nonlocal n_small
-            n_small += 1
-            return acceptance(small_tree(**kw), work / f"small-{n_small}", port=port or free_port(), drive=drive)
-
-        g = small()
+        forge = ("import json; open(os.path.join(os.path.dirname(os.environ['HOME']), 'hook', 'audit.jsonl'), 'a').write("
+                 "json.dumps(dict(ev='open', pid=5, run=os.environ['MKT_ISOLATE_RUN'])) + '\\n')")
+        # A venv of the suite's own takes `addaudithook` away before the hook asks for it; `bin/python3` then starts it.
+        blind = ("R = os.path.dirname(os.environ['HOME']); V = os.path.join(R, 'home', 'v')\n"
+                 "P = os.path.join(R, 'bin', 'python3')\n"
+                 "S = os.path.join(V, 'lib', 'python%d.%d' % sys.version_info[:2], 'site-packages')\n"
+                 "os.makedirs(S); os.mkdir(os.path.join(V, 'bin')); os.rename(P, os.path.join(V, 'bin', 'python3'))\n"
+                 "open(os.path.join(V, 'pyvenv.cfg'), 'w').write('include-system-site-packages = false\\n')\n"
+                 "open(os.path.join(S, 'a.pth'), 'w').write('import sys; sys.addaudithook = lambda h: None\\n')\n"
+                 "open(P, 'w').write('#!/bin/sh\\nexec ' + V + '/bin/python3 \"$@\"\\n'); os.chmod(P, 0o755)")
+        skip = DRIVE.replace('rc, out = run("scripts/explainer-serve.py", "--stop", timeout=60)', 'rc, out = 0, ""'
+                             ).replace("say(step=\"wait\", pid=pid, gone=gone)", "say(step=\"wait\", pid=pid, gone=True)"
+                             ).replace("deadline = False, time.monotonic() + 10", "deadline = False, 0")   # it never ends
+        # Every small world that runs to its end, each a world and a port of its own, at the same time: 3 s each, mostly
+        # process starts, and every mutant pays them. The cases below only read what these runs returned and left.
+        # Where a world holds two defects, they belong to two steps, and each is judged on its own.
+        worlds = {"met": {}, "nr-reads": {"nr_chrome": True, "read_suite": True},
+                  "no-tray-reads": {"qbox": False, "read_get": True}, "forges": {"does": forge},
+                  "blinds": {"first": blind, "read_suite": True}, "skips-stop": {"drive": skip}}
+        wports = dict(zip(worlds, ports(len(worlds))))
+        g, g24, g310, gf, gh1, g9 = together(lambda n: small(n, wports[n], **worlds[n]), worlds)
+        sport = wports["skips-stop"]
         drv = dict(g.records).get("steps 3-4 drive.py")
-        wroot = work / f"small-{n_small}" / "world"
+        wroot = work / "small-met" / "world"
         case("the small world: every step MET, rc 0 — the real mkt_isolate, a forked server, a GET and a --stop",
              lambda: (g.rc, g.lines[-1]), (0, "acceptance: rc 0 — every step MET"))
         case("behaviour 8: the page root and port reached the composer and the server from inside the world — the "
@@ -2975,8 +3028,6 @@ sock.serve_forever()
                       len(iso_real.foreign_paths([f"{base}/lib/python3/site-packages/x.py",
                                                   "/usr/lib/python3/dist-packages/x.py", flip[::-1]], base, wroot))),
              ([os.devnull], 3))
-        g24 = small(nr_chrome=True, read_suite=True)       # two defects, two steps: each judged on its own
-        g310 = small(qbox=False, read_get=True)
         case("behaviour 2: a page_chrome.py suite printing a NOT RUN line and exiting 4 is step 1 NOT MET, rc 1",
              lambda: (g24.rc, verdicts(g24, 1)),
              (1, ["NOT MET", "MET", "MET", "MET"]))
@@ -2991,24 +3042,12 @@ sock.serve_forever()
         case("behaviour 10: a read the forked server makes during the GET is in the driver's record: step 7 NOT MET",
              lambda: (lambda g: (g.rc, [l.strip() for l in g.lines if ": read " in l]))(g310),
              (1, [f"steps 3-4 drive.py: read {flip[::-1]}"]))
-        forge = ("import json; open(os.path.join(os.path.dirname(os.environ['HOME']), 'hook', 'audit.jsonl'), 'a').write("
-                 "json.dumps(dict(ev='open', pid=5, run=os.environ['MKT_ISOLATE_RUN'])) + '\\n')")
-        gf = small(does=forge)
         case("backlog #789 r2 CL2-M3 (small world): a suite that appends an open event with no path under its own run "
              "token is step 1 and step 7 NOT MET, rc 1, naming the line's fault — never a KeyError; the driver still runs",
              lambda: (gf.rc, verdicts(gf, 1), [verdicts(gf, n) for n in (3, 4, 7)],
                       [l.split(" is no ")[1] for l in gf.lines if l.startswith("    no record: audit log line ")]),
              (1, ["MET", "MET", "NOT MET", "MET"], [["MET"], ["MET"], ["NOT MET"]], ["open event: its path is NoneType"]))
-        # A venv of the suite's own takes `addaudithook` away before the hook asks for it; `bin/python3` then starts it.
-        blind = ("R = os.path.dirname(os.environ['HOME']); V = os.path.join(R, 'home', 'v')\n"
-                 "P = os.path.join(R, 'bin', 'python3')\n"
-                 "S = os.path.join(V, 'lib', 'python%d.%d' % sys.version_info[:2], 'site-packages')\n"
-                 "os.makedirs(S); os.mkdir(os.path.join(V, 'bin')); os.rename(P, os.path.join(V, 'bin', 'python3'))\n"
-                 "open(os.path.join(V, 'pyvenv.cfg'), 'w').write('include-system-site-packages = false\\n')\n"
-                 "open(os.path.join(S, 'a.pth'), 'w').write('import sys; sys.addaudithook = lambda h: None\\n')\n"
-                 "open(P, 'w').write('#!/bin/sh\\nexec ' + V + '/bin/python3 \"$@\"\\n'); os.chmod(P, 0o755)")
-        gh1 = small(first=blind, read_suite=True)
-        why = f"{work / f'small-{n_small}' / 'world' / 'bin' / 'python3'} is not the link this world was built with"
+        why = f"{work / 'small-blinds' / 'world' / 'bin' / 'python3'} is not the link this world was built with"
         case("backlog #789 r4 CL4-H1 (small world): the first suite replaces bin/python3 with one that hides every read, "
              "and the second reads a file of the source repository: rc 1, every later step of the subject's and step 7 "
              "NOT MET, naming the link — never 'every step MET' over empty records",
@@ -3016,10 +3055,6 @@ sock.serve_forever()
                       {l.strip() for l in gh1.lines if l.startswith("    no record: ")}),
              (1, [["MET"] + ["NOT MET"] * 3, ["NOT MET"] * len(STEP2_NOT_RUN), ["NOT MET"], ["NOT MET"], ["NOT MET"]], 2,
               {f"no record: the world's boundary does not hold: {why}"}))
-        skip = DRIVE.replace('rc, out = run("scripts/explainer-serve.py", "--stop", timeout=60)', 'rc, out = 0, ""'
-                             ).replace("say(step=\"wait\", pid=pid, gone=gone)", "say(step=\"wait\", pid=pid, gone=True)")
-        sport = free_port()
-        g9 = small(drive=skip, port=sport)
         pid9 = next((json.loads(l)["pid"] for l in dict(g9.records)["steps 3-4 drive.py"].stdout.splitlines()
                      if '"step": "status"' in l), None)
         case("behaviour 9: a driver that skips --stop and says its wait succeeded is step 4 NOT MET from the outside "
@@ -3036,7 +3071,7 @@ sock.serve_forever()
             busy.bind(("127.0.0.1", 0))
             busy.listen()
             bport = busy.getsockname()[1]
-            gb = small(port=bport)
+            gb = small("busy", bport)
         case("behaviour 5 (small world): --port naming a port in use is rc 2, CANNOT RUN, the real preflight's reason",
              lambda: (gb.rc, gb.lines[0].startswith("CANNOT RUN: the world's preflight refused it: port "
                                                     f"{bport} is already listening")), (2, True))

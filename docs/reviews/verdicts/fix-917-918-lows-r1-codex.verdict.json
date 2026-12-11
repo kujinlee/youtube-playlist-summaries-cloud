@@ -1,0 +1,31 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3554 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T18:33:03Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "587a7fe076a5d19df150737d1d712644f870f1c7",
+  "intrusions": [],
+  "loosening_answers": {
+    "2cc4712ec19a": "not a loosening",
+    "2d3b5fd83e12": "not a loosening",
+    "3f4645ce7df5": "not a loosening",
+    "6414dce13074": "not a loosening",
+    "69b1456f8b74": "not a loosening",
+    "69f548ea3797": "not a loosening",
+    "70c62b6bd5ed": "not a loosening",
+    "b221af20679c": "not a loosening",
+    "b4150cf4ea2d": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-917-918-r1-codex.txt",
+  "reason": "3554 chars",
+  "refused": false,
+  "review": "fix-917-918-lows-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T18:27:02Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-917-918-lows"
+}

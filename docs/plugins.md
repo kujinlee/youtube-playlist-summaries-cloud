@@ -100,7 +100,7 @@ PRE-AUTHORISED — do not ask, and do not declare a `REVIEW GAP: claude` over it
 2026-09-22 and project instructions outrank it (Agent tool ONLY). ⛔ **Pre-authorised is not
 unconditional:** a spawn is bounded by [`review-method.md`](review-method.md) → *Running agents
 concurrently*: **commit before spawning**; never run concurrently Postgres-role work, `git` in the main working tree, or top-level `docs/reviews/` writes during a Codex run. **Round 1 concurrently; rounds 2+ ALTERNATE** (ONE half per round, owner 2026-10-28, with a `REVIEW GAP: <half> — alternation` line for the other) —
-[`review-method.md`](review-method.md) → *Round topology*. **The round cap** (from round 4 findings are FILED
+[`review-method.md`](review-method.md) → *Round topology*. **The round cap** (from the 4th bug hunt findings are FILED
 unless a BLOCKER) is [`review-method.md`](review-method.md) §0 Q4c; a Claude half's verdict is written by
 `scripts/record-review-verdict.py`. Everything below is condensed; the full text, with its measurements, is
 [`review-method.md`](review-method.md) → *Running the review halves — full detail*.

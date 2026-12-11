@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1668 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-10T18:25:18Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "74ecd9c4351c5799a615a21063f567be0afdff04",
+  "intrusions": [],
+  "loosening_answers": {
+    "899175edf2d9": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-816-902-r1-codex.txt",
+  "reason": "1668 chars",
+  "refused": false,
+  "review": "fix-816-902-goal-tree-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-10T18:19:39Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-816-902-goal-tree"
+}
