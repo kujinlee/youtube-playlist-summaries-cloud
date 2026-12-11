@@ -43,7 +43,7 @@
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "BARE = re.compile(r\"(?:(?<![\\w/#])|(?<=(?<![\\w#])#\\d/)|(?<=(?<![\\w#])#\\d\\d/)|(?<=(?<![\\w#])#\\d{3}/)\"\n                  r\"|(?<=(?<![\\w#])#\\d{4}/))#(\\d{1,4})\\b\")\n",
+        "BARE = re.compile(r\"(?<![\\w#])#(\\d{1,4})\\b\")\n",
         "BARE = re.compile(r\"#(\\d{1,4})\\b\")\n"
       ]
     ],
@@ -321,47 +321,58 @@
     "expect": "⭐ another .html under .agents/skills/ carrying `See #762` is still judged (S6 r1)"
   },
   {
-    "name": "backlog #943: the slash-list alternative goes (the pre-#943 pattern), so the second key of `#201/#202` is never read",
+    "name": "backlog #943 r1 (CX1-M1): a `/` that follows no key heads its own list, so a fragment list after a path or URL (`https://example.com/#12/#13`) reads keys",
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "|(?<=(?<![\\w#])#\\d/)|(?<=(?<![\\w#])#\\d\\d/)|(?<=(?<![\\w#])#\\d{3}/)\"\n                  r\"|(?<=(?<![\\w#])#\\d{4}/))#",
-        ")#"
+        "        return head_at.get(at - 1)\n",
+        "        return head_at.get(at - 1, at)\n"
+      ]
+    ],
+    "expect": "#943 r1: a slash list after a path or URL reads no key, at any length"
+  },
+  {
+    "name": "backlog #943: an accepted key is not recorded as a list's end, so the second key of `#201/#202` is never read",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "        head_at[m.end()] = head\n        out.append((m, head))\n",
+        "        head_at[m.end() + 1] = head\n        out.append((m, head))\n"
       ]
     ],
     "expect": "#943: every key of a slash-joined list is read, and a fragment after a path is not"
   },
   {
-    "name": "backlog #943: `/` leaves the first alternative, so a fragment straight after a path separator (`docs/page/#12`) is read as a key -- the shape the `/` was there for, which no case pinned before",
+    "name": "backlog #943: each key records ITSELF as the head, so a list's third key loses the qualifier before the list",
     "file": "scripts/check-reference-namespace.py",
     "edits": [
       [
-        "BARE = re.compile(r\"(?:(?<![\\w/#])|",
-        "BARE = re.compile(r\"(?:(?<![\\w#])|"
-      ]
-    ],
-    "expect": "#943: every key of a slash-joined list is read, and a fragment after a path is not"
-  },
-  {
-    "name": "backlog #943: a list's head may not follow `/`, so the third key of `#5/#67/#890` is lost",
-    "file": "scripts/check-reference-namespace.py",
-    "edits": [
-      [
-        "|(?<=(?<![\\w#])#\\d\\d/)|",
-        "|(?<=(?<![\\w/#])#\\d\\d/)|"
-      ]
-    ],
-    "expect": "#943: every key of a slash-joined list is read, and a fragment after a path is not"
-  },
-  {
-    "name": "backlog #943: the qualifier is looked for before the key itself, not before its list, so `backlog #201/#202` fires on `#202`",
-    "file": "scripts/check-reference-namespace.py",
-    "edits": [
-      [
-        "            head = chain_head(body, m.start())\n",
-        "            head = m.start()\n"
+        "        head_at[m.end()] = head\n",
+        "        head_at[m.end()] = m.start()\n"
       ]
     ],
     "expect": "#943: a qualifier before a list qualifies EVERY key of it, and a bare list fires once per key"
+  },
+  {
+    "name": "backlog #943: the qualifier is looked for before the key itself, not before its list's head, so `backlog #201/#202` fires on `#202`",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "body[max(0, head - QUALIFIER_WINDOW):head]",
+        "body[max(0, m.start() - QUALIFIER_WINDOW):m.start()]"
+      ]
+    ],
+    "expect": "#943: a qualifier before a list qualifies EVERY key of it, and a bare list fires once per key"
+  },
+  {
+    "name": "backlog #943 r1 (CL1-M1): a key stops at three digits, so the first four-digit backlog key (`#1000/#1001`) is never read",
+    "file": "scripts/check-reference-namespace.py",
+    "edits": [
+      [
+        "BARE = re.compile(r\"(?<![\\w#])#(\\d{1,4})\\b\")",
+        "BARE = re.compile(r\"(?<![\\w#])#(\\d{1,3})\\b\")"
+      ]
+    ],
+    "expect": "#943 r1: a four-digit list head is a key, its qualifier covers the list, and a glued one reads nothing"
   }
 ]

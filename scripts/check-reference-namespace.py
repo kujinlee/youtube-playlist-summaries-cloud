@@ -130,30 +130,41 @@ SCOPE: tuple[str, ...] = (
     "docs/asks/",
 )
 
-# ⛔ `(?<![\w/#])` is load-bearing three times over: `\w` keeps `v1#2` and a URL fragment `path/page#3` out,
-# `/` keeps a fragment straight after a path separator (`docs/page/#12`) out, and `#` keeps `##4` out.
-# Dropping it is a manifest mutation.
-# ⟳ backlog #943: the `/` also hid the second key of a slash-joined list (`#201/#202`), so the second
-# alternative lets a `#` follow `/` when the text before that `/` is itself a `#N` whose `#` follows no word
-# character or `#` — a key, or the head of a list after a path (the inner lookbehind allows `/`, so a list of
-# three is read whole). ⚠ BOUND, toward a report: `docs/#12/#13` reads `#13` (never `#12`) as a key.
-BARE = re.compile(r"(?:(?<![\w/#])|(?<=(?<![\w#])#\d/)|(?<=(?<![\w#])#\d\d/)|(?<=(?<![\w#])#\d{3}/)"
-                  r"|(?<=(?<![\w#])#\d{4}/))#(\d{1,4})\b")
-# The key and `/` a list's next key follows. Read by `chain_head`, never matched on its own.
-SLASH_LINK = re.compile(r"#\d{1,4}/")
+# ⛔ `(?<![\w#])` is load-bearing: `\w` keeps `v1#2` and a URL fragment `path/page#3` out, and `#` keeps `##4`
+# out. Dropping it is a manifest mutation. A `#N` right after `/` is a CANDIDATE only: `list_head` decides it.
+BARE = re.compile(r"(?<![\w#])#(\d{1,4})\b")
 
 
-def chain_head(text: str, idx: int) -> int:
-    """The offset of the FIRST key of the slash-joined list whose key starts at `idx` (`idx` itself if none). PURE.
+def list_head(text: str, at: int, head_at: dict[int, int]) -> int | None:
+    """The offset of the FIRST key of the list the `BARE` match at `at` belongs to, or None when it is no key. PURE.
 
-    A qualifier is written once before a list — `backlog #201/#202` — so it is looked for before the list's
-    first key, never between two of its keys (backlog #943)."""
-    while True:
-        start = next((at for at in range(max(0, idx - 6), idx - 2)
-                      if SLASH_LINK.fullmatch(text, at, idx) and BARE.match(text, at)), None)
-        if start is None:
-            return idx
-        idx = start
+    ONE structural rule (backlog #943): a `#N` straight after `/` is a key only when that `/` directly follows a
+    KEY — the next key of a slash-joined list, `#201/#202`. So a list is anchored at a head that is itself a key,
+    and a fragment after a path (`docs/page/#12`, `https://example.com/#12/#13`) is none, however long. Any
+    other `BARE` match is a key that heads its own list. `head_at` maps the END of each key already accepted, in
+    text order, to its list's head; the caller records every key it accepts, so a list costs one lookup per key.
+
+    A qualifier is written once before a list — `backlog #201/#202` — so it is looked for before the head this
+    returns, never between two of its keys.
+    ⚠ BOUND, toward a miss: the `/` must touch the key before it, so an emphasised head (`**#12**/#13`) or a
+    spaced one (`#12 / #13`) reads only the first key."""
+    if at and text[at - 1] == "/":
+        return head_at.get(at - 1)
+    return at
+
+
+def keys(text: str) -> list[tuple[re.Match[str], int]]:
+    """Every key of `text`, in order, with the offset of its list's head (`list_head`). PURE, linear."""
+    out: list[tuple[re.Match[str], int]] = []
+    head_at: dict[int, int] = {}
+    for m in BARE.finditer(text):
+        head = list_head(text, m.start(), head_at)
+        if head is None:
+            continue
+        head_at[m.end()] = head
+        out.append((m, head))
+    return out
+
 
 # The qualifier words are the namespaces this repo actually reuses, plus the ORDINAL words whose
 # firings were ~90% of the 2026-08-27 sample. ⚠ This list is the "unbounded supply of answers"
@@ -251,10 +262,9 @@ def violations(path: str, added: list[str], budget: Counter[str] | None = None,
     for body in added:
         if marker_only(body, budget):
             continue
-        for m in BARE.finditer(body):
+        for m, head in keys(body):
             if in_inline_code(body, m.start()):
                 continue
-            head = chain_head(body, m.start())
             before = QUOTE_MARKS.sub("", body[max(0, head - QUALIFIER_WINDOW):head])
             if QUALIFIER.search(before):
                 continue
@@ -454,13 +464,29 @@ def _self_test_body() -> int:
     case("a markdown heading `##4` is not a reference", _v(SPINE, "##4 heading"), [])
     # ⟳ backlog #943: the `/` hid the second key of `#201/#202`. Two distinct lists in ONE case, so the keys found
     # follow the input; and in the SAME case the shapes the `/` protects, which must stay keyless.
+    def _keys(text: str) -> list[str]:
+        return [m.group(0) for m, _ in keys(text)]
     case("#943: every key of a slash-joined list is read, and a fragment after a path is not",
-         ([m.group(0) for m in BARE.finditer("see #201/#202")], [m.group(0) for m in BARE.finditer("in #5/#67/#890")],
-          [m.group(0) for m in BARE.finditer("docs/page/#12 and github.com/o/r/issues/#3 and v1#2/#4 and ##4/#5")]),
+         (_keys("see #201/#202"), _keys("in #5/#67/#890"),
+          _keys("docs/page/#12 and github.com/o/r/issues/#3 and v1#2/#4 and ##4/#5")),
          (["#201", "#202"], ["#5", "#67", "#890"], []))
     case("#943: a qualifier before a list qualifies EVERY key of it, and a bare list fires once per key",
          (_v(SPINE, "see backlog #201/#202/#203"), len(_v(SPINE, "see #201/#202")), len(_v(SPINE, "see #7/#8/#9"))),
          ([], 2, 3))
+    # ⟳ #943 r1 (CX1-M1): a list is anchored at a head that is itself a KEY, so a URL fragment list reads nothing --
+    # in the same case a list after a space still reads whole, so the case cannot pass by reading nothing at all.
+    case("#943 r1: a slash list after a path or URL reads no key, at any length",
+         (_keys("[link](https://example.com/#12/#13) and docs/#12/#13/#14"), _v(SPINE, "see https://example.com/#12/#13"),
+          _keys("then #12/#13")),
+         ([], [], ["#12", "#13"]))
+    # ⟳ #943 r1 (CL1-M1): four-digit heads -- the first backlog key past #999 -- in each reader.
+    case("#943 r1: a four-digit list head is a key, its qualifier covers the list, and a glued one reads nothing",
+         (_keys("see #1000/#1001"), _v(SPINE, "see backlog #1000/#1001"), _keys("x#1234/#5 v1#1234/#5 ##1234/#5")),
+         (["#1000", "#1001"], [], []))
+    # ⟳ #943 r1 (CL1-L3): one lookup per key, so a long list is linear; its qualifier still reaches the LAST key.
+    case("#943 r1: a 3000-key list is read whole, and the qualifier before its head covers its last key",
+         (len(keys("#1" + "/#2" * 2999)), _v(SPINE, "backlog #1" + "/#2" * 2999)),
+         (3000, []))
 
     # ── SCOPE, in both directions, which is the axis the measurement chose ────────────────
     case("⭐ a bare #N in scripts/ is OUT of scope — 87% of firings lived there",

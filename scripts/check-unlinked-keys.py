@@ -50,7 +50,7 @@ WHAT COUNTS AS A KEY (each reported once, with its file and line):
   * `backlog #N` and `PR #N` / `pull request #N` -- the qualifier names a namespace a page can link to;
   * a bare `#N` -- no qualifier at all, which is the reference-namespace rule's own violation.
 Every key of a slash-joined list counts (`backlog #201/#202` is two backlog keys): the qualifier written once
-before a list names each key of it (backlog #943, the shared `chain_head`).
+before a list names each key of it (backlog #943, the shared `list_head`).
 A `#N` another qualifier names (`Phase 6 #1`, `round #2`, `task #4`) is an ordinal or a namespace with no
 page, and is not reported.
 
@@ -216,13 +216,12 @@ def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
         offset += len(seg[1])
     joints = {start for start, seg in zip(starts, segs) if seg[3]}
     out: list[str] = []
+    head_at: dict[int, int] = {}  # the end of each key, linked or not, to its list's head (`ns.list_head`)
     at_hash = text.find("#")
     while at_hash != -1:
         here, at_hash = at_hash, text.find("#", at_hash + 1)
         # A tag before the `#` means the reader may see a gap there: what precedes it does not glue to it.
-        # ⟳ backlog #943: otherwise as much as the shared rule looks back -- a whole key and its `/` -- so the
-        # second key of `#201/#202` is seen.
-        before = "" if here in joints else text[max(0, here - KEY_REACH - 1):here]
+        before = "" if here in joints else text[here - 1:here]
         # Where the key may end: the block's own text first, then each tag inside its reach, longest first --
         # a tag after the digits may end them, and digits past a tag that ended the block are still read.
         own = min(len(text), here + KEY_REACH + 1)
@@ -231,13 +230,19 @@ def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
         m = next(filter(None, (ns.BARE.match(before + seen[here:end], len(before)) for end in ends)), None)
         if m is None:
             continue
+        # ⟳ backlog #943: a `#N` after `/` is a key only as the next key of a list (the shared `list_head`); a tag
+        # before the `#` is a gap, so the key there heads its own list.
+        head = here if here in joints else ns.list_head(text, here, head_at)
+        if head is None:
+            continue
         key = m.group(0)
+        head_at[here + len(key)] = head
         first, last = bisect_right(starts, here) - 1, bisect_right(starts, here + len(key) - 1) - 1
         if not all(segs[i][2] for i in range(first, last + 1)):
             continue  # some of the key is linked or quoted
         if ns.in_inline_code(text, here):
             continue
-        kind = key_kind(text[:ns.chain_head(text, here)])
+        kind = key_kind(text[:head])
         if kind is None:
             continue
         label = key if kind == "bare" else f"{kind} {key}"
@@ -356,6 +361,16 @@ def _self_test_body() -> int:
           labels("<p>docs/page/#12 and issues/#3</p>")),
          (["line 1: backlog #201", "line 1: backlog #202"], ["line 1: #67", "line 1: #890", "line 1: PR #3", "line 1: PR #4"],
           []))
+    # ⟳ #943 r1 (CX1-M1, CX1-M2, CL1-M1, CL1-L4): a list is anchored at a head that is itself a key -- so a URL
+    # fragment list and a glued four-digit head read nothing, a four-digit head is a key, and a tag before a head
+    # (the documented gap) makes it a key whose list continues.
+    case("#943 r1: a list needs a key for its head, at four digits too, and a tag before the head starts a list",
+         (labels("<p>https://example.com/#12/#13 and docs/#12/#13</p>"),
+          labels("<p>v1#1234/#5 ##1234/#5 x#1234/#5</p>"),
+          labels("<p>see #1000/#1001 and backlog #1002/#1003</p>"), labels("<p>v1<b>#2/#4</b></p>"),
+          labels("<p>docs/<b>#12/#13</b></p>")),
+         ([], [], ["line 1: #1000", "line 1: #1001", "line 1: backlog #1002", "line 1: backlog #1003"],
+          ["line 1: #2", "line 1: #4"], ["line 1: #12", "line 1: #13"]))
     # ── adjacent negatives: the same key, one thing changed ───────────────────────────────────
     case("a key inside <a> is linked, not reported",
          labels('<p><a href="b.html#r12">backlog #12</a> and <a href="x">#3</a></p>'), [])

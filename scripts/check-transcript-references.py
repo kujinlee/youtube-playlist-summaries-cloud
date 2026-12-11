@@ -117,8 +117,7 @@ def bare_references(text: str) -> list[tuple[str, str]]:
     crn = _owner("check-reference-namespace")
     out: list[tuple[str, str]] = []
     for line in text.split("\n"):
-        for m in crn.BARE.finditer(line):
-            head = crn.chain_head(line, m.start())  # backlog #943: a list's qualifier stands before its first key
+        for m, head in crn.keys(line):  # backlog #943: every key of a slash list; its qualifier stands before its head
             before = line[max(0, head - 40):head]
             if crn.QUALIFIER.search(before.lower()):
                 continue
@@ -252,6 +251,11 @@ def _self_test_body() -> int:
     case("backlog #943: every key of a slash-joined list is read, and a qualifier before the list covers each",
          ([t for t, _ in bare_references("answers #321/#323")], bare_references("answers backlog #321/#323/#325")),
          (["#321", "#323"], []))
+    case("backlog #943 r1: a URL fragment list reads nothing; a four-digit head is a key and its qualifier covers the list",
+         ([t for t, _ in bare_references("see https://example.com/#12/#13 and docs/#12/#13")],
+          [t for t, _ in bare_references("see #1000/#1001")], bare_references("see backlog #1000/#1001"),
+          bare_references("x#1234/#5 v1#1234/#5 ##1234/#5")),
+         ([], ["#1000", "#1001"], [], []))
     case("the finding carries the LINE, so the reader can see the context",
          bare_references("answers #321 now")[0][1], "answers #321 now")
 

@@ -105,14 +105,25 @@
     ]
   },
   {
-    "name": "backlog #943: the qualifier is looked for before the key itself, not before its list, so `backlog #321/#323` warns on `#323`",
+    "name": "backlog #943: the qualifier is looked for before the key itself, not before its list's head, so `backlog #321/#323` warns on `#323`",
     "file": "scripts/check-transcript-references.py",
     "edits": [
       [
-        "            head = crn.chain_head(line, m.start())",
-        "            head = m.start()"
+        "line[max(0, head - 40):head]",
+        "line[max(0, m.start() - 40):m.start()]"
       ]
     ],
     "expect": "backlog #943: every key of a slash-joined list is read, and a qualifier before the list covers each"
+  },
+  {
+    "name": "backlog #943 r1 (CX1-M1): the reader takes every `BARE` candidate, not the shared `keys`, so a fragment list after a URL warns",
+    "file": "scripts/check-transcript-references.py",
+    "edits": [
+      [
+        "for m, head in crn.keys(line):",
+        "for m, head in ((m, m.start()) for m in crn.BARE.finditer(line)):"
+      ]
+    ],
+    "expect": "backlog #943 r1: a URL fragment list reads nothing; a four-digit head is a key and its qualifier covers the list"
   }
 ]

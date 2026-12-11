@@ -70,7 +70,7 @@
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "        kind = key_kind(text[:ns.chain_head(text, here)])",
+        "        kind = key_kind(text[:head])",
         "        kind = key_kind(text[starts[first]:here])"
       ]
     ],
@@ -202,8 +202,8 @@
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "        before = \"\" if here in joints else text[max(0, here - KEY_REACH - 1):here]",
-        "        before = text[max(0, here - KEY_REACH - 1):here]"
+        "        before = \"\" if here in joints else text[here - 1:here]",
+        "        before = text[here - 1:here]"
       ]
     ],
     "expect": "P6: text a tag separates from the # does not glue to it, and still qualifies it"
@@ -264,25 +264,47 @@
     "expect": "a style block's text never qualifies the key after it"
   },
   {
-    "name": "backlog #943: the shared rule is shown one character before the #, so the key before a `/` is out of its sight and the second key of `#201/#202` is lost",
+    "name": "backlog #943: the kind is read before the key, not before its list's head, so `backlog #201/#202` reports a bare `#202`",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "text[max(0, here - KEY_REACH - 1):here]",
-        "text[here - 1:here]"
+        "key_kind(text[:head])",
+        "key_kind(text[:here])"
       ]
     ],
     "expect": "#943: every key of a slash-joined list is reported under the qualifier before it"
   },
   {
-    "name": "backlog #943: the kind is read before the key, not before its list, so `backlog #201/#202` reports a bare `#202`",
+    "name": "backlog #943 r1 (CL1-M1): a key is not recorded as a list's end, so the second key of `#1000/#1001` is never reported",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "key_kind(text[:ns.chain_head(text, here)])",
-        "key_kind(text[:here])"
+        "        head_at[here + len(key)] = head\n",
+        "        head_at[here + len(key) + 1] = head\n"
       ]
     ],
-    "expect": "#943: every key of a slash-joined list is reported under the qualifier before it"
+    "expect": "#943 r1: a list needs a key for its head, at four digits too, and a tag before the head starts a list"
+  },
+  {
+    "name": "backlog #943 r1 (CX1-M1): a `#` after `/` that continues no list is still judged, so a fragment list after a URL is reported",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        if head is None:\n            continue\n        key = m.group(0)\n",
+        "        if head is None:\n            head = here\n        key = m.group(0)\n"
+      ]
+    ],
+    "expect": "#943 r1: a list needs a key for its head, at four digits too, and a tag before the head starts a list"
+  },
+  {
+    "name": "backlog #943 r1: a tag before a `#` after `/` is no longer a gap, so `docs/<b>#12/#13</b>` -- the documented report-ward bound -- reads nothing",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        head = here if here in joints else ns.list_head(text, here, head_at)\n",
+        "        head = ns.list_head(text, here, head_at)\n"
+      ]
+    ],
+    "expect": "#943 r1: a list needs a key for its head, at four digits too, and a tag before the head starts a list"
   }
 ]
