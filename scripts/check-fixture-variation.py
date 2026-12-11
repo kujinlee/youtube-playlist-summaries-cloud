@@ -1617,6 +1617,11 @@ EXEMPT: dict[str, str] = {
     "batch-ci.py:members_of.root": "members_of() is called against the ONE fixture clone, like main(); what it decides on is the TIP, varied (a batch with members, and master with none)",
     "batch-ci.py:members_of.run": "the e2e's ONE runner, real git over the fixture clone; a second runner would vary nothing members_of decides on, which is the tip's history",
     "batch-ci.py:merge_into.run": "merge_into() is driven through ONE helper (`merged`) in the union fixture, whose runner is real git; what it decides on is the two sides' CONTENT, varied across five real merges (and through plan/land in the main e2e)",
+    # backlog #933 (2026-12-11): the self-test now calls `_refresh` directly, so `land`'s two closures are reached through
+    # `_refresh`'s parameters. One call site each: no added case could vary the EXPRESSION, only the value it holds.
+    "batch-ci.py:renew.n": "`_refresh` calls them through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see; the PR number it carries is each member's own, varied by the e2e's land runs over several members (the #933 case passes None for both, since it stops before either is called)",
+    "batch-ci.py:bind.head_branch": "`_refresh` calls them through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see; the head branch comes from the PR view `v`, varied across the e2e's members",
+    "batch-ci.py:bind.sha": "`_refresh` calls them through its own `renew`/`bind` PARAMETERS, one call site each, so one expression at one site is all a static reading can see; the sha is the refresh commit `_refresh` builds itself, a different commit on every refresh",
     # backlog #440 (2026-11-01): check-compaction-boundary.py's main() is driven once.
     # backlog #457 (2026-11-01): check-agent-large-read.py's main() is driven from one helper.
     # backlog #685 (2026-11-20): the hook has one mode; `--self-test` is reached through `sys.argv`, not `main(argv)`.
