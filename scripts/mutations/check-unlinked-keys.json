@@ -1,0 +1,167 @@
+[
+  {
+    "name": "<a> stops being a linked element, so a linked key is reported",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "SKIP = frozenset({\"a\", \"code\",",
+        "SKIP = frozenset({\"code\","
+      ]
+    ],
+    "expect": "a key inside <a> is linked, not reported"
+  },
+  {
+    "name": "<code> stops being a quotation, so a quoted key is reported",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "SKIP = frozenset({\"a\", \"code\", \"pre\",",
+        "SKIP = frozenset({\"a\", \"pre\","
+      ]
+    ],
+    "expect": "a key inside <code> is quoted, not reported"
+  },
+  {
+    "name": "PR stops being a linkable namespace, so a PR key goes unreported",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "LINKABLE = frozenset({\"backlog\", \"pr\", \"pull request\"})",
+        "LINKABLE = frozenset({\"backlog\", \"pull request\"})"
+      ]
+    ],
+    "expect": "FAILS IF: backlog #N, PR #N and a bare #N in prose are each reported"
+  },
+  {
+    "name": "a key with no qualifier is dropped instead of reported as bare",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    if m is None:\n        return \"bare\"",
+        "    if m is None:\n        return None"
+      ]
+    ],
+    "expect": "FAILS IF: backlog #N, PR #N and a bare #N in prose are each reported"
+  },
+  {
+    "name": "a backtick quotation inside one text node is judged",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "                if ns.in_inline_code(text, m.start()):\n                    continue\n",
+        ""
+      ]
+    ],
+    "expect": "a key in backticks is quoted, not reported"
+  },
+  {
+    "name": "the line of a key in a multi-line node is the node's first line",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "                at = line + text.count(\"\\n\", 0, m.start())",
+        "                at = line"
+      ]
+    ],
+    "expect": "FAILS IF: backlog #N, PR #N and a bare #N in prose are each reported"
+  },
+  {
+    "name": "the text before a node is forgotten, so a qualifier in a preceding element stops qualifying",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "            tail = (tail + text)[-WINDOW:]",
+        "            tail = \"\""
+      ]
+    ],
+    "expect": "a qualifier in a preceding element still qualifies"
+  },
+  {
+    "name": "invisible text (CSS) is kept as the text before a key",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        if visible:\n",
+        "        if True:\n"
+      ]
+    ],
+    "expect": "a style block's text never qualifies the key after it"
+  },
+  {
+    "name": "<title> becomes judged prose",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "SKIP = frozenset({\"a\", \"code\", \"pre\", \"kbd\", \"samp\", \"script\", \"style\", \"title\"})",
+        "SKIP = frozenset({\"a\", \"code\", \"pre\", \"kbd\", \"samp\", \"script\", \"style\"})"
+      ]
+    ],
+    "expect": "a key in the tab title is not reported, the same key in a heading is"
+  },
+  {
+    "name": "an unclosed <a> hides its keys silently",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    if unclosed:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "an unclosed <a> is reported, never silent"
+  },
+  {
+    "name": "zero fragments is read as a clean result",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    if not paths:\n",
+        "    if False:\n"
+      ]
+    ],
+    "expect": "zero fragments is CANNOT RUN"
+  },
+  {
+    "name": "a finding becomes a failure exit",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    return OK\n\n\n# ─── self-test",
+        "    return 1 if total else OK\n\n\n# ─── self-test"
+      ]
+    ],
+    "expect": "main reports findings and still exits 0"
+  },
+  {
+    "name": "composed pages join the scanned set",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "FRAGMENT_GLOB = \"*.fragment.html\"",
+        "FRAGMENT_GLOB = \"*.html\""
+      ]
+    ],
+    "expect": "main counts keys over fragments only, never a composed page"
+  },
+  {
+    "name": "an unreadable fragment is skipped instead of CANNOT RUN",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "            return cannot_run(f\"{rel} could not be read as UTF-8 ({exc}).\")",
+        "            continue"
+      ]
+    ],
+    "expect": "a fragment that is not UTF-8 is CANNOT RUN, naming it"
+  },
+  {
+    "name": "an unknown argument is ignored and the tree scanned anyway",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    if argv:\n        return cannot_run(",
+        "    if False:\n        return cannot_run("
+      ]
+    ],
+    "expect": "an unknown argument is CANNOT RUN, never a silent scan"
+  }
+]
