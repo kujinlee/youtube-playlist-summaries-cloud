@@ -37,7 +37,7 @@ Grammar, read by `scripts/goal-tree.py` (`parse_threads`); a line that breaks it
   the latest date it names has passed, the leaf is not ❌ blocked but flagged `⚠ wait expired <date>` to re-check.
 - Inside a goal, every non-blank line is one of those. Prose belongs above the first goal.
 
-PRIORITY 2026-11-12 "I would put dev-speed, token-saving, then others. but avoid starvation. if high impact dev-speed and token-savings items are done, others should be paid attention too" · dev-speed > token-usage
+PRIORITY 2026-12-11 "dev-speed and token-saving are still important as these determines our efficiency but we switched focus to harness-ships-elsewhere" · harness-ships-elsewhere > dev-speed > token-usage
 
 ## GOAL guard-and-gate-harness
 > 2026-10-26 09:51 "in http://127.0.0.1:7391/features.html, guard-and-gate-harness section has very large number of open backlogs. when you have chance audit, scrub them then fix high priority ones."
@@ -228,6 +228,8 @@ PRIORITY 2026-11-12 "I would put dev-speed, token-saving, then others. but avoid
 - fix · backlog #756, backlog #757, PR #657 · a warn-only Stop-hook outcome exits 0 as 'Stop hook WARNING (not a failure)', and the closing-table guard stops re-warning about one stale window
 - fix · backlog #862, PR #718 · goal tree NEEDS YOU shows open asks on branches and worktrees, unreadable sources named NOT READ
 - fix · backlog #811, PR #723 · CI capacity gate S1b: one shared ci-heavy concurrency group, fork PRs kept out, a re-run line for a cancelled head
+- fix · PR #735 · land-1210d: batch-ci redesign lows (backlog #836 and backlog #837), goal-tree Running-now and quiet lines (backlog #816 and backlog #902), re-check rounds outside the cap (backlog #924), explain-suite cost (backlog #929), lows (backlog #917 and backlog #918)
+- fix · backlog #933, PR #738 · batch-ci clean-up: worktree removal asks git first, a clean-up error never replaces the first failure, every reservation released
 
 ## GOAL product
 > 2026-11-02 09:05 "Our main thrust was comprehensibility suite and publishing them as public tool (as plugin) and development speed enhancement. After these, original youtube playlist product at 3rd priority"
@@ -242,6 +244,7 @@ PRIORITY 2026-11-12 "I would put dev-speed, token-saving, then others. but avoid
 ## GOAL harness-ships-elsewhere
 > 2026-11-10 08:25 "last night I reviewed http://127.0.0.1:7391/2026-10-15-brief-marketplace-inventory-walkthrough.html let's add this initiative to current focus."
 > 2026-11-14 08:29 "this is related with harness-plugin. the marketplace work is largely about comprehensibility. By the way, let's make uniform goal name and internal work name(?) such as harness-plugin vs marketplace-work seems to be same. Let's use only one of them."
+> 2026-12-11 03:10 "dev-speed and token-saving are still important as these determines our efficiency but we switched focus to harness-ships-elsewhere"
 - fix · PR #376 · the marketplace-inventory spec: could a stranger use any of this; APPROVED by the owner 11-11 05:53, folded as section 2c, round 7 converged
 - fix · backlog #384 · the comprehensibility suite's overarching design: the pages are a large part of what the plugin ships
 - fix · backlog #644 · one piece of work has one name: goal, anchor, feature node and ledger id agree, and a check keeps them agreeing
