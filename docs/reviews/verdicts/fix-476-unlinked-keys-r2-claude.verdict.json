@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-476-unlinked-keys-r2-claude.md": "100644 3731feee8565cd3399e13ca4b8e3828ec670cee8"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d5952a8db7169a2d0a6a5df1a06876c13721dd2c",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7217 chars, names d5952a8db716",
+  "refused": false,
+  "review": "fix-476-unlinked-keys-r2-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/vt-r2",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

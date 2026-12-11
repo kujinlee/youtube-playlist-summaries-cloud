@@ -92,3 +92,5 @@ once at HEAD, alongside nothing else of mine. It took 8 m 47 s wall (22 m user),
 not touch it: `git diff --stat origin/master...HEAD -- scripts/check-usage-pace.py` is empty. So a usage-pace
 case fails only when the machine is loaded. It looks like a timing or wall-clock-dependent case. I did not identify which
 case, and that belongs in a separate backlog row, not in this subject.
+
+VERDICT: NOT CONVERGED
