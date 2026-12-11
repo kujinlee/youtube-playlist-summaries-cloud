@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2803 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-11T19:13:36Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d74d3127ff37cd6b409bc1a5f645620d9271d009",
+  "intrusions": [
+    "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/r1-476-codex/run.log: OVERWRITTEN during the run (writer unattributed)"
+  ],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-476-r1.txt",
+  "reason": "2803 chars",
+  "refused": false,
+  "review": "fix-476-unlinked-keys-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-11T19:12:16Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-476-unlinked-keys"
+}

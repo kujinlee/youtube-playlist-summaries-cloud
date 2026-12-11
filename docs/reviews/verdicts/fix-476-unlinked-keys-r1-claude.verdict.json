@@ -1,0 +1,25 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-476-unlinked-keys-r1-claude.md": "100644 3d8b2c2abbf1fccf119384b2af373ccf098b7d09",
+    "docs/reviews/codex/fix-476-unlinked-keys-r1-codex.md": "100644 c7a0495bc769617cdc72f71b47f32051d394e4f8",
+    "docs/reviews/coordinator/fix-476-unlinked-keys-r1-coordinator.md": "100644 527c17053e62c5bc580621235fe9eaae4219d922",
+    "docs/reviews/decision-scheme/decision-log.jsonl": "100644 dc78c46fda8f1e4f7a6e32ec24db163ef64ab18a",
+    "docs/reviews/verdicts/fix-476-unlinked-keys-r1-codex.verdict.json": "100644 82b9ceab1d3544773157ad3c13c0860f51a8c1ea"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "d74d3127ff37cd6b409bc1a5f645620d9271d009",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8271 chars, names d74d3127ff37",
+  "refused": false,
+  "review": "fix-476-unlinked-keys-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-476-unlinked-keys",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
