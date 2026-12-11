@@ -130,9 +130,30 @@ SCOPE: tuple[str, ...] = (
     "docs/asks/",
 )
 
-# ⛔ `(?<![\w/#])` is load-bearing three times over: it keeps `v1#2` out, keeps a URL fragment
-# `path/page#3` out, and keeps `##4` out. Dropping it is a manifest mutation.
-BARE = re.compile(r"(?<![\w/#])#(\d{1,4})\b")
+# ⛔ `(?<![\w/#])` is load-bearing three times over: `\w` keeps `v1#2` and a URL fragment `path/page#3` out,
+# `/` keeps a fragment straight after a path separator (`docs/page/#12`) out, and `#` keeps `##4` out.
+# Dropping it is a manifest mutation.
+# ⟳ backlog #943: the `/` also hid the second key of a slash-joined list (`#201/#202`), so the second
+# alternative lets a `#` follow `/` when the text before that `/` is itself a `#N` whose `#` follows no word
+# character or `#` — a key, or the head of a list after a path (the inner lookbehind allows `/`, so a list of
+# three is read whole). ⚠ BOUND, toward a report: `docs/#12/#13` reads `#13` (never `#12`) as a key.
+BARE = re.compile(r"(?:(?<![\w/#])|(?<=(?<![\w#])#\d/)|(?<=(?<![\w#])#\d\d/)|(?<=(?<![\w#])#\d{3}/)"
+                  r"|(?<=(?<![\w#])#\d{4}/))#(\d{1,4})\b")
+# The key and `/` a list's next key follows. Read by `chain_head`, never matched on its own.
+SLASH_LINK = re.compile(r"#\d{1,4}/")
+
+
+def chain_head(text: str, idx: int) -> int:
+    """The offset of the FIRST key of the slash-joined list whose key starts at `idx` (`idx` itself if none). PURE.
+
+    A qualifier is written once before a list — `backlog #201/#202` — so it is looked for before the list's
+    first key, never between two of its keys (backlog #943)."""
+    while True:
+        start = next((at for at in range(max(0, idx - 6), idx - 2)
+                      if SLASH_LINK.fullmatch(text, at, idx) and BARE.match(text, at)), None)
+        if start is None:
+            return idx
+        idx = start
 
 # The qualifier words are the namespaces this repo actually reuses, plus the ORDINAL words whose
 # firings were ~90% of the 2026-08-27 sample. ⚠ This list is the "unbounded supply of answers"
@@ -233,7 +254,8 @@ def violations(path: str, added: list[str], budget: Counter[str] | None = None,
         for m in BARE.finditer(body):
             if in_inline_code(body, m.start()):
                 continue
-            before = QUOTE_MARKS.sub("", body[max(0, m.start() - QUALIFIER_WINDOW):m.start()])
+            head = chain_head(body, m.start())
+            before = QUOTE_MARKS.sub("", body[max(0, head - QUALIFIER_WINDOW):head])
             if QUALIFIER.search(before):
                 continue
             out.append(
@@ -430,6 +452,15 @@ def _self_test_body() -> int:
     case("a URL fragment is not a reference", _v(SPINE, "see docs/page#3 below"), [])
     case("a version-ish `v1#2` is not a reference", _v(SPINE, "the v1#2 form"), [])
     case("a markdown heading `##4` is not a reference", _v(SPINE, "##4 heading"), [])
+    # ⟳ backlog #943: the `/` hid the second key of `#201/#202`. Two distinct lists in ONE case, so the keys found
+    # follow the input; and in the SAME case the shapes the `/` protects, which must stay keyless.
+    case("#943: every key of a slash-joined list is read, and a fragment after a path is not",
+         ([m.group(0) for m in BARE.finditer("see #201/#202")], [m.group(0) for m in BARE.finditer("in #5/#67/#890")],
+          [m.group(0) for m in BARE.finditer("docs/page/#12 and github.com/o/r/issues/#3 and v1#2/#4 and ##4/#5")]),
+         (["#201", "#202"], ["#5", "#67", "#890"], []))
+    case("#943: a qualifier before a list qualifies EVERY key of it, and a bare list fires once per key",
+         (_v(SPINE, "see backlog #201/#202/#203"), len(_v(SPINE, "see #201/#202")), len(_v(SPINE, "see #7/#8/#9"))),
+         ([], 2, 3))
 
     # ── SCOPE, in both directions, which is the axis the measurement chose ────────────────
     case("⭐ a bare #N in scripts/ is OUT of scope — 87% of firings lived there",

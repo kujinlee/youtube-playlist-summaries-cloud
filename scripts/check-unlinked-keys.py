@@ -217,7 +217,9 @@ def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
     while at_hash != -1:
         here, at_hash = at_hash, text.find("#", at_hash + 1)
         # A tag before the `#` means the reader may see a gap there: what precedes it does not glue to it.
-        before = "" if here in joints else text[here - 1:here]
+        # ⟳ backlog #943: otherwise as much as the shared rule looks back -- a whole key and its `/` -- so the
+        # second key of `#201/#202` is seen.
+        before = "" if here in joints else text[max(0, here - KEY_REACH - 1):here]
         # Where the key may end: the block's own text first, then each tag inside its reach, longest first --
         # a tag after the digits may end them, and digits past a tag that ended the block are still read.
         own = min(len(text), here + KEY_REACH + 1)
@@ -232,7 +234,7 @@ def block_keys(block: list[Segment], after: list[Segment] = ()) -> list[str]:
             continue  # some of the key is linked or quoted
         if ns.in_inline_code(text, here):
             continue
-        kind = key_kind(text[:here])
+        kind = key_kind(text[:ns.chain_head(text, here)])
         if kind is None:
             continue
         label = key if kind == "bare" else f"{kind} {key}"
@@ -344,6 +346,13 @@ def _self_test_body() -> int:
     case("a qualifier in a preceding element still qualifies", labels("<p>backlog <b>#5</b></p>"),
          ["line 1: backlog #5"])
 
+    # ⟳ backlog #943: the second key of a slash-joined list was never seen. Two distinct lists in ONE case; the
+    # qualifier before a list names every key of it, and a fragment after a path stays keyless.
+    case("#943: every key of a slash-joined list is reported under the qualifier before it",
+         (labels("<p>Close backlog #201/#202</p>"), labels("<p>see <a href=\"x\">#5</a>/#67/#890 and PR #3/#4</p>"),
+          labels("<p>docs/page/#12 and issues/#3</p>")),
+         (["line 1: backlog #201", "line 1: backlog #202"], ["line 1: #67", "line 1: #890", "line 1: PR #3", "line 1: PR #4"],
+          []))
     # ── adjacent negatives: the same key, one thing changed ───────────────────────────────────
     case("a key inside <a> is linked, not reported",
          labels('<p><a href="b.html#r12">backlog #12</a> and <a href="x">#3</a></p>'), [])
