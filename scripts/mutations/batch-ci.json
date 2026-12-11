@@ -1611,7 +1611,7 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        _settle(run, root, out, \"--release\", i)     # what it reserved goes now",
+        "        _release_at_exit(run, root, out, i)         # what it reserved goes now",
         "        pass"
       ]
     ],
@@ -1832,8 +1832,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt)\n",
-        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt)\n        run([\"git\", \"update-ref\", \"-d\", f\"refs/heads/{branch}\"], root)\n"
+        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt, out)\n",
+        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt, out)\n        run([\"git\", \"update-ref\", \"-d\", f\"refs/heads/{branch}\"], root)\n"
       ]
     ],
     "expect": [
@@ -1992,8 +1992,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt)\n    for n, why in held:\n",
-        "            members.append((n, head))\n    except CannotRun:\n        raise\n    else:\n        _drop_worktree(run, root, wt)\n    for n, why in held:\n"
+        "            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt, out)\n    for n, why in held:\n",
+        "            members.append((n, head))\n    except CannotRun:\n        raise\n    else:\n        _drop_worktree(run, root, wt, out)\n    for n, why in held:\n"
       ]
     ],
     "expect": [
@@ -2058,8 +2058,8 @@
     "file": "scripts/batch-ci.py",
     "edits": [
       [
-        "        shutil.rmtree(wt, ignore_errors=True)\n        run([",
-        "        run(["
+        "        if run(remove, root).returncode:\n            shutil.rmtree(wt, ignore_errors=True)\n",
+        "        if run(remove, root).returncode:\n            pass\n"
       ]
     ],
     "expect": [
@@ -2089,7 +2089,8 @@
       ]
     ],
     "expect": [
-      "⛔ X1-L1: a clean-up that itself RAISES after a failed `git worktree add` never replaces that failure, and the temporary folder still goes"
+      "⛔ X1-L1: a clean-up that itself RAISES after a failed `git worktree add` never replaces that failure, and the temporary folder still goes",
+      "backlog #933 (3): a Ctrl-C in the clean-up after a failed `git worktree add` still takes the temporary folder"
     ]
   },
   {
@@ -2169,6 +2170,72 @@
     "expect": [
       "⛔ CL-L5: a release that RAISES at land's exit is said once, and never replaces what land ended with: a failed refresh push (CANNOT RUN), a Ctrl-C in it, or a STOP",
       "⛔ CL-L5: ...and a landing that is whole stays rc 0 and LANDED, with the failed release said"
+    ]
+  },
+  {
+    "name": "backlog #933 (1): the folder is deleted BEFORE git is asked, so an undeletable item keeps the entry",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    try:\n        if run(remove, root).returncode:\n",
+        "    try:\n        shutil.rmtree(wt, ignore_errors=True)\n        if run(remove, root).returncode:\n"
+      ]
+    ],
+    "expect": [
+      "backlog #933 (1) CL3-L1: a temporary worktree holding something that cannot be deleted is still dropped from git's list (git is asked FIRST); only the folder is left"
+    ]
+  },
+  {
+    "name": "backlog #933 (2): a successful plan keeps its worktree",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "            made = new\n            members.append((n, head))\n    finally:\n        _drop_worktree(run, root, wt, out)\n",
+        "            made = new\n            members.append((n, head))\n    except BaseException:\n        _drop_worktree(run, root, wt, out)\n        raise\n"
+      ]
+    ],
+    "expect": [
+      "backlog #933 (2) CL3-L2: a SUCCESSFUL `plan --push` keeps no temporary worktree, registered or as a folder"
+    ]
+  },
+  {
+    "name": "backlog #933 (2): a landing refresh never drops its worktree",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        tree = None if why else _git(run, wt, \"write-tree\").strip()\n    finally:\n        _drop_worktree(run, root, wt, out)\n",
+        "        tree = None if why else _git(run, wt, \"write-tree\").strip()\n    finally:\n        pass\n"
+      ]
+    ],
+    "expect": [
+      "backlog #933 (2) CL3-L2: ...and that landing refresh keeps no temporary worktree, registered or as a folder"
+    ]
+  },
+  {
+    "name": "backlog #933 (3): a clean-up's raise is no longer caught, so it replaces the first failure",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    except Exception as exc:\n        (out or _stderr)(",
+        "    except ZeroDivisionError as exc:\n        (out or _stderr)("
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #933 (3) CL3-L3: a clean-up that RAISES after a failed `plan` never replaces that failure: CANNOT RUN (rc 2) with the first failure, and the clean-up's error said in ONE line",
+      "⛔ backlog #933 (3) CL3-L3: ...and in a landing refresh (`_refresh`): its first failure (CannotRun) is the one raised, and the clean-up's error is said in ONE line"
+    ]
+  },
+  {
+    "name": "backlog #933 (4): two ids are released without a guard, so a raise keeps the second",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "        _release_at_exit(run, root, out, i)         # what it reserved goes now; a raise is said",
+        "        _settle(run, root, out, \"--release\", i)         # what it reserved goes now; a raise is said"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #933 (4) CL3-L4: two printed ids whose FIRST release raises: CANNOT RUN (rc 2), the raise said in one line, and the second id is still released; nothing pushed"
     ]
   }
 ]
