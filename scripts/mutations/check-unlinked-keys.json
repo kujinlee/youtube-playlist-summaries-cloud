@@ -44,45 +44,45 @@
     "expect": "FAILS IF: backlog #N, PR #N and a bare #N in prose are each reported"
   },
   {
-    "name": "a backtick quotation inside one text node is judged",
+    "name": "a backtick quotation in the block is judged",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "                if ns.in_inline_code(text, m.start()):\n                    continue\n",
+        "        if ns.in_inline_code(text, m.start()):\n            continue\n",
         ""
       ]
     ],
     "expect": "a key in backticks is quoted, not reported"
   },
   {
-    "name": "the line of a key in a multi-line node is the node's first line",
+    "name": "the line of a key is its segment's first line",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "                at = line + text.count(\"\\n\", 0, m.start())",
-        "                at = line"
+        "        at = line + seg.count(\"\\n\", 0, m.start() - starts[first])",
+        "        at = line"
       ]
     ],
     "expect": "FAILS IF: backlog #N, PR #N and a bare #N in prose are each reported"
   },
   {
-    "name": "the text before a node is forgotten, so a qualifier in a preceding element stops qualifying",
+    "name": "the text before the key in its block is forgotten, so a qualifier in a preceding inline element stops qualifying",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "            tail = (tail + text)[-WINDOW:]",
-        "            tail = \"\""
+        "        kind = key_kind(text[:m.start()])",
+        "        kind = key_kind(text[starts[first]:m.start()])"
       ]
     ],
     "expect": "a qualifier in a preceding element still qualifies"
   },
   {
-    "name": "invisible text (CSS) is kept as the text before a key",
+    "name": "invisible text (CSS) is kept in the block",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
-        "        if visible:\n",
-        "        if True:\n"
+        "        if any(self.depth.get(tag, 0) for tag in INVISIBLE):\n            return\n",
+        ""
       ]
     ],
     "expect": "a style block's text never qualifies the key after it"
@@ -99,7 +99,7 @@
     "expect": "a key in the tab title is not reported, the same key in a heading is"
   },
   {
-    "name": "an unclosed <a> hides its keys silently",
+    "name": "an unclosed element hides its keys silently",
     "file": "scripts/check-unlinked-keys.py",
     "edits": [
       [
@@ -163,5 +163,38 @@
       ]
     ],
     "expect": "an unknown argument is CANNOT RUN, never a silent scan"
+  },
+  {
+    "name": "a block tag no longer ends the block, so a qualifier in the previous cell suppresses the key",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    def _end_block(self) -> None:\n        if self.current:\n            self.blocks.append(self.current)\n        self.current = []\n",
+        "    def _end_block(self) -> None:\n        pass\n"
+      ]
+    ],
+    "expect": "CL1-H1: a qualifier ending the previous cell, item or row does not suppress the key"
+  },
+  {
+    "name": "an <a> without an href counts as a link",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "            self.links.append(any(name == \"href\" for name, _ in attrs))",
+        "            self.links.append(True)"
+      ]
+    ],
+    "expect": "CL1-L1: an <a> without an href is not a link"
+  },
+  {
+    "name": "a key partly inside a link or quotation is judged",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "        if not all(block[i][2] for i in range(first, last + 1)):",
+        "        if not block[first][2]:"
+      ]
+    ],
+    "expect": "a key split with its digits linked is not reported"
   }
 ]

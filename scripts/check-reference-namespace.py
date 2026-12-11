@@ -154,6 +154,12 @@ QUALIFIER = re.compile(
 )
 
 
+# How far before a `#N` its qualifier may sit, and the emphasis/quotation marks removed from that window before
+# QUALIFIER is asked. Named so a second reader of the rule (`check-unlinked-keys.py`, backlog #476) imports them
+# instead of typing them again.
+QUALIFIER_WINDOW = 40
+QUOTE_MARKS = re.compile(r"[`*_\[\]]")
+
 def in_inline_code(body: str, idx: int) -> bool:
     """True if offset `idx` sits inside inline-code backticks. PURE.
 
@@ -227,7 +233,7 @@ def violations(path: str, added: list[str], budget: Counter[str] | None = None,
         for m in BARE.finditer(body):
             if in_inline_code(body, m.start()):
                 continue
-            before = re.sub(r"[`*_\[\]]", "", body[max(0, m.start() - 40):m.start()])
+            before = QUOTE_MARKS.sub("", body[max(0, m.start() - QUALIFIER_WINDOW):m.start()])
             if QUALIFIER.search(before):
                 continue
             out.append(

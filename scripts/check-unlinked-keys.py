@@ -8,14 +8,25 @@ The comprehensibility suite spec (`docs/superpowers/specs/2026-11-02-comprehensi
 instead REPORTS the keys in them a reader cannot follow: a `backlog #N`, a `PR #N` or a bare `#N` that is
 not a link. This is that check.
 
-WHAT IS HAND-WRITTEN. Every `docs/explainers/*.fragment.html`: a fragment is the composer's input, written
-by an author (`page_chrome.py`'s docstring: "fragments ... are hand-authored"); the generated pages
-(goal tree, backlog table, features, goals) are built by their generators and have no fragment.
+WHAT IS READ, AND WHAT IS NOT. Every `docs/explainers/*.fragment.html` and nothing else: a fragment is the
+composer's input, written by an author (`page_chrome.py`'s docstring: "fragments ... are hand-authored"), and
+spec §6 row 8 scopes this check to fragments. ⚠ BOUND: not every page without a fragment is generated. The
+generated pages (goal tree, backlog table, features, goals) have none, but neither do the hand-written pages
+from before the spec (`2026-08-*` briefs and explainers composed before fragments existed); those are NOT
+read here -- they are backlog #814's scope, not this check's.
 
-THE RULE IS NOT RESTATED HERE. What a `#N` key is, what qualifies it, and what an inline-code quotation
-is, are `check-reference-namespace.py`'s `BARE`, `QUALIFIER` and `in_inline_code`, imported, never
-copied. This file adds only what is particular to HTML: the visible text, and the elements a key
-inside is either linked or quoted.
+THE RULE IS NOT RESTATED HERE. What a `#N` key is, what qualifies it, how far back a qualifier may sit,
+which marks are stripped before it is asked, and what an inline-code quotation is, are
+`check-reference-namespace.py`'s `BARE`, `QUALIFIER`, `QUALIFIER_WINDOW`, `QUOTE_MARKS` and
+`in_inline_code`, imported, never copied. This file adds only what is particular to HTML: which text a
+reader sees, where a block of it ends, and which elements make a key inside them linked or quoted.
+
+ONE STRING PER BLOCK (r1). The rule is run over the joined visible text of ONE block -- a `p`, `li`, `td`,
+`th`, `dt`, `dd`, `h1`-`h6`, `blockquote`, `div`, `tr`, the text between two `br`, and so on (`BLOCK`), or
+the fragment's top level between them. So a key split across inline elements (`backlog <b>#</b>123`) is
+read as the reader sees it, a backtick span is judged over the whole block, and a qualifier never reaches
+across a block boundary: a word ending the previous cell, item or paragraph does not qualify the key that
+starts the next one.
 
 WHAT COUNTS AS A KEY (each reported once, with its file and line):
   * `backlog #N` and `PR #N` / `pull request #N` -- the qualifier names a namespace a page can link to;
@@ -24,14 +35,19 @@ A `#N` another qualifier names (`Phase 6 #1`, `round #2`, `task #4`) is an ordin
 page, and is not reported.
 
 WHAT IS NOT JUDGED, BY CONSTRUCTION:
-  * text inside `<a>` (it IS linked), `<code>`, `<pre>`, `<kbd>`, `<samp>` (a quotation), and a
-    backtick span inside one text node (`in_inline_code`);
-  * `<script>`, `<style>`, comments and every attribute -- so a CSS colour (`--fg:#333`,
-    `style="color:#123"`) is never read; an entity (`&#39;`) is decoded before it is read, so it is
-    never a key either.
-  ⚠ BOUND: an UNCLOSED `<a>` or `<code>` hides every key after it; that is REPORTED as its own line
-  (`unclosed`), never silent. A key whose qualifier sits more than 40 characters before it is read as
-  bare -- the same window the namespace rule uses.
+  * text inside an `<a>` WITH an `href` (it IS linked; an `<a id>` or `<a name>` is not a link), `<code>`,
+    `<pre>`, `<kbd>`, `<samp>` (a quotation), and a backtick span in the block (`in_inline_code`). That
+    text is MASKED, not removed: it stays in the block string, because the reader sees it, but a key any
+    part of which falls inside it is not judged, and its backticks are blanked;
+  * `<script>`, `<style>`, `<title>` (left out of the block entirely), comments and every attribute -- so
+    a CSS colour (`--fg:#333`, `style="color:#123"`) is never read; an entity (`&#39;`) is decoded before
+    it is read, so it is never a key either.
+  ⚠ BOUND: an UNCLOSED element of either kind hides every key after it; that is REPORTED as its own line
+  (`unclosed`), never silent. A key whose qualifier sits more than `QUALIFIER_WINDOW` characters before it
+  is read as bare -- the namespace rule's own window.
+  ⚠ BOUND: a key is at most FOUR digits, because the shared `BARE` stops there and the namespace rule
+  depends on it (r1 CX1-H2, declined as a bound). On 2026-12-11 the highest backlog row is 941 and the
+  highest PR 739, so no key reaches five digits; a `#12345` is not reported.
 
 ⛔ IT REPORTS, IT NEVER FAILS ON A FINDING (spec §6 row 8: "report, never fail"). Exit 0 with findings
 printed. Its record is the CI log.
@@ -44,8 +60,8 @@ FAILS IF (exit 2, CANNOT RUN -- "cannot run" is never a pass):
 from __future__ import annotations
 
 import importlib.util
-import re
 import sys
+from bisect import bisect_right
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -55,14 +71,19 @@ EXPLAINERS_REL = "docs/explainers"
 FRAGMENT_GLOB = "*.fragment.html"
 OK, CANNOT_RUN = 0, 2
 
-# Elements whose text is never judged: linked (`a`), quoted (`code` & co.), or not prose at all.
+# Elements whose text is never judged: linked (`a` WITH an `href`), quoted (`code` & co.), or not prose at all.
 SKIP = frozenset({"a", "code", "pre", "kbd", "samp", "script", "style", "title"})
-# ...and of those, the ones whose text is not even VISIBLE prose, so it never qualifies a later key either.
+# ...and of those, the ones whose text is not even VISIBLE prose, so it is left out of the block entirely.
 # `<title>` is in SKIP because a tab title cannot hold a link: a key there is not a finding anyone can fix.
 INVISIBLE = frozenset({"script", "style", "title"})
 # The qualifiers that name a namespace with a page to link to. Every other QUALIFIER word is skipped.
 LINKABLE = frozenset({"backlog", "pr", "pull request"})
-WINDOW = 40
+# Where a block of prose starts and ends: a qualifier never reaches across one of these (r1 CL1-H1, CX1-M1).
+BLOCK = frozenset({
+    "p", "li", "td", "th", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "div", "tr", "br",
+    "ul", "ol", "dl", "table", "thead", "tbody", "tfoot", "caption", "section", "article", "header", "footer",
+    "nav", "main", "aside", "figure", "figcaption", "details", "summary", "hr", "body", "html", "head",
+})
 
 
 def _namespace():
@@ -79,7 +100,7 @@ def _namespace():
 def key_kind(before: str) -> str | None:
     """'backlog', 'PR' or 'bare' for a `#N` preceded by `before`; None for one another word qualifies. PURE."""
     ns = _namespace()
-    m = ns.QUALIFIER.search(re.sub(r"[`*_\[\]]", "", before[-WINDOW:]))
+    m = ns.QUALIFIER.search(ns.QUOTE_MARKS.sub("", before[-ns.QUALIFIER_WINDOW:]))
     if m is None:
         return "bare"
     word = m.group(1).lower()
@@ -88,52 +109,95 @@ def key_kind(before: str) -> str | None:
     return "backlog" if word == "backlog" else "PR"
 
 
-class _Visible(HTMLParser):
-    """Collects (line, text, judged, visible) per text node: inside a SKIP element it is not judged, and inside
-    an INVISIBLE one it is not visible prose either."""
+# One text node of a block: (its first line, its text, whether it is judged).
+Segment = tuple[int, str, bool]
+
+
+class _Blocks(HTMLParser):
+    """Collects the visible text of a fragment as BLOCKS of segments. A segment inside a SKIP element is kept,
+    because the reader sees it, but MASKED: it is never judged, and its backticks are blanked so a quotation
+    inside `<code>` cannot open or close a backtick span outside it. An INVISIBLE element's text is left out."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.nodes: list[tuple[int, str, bool, bool]] = []
+        self.blocks: list[list[Segment]] = []
+        self.current: list[Segment] = []
         self.depth: dict[str, int] = {}
+        self.links: list[bool] = []  # one per open `<a>`: does it carry an href (is it a link)?
+
+    def _end_block(self) -> None:
+        if self.current:
+            self.blocks.append(self.current)
+        self.current = []
 
     def handle_starttag(self, tag, attrs):
+        if tag in BLOCK:
+            self._end_block()
+        if tag == "a":
+            self.links.append(any(name == "href" for name, _ in attrs))
+            if not self.links[-1]:
+                return
         if tag in SKIP:
             self.depth[tag] = self.depth.get(tag, 0) + 1
 
     def handle_endtag(self, tag):
+        if tag in BLOCK:
+            self._end_block()
+        if tag == "a" and self.links and not self.links.pop():
+            return
         if tag in SKIP and self.depth.get(tag, 0) > 0:
             self.depth[tag] -= 1
 
     def handle_data(self, data):
-        skipped = any(self.depth.values())
-        hidden = any(self.depth.get(tag, 0) for tag in INVISIBLE)
-        self.nodes.append((self.getpos()[0], data, not skipped, not hidden))
+        if any(self.depth.get(tag, 0) for tag in INVISIBLE):
+            return
+        judged = not any(self.depth.values())
+        self.current.append((self.getpos()[0], data if judged else data.replace("`", " "), judged))
+
+    def close(self):
+        super().close()
+        self._end_block()
+
+
+def blocks(html: str) -> tuple[list[list[Segment]], list[str]]:
+    """The fragment's blocks, and the SKIP elements left open at its end (sorted). PURE."""
+    parser = _Blocks()
+    parser.feed(html)
+    parser.close()
+    return parser.blocks, sorted(tag for tag, n in parser.depth.items() if n > 0)
+
+
+def block_keys(block: list[Segment]) -> list[str]:
+    """Findings over ONE block: the shared rule run over the block's joined text. PURE."""
+    ns = _namespace()
+    text = "".join(seg for _, seg, _ in block)
+    starts: list[int] = []
+    offset = 0
+    for _, seg, _ in block:
+        starts.append(offset)
+        offset += len(seg)
+    out: list[str] = []
+    for m in ns.BARE.finditer(text):
+        first, last = bisect_right(starts, m.start()) - 1, bisect_right(starts, m.end() - 1) - 1
+        if not all(block[i][2] for i in range(first, last + 1)):
+            continue  # some of the key is linked or quoted
+        if ns.in_inline_code(text, m.start()):
+            continue
+        kind = key_kind(text[:m.start()])
+        if kind is None:
+            continue
+        label = m.group(0) if kind == "bare" else f"{kind} {m.group(0)}"
+        line, seg, _ = block[first]
+        at = line + seg.count("\n", 0, m.start() - starts[first])
+        context = " ".join(text[:m.end()].split())[-60:]
+        out.append(f"line {at}: {label} — …{context}")
+    return out
 
 
 def unlinked_keys(html: str) -> list[str]:
     """Findings over one fragment's HTML: `line N: <kind> #K — <context>`. PURE."""
-    ns = _namespace()
-    parser = _Visible()
-    parser.feed(html)
-    parser.close()
-    out: list[str] = []
-    tail = ""  # the visible text before the current node, so `backlog <b>#5</b>` is still qualified
-    for line, text, judged, visible in parser.nodes:
-        if judged:
-            for m in ns.BARE.finditer(text):
-                if ns.in_inline_code(text, m.start()):
-                    continue
-                kind = key_kind(tail + text[:m.start()])
-                if kind is None:
-                    continue
-                label = m.group(0) if kind == "bare" else f"{kind} {m.group(0)}"
-                at = line + text.count("\n", 0, m.start())
-                context = " ".join((tail + text[:m.end()]).split())[-60:]
-                out.append(f"line {at}: {label} — …{context}")
-        if visible:
-            tail = (tail + text)[-WINDOW:]
-    unclosed = sorted(tag for tag, n in parser.depth.items() if n > 0 and tag in {"a", "code", "pre", "kbd", "samp"})
+    found, unclosed = blocks(html)
+    out = [item for block in found for item in block_keys(block)]
     if unclosed:
         out.append(f"unclosed <{'>, <'.join(unclosed)}>: every key after it is NOT JUDGED")
     return out
@@ -235,14 +299,51 @@ def _self_test_body() -> int:
     case("a key in the tab title is not reported, the same key in a heading is",
          labels("<title>PR #4</title><h1>PR #4</h1>"), ["line 1: PR #4"])
     case("a style block's text never qualifies the key after it",
-         labels("<style>.backlog{}</style><p>a backlog</p><style>x{}</style>#6"), ["line 1: backlog #6"])
+         labels("<style>.backlog{}</style><p>a backlog <style>x{}</style>#6</p>"), ["line 1: backlog #6"])
     case("CSS text before a key does not stand in as a qualifier",
-         (labels("<style>p{} task</style>#6"), labels("<p>task</p>#6")), (["line 1: #6"], []))
+         (labels("<p><style>p{} task</style>#6</p>"), labels("<p>task<b>#6</b></p>")), (["line 1: #6"], []))
     case("an ordinal another word qualifies is not a key", labels("<p>Phase 6 #1, round #2, task #4</p>"), [])
     case("a key after a closed <a> IS reported again", labels('<p><a href="x">#1</a> then #2</p>'), ["line 1: #2"])
     case("an unclosed <a> is reported, never silent",
          unlinked_keys('<p><a href="x">open #1</p><p>#2</p>'),
          ["unclosed <a>: every key after it is NOT JUDGED"])
+
+    # ── r1 (CX1-H1, CX1-M1, CX1-M2, CL1-H1, CL1-L1..L3): the rule is run over ONE string per BLOCK ──
+    case("CX1-H1: a key split across inline elements is reported, qualified or bare",
+         (labels("<p>backlog <b>#</b>123</p>"), labels("<p>#<b>123</b></p>")),
+         (["line 1: backlog #123"], ["line 1: #123"]))
+    case("CX1-M1: a qualifier in the previous paragraph does not suppress the key",
+         labels("<p>task</p><p>#42</p>"), ["line 1: #42"])
+    case("CL1-H1: a qualifier ending the previous cell, item or row does not suppress the key",
+         (labels("<table><tr><td>a dashboard step</td><td>#168</td></tr></table>"),
+          labels("<ul><li>Task</li><li>#5 is open</li></ul>"),
+          labels("<table><tr><th>Row</th></tr>\n<tr><td>#5</td></tr></table>")),
+         (["line 1: #168"], ["line 1: #5"], ["line 2: #5"]))
+    case("CX1-M2: a backtick span split by an element is still a quotation",
+         labels("<p>`<b>#123</b>`</p>"), [])
+    case("CL1-L3: a span closed in a later text node no longer hides the key after it",
+         labels("<p>`a < b` then #5</p>"), ["line 1: #5"])
+    case("CL1-L1: an <a> without an href is not a link",
+         labels('<p><a id="x">backlog #12</a> and <a name="y">PR #3</a></p>'),
+         ["line 1: backlog #12", "line 1: PR #3"])
+    case("CL1-L2: an unclosed <style>, <script> or <title> is reported, never silent",
+         (unlinked_keys("<style>p{} <p>backlog #4</p>"), unlinked_keys("<script>x <p>backlog #4</p>"),
+          unlinked_keys("<title>x <p>backlog #4</p>")),
+         (["unclosed <style>: every key after it is NOT JUDGED"],
+          ["unclosed <script>: every key after it is NOT JUDGED"],
+          ["unclosed <title>: every key after it is NOT JUDGED"]))
+    case("a key split with its digits linked is not reported",
+         (labels('<p>#<a href="x">12</a></p>'), labels('<p>#<b>12</b></p>')), ([], ["line 1: #12"]))
+    case("a key whose qualifier is in an earlier node of the same block reports the key's own line",
+         labels("<p>see\nthe <b>PR\n#9</b></p>"), ["line 3: PR #9"])
+
+    def texts(parsed: tuple[list[list[Segment]], list[str]]) -> list[tuple[str, ...]]:
+        return [tuple(seg for _, seg, _ in block) for block in parsed[0]]
+
+    # Two distinct inputs in ONE case: the block builder's split follows the markup, not a constant.
+    case("the block builder ends a block at a block tag and only there",
+         (texts(blocks("<p>a<b>b</b></p>c<br>d")), texts(blocks("<td>x <a href='u'>`y`</a></td><td>z</td>"))),
+         ([("a", "b"), ("c",), ("d",)], [("x ", " y "), ("z",)]))
 
     # ── main(): both worlds driven ────────────────────────────────────────────────────────────
     def run(files: dict[str, bytes] | None, argv: list[str] | None = None) -> tuple[int, str, str]:
