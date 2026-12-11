@@ -196,5 +196,16 @@
       ]
     ],
     "expect": "a key split with its digits linked is not reported"
+  },
+  {
+    "name": "SVG and form labels are not block boundaries",
+    "file": "scripts/check-unlinked-keys.py",
+    "edits": [
+      [
+        "    \"svg\", \"g\", \"text\", \"tspan\", \"foreignobject\", \"label\", \"button\", \"legend\", \"fieldset\", \"option\",\n",
+        ""
+      ]
+    ],
+    "expect": "R2-M1: two SVG labels or form labels are never glued, so a key after a word is reported"
   }
 ]

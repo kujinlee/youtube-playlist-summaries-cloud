@@ -2425,7 +2425,7 @@ EXPECTED_MUTATIONS = {
     # that case too.
     # ⟳ 7 -> 8 (PR #440 r3 C4): the CANNOT RUN message must carry the reader's reason.
     "scripts/check-transcript-references.py": 8,
-    "scripts/check-unlinked-keys.py": 18,  # backlog #476 (r1 fold 15 -> 18: the block boundary, the href test, a key partly linked; five re-anchored): the report-only unlinked-key check (an unknown argument is CANNOT RUN, linked/quoted/invisible elements, the namespace rule's bare and linkable kinds, the line, the cross-node qualifier, the unclosed report, 2 CANNOT RUN, the report-only exit, the fragment glob)
+    "scripts/check-unlinked-keys.py": 19,  # backlog #476 (r1 fold 15 -> 18: the block boundary, the href test, a key partly linked; five re-anchored; r2 -> 19: SVG and form labels end a block): the report-only unlinked-key check (an unknown argument is CANNOT RUN, linked/quoted/invisible elements, the namespace rule's bare and linkable kinds, the line, the cross-node qualifier, the unclosed report, 2 CANNOT RUN, the report-only exit, the fragment glob)
     "scripts/check-rc-contract.py": 17,
     # ⟳ 2026-10-01 — THE HOOK'S OWN GUARD, pinned in the commit that creates it. R3 moved here
     # from `check-rc-contract` because its subject is the HOOK'S RENDERED TEXT, not the cross-file
