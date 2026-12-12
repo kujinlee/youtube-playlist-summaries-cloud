@@ -8,9 +8,9 @@ halves:
   claude: ran
   codex: ran
 findings:
-  - CX1-M1
-  - CL1-M1
-  - CL1-L1
+  - {id: CX1-M1, severity: Medium, aim: deliverable, fix_induced: false, component: refresh-e2e-cases, disposition: fixed}
+  - {id: CL1-M1, severity: Medium, aim: deliverable, fix_induced: false, component: refresh-e2e-cases, disposition: fixed}
+  - {id: CL1-L1, severity: Low, aim: deliverable, fix_induced: false, component: refresh-e2e-cases, disposition: fixed}
 ```
 
 **Subject:** `0aed3408e`. Reviews: `docs/reviews/codex/fix-940-batch-ci-refresh-r1-codex.md`,
