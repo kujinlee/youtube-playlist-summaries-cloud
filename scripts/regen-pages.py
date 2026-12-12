@@ -1035,10 +1035,14 @@ def _self_test_cases() -> int:
     @contextlib.contextmanager
     def rebuilt_while_waiting():
         (_mk5 / "goals.html").write_text("<p>rebuilt by another run while this one waited for the lock</p>")
-        # Dated explicitly AFTER the run began: Linux stamps a write from a coarse kernel clock that can trail
-        # `time.time_ns()` by a few ms, so a bare write here can read as OLDER than the run's start (red on CI).
-        _later = time.time() + 60
-        os.utime(_mk5 / "goals.html", (_later, _later))
+        # Dated explicitly BETWEEN the run's start and its marking: Linux stamps a write from a coarse kernel clock
+        # that can trail `time.time_ns()` by a few ms, so a bare write could read as OLDER than the start (red on CI,
+        # PR #742). The sleeps put 20 ms before the page and 100 ms after it, both far above that lag; a page dated
+        # after the marking instead would let a marker dated NOW pass too (the mutation's survivor, PR #742).
+        time.sleep(0.02)
+        _between = time.time_ns()
+        os.utime(_mk5 / "goals.html", ns=(_between, _between))
+        time.sleep(0.1)
         raise CannotRun("the tree lock stayed busy (fixture)")
         yield
     drive(["--hook"], json.dumps(bash("gh pr merge 9")), tree_for=rebuilt_while_waiting, served=_mk5)
