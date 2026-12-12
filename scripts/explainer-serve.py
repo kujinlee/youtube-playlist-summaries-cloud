@@ -545,10 +545,21 @@ def mark_failed(page: pathlib.Path, note: str, since_ns: "int | None" = None) ->
     `since_ns`: back-date the marker to when the failed attempt BEGAN — for a writer that does NOT hold the tree
     lock (a CANNOT RUN, a Refresh timeout), so a rebuild that finished after the attempt began, by anyone, outranks
     it (`rebuild_failed` ignores a marker older than its page) instead of being covered by a late banner (fix-493
-    r1, Codex H1 / Claude L3). Raises OSError; inside this file's suite, also for the REAL GENERATED_DIR."""
-    if _IN_SUITE and page.parent == _HOME_GENERATED:
+    r1, Codex H1 / Claude L3). ⛔ fix-493 r2 (Codex H1): A BACK-DATED WRITE NEVER LOWERS AN EXISTING MARKER'S DATE.
+    A marker newer than `since_ns` was written by a LATER failure (only a run that holds the tree lock, after a
+    rebuild that succeeded, removes one), so it is left exactly as it is: overwriting it with an older date let a
+    page rebuilt in between outrank it and hid that later failure. ⚠ BOUND: the look and the write are not atomic;
+    a locked writer landing between them is overwritten (the window is one stat). Raises OSError; inside this
+    file's suite, also for the REAL GENERATED_DIR — compared RESOLVED, so a link to it is refused too (r2)."""
+    if _IN_SUITE and page.parent.resolve() == _HOME_GENERATED.resolve():
         raise OSError(f"the self-test never writes beside a real generated page ({page})")
     mark = failed_marker(page)
+    if since_ns is not None:
+        try:
+            if mark.stat().st_mtime_ns >= since_ns:
+                return mark                    # a later failure's marker: keep its date AND its note
+        except FileNotFoundError:
+            pass
     mark.write_text(note if note.endswith("\n") else note + "\n", encoding="utf-8")
     if since_ns is not None:
         os.utime(mark, ns=(since_ns, since_ns))
@@ -8035,6 +8046,50 @@ def _self_test_body(shard: "str | None" = None) -> int:
         case("⛔ fix-493 r1 (Codex M2): a failed-rebuild marker that exists but cannot be read reads as FAILED (fails "
              "closed); one exactly as old as its page is a failure too; an absent one is not",
              lambda: _rebuild_failed_world() == [True, True, False])
+
+        # ⛔ fix-493 r2 (Codex H1): Codex's sequence. Run A begins (t=10 s) and waits for the tree lock; run B rebuilds
+        # the page (t=20 s); a later run fails under the lock and marks it (t=30 s); then A gives up and writes its
+        # back-dated marker. Before the fix A's write re-dated the marker to 10 s, the page (20 s) outranked it, and the
+        # later failure vanished. Now A leaves the newer marker — date and note. The control: a marker OLDER than
+        # A's start is replaced and back-dated, as r1 requires.
+        def _backdated_over_newer():
+            d = pathlib.Path(tempfile.mkdtemp(dir=root))
+            out = []
+            for prior_s in (30, 5):
+                pg = d / f"p{prior_s}.html"
+                pg.write_text("<p>rebuilt by run B</p>")
+                os.utime(pg, ns=(20_000_000_000, 20_000_000_000))
+                failed_marker(pg).write_text("exit 1: the later run\n")
+                os.utime(failed_marker(pg), ns=(prior_s * 10**9, prior_s * 10**9))
+                mark_failed(pg, "exit 2: CANNOT RUN (run A)", since_ns=10_000_000_000)
+                out.append((rebuild_failed(pg), failed_marker(pg).read_text().strip(),
+                            failed_marker(pg).stat().st_mtime_ns))
+            return out
+        case("⛔ fix-493 r2 (Codex H1): a back-dated marker write never lowers a NEWER marker's date — a later "
+             "failure stays visible over a page rebuilt in between; an OLDER marker is still replaced and back-dated",
+             lambda: _backdated_over_newer()
+             == [(True, "exit 1: the later run", 30_000_000_000),
+                 (False, "exit 2: CANNOT RUN (run A)", 10_000_000_000)])
+
+        # ⛔ fix-493 r2 (Codex note): the suite's refusal to write beside the REAL generated directory compares the
+        # RESOLVED paths, so a symlink to that directory is refused as well. Both are scratch here.
+        def _link_to_home_refused():
+            real = pathlib.Path(tempfile.mkdtemp(dir=root))
+            link = pathlib.Path(tempfile.mkdtemp(dir=root)) / "link"
+            link.symlink_to(real, target_is_directory=True)
+            global _HOME_GENERATED
+            saved = _HOME_GENERATED
+            _HOME_GENERATED = real
+            try:
+                mark_failed(link / "goals.html", "exit 1")
+                refused = False
+            except OSError:
+                refused = True
+            finally:
+                _HOME_GENERATED = saved
+            return refused, sorted(q.name for q in real.iterdir())
+        case("fix-493 r2: inside the suite, mark_failed refuses a SYMLINK to the real generated directory, not only "
+             "its literal path", lambda: _link_to_home_refused() == (True, []))
 
         # ── comp-suite Task 9: A WALKTHROUGH PAGE SHOWS ITS DOCUMENT'S APPROVAL ─────────────────────────────────────
         # `approval_verdict` read directly over constructed repositories (9.5–9.7, 9.10, 9.11); the `/_approval` route

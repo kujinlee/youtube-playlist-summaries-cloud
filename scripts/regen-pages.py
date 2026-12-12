@@ -592,7 +592,7 @@ def mark_pages(results: list[dict], pages_dir: pathlib.Path | None = None, since
     said, raised = [], []
     for r in results:
         page = pages_dir / f"{r['page']}.html" if pages_dir is not None else srv.generated_page(r["page"])
-        if _IN_SUITE and page.parent == srv._HOME_GENERATED:
+        if _IN_SUITE and page.parent.resolve() == srv._HOME_GENERATED.resolve():   # r2: a link to it is refused too
             said.append(f"⚠  the self-test never writes beside a real page: {r['page']}'s marker NOT updated")
             continue
         mark = srv.failed_marker(page)
@@ -1066,6 +1066,21 @@ def _self_test_cases() -> int:
     case("⛔ fix-493 r1 (Claude L4): inside the self-test, mark_pages refuses the REAL generated directory — it says so "
          "and writes nothing beside the owner's pages",
          (any("never writes beside a real page" in ln for ln in _said_l4), sorted(p.name for p in _hd.iterdir())),
+         (True, []))
+
+    # ⛔ fix-493 r2 (Codex note): the refusal compares RESOLVED paths — a GENERATED_DIR that is a symlink to the real
+    # directory is refused too (a lexical compare let it through). Both are scratch dirs.
+    _srv, _hr = _server(), pathlib.Path(tempfile.mkdtemp())
+    _hl = pathlib.Path(tempfile.mkdtemp()) / "link"
+    _hl.symlink_to(_hr, target_is_directory=True)
+    _saved_home = (_srv.GENERATED_DIR, _srv._HOME_GENERATED)
+    try:
+        _srv.GENERATED_DIR, _srv._HOME_GENERATED = _hl, _hr
+        _said_r2 = mark_pages([{"page": "zz-fix493-never", "rc": 1, "tail": ""}])
+    finally:
+        _srv.GENERATED_DIR, _srv._HOME_GENERATED = _saved_home
+    case("fix-493 r2: inside the self-test, mark_pages refuses a SYMLINK to the real generated directory too",
+         (any("never writes beside a real page" in ln for ln in _said_r2), sorted(p.name for p in _hr.iterdir())),
          (True, []))
 
     # ⛔ fix-493 r1 (Claude L1): a crash after the pages were named marks them, so the banner says what the
