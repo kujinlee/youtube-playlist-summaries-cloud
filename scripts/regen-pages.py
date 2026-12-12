@@ -1035,6 +1035,10 @@ def _self_test_cases() -> int:
     @contextlib.contextmanager
     def rebuilt_while_waiting():
         (_mk5 / "goals.html").write_text("<p>rebuilt by another run while this one waited for the lock</p>")
+        # Dated explicitly AFTER the run began: Linux stamps a write from a coarse kernel clock that can trail
+        # `time.time_ns()` by a few ms, so a bare write here can read as OLDER than the run's start (red on CI).
+        _later = time.time() + 60
+        os.utime(_mk5 / "goals.html", (_later, _later))
         raise CannotRun("the tree lock stayed busy (fixture)")
         yield
     drive(["--hook"], json.dumps(bash("gh pr merge 9")), tree_for=rebuilt_while_waiting, served=_mk5)
@@ -2319,6 +2323,7 @@ def _self_test_cases() -> int:
         # decided first), so the payload is handed over up front — else the load is never reached.
         p.stdin.write(stdin)
         p.stdin.close()
+        p.stdin = None      # else Python 3.12's communicate() flushes the closed pipe and raises ValueError (3.13+ skips it)
         deadline = time.monotonic() + 20
         while not (d / "loading").exists() and time.monotonic() < deadline and p.poll() is None:
             time.sleep(0.05)
