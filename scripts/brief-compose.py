@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 328 cases
+    python3 scripts/brief-compose.py --self-test  # 337 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2094,6 +2094,34 @@ TYPE_LINE = f'<meta name="{page_markup.TYPE_META}" content="topic">'
 # backlog #475: a topic page declares what it explains (`page_markup.subject`, the one reader); nothing else does.
 SUBJECT_LINE = f'<meta name="{page_markup.SUBJECT_META}" content="concept">'
 SUBJECT_FORMS_TEXT = ", ".join(f"`{f}`" for f in page_markup.SUBJECT_FORMS)
+# backlog #475 Task 2b (OPEN QUESTION 1, option C): the composer draws a topic page's subject as the body's first line.
+SUBJECT_LINE_CLASS = "subject-of"
+
+
+def subject_line_html(subj: tuple[str, str] | None, repo_slug: str | None) -> str:
+    """PURE. The visible subject line of a topic page: `""` for no subject and for `concept` (the page is its own
+    subject — there is no home to link); else ONE `<p class="subject-of">About KEY</p>`, KEY a link to the subject's
+    home. The href comes ONLY from `page_markup.key_link`; when it gives None (a PR with no GitHub origin) KEY is
+    plain text, never a link to nothing. The composer never reads docs/backlog.md, so `missing_row` stays False."""
+    if subj is None or subj[0] == "concept":
+        return ""
+    kind, key = subj
+    if kind == "backlog":
+        text, href = f"backlog #{key}", page_markup.key_link("backlog", key)
+    elif kind == "node":
+        text, href = f"node:{key}", page_markup.key_link("node", key, view="goals")
+    else:
+        text, href = f"PR #{key}", page_markup.key_link("PR", key, repo_slug)
+    inner = f'<a href="{html_escape(href)}">{html_escape(text)}</a>' if href else html_escape(text)
+    return f'<p class="{SUBJECT_LINE_CLASS}">About {inner}</p>'
+
+
+def with_subject_line(content: str, line: str) -> str:
+    """PURE. `content` unchanged for an empty `line`; else `line` inserted right after the fragment's FIRST
+    `</style>` — where `compose` splits head from body — so it is the first thing in the page's body. A fragment
+    with no `</style>` is returned unchanged; `compose` refuses it."""
+    head, sep, body = content.partition("</style>")
+    return head + sep + line + body if line and sep else content
 
 
 def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pathlib.Path | None,
@@ -2213,8 +2241,8 @@ def main(argv: list[str]) -> int:
     # too, because which compose may run is decided first — a refusal writes nothing.
     content = pathlib.Path(a.content).expanduser().read_text(encoding="utf-8")
     replaces = pathlib.Path(a.replaces or a.out).expanduser() if (a.replaces or a.out) else None
-    kind, refusal = compose_kind(content, a.slug, pathlib.Path(a.out).expanduser() if a.out else None, replaces,
-                                 page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd()))
+    repo = page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd())
+    kind, refusal = compose_kind(content, a.slug, pathlib.Path(a.out).expanduser() if a.out else None, replaces, repo)
     if refusal:
         print(refusal, file=sys.stderr)
         return 2
@@ -2229,7 +2257,11 @@ def main(argv: list[str]) -> int:
     src_text = src.read_text(encoding="utf-8")
     for warning in decision_warnings(content):
         print(warning, file=sys.stderr)
-    doc = compose_page(content, a.title, src_text,
+    # backlog #475 Task 2b: a topic page shows its subject. The line is drawn into what `compose_page` is given, never
+    # into `content` — the fragment copied beside the page stays undrawn, so a recompose from it draws the line once.
+    drawn = (with_subject_line(content, subject_line_html(page_markup.subject(content), page_markup.origin_repo(repo)))
+             if kind == "topic" else content)
+    doc = compose_page(drawn, a.title, src_text,
                        page_chrome.provenance(
                            _dt.datetime.now().strftime('%Y-%m-%d %H:%M'),
                            pathlib.Path(__file__).resolve().parent.parent))
@@ -5137,6 +5169,72 @@ const out = {};
         case("backlog #475 2.12: a subject after the fragment's first </style> is refused, exit 2, the message "
              "holding </style>, the output directory unchanged",
              (_rc212, "</style>" in _err212, _ls(_d212)) == (2, True, []), _err212)
+
+        # ── backlog #475 Task 2b: THE TOPIC PAGE SHOWS ITS SUBJECT, AS A LINK TO ITS HOME ────────────────────────
+        # Every call through `_try8`: a missing name is a failing case, never an aborted suite.
+        def _try8(fn):
+            try:
+                return fn()
+            except Exception as exc:  # noqa: BLE001 — reported as the case's value
+                return ("raised", type(exc).__name__, str(exc))
+
+        def _text8(page: pathlib.Path) -> str:
+            return page.read_text(encoding="utf-8") if page.is_file() else ""
+
+        def _lines8(text: str) -> list[str]:
+            return re.findall(r'<p class="subject-of">.*?</p>', text, flags=re.S)
+
+        _p2b1 = _text8(_pages21["backlog #475"][1])
+        # the composer's own provenance bar (`chrome-slot`) leads the body; the line leads what the fragment brings
+        _body2b1 = re.sub(r'^\s*<div class="chrome-slot">.*?</div></div>', "", _p2b1.split("<body>", 1)[-1],
+                          count=1, flags=re.S)
+        case("backlog #475 2b.1: a row subject links to its row — one subject-of element, the body's first element "
+             'after the composer\'s provenance bar, holding one <a href="/backlog-table#i475">backlog #475</a>',
+             (_lines8(_p2b1), _body2b1.lstrip().startswith('<p class="subject-of">'))
+             == (['<p class="subject-of">About <a href="/backlog-table#i475">backlog #475</a></p>'], True),
+             str(_lines8(_p2b1)))
+        _l2b2 = _lines8(_text8(_pages21["node:page-suite"][1]))
+        case("backlog #475 2b.2: a node subject links to its node on /goals",
+             len(_l2b2) == 1 and _l2b2[0].count('<a href="/goals#goal-page-suite">') == 1, str(_l2b2))
+        _l2b3 = _try8(lambda: subject_line_html(("PR", "12"), "o/r"))
+        case("backlog #475 2b.3: a PR subject links to the PR",
+             isinstance(_l2b3, str) and _l2b3.count('<a href="https://github.com/o/r/pull/12">PR #12</a>') == 1
+             and len(_lines8(_l2b3)) == 1, str(_l2b3))
+        _l2b4 = _try8(lambda: subject_line_html(("PR", "12"), None))
+        case("backlog #475 2b.4: a PR with no GitHub origin is text, not a link",
+             isinstance(_l2b4, str) and len(_lines8(_l2b4)) == 1 and "PR #12" in _l2b4 and "<a" not in _l2b4,
+             str(_l2b4))
+        _c2b5 = _TOPIC + _subj("concept") + content
+        _drawn2b5 = _try8(lambda: compose_page(with_subject_line(_c2b5, subject_line_html(_pm.subject(_c2b5), "o/r")),
+                                               None, good, "2026-01-01 00:00"))
+        case("backlog #475 2b.5: a concept page draws nothing — no subject-of anywhere, and the page equals the one "
+             "composed with with_subject_line bypassed, byte for byte",
+             "subject-of" not in _text8(_pages21["concept"][1]) and _pages21["concept"][1].is_file()
+             and _drawn2b5 == compose_page(_c2b5, None, good, "2026-01-01 00:00"))
+        _copy2b6 = _text8(_r29 / f"{_today}-topic-x.fragment.html")
+        case("backlog #475 2b.6: the fragment copied beside the page holds no subject-of, and a recompose from that "
+             "copy holds exactly one subject-of element",
+             (bool(_copy2b6), "subject-of" in _copy2b6, len(_lines8(_text8(_o29))),
+              _text8(_o29).count("subject-of\"")) == (True, False, 1, 1))
+        _id2b7 = []
+        for _k7, _lit7, _kl7 in ((("backlog", "7"), "/backlog-table#i7", _pm.key_link("backlog", "7")),
+                                 (("node", "alpha"), "/goals#goal-alpha", _pm.key_link("node", "alpha", view="goals")),
+                                 (("PR", "3"), "https://github.com/o/r/pull/3", _pm.key_link("PR", "3", "o/r"))):
+            _h7 = re.findall(r'href="([^"]*)"', str(_try8(lambda k=_k7: subject_line_html(k, "o/r"))))
+            _id2b7.append((_h7, _h7 == [_lit7] == [_kl7]))
+        case("backlog #475 2b.7 (identity): each subject line's href is the suite's own literal AND key_link's value",
+             all(_ok7 for _, _ok7 in _id2b7), str(_id2b7))
+        _linked2b8 = _try8(lambda: _pm.link_html(_p2b1, "o/r"))
+        _nested2b8 = [t for t in _pm.page_tokens(_linked2b8)[0] if t.kind == "start" and t.tag == "a" and t.in_a] \
+            if isinstance(_linked2b8, str) else None
+        case("backlog #475 2b.8: the final link pass leaves the subject line alone — byte-equal before and after, and "
+             "no <a> inside an <a>",
+             isinstance(_linked2b8, str) and len(_lines8(_p2b1)) == 1
+             and _lines8(_linked2b8) == _lines8(_p2b1) and _nested2b8 == [], str(_lines8(_linked2b8)))
+        case("backlog #475 2b.9: an untyped or a generated compose is untouched — neither page holds a subject-of "
+             "element",
+             (_o24.is_file(), _o25.is_file(), "subject-of" in _text8(_o24), "subject-of" in _text8(_o25))
+             == (True, True, False, False))
 
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s
     # harness attributes a kill with `startswith("[FAIL] ")` then `[7:]`. This printed

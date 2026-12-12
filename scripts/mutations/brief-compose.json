@@ -1956,8 +1956,8 @@
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "                                 page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd()))\n",
-        "                                 pathlib.Path.cwd())\n"
+        "    repo = page_markup.walk_repo(pathlib.Path(os.path.abspath(root)), pathlib.Path.cwd())\n",
+        "    repo = pathlib.Path.cwd()\n"
       ]
     ],
     "expect": [
@@ -2411,7 +2411,11 @@
       [
         "        return None, f\"brief-compose: the fragment's subject is refused — {exc}\"",
         "        subj = in_head = (\"concept\", \"\")"
-      ]
+      ],
+   [
+    "subject_line_html(page_markup.subject(content), ",
+    "subject_line_html(None, "
+   ]
     ],
     "expect": "backlog #475 2.3: a NEW topic page with an unknown subject (goal:x; backlog 5) is refused, exit 2 each, naming the four forms, nothing written"
   },
@@ -2447,5 +2451,49 @@
       ]
     ],
     "expect": "backlog #475 2.12: a subject after the fragment's first </style> is refused, exit 2, the message holding </style>, the output directory unchanged"
+  },
+  {
+    "name": "backlog #475 Task 2b: the backlog arm of the subject line draws nothing",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "        text, href = f\"backlog #{key}\", page_markup.key_link(\"backlog\", key)",
+        "        return \"\""
+      ]
+    ],
+    "expect": "backlog #475 2b.1: a row subject links to its row — one subject-of element, the body's first element after the composer's provenance bar, holding one <a href=\"/backlog-table#i475\">backlog #475</a>"
+  },
+  {
+    "name": "backlog #475 Task 2b: the node subject linked to /features instead of /goals",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "page_markup.key_link(\"node\", key, view=\"goals\")",
+        "page_markup.key_link(\"node\", key, view=\"features\")"
+      ]
+    ],
+    "expect": "backlog #475 2b.2: a node subject links to its node on /goals"
+  },
+  {
+    "name": "backlog #475 Task 2b: a None href drawn as a link",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    inner = f'<a href=\"{html_escape(href)}\">{html_escape(text)}</a>' if href else html_escape(text)",
+        "    inner = f'<a href=\"{href}\">{html_escape(text)}</a>'"
+      ]
+    ],
+    "expect": "backlog #475 2b.4: a PR with no GitHub origin is text, not a link"
+  },
+  {
+    "name": "backlog #475 Task 2b: the drawn content written to the fragment copy",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "    frag_out.write_text(content, encoding=\"utf-8\")",
+        "    frag_out.write_text(drawn, encoding=\"utf-8\")"
+      ]
+    ],
+    "expect": "backlog #475 2b.6: the fragment copied beside the page holds no subject-of, and a recompose from that copy holds exactly one subject-of element"
   }
 ]
