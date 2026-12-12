@@ -2258,19 +2258,20 @@ def _e2e_body(case, td: Path) -> None:
     _fx(dev, "push", "-q", "origin", "master")
     gh = _FakeGitHub(origin)
 
-    def make_pr(n, edits, base="origin/master"):
+    def make_pr(n, edits, base="origin/master", branch=None):
+        branch = branch or f"pr{n}"                 # backlog #940 r3 (CL3-L1): a real head branch is not `pr<N>`
         _fx(dev, "fetch", "-q", "origin")
-        _fx(dev, "checkout", "-q", "-B", f"pr{n}", base)
+        _fx(dev, "checkout", "-q", "-B", branch, base)
         for path, fn in edits.items():
             p = dev / path
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(fn(p.read_text() if p.exists() else ""))
         _fx(dev, "add", "-A")
         _fx(dev, "commit", "-q", "-m", f"PR {n}")
-        _fx(dev, "push", "-q", "-f", "origin", f"pr{n}")
+        _fx(dev, "push", "-q", "-f", "origin", branch)
         h = _fx(dev, "rev-parse", "HEAD")
         _fx(origin, "update-ref", f"refs/pull/{n}/head", h)
-        gh.prs[n] = {"state": "OPEN", "branch": f"pr{n}"}
+        gh.prs[n] = {"state": "OPEN", "branch": branch}
         gh.green_heads.add(h)
         return h
 
@@ -3282,9 +3283,10 @@ def _e2e_body(case, td: Path) -> None:
 
     # ── backlog #940 r1 (CL1-M1): the member refreshed above is the LAST of its batch, as PR 2 is; so a refresh of
     # `members[-1]`/`trees[-1]` in place of the CURRENT member passed. PRs 16, 17, 18 each add a backlog row, and the
-    # MIDDLE one, PR 17, is refreshed once PR 16 lands. It also asserts both parents (CL1-L1) ──
+    # MIDDLE one, PR 17, is refreshed once PR 16 lands. It also asserts both parents (CL1-L1). PR 17's head branch is
+    # `feat-17`, not `pr17`, so a refresh that derives the branch from the PR number is seen (r3, CL3-L1) ──
     make_pr(16, {"docs/backlog.md": row(16)})
-    h17 = make_pr(17, {"docs/backlog.md": row(17)})
+    h17 = make_pr(17, {"docs/backlog.md": row(17)}, branch="feat-17")
     make_pr(18, {"docs/backlog.md": row(18)})
     rc = go("plan", "--push", "--exclude", "3,9,12,13", at=now + dt.timedelta(minutes=9))
     b10 = "batch/20261106-1829"
@@ -3302,11 +3304,12 @@ def _e2e_body(case, td: Path) -> None:
     mark, m17 = len(order), _fx(origin, "rev-parse", "refs/heads/master")
     rc = go("land", b10, "--land")
     cs, r17 = order[mark:], gh.head(17)
-    case("⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to `pr17` and pushed there, its parents are "
+    case("⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to ITS branch `feat-17` and pushed there, "
+         "its parents are "
          "PR 17's head then origin/master, and its tree is the batch's after PR 17",
          (rc, [c[2:] for c in gated(cs, "--bind")], [c[-1] for c in pushes(cs)],
           _fx(origin, "rev-list", "--parents", "-n", "1", r17).split()[1:], _fx(origin, "rev-parse", f"{r17}^{{tree}}")),
-         (1, [["--bind", gate["ids"][-1], "--branch", "pr17", "--sha", r17]], [f"{r17}:refs/heads/pr17"], [h17, m17],
+         (1, [["--bind", gate["ids"][-1], "--branch", "feat-17", "--sha", r17]], [f"{r17}:refs/heads/feat-17"], [h17, m17],
           ms10[1]["tree"]))
 
     try:

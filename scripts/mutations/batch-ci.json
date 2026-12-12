@@ -1720,7 +1720,7 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to `pr17` and pushed there, its parents are PR 17's head then origin/master, and its tree is the batch's after PR 17"
+      "⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to ITS branch `feat-17` and pushed there, its parents are PR 17's head then origin/master, and its tree is the batch's after PR 17"
     ]
   },
   {
@@ -1733,7 +1733,20 @@
       ]
     ],
     "expect": [
-      "⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to `pr17` and pushed there, its parents are PR 17's head then origin/master, and its tree is the batch's after PR 17"
+      "⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to ITS branch `feat-17` and pushed there, its parents are PR 17's head then origin/master, and its tree is the batch's after PR 17"
+    ]
+  },
+  {
+    "name": "backlog #940 r3 (CL3-L1): the refresh is pushed to and bound to branch pr<N>, derived from the PR number, not the PR's real head branch",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "f\"{c}:refs/heads/{v['headRefName']}\")\n    bind(v[\"headRefName\"], c)\n",
+        "f\"{c}:refs/heads/pr{n}\")\n    bind(f\"pr{n}\", c)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to ITS branch `feat-17` and pushed there, its parents are PR 17's head then origin/master, and its tree is the batch's after PR 17"
     ]
   },
   {
