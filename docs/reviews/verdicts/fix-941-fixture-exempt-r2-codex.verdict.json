@@ -1,0 +1,21 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 848 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-12T03:16:43Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e1f658d91189e9a2952171a73e7ae4ac8c6b53d2",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-941-r2.txt",
+  "reason": "848 chars",
+  "refused": false,
+  "review": "fix-941-fixture-exempt-r2-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-12T03:15:02Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-941-fixture-exempt"
+}

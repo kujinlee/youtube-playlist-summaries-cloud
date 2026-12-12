@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-941-fixture-exempt-r1-claude.md": "100644 b493ee71a4f061f596cd4f49f11c83de8237c33f",
+    "docs/reviews/codex/fix-941-fixture-exempt-r1-codex.md": "100644 f5a115e9d7843f5cd0aa87d8fd598756988b2647",
+    "docs/reviews/verdicts/fix-941-fixture-exempt-r1-codex.verdict.json": "100644 e8bf7713af7ccd7ec4e29ead0d72f385c41b6fb4"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2de232fc5968540b611fb68f76ca24ebde58165f",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 5008 chars, names 2de232fc5968",
+  "refused": false,
+  "review": "fix-941-fixture-exempt-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-941-fixture-exempt",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

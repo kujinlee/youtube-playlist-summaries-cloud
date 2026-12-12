@@ -544,5 +544,143 @@
       "an unpacked call site attributes nothing rather than attributing wrongly"
     ],
     "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941: a ratchet name bound twice at module level is let through again, so the last copy silently wins",
+    "edits": [
+      [
+        "        if len(bound[n]) > 1:",
+        "        if len(bound[n]) > 2:"
+      ]
+    ],
+    "expect": [
+      "a second top-level assignment to EXEMPT is refused, not silently last-wins",
+      "a second top-level assignment to KNOWN_UNVARIED is refused, not silently last-wins",
+      "a second top-level assignment to EXAMINED_KEYS is refused, not silently last-wins",
+      "an augmented second assignment (`|=`) to a ratchet is refused as well",
+      "a copy of this module with its EXEMPT block pasted twice is refused"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941: an augmented re-binding (`EXEMPT |= {...}`) is no longer counted as an assignment",
+    "edits": [
+      [
+        "        elif isinstance(node, (_ast.AnnAssign, _ast.AugAssign)) and node.value is not None:",
+        "        elif isinstance(node, (_ast.AnnAssign,)) and node.value is not None:"
+      ]
+    ],
+    "expect": [
+      "an augmented second assignment (`|=`) to a ratchet is refused as well"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941: a bare annotation (`EXEMPT: dict`) is counted as a binding, a false refusal",
+    "edits": [
+      [
+        " and node.value is not None:\n            writes = _written(",
+        ":\n            writes = _written("
+      ]
+    ],
+    "expect": [
+      "a bare annotation (`EXEMPT: dict`) is not a second assignment"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r1: module-level compound statements (if/try/with) are no longer walked, so a re-binding inside one goes unseen",
+    "edits": [
+      [
+        "            for sub in blocks:\n                yield from _module_stmts(sub)",
+        "            for sub in blocks:\n                pass"
+      ]
+    ],
+    "expect": [
+      "a re-binding inside a module-level `if` is refused",
+      "a re-binding inside a module-level `try`'s except handler is refused",
+      "a re-binding in an `else:` holding a `with` body is refused (nesting is walked)",
+      "a repeated key in a ratchet literal inside a module-level `if` is detected"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r1: the walk descends into def/class bodies, so a function-local EXEMPT is a false refusal",
+    "edits": [
+      [
+        "            if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):\n                continue",
+        "            if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):\n                pass"
+      ]
+    ],
+    "expect": [
+      "an assignment inside a def or class body is not a module binding"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r1: tuple/list unpacking targets are no longer read, so `EXEMPT, Y = ...` goes unseen",
+    "edits": [
+      [
+        "            return [w for e in t.elts for w in _written(e, kind)]",
+        "            return []"
+      ]
+    ],
+    "expect": [
+      "tuple and starred unpacking targets that bind a ratchet are counted"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r1: a subscript store `EXEMPT[k] = v` is no longer counted as a write",
+    "edits": [
+      [
+        "            return [(t.value.id, f\"[k] {kind}\")]",
+        "            return []"
+      ]
+    ],
+    "expect": [
+      "a subscript store into a ratchet (`EXEMPT[k] = v`) is a further write",
+      "an augmented subscript store (`EXEMPT[k] |= v`) is labelled with its operator"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r1: `EXEMPT.update(...)` is no longer counted as a write",
+    "edits": [
+      [
+        "              and node.value.func.attr == \"update\"):",
+        "              and node.value.func.attr == \"__never__\"):"
+      ]
+    ],
+    "expect": [
+      "a module-level `EXEMPT.update(...)` is a further write"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r3: `match` case bodies are no longer walked, so a re-binding inside one goes unseen",
+    "edits": [
+      [
+        "            blocks += [c.body for c in getattr(node, \"cases\", [])]\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "a re-binding inside a module-level `match` case is refused"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r3: a `try`'s `finally` block is no longer walked, so a re-binding inside it goes unseen",
+    "edits": [
+      [
+        "(\"body\", \"orelse\", \"finalbody\")",
+        "(\"body\", \"orelse\")"
+      ]
+    ],
+    "expect": [
+      "a re-binding inside a module-level `try`'s finally block is refused"
+    ],
+    "file": "scripts/check-fixture-variation.py"
   }
 ]
