@@ -734,7 +734,10 @@ EXPECTED_MUTATIONS = {
     # `walk_repo` always returning the fallback (+5).
     # ⟳ 2026-12-09, land-1209b: 92 -> 122. The document-Status grammar moved here from check-goal-status.py, with the
     # 30 entries anchored in it (their history is on that script's pin); each names the same case, which moved too.
-    "scripts/page_markup.py": 122,
+    # ⟳ 2026-12-12, backlog #475 Task 1 (explainer subject): 122 -> 131. `subject` accepting two declarations, a
+    # commented one, `backlog #05` and `goal:x`; `PR` added to SUBJECT_HOME; `subject_pages` returning every kind,
+    # aborting on a refused page, and reading a generated page; `explained_html` writing the title unescaped (+9).
+    "scripts/page_markup.py": 131,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules
