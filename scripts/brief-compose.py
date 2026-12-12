@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 337 cases
+    python3 scripts/brief-compose.py --self-test  # 338 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -5194,8 +5194,10 @@ const out = {};
              == (['<p class="subject-of">About <a href="/backlog-table#i475">backlog #475</a></p>'], True),
              str(_lines8(_p2b1)))
         _l2b2 = _lines8(_text8(_pages21["node:page-suite"][1]))
+        # ⟳ r1 (R1-CL-L1): the whole element, so the visible text `node:page-suite` is held too, not only the href
         case("backlog #475 2b.2: a node subject links to its node on /goals",
-             len(_l2b2) == 1 and _l2b2[0].count('<a href="/goals#goal-page-suite">') == 1, str(_l2b2))
+             _l2b2 == ['<p class="subject-of">About <a href="/goals#goal-page-suite">node:page-suite</a></p>'],
+             str(_l2b2))
         _l2b3 = _try8(lambda: subject_line_html(("PR", "12"), "o/r"))
         case("backlog #475 2b.3: a PR subject links to the PR",
              isinstance(_l2b3, str) and _l2b3.count('<a href="https://github.com/o/r/pull/12">PR #12</a>') == 1
@@ -5231,10 +5233,30 @@ const out = {};
              "no <a> inside an <a>",
              isinstance(_linked2b8, str) and len(_lines8(_p2b1)) == 1
              and _lines8(_linked2b8) == _lines8(_p2b1) and _nested2b8 == [], str(_lines8(_linked2b8)))
-        case("backlog #475 2b.9: an untyped or a generated compose is untouched — neither page holds a subject-of "
-             "element",
+        # ⟳ r1 (R1-CL-L4): renamed to say what it CAN witness. It holds by construction — `compose_kind` refuses the
+        # only input that could draw a line here (an untyped fragment carrying a subject, 2.7) before `main` draws —
+        # so it is NOT coverage of `main`'s `kind == "topic"` condition (drawing for every kind leaves it green).
+        case("backlog #475 2b.9: an untyped or a generated compose holds no subject-of element — by construction, "
+             "since an untyped fragment with a subject is refused before any line is drawn",
              (_o24.is_file(), _o25.is_file(), "subject-of" in _text8(_o24), "subject-of" in _text8(_o25))
              == (True, True, False, False))
+        # ⟳ r1 (R1-CL-M1): a PR subject driven END TO END through `main`. The served root is `<proj>/docs/explainers`,
+        # `<proj>` a git repository whose origin is GitHub `o/r`, so `walk_repo` gives `<proj>` and `origin_repo` `o/r`;
+        # the cwd (`_cwd8`) is NOT a repository, so reading the origin from the cwd instead draws no link.
+        import subprocess
+        _proj10 = _dir8("proj")
+        _git10 = [_try8(lambda c=c: subprocess.run(["git", "-C", str(_proj10)] + c, capture_output=True,
+                                                   text=True, timeout=30).returncode)
+                  for c in (["init", "-q"], ["remote", "add", "origin", "https://github.com/o/r.git"])]
+        _r10 = _proj10 / "docs" / "explainers"
+        _r10.mkdir(parents=True)
+        _rc10, _err10 = _main8(["--content", str(_frag8(_TOPIC + _subj("PR #12"))), "--slug", "x"] + _src8, _r10)
+        _l10 = _lines8(_text8(_r10 / f"{_today}-topic-x.html"))
+        case("backlog #475 2b.10: a PR subject composed through main links to the PR on the origin of the repository "
+             "the served root is in",
+             (_git10, _rc10, _l10)
+             == ([0, 0], 0, ['<p class="subject-of">About <a href="https://github.com/o/r/pull/12">PR #12</a></p>']),
+             f"{_git10} {_rc10} {_l10} {_err10[-300:]}")
 
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s
     # harness attributes a kill with `startswith("[FAIL] ")` then `[7:]`. This printed

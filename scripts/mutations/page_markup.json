@@ -1607,12 +1607,64 @@
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "if name.endswith(\".fragment.html\") or name in generated or not path.is_file():",
-    "if name.endswith(\".fragment.html\") or not path.is_file():"
+    "if name.endswith(\".fragment.html\") or name in generated or path.is_dir():",
+    "if name.endswith(\".fragment.html\") or path.is_dir():"
    ]
   ],
   "expect": [
    "1.15: subject_pages skips a generated page by name, before opening it"
+  ]
+ },
+ {
+  "name": "backlog #475 r1 (R1-CL-L2): a dangling symlink skipped in silence again (is_file() filter)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    " or name in generated or path.is_dir():\n",
+    " or name in generated or not path.is_file():\n"
+   ]
+  ],
+  "expect": [
+   "1.16: subject_pages: a page that cannot be read (a dangling symlink) is one note naming it and saying it could not be read; a directory is skipped; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 r1 (R1-CX-L1): the OSError arm removed, so an unreadable page aborts the read",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "        except OSError as exc:\n            notes.append(f\"{name}: could not be read ({exc}), so its subject is unknown\")\n            continue\n",
+    ""
+   ]
+  ],
+  "expect": [
+   "1.16: subject_pages: a page that cannot be read (a dangling symlink) is one note naming it and saying it could not be read; a directory is skipped; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 r1 (R1-CL-L2): an unreadable page skipped with no note",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            notes.append(f\"{name}: could not be read ({exc}), so its subject is unknown\")\n",
+    "            pass\n"
+   ]
+  ],
+  "expect": [
+   "1.16: subject_pages: a page that cannot be read (a dangling symlink) is one note naming it and saying it could not be read; a directory is skipped; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 r1 (R1-CL-L3): the subject trimmed with .strip(), so a non-ASCII space is trimmed too",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    value = found[0].strip(ASCII_WHITESPACE)\n",
+    "    value = found[0].strip()\n"
+   ]
+  ],
+  "expect": [
+   "1.2: subject trims only ASCII white space — a non-ASCII space at an end is kept, so refused"
   ]
  }
 ]

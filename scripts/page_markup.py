@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 305 cases
+    python3 scripts/page_markup.py --self-test  # 307 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -1036,7 +1036,9 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[t
     notes: list[str] = []
     for path in sorted(directory.glob("*.html")):
         name = path.name
-        if name.endswith(".fragment.html") or name in generated or not path.is_file():
+        # ⟳ r1 (R1-CL-L2/R1-CX-L1): skip only a DIRECTORY. `not is_file()` also skipped a dangling symlink, in
+        # silence; now it reaches the read below and becomes an "could not be read" note naming it.
+        if name.endswith(".fragment.html") or name in generated or path.is_dir():
             continue
         try:
             text = path.read_bytes().decode("utf-8")
@@ -1893,6 +1895,11 @@ def _subject_cases(case, head: str) -> None:
          ("backlog", "5"))
     case("1.2: subject refuses white space inside, and none at all",
          [_refused("backlog  #5") is not None, _refused("backlog#5") is not None], [True, True])
+    # ⟳ r1 (R1-CL-L3): ONLY ASCII white space is trimmed — a non-ASCII space (NBSP, U+2003) at either end is kept,
+    # so the value is refused; a bare `.strip()` would trim it and accept the subject.
+    case("1.2: subject trims only ASCII white space — a non-ASCII space at an end is kept, so refused",
+         [_refused(c) is not None for c in ("backlog #5 ", " backlog #5", "concept ")],
+         [True, True, True])
     # 1.3 the grammar is exact
     for _bad in ("Backlog #5", "backlog #05", "backlog 5", "PR 12", "node: x", "node:X", "concepts", ""):
         case(f"1.3: subject refuses {_bad!r}, naming the four forms", _names_forms(_refused(_bad)), True)
@@ -2001,6 +2008,19 @@ def _subject_cases(case, head: str) -> None:
     })
     case("1.15: subject_pages skips a generated page by name, before opening it",
          _try(lambda: subject_pages(_dir(_gen15))), _want12)
+    # ⟳ r1 (R1-CL-L2 + R1-CX-L1): a page whose READ raises OSError — a dangling `*.html` symlink, deterministic and
+    # needing no chmod — is a note naming it, never a silent skip and never an abort; a directory named `*.html` is
+    # still skipped (no note); the readable pages are still listed.
+    _d16 = _dir(_base)
+    _made16 = _try(lambda: ((_d16 / "k.html").symlink_to(_d16 / "no-such-target.html"),
+                            (_d16 / "sub.html").mkdir()))
+    _got16 = _try(lambda: subject_pages(_d16))
+    _shape16 = isinstance(_got16, tuple) and len(_got16) == 2 and isinstance(_got16[1], list)
+    case("1.16: subject_pages: a page that cannot be read (a dangling symlink) is one note naming it and saying it "
+         "could not be read; a directory is skipped; the readable pages still listed",
+         (_made16, _shape16 and [(n.split(":", 1)[0], "could not be read" in n) for n in _got16[1]],
+          _shape16 and _got16[0] == _want12[0]),
+         ((None, None), [("k.html", True)], True))
     case("1.12: page_title folds white space and is empty with no title",
          (_try(lambda: page_title(_page("  a \n b ", ""))), _try(lambda: page_title("<p>no title</p>"))), ("a b", ""))
     import shutil

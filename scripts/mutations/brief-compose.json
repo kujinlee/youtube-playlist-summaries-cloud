@@ -2486,14 +2486,25 @@
     "expect": "backlog #475 2b.4: a PR with no GitHub origin is text, not a link"
   },
   {
-    "name": "backlog #475 Task 2b: the drawn content written to the fragment copy",
+    "name": "backlog #475 Task 2b: the line drawn into the fragment content itself, so the fragment copy holds it",
     "file": "scripts/brief-compose.py",
     "edits": [
       [
-        "    frag_out.write_text(content, encoding=\"utf-8\")",
-        "    frag_out.write_text(drawn, encoding=\"utf-8\")"
+        "    drawn = (with_subject_line(content, ",
+        "    content = drawn = (with_subject_line(content, "
       ]
     ],
     "expect": "backlog #475 2b.6: the fragment copied beside the page holds no subject-of, and a recompose from that copy holds exactly one subject-of element"
+  },
+  {
+    "name": "backlog #475 S1 r1 (R1-CL-M1): main draws a PR subject with no origin (origin_repo(repo) -> None)",
+    "file": "scripts/brief-compose.py",
+    "edits": [
+      [
+        "page_markup.origin_repo(repo)))",
+        "None))"
+      ]
+    ],
+    "expect": "backlog #475 2b.10: a PR subject composed through main links to the PR on the origin of the repository the served root is in"
   }
 ]
