@@ -7,7 +7,10 @@ subject: fix-940-batch-ci-refresh
 halves:
   claude: ran
   codex: ran
-findings: [CX1-M1, CL1-M1, CL1-L1]
+findings:
+  - CX1-M1
+  - CL1-M1
+  - CL1-L1
 ```
 
 **Subject:** `0aed3408e`. Reviews: `docs/reviews/codex/fix-940-batch-ci-refresh-r1-codex.md`,
