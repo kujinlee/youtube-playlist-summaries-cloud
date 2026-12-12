@@ -32,8 +32,9 @@ What changed:
   `bind(f"pr{n}", c)`. Its `expect` is the middle-member case.
 - The EXEMPT reasons for `batch-ci.py:renew.n` and `batch-ci.py:bind.head_branch` now say PR 17 is on `feat-17`. The
   `bind.head_branch` reason now also says that the branch is varied independently of the PR number.
-- The self-test case count is unchanged at 247, because no case was added. `check-sweep-growth` says the new mutant
-  fits inside the branch's existing allowance (36.7 s of 37 s), so no row was added.
+- The self-test case count is unchanged at 247, because no case was added. `check-sweep-growth --base origin/master` reads
+  committed manifests. With the mutant committed it asked for 9 s more (45.9 s of growth against an allowance of
+  37 s), so one 9 s row was appended to `scripts/sweep-growth.jsonl`.
 
 The mutant, run by hand on `git archive` copies under the session scratchpad:
 
