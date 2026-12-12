@@ -12,7 +12,7 @@ findings: [CX1-H1, CX1-H2, CX1-M1, CX1-M2, CL1-M1, CL1-L1, CL1-L2, CL1-L3, CL1-L
 
 **Subject:** `ca670b7b1`. Reviews: `docs/reviews/codex/fix-493-regen-hook-failure-r1-codex.md`,
 `docs/reviews/claude/fix-493-regen-hook-failure-r1-claude.md`.
-**Fold:** FOLD_SHA.
+**Fold:** `8bbeecc8d` (+ sweep-growth row `055496cc4`, 425 s).
 
 One writer, one rule. `explainer-serve.py` now holds the marker's ONLY writer, `mark_failed(page, note, since_ns)`, and
 the rule for where it goes: **beside the file the generator writes** (`generated_page` = `GENERATED_DIR / <page>.html`,
