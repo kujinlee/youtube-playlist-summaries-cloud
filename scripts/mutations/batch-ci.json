@@ -1711,6 +1711,32 @@
     ]
   },
   {
+    "name": "backlog #940 r1 (CL1-M1): the refresh is built for the LAST member and the batch's final tree, whichever member turned DIRTY",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "                return _refresh(run, root, branch, m, v, want, out, renew, bind)\n",
+        "                return _refresh(run, root, branch, members[-1], v, trees[-1], out, renew, bind)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to `pr17` and pushed there, its parents are PR 17's head then origin/master, and its tree is the batch's after PR 17"
+    ]
+  },
+  {
+    "name": "backlog #940 r1 (CL1-L1): the refresh commit drops its second parent, origin/master",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "\"commit-tree\", tree, \"-p\", m[\"head\"], \"-p\", master,",
+        "\"commit-tree\", tree, \"-p\", m[\"head\"],"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #940 r1: the MIDDLE member PR 17's refresh is bound to `pr17` and pushed there, its parents are PR 17's head then origin/master, and its tree is the batch's after PR 17"
+    ]
+  },
+  {
     "name": "backlog #836: the refresh is pushed although the renewal was refused",
     "file": "scripts/batch-ci.py",
     "edits": [
