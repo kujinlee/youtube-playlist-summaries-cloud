@@ -200,6 +200,23 @@ existing untyped page — `--out` that page, or `--replaces` it when writing els
 (`--slug` one of the generated types, with `--out`). A recompose never drops a type: replacing a typed page with
 an untyped fragment is refused.
 
+**A topic page also declares its subject** (backlog #475), on the line after its type and before the first
+`</style>`, so it lands in the page's head: `<meta name="subject" content="concept">`. The content is one of four
+forms, read by `page_markup.subject`:
+
+- `backlog #N` — the page explains one backlog row (`N` with no leading zero);
+- `node:<slug>` — the page explains one node of `docs/features.md`, named by its slug (not `goal:` or `feature:`);
+- `PR #N` — the page explains one pull request;
+- `concept` — anything else: an idea, a mechanism, a question that belongs to no single row, node or PR.
+
+The composer refuses a topic with no subject, a subject outside the four forms, two subjects, or a subject after
+the first `</style>` (exit 2, nothing written). It also refuses a subject on a walkthrough (its subject is the
+document it walks) and on an untyped fragment. The composer draws the subject as the first line of the page body:
+`About backlog #N`, linked to its home (the row on `/backlog-table`, the node on `/goals`, the PR on GitHub). A
+`concept` page draws no line. The fragment copy beside the page never holds that line. The row's or node's home
+page links the page at the first rebuild after the page MERGES — every rebuild path builds from `origin/master`,
+so rebuilding before the merge does not show it.
+
 > ### ⛔ EDIT THE FRAGMENT, THEN RECOMPOSE — IN THE SAME COMMIT. The composed `.html` is DERIVED.
 >
 > **Added 2026-10-16 by round 3 of `marketplace-inventory` (CLAUDE M9), because the composed page

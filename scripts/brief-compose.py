@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 317 cases
+    python3 scripts/brief-compose.py --self-test  # 328 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2091,6 +2091,9 @@ def compose(content: str, title: str, css: str, markup: str, script: str,
 # and every generator already passes its own as `--slug`, with `--out`.
 GENERATED_TYPES = tuple(t for t in page_markup.PAGE_TYPES if t not in page_markup.HAND_TYPES)
 TYPE_LINE = f'<meta name="{page_markup.TYPE_META}" content="topic">'
+# backlog #475: a topic page declares what it explains (`page_markup.subject`, the one reader); nothing else does.
+SUBJECT_LINE = f'<meta name="{page_markup.SUBJECT_META}" content="concept">'
+SUBJECT_FORMS_TEXT = ", ".join(f"`{f}`" for f in page_markup.SUBJECT_FORMS)
 
 
 def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pathlib.Path | None,
@@ -2105,6 +2108,9 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
          replaced page that declares a type, or whose declaration is refused, is refused: a recompose never drops
          a type;
       4. else refused, naming the two types and the meta line to add.
+    THE SUBJECT (backlog #475): a refused `subject` declaration is refused under every rule. A topic must declare
+    one, in what becomes the page's head (before the fragment's first `</style>`); a walkthrough and an untyped
+    fragment (rules 2-4) must not — an untyped fragment with no subject composes exactly as before.
     BOUNDS: a hand-written compose naming a generated slug with `--out` composes untyped (the wrong statement is in
     the command); any untyped compose over an existing untyped file is a recompose."""
     try:
@@ -2112,7 +2118,15 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
         walked = page_markup.walks(content) if kind else None
     except ValueError as exc:
         return None, f"brief-compose: the fragment's declaration is refused — {exc}"
+    try:
+        subj = page_markup.subject(content)
+        in_head = page_markup.subject(content.split("</style>", 1)[0])   # what `compose` puts in the page's head
+    except ValueError as exc:
+        return None, f"brief-compose: the fragment's subject is refused — {exc}"
     if kind == "walkthrough":
+        if subj is not None:
+            return None, (f"brief-compose: a walkthrough declares no {page_markup.SUBJECT_META} meta — a walkthrough's "
+                          f"subject is the document it walks (its {page_markup.WALKS_META} meta)")
         if walked is None:
             return None, (f"brief-compose: a walkthrough names the document it walks — add "
                           f'<meta name="{page_markup.WALKS_META}" content="docs/…/<document>.md"> to the fragment')
@@ -2125,7 +2139,18 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
         if walked is not None:
             return None, (f"brief-compose: a topic page declares no {page_markup.WALKS_META} meta (it names "
                           f"{walked!r}) — only a walkthrough walks a document")
+        if subj is None:
+            return None, (f"brief-compose: a topic page declares its subject. Add one line to the fragment's head: "
+                          f"{SUBJECT_LINE} — content is one of {SUBJECT_FORMS_TEXT}: `backlog #N` for a page that "
+                          "explains one backlog row, `node:<slug>` for one node of docs/features.md, `PR #N` for one "
+                          "pull request, `concept` for anything else")
+        if in_head is None:
+            return None, (f"brief-compose: the {page_markup.SUBJECT_META} meta must sit before the fragment's first "
+                          "</style>, in the page's head — everything after it is the page's body")
         return kind, ""
+    if subj is not None:
+        return None, (f"brief-compose: this fragment declares a subject ({page_markup.SUBJECT_META} meta) and no page "
+                      f"type — only a topic page declares a subject; declare the page type first ({TYPE_LINE})")
     if slug in GENERATED_TYPES and out is not None:
         return "generated", ""
     if replaces is not None and replaces.is_file():
@@ -2141,7 +2166,8 @@ def compose_kind(content: str, slug: str, out: pathlib.Path | None, replaces: pa
     return None, (f"brief-compose: this fragment declares no page type, so it would be a new hand-written page with "
                   f"no type. Add one line to the fragment's head: {TYPE_LINE} — or content=\"walkthrough\" with "
                   f'<meta name="{page_markup.WALKS_META}" content="docs/…/<document>.md">. The two hand-written '
-                  f"types are {' and '.join(page_markup.HAND_TYPES)}.")
+                  f"types are {' and '.join(page_markup.HAND_TYPES)}. A topic also declares its subject: {SUBJECT_LINE} "
+                  f"(one of {SUBJECT_FORMS_TEXT}).")
 
 
 def main(argv: list[str]) -> int:
@@ -3366,7 +3392,7 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
         _d = pathlib.Path(_td)
         _frag = _d / "frag.html"
         # Comprehensibility suite Task 8: a NEW hand-written page declares its type (rule 1).
-        _typed_good = '<meta name="page-type" content="topic">' + good
+        _typed_good = '<meta name="page-type" content="topic">' + SUBJECT_LINE + good
         _frag.write_text(_typed_good, encoding="utf-8")
         _src = _d / "src.html"
         _src.write_text(good, encoding="utf-8")
@@ -4535,7 +4561,7 @@ const out = {};
         _f = _t / "f.html"
         # Comprehensibility suite Task 8 (backlog #813 item 2): these compose NEW hand-written pages, so the fragment
         # declares `topic` and the default name carries it.
-        _f.write_text('<meta name="page-type" content="topic">' + content, encoding="utf-8")
+        _f.write_text('<meta name="page-type" content="topic">' + SUBJECT_LINE + content, encoding="utf-8")
         _before = sorted(p.name for p in (_home / "explainers").iterdir())
         # A CHILD with HOME inside the temp dir: `Path.home()` is read in the child, so even a composer
         # that ignores the variable writes into the temp HOME, never the reader's real one.
@@ -4916,7 +4942,7 @@ const out = {};
         case("comp-suite 8.1: a walkthrough's default name is <date>-walkthrough-<slug>.html, never -brief-",
              _rc1 == 0 and _p1.is_file() and not any("-brief-" in n for n in _ls(_r1)))
         _r2 = _dir8("served")
-        _rc2, _ = _main8(["--content", str(_frag8(_TOPIC)), "--slug", "x"] + _src8, _r2)
+        _rc2, _ = _main8(["--content", str(_frag8(_TOPIC + SUBJECT_LINE)), "--slug", "x"] + _src8, _r2)
         case("comp-suite 8.2: a topic's default name is <date>-topic-<slug>.html",
              _rc2 == 0 and (_r2 / f"{_today}-topic-x.html").is_file() and not any("-brief-" in n for n in _ls(_r2)))
         # 8.3: the page carries the fragment's declaration, once
@@ -5016,7 +5042,7 @@ const out = {};
         _typedp.write_text(_TOPIC + good, encoding="utf-8")
         _missing = _t8 / "no-such-page.html"
         _res15 = []
-        for _fr in (_untyped8, _frag8(_TOPIC)):
+        for _fr in (_untyped8, _frag8(_TOPIC + SUBJECT_LINE)):
             for _pg in (_missing, _legacy, _typedp):
                 _priv = _dir8("private")
                 _o15 = _priv / "p.html"
@@ -5030,6 +5056,87 @@ const out = {};
              "page untouched), over a topic page refused naming topic; a typed fragment composes all three times",
              _res15 == [(2, False, True, None), (0, True, True, None), (2, False, True, True),
                         (0, True, True, None), (0, True, True, None), (0, True, True, None)])
+
+        # ── backlog #475 Task 2: A TOPIC FRAGMENT DECLARES ITS SUBJECT, OR DOES NOT COMPOSE ─────────────────────
+        # Read through `page_markup.subject`; only the page's HEAD counts (`compose` puts everything after the
+        # fragment's first `</style>` in the body).
+        def _subj(value: str) -> str:
+            return f'<meta name="{_pm.SUBJECT_META}" content="{value}">'
+
+        def _head_subjects(page: pathlib.Path) -> list[str] | None:
+            if not page.is_file():
+                return None
+            return _pm._meta_contents(page.read_text(encoding="utf-8").split("</head>", 1)[0], _pm.SUBJECT_META)
+
+        _forms21 = ("backlog #475", "node:page-suite", "PR #12", "concept")
+        _res21, _pages21 = [], {}
+        for _f21 in _forms21:
+            _r21 = _dir8("served")
+            _rc21, _ = _main8(["--content", str(_frag8(_TOPIC + _subj(_f21))), "--slug", "x"] + _src8, _r21)
+            _pages21[_f21] = (_r21, _r21 / f"{_today}-topic-x.html")
+            _res21.append((_rc21, _head_subjects(_pages21[_f21][1])))
+        case("backlog #475 2.1: a topic with each of the four subject forms composes, its page's head holding exactly "
+             "one subject meta, equal to the fragment's",
+             _res21 == [(0, [_f]) for _f in _forms21], str(_res21))
+        _d22 = _dir8("fresh")
+        _rc22, _err22 = _main8(["--content", str(_frag8(_TOPIC)), "--slug", "x", "--out", str(_d22 / "p.html")]
+                               + _src8, _dir8("served"))
+        case("backlog #475 2.2: a NEW topic page with no subject is refused, exit 2, the message holding the meta "
+             "line and the four forms, the output directory unchanged",
+             (_rc22, _subj("concept") in _err22, all(_f in _err22 for _f in _pm.SUBJECT_FORMS), _ls(_d22))
+             == (2, True, True, []), _err22)
+        _res23 = []
+        for _bad23 in ("goal:x", "backlog 5"):
+            _rc23, _err23, _ls23 = _refused8(_TOPIC + _subj(_bad23))
+            _res23.append((_rc23, all(_f in _err23 for _f in _pm.SUBJECT_FORMS), _ls23))
+        case("backlog #475 2.3: a NEW topic page with an unknown subject (goal:x; backlog 5) is refused, exit 2 each, "
+             "naming the four forms, nothing written",
+             _res23 == [(2, True, [])] * 2, str(_res23))
+        _o24 = _dir8("legacy") / "2026-12-09-x.html"
+        _o24.write_text(good, encoding="utf-8")
+        _rc24, _ = _main8(["--content", str(_untyped8), "--slug", "x", "--out", str(_o24)] + _src8, _dir8("served"))
+        case("backlog #475 2.4: a legacy page with no subject is NOT refused — an untyped fragment recomposed over an "
+             "existing untyped page composes, exit 0, its head holding no subject meta",
+             (_rc24, _head_subjects(_o24), _o24.read_text(encoding="utf-8") != good) == (0, [], True))
+        _o25 = _dir8("gen") / "page.html"
+        _rc25, _ = _main8(["--content", str(_untyped8), "--slug", "backlog-table", "--out", str(_o25)] + _src8,
+                          _dir8("served"))
+        case("backlog #475 2.5: a generated page is not asked — untyped, --slug backlog-table --out, composes, exit 0, "
+             "its head holding no subject meta",
+             (_rc25, _head_subjects(_o25)) == (0, []))
+        _rc26, _err26, _ls26 = _refused8(_WALK + _subj("concept"))
+        case("backlog #475 2.6: a walkthrough declaring a subject is refused, exit 2, naming walks, nothing written",
+             (_rc26, _pm.WALKS_META in _err26 and _pm.SUBJECT_META in _err26, _ls26) == (2, True, []), _err26)
+        _o27 = _dir8("legacy") / "2026-12-09-x.html"
+        _o27.write_text(good, encoding="utf-8")
+        _rc27, _err27 = _main8(["--content", str(_frag8(_subj("concept"))), "--slug", "x", "--out", str(_o27)]
+                               + _src8, _dir8("served"))
+        case("backlog #475 2.7: an untyped fragment declaring a subject is refused, exit 2, the existing page "
+             "unchanged and no fragment copy written",
+             (_rc27, _o27.read_text(encoding="utf-8") == good, _ls(_o27.parent)) == (2, True, [_o27.name]), _err27)
+        _rc28, _err28, _ls28 = _refused8(_TOPIC + _subj("concept") + _subj("PR #3"))
+        case("backlog #475 2.8: a topic declaring two subjects is refused, exit 2, naming both, nothing written",
+             (_rc28, "'concept'" in _err28 and "'PR #3'" in _err28, _ls28) == (2, True, []), _err28)
+        _r29, _p29 = _pages21["backlog #475"]
+        _o29 = _dir8("again") / "again.html"
+        _rc29, _ = _main8(["--content", str(_r29 / f"{_today}-topic-x.fragment.html"), "--slug", "x",
+                           "--out", str(_o29)] + _src8, _r29)
+        case("backlog #475 2.9: recomposing from the fragment copied beside a page keeps exactly one subject meta, "
+             "the same",
+             (_rc29, _head_subjects(_o29)) == (0, ["backlog #475"]))
+        _nodocs = _dir8("nodocs")
+        _r210 = _dir8("served")
+        _rc210, _err210 = _main8(["--content", str(_frag8(_TOPIC + _subj("backlog #999999"))), "--slug", "x"]
+                                 + _src8, _r210, cwd=_nodocs)
+        case("backlog #475 2.10: the composer never opens the backlog or the node tree — a topic about backlog "
+             "#999999 composes from a directory with no docs/",
+             (_rc210, _head_subjects(_r210 / f"{_today}-topic-x.html")) == (0, ["backlog #999999"]), _err210)
+        _d212 = _dir8("fresh")
+        _rc212, _err212 = _main8(["--content", str(_frag8(_TOPIC, _subj("concept"))), "--slug", "x",
+                                  "--out", str(_d212 / "p.html")] + _src8, _dir8("served"))
+        case("backlog #475 2.12: a subject after the fragment's first </style> is refused, exit 2, the message "
+             "holding </style>, the output directory unchanged",
+             (_rc212, "</style>" in _err212, _ls(_d212)) == (2, True, []), _err212)
 
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s
     # harness attributes a kill with `startswith("[FAIL] ")` then `[7:]`. This printed
