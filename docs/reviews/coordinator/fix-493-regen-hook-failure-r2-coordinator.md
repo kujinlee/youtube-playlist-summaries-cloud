@@ -7,7 +7,10 @@ subject: fix-493-regen-hook-failure
 halves:
   claude: gap
   codex: ran
-findings: [CX2-H1, CX2-M1, CX2-M2]
+findings:
+  - {id: CX2-H1, severity: High, aim: deliverable, fix_induced: true, component: marker-writes, disposition: fixed}
+  - {id: CX2-M1, severity: Medium, aim: deliverable, fix_induced: false, component: marker-writes, disposition: declined}
+  - {id: CX2-M2, severity: Medium, aim: deliverable, fix_induced: false, component: marker-writes, disposition: declined}
 ```
 
 REVIEW GAP: claude — alternation (round 2 is the Codex half).

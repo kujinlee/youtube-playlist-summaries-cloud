@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-493-regen-hook-failure-r5-claude.md": "100644 fddb71ee8dc3c4161a4a00ac7828b33c0ac41a0c"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "e5bc84c0956c1981426f650e9208abee7ac9a03d",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 4160 chars, names e5bc84c0956c",
+  "refused": false,
+  "review": "fix-493-regen-hook-failure-r5-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-493-regen-hook-failure",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

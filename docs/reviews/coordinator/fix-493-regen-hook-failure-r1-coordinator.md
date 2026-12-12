@@ -7,7 +7,18 @@ subject: fix-493-regen-hook-failure
 halves:
   claude: ran
   codex: ran
-findings: [CX1-H1, CX1-H2, CX1-M1, CX1-M2, CL1-M1, CL1-L1, CL1-L2, CL1-L3, CL1-L4, CL1-L5, CL1-L6]
+findings:
+  - {id: CX1-H1, severity: High, aim: deliverable, fix_induced: false, component: marker-writes, disposition: fixed}
+  - {id: CX1-H2, severity: High, aim: deliverable, fix_induced: false, component: refresh-timeout, disposition: fixed}
+  - {id: CX1-M1, severity: Medium, aim: deliverable, fix_induced: false, component: marker-writes, disposition: fixed}
+  - {id: CX1-M2, severity: Medium, aim: deliverable, fix_induced: false, component: rebuild-failed-read, disposition: fixed}
+  - {id: CL1-M1, severity: Medium, aim: deliverable, fix_induced: false, component: due-pages, disposition: fixed}
+  - {id: CL1-L1, severity: Low, aim: deliverable, fix_induced: false, component: hook-message, disposition: fixed}
+  - {id: CL1-L2, severity: Low, aim: deliverable, fix_induced: false, component: after-edit-exit, disposition: fixed}
+  - {id: CL1-L3, severity: Low, aim: deliverable, fix_induced: false, component: marker-writes, disposition: fixed}
+  - {id: CL1-L4, severity: Low, aim: deliverable, fix_induced: false, component: self-test-isolation, disposition: fixed}
+  - {id: CL1-L5, severity: Low, aim: deliverable, fix_induced: false, component: mtime-compare, disposition: fixed}
+  - {id: CL1-L6, severity: Low, aim: deliverable, fix_induced: false, component: marker-writes, disposition: fixed}
 ```
 
 **Subject:** `ca670b7b1`. Reviews: `docs/reviews/codex/fix-493-regen-hook-failure-r1-codex.md`,
