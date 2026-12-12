@@ -2,7 +2,7 @@
 """Every parameter of a function under test must be VARIED by its cases, or be exempt in writing.
 
     python3 scripts/check-fixture-variation.py                 # the declared POPULATION
-    python3 scripts/check-fixture-variation.py --self-test     # 67 cases
+    python3 scripts/check-fixture-variation.py --self-test     # 73 cases
 
 ⛔ WHAT THIS EXISTS FOR, AND IT WAS BOUGHT WITH SIX ADVERSARIAL ROUNDS ON ONE FILE.
 Six rounds of review on `check-plan-code.py` produced six Blocking findings, and five of them are
@@ -2141,6 +2141,26 @@ def _duplicate_ratchet_keys(source: str) -> "list[str]":
     except SyntaxError:
         return ["CANNOT RUN: the source does not parse"]
     wanted = {"EXEMPT", "KNOWN_UNVARIED", "EXAMINED_KEYS"}
+    # ⛔ backlog #941 — a ratchet NAME bound twice at module level is the same silent discard as a
+    # repeated key, one level up: the later binding replaces (or, `|=`, overrides) the first copy
+    # at import, and nothing that reads the dict can tell. Assign, AnnAssign WITH a value, and
+    # AugAssign all bind; a bare annotation (`EXEMPT: dict`) binds nothing and is not counted.
+    bound: "dict[str, list[int]]" = {}
+    for node in tree.body:
+        if isinstance(node, _ast.Assign):
+            targets = node.targets
+        elif isinstance(node, (_ast.AnnAssign, _ast.AugAssign)) and node.value is not None:
+            targets = [node.target]
+        else:
+            continue
+        for t in targets:
+            n = getattr(t, "id", None)
+            if n in wanted:
+                bound.setdefault(n, []).append(node.lineno)
+    for n in sorted(bound):
+        if len(bound[n]) > 1:
+            dupes.append(f"{n}: assigned {len(bound[n])} times at module level (lines "
+                         f"{', '.join(map(str, bound[n]))}); the last silently wins")
 
     # ⛔ MODULE BODY ONLY — `tree.body`, NOT `ast.walk` — r6 Low. `walk` descends into function
     # bodies, so it also scanned `_self_test`'s own FIXTURE literals: a future fixture written to
@@ -2236,6 +2256,34 @@ def _self_test_body() -> int:
     case("a duplicate inside a FUNCTION body is not this guard's subject",
          _duplicate_ratchet_keys(
              "def f():\n    EXAMINED_KEYS = {'a.py': (), 'a.py': ()}\n"), [])
+    # ⛔ backlog #941 — A RE-BOUND NAME IS THE SAME SILENT DISCARD ONE LEVEL UP. The backlog #933
+    # r4 fold pasted a second whole `EXEMPT = {...}` ahead of the first; Python kept the later
+    # one, every corrected reason was thrown away, and the gate printed `113 exempt` and passed,
+    # because `seen` above is fresh per literal. One case per ratchet name (each is a distinct
+    # member of `wanted`), with the two literals sharing NO key, so only the rebinding can report.
+    for _lit in ("EXEMPT", "KNOWN_UNVARIED", "EXAMINED_KEYS"):
+        case(f"a second top-level assignment to {_lit} is refused, not silently last-wins",
+             _duplicate_ratchet_keys(
+                 f"{_lit} = {{'a.py': ('x',)}}\nX = 1\n{_lit}: dict = {{'b.py': ('y',)}}\n"),
+             [f"{_lit}: assigned 2 times at module level (lines 1, 3); the last silently wins"])
+    # An augmented assignment re-binds too: `EXEMPT |= {...}` overrides the first copy's keys.
+    case("an augmented second assignment (`|=`) to a ratchet is refused as well",
+         _duplicate_ratchet_keys("EXEMPT = {'a.py': 'r'}\nEXEMPT |= {'b.py': 's'}\n"),
+         ["EXEMPT: assigned 2 times at module level (lines 1, 2); the last silently wins"])
+    # …and a bare annotation binds nothing, so it is not a second assignment.
+    case("a bare annotation (`EXEMPT: dict`) is not a second assignment",
+         _duplicate_ratchet_keys("EXEMPT: dict\nEXEMPT = {'a.py': 'r'}\n"), [])
+    # The row's own FAILS-IF, on THIS module: a copy with the real `EXEMPT` block pasted twice.
+    import ast as _ast941
+    _src941 = _pl.Path(__file__).read_text()
+    _node941 = next(n for n in _ast941.parse(_src941).body
+                    if isinstance(n, _ast941.AnnAssign) and getattr(n.target, "id", "") == "EXEMPT")
+    _lines941 = _src941.splitlines(keepends=True)
+    _block941 = _lines941[_node941.lineno - 1:_node941.end_lineno]
+    _doubled941 = "".join(_lines941[:_node941.lineno - 1] + _block941 + _lines941[_node941.lineno - 1:])
+    case("a copy of this module with its EXEMPT block pasted twice is refused",
+         [x.split(" (lines")[0] for x in _duplicate_ratchet_keys(_doubled941)],
+         ["EXEMPT: assigned 2 times at module level"])
 
     SRC = '''
 def progress_line(done, total, label):

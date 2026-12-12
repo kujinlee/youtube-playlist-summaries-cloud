@@ -544,5 +544,48 @@
       "an unpacked call site attributes nothing rather than attributing wrongly"
     ],
     "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941: a ratchet name bound twice at module level is let through again, so the last copy silently wins",
+    "edits": [
+      [
+        "        if len(bound[n]) > 1:",
+        "        if len(bound[n]) > 2:"
+      ]
+    ],
+    "expect": [
+      "a second top-level assignment to EXEMPT is refused, not silently last-wins",
+      "a second top-level assignment to KNOWN_UNVARIED is refused, not silently last-wins",
+      "a second top-level assignment to EXAMINED_KEYS is refused, not silently last-wins",
+      "an augmented second assignment (`|=`) to a ratchet is refused as well",
+      "a copy of this module with its EXEMPT block pasted twice is refused"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941: an augmented re-binding (`EXEMPT |= {...}`) is no longer counted as an assignment",
+    "edits": [
+      [
+        "        elif isinstance(node, (_ast.AnnAssign, _ast.AugAssign)) and node.value is not None:",
+        "        elif isinstance(node, (_ast.AnnAssign,)) and node.value is not None:"
+      ]
+    ],
+    "expect": [
+      "an augmented second assignment (`|=`) to a ratchet is refused as well"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941: a bare annotation (`EXEMPT: dict`) is counted as a binding, a false refusal",
+    "edits": [
+      [
+        " and node.value is not None:\n            targets = [node.target]",
+        ":\n            targets = [node.target]"
+      ]
+    ],
+    "expect": [
+      "a bare annotation (`EXEMPT: dict`) is not a second assignment"
+    ],
+    "file": "scripts/check-fixture-variation.py"
   }
 ]
