@@ -2951,5 +2951,18 @@
     "expect": [
       "⭐ r2 fold: a 5h zone change speaks with the weekly figure fixed (weekly 10 and weekly 85, 5h 75 → 85)"
     ]
+  },
+  {
+    "name": "backlog #942: the 5h AT MOST 2 hook case sits 0.1 above the band edge again (held for 18 s of hook latency)",
+    "file": "scripts/check-usage-pace.py",
+    "edits": [
+      [
+        "            _two_five = 82.5",
+        "            _two_five = 75.1"
+      ]
+    ],
+    "expect": [
+      "⭐ backlog #942: …and still attaches it when the hook evaluates 300 s after the reading was stamped"
+    ]
   }
 ]

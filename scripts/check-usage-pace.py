@@ -176,7 +176,7 @@ Usage:
     python3 scripts/check-usage-pace.py --hook prompt      # the UserPromptSubmit hook's output
     python3 scripts/check-usage-pace.py --hook spawn       # the PreToolUse(Agent) hook's output
     python3 scripts/check-usage-pace.py --hook wake        # the PreToolUse(SendMessage) hook's output
-    python3 scripts/check-usage-pace.py --self-test  # 446 cases
+    python3 scripts/check-usage-pace.py --self-test  # 447 cases
 """
 from __future__ import annotations
 
@@ -1311,10 +1311,13 @@ def _self_test_body() -> int:
               (evm(cache(94.55, week_reset=NOW + 2 * 86400 + 7200), m85)[0],
                "at 94.6% new spawns" in evm(cache(94.55, week_reset=NOW + 2 * 86400 + 7200), m85)[1],
                pct_up(90.0), pct_up(97.0), pct_up(94.5000001)), (WARN, True, "90%", "97%", "94.6%"))
-        t0 = time.monotonic()
+        # Backlog #942: THIS PROCESS'S CPU TIME, never the wall clock. The regression it guards (19.3 s) is CPU work;
+        # wall time also counts every other process on the machine, and with 8 suites beside 48 busy loops on 12 cores
+        # this parse measured 2.56–2.78 s wall and the case went red 8 times in 8 — `check-selftest-counts.py`'s red.
+        t0 = time.process_time()
         blank_line = day_start("\n" * (METER_MAX_BYTES - 1), NOW, WEEK_RESET)
         check("⭐ #500 r3 C1: a meter log of 4 MiB of blank lines is read in under 2 s (measured 0.2; was 19.3)",
-              (blank_line[0], time.monotonic() - t0 < 2.0), (None, True))
+              (blank_line[0], time.process_time() - t0 < 2.0), (None, True))
         # The skip's property, COUNTED rather than timed: since backlog #231 memoised `meter_row`, a log of identical
         # blank lines is one parse and a cache hit per line, so on CI's runner the timing above no longer tells the
         # skip's removal apart (shard 20, run 42475874759). A spy on `meter_row` sees exactly which lines reach the
@@ -2793,13 +2796,19 @@ def _self_test_body() -> int:
             os.makedirs(os.path.join(home, ".claude"))
             live = os.path.join(home, ".claude", ".rate-limits.json")
 
-            def hook_env(weekly: float | None, five: float = 0.0, **env_extra: str) -> dict:
-                """`five` is the five-hour used% of a block reset 2 h from now (elapsed 60%); 0 is FREE (r1 fold)."""
+            def hook_env(weekly: float | None, five: float = 0.0, lag: float = 0.0, **env_extra: str) -> dict:
+                """`five` is the five-hour used% of a block reset 2 h from now (elapsed 60%); 0 is FREE (r1 fold).
+
+                ⛔ THE HOOK READS ITS OWN CLOCK (backlog #942). The reading is stamped with THIS process's `time.time()`,
+                and the hook child evaluates it at ITS `time.time()` — after bash, git and a cold Python start. The 5h
+                block's elapsed% rises a point every 180 s, so a case whose `five` sits 0.1 above a band edge held
+                for 18 s and went red only under `check-selftest-counts.py`'s parallel load. `lag` stamps the reading
+                `lag` seconds in the past: the hook then evaluates as if it had started that late."""
                 if weekly is None:
                     if os.path.exists(live):
                         os.remove(live)
                 else:
-                    t = time.time()
+                    t = time.time() - lag
                     with open(live, "w") as fh:
                         json.dump({"at": t, "rate_limits": {"seven_day": {"used_percentage": weekly,
                                                                           "resets_at": t + 86400},
@@ -2812,8 +2821,8 @@ def _self_test_body() -> int:
             last_err = [""]
 
             def hook(name: str, weekly: float | None, co: str = wt, stdin: str = '{"tool_name":"Agent","tool_input":{}}',
-                     five: float = 0.0, **env_extra: str) -> tuple[int, str]:
-                env = hook_env(weekly, five, **env_extra)
+                     five: float = 0.0, lag: float = 0.0, **env_extra: str) -> tuple[int, str]:
+                env = hook_env(weekly, five, lag, **env_extra)
                 p = subprocess.run(["bash", os.path.join(co, ".claude", "hooks", "run-hook.sh"), name], cwd=co,
                                    env=env, input=stdin, capture_output=True, text=True, timeout=30)
                 last_err[0] = p.stderr     # r6: the launcher's CANNOT RUN reason goes to stderr, its JSON is fixed
@@ -2926,8 +2935,14 @@ def _self_test_body() -> int:
                       (_rc, decision(_out), hso(_out).get("hookSpecificOutput", {}).get("hookEventName"),
                        ctx(_out).startswith("5h block: STOP"), "WAKE at" in ctx(_out)),
                       (0, None, "PreToolUse", True, True))
-            check("r1 fold: the spawn hook at weekly 50% and 5h 75% (AT MOST 2 AGENTS at 60% elapsed) attaches that zone",
-                  ctx(hook("usage-pace-spawn.sh", 50, five=75.1)[1]).startswith("5h block: AT MOST 2 AGENTS"), True)
+            # Backlog #942: MID-BAND, never at an edge. 82.5 at 60% elapsed is ahead 22.5, so the zone holds until the
+            # hook has run 7.5 points × 180 s = 1350 s late. The old 75.1 (ahead 15.1) held for 18 s.
+            _two_five = 82.5
+            check("r1 fold: the spawn hook at weekly 50% and 5h 82.5% (AT MOST 2 AGENTS at 60% elapsed) attaches that zone",
+                  ctx(hook("usage-pace-spawn.sh", 50, five=_two_five)[1]).startswith("5h block: AT MOST 2 AGENTS"), True)
+            check("⭐ backlog #942: …and still attaches it when the hook evaluates 300 s after the reading was stamped",
+                  ctx(hook("usage-pace-spawn.sh", 50, five=_two_five, lag=300)[1]).startswith("5h block: AT MOST 2 AGENTS"),
+                  True)
             check("r1 fold: the spawn hook at weekly 98.5% and 5h 100% still DENIES",
                   decision(hook("usage-pace-spawn.sh", 98.5, five=100)[1]), "deny")
             # The bound is on real stdin, so these go through it: in-process, `main()` gets the string whole (r4 X2).
@@ -2938,6 +2953,19 @@ def _self_test_body() -> int:
                   [(0, "deny"), (0, "deny")])
             # A writer that never closes stdin (r4 X1): Codex measured the hook alive at 3 s. It must exit within
             # the deadline plus a margin, and still DENY a 98.5% wake.
+            #
+            # ⛔ THE MARGIN IS OVER THE HOOK'S OWN START-UP, MEASURED UNDER THE SAME LOAD (backlog #942). A hook's start
+            # (bash, a git read of master's guard, a cold compile of this file from the blob) took 0.5 s idle, so the
+            # held-open run measured 1.41 s against a fixed 2.5 s; with 8 suites beside 48 busy loops on 12 cores it
+            # measured 2.76–3.02 s and the case went red 8 times in 8 — the same red `check-selftest-counts.py`'s
+            # parallel run showed. So each case first times the SAME hook with stdin CLOSED and bounds the difference.
+            # A held reader still reaches the 10 s kill (rc "alive past 10 s"), so every r4 X1 mutant stays red.
+            def startup(name: str, weekly: float | None, payload: str) -> float:
+                """Seconds the shipped hook takes with `payload` and stdin CLOSED: its start-up cost under today's load."""
+                t0 = time.monotonic()
+                hook(name, weekly, stdin=payload)
+                return time.monotonic() - t0
+
             def held_open(name: str, weekly: float | None, payload: str) -> tuple[object, float, str]:
                 """The shipped hook with `payload` written and its stdin writer left OPEN: (rc, seconds, stdout)."""
                 p = subprocess.Popen(["bash", os.path.join(wt, ".claude", "hooks", "run-hook.sh"), name], cwd=wt,
@@ -2963,15 +2991,17 @@ def _self_test_body() -> int:
                         if f is not None:
                             f.close()
 
-            rc_h, took_h, out_h = held_open("usage-pace-wake.sh", 98.5,
-                                            json.dumps({"tool_input": {"to": "worker", "message": "run echo awake"}}))
+            _wake_in = json.dumps({"tool_input": {"to": "worker", "message": "run echo awake"}})
+            base_h = startup("usage-pace-wake.sh", 98.5, _wake_in)
+            rc_h, took_h, out_h = held_open("usage-pace-wake.sh", 98.5, _wake_in)
             check("run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 1.5 s and DENIES at "
-                  "98.5% (r4 X1)", (rc_h, took_h < READ_DEADLINE_S + 1.5, decision(out_h)), (0, True, "deny"))
+                  "98.5% (r4 X1)", (rc_h, took_h - base_h < READ_DEADLINE_S + 1.5, decision(out_h)), (0, True, "deny"))
+            base_h = startup("usage-pace-prompt.sh", None, sess("s-held-base"))
             fresh()
             rc_h, took_h, out_h = held_open("usage-pace-prompt.sh", None, sess("s-held"))
             check("run-hook: a prompt whose stdin writer stays OPEN exits within the deadline + 1.5 s and still says "
-                  "CANNOT RUN on an absent cache (r4 X1)", (rc_h, took_h < READ_DEADLINE_S + 1.5, "CANNOT RUN" in out_h),
-                  (0, True, True))
+                  "CANNOT RUN on an absent cache (r4 X1)",
+                  (rc_h, took_h - base_h < READ_DEADLINE_S + 1.5, "CANNOT RUN" in out_h), (0, True, True))
 
             def on_stdin(data: bytes, close: bool, read: object) -> tuple[object, float]:
                 """read_payload over a pipe put on fd 0; the writer is left OPEN unless `close`."""

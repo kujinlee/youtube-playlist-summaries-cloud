@@ -2678,7 +2678,10 @@ EXPECTED_MUTATIONS = {
     # ⟳ #645 r2 fold: 219 -> 223, none retired. 4 new: the weekly and 5h keys re-merged, `alone` never set, the
     # weekly-only and 5h-only re-say branches dropped. 7 re-bound (`told_this_session` became `last_notice`: 4; the
     # WARN-for-5h branch now sets `alone`: 2; `parts["five"]` now also sets `alone`: 1).
-    "scripts/check-usage-pace.py": 223,
+    # ⟳ backlog #942: 223 -> 224, none retired. 1 new: the 5h AT MOST 2 hook case moved back to the band edge (75.1),
+    # killed by the case that runs it at a 300 s lag. The two load fixes (CPU time, the start-up baseline) have no
+    # mutation: their old forms pass on an idle machine, so no deterministic case can tell them apart.
+    "scripts/check-usage-pace.py": 224,
     # ⛔ 2026-09-02: `explainer-serve.py` and `gen-backlog-page.py` STILL HAVE NO MUTATION
     # COVERAGE, and this slice tried and failed to give them some. Manifests were written,
     # then removed, because `mutate_delivered` copies ONLY `scripts/` into its temp tree
