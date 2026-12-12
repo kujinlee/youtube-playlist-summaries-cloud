@@ -9,7 +9,12 @@ subject: subject-backlinks-plan
 halves:
   codex: gap
   claude: ran
-findings: [R3-CL-H1, R3-CL-M1, R3-CL-L1, R3-CL-L2, R3-CL-L3]
+findings:
+  - {id: R3-CL-H1, severity: High, aim: deliverable, fix_induced: true, component: home-page-unchanged-proof, disposition: fixed}
+  - {id: R3-CL-M1, severity: Medium, aim: deliverable, fix_induced: true, component: home-page-unchanged-proof, disposition: fixed}
+  - {id: R3-CL-L1, severity: Low, aim: deliverable, fix_induced: false, component: docstring-case-counts, disposition: fixed}
+  - {id: R3-CL-L2, severity: Low, aim: deliverable, fix_induced: true, component: home-page-unchanged-proof, disposition: fixed}
+  - {id: R3-CL-L3, severity: Low, aim: deliverable, fix_induced: true, component: home-page-unchanged-proof, disposition: fixed}
 ```
 
 Claude on 13ac8c1d2 (round 2's fold): one High, one Medium, three Low.

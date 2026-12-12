@@ -9,7 +9,8 @@ subject: subject-backlinks-plan
 halves:
   codex: ran
   claude: gap
-findings: [R4-CX-M1]
+findings:
+  - {id: R4-CX-M1, severity: Medium, aim: deliverable, fix_induced: false, component: goals-page-cases, disposition: filed}
 ```
 
 Codex on 259a86a57 (the redesign that round 3 ruled), asked five DESIGN questions rather than for another
