@@ -1,0 +1,32 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 3337 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-12T00:19:06Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ca670b7b13531798fd5e9683d777f60acf442c75",
+  "intrusions": [],
+  "loosening_answers": {
+    "26038bd95689": "not a loosening",
+    "576cb0948f56": "not a loosening",
+    "6266ba45c21b": "not a loosening",
+    "804ac608a38a": "not a loosening",
+    "aacc6f6962fa": "not a loosening",
+    "b37c099c02a1": "not a loosening",
+    "b612865e5e10": "not a loosening",
+    "c3e63e7d151b": "not a loosening",
+    "dbc1b436cf09": "not a loosening",
+    "fab636a8c999": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-493-r1.txt",
+  "reason": "3337 chars",
+  "refused": false,
+  "review": "fix-493-regen-hook-failure-r1-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-12T00:16:59Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-493-regen-hook-failure"
+}
