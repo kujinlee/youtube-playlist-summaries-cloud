@@ -634,12 +634,13 @@
     "name": "backlog #941 r1: a subscript store `EXEMPT[k] = v` is no longer counted as a write",
     "edits": [
       [
-        "            return [(t.value.id, \"[k] =\")]",
+        "            return [(t.value.id, f\"[k] {kind}\")]",
         "            return []"
       ]
     ],
     "expect": [
-      "a subscript store into a ratchet (`EXEMPT[k] = v`) is a further write"
+      "a subscript store into a ratchet (`EXEMPT[k] = v`) is a further write",
+      "an augmented subscript store (`EXEMPT[k] |= v`) is labelled with its operator"
     ],
     "file": "scripts/check-fixture-variation.py"
   },

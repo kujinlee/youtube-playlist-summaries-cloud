@@ -42,4 +42,8 @@ the worktree.
 | `("body", "orelse", "finalbody")` -> `("body", "orelse")` | 83/83, SURVIVED | 85/87, KILLED by "a re-binding inside a module-level `try`'s finally block is refused" (and the except-then-finally case) |
 | delete the new sort by line (control for CL3-L1) | not applicable (no sort) | 86/87, KILLED by the except-then-finally case (got line 6 `|=` first and the "replaces" wording) |
 
+The `[k] |=` label change moved the line that r1's subscript-store mutation anchors to. That anchor is re-bound to
+`return [(t.value.id, f"[k] {kind}")]` -> `return []`, and its `expect` now also names the new `[k] |=` case. On a
+scratch copy it goes 85/87, KILLED by both cases.
+
 Round 3 was a fold with non-trivial fixes (`fixes_nontrivial: true`).
