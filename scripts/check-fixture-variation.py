@@ -2,7 +2,7 @@
 """Every parameter of a function under test must be VARIED by its cases, or be exempt in writing.
 
     python3 scripts/check-fixture-variation.py                 # the declared POPULATION
-    python3 scripts/check-fixture-variation.py --self-test     # 73 cases
+    python3 scripts/check-fixture-variation.py --self-test     # 83 cases
 
 ⛔ WHAT THIS EXISTS FOR, AND IT WAS BOUGHT WITH SIX ADVERSARIAL ROUNDS ON ONE FILE.
 Six rounds of review on `check-plan-code.py` produced six Blocking findings, and five of them are
@@ -2141,34 +2141,89 @@ def _duplicate_ratchet_keys(source: str) -> "list[str]":
     except SyntaxError:
         return ["CANNOT RUN: the source does not parse"]
     wanted = {"EXEMPT", "KNOWN_UNVARIED", "EXAMINED_KEYS"}
-    # ⛔ backlog #941 — a ratchet NAME bound twice at module level is the same silent discard as a
-    # repeated key, one level up: the later binding replaces (or, `|=`, overrides) the first copy
-    # at import, and nothing that reads the dict can tell. Assign, AnnAssign WITH a value, and
-    # AugAssign all bind; a bare annotation (`EXEMPT: dict`) binds nothing and is not counted.
-    bound: "dict[str, list[int]]" = {}
-    for node in tree.body:
+    # ⛔ backlog #941 — a ratchet NAME written twice at module level is the same silent loss as a
+    # repeated key, one level up: a later `=` replaces the first copy at import, and a later `|=`,
+    # `[k] =` or `.update(...)` overrides its keys, and nothing that reads the dict can tell. The
+    # policy is ONE LITERAL PER RATCHET, so every module-level write after the first is reported.
+    #
+    # ⛔ WHAT IS SEEN (r1 fold — Codex Medium + Low, CL1-L1..L3):
+    #   - every statement Python runs at import: the module body AND, recursively, the bodies of
+    #     module-level `if`/`elif`/`else`, `try`/`except`/`else`/`finally`, `with`, `for`/`while`
+    #     (and their `else`), and `match` cases — `_module_stmts` below;
+    #   - writes: `NAME = …` (any target of a chain), `NAME: T = …` (with a value; a bare
+    #     annotation binds nothing), `NAME op= …`, an unpacking target that holds NAME (tuple,
+    #     list, starred, nested), a subscript store `NAME[k] = …` / `NAME[k] op= …`, and an
+    #     expression statement `NAME.update(…)`. CL1-L1 DECIDED: the subscript store and
+    #     `.update` are COUNTED, because they override a key exactly as `|=` does and `|=` is
+    #     counted on that ground.
+    # ⚠ WHAT IS NOT SEEN — a stated bound, not an oversight: anything inside a `def` or `class` body
+    #   (not a module binding; this file's own `_self_test_body` rebinds `EXEMPT` under `global`,
+    #   on purpose); a walrus `(NAME := …)`; `globals()[…]`/`vars()`/`setattr` on the module;
+    #   `import NAME` / `from x import NAME`; a `def`/`class` NAMED like a ratchet; a `for NAME in`
+    #   or `with … as NAME` target; `del NAME[k]`; mutating methods other than `.update`
+    #   (`setdefault`, `pop`, `clear`, `__setitem__`); and any write through an alias
+    #   (`E = EXEMPT; E[k] = …`). None is a way this file's ratchets are maintained.
+    def _module_stmts(body):
+        for node in body:
+            yield node
+            if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+                continue
+            blocks = [getattr(node, f, None) or [] for f in ("body", "orelse", "finalbody")]
+            blocks += [h.body for h in getattr(node, "handlers", [])]
+            blocks += [c.body for c in getattr(node, "cases", [])]
+            for sub in blocks:
+                yield from _module_stmts(sub)
+
+    def _written(t, kind):
+        if isinstance(t, _ast.Name):
+            return [(t.id, kind)]
+        if isinstance(t, (_ast.Tuple, _ast.List)):
+            return [w for e in t.elts for w in _written(e, kind)]
+        if isinstance(t, _ast.Starred):
+            return _written(t.value, kind)
+        if isinstance(t, _ast.Subscript) and isinstance(t.value, _ast.Name):
+            return [(t.value.id, "[k] =")]
+        return []
+
+    _AUG = {_ast.BitOr: "|=", _ast.Add: "+=", _ast.Sub: "-=", _ast.BitAnd: "&="}
+    bound: "dict[str, list[tuple[int, str]]]" = {}
+    for node in _module_stmts(tree.body):
         if isinstance(node, _ast.Assign):
-            targets = node.targets
+            writes = [w for t in node.targets for w in _written(t, "=")]
         elif isinstance(node, (_ast.AnnAssign, _ast.AugAssign)) and node.value is not None:
-            targets = [node.target]
+            writes = _written(node.target, "=" if isinstance(node, _ast.AnnAssign)
+                              else _AUG.get(type(node.op), "op="))
+        elif (isinstance(node, _ast.Expr) and isinstance(node.value, _ast.Call)
+              and isinstance(node.value.func, _ast.Attribute)
+              and isinstance(node.value.func.value, _ast.Name)
+              and node.value.func.attr == "update"):
+            writes = [(node.value.func.value.id, ".update()")]
         else:
             continue
-        for t in targets:
-            n = getattr(t, "id", None)
+        for n, kind in writes:
             if n in wanted:
-                bound.setdefault(n, []).append(node.lineno)
+                bound.setdefault(n, []).append((node.lineno, kind))
     for n in sorted(bound):
         if len(bound[n]) > 1:
-            dupes.append(f"{n}: assigned {len(bound[n])} times at module level (lines "
-                         f"{', '.join(map(str, bound[n]))}); the last silently wins")
+            later = {k for _, k in bound[n][1:]}
+            how = []
+            if "=" in later:
+                how.append("a later `=` silently replaces the earlier copy")
+            if later - {"="}:
+                how.append("a later " + "/".join(f"`{k}`" for k in sorted(later - {"="}))
+                           + " silently extends or overrides its keys")
+            dupes.append(f"{n}: written {len(bound[n])} times at module level ("
+                         + ", ".join(f"line {ln} `{k}`" for ln, k in bound[n])
+                         + "); one literal per ratchet — " + " and ".join(how))
 
-    # ⛔ MODULE BODY ONLY — `tree.body`, NOT `ast.walk` — r6 Low. `walk` descends into function
+    # ⛔ MODULE-LEVEL STATEMENTS ONLY — `_module_stmts`, NOT `ast.walk` — r6 Low. `walk` descends into function
     # bodies, so it also scanned `_self_test`'s own FIXTURE literals: a future fixture written to
     # contain a deliberate duplicate (exactly what the falsifier case below does) would be
     # reported as a defect in this file. No false positive today; a trap laid for the next person
     # to add a case. The three ratchets are module-level constants, so the narrower walk is not a
-    # compromise — it is the correct population.
-    for node in tree.body:
+    # compromise — it is the correct population. (backlog #941 r1: a module-level `if`/`try` body
+    # runs at import, so it is walked too; a def/class body still is not.)
+    for node in _module_stmts(tree.body):
         if isinstance(node, _ast.AnnAssign):
             names = {getattr(node.target, "id", None)}
         elif isinstance(node, _ast.Assign):
@@ -2261,18 +2316,68 @@ def _self_test_body() -> int:
     # one, every corrected reason was thrown away, and the gate printed `113 exempt` and passed,
     # because `seen` above is fresh per literal. One case per ratchet name (each is a distinct
     # member of `wanted`), with the two literals sharing NO key, so only the rebinding can report.
+    _REPL941 = "one literal per ratchet — a later `=` silently replaces the earlier copy"
+    _EXT941 = "one literal per ratchet — a later {} silently extends or overrides its keys"
     for _lit in ("EXEMPT", "KNOWN_UNVARIED", "EXAMINED_KEYS"):
         case(f"a second top-level assignment to {_lit} is refused, not silently last-wins",
              _duplicate_ratchet_keys(
                  f"{_lit} = {{'a.py': ('x',)}}\nX = 1\n{_lit}: dict = {{'b.py': ('y',)}}\n"),
-             [f"{_lit}: assigned 2 times at module level (lines 1, 3); the last silently wins"])
-    # An augmented assignment re-binds too: `EXEMPT |= {...}` overrides the first copy's keys.
+             [f"{_lit}: written 2 times at module level (line 1 `=`, line 3 `=`); {_REPL941}"])
+    # An augmented assignment writes too. ⚠ r1 CL1-L3: with disjoint keys `|=` only ADDS, so the
+    # message must not say it discards — it says "extends or overrides", per kind.
     case("an augmented second assignment (`|=`) to a ratchet is refused as well",
          _duplicate_ratchet_keys("EXEMPT = {'a.py': 'r'}\nEXEMPT |= {'b.py': 's'}\n"),
-         ["EXEMPT: assigned 2 times at module level (lines 1, 2); the last silently wins"])
+         ["EXEMPT: written 2 times at module level (line 1 `=`, line 2 `|=`); "
+          + _EXT941.format("`|=`")])
     # …and a bare annotation binds nothing, so it is not a second assignment.
     case("a bare annotation (`EXEMPT: dict`) is not a second assignment",
          _duplicate_ratchet_keys("EXEMPT: dict\nEXEMPT = {'a.py': 'r'}\n"), [])
+    # ⛔ r1 Codex Medium / CL1-L2 — a module-level `if`/`try`/`with` body still runs at import, so
+    # a re-binding there is a module binding. The scan walks INTO compound statements.
+    case("a re-binding inside a module-level `if` is refused",
+         _duplicate_ratchet_keys("EXEMPT = {}\nif True:\n    EXEMPT = {'a': 1}\n"),
+         [f"EXEMPT: written 2 times at module level (line 1 `=`, line 3 `=`); {_REPL941}"])
+    case("a re-binding inside a module-level `try`'s except handler is refused",
+         _duplicate_ratchet_keys(
+             "EXEMPT = {}\ntry:\n    pass\nexcept ImportError:\n    EXEMPT = {'a': 1}\n"),
+         [f"EXEMPT: written 2 times at module level (line 1 `=`, line 5 `=`); {_REPL941}"])
+    case("a re-binding in an `else:` holding a `with` body is refused (nesting is walked)",
+         _duplicate_ratchet_keys(
+             "if False:\n    pass\nelse:\n    with open('x') as f:\n        EXEMPT = {}\nEXEMPT = {}\n"),
+         [f"EXEMPT: written 2 times at module level (line 5 `=`, line 6 `=`); {_REPL941}"])
+    # …but a def or class body is NOT a module binding, and this file's own `_self_test_body`
+    # assigns `EXEMPT` under `global`, so walking into one would be a false refusal.
+    case("an assignment inside a def or class body is not a module binding",
+         _duplicate_ratchet_keys(
+             "EXEMPT = {'a.py': 'r'}\ndef f():\n    EXEMPT = {}\nclass C:\n    EXEMPT = {}\n"),
+         [])
+    # ⛔ r1 Codex Low — an unpacking target (tuple, list, starred) binds each name it holds.
+    case("tuple and starred unpacking targets that bind a ratchet are counted",
+         _duplicate_ratchet_keys("EXEMPT = {}\nEXEMPT, Y = {}, 1\nX, *EXEMPT = 1, 2, 3\n"),
+         ["EXEMPT: written 3 times at module level (line 1 `=`, line 2 `=`, line 3 `=`); "
+          + _REPL941])
+    # ⛔ r1 CL1-L1 — DECIDED: COUNTED. `EXEMPT['k'] = v` and `EXEMPT.update({...})` override a key
+    # exactly as `|=` does, and `|=` is counted on that ground; declining them would make the
+    # policy "one literal per ratchet" true of one spelling and false of the other two.
+    case("a subscript store into a ratchet (`EXEMPT[k] = v`) is a further write",
+         _duplicate_ratchet_keys("EXEMPT = {'a.py': 'r'}\nEXEMPT['a.py'] = 's'\n"),
+         ["EXEMPT: written 2 times at module level (line 1 `=`, line 2 `[k] =`); "
+          + _EXT941.format("`[k] =`")])
+    case("a module-level `EXEMPT.update(...)` is a further write",
+         _duplicate_ratchet_keys("EXEMPT = {'a.py': 'r'}\nEXEMPT.update({'a.py': 's'})\n"),
+         ["EXEMPT: written 2 times at module level (line 1 `=`, line 2 `.update()`); "
+          + _EXT941.format("`.update()`")])
+    case("…but a read-only method call on a ratchet (`EXEMPT.get`) is not a write",
+         _duplicate_ratchet_keys("EXEMPT = {}\nEXEMPT.get('a')\n"), [])
+    case("a replace AND an extend after the first copy are both named",
+         _duplicate_ratchet_keys("EXEMPT = {}\nEXEMPT |= {}\nEXEMPT = {}\n"),
+         ["EXEMPT: written 3 times at module level (line 1 `=`, line 2 `|=`, line 3 `=`); "
+          + _REPL941 + " and a later `|=` silently extends or overrides its keys"])
+    # The repeated-KEY scan walks the same module-level statements, so a literal inside an `if`
+    # is read too.
+    case("a repeated key in a ratchet literal inside a module-level `if` is detected",
+         _duplicate_ratchet_keys("if True:\n    EXEMPT = {'a.py': 'r', 'a.py': 's'}\n"),
+         ["EXEMPT: 'a.py' (line 2)"])
     # The row's own FAILS-IF, on THIS module: a copy with the real `EXEMPT` block pasted twice.
     import ast as _ast941
     _src941 = _pl.Path(__file__).read_text()
@@ -2282,8 +2387,8 @@ def _self_test_body() -> int:
     _block941 = _lines941[_node941.lineno - 1:_node941.end_lineno]
     _doubled941 = "".join(_lines941[:_node941.lineno - 1] + _block941 + _lines941[_node941.lineno - 1:])
     case("a copy of this module with its EXEMPT block pasted twice is refused",
-         [x.split(" (lines")[0] for x in _duplicate_ratchet_keys(_doubled941)],
-         ["EXEMPT: assigned 2 times at module level"])
+         [x.split(" (line")[0] for x in _duplicate_ratchet_keys(_doubled941)],
+         ["EXEMPT: written 2 times at module level"])
 
     SRC = '''
 def progress_line(done, total, label):
