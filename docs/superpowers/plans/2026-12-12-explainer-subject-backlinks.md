@@ -8,7 +8,10 @@
 *An explainer declares its subject: decided, not built*, §4 the `node:<slug>` correction). DRAFT pending dual
 review: Phase 2, dual adversarial review to convergence or the round cap (`docs/review-method.md` §0 Q4c) before
 any task is dispatched. Nothing is built. ⟳ Review r1 folded (`docs/reviews/coordinator/subject-backlinks-plan-r1-coordinator.md`):
-OPEN QUESTION 1 is answered option C (Task 2b), the delivery path is after-merge (Decision 5).
+OPEN QUESTION 1 is answered option C (Task 2b), the delivery path is after-merge (Decision 5). ⟳ Review r2 folded
+(`docs/reviews/coordinator/subject-backlinks-plan-r2-coordinator.md`): the HEAD-built checks run after their
+commits (Task 4 Step 6, Task 5 Step 6), the whole-page cases compare against golden files of the pre-change
+generators (3.1, 4.1), and a subject after the first `</style>` is refused (2.12).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: `superpowers:subagent-driven-development` — a NEW subagent per
 > task, per fold and per review round. Steps use checkbox (`- [ ]`) syntax. Read the spec passage each task
@@ -96,7 +99,7 @@ Each is mechanical, or settled by a spec passage named here. The reviewers are a
    BUILT FROM A FRESH `origin/master`*, backlog #408), and each generator finds its repository from its own file
    (`gen-backlog-page.REPO`, `gen-goals-page.ROOT`). The delivery path is therefore AFTER-MERGE, and the plan does
    not change it. A check that wants HEAD's pages runs the generators from the worktree itself with an explicit
-   `--out` into a temporary directory (Task 4 Step 3, Task 5 Step 3), never reading `~/explainers` (a symlink to the
+   `--out` into a temporary directory, AFTER the code is committed (Task 4 Step 6, Task 5 Step 6), never reading `~/explainers` (a symlink to the
    MAIN checkout's `docs/explainers`, written from master).
 6. **Existence is the gate's question, not the composer's.** The composer checks grammar only; it never opens
    `docs/backlog.md` or `docs/features.md` (it ships to projects that have neither). A subject naming no row or no
@@ -127,7 +130,10 @@ is drawn from the meta at EVERY compose, and the fragment copied beside the page
 - **With no subject page, each generator's WHOLE page is byte-identical to today's** once the build time is cut —
   the page, not only the cards. ⟳ Review r1 (R1-CX-M2): so the `.explained` CSS rule is emitted ONLY when at least
   one card carries a back-link; an unconditional rule would change every page. Each generator task holds a
-  whole-page case for it (3.1, 4.1) and a mutation that emits the rule unconditionally.
+  whole-page case for it (3.1, 4.1) and a mutation that emits the rule unconditionally. ⟳ Review r2 (R2-CX-M1):
+  "today's" is a GOLDEN FILE captured from the PRE-change generator at fixed inputs and stamp, committed before
+  the generator is edited (Task 3 Step 0, Task 4 Step 0) — never the new `build` compared with itself, which a
+  change altering both outputs alike would pass.
 - **`page_markup.key_link` stays the one place an href to a home page is built** (backlog #470): the link to an
   explain page is a new kind there, never an f-string in a generator.
 - **Never a bare number sign** in prose, a commit subject or a case name: `backlog #N`, `PR #N`.
@@ -258,11 +264,17 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
 
 **Interfaces:**
 - Consumes: `subject`, `SUBJECT_META`, `SUBJECT_FORMS` (Task 1).
-- Produces: `compose_kind` refuses three more inputs; nothing else about a compose changes.
+- Produces: `compose_kind` refuses four more inputs; nothing else about a compose changes.
 
 The rule, added to `compose_kind` where the type is already known:
 - `topic` → `subject(content)` must return a tuple. `None` is refused with the line to add (`<meta
   name="subject" content="concept">` and the other three forms); a `ValueError` is refused with its message.
+  ⟳ Review r2 (R2-CX-M2): the declaration must also sit in what becomes the page's HEAD — `compose` puts everything
+  after the fragment's FIRST `</style>` in the body (`head, body = content.split("</style>", 1)`). So when
+  `subject(content)` is a tuple and `subject(content.split("</style>", 1)[0])` is `None`, the fragment is refused:
+  *the subject meta must sit before the first `</style>`, in the page's head*. (A fragment with no `</style>` passes
+  this rule and is refused by `compose` as today; one subject before and one after is two declarations, already
+  refused by `subject`.)
 - `walkthrough` → a declared subject is refused: *a walkthrough's subject is the document it walks*.
 - no type (rules 2 and 3: a generated page, a recompose of a legacy page) → a declared subject is refused: *only a
   topic page declares a subject; declare the page type first*. An untyped fragment with NO subject composes
@@ -283,10 +295,11 @@ Every refusal exits as the untyped-fragment refusal does today, and writes no fi
 | 2.9 | a recompose keeps the subject | compose 2.1's page, then recompose from the fragment copied beside it | still exactly one `subject` meta, the same |
 | 2.10 | the composer never opens the backlog or the node tree | a topic about `backlog #999999`, composed in a directory with no `docs/` | composes (Decision 6) |
 | 2.11 | the answerer's write-back still composes | `ask_answerer`'s end-to-end fixture, its topic fragment now declaring `concept` | its existing cases pass unchanged |
+| 2.12 | **a subject after the first `</style>` is refused** (⟳ review r2, R2-CX-M2) | the suite's topic fixture that composes (2.1's, form `concept`) with its subject meta MOVED: `<meta name="page-type" content="topic">` and `<title>` before `<style>…</style>`, then `<meta name="subject" content="concept">` after the `</style>`, `--out` naming no existing file | refused; the message holds `</style>`; the output directory is unchanged. RED without the rule: the fragment composes, and the composed page's head holds no `subject` meta |
 
-- [ ] **Step 1: Write the failing cases** 2.1–2.10 in `brief-compose.py`'s suite, beside the `comp-suite 8.x`
-  cases. Run `python3 scripts/brief-compose.py --self-test`. Expected: 2.2, 2.3, 2.6, 2.7, 2.8 FAIL (composed
-  where a refusal is expected).
+- [ ] **Step 1: Write the failing cases** 2.1–2.10 and 2.12 in `brief-compose.py`'s suite, beside the `comp-suite
+  8.x` cases. Run `python3 scripts/brief-compose.py --self-test`. Expected: 2.2, 2.3, 2.6, 2.7, 2.8, 2.12 FAIL
+  (composed where a refusal is expected).
 - [ ] **Step 2: Implement** the rule. Give every topic fixture in the three suites a subject (`concept` unless
   the case is about the subject). Run the three suites: `brief-compose.py`, `ask_answerer.py`,
   `check-explain-wave1.py`. Expected: PASS.
@@ -295,12 +308,14 @@ Every refusal exits as the untyped-fragment refusal does today, and writes no fi
   composer draws (Task 2b), and one sentence on delivery (Decision 5): *the row's or node's home page links the
   page at the first rebuild after the page MERGES — every rebuild path builds from `origin/master`, so rebuilding
   before the merge does not show it.* No rebuild instruction is given (⟳ review r1, R1-CX-H1). Run `python3 scripts/check-explainer-delivery.py` and `python3 scripts/check-docs.py`.
-- [ ] **Step 4: Add 4 mutations** to `brief-compose.json`: a topic with no subject composes (2.2); a refused
+- [ ] **Step 4: Add 5 mutations** to `brief-compose.json`: a topic with no subject composes (2.2); a refused
   subject composes (2.3); a walkthrough's subject is accepted (2.6); an untyped fragment's subject is accepted
-  (2.7). Pin `brief-compose.py` at **195**; sweep `--only scripts/brief-compose.py`; anchor resolve.
+  (2.7); the head-placement check removed, so a subject after the first `</style>` composes (2.12). Pin
+  `brief-compose.py` at **196**; sweep `--only scripts/brief-compose.py`; anchor resolve.
 - [ ] **Step 5: Commit:** `Composer: a topic fragment declares its subject (backlog #475)`.
 
-**FAILS IF:** a topic fragment with no subject, or a subject outside the grammar, composes a page; or 2.4's or
+**FAILS IF:** a topic fragment with no subject, a subject outside the grammar, or a subject after the fragment's
+first `</style>`, composes a page; or 2.4's or
 2.5's page differs from today's by a byte other than the build time. *(Row part (a), at the moment of writing.)*
 
 ### Task 2b: the topic page shows its subject, as a link to its home (OPEN QUESTION 1, option C)
@@ -351,7 +366,7 @@ Every refusal exits as the untyped-fragment refusal does today, and writes no fi
   their pages are unchanged by this task). Expected: PASS.
 - [ ] **Step 4: Add 4 mutations** to `brief-compose.json`: the backlog arm returns `""` (2b.1); the node href built
   with `view="features"` (2b.2, 2b.7); a `None` href drawn as `<a href="None">` (2b.4); the drawn content written
-  to the fragment copy instead of `content` (2b.6). Pin `brief-compose.py` at **199**; sweep `--only
+  to the fragment copy instead of `content` (2b.6). Pin `brief-compose.py` at **200**; sweep `--only
   scripts/brief-compose.py`; anchor resolve.
 - [ ] **Step 5: Commit:** `Composer: a topic page shows its subject as a link to its home (backlog #475)`.
 
@@ -368,9 +383,12 @@ visible link to that subject's home, at the href `key_link` gives; or the fragme
 **Files:**
 - Modify: `scripts/gen-backlog-page.py` (`card`, `main`, `build` — one CSS rule for `.explained`, emitted only
   when some row's `explained` is non-empty — a new `attach_explainers`), `scripts/mutations/gen-backlog-page.json`, `scripts/mutations/expected_mutations.py`
+- Create: `scripts/fixtures/gen-backlog-page.no-subject.golden.html` (Step 0, from the PRE-change script; ⟳ review
+  r2, R2-CX-M1)
 
 **Interfaces:**
-- Consumes: `subject_pages`, `explained_html`, `SUBJECT_HOME` (Task 1); `parse`, `card`, `build`, `report_run`.
+- Consumes: `subject_pages`, `explained_html`, `SUBJECT_HOME` (Task 1); `parse`, `card`, `build`, `report_run`,
+  `SAMPLE`.
 - Produces: `EXPLAINERS = REPO / "docs/explainers"`;
   `attach_explainers(rows: list[dict], found: dict) -> list[str]` — sets `r["explained"]` (a list, possibly
   empty) on every row from `found`'s `("backlog", N)` entries, and returns one sentence per entry whose N is no
@@ -384,7 +402,7 @@ already collects into the Refresh button's warning). `build`'s signature does no
 
 | # | Behaviour | Trigger | Expected |
 |---|---|---|---|
-| 3.1 | no subject page, no change — the WHOLE page | the suite's `SAMPLE` rows; `found` empty | `card`'s output for every row equals today's, byte for byte; AND the whole `build` output over `attach_explainers(rows, {})`'s rows equals `build` over the same rows never attached, byte for byte at a fixed stamp, and holds no `explained` substring (no rule, no element) |
+| 3.1 | no subject page, no change — the WHOLE page | `rows = parse(SAMPLE.splitlines())`; `attach_explainers(rows, {})`; then `build(rows, "sha", "2026-01-01 00:00", "stamp")` | the output equals the text of `scripts/fixtures/gen-backlog-page.no-subject.golden.html` (Step 0, the PRE-change script at the same inputs), byte for byte, and holds no `explained` substring (no rule, no element). RED: any byte the change adds to a page with no subject page — the rule emitted unconditionally, a wrapper or CSS change — makes it differ from the golden (⟳ review r2, R2-CX-M1: not the new `build` compared with itself) |
 | 3.2 | a row's card links its page | `found = {("backlog","7"): [("a.html","A")]}` | row 7's `<article id="i7">` holds one `.explained` element with one link to `/a.html`; no other card holds `.explained` |
 | 3.3 | two rows, two pages (two inputs in one case) | rows 7 and 9, pages A→7, B→9, C→9 | 7 links A only; 9 links B and C, in name order |
 | 3.4 | **a `PR #7` page and a `concept` page draw nothing** | a fixture directory holding four real page files: A `backlog #7`, D `PR #7`, E `concept`, C `node:alpha`; read by `subject_pages`, attached, built | the built fragment holds `/a.html` once, inside row 7's card, and holds none of `/d.html`, `/e.html`, `/c.html` anywhere |
@@ -395,8 +413,16 @@ already collects into the Refresh button's warning). `build`'s signature does no
 | 3.9 | **the attachment boundary is kind-aware** (⟳ review r1, R1-CX-H3: `subject_pages` drops `PR` keys, so only a DIRECT input can reach a kind-blind `attach_explainers`) | rows 7 and 9; `attach_explainers(rows, {("backlog","7"): [("a.html","A")], ("PR","7"): [("d.html","D")], ("concept",""): [("e.html","E")]})` | row 7's `explained` is exactly `[("a.html","A")]`; row 9's is `[]`; the returned list is empty (an entry of another kind is neither attached nor reported) |
 | 3.10 | the rule rides with the element | 3.2's rows built | the whole page holds the `.explained` CSS rule once, and 3.1's page holds none |
 
+- [ ] **Step 0: Capture the baseline BEFORE `gen-backlog-page.py` is edited** (⟳ review r2, R2-CX-M1). With
+  `git diff --quiet -- scripts/gen-backlog-page.py` exiting 0, run from the worktree's top directory:
+  `python3 -c 'import importlib.util as u,pathlib; s=u.spec_from_file_location("g","scripts/gen-backlog-page.py"); m=u.module_from_spec(s); s.loader.exec_module(m); pathlib.Path("scripts/fixtures/gen-backlog-page.no-subject.golden.html").write_text(m.build(m.parse(m.SAMPLE.splitlines()),"sha","2026-01-01 00:00","stamp"), encoding="utf-8")'`.
+  Run it a second time into a scratch path and `cmp` the two (measured 2026-12-12 at `bf0be7152`: identical,
+  53,932 bytes, no `explained` substring — `SAMPLE`'s rows carry no history, so no clock reaches the page). Commit
+  the golden alone: `Backlog page: golden of the page with no subject page (backlog #475)`. A later change that
+  alters this page ON PURPOSE regenerates the golden with this command in the same commit.
 - [ ] **Step 1: Write the failing cases** 3.1–3.10 (helper `case(name, fn)`). Run `python3
-  scripts/gen-backlog-page.py --self-test`. Expected: FAIL on 3.2–3.10; 3.1 passes before and after.
+  scripts/gen-backlog-page.py --self-test`. Expected: FAIL on 3.1–3.10; 3.1 fails ONLY on the missing name
+  `attach_explainers` (its golden is this very code's output), and passes after Step 2.
 - [ ] **Step 2: Implement.** **Step 3: Run** the suite, then `python3 scripts/check-page-links.py --self-test`
   and `python3 scripts/check-page-links.py --sources`. Expected: PASS.
 - [ ] **Step 4: Add 4 mutations:** `attach_explainers` attaches every entry whose NUMBER matches, whatever its
@@ -417,10 +443,14 @@ freshly built page; or a page whose subject is `PR #N` or `concept` is linked an
   `attach_explainers`), `scripts/mutations/gen-goals-page.json`, `scripts/mutations/expected_mutations.py`
 - Modify: `scripts/regen-pages.py` — NOT its tables. Only if its suite's case *every path in
   `PAGE_SOURCES["goals"]` occurs in `gen-goals-page.py`* needs no change (it does not: no source is added)
+- Create: `scripts/fixtures/gen-goals-page.no-subject.golden.html` (Step 0, from the PRE-change script; ⟳ review
+  r2, R2-CX-M1)
 
 **Interfaces:**
-- Consumes: `subject_pages`, `explained_html` (Task 1); `collect`, `render_goal`, `render_cards`.
-- Produces: `EXPLAINERS = DOCS / "explainers"`;
+- Consumes: `subject_pages`, `explained_html` (Task 1); `collect`, `render_goal`, `render_cards`, `build`.
+- Produces: `GOLDEN_RECORDS: list[dict]` — Step 0 only: the suite's `_busy` record literal lifted to module level
+  unchanged, so the baseline and case 4.1 build from ONE input (the suite's `_busy` may become `GOLDEN_RECORDS[0]`);
+  `EXPLAINERS = DOCS / "explainers"`;
   `attach_explainers(records: list[dict], found: dict) -> list[str]` — sets `a["explained"]` on every record
   from `found`'s `("node", slug)` entries; returns one sentence per entry whose slug has no record. PURE.
   `render_goal` draws `explained_html(a.get("explained") or [])`: in a full card as its own element after the
@@ -434,7 +464,7 @@ one record lists it under `was`).
 
 | # | Behaviour | Trigger | Expected |
 |---|---|---|---|
-| 4.1 | no subject page, no change — the WHOLE page | the suite's records; `found` empty | `render_cards` equals today's, byte for byte; AND the whole `build` output over `attach_explainers(records, {})`'s records equals `build` over the same records never attached, byte for byte at a fixed stamp, and holds no `explained` substring |
+| 4.1 | no subject page, no change — the WHOLE page | `records = copy.deepcopy(GOLDEN_RECORDS)`; `attach_explainers(records, {})`; then `build(records, "abc1234", "2026-02-02", "generated 2026-02-02 10:00")` | the output equals the text of `scripts/fixtures/gen-goals-page.no-subject.golden.html` (Step 0, the PRE-change script at the same inputs), byte for byte, and holds no `explained` substring. RED: any byte the change adds to a page with no subject page — the rule emitted unconditionally, a wrapper or CSS change — makes it differ from the golden (⟳ review r2, R2-CX-M1) |
 | 4.2 | a node's card links its page, at two inputs | nodes `alpha` and `beta`; pages C→alpha, K→beta, L→beta | the element with `id` `node_id("alpha")` holds C only; `beta`'s holds K and L |
 | 4.3 | a bare node links too, and stays bare (Decision 8) | `alpha` bare — no document, ADR, request, `done:` or `was:` — with page C→alpha | its one-line card holds the link to `/c.html`; its class is still `goal bare`; `is_bare` for `alpha` is still True and the page's bare count is unchanged |
 | 4.4 | **`PR` and `concept` pages draw nothing; a backlog page draws nothing here** | Task 3's four-file fixture directory | the page holds `/c.html` once, inside `alpha`'s card, and none of `/a.html`, `/d.html`, `/e.html` |
@@ -443,23 +473,39 @@ one record lists it under `was`).
 | 4.7 | no count is drawn | 4.2's page | the `.explained` element holds no digit outside a title |
 | 4.8 | **the attachment boundary is kind-aware** (the direct input, as 3.9; the reader would drop a `PR` key) | nodes `alpha` and `beta`; `attach_explainers(records, {("node","alpha"): [("c.html","C")], ("PR","beta"): [("d.html","D")], ("backlog","alpha"): [("a.html","A")]})` | `alpha`'s `explained` is exactly `[("c.html","C")]`; `beta`'s is `[]`; the returned list is empty |
 
+- [ ] **Step 0: Capture the baseline BEFORE the generator's behaviour is edited** (⟳ review r2, R2-CX-M1). The one
+  edit allowed first: lift the suite's `_busy` record literal, unchanged, to a module-level `GOLDEN_RECORDS =
+  [<that literal>]`. Then, from the worktree's top directory:
+  `python3 -c 'import importlib.util as u,pathlib; s=u.spec_from_file_location("g","scripts/gen-goals-page.py"); m=u.module_from_spec(s); s.loader.exec_module(m); pathlib.Path("scripts/fixtures/gen-goals-page.no-subject.golden.html").write_text(m.build(m.GOLDEN_RECORDS,"abc1234","2026-02-02","generated 2026-02-02 10:00"), encoding="utf-8")'`.
+  Run it a second time into a scratch path and `cmp` the two (measured 2026-12-12 at `bf0be7152` with the literal
+  inline: identical, 16,374 bytes, no `explained` substring). Run `python3 scripts/gen-goals-page.py --self-test`
+  (PASS: the lift changed no behaviour). Commit the constant and the golden alone: `Goals page: golden of the page
+  with no subject page (backlog #475)`. A later change that alters this page ON PURPOSE regenerates the golden with
+  this command in the same commit.
 - [ ] **Step 1: Write the failing cases** 4.1–4.8 (helper `eq(label, got, want)`). Run `python3
-  scripts/gen-goals-page.py --self-test`. Expected: FAIL on 4.2–4.8; 4.1 passes before and after.
+  scripts/gen-goals-page.py --self-test`. Expected: FAIL on 4.1–4.8; 4.1 fails ONLY on the missing name
+  `attach_explainers` (its golden is this very code's output), and passes after Step 2.
 - [ ] **Step 2: Implement.** **Step 3: Run** the suite, `python3 scripts/regen-pages.py --self-test`, `python3
-  scripts/check-page-links.py --self-test`. Then the real-page check, run AFTER S2's code is on the branch and
-  against HEAD (⟳ review r1, R1-CX-H1: `regen-pages.py --all` would build master's code and prove nothing). With a
-  clean tree (`git status --porcelain` prints nothing) and `T=$(mktemp -d)`: build HEAD's two pages from the
-  worktree — `python3 scripts/gen-backlog-page.py --out "$T/after/backlog-table.html"` and `python3
-  scripts/gen-goals-page.py --out "$T/after/goals.html"`; build the fork point's from a detached temporary
-  worktree — `git worktree add --detach "$T/base" "$(git merge-base HEAD origin/master)"`, the same two commands
-  run there with `--out "$T/before/…"`, then `git worktree remove "$T/base"`. Confirm each `after` page equals its
-  `before` page but for the build stamp and the sha (no subject page exists yet). Never read or write
-  `~/explainers` here.
+  scripts/check-page-links.py --self-test`. Expected: PASS. (The real-page check is Step 6, after the commit: ⟳
+  review r2, R2-CX-H1.)
 - [ ] **Step 4: Add 5 mutations:** the bare shape draws nothing (4.3); every kind attached by key (4.8 — 4.4 cannot
   reach it, the reader having dropped the `PR` key); a `was` slug matched silently (4.5); the unplaced sentence
   dropped (4.5); the `.explained` rule emitted unconditionally (4.1). Pin `gen-goals-page.py` at **47**; sweep
   `--only scripts/gen-goals-page.py`; anchor resolve.
 - [ ] **Step 5: Commit:** `Goals page: a node links to the pages that explain it (backlog #475)`.
+- [ ] **Step 6: The real-page check of S2, against COMMITTED code** (⟳ review r1, R1-CX-H1: `regen-pages.py --all`
+  would build master's code and prove nothing; ⟳ review r2, R2-CX-H1: it runs after the commits, never before).
+  Run it once BOTH Task 3's Step 5 and Task 4's Step 5 commits are on `subject-s2-backlinks` — when the two tasks
+  ran in parallel, the coordinator runs it after landing the second. Preconditions, each checked: `git status
+  --porcelain` prints nothing (so the worktree IS HEAD), and `git log --format=%s origin/master..HEAD` lists both
+  commit subjects. Then `T=$(mktemp -d)`; `mkdir -p "$T/after" "$T/before"`; build HEAD's two pages from the
+  worktree — `python3 scripts/gen-backlog-page.py --out "$T/after/backlog-table.html"` and `python3
+  scripts/gen-goals-page.py --out "$T/after/goals.html"`; build the fork point's from a detached temporary
+  worktree — `git worktree add --detach "$T/base" "$(git merge-base HEAD origin/master)"`, the same two commands
+  run from `"$T/base"` with `--out "$T/before/…"`, then `git worktree remove "$T/base"`. Confirm each `after` page
+  equals its `before` page but for the build stamp and the sha (no subject page exists yet). Never read or write
+  `~/explainers` here. **A correction** is a further commit on the branch (`git commit -F -`, explicit paths),
+  after which this step re-runs from its preconditions; the check passes only on a run with a clean tree.
 
 **FAILS IF:** a page whose subject is `node:<slug>`, in `docs/explainers/`, has no link inside that node's card
 on a freshly built `/goals`; or a `PR`, `concept` or backlog subject is linked on it.
@@ -522,33 +568,39 @@ fragments into its `blobs` would make them pages for those rules. Rule 5.5 reads
 | 5.11 | the element is found where the generators put it | Task 3's and Task 4's real output for one page each, read by this rule | the link IS found (a renamed class would make 5.6 unable to fail) |
 | 5.12 | no `--built` is said, not passed | run without it | the last line adds *whether each row or node subject is linked back* to NOT CHECKED |
 | 5.13 | an unreadable owner is CANNOT RUN | `docs/backlog.md` missing; the node tree unreadable | exit 2, *treat this as NOT RUN* |
-| 5.14 | the real repository passes | this repository at the task's commit, without `--built`, and with `--built "$T"` holding pages built from HEAD (Step 3) | exit 0 |
+| 5.14 | the real repository passes | this repository at the task's commit, without `--built`, and with `--built "$T"` holding pages built from HEAD — run as Step 6, AFTER Step 5's commit (⟳ review r2, R2-CX-H1) | exit 0 |
 | 5.15 | a fragment is still not a page (the fork-point path is unchanged) | a fixture branch that adds `n.html` (typed topic, `concept`) and its `n.fragment.html` since the fork, and is otherwise clean | no "undeclared new page" or legacy-list problem names `n.fragment.html`; 5.5 compares the two and finds them agreeing |
 
 - [ ] **Step 1: Write the failing cases** 5.1–5.13 and 5.15 over the suite's fixture repository (`fixture_git`),
   one negative per property (helper `case(name, got, want)`). Run `python3 scripts/check-page-types.py
   --self-test`. Expected: FAIL.
-- [ ] **Step 2: Implement.** **Step 3: Run** the suite; then on the real repository, from the worktree with a clean
-  tree (`git status --porcelain` prints nothing, so the working tree IS HEAD): `python3 scripts/check-page-types.py
-  --base origin/master`; then build the generated pages FROM HEAD into a temporary directory and point `--built`
-  at it — never `~/explainers`, and never `regen-pages.py`, which builds master's code and pages (⟳ review r1,
-  R1-CX-H1 = R1-CL-A1). `T=$(mktemp -d)`; `python3 scripts/gen-backlog-page.py --out "$T/backlog-table.html"`;
-  `python3 scripts/gen-goals-page.py --out "$T/goals.html"`; `python3 scripts/gen-features-page.py --out
-  "$T/features.html"`; `python3 scripts/goal-tree.py --page --out "$T/goal-tree.html"` (the two home pages are what
-  this rule reads; the other two are built because `built_pages` refuses a `--built` directory missing any
-  generated type); then `python3 scripts/check-page-types.py --base origin/master --built "$T"`. Expected: exit 0
-  both (5.14). The task adds this recipe as the docstring's `--built` usage line.
+- [ ] **Step 2: Implement**, including Step 6's recipe as the docstring's `--built` usage line. **Step 3: Run**
+  the suite. Expected: PASS. (The real-repository check is Step 6, after the commit: ⟳ review r2, R2-CX-H1 — the
+  gate reads declarations from git's `HEAD`, so before the commit it would test the PREVIOUS commit.)
 - [ ] **Step 4: One mutation per property that can fail** (5.1, 5.3, 5.4, 5.5, 5.6, 5.8, 5.9, 5.10, 5.12, 5.13,
   5.15 — the last: `fragment_texts`' result merged into the HEAD pages: 11 entries). Pin `check-page-types.py` at
   **81**; update the docstring's case count; run `python3
   scripts/check-selftest-counts.py`; sweep `--only scripts/check-page-types.py`; anchor resolve.
 - [ ] **Step 5: Commit:** `Page-type gate: a topic page declares its subject, and its home page links back (backlog #475)`.
+- [ ] **Step 6: The real repository, at that commit** (5.14). Preconditions, each checked: `git status
+  --porcelain` prints nothing (so the working tree IS HEAD), and `git log -1 --format=%s` is Step 5's subject or a
+  correction made under this step. Run `python3 scripts/check-page-types.py --base origin/master`; then build the
+  generated pages FROM HEAD into a temporary directory and point `--built` at it — never `~/explainers`, and never
+  `regen-pages.py`, which builds master's code and pages (⟳ review r1, R1-CX-H1 = R1-CL-A1). `T=$(mktemp -d)`;
+  `python3 scripts/gen-backlog-page.py --out "$T/backlog-table.html"`; `python3 scripts/gen-goals-page.py --out
+  "$T/goals.html"`; `python3 scripts/gen-features-page.py --out "$T/features.html"`; `python3 scripts/goal-tree.py
+  --page --out "$T/goal-tree.html"` (the two home pages are what this rule reads; the other two are built because
+  `built_pages` refuses a `--built` directory missing any generated type); then `python3
+  scripts/check-page-types.py --base origin/master --built "$T"`. Expected: exit 0 both. **A correction** is a
+  further commit (`git commit -F -`, explicit paths; a code change re-runs Step 3 and, if a manifested line moved,
+  Step 4's sweep and anchor resolve before it), after which this step re-runs from its preconditions with a fresh
+  `$T`; the check passes only on a run with a clean tree.
 
 **FAILS IF:** the row's FAILS IF, both parts — (a) a tracked topic page with no `subject` meta is green; (b) with
 `--built`, a row or node subject whose built home page does not link the page is green.
 
 **BOUND.** CI runs this gate without `--built` (it builds no pages), so part (b) on the REAL pages is checked
-where the pages are built: locally from HEAD (Step 3's recipe), and in each generator's suite on fixtures (3.4,
+where the pages are built: locally from HEAD (Step 6's recipe), and in each generator's suite on fixtures (3.4,
 3.9, 4.4, 4.8), which CI does run. Lagging observation: a MERGED topic page about a row whose card shows no link
 after a rebuild (Decision 5).
 
@@ -575,7 +627,7 @@ after a rebuild (Decision 5).
 - [ ] **Step 4: Commit:** `Backlog #475 closed: explainer subjects declared, gated and linked back`.
 
 **FAILS IF:** backlog #475's row is closed while `python3 scripts/check-page-types.py --base origin/master
---built "$T"`, `$T` holding the generated pages built from the closing commit by Task 5 Step 3's recipe, is not
+--built "$T"`, `$T` holding the generated pages built from the closing commit by Task 5 Step 6's recipe, is not
 exit 0; or spec §3 still says *not built* for it; or row 475's *Touches* cell still names
 `scripts/explainer-serve.py`.
 
