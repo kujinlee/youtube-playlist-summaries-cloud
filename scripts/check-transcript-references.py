@@ -2,7 +2,7 @@
 """Did the turn just completed show the reader a bare `#N`?
 
     python3 scripts/check-transcript-references.py --decide   # reads a Stop-hook payload on stdin
-    python3 scripts/check-transcript-references.py --self-test # 26 cases
+    python3 scripts/check-transcript-references.py --self-test # 28 cases
 
 WHY THIS EXISTS (owner's decision, 2026-10-20)
 ----------------------------------------------
@@ -117,8 +117,8 @@ def bare_references(text: str) -> list[tuple[str, str]]:
     crn = _owner("check-reference-namespace")
     out: list[tuple[str, str]] = []
     for line in text.split("\n"):
-        for m in crn.BARE.finditer(line):
-            before = line[max(0, m.start() - 40):m.start()]
+        for m, head in crn.keys(line):  # backlog #943: every key of a slash list; its qualifier stands before its head
+            before = line[max(0, head - 40):head]
             if crn.QUALIFIER.search(before.lower()):
                 continue
             if line[:m.start()].count("`") % 2 == 1:      # a quotation, not a reference
@@ -248,6 +248,14 @@ def _self_test_body() -> int:
          bare_references("this is deliverable #2 work"), [])
     case("several on one line are each reported",
          len(bare_references("answers #321, #323 and #325")), 3)
+    case("backlog #943: every key of a slash-joined list is read, and a qualifier before the list covers each",
+         ([t for t, _ in bare_references("answers #321/#323")], bare_references("answers backlog #321/#323/#325")),
+         (["#321", "#323"], []))
+    case("backlog #943 r1: a URL fragment list reads nothing; a four-digit head is a key and its qualifier covers the list",
+         ([t for t, _ in bare_references("see https://example.com/#12/#13 and docs/#12/#13")],
+          [t for t, _ in bare_references("see #1000/#1001")], bare_references("see backlog #1000/#1001"),
+          bare_references("x#1234/#5 v1#1234/#5 ##1234/#5")),
+         ([], ["#1000", "#1001"], [], []))
     case("the finding carries the LINE, so the reader can see the context",
          bare_references("answers #321 now")[0][1], "answers #321 now")
 

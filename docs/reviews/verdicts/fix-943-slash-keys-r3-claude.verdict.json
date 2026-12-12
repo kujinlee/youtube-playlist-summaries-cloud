@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/backlog.md": "100644 ca0a9cff34f2008b33304ea82f297830fa375378",
+    "docs/reviews/claude/fix-943-slash-keys-r3-claude.md": "100644 18975b6c14f814cfdd3efa89750ca052a3b5ee81",
+    "scripts/check-reference-namespace.py": "100755 a32e863eb1b327e932dfa66dbd8cac77f4e16686"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "2a4ac3bfbc206d38c9216b662f6a45fd96567069",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 7705 chars, names 2a4ac3bfbc20",
+  "refused": false,
+  "review": "fix-943-slash-keys-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-943-slash-keys",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}
