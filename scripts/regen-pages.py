@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 149 cases
+    python3 scripts/regen-pages.py --self-test             # 150 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -978,7 +978,25 @@ def _self_test_cases() -> int:
           and (_mk / "a.html.regen-failed").read_text().startswith("exit 1: boom last line"),
           (_mk / "b.html.regen-failed").exists(), _said_mk),
          (True, False, ["⚠  FAILED banner raised on: a (it stays until the page rebuilds)"]))
-    _mk2 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+
+    # ⛔ fix-493 post-review fold (check-fixture-variation): `since_ns` is PASSED THROUGH to `mark_failed`, driven at
+    # TWO distinct dates in one case, so a mark_pages that drops or hard-codes it cannot pass. A fresh marker is dated
+    # to `since_ns`; an OLDER existing marker is raised to it and rewritten; a NEWER one keeps its date and its note
+    # (r2 Codex H1: a back-dated write never lowers a later failure's marker).
+    def _dated_marks(since):
+        d = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-since-"))
+        (d / "older.html.regen-failed").write_text("exit 1: older\n")
+        os.utime(d / "older.html.regen-failed", ns=(since - 10**9, since - 10**9))
+        (d / "newer.html.regen-failed").write_text("exit 1: newer\n")
+        os.utime(d / "newer.html.regen-failed", ns=(since + 10**9, since + 10**9))
+        mark_pages([{"page": n, "rc": 1, "tail": "late"} for n in ("fresh", "older", "newer")], d, since_ns=since)
+        return {n: ((d / f"{n}.html.regen-failed").stat().st_mtime_ns - since,
+                    (d / f"{n}.html.regen-failed").read_text()) for n in ("fresh", "older", "newer")}
+    _since_want = {"fresh": (0, "exit 1: late\n"), "older": (0, "exit 1: late\n"), "newer": (10**9, "exit 1: newer\n")}
+    case("⛔ fix-493 fold: mark_pages dates each marker to the `since_ns` it is given (two distinct dates) — a fresh "
+         "or older marker is set to it, a NEWER one keeps its date and note",
+         [_dated_marks(1_600_000_000 * 10**9), _dated_marks(1_700_000_000 * 10**9)], [_since_want, _since_want])
+    _mk2 =pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
     drive(["--hook"], json.dumps(bash("gh pr merge 9")), served=_mk2)
     _failed_after = sorted(p.name for p in _mk2.iterdir())
     drive(["--hook"], json.dumps(bash("gh pr merge 9")), run=lambda s, t, w: (0, ""), served=_mk2)
