@@ -8,8 +8,8 @@ halves:
   claude: gap
   codex: ran
 findings:
-  - CX2-M1
-  - CX2-L1
+  - {id: CX2-M1, severity: Medium, aim: deliverable, fix_induced: false, component: held-open-bound, disposition: declined}
+  - {id: CX2-L1, severity: Low, aim: deliverable, fix_induced: false, component: hook-band-case, disposition: declined}
 ```
 
 REVIEW GAP: claude — alternation (rounds 2+ run one half; round 1 ran both).

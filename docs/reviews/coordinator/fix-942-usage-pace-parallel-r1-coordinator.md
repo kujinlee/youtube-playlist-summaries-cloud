@@ -8,12 +8,12 @@ halves:
   claude: ran
   codex: ran
 findings:
-  - CX1-M1
-  - CX1-L1
-  - CL1-M1
-  - CL1-L1
-  - CL1-L2
-  - CL1-L3
+  - {id: CX1-M1, severity: Medium, aim: deliverable, fix_induced: false, component: held-open-bound, disposition: fixed}
+  - {id: CX1-L1, severity: Low, aim: deliverable, fix_induced: false, component: held-open-mutation, disposition: fixed}
+  - {id: CL1-M1, severity: Medium, aim: deliverable, fix_induced: false, component: held-open-bound, disposition: fixed}
+  - {id: CL1-L1, severity: Low, aim: deliverable, fix_induced: false, component: held-open-mutation, disposition: fixed}
+  - {id: CL1-L2, severity: Low, aim: deliverable, fix_induced: false, component: figures-prose, disposition: fixed}
+  - {id: CL1-L3, severity: Low, aim: deliverable, fix_induced: false, component: held-open-bound, disposition: fixed}
 ```
 
 **Subject:** `6493004c3`. Reviews: `docs/reviews/codex/fix-942-usage-pace-parallel-r1-codex.md`,
