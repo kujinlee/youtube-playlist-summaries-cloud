@@ -7,7 +7,13 @@ subject: fix-941-fixture-exempt
 halves:
   claude: ran
   codex: ran
-findings: [CX1-M1, CX1-L1, CL1-L1, CL1-L2, CL1-L3, CL1-L4]
+findings:
+  - {id: CX1-M1, severity: Medium, aim: deliverable, fix_induced: false, component: write-scan, disposition: fixed}
+  - {id: CX1-L1, severity: Low, aim: deliverable, fix_induced: false, component: write-scan, disposition: fixed}
+  - {id: CL1-L1, severity: Low, aim: deliverable, fix_induced: false, component: write-scan, disposition: fixed}
+  - {id: CL1-L2, severity: Low, aim: deliverable, fix_induced: false, component: write-scan, disposition: fixed}
+  - {id: CL1-L3, severity: Low, aim: deliverable, fix_induced: false, component: refusal-message, disposition: fixed}
+  - {id: CL1-L4, severity: Low, aim: deliverable, fix_induced: false, component: mutation-manifest, disposition: fixed}
 ```
 
 **Subject:** `2de232fc5`. Reviews: `docs/reviews/codex/fix-941-fixture-exempt-r1-codex.md`,
