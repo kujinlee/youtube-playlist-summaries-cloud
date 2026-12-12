@@ -1279,8 +1279,8 @@
       ]
     ],
     "expect": [
-      "run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 1.5 s and DENIES at 98.5% (r4 X1)",
-      "run-hook: a prompt whose stdin writer stays OPEN exits within the deadline + 1.5 s and still says CANNOT RUN on an absent cache (r4 X1)"
+      "run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 0.5 s over its closed-stdin start-up and DENIES at 98.5% (r4 X1)",
+      "run-hook: a prompt whose stdin writer stays OPEN exits within the deadline + 0.5 s over its closed-stdin start-up and still says CANNOT RUN on an absent cache (r4 X1)"
     ]
   },
   {
@@ -1293,7 +1293,7 @@
       ]
     ],
     "expect": [
-      "run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 1.5 s and DENIES at 98.5% (r4 X1)",
+      "run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 0.5 s over its closed-stdin start-up and DENIES at 98.5% (r4 X1)",
       "read_payload: a writer that stays open is None, within its deadline"
     ]
   },
@@ -1307,7 +1307,7 @@
       ]
     ],
     "expect": [
-      "run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 1.5 s and DENIES at 98.5% (r4 X1)"
+      "run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 0.5 s over its closed-stdin start-up and DENIES at 98.5% (r4 X1)"
     ]
   },
   {
@@ -1320,7 +1320,7 @@
       ]
     ],
     "expect": [
-      "run-hook: a prompt whose stdin writer stays OPEN exits within the deadline + 1.5 s and still says CANNOT RUN on an absent cache (r4 X1)"
+      "run-hook: a prompt whose stdin writer stays OPEN exits within the deadline + 0.5 s over its closed-stdin start-up and still says CANNOT RUN on an absent cache (r4 X1)"
     ]
   },
   {
@@ -2963,6 +2963,19 @@
     ],
     "expect": [
       "⭐ backlog #942: …and still attaches it when the hook evaluates 300 s after the reading was stamped"
+    ]
+  },
+  {
+    "name": "backlog #942 r1: the hook waits 2.2 s on an open stdin, over twice its 1 s read deadline (red on master; the r1 bound let it through)",
+    "file": "scripts/check-usage-pace.py",
+    "edits": [
+      [
+        "def read_payload(limit: int = PAYLOAD_MAX_BYTES, deadline: float = READ_DEADLINE_S) -> str | None:",
+        "def read_payload(limit: int = PAYLOAD_MAX_BYTES, deadline: float = 2.2) -> str | None:"
+      ]
+    ],
+    "expect": [
+      "run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 0.5 s over its closed-stdin start-up and DENIES at 98.5% (r4 X1)"
     ]
   }
 ]

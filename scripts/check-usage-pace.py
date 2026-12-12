@@ -2956,9 +2956,17 @@ def _self_test_body() -> int:
             #
             # ⛔ THE MARGIN IS OVER THE HOOK'S OWN START-UP, MEASURED UNDER THE SAME LOAD (backlog #942). A hook's start
             # (bash, a git read of master's guard, a cold compile of this file from the blob) took 0.5 s idle, so the
-            # held-open run measured 1.41 s against a fixed 2.5 s; with 8 suites beside 48 busy loops on 12 cores it
-            # measured 2.76–3.02 s and the case went red 8 times in 8 — the same red `check-selftest-counts.py`'s
-            # parallel run showed. So each case first times the SAME hook with stdin CLOSED and bounds the difference.
+            # held-open run measured 1.41 s against a fixed 2.5 s; with 8 suites beside 48 busy loops on 12 cores the
+            # two held-open runs measured 2.38–3.02 s and these cases went red 8 times in 8 — the same red
+            # `check-selftest-counts.py`'s parallel run showed. So each case first times the SAME hook with stdin
+            # CLOSED and bounds the difference. Both clocks start BEFORE the spawn (r1 CL1-L3).
+            #
+            # ⛔ THE MARGIN IS 0.5 s, NOT master's 1.5 s (r1 CL1-M1). Master's 1.5 s also had to cover the 0.5 s start-up;
+            # keeping 1.5 s over a start-up already subtracted let a hook that waits 2.2 s on its 1 s deadline pass.
+            # MEASURED 12-11 (difference held − closed): idle 0.96–1.19 s; under the load above, plus the machine's
+            # own (load average 190–280), 0.43–1.40 s in 24 runs, 0 red. A 2.2 s read deadline: idle 2.20–2.21 s, red
+            # on both cases; under load the wake case 1.79–2.31 s (red 8 of 8) but the prompt case 1.13–1.84 s (red 3
+            # of 8) — under heavy load the two distributions overlap, so only the WAKE case is the mutation's witness.
             # A held reader still reaches the 10 s kill (rc "alive past 10 s"), so every r4 X1 mutant stays red.
             def startup(name: str, weekly: float | None, payload: str) -> float:
                 """Seconds the shipped hook takes with `payload` and stdin CLOSED: its start-up cost under today's load."""
@@ -2968,10 +2976,11 @@ def _self_test_body() -> int:
 
             def held_open(name: str, weekly: float | None, payload: str) -> tuple[object, float, str]:
                 """The shipped hook with `payload` written and its stdin writer left OPEN: (rc, seconds, stdout)."""
+                env = hook_env(weekly)
+                t0 = time.monotonic()  # BEFORE the spawn, as `startup` does: both clocks include fork/exec (r1 CL1-L3)
                 p = subprocess.Popen(["bash", os.path.join(wt, ".claude", "hooks", "run-hook.sh"), name], cwd=wt,
-                                     env=hook_env(weekly), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, start_new_session=True)
-                t0 = time.monotonic()
                 try:
                     assert p.stdin is not None and p.stdout is not None
                     p.stdin.write(payload.encode())
@@ -2991,17 +3000,19 @@ def _self_test_body() -> int:
                         if f is not None:
                             f.close()
 
+            HELD_MARGIN_S = 0.5
             _wake_in = json.dumps({"tool_input": {"to": "worker", "message": "run echo awake"}})
             base_h = startup("usage-pace-wake.sh", 98.5, _wake_in)
             rc_h, took_h, out_h = held_open("usage-pace-wake.sh", 98.5, _wake_in)
-            check("run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 1.5 s and DENIES at "
-                  "98.5% (r4 X1)", (rc_h, took_h - base_h < READ_DEADLINE_S + 1.5, decision(out_h)), (0, True, "deny"))
+            check("run-hook: a wake whose stdin writer stays OPEN exits within the deadline + 0.5 s over its closed-stdin "
+                  "start-up and DENIES at 98.5% (r4 X1)",
+                  (rc_h, took_h - base_h < READ_DEADLINE_S + HELD_MARGIN_S, decision(out_h)), (0, True, "deny"))
             base_h = startup("usage-pace-prompt.sh", None, sess("s-held-base"))
             fresh()
             rc_h, took_h, out_h = held_open("usage-pace-prompt.sh", None, sess("s-held"))
-            check("run-hook: a prompt whose stdin writer stays OPEN exits within the deadline + 1.5 s and still says "
-                  "CANNOT RUN on an absent cache (r4 X1)",
-                  (rc_h, took_h - base_h < READ_DEADLINE_S + 1.5, "CANNOT RUN" in out_h), (0, True, True))
+            check("run-hook: a prompt whose stdin writer stays OPEN exits within the deadline + 0.5 s over its "
+                  "closed-stdin start-up and still says CANNOT RUN on an absent cache (r4 X1)",
+                  (rc_h, took_h - base_h < READ_DEADLINE_S + HELD_MARGIN_S, "CANNOT RUN" in out_h), (0, True, True))
 
             def on_stdin(data: bytes, close: bool, read: object) -> tuple[object, float]:
                 """read_payload over a pipe put on fd 0; the writer is left OPEN unless `close`."""
