@@ -1607,8 +1607,8 @@
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "if name.endswith(\".fragment.html\") or name in generated or path.is_dir():",
-    "if name.endswith(\".fragment.html\") or path.is_dir():"
+    "if name.endswith(\".fragment.html\") or name in generated:\n",
+    "if name.endswith(\".fragment.html\"):\n"
    ]
   ],
   "expect": [
@@ -1620,7 +1620,7 @@
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    " or name in generated or path.is_dir():\n",
+    " or name in generated:\n",
     " or name in generated or not path.is_file():\n"
    ]
   ],
@@ -1652,6 +1652,19 @@
   ],
   "expect": [
    "1.16: subject_pages: a page that cannot be read (a dangling symlink) is one note naming it and saying it could not be read; a directory is skipped; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 r2 (R2-CX-M1): the regular-file check dropped, so a FIFO is opened (and blocks)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            if not stat.S_ISREG(mode):\n",
+    "            if False:\n"
+   ]
+  ],
+  "expect": [
+   "1.17: subject_pages: a FIFO named *.html returns promptly (bounded, never a hang) with one note naming it as not a regular file; it is never opened; the readable pages still listed"
   ]
  },
  {

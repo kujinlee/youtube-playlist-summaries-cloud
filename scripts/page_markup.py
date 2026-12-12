@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 307 cases
+    python3 scripts/page_markup.py --self-test  # 308 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -75,6 +75,7 @@ import functools
 import html as _html
 import pathlib
 import re
+import stat
 import string
 import sys
 from html.parser import HTMLParser
@@ -1025,7 +1026,7 @@ def explained_html(pages) -> str:
 def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[tuple[str, str]]], list[str]]:
     """IO. Which explain pages in `directory` declare which subject: `{(kind, key): [(page name, title), …]}` for
     the kinds in `SUBJECT_HOME` only, each list sorted by page name, and one NOTE per page that could not be read
-    as declared — unreadable, not UTF-8, a refused `subject` or `page-type`, or a `subject` on a page that is not a
+    as declared — unreadable, not a regular file (never opened), not UTF-8, a refused `subject` or `page-type`, or a `subject` on a page that is not a
     `topic` (only a topic page declares one). Reads every `*.html` directly in `directory` except a
     `*.fragment.html` and a GENERATED page, which is skipped BY NAME before it is opened (`<t>.html` for each
     generated type: no explainer, and several MB). A directory that does not exist is `({}, [])`."""
@@ -1036,11 +1037,20 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[t
     notes: list[str] = []
     for path in sorted(directory.glob("*.html")):
         name = path.name
-        # ⟳ r1 (R1-CL-L2/R1-CX-L1): skip only a DIRECTORY. `not is_file()` also skipped a dangling symlink, in
-        # silence; now it reaches the read below and becomes an "could not be read" note naming it.
-        if name.endswith(".fragment.html") or name in generated or path.is_dir():
+        if name.endswith(".fragment.html") or name in generated:
             continue
+        # ⟳ r2 (R2-CX-M1): `stat()` (following links) BEFORE any open. r1 skipped only a directory, so a FIFO named
+        # `*.html` was opened and `read_bytes()` blocked forever. A dangling link or a stat error raises OSError and
+        # becomes the "could not be read" note; a directory is skipped; any other non-regular file (FIFO, socket,
+        # device) is a note naming it and is NEVER opened; only a regular file is read.
         try:
+            mode = path.stat().st_mode
+            if stat.S_ISDIR(mode):
+                continue
+            if not stat.S_ISREG(mode):
+                notes.append(f"{name}: is not a regular file (a FIFO, socket or device), so it is not opened and "
+                             f"its subject is unknown")
+                continue
             text = path.read_bytes().decode("utf-8")
         except OSError as exc:
             notes.append(f"{name}: could not be read ({exc}), so its subject is unknown")
@@ -2021,6 +2031,31 @@ def _subject_cases(case, head: str) -> None:
          (_made16, _shape16 and [(n.split(":", 1)[0], "could not be read" in n) for n in _got16[1]],
           _shape16 and _got16[0] == _want12[0]),
          ((None, None), [("k.html", True)], True))
+    # ⟳ r2 (R2-CX-M1): a FIFO named `*.html` is a note naming it and is NEVER opened. The read runs in a daemon thread
+    # joined with a timeout, so a regression that opens the FIFO (no writer: the open blocks forever) turns this case
+    # RED instead of hanging the suite; a reader left blocked is released by a non-blocking writer open + close.
+    import os
+    import threading
+    _d17 = _dir(_base)
+    _made17 = _try(lambda: os.mkfifo(_d17 / "p.html"))
+    _box17: list = []
+    _t17 = threading.Thread(target=lambda: _box17.append(_try(lambda: subject_pages(_d17))), daemon=True)
+    _t17.start()
+    _t17.join(5)
+    _hung17 = _t17.is_alive()
+    if _hung17:
+        try:
+            os.close(os.open(_d17 / "p.html", os.O_WRONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+        _t17.join(5)
+    _got17 = _box17[0] if _box17 and not _hung17 else None
+    _shape17 = isinstance(_got17, tuple) and len(_got17) == 2 and isinstance(_got17[1], list)
+    case("1.17: subject_pages: a FIFO named *.html returns promptly (bounded, never a hang) with one note naming it "
+         "as not a regular file; it is never opened; the readable pages still listed",
+         (_made17, _hung17, _shape17 and [(n.split(":", 1)[0], "not a regular file" in n) for n in _got17[1]],
+          _shape17 and _got17[0] == _want12[0]),
+         (None, False, [("p.html", True)], True))
     case("1.12: page_title folds white space and is empty with no title",
          (_try(lambda: page_title(_page("  a \n b ", ""))), _try(lambda: page_title("<p>no title</p>"))), ("a b", ""))
     import shutil

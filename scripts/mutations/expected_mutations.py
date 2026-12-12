@@ -740,7 +740,10 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-12, backlog #475 S1 review r1 fold: 131 -> 135. A dangling symlink skipped in silence again; the
     # OSError arm removed; an unreadable page skipped with no note; the subject trimmed with `.strip()` (+4). The
     # generated-name entry re-anchored onto the rewritten skip line, same intent.
-    "scripts/page_markup.py": 135,
+    # ⟳ 2026-12-12, backlog #475 S1 review r2 fold (R2-CX-M1): 135 -> 136. The regular-file check dropped, so a FIFO
+    # is opened (case 1.17 bounds the read). The generated-name and is_file() entries re-anchored onto the skip line,
+    # which no longer carries `path.is_dir()` (the directory test moved after `stat()`), same intent.
+    "scripts/page_markup.py": 136,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules
