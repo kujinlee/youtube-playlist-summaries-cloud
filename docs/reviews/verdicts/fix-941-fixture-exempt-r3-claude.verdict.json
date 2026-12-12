@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-941-fixture-exempt-r3-claude.md": "100644 abb81b0cbf4b5f55843c56df5ad73a79dd67f06e"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "23997e0d1860e5ac48272becbfad948562693917",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 5886 chars, names 23997e0d1860",
+  "refused": false,
+  "review": "fix-941-fixture-exempt-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-941-fixture-exempt",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}
