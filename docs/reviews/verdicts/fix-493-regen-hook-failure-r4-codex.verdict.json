@@ -1,0 +1,40 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1648 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-12T01:36:41Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "f22e94a525d3a23296222d60fc245f8ffa75e1ce",
+  "intrusions": [],
+  "loosening_answers": {
+    "26038bd95689": "not a loosening",
+    "2663e97d8d43": "not a loosening",
+    "576cb0948f56": "not a loosening",
+    "57f11ef800e7": "not a loosening",
+    "6266ba45c21b": "not a loosening",
+    "804ac608a38a": "not a loosening",
+    "8694915b2e22": "not a loosening",
+    "873cc566d41a": "not a loosening",
+    "a22b1194e010": "not a loosening",
+    "aacc6f6962fa": "not a loosening",
+    "b359d205d2c2": "not a loosening",
+    "b37c099c02a1": "not a loosening",
+    "b612865e5e10": "not a loosening",
+    "c3e63e7d151b": "not a loosening",
+    "c96435a9a2e6": "not a loosening",
+    "dbc1b436cf09": "not a loosening",
+    "f0315d0f3d59": "not a loosening",
+    "fab636a8c999": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-493-r4.txt",
+  "reason": "1648 chars",
+  "refused": false,
+  "review": "fix-493-regen-hook-failure-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-12T01:35:43Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-493-regen-hook-failure"
+}
