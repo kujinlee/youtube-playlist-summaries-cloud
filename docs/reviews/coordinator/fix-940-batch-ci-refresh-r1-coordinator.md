@@ -12,7 +12,7 @@ findings: [CX1-M1, CL1-M1, CL1-L1]
 
 **Subject:** `0aed3408e`. Reviews: `docs/reviews/codex/fix-940-batch-ci-refresh-r1-codex.md`,
 `docs/reviews/claude/fix-940-batch-ci-refresh-r1-claude.md`.
-**Fold:** FOLD_SHA. Tests only: no defect in `scripts/batch-ci.py` itself turned up.
+**Fold:** `a90200948` (+ sweep-growth row, 18 s). Tests only: no defect in `scripts/batch-ci.py` itself turned up.
 
 Both halves found the same gap. Each member the e2e refreshed (PR 2 in the main batch, PR 15 in the `[14, 15]` batch)
 is the LAST member of a two-member batch, so it is also `members[-1]` and its tree `trees[-1]`. A `_land_steps` that
