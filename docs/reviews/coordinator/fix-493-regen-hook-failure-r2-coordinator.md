@@ -63,3 +63,5 @@ and all 4 were KILLED by the case they name:
 
 Each of the 3 new mutations turned exactly ONE case red: the case it names. Manifests: explainer-serve.json 298 → 300,
 regen-pages.json 80 → 81.
+The pins in `scripts/mutations/expected_mutations.py` and the case counts in each script's usage line
+(540, 149) move with them.

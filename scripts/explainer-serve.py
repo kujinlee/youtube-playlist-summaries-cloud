@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 538 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 540 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
