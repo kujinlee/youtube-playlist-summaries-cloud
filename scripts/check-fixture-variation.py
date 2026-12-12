@@ -2160,7 +2160,8 @@ def _duplicate_ratchet_keys(source: str) -> "list[str]":
     #   (not a module binding; this file's own `_self_test_body` rebinds `EXEMPT` under `global`,
     #   on purpose); a walrus `(NAME := …)`; `globals()[…]`/`vars()`/`setattr` on the module;
     #   `import NAME` / `from x import NAME`; a `def`/`class` NAMED like a ratchet; a `for NAME in`
-    #   or `with … as NAME` target; `del NAME[k]`; mutating methods other than `.update`
+    #   or `with … as NAME` target; a `match` capture pattern (`case NAME:`) or an `except … as NAME`
+    #   handler (r2 CX2-L1); `del NAME[k]`; mutating methods other than `.update`
     #   (`setdefault`, `pop`, `clear`, `__setitem__`); and any write through an alias
     #   (`E = EXEMPT; E[k] = …`). None is a way this file's ratchets are maintained.
     def _module_stmts(body):
