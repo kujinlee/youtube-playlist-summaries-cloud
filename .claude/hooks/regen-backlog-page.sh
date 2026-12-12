@@ -153,7 +153,16 @@ echo "$OUT" | awk '/^⚠/ {p=1; print; next} p && /^   [^ ]/ {print; next} {p=0}
 OUT=$(python3 "$REPO/scripts/regen-pages.py" --page backlog-table --after-edit 2>&1)
 PRC=$?
 
-if [ "$PRC" -ne 0 ]; then
+# fix-493 r1 (Claude L2): exit 75 is regen-pages' CANNOT_CHECK — see regen-features-page.sh.
+if [ "$PRC" -eq 75 ]; then
+  sources_sig > "$MARK" 2>/dev/null || true
+  {
+    echo "⚠  the backlog view could NOT be checked against origin/master:"
+    echo "$OUT" | tail -4
+    echo "   The page at http://127.0.0.1:7391/backlog-table is unchanged (no FAILED banner) — behind master only if master moved since its last build."
+  } >&2
+  exit 2
+elif [ "$PRC" -ne 0 ]; then
   sources_sig > "$MARK" 2>/dev/null || true
   {
     echo "⚠  the backlog view was NOT rebuilt from origin/master:"

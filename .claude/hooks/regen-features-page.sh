@@ -75,14 +75,26 @@ esac
 
 # ⛔ backlog #408: built from a FRESH origin/master by regen-pages.py, never from this checkout's tree — so
 # the page shows MASTER, not the edit that fired this hook, and the success line says exactly that (review r1 C2).
-OUT=$(python3 "$REPO/scripts/regen-pages.py" --page features --after-edit 2>&1) || {
+OUT=$(python3 "$REPO/scripts/regen-pages.py" --page features --after-edit 2>&1)
+PRC=$?
+# fix-493 r1 (Claude L2): exit 75 is regen-pages' CANNOT_CHECK — the run could not happen (offline, the lock busy).
+# An edit does not move origin/master, so the page is unchanged rather than newly stale, and the runner raised no
+# FAILED banner: said as "could not check", never "now STALE".
+if [ "$PRC" -eq 75 ]; then
+  {
+    echo "⚠  a features source changed, but the page could NOT be checked against origin/master:"
+    echo "$OUT" | tail -4
+    echo "   The page at http://127.0.0.1:7391/features is unchanged (no FAILED banner) — behind master only if master moved since its last build."
+  } >&2
+  exit 2
+elif [ "$PRC" -ne 0 ]; then
   {
     echo "⚠  a features source changed but the page was NOT regenerated:"
     echo "$OUT" | tail -4
     echo "   The page at http://127.0.0.1:7391/features is now STALE."
   } >&2
   exit 2
-}
+fi
 
 echo "$OUT" | grep 'this edit appears after it merges' || echo "↻ features rebuilt from origin/master"
 echo "   http://127.0.0.1:7391/features"

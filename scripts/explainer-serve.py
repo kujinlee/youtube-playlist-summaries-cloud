@@ -75,7 +75,7 @@ USAGE
     python3 scripts/explainer-serve.py            # start (no-op if OUR server is already running)
     python3 scripts/explainer-serve.py --status
     python3 scripts/explainer-serve.py --stop
-    python3 scripts/explainer-serve.py --self-test   # 536 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
+    python3 scripts/explainer-serve.py --self-test   # 538 cases in 6 shard processes (backlog #822), binds only ephemeral ports and SUITE_PORTS, never 7391
 
 EXIT CODES: 0 done (or already serving / not running); 1 not running (`--status`), a fork whose child never
 proved this start's token (the parent reaps it; the FAIL line names `<ROOT>/.serve.log` only when nothing holds the
@@ -518,19 +518,57 @@ STALE_EXEMPT: dict[str, str] = {}
 # rebuilt and removes it when one was; this file only READS it, so the failing generator never has to run for
 # the page to say it is behind. A marker OLDER than its page is ignored: something rebuilt the page after it.
 REGEN_FAILED_SUFFIX = ".regen-failed"
+# ⛔ fix-493 r1 (Codex M1, Claude L6): THE MARKER SITS BESIDE THE FILE THE GENERATOR WRITES — never beside "the
+# served root". Every REGENERABLE generator writes a hard-coded `DEFAULT_OUT = pathlib.Path.home() / "explainers" /
+# "<page>.html"` (regen-pages' suite holds each one to this literal), whatever `EXPLAINER_SERVE_ROOT` says. So the
+# WRITERS (regen-pages.py's `mark_pages`, the Refresh timeout below) put it beside `generated_page(name)`, and the
+# READER (`/_stale`) looks beside the file it serves. When the two are the same file (the default root) the banner
+# describes that page; when a custom root serves some other file, no marker sits beside it — and none should, since
+# no rebuild of it was attempted. ONE rule, "beside the page", and the writer and the reader each apply it to the
+# page they hold.
+GENERATED_DIR = pathlib.Path.home() / "explainers"
+_HOME_GENERATED = GENERATED_DIR      # the real one: the suite redirects GENERATED_DIR and never writes here
+
+
+def generated_page(name: str) -> pathlib.Path:
+    """The file a REGENERABLE page's generator writes: GENERATED_DIR / `<name>.html`."""
+    return GENERATED_DIR / f"{name}.html"
 
 
 def failed_marker(page: pathlib.Path) -> pathlib.Path:
-    """The ONE spelling of a page's failed-rebuild marker, read by `/_stale` and written by regen-pages.py."""
+    """The ONE spelling of a page's failed-rebuild marker, read by `/_stale` and written by `mark_failed`."""
     return page.with_name(page.name + REGEN_FAILED_SUFFIX)
 
 
+def mark_failed(page: pathlib.Path, note: str, since_ns: "int | None" = None) -> pathlib.Path:
+    """Write `page`'s failed-rebuild marker; the ONE writer (regen-pages.py and the Refresh timeout both call it).
+    `since_ns`: back-date the marker to when the failed attempt BEGAN — for a writer that does NOT hold the tree
+    lock (a CANNOT RUN, a Refresh timeout), so a rebuild that finished after the attempt began, by anyone, outranks
+    it (`rebuild_failed` ignores a marker older than its page) instead of being covered by a late banner (fix-493
+    r1, Codex H1 / Claude L3). Raises OSError; inside this file's suite, also for the REAL GENERATED_DIR."""
+    if _IN_SUITE and page.parent == _HOME_GENERATED:
+        raise OSError(f"the self-test never writes beside a real generated page ({page})")
+    mark = failed_marker(page)
+    mark.write_text(note if note.endswith("\n") else note + "\n", encoding="utf-8")
+    if since_ns is not None:
+        os.utime(mark, ns=(since_ns, since_ns))
+    return mark
+
+
 def rebuild_failed(page: pathlib.Path) -> bool:
-    """True when the page's marker exists and is not older than the page (an unreadable one reads as absent)."""
+    """True when the page's marker exists and is not older than the page. ⛔ FAILS CLOSED (fix-493 r1, Codex M2): only
+    a marker that is ABSENT reads as "no failure"; one that exists but cannot be read (an I/O error, a link loop), or
+    a page whose time cannot be read beside a marker, reads as failed — an unknown failure state is never "fresh"."""
     try:
-        return failed_marker(page).stat().st_mtime_ns >= page.stat().st_mtime_ns
-    except OSError:
+        marked = failed_marker(page).stat().st_mtime_ns
+    except FileNotFoundError:
         return False
+    except OSError:
+        return True
+    try:
+        return marked >= page.stat().st_mtime_ns
+    except OSError:
+        return True
 # ⛔ A RETIRED PAGE REDIRECTS TO ITS ARCHIVE, AND IS NEVER LISTED (backlog #389). A stale copy of the
 # old file may still sit in a checkout's served directory (it was never tracked); serving or listing it
 # would present a retired page as current, which is that row's FAILS-IF. ⟳ r1 (both halves): this was a
@@ -3760,6 +3798,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # lock, the lock wait is bounded by it, and the rebuild gets only what is left — so a second click
         # waiting on a first answers with the timeout at the bound, never a full bound later.
         deadline = time.monotonic() + limit
+        began_ns = time.time_ns()              # fix-493 r1 (Codex H2): a timeout's marker is dated to the click
         try:
             if not lock.acquire(timeout=limit):
                 raise subprocess.TimeoutExpired(cmd=script, timeout=limit)
@@ -3797,8 +3836,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except subprocess.TimeoutExpired:
             # A timeout is NOT a failure to report as "rebuilt". The reader is told the
             # page may now be half-written, because silence here reads as success.
+            # ⛔ fix-493 r1 (Codex H2): AND THE PAGE SAYS SO, not only this click's answer. The runner was stopped
+            # before it could mark anything (it is SIGTERMed, then SIGKILLed — `run_in_group`), so the server marks
+            # the page it asked to rebuild, back-dated to the click: a rebuild that finished after the click began
+            # (this runner's own, done just before the deadline, or another) is newer and outranks the marker.
+            try:
+                mark_failed(generated_page(want), f"exit timeout: the Refresh did not finish in {limit}s",
+                            since_ns=began_ns)
+                marked = ""
+            except OSError as exc:
+                marked = f"\n⚠ the failed-rebuild marker could not be written ({exc}) — the page shows no banner."
             return self._send(504, (f"{script} did not finish in {limit}s — the page "
-                                    f"may be unchanged. NOT REBUILT.").encode(),
+                                    f"may be unchanged. NOT REBUILT.{marked}").encode(),
                               "text/plain; charset=utf-8")
         if r.returncode != 0:
             tail = (r.stderr or r.stdout or "").strip()[-400:]
@@ -6488,6 +6537,9 @@ def _self_test_body(shard: "str | None" = None) -> int:
 
     with tempfile.TemporaryDirectory() as td:
         root = pathlib.Path(td)
+        # fix-493 r1: a Refresh timeout writes a failed-rebuild marker beside `generated_page` — in the suite, here.
+        globals()["GENERATED_DIR"] = root / "generated"
+        (root / "generated").mkdir()
         # plan Task 4 (backlog #762, spec §5 *Server self-test*): the tables are the registered runner's, and the
         # suite registers its OWN — never the install's `scripts/explainer-pages.json`, so it runs where no runner
         # and no generator is installed. The real table's four pages are asserted by the runner's suite. It lives
@@ -7967,6 +8019,23 @@ def _self_test_body(shard: "str | None" = None) -> int:
              lambda: [_drive_stale(page_newer=True, failed="older")[1],
                       _drive_stale(page_newer=False, failed="older")[1]] == [b"fresh", b"stale src.md"])
 
+        # ⛔ fix-493 r1 (Codex M2): an UNREADABLE marker fails closed. A marker that is a link to itself exists
+        # (`lstat`) but its `stat` raises ELOOP — not "absent" — so the page reads as failed, never fresh.
+        # (Claude L5): and the boundary — a marker exactly as old as its page is a failure (`>=`, not `>`).
+        def _rebuild_failed_world():
+            d = pathlib.Path(tempfile.mkdtemp(dir=root))
+            loop, equal, absent = d / "loop.html", d / "equal.html", d / "absent.html"
+            for pg in (loop, equal, absent):
+                pg.write_text("<p>page</p>")
+            failed_marker(loop).symlink_to(failed_marker(loop).name)
+            failed_marker(equal).write_text("exit 1\n")
+            os.utime(equal, ns=(7_000_000_000, 7_000_000_000))
+            os.utime(failed_marker(equal), ns=(7_000_000_000, 7_000_000_000))
+            return [rebuild_failed(loop), rebuild_failed(equal), rebuild_failed(absent)]
+        case("⛔ fix-493 r1 (Codex M2): a failed-rebuild marker that exists but cannot be read reads as FAILED (fails "
+             "closed); one exactly as old as its page is a failure too; an absent one is not",
+             lambda: _rebuild_failed_world() == [True, True, False])
+
         # ── comp-suite Task 9: A WALKTHROUGH PAGE SHOWS ITS DOCUMENT'S APPROVAL ─────────────────────────────────────
         # `approval_verdict` read directly over constructed repositories (9.5–9.7, 9.10, 9.11); the `/_approval` route
         # through `_drive_get` with ROOT and REPO swapped (9.9, 9.12); RELOAD_JS's approval block under node (9.8,
@@ -8437,6 +8506,25 @@ def _self_test_body(shard: "str | None" = None) -> int:
         _page = sorted(REGENERABLE)[0]
         case("a regenerate TIMEOUT is 504 NOT REBUILT, never a reported success",
              lambda: _drive_regen({"page": _page}, _timeout_runner)[0] == 504)
+
+        # ⛔ fix-493 r1 (Codex H2): a TIMEOUT leaves the failed-rebuild marker beside the page it asked to rebuild,
+        # back-dated to the click — so a later visitor sees the FAILED banner, and a rebuild that finished after the
+        # click began (here: the runner wrote the page, then overran its cleanup) outranks it.
+        def _timeout_marks(rebuilt):
+            pg = generated_page(_page)
+            pg.write_text("<p>old</p>")
+            os.utime(pg, (1, 1))
+            failed_marker(pg).unlink(missing_ok=True)
+
+            def runner(*_a, **_k):
+                if rebuilt:
+                    pg.write_text("<p>new</p>")
+                raise subprocess.TimeoutExpired(cmd="x", timeout=REGEN_TIMEOUT)
+            code = _drive_regen({"page": _page}, runner)[0]
+            return code, failed_marker(pg).is_file(), rebuild_failed(pg)
+        case("⛔ fix-493 r1 (Codex H2): a Refresh TIMEOUT marks the page it asked to rebuild FAILED — and a page the "
+             "runner did rewrite before the deadline outranks that marker",
+             lambda: [_timeout_marks(False), _timeout_marks(True)] == [(504, True, True), (504, True, False)])
         case("…and it says NOT REBUILT, so silence cannot read as success",
              lambda: b"NOT REBUILT" in _drive_regen({"page": _page}, _timeout_runner)[1])
         # ⛔ exit 0 is NOT a clean rebuild — a Codex Medium that was FIXED and never cased.

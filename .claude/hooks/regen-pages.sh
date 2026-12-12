@@ -34,7 +34,9 @@ RC=$?
 if [ "$RC" -ne 0 ]; then
   {
     [ -n "$OUT" ] && printf '%s\n' "$OUT"
-    echo "⚠  regen-pages.py exited $RC — generated pages NOT rebuilt are STALE (each carries a banner)."
+    # fix-493 r1 (Claude L1): no claim about banners here — the runner says which pages carry one, and when none
+    # could be raised (the server did not load).
+    echo "⚠  regen-pages.py exited $RC — the pages it names above were NOT rebuilt and are STALE."
   } >&2
   exit 2
 fi

@@ -4,7 +4,7 @@
     python3 scripts/regen-pages.py --hook < payload.json   # what .claude/hooks/regen-pages.sh runs
     python3 scripts/regen-pages.py --all                   # every page, now
     python3 scripts/regen-pages.py --page backlog-table    # one page (the edit hooks, the Refresh button)
-    python3 scripts/regen-pages.py --self-test             # 139 cases
+    python3 scripts/regen-pages.py --self-test             # 148 cases
 
 WHY (owner decision D3, 2026-10-28, backlog #363). A merge moves the state every generated page reads —
 the dashboard's PR list, the backlog's closed rows, the goals and features maps, the goal tree's leaves —
@@ -578,24 +578,36 @@ def report(results: list[dict], wall: float, sha: str = "") -> list[str]:
     return out
 
 
-def mark_pages(results: list[dict], served: pathlib.Path | None = None) -> list[str]:
+def mark_pages(results: list[dict], pages_dir: pathlib.Path | None = None, since_ns: int | None = None) -> list[str]:
     """backlog #493: leave the server's failed-rebuild marker beside every page that was NOT rebuilt, and remove it
     beside every page that was, so `/_stale` raises a banner on the stale page itself without the failing generator
-    running again. `served` is the server's ROOT (where every generator's DEFAULT_OUT writes) unless a caller names
-    one. NEVER RAISES: a marker that cannot be written or removed is RETURNED as a ⚠ line for the caller to print."""
-    root = _server().ROOT if served is None else served
-    said = []
+    running again. ⟳ fix-493 r1 (Codex M1, Claude L6): "beside the page" means beside the file the GENERATOR writes —
+    the server's `generated_page` (GENERATED_DIR, every generator's hard-coded DEFAULT_OUT directory), NEVER the
+    served ROOT, which `EXPLAINER_SERVE_ROOT` can move away from the pages. `pages_dir` replaces that directory (the
+    suite). `since_ns`: back-date each failure marker — for a caller that no longer holds the tree lock (see
+    `mark_failed`). ⛔ Inside this suite, the real directory is REFUSED: a case that forgets `pages_dir` is told so,
+    never writes beside the owner's pages (Claude L4). NEVER RAISES: a marker that cannot be written or removed is
+    RETURNED as a ⚠ line for the caller to print, and so is the list of pages that now carry the FAILED banner."""
+    srv = _server()
+    said, raised = [], []
     for r in results:
-        mark = _server().failed_marker(root / f"{r['page']}.html")
+        page = pages_dir / f"{r['page']}.html" if pages_dir is not None else srv.generated_page(r["page"])
+        if _IN_SUITE and page.parent == srv._HOME_GENERATED:
+            said.append(f"⚠  the self-test never writes beside a real page: {r['page']}'s marker NOT updated")
+            continue
+        mark = srv.failed_marker(page)
         try:
             if r["rc"] == 0:
                 mark.unlink(missing_ok=True)
             else:
-                mark.write_text(f"exit {r['rc']}: " + " ".join(str(r.get("tail", "")).split())[-200:] + "\n",
-                                encoding="utf-8")
+                srv.mark_failed(page, f"exit {r['rc']}: " + " ".join(str(r.get("tail", "")).split())[-200:],
+                                since_ns=since_ns)
+                raised.append(r["page"])
         except OSError as exc:
             said.append(f"⚠  the failed-rebuild marker {mark} could not be updated ({exc}) — "
-                        f"the page's STALE banner may be wrong")
+                        f"the page's FAILED banner may be wrong")
+    if raised:
+        said.append(f"⚠  FAILED banner raised on: {', '.join(raised)} (it stays until the page rebuilds)")
     return said
 
 
@@ -611,8 +623,15 @@ def cannot_run_line(exc: Exception) -> str:
             f"served page is unchanged and may be STALE (backlog #408).")
 
 
+# fix-493 r1 (Claude L2): what `--page --after-edit` exits when the run CANNOT happen (no fresh tree, no lock, no
+# server). An EDIT does not move origin/master, so the page is as current as it was: NOT checked, NOT marked FAILED,
+# and the edit hooks say "could not check", never "now STALE". 75 is sysexits' EX_TEMPFAIL; a generator that itself
+# exits 75 under `--after-edit` is reported as 1, so this code means exactly one thing.
+CANNOT_CHECK = 75
+
+
 def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, tree_for=fresh,
-         serve_line=serve_copy_line, served: pathlib.Path | None = None) -> int:
+         serve_line=serve_copy_line, pages_dir: pathlib.Path | None = None) -> int:
     ap = argparse.ArgumentParser(description="Rebuild every generated page (owner decision D3).")
     ap.add_argument("--hook", action="store_true", help="read a PostToolUse payload on stdin")
     ap.add_argument("--all", action="store_true", help="rebuild every page now")
@@ -628,14 +647,14 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
     # Now the runner says what happened, and `.claude/hooks/regen-pages.sh` turns a non-zero into exit 2 + stderr,
     # which Claude Code shows the model and which never fails the (already finished) tool call.
     loud = a.all or a.hook or a.page is not None
+    cannot = CANNOT_CHECK if (a.page is not None and a.after_edit) else (2 if loud else 0)
+    began_ns = time.time_ns()                         # fix-493 r1: an unlocked failure marker is dated to here
+    names: list[str] = []
+    bound = False
     try:
-        _bind_server()                                # after parsing, so `--help` and a bad flag never load it
-    except _Stopped:                                  # a stop signal during the load is a stop, not a failed load
-        raise
-    except (Exception, SystemExit) as exc:            # noqa: BLE001 - a failed load is NAMED, never a traceback
-        print(cannot_run_line(f"explainer-serve.py did not load ({type(exc).__name__}: {exc})"))
-        return 2 if loud else 0
-    try:
+        # ⛔ fix-493 r1 (Claude M1): WHICH PAGES ARE DUE is decided BEFORE the server loads. The table and
+        # `pages_for` need no server, and `regen-pages.sh` runs on EVERY Edit/Write: a half-edited explainer-serve.py
+        # in a worktree used to make each one of them exit 2 with "pages NOT rebuilt are STALE" — about no page.
         table = pages if pages is not None else regenerable()
         if a.page is not None:
             if a.page not in table:
@@ -653,18 +672,41 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
         if not names:
             return 0
         try:
+            _bind_server()                            # after parsing, so `--help` and a bad flag never load it
+        except _Stopped:                              # a stop signal during the load is a stop, not a failed load
+            raise
+        except (Exception, SystemExit) as exc:        # noqa: BLE001 - a failed load is NAMED, never a traceback
+            print(cannot_run_line(f"explainer-serve.py did not load ({type(exc).__name__}: {exc})"))
+            # The marker's spelling and its writer are the server's, so with no server there is no marker — said,
+            # never implied (Claude L1).
+            print(f"⚠  no FAILED banner was raised on {', '.join(names)}: the marker is written through "
+                  f"explainer-serve.py, which did not load.")
+            return cannot
+        bound = True
+        try:
             with tree_for() as (tree, sha):
                 t0 = time.monotonic()
                 # backlog #627: the serve copy follows the same fresh master, BEFORE the generators run, so a
                 # merged explainer is served as soon as the merge's hook has fetched it.
                 copy_said = serve_line(tree, sha)
                 results = regen(names, table, run, tree=tree)
+                # ⛔ fix-493 r1 (Codex H1, Claude L3): marked while the tree lock is STILL HELD, so the markers land
+                # in the order of the builds they describe. After the release, the next run's build could land
+                # first and this run's marker over it — or this run's unlink remove that run's failure.
+                marks_said = mark_pages(results, pages_dir)
         except CannotRun as exc:
             print(cannot_run_line(exc))
-            for line in mark_pages([{"page": n, "rc": 2, "tail": f"CANNOT RUN: {exc}"} for n in names], served):
+            if a.page is not None and a.after_edit:
+                print(f"⚠  {a.page} was NOT checked against {REMOTE}/{BRANCH}: an edit does not move master, so "
+                      f"the page is unchanged and no FAILED banner was raised.")
+                return cannot
+            # Not under the lock (it was never taken, or is already let go): back-dated, so a build that finished
+            # after this run began outranks the marker (`mark_failed`).
+            for line in mark_pages([{"page": n, "rc": 2, "tail": f"CANNOT RUN: {exc}"} for n in names], pages_dir,
+                                   since_ns=began_ns):
                 print(line)
-            return 2 if loud else 0
-        for line in mark_pages(results, served):
+            return cannot
+        for line in marks_said:
             print(line)
         if copy_said:
             print(copy_said)
@@ -674,13 +716,19 @@ def main(argv: list[str] | None = None, *, stdin=None, run=launch, pages=None, t
             print((after_edit_line(a.page, sha) if a.after_edit else f"↻ {a.page} {built_from(sha)}")
                   if results[0]["rc"] == 0 else
                   f"⚠  {a.page} NOT rebuilt (exit {results[0]['rc']}) from {REMOTE}/{BRANCH} {sha[:12]}")
-            return results[0]["rc"]
+            rc = results[0]["rc"]
+            return 1 if (a.after_edit and rc == CANNOT_CHECK) else rc
         print("\n".join(report(results, time.monotonic() - t0, sha)))
         if (a.all or a.hook) and any(r["rc"] != 0 for r in results):
             return 1
     except Exception as exc:                          # noqa: BLE001 - advisory: say it, never fail the call
         print(f"⚠  pages NOT rebuilt — regen-pages.py could not run ({type(exc).__name__}: {exc}). "
               f"Every generated page may be STALE.")
+        # fix-493 r1 (Claude L1): the pages already named as due are marked, so a banner says what this line says.
+        if bound and names:
+            for line in mark_pages([{"page": n, "rc": 1, "tail": f"{type(exc).__name__}: {exc}"} for n in names],
+                                   pages_dir, since_ns=began_ns):
+                print(line)
         return 1 if loud else 0
     return 0
 
@@ -889,9 +937,10 @@ def _self_test_cases() -> int:
     served_dir = pathlib.Path(tempfile.mkdtemp(prefix="regen-served-"))
 
     def drive(argv, stdin_text, run=fake, pages=table, tree_for=fake_tree, served=served_dir):
+        # `served`: the directory the markers go to (main's `pages_dir`), never the owner's real pages.
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            rc = main(argv, stdin=io.StringIO(stdin_text), run=run, pages=pages, tree_for=tree_for, served=served)
+            rc = main(argv, stdin=io.StringIO(stdin_text), run=run, pages=pages, tree_for=tree_for, pages_dir=served)
         return rc, buf.getvalue()
     rc, said = drive(["--hook"], json.dumps(bash("gh pr merge 9")))
     case("⛔ backlog #493: --hook exits 1 when a generator failed (it used to be 0), and the report reaches stdout",
@@ -914,7 +963,7 @@ def _self_test_cases() -> int:
          drive(["--all"], "", pages={"backlog-table": "gen-backlog-page.py"})[0], 1)
     with contextlib.redirect_stdout(io.StringIO()) as _quiet:
         rc_ok = main(["--all"], stdin=io.StringIO(""), run=lambda s, t, w: (0, ""), pages={"x": "x.py"},
-                     tree_for=fake_tree)
+                     tree_for=fake_tree, pages_dir=served_dir)
     case("--all exits 0 when every page rebuilt, and reports it",
          (rc_ok, _quiet.getvalue().startswith("↻ pages rebuilt: 1 of 1")), (0, True))
 
@@ -927,7 +976,8 @@ def _self_test_cases() -> int:
          "and removes it beside a page that was",
          ((_mk / "a.html.regen-failed").is_file()
           and (_mk / "a.html.regen-failed").read_text().startswith("exit 1: boom last line"),
-          (_mk / "b.html.regen-failed").exists(), _said_mk), (True, False, []))
+          (_mk / "b.html.regen-failed").exists(), _said_mk),
+         (True, False, ["⚠  FAILED banner raised on: a (it stays until the page rebuilds)"]))
     _mk2 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
     drive(["--hook"], json.dumps(bash("gh pr merge 9")), served=_mk2)
     _failed_after = sorted(p.name for p in _mk2.iterdir())
@@ -936,6 +986,115 @@ def _self_test_cases() -> int:
          "removes every marker",
          (_failed_after, sorted(p.name for p in _mk2.iterdir())),
          (["backlog-table.html.regen-failed", "goal-tree.html.regen-failed", "goals.html.regen-failed"], []))
+
+    # ⛔ fix-493 r1 (Codex H1, Claude L3): the markers are written while the tree lock is HELD. The fake tree records
+    # the markers present at the moment it is let go: a run that marked after the release would show none there.
+    _mk4 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+    _at_release: list = []
+
+    @contextlib.contextmanager
+    def releasing_tree():
+        try:
+            yield pathlib.Path("/fresh/t"), _SHA
+        finally:
+            _at_release.append(sorted(p.name for p in _mk4.iterdir()))
+    drive(["--hook"], json.dumps(bash("gh pr merge 9")), tree_for=releasing_tree, served=_mk4)
+    drive(["--hook"], json.dumps(bash("gh pr merge 9")), run=lambda s, t, w: (0, ""), tree_for=releasing_tree,
+          served=_mk4)
+    case("⛔ fix-493 r1 (Codex H1): a run's markers are written and removed BEFORE it lets go of the tree lock, so "
+         "the next run's build cannot land between a build and the marker that describes it",
+         _at_release,
+         [["backlog-table.html.regen-failed", "goal-tree.html.regen-failed", "goals.html.regen-failed"], []])
+
+    # ⛔ fix-493 r1 (Codex H1): a CANNOT RUN holds no lock when it marks, so its markers are BACK-DATED to the run's
+    # start. Here another run rebuilt `goals` while this one waited and then could not run: that page is NEWER than
+    # this run's start, so its marker is outranked; the two pages nobody rebuilt read as failed.
+    _mk5 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+    for _n in table:
+        (_mk5 / f"{_n}.html").write_text("<p>old</p>")
+        os.utime(_mk5 / f"{_n}.html", (1, 1))
+
+    @contextlib.contextmanager
+    def rebuilt_while_waiting():
+        (_mk5 / "goals.html").write_text("<p>rebuilt by another run while this one waited for the lock</p>")
+        raise CannotRun("the tree lock stayed busy (fixture)")
+        yield
+    drive(["--hook"], json.dumps(bash("gh pr merge 9")), tree_for=rebuilt_while_waiting, served=_mk5)
+    case("⛔ fix-493 r1 (Codex H1): a CANNOT RUN's marker is back-dated to the run's start — a page another run rebuilt "
+         "meanwhile is not covered by a late FAILED banner, and the pages nobody rebuilt are",
+         {n: _server().rebuild_failed(_mk5 / f"{n}.html") for n in sorted(table)},
+         {"backlog-table": True, "goal-tree": True, "goals": False})
+
+    # ⛔ fix-493 r1 (Codex M1, Claude L6): with no `pages_dir`, a marker goes beside the file the GENERATOR writes
+    # (`generated_page`, GENERATED_DIR), never into the served ROOT. Both are redirected to two scratch dirs here, so
+    # the case tells them apart and touches nothing real.
+    _srv, _gd, _rd = _server(), pathlib.Path(tempfile.mkdtemp()), pathlib.Path(tempfile.mkdtemp())
+    _saved_dirs = (_srv.GENERATED_DIR, _srv.ROOT)
+    try:
+        _srv.GENERATED_DIR, _srv.ROOT = _gd, _rd
+        mark_pages([{"page": "p493", "rc": 1, "tail": "boom"}])
+    finally:
+        _srv.GENERATED_DIR, _srv.ROOT = _saved_dirs
+    case("⛔ fix-493 r1 (Codex M1): a marker is written beside the generator's page (GENERATED_DIR), not in the "
+         "server's ROOT, which EXPLAINER_SERVE_ROOT can point elsewhere",
+         ((_gd / "p493.html.regen-failed").is_file(), sorted(p.name for p in _rd.iterdir())), (True, []))
+
+    # ⛔ ...and the rule's premise, from an INDEPENDENT literal: every generator's DEFAULT_OUT, and the server's
+    # GENERATED_DIR, spell `pathlib.Path.home() / "explainers"` — if a generator moves its output, the marker would
+    # be written beside a page nothing serves, and this goes red.
+    def _assigned(path, name):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        return [ast.unparse(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == name for t in n.targets)]
+    case("⛔ fix-493 r1 (Codex M1): every generator writes its page into the directory the markers go to — each "
+         "DEFAULT_OUT is `pathlib.Path.home() / 'explainers' / '<page>.html'`, and so is the server's GENERATED_DIR",
+         ({pg: _assigned(SCRIPTS / sc, "DEFAULT_OUT") for pg, sc in sorted(REGENERABLE.items())},
+          _assigned(SCRIPTS / "explainer-serve.py", "GENERATED_DIR")),
+         ({pg: [f"pathlib.Path.home() / 'explainers' / '{pg}.html'"] for pg in sorted(REGENERABLE)},
+          ["pathlib.Path.home() / 'explainers'"]))
+
+    # ⛔ fix-493 r1 (Claude L4): a self-test call that names no `pages_dir` is REFUSED beside the real pages — said,
+    # and nothing is written there. The "real" directory is itself a scratch dir for the case, so a mutant that drops
+    # the refusal writes into scratch, never into the owner's ~/explainers.
+    _srv, _hd = _server(), pathlib.Path(tempfile.mkdtemp())
+    _saved_home = (_srv.GENERATED_DIR, _srv._HOME_GENERATED)
+    try:
+        _srv.GENERATED_DIR = _srv._HOME_GENERATED = _hd
+        _said_l4 = mark_pages([{"page": "zz-fix493-never", "rc": 1, "tail": ""}])
+    finally:
+        _srv.GENERATED_DIR, _srv._HOME_GENERATED = _saved_home
+    case("⛔ fix-493 r1 (Claude L4): inside the self-test, mark_pages refuses the REAL generated directory — it says so "
+         "and writes nothing beside the owner's pages",
+         (any("never writes beside a real page" in ln for ln in _said_l4), sorted(p.name for p in _hd.iterdir())),
+         (True, []))
+
+    # ⛔ fix-493 r1 (Claude L1): a crash after the pages were named marks them, so the banner says what the
+    # "pages NOT rebuilt" line says.
+    _mk7 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+
+    def _serve_line_raises(t, s):
+        raise RuntimeError("serve copy exploded (fixture)")
+    with contextlib.redirect_stdout(io.StringIO()) as _crash_out:
+        _rc7 = main(["--hook"], stdin=io.StringIO(json.dumps(bash("gh pr merge 9"))), run=fake, pages=table,
+                    tree_for=fake_tree, serve_line=_serve_line_raises, pages_dir=_mk7)
+    case("⛔ fix-493 r1 (Claude L1): a run that crashes after naming its pages marks every one of them, and says so",
+         (_rc7, sorted(p.name for p in _mk7.iterdir()), "FAILED banner raised on" in _crash_out.getvalue()),
+         (1, ["backlog-table.html.regen-failed", "goal-tree.html.regen-failed", "goals.html.regen-failed"], True))
+
+    # ⛔ fix-493 r1 (Claude L2): an EDIT hook's CANNOT RUN is "could not check" — exit CANNOT_CHECK, no marker —
+    # since an edit does not move origin/master. A generator that itself exits 75 there is reported as 1.
+    _mk6 = pathlib.Path(tempfile.mkdtemp(prefix="regen-mark-"))
+
+    @contextlib.contextmanager
+    def offline_tree():
+        raise CannotRun("`git fetch origin master` failed (exit 128: offline)")
+        yield
+    _rc6, _said6 = drive(["--page", "goals", "--after-edit"], "", tree_for=offline_tree, served=_mk6)
+    _left6 = sorted(p.name for p in _mk6.iterdir())
+    _rc75 = drive(["--page", "goals", "--after-edit"], "", run=lambda s, t, w: (75, "x"))[0]
+    case("⛔ fix-493 r1 (Claude L2): `--page --after-edit` that CANNOT RUN exits 75 (could not check), raises no FAILED "
+         "banner and says the page is unchanged; a generator's own 75 there reads as 1",
+         (_rc6, _left6, "NOT checked" in _said6, _rc75), (75, [], True, 1))
 
     # ── backlog #493: THE FOUR SHELL HOOKS, RUN. Each is copied into a scratch repository whose
     # `scripts/regen-pages.py` (and, for the backlog hook, `scripts/gen-backlog-page.py`) is a FAKE that exits with
@@ -978,6 +1137,12 @@ def _self_test_cases() -> int:
     case("⛔ backlog #493: regen-backlog-page.sh exits 2 with the refusal on stderr when THIS checkout's generator "
          "rejects the edit (the GROUPS refusal), even though the page itself was published",
          (_val_493[0], "FAILS the backlog generator" in _val_493[-1]), (2, True))
+    _edit_hooks_493 = ("regen-backlog-page.sh", "regen-goals-page.sh", "regen-features-page.sh")
+    _check_493 = {n: run_hook_493(n, CANNOT_CHECK) for n in _edit_hooks_493}
+    case("⛔ fix-493 r1 (Claude L2): each EDIT hook, when its runner could not check (exit 75), exits 2 saying the page "
+         "could NOT be checked and is unchanged — never \"now STALE\"",
+         {n: (r[0], "could NOT be checked" in r[-1], "STALE" in r[-1]) for n, r in _check_493.items()},
+         {n: (2, True, False) for n in _edit_hooks_493})
     # ⟳ dashboard-retire S3: the dashboard page retired, so the real table is the four live pages.
     # ⟳ explain wave 1 plan Task 4 review r1 (Codex Medium, Claude H1): THIS case is the one check of the runner's
     # REAL tables — the server's suite now registers a fixture of its own, so its coverage cases read that. Before
@@ -1822,7 +1987,7 @@ def _self_test_cases() -> int:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             main(["--all"], stdin=io.StringIO(""), run=lambda s, t, w: (0, ""), pages={"x": "x.py"},
-                 tree_for=fake_tree, serve_line=lambda t, s: line)
+                 tree_for=fake_tree, serve_line=lambda t, s: line, pages_dir=served_dir)
         return buf.getvalue()
     case("#627: main() prints the serve-copy line a rebuild produced, and nothing when there is none",
          ("SERVE-LINE-627" in _main_says("SERVE-LINE-627"), "serve copy" in _main_says(None)), (True, False))
@@ -2090,6 +2255,16 @@ def _self_test_cases() -> int:
          "(backlog #493) — and never a traceback",
          [(rc, "CANNOT RUN" in out, "explainer-serve.py did not load" in out, "Traceback" in out) for rc, out in rows],
          [(2, True, True, False), (2, True, True, False)] * 2)
+    # ⛔ fix-493 r1 (Claude M1): `regen-pages.sh` runs on EVERY Edit/Write. A server that cannot load must not turn
+    # an edit that is due no page into exit 2 — the pages due are decided first, without the server. When one IS
+    # due, the CANNOT RUN says no banner was raised (the marker is the server's to write).
+    _edit_readme = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "/x/README.md"}})
+    _m1 = [lazy_run(_raising, "--hook", stdin=_edit_readme), lazy_run(_raising, "--hook", stdin=_merge),
+           lazy_run(_raising, "--page", "goals", "--after-edit")]
+    case("⛔ fix-493 r1 (Claude M1): a server that RAISES on load leaves an edit that is due no page silent at rc 0; a "
+         "merge exits 2 saying NO banner was raised; an edit hook's --page --after-edit exits 75 (could not check)",
+         [(rc, out.strip() == "" if i == 0 else "no FAILED banner was raised" in out) for i, (rc, out) in enumerate(_m1)],
+         [(0, True), (2, True), (CANNOT_CHECK, True)])
     case("⛔ Task 2 r1: the CANNOT RUN line itself carries the server's own error",
          [ln for ln in rows[2][1].splitlines()
           if "CANNOT RUN" in ln and "RuntimeError: lazy-load probe: this server cannot load" in ln] != [], True)
@@ -2107,6 +2282,10 @@ def _self_test_cases() -> int:
         (d / "explainer-serve.py").write_text(_slow)
         p = subprocess.Popen([sys.executable, str(d / me.name), *args], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=d)
+        # fix-493 r1 (Claude M1): `--hook` reads its payload BEFORE it loads the server (which pages are due is
+        # decided first), so the payload is handed over up front — else the load is never reached.
+        p.stdin.write(stdin)
+        p.stdin.close()
         deadline = time.monotonic() + 20
         while not (d / "loading").exists() and time.monotonic() < deadline and p.poll() is None:
             time.sleep(0.05)
@@ -2114,7 +2293,7 @@ def _self_test_cases() -> int:
         if p.poll() is None:
             p.send_signal(signal.SIGTERM)
         try:
-            out, _ = p.communicate(input=stdin, timeout=60)
+            out, _ = p.communicate(timeout=60)
         except subprocess.TimeoutExpired:
             p.kill()
             out, _ = p.communicate()
