@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-940-batch-ci-refresh-r3-claude.md": "100644 b4ab9c3bc614b02a2e2a83457e626fff55f5eb2a"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "cf967dd856138eb177502481820faf1c84dd14c4",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 5080 chars, names cf967dd85613",
+  "refused": false,
+  "review": "fix-940-batch-ci-refresh-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/v940",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-942-usage-pace-parallel-r1-claude.md": "100644 dc975359ef3635081f586553bb18f00098e299aa",
+    "docs/reviews/codex/fix-942-usage-pace-parallel-r1-codex.md": "100644 1e5e71a0e183a34ddd49dce5d7f5da4aeacc6a43",
+    "docs/reviews/verdicts/fix-942-usage-pace-parallel-r1-codex.verdict.json": "100644 76056389fc619692bd769c202115d5dc100490bd"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "6493004c37c611433f15ad9ed9ebf0aab820b6f3",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6708 chars, names 6493004c37c6",
+  "refused": false,
+  "review": "fix-942-usage-pace-parallel-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-942-usage-pace-parallel",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

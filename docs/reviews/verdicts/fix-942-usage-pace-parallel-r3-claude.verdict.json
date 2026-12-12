@@ -1,0 +1,21 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-942-usage-pace-parallel-r3-claude.md": "100644 a120166be4e34c7080b94a9ffcfe6efccc923311"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "c4bd77f7c7235e40ebab785e0d812133db2ab441",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 6038 chars, names c4bd77f7c723",
+  "refused": false,
+  "review": "fix-942-usage-pace-parallel-r3-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-942-usage-pace-parallel",
+  "verdict": "CONVERGED",
+  "writer": "claude"
+}

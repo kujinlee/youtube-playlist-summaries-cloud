@@ -1,0 +1,23 @@
+{
+  "attempts": [],
+  "dirty": {
+    "docs/reviews/claude/fix-493-regen-hook-failure-r1-claude.md": "100644 f7eac30e4d24e9fec094f6cf4b977850a4f2d448",
+    "docs/reviews/codex/fix-493-regen-hook-failure-r1-codex.md": "100644 0136263100404c431ea43bd21ff0ce86e645d30d",
+    "docs/reviews/verdicts/fix-493-regen-hook-failure-r1-codex.verdict.json": "100644 6b6ae06a5d4f95d8a4c530715729ed9e87864def"
+  },
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "ca670b7b13531798fd5e9683d777f60acf442c75",
+  "intrusions": [],
+  "loosening_answers": {},
+  "model": null,
+  "prompt": null,
+  "reason": "claude half filed: 8688 chars, names ca670b7b1353",
+  "refused": false,
+  "review": "fix-493-regen-hook-failure-r1-claude.md",
+  "schema": 3,
+  "tool": "record-review-verdict",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-493-regen-hook-failure",
+  "verdict": "NOT CONVERGED",
+  "writer": "claude"
+}

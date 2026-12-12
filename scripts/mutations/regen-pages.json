@@ -26,29 +26,16 @@
     ]
   },
   {
-    "name": "a failed generator makes the HOOK exit non-zero",
+    "name": "backlog #493 (inverted from 'a failed generator makes the HOOK exit non-zero'): a failed generator makes the HOOK exit 0 again, so its shell hook cannot tell a failure from a success",
     "file": "scripts/regen-pages.py",
     "edits": [
       [
-        "        if a.all and any(r[\"rc\"] != 0 for r in results):",
-        "        if any(r[\"rc\"] != 0 for r in results):"
+        "        if (a.all or a.hook) and any(r[\"rc\"] != 0 for r in results):",
+        "        if a.all and any(r[\"rc\"] != 0 for r in results):"
       ]
     ],
     "expect": [
-      "⛔ --hook exits 0 even when every generator failed, and the report reaches stdout"
-    ]
-  },
-  {
-    "name": "a hook that cannot run at all exits non-zero",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "        return 1 if loud else 0\n    return 0",
-        "        return 1\n    return 0"
-      ]
-    ],
-    "expect": [
-      "⛔ --hook that cannot run at all still exits 0, and SAYS the pages may be stale"
+      "⛔ backlog #493: --hook exits 1 when a generator failed (it used to be 0), and the report reaches stdout"
     ]
   },
   {
@@ -69,8 +56,8 @@
     "file": "scripts/regen-pages.py",
     "edits": [
       [
-        "        if a.all and any(r[\"rc\"] != 0 for r in results):\n            return 1",
-        "        if a.all and any(r[\"rc\"] != 0 for r in results):\n            return 0"
+        "        if (a.all or a.hook) and any(r[\"rc\"] != 0 for r in results):\n            return 1",
+        "        if (a.all or a.hook) and any(r[\"rc\"] != 0 for r in results):\n            return 0"
       ]
     ],
     "expect": [
@@ -261,32 +248,7 @@
       "--all hands the fresh tree to every generator and names the commit it was built from"
     ]
   },
-  {
-    "name": "backlog #408: CANNOT RUN makes the HOOK exit non-zero",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "            return 2 if loud else 0",
-        "            return 2"
-      ]
-    ],
-    "expect": [
-      "⛔ backlog #408: --hook with no fresh tree exits 0, says CANNOT RUN, and runs NO generator"
-    ]
-  },
-  {
-    "name": "backlog #408: CANNOT RUN exits 0 from --all and --page, reading as a pass",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "            print(cannot_run_line(exc))\n            return 2 if loud else 0",
-        "            print(cannot_run_line(exc))\n            return 0"
-      ]
-    ],
-    "expect": [
-      "⛔ ...--all and --page with no fresh tree exit 2 (a command: CANNOT RUN is a failure, never a pass)"
-    ]
-  },
+  {"name": "backlog #408 / #493: CANNOT RUN exits 0 from every mode, reading as a pass", "file": "scripts/regen-pages.py", "edits": [["else (2 if loud else 0)", "else 0"]], "expect": ["⛔ ...--all and --page with no fresh tree exit 2 (a command: CANNOT RUN is a failure, never a pass)", "⛔ backlog #408: --hook with no fresh tree exits 2 (backlog #493; it used to be 0), says CANNOT RUN, and runs NO generator"]},
   {
     "name": "backlog #408: --page swallows the generator's output, so its ⚠ lines never reach the hook",
     "file": "scripts/regen-pages.py",
@@ -300,19 +262,7 @@
       "--page prints the generator's own output (its ⚠ lines intact) and the commit, with its exit code"
     ]
   },
-  {
-    "name": "backlog #408: --page reports success whatever the generator returned",
-    "file": "scripts/regen-pages.py",
-    "edits": [
-      [
-        "            return results[0][\"rc\"]",
-        "            return 0"
-      ]
-    ],
-    "expect": [
-      "--page returns a failed generator's exit code and says NOT rebuilt"
-    ]
-  },
+  {"name": "backlog #408: --page reports success whatever the generator returned", "file": "scripts/regen-pages.py", "edits": [["            rc = results[0][\"rc\"]", "            rc = 0"]], "expect": ["--page returns a failed generator's exit code and says NOT rebuilt"]},
   {
     "name": "backlog #408: --page accepts any name",
     "file": "scripts/regen-pages.py",
@@ -340,16 +290,17 @@
     ]
   },
   {
-    "name": "backlog #408: --page is treated as a hook, so its CANNOT RUN exits 0",
+    "name": "backlog #408 / #493: --page and --hook are read as quiet, so a CANNOT RUN or a crash from either exits 0",
     "file": "scripts/regen-pages.py",
     "edits": [
       [
-        "    loud = a.all or a.page is not None",
+        "    loud = a.all or a.hook or a.page is not None",
         "    loud = a.all"
       ]
     ],
     "expect": [
-      "⛔ ...--all and --page with no fresh tree exit 2 (a command: CANNOT RUN is a failure, never a pass)"
+      "⛔ ...--all and --page with no fresh tree exit 2 (a command: CANNOT RUN is a failure, never a pass)",
+      "⛔ backlog #493: --hook that cannot run at all exits 1 (it used to be 0), and SAYS the pages may be stale"
     ]
   },
   {
@@ -690,9 +641,9 @@
   {"name": "#627 r2 (Codex M2): a run's private dir is made under ANY parent inside the suite", "file": "scripts/regen-pages.py", "edits": [["        _suite_may_write(pathlib.Path(scratch or tempfile.gettempdir()), \"a run's private dir's parent\", base_ok=True)\n", ""]], "expect": "⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"},
   {"name": "an ask edit rebuilds nothing", "file": "scripts/regen-pages.py", "edits": [["    if isinstance(fp, str) and (fp.startswith(ASKS_REL + \"/\")", "    if False and isinstance(fp, str) and (fp.startswith(ASKS_REL + \"/\")"]], "expect": ["5.6 an edit under docs/asks rebuilds the goal tree"]},
   {"name": "Task 2 r1 (Claude MINOR 1): the runner's suite never arms the moved writers' guard, so they write outside the suite", "file": "scripts/regen-pages.py", "edits": [["    _server()._COPY_IN_SUITE = True                   # ...and the moved writers refuse outside the suite", "    _server()._COPY_IN_SUITE = False                  # ...and the moved writers refuse outside the suite"]], "expect": ["⭐ #627 r2 (Codex M2): EVERY writer refuses a destination outside the suite's temp dir, and none is made"]},
-  {"name": "Task 2 r1 (Codex MAJOR): a server that fails to load escapes main as a traceback, not a named CANNOT RUN", "file": "scripts/regen-pages.py", "edits": [["        print(cannot_run_line(f\"explainer-serve.py did not load ({type(exc).__name__}: {exc})\"))\n        return 2 if loud else 0", "        raise"]], "expect": ["⛔ Task 2 r1: a server that is missing or RAISES on load is a NAMED CANNOT RUN — `--all` exits 2, `--hook` exits 0 — and never a traceback"]},
+  {"name": "Task 2 r1 (Codex MAJOR): a server that fails to load escapes main as a traceback, not a named CANNOT RUN", "file": "scripts/regen-pages.py", "edits": [["            print(cannot_run_line(f\"explainer-serve.py did not load ({type(exc).__name__}: {exc})\"))", "            raise"]], "expect": ["⛔ Task 2 r1: a server that is missing or RAISES on load is a NAMED CANNOT RUN — `--all` and `--hook` exit 2 (backlog #493) — and never a traceback"]},
   {"name": "Task 2 r1 (Codex MAJOR): the server is loaded before the arguments are parsed, so --help needs it", "file": "scripts/regen-pages.py", "edits": [["    a = ap.parse_args(sys.argv[1:] if argv is None else argv)", "    _bind_server()\n    a = ap.parse_args(sys.argv[1:] if argv is None else argv)"]], "expect": ["⛔ Task 2 r1: --help and an argument error never load the server — a copy with NO explainer-serve.py prints usage (rc 0) and argparse's own error (rc 2), and neither prints a traceback"]},
-  {"name": "Task 2 r2 (Claude MINOR 1): a stop signal during the server load is swallowed as \"did not load\", so the hook exits 0", "file": "scripts/regen-pages.py", "edits": [["    except _Stopped:                                  # a stop signal during the load is a stop, not a failed load\n        raise\n", ""]], "expect": ["⛔ Task 2 r2: a SIGTERM that lands while the server is loading exits 143 under `--all` and `--hook` — a stop, never reported as \"did not load\" (and never rc 0 under the hook)"]},
+  {"name": "Task 2 r2 (Claude MINOR 1): a stop signal during the server load is swallowed as \"did not load\", so the hook exits 0", "file": "scripts/regen-pages.py", "edits": [["        except _Stopped:                              # a stop signal during the load is a stop, not a failed load\n            raise\n", ""]], "expect": ["⛔ Task 2 r2: a SIGTERM that lands while the server is loading exits 143 under `--all` and `--hook` — a stop, never reported as \"did not load\" (and never rc 0 under the hook)"]},
   {"name": "plan Task 3: the runner marker is not a module-level True, so the server would refuse this runner", "file": "scripts/regen-pages.py", "edits": [["EXPLAINER_PAGE_RUNNER = True\n", "EXPLAINER_PAGE_RUNNER = 1\n"]], "expect": "plan Task 3 behaviour 13: the table lives HERE — REGENERABLE a module-level literal, the runner marker a module-level True, and regenerable() loads no module"},
   {"name": "plan Task 3: regenerable() loads the server again for its table, instead of reading this runner's own", "file": "scripts/regen-pages.py", "edits": [["    return dict(REGENERABLE)\n", "    return dict(_server().REGENERABLE)\n"]], "expect": "plan Task 3 behaviour 13: the table lives HERE — REGENERABLE a module-level literal, the runner marker a module-level True, and regenerable() loads no module"},
   {"name": "plan Task 4 r1: a live page drops out of PAGE_SOURCES, so /_stale stops covering it", "file": "scripts/regen-pages.py", "edits": [["    \"features\": [\"docs/features.md\", \"docs/backlog.md\"],\n", ""]], "expect": ["the real page tables are the runner's own: the four live pages (the retired dashboard absent), each declaring sources /_stale can read (empty only where STALE_EXEMPT says why), and the goal tree's 60 s bound"]},
@@ -701,5 +652,19 @@
   {"name": "plan Task 4 r1: the goal tree's backlog #497 60 s rebuild bound is dropped", "file": "scripts/regen-pages.py", "edits": [["REGEN_TIMEOUTS = {\"goal-tree\": 60}\n", "REGEN_TIMEOUTS = {}\n"]], "expect": ["the real page tables are the runner's own: the four live pages (the retired dashboard absent), each declaring sources /_stale can read (empty only where STALE_EXEMPT says why), and the goal tree's 60 s bound"]},
   {"name": "the moved archive cases read a neighbouring directory, not the tracked records (explain wave 1 Task 9)", "file": "scripts/regen-pages.py", "edits": [["            return (ROOT / \"docs\" / \"explainers\" / name).read_text(encoding=\"utf-8\")\n", "            return (ROOT / \"docs\" / name).read_text(encoding=\"utf-8\")\n"]], "expect": ["...and its archive record is a real, tracked file that says it is ARCHIVED", "...and the archive it redirects to is a real, tracked file that says it is ARCHIVED"]},
   {"name": "goals watches the roadmap again (comprehensibility suite spec §4, plan Task 3)", "file": "scripts/regen-pages.py", "edits": [["\"goals\": [\"docs/features.md\", \"docs/goal-threads.md\"],", "\"goals\": [\"docs/roadmap-to-launch.md\", \"docs/goal-threads.md\"],"]], "expect": ["every path in PAGE_SOURCES[\"goals\"] occurs in gen-goals-page.py, and docs/features.md is one of them"]},
-  {"name": "goals stops watching goal-threads.md, which gen-goals-page.py cannot run without (comp-suite S1 r1 MEDIUM, both halves)", "file": "scripts/regen-pages.py", "edits": [["[\"docs/features.md\", \"docs/goal-threads.md\"]", "[\"docs/features.md\"]"]], "expect": ["⛔ /goals is STALE when docs/goal-threads.md is newer than the page and docs/features.md older (and fresh when both are older)"]}
+  {"name": "goals stops watching goal-threads.md, which gen-goals-page.py cannot run without (comp-suite S1 r1 MEDIUM, both halves)", "file": "scripts/regen-pages.py", "edits": [["[\"docs/features.md\", \"docs/goal-threads.md\"]", "[\"docs/features.md\"]"]], "expect": ["⛔ /goals is STALE when docs/goal-threads.md is newer than the page and docs/features.md older (and fresh when both are older)"]},
+  {"name": "backlog #493: a page NOT rebuilt gets no failed-rebuild marker, so its /_stale banner never lights", "file": "scripts/regen-pages.py", "edits": [["            else:\n                srv.mark_failed(", "            elif False:\n                srv.mark_failed("]], "expect": ["⛔ backlog #493: mark_pages leaves `<page>.html.regen-failed` beside a page NOT rebuilt (naming its exit) and removes it beside a page that was"]},
+  {"name": "backlog #493: a page that rebuilt keeps its old failed-rebuild marker, so the banner outlives the failure", "file": "scripts/regen-pages.py", "edits": [["                mark.unlink(missing_ok=True)", "                pass"]], "expect": ["⛔ backlog #493: a --hook run marks exactly the pages whose generator failed, and the next clean run removes every marker"]},
+  {"name": "backlog #493: main never marks the pages a run did not rebuild", "file": "scripts/regen-pages.py", "edits": [["                marks_said = mark_pages(results, pages_dir)\n", "                marks_said = []\n"]], "expect": ["⛔ backlog #493: a --hook run marks exactly the pages whose generator failed, and the next clean run removes every marker"]},
+  {"name": "backlog #493: a CANNOT RUN marks no page, though none was rebuilt", "file": "scripts/regen-pages.py", "edits": [["            for line in mark_pages([{\"page\": n, \"rc\": 2, \"tail\": f\"CANNOT RUN: {exc}\"} for n in names], pages_dir,\n                                   since_ns=began_ns):\n                print(line)\n", ""]], "expect": ["⛔ backlog #493: a CANNOT RUN marks every page it was asked to rebuild — none of them was"]},
+  {"name": "fix-493 r1 (Claude M1): the server is loaded BEFORE the due pages are decided, so a server that cannot load turns every Edit/Write — due no page — into exit 2", "file": "scripts/regen-pages.py", "edits": [["        table = pages if pages is not None else regenerable()\n", "        _bind_server()\n        table = pages if pages is not None else regenerable()\n"]], "expect": ["⛔ fix-493 r1 (Claude M1): a server that RAISES on load leaves an edit that is due no page silent at rc 0; a merge exits 2 saying NO banner was raised; an edit hook's --page --after-edit exits 75 (could not check)"]},
+  {"name": "fix-493 r1 (Codex H1): the markers are written AFTER the tree lock is let go, so another run's build can land between a build and its marker", "file": "scripts/regen-pages.py", "edits": [["                marks_said = mark_pages(results, pages_dir)\n", ""], ["        for line in marks_said:\n", "        for line in mark_pages(results, pages_dir):\n"]], "expect": ["⛔ fix-493 r1 (Codex H1): a run's markers are written and removed BEFORE it lets go of the tree lock, so the next run's build cannot land between a build and the marker that describes it"]},
+  {"name": "fix-493 r1 (Codex H1): a CANNOT RUN's markers are dated NOW, not to the run's start, so they cover a page another run rebuilt meanwhile", "file": "scripts/regen-pages.py", "edits": [[" pages_dir,\n                                   since_ns=began_ns):\n                print(line)\n            return cannot", " pages_dir):\n                print(line)\n            return cannot"]], "expect": ["⛔ fix-493 r1 (Codex H1): a CANNOT RUN's marker is back-dated to the run's start — a page another run rebuilt meanwhile is not covered by a late FAILED banner, and the pages nobody rebuilt are"]},
+  {"name": "fix-493 r1 (Codex M1): a marker is written in the served ROOT, not beside the file the generator writes", "file": "scripts/regen-pages.py", "edits": [["else srv.generated_page(r[\"page\"])", "else srv.ROOT / f\"{r['page']}.html\""]], "expect": ["⛔ fix-493 r1 (Codex M1): a marker is written beside the generator's page (GENERATED_DIR), not in the server's ROOT, which EXPLAINER_SERVE_ROOT can point elsewhere"]},
+  {"name": "fix-493 r1 (Claude L4): the self-test's refusal of the real generated directory is dropped, so a case that names no pages_dir writes beside the owner's pages", "file": "scripts/regen-pages.py", "edits": [["        if _IN_SUITE and page.parent.resolve() == srv._HOME_GENERATED.resolve():", "        if False:"]], "expect": ["⛔ fix-493 r1 (Claude L4): inside the self-test, mark_pages refuses the REAL generated directory — it says so and writes nothing beside the owner's pages"]},
+  {"name": "fix-493 r1 (Claude L1): a crash after the pages were named marks none of them, though the line says they are not rebuilt", "file": "scripts/regen-pages.py", "edits": [["        if bound and names:", "        if False:"]], "expect": ["⛔ fix-493 r1 (Claude L1): a run that crashes after naming its pages marks every one of them, and says so"]},
+  {"name": "fix-493 r1 (Claude L2): an edit hook's CANNOT RUN exits 2 like any failure, so its hook reports the page STALE and FAILED", "file": "scripts/regen-pages.py", "edits": [["    cannot = CANNOT_CHECK if (a.page is not None and a.after_edit) else (2 if loud else 0)", "    cannot = 2 if loud else 0"]], "expect": ["⛔ fix-493 r1 (Claude L2): `--page --after-edit` that CANNOT RUN exits 75 (could not check), raises no FAILED banner and says the page is unchanged; a generator's own 75 there reads as 1"]},
+  {"name": "fix-493 r1 (Claude L2): a generator's own exit 75 under --after-edit passes through, read by the hook as 'could not check'", "file": "scripts/regen-pages.py", "edits": [["            return 1 if (a.after_edit and rc == CANNOT_CHECK) else rc", "            return rc"]], "expect": ["⛔ fix-493 r1 (Claude L2): `--page --after-edit` that CANNOT RUN exits 75 (could not check), raises no FAILED banner and says the page is unchanged; a generator's own 75 there reads as 1"]},
+  {"name": "fix-493 r2: mark_pages's suite refusal compares paths lexically, so a symlink to the real generated directory is not refused", "file": "scripts/regen-pages.py", "edits": [["page.parent.resolve() == srv._HOME_GENERATED.resolve()", "page.parent == srv._HOME_GENERATED"]], "expect": ["fix-493 r2: inside the self-test, mark_pages refuses a SYMLINK to the real generated directory too"]},
+  {"name": "fix-493 fold (check-fixture-variation): mark_pages drops the since_ns it is given, so every failure marker is dated now", "file": "scripts/regen-pages.py", "edits": [["                                since_ns=since_ns)\n                raised.append", "                                since_ns=None)\n                raised.append"]], "expect": ["⛔ fix-493 fold: mark_pages dates each marker to the `since_ns` it is given (two distinct dates) — a fresh or older marker is set to it, a NEWER one keeps its date and note"]}
 ]

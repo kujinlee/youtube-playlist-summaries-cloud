@@ -15,11 +15,19 @@
 # WHY PostToolUse AND NOT PreToolUse: nothing here should be blocked. Editing the backlog is the
 # work. What must not happen is the edit landing and the view silently keeping the old numbers.
 #
-# NEVER BLOCKS, NEVER FAILS THE TURN. Exits 0 unconditionally. A missing ~/explainers, a python that
-# is not there, a generator that refuses because GROUPS is out of date — none of those should stop
-# someone editing a markdown file. The refusal case in particular is EXPECTED: filing a new item
-# makes the generator exit nonzero until the item is grouped, and the message below is how that is
-# surfaced at the moment it happens rather than the next time someone opens the page.
+# NEVER BLOCKS, NEVER FAILS THE TURN (a PostToolUse hook cannot: the edit already landed). A missing
+# ~/explainers, a python that is not there, a generator that refuses because GROUPS is out of date —
+# none of those stops someone editing a markdown file. The refusal case in particular is EXPECTED:
+# filing a new item makes the generator exit nonzero until the item is grouped, and the message below
+# is how that is surfaced at the moment it happens rather than the next time someone opens the page.
+# Both failures below — this checkout's generator refusing the edit, and the page not being rebuilt
+# from master — exit 2 with their message on stderr.
+# ⟳ backlog #493: A FAILURE EXITS 2 WITH ITS MESSAGE ON STDERR. Before, it printed "NOT regenerated … STALE" on
+# stdout and exited 0 — and PostToolUse stdout at exit 0 reaches nobody (measured 2026-09-11, the GROUPS refusal:
+# docs/memory/a-gates-channel-can-be-weaker-than-the-gate.md). Claude Code's hook reference, PostToolUse at exit 2:
+# "Shows stderr to Claude; the tool already ran" — so it reaches the model and still cannot fail the tool call.
+# The page itself says so too: regen-pages.py leaves `<page>.html.regen-failed` beside it, and the server's
+# `/_stale` banner reads it. Success stays silent on stderr and exits 0.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -107,9 +115,11 @@ fi
 # ⛔ review r2 F5: the validation's verdict is said BEFORE publishing, like its warnings below.
 if [ "$VRC" -ne 0 ]; then
   sources_sig > "$MARK" 2>/dev/null || true
-  echo "⚠  your edit of the backlog FAILS the backlog generator — the page will refuse it once it merges:"
-  echo "$VAL" | tail -4
-  echo "   If this is a coverage refusal, add the item to GROUPS in scripts/gen-backlog-page.py."
+  {
+    echo "⚠  your edit of the backlog FAILS the backlog generator — the page will refuse it once it merges:"
+    echo "$VAL" | tail -4
+    echo "   If this is a coverage refusal, add the item to GROUPS in scripts/gen-backlog-page.py."
+  } >&2
 fi
 
 # ⭐ backlog #110, r1 finding M-1. The generator returns 0 when it reports an UNREAD row — the page
@@ -143,15 +153,28 @@ echo "$OUT" | awk '/^⚠/ {p=1; print; next} p && /^   [^ ]/ {print; next} {p=0}
 OUT=$(python3 "$REPO/scripts/regen-pages.py" --page backlog-table --after-edit 2>&1)
 PRC=$?
 
-if [ "$PRC" -ne 0 ]; then
+# fix-493 r1 (Claude L2): exit 75 is regen-pages' CANNOT_CHECK — see regen-features-page.sh.
+if [ "$PRC" -eq 75 ]; then
   sources_sig > "$MARK" 2>/dev/null || true
-  echo "⚠  the backlog view was NOT rebuilt from origin/master:"
-  echo "$OUT" | tail -4
-  echo "   The page at http://127.0.0.1:7391/backlog-table is now STALE."
-  exit 0
+  {
+    echo "⚠  the backlog view could NOT be checked against origin/master:"
+    echo "$OUT" | tail -4
+    echo "   The page at http://127.0.0.1:7391/backlog-table is unchanged (no FAILED banner) — behind master only if master moved since its last build."
+  } >&2
+  exit 2
+elif [ "$PRC" -ne 0 ]; then
+  sources_sig > "$MARK" 2>/dev/null || true
+  {
+    echo "⚠  the backlog view was NOT rebuilt from origin/master:"
+    echo "$OUT" | tail -4
+    echo "   The page at http://127.0.0.1:7391/backlog-table is now STALE."
+  } >&2
+  exit 2
 fi
 
 [ "$VRC" -eq 0 ] && rm -f "$MARK"
 echo "$OUT" | grep 'this edit appears after it merges' || echo "↻ backlog-table rebuilt from origin/master"
 echo "   http://127.0.0.1:7391/backlog-table"
+# backlog #493: the edit's own refusal (said on stderr above) is a failure even though the page published.
+[ "$VRC" -ne 0 ] && exit 2
 exit 0

@@ -1,0 +1,23 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 1740 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-12T04:03:27Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "39807633f5c7fa6d8225edcb67b8b194902a0550",
+  "intrusions": [],
+  "loosening_answers": {
+    "0dbc3b7f1928": "not a loosening"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-940-r4.txt",
+  "reason": "1740 chars",
+  "refused": false,
+  "review": "fix-940-batch-ci-refresh-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-12T03:49:04Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-940-batch-ci-refresh"
+}

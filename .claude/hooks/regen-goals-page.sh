@@ -17,9 +17,15 @@
 # alone leaves /goals stale until another trigger or the merge-time regen-pages.sh rebuild. That
 # source-list staleness is the class backlog #710 tracks.
 #
-# NEVER BLOCKS, NEVER FAILS THE TURN. Exits 0 unconditionally. The refusal cases are expected —
-# a document naming no current node, a ROOTS key that is no node of the tree — and the point is to
-# surface them at the moment they happen rather than the next time someone opens the page.
+# NEVER BLOCKS, NEVER FAILS THE TURN. The refusal cases are expected — a document naming no current
+# node, a ROOTS key that is no node of the tree — and the point is to surface them at the moment they
+# happen rather than the next time someone opens the page.
+# ⟳ backlog #493: A FAILURE EXITS 2 WITH ITS MESSAGE ON STDERR. Before, it printed "NOT regenerated … STALE" on
+# stdout and exited 0 — and PostToolUse stdout at exit 0 reaches nobody (measured 2026-09-11, the GROUPS refusal:
+# docs/memory/a-gates-channel-can-be-weaker-than-the-gate.md). Claude Code's hook reference, PostToolUse at exit 2:
+# "Shows stderr to Claude; the tool already ran" — so it reaches the model and still cannot fail the tool call.
+# The page itself says so too: regen-pages.py leaves `<page>.html.regen-failed` beside it, and the server's
+# `/_stale` banner reads it. Success stays silent on stderr and exits 0.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -45,12 +51,26 @@ esac
 
 # ⛔ backlog #408: built from a FRESH origin/master by regen-pages.py, never from this checkout's tree — so
 # the page shows MASTER, not the edit that fired this hook, and the success line says exactly that (review r1 C2).
-OUT=$(python3 "$REPO/scripts/regen-pages.py" --page goals --after-edit 2>&1) || {
-  echo "⚠  a goals source changed but the page was NOT regenerated:"
-  echo "$OUT" | tail -4
-  echo "   The page at http://127.0.0.1:7391/goals is now STALE."
-  exit 0
-}
+OUT=$(python3 "$REPO/scripts/regen-pages.py" --page goals --after-edit 2>&1)
+PRC=$?
+# fix-493 r1 (Claude L2): exit 75 is regen-pages' CANNOT_CHECK — the run could not happen (offline, the lock busy).
+# An edit does not move origin/master, so the page is unchanged rather than newly stale, and the runner raised no
+# FAILED banner: said as "could not check", never "now STALE".
+if [ "$PRC" -eq 75 ]; then
+  {
+    echo "⚠  a goals source changed, but the page could NOT be checked against origin/master:"
+    echo "$OUT" | tail -4
+    echo "   The page at http://127.0.0.1:7391/goals is unchanged (no FAILED banner) — behind master only if master moved since its last build."
+  } >&2
+  exit 2
+elif [ "$PRC" -ne 0 ]; then
+  {
+    echo "⚠  a goals source changed but the page was NOT regenerated:"
+    echo "$OUT" | tail -4
+    echo "   The page at http://127.0.0.1:7391/goals is now STALE."
+  } >&2
+  exit 2
+fi
 
 echo "$OUT" | grep 'this edit appears after it merges' || echo "↻ goals rebuilt from origin/master"
 echo "   http://127.0.0.1:7391/goals"

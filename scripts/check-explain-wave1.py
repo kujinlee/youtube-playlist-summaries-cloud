@@ -591,9 +591,13 @@ TARGETS: list = [
     Target("closure-runner", functools.partial(closure_target, "regen-pages", "--expect", _expect(
         "agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,check-features,"
         "check-goal-status,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,gen-goals-page,"
-        "gen-work-lines,goal-tree,page-chrome,page-markup,regen-pages,session-state,suite-stop")),
+        "gen-work-lines,goal-tree,hook-regen-backlog-page,page-chrome,page-markup,regen-pages,session-state,"
+        "suite-stop")),
         # ⟳ 2026-12-07 backlog #862: goal-tree.py imports suite_stop.py (the mutation early stop), 19 -> 20 components.
-        closure_rule("regen-pages: 20 components, 14.75 h next-project")),
+        # ⟳ 2026-12-11 backlog #493: regen-pages.py's self-test copies the four regen hooks and RUNS them, 20 -> 21.
+        # The reader sees only `regen-backlog-page.sh` of the four (a bound of its edge reading), so the other three
+        # hooks are a dependency this list does not name.
+        closure_rule("regen-pages: 21 components, 15.25 h next-project")),
     Target("get-root", fetch_get_root, get_root_rule),
     Target("refresh-no-registration", functools.partial(fetch_refresh, name="no-reg", body={"page": "goals"}),
            no_registration_rule),
@@ -1701,12 +1705,13 @@ def _self_test_body() -> int:
          "compose rc 0, 1 page(s) under docs/explainers, GET answered 200 with id=qbox, <HOME>/explainers EXISTS, "
          "the contract executes scripts/bootstrap-explainers.sh")
     by_id = {t.id: t for t in TARGETS}
-    case("closure-runner expects Task 3 Step 3's literal 20 minus hook-regen-features-page, plus suite-stop (backlog #862)",
+    case("closure-runner expects Task 3 Step 3's literal 20 minus hook-regen-features-page, plus suite-stop (backlog #862) "
+         "and hook-regen-backlog-page (backlog #493)",
          lambda: by_id["closure-runner"].fetch.args[2].split(","),
          sorted(set("agent-watchdog,ask-answerer,brief-compose,check-anchors,check-dashboard-entry,check-docs,"
                     "check-features,check-goal-status,explainer-serve,fixture-git,gen-backlog-page,gen-features-page,"
                     "gen-goals-page,gen-work-lines,goal-tree,hook-regen-features-page,page-chrome,page-markup,"
-                    "regen-pages,session-state".split(",")) - {"hook-regen-features-page"} | {"suite-stop"}))
+                    "regen-pages,session-state".split(",")) - {"hook-regen-features-page"} | {"suite-stop", "hook-regen-backlog-page"}))
 
     # --- the fetches, over a fixture source tree with the stand-in server ----------------------------------------
     work = Path(tempfile.mkdtemp(prefix="explain-wave1-")).resolve()

@@ -3606,7 +3606,10 @@ def _self_test_body() -> int:
         # ⟳ 2026-12-11 fix-476-unlinked-keys: 419 + 2 = 421. Gained, from backlog #476: `check-unlinked-keys.py` ->
         # `check-reference-namespace.py` (it reuses that script's `#N` rule) and -> `fixture_git.py` (its self-test
         # runs isolated). Lost: 0.
-        pinned = (421, "9066284bb82b7c28")
+        # ⟳ 2026-12-11 fix-493-regen-hook-failure: 421 + 1 = 422. Gained, from backlog #493: `regen-pages.py` ->
+        # `.claude/hooks/regen-backlog-page.sh` (its self-test RUNS the four regen hooks against fake runners; the
+        # reader sees the one hook named as a literal path). Lost: 0.
+        pinned = (422, "775f0d8795f94251")
         # backlog #868: a moved pin carries, as a 4th element, the edges GAINED and LOST since the merge base with
         # origin/master (`pin_verdict` -> `branch_edges`) — the 2026-12-07 red was a branch's own two edges, read as
         # "pre-existing on master" for want of them.
