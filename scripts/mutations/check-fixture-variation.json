@@ -655,5 +655,31 @@
       "a module-level `EXEMPT.update(...)` is a further write"
     ],
     "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r3: `match` case bodies are no longer walked, so a re-binding inside one goes unseen",
+    "edits": [
+      [
+        "            blocks += [c.body for c in getattr(node, \"cases\", [])]\n",
+        ""
+      ]
+    ],
+    "expect": [
+      "a re-binding inside a module-level `match` case is refused"
+    ],
+    "file": "scripts/check-fixture-variation.py"
+  },
+  {
+    "name": "backlog #941 r3: a `try`'s `finally` block is no longer walked, so a re-binding inside it goes unseen",
+    "edits": [
+      [
+        "(\"body\", \"orelse\", \"finalbody\")",
+        "(\"body\", \"orelse\")"
+      ]
+    ],
+    "expect": [
+      "a re-binding inside a module-level `try`'s finally block is refused"
+    ],
+    "file": "scripts/check-fixture-variation.py"
   }
 ]

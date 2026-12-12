@@ -987,7 +987,7 @@ EXPECTED_MUTATIONS = {
     # ⟳ r10: 43 → 42. One RETIRED WITH ITS SUBJECT — widening the suite's scope made the
     # underscore test unable to decide anything, measured by its mutation surviving a full
     # suite. The clause stays as a defence; the entry cannot fire, so it goes.
-    "scripts/check-fixture-variation.py": 50,  # backlog #941: 42 -> 45 (+3, the re-bound ratchet name guard); r1 fold 45 -> 50 (+5: compound-statement walk, def/class skip, unpacking, subscript store, .update)
+    "scripts/check-fixture-variation.py": 52,  # backlog #941: 42 -> 45 (+3, the re-bound ratchet name guard); r1 fold 45 -> 50 (+5: compound-statement walk, def/class skip, unpacking, subscript store, .update); r3 fold 50 -> 52 (+2: match-case walk, finally walk)
     # ⟳ 2026-09-17: `check-python-pin.py` JOINS with 11 entries, in the commit that creates it —
     # `check-ratchet-contract.py` refused the file until it did, which is the manifest half of the
     # contract doing its job. ⭐ Two of the eleven found AMBIENT cases on the first pass: the

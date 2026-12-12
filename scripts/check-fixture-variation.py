@@ -2,7 +2,7 @@
 """Every parameter of a function under test must be VARIED by its cases, or be exempt in writing.
 
     python3 scripts/check-fixture-variation.py                 # the declared POPULATION
-    python3 scripts/check-fixture-variation.py --self-test     # 83 cases
+    python3 scripts/check-fixture-variation.py --self-test     # 87 cases
 
 ⛔ WHAT THIS EXISTS FOR, AND IT WAS BOUGHT WITH SIX ADVERSARIAL ROUNDS ON ONE FILE.
 Six rounds of review on `check-plan-code.py` produced six Blocking findings, and five of them are
@@ -2162,8 +2162,10 @@ def _duplicate_ratchet_keys(source: str) -> "list[str]":
     #   `import NAME` / `from x import NAME`; a `def`/`class` NAMED like a ratchet; a `for NAME in`
     #   or `with … as NAME` target; a `match` capture pattern (`case NAME:`) or an `except … as NAME`
     #   handler (r2 CX2-L1); `del NAME[k]`; mutating methods other than `.update`
-    #   (`setdefault`, `pop`, `clear`, `__setitem__`); and any write through an alias
-    #   (`E = EXEMPT; E[k] = …`). None is a way this file's ratchets are maintained.
+    #   (`setdefault`, `pop`, `clear`, `__setitem__`); `.update(…)` other than as a statement
+    #   (inside an assignment value, a boolean, a call argument — r3 CL3-L3); a `type NAME = …`
+    #   alias (3.12+, r3 CL3-L3); and any write through an alias (`E = EXEMPT; E[k] = …`).
+    #   None is a way this file's ratchets are maintained.
     def _module_stmts(body):
         for node in body:
             yield node
@@ -2183,7 +2185,8 @@ def _duplicate_ratchet_keys(source: str) -> "list[str]":
         if isinstance(t, _ast.Starred):
             return _written(t.value, kind)
         if isinstance(t, _ast.Subscript) and isinstance(t.value, _ast.Name):
-            return [(t.value.id, "[k] =")]
+            # r3 CL3-L3: `NAME[k] |= …` is labelled `[k] |=`, not `[k] =`.
+            return [(t.value.id, f"[k] {kind}")]
         return []
 
     _AUG = {_ast.BitOr: "|=", _ast.Add: "+=", _ast.Sub: "-=", _ast.BitAnd: "&="}
@@ -2205,6 +2208,10 @@ def _duplicate_ratchet_keys(source: str) -> "list[str]":
             if n in wanted:
                 bound.setdefault(n, []).append((node.lineno, kind))
     for n in sorted(bound):
+        # ⛔ r3 CL3-L1: `_module_stmts` visits a `try`'s `finalbody` BEFORE its handlers, so the
+        # writes are collected out of source order. Sort by line, so "the first" and "the later"
+        # writes are the ones Python runs first and later (a stable sort keeps a chain's order).
+        bound[n].sort(key=lambda w: w[0])
         if len(bound[n]) > 1:
             later = {k for _, k in bound[n][1:]}
             how = []
@@ -2368,12 +2375,32 @@ def _self_test_body() -> int:
          _duplicate_ratchet_keys("EXEMPT = {'a.py': 'r'}\nEXEMPT.update({'a.py': 's'})\n"),
          ["EXEMPT: written 2 times at module level (line 1 `=`, line 2 `.update()`); "
           + _EXT941.format("`.update()`")])
+    # r3 CL3-L3 — an augmented subscript store keeps its operator in the label.
+    case("an augmented subscript store (`EXEMPT[k] |= v`) is labelled with its operator",
+         _duplicate_ratchet_keys("EXEMPT = {'a.py': {}}\nEXEMPT['a.py'] |= {}\n"),
+         ["EXEMPT: written 2 times at module level (line 1 `=`, line 2 `[k] |=`); "
+          + _EXT941.format("`[k] |=`")])
     case("…but a read-only method call on a ratchet (`EXEMPT.get`) is not a write",
          _duplicate_ratchet_keys("EXEMPT = {}\nEXEMPT.get('a')\n"), [])
     case("a replace AND an extend after the first copy are both named",
          _duplicate_ratchet_keys("EXEMPT = {}\nEXEMPT |= {}\nEXEMPT = {}\n"),
          ["EXEMPT: written 3 times at module level (line 1 `=`, line 2 `|=`, line 3 `=`); "
           + _REPL941 + " and a later `|=` silently extends or overrides its keys"])
+    # ⛔ r3 CL3-L1 — the walk visits a `try`'s `finally` before its `except`, so the writes must be
+    # put back in SOURCE order: the `=` in the handler runs first, the `|=` in `finally` extends it.
+    case("an `=` in `except` then a `|=` in `finally` are listed in source order and worded as an extend",
+         _duplicate_ratchet_keys("try:\n    import x\nexcept ImportError:\n    EXEMPT = {'a': 1}\n"
+                                 "finally:\n    EXEMPT |= {'b': 2}\n"),
+         ["EXEMPT: written 2 times at module level (line 4 `=`, line 6 `|=`); "
+          + _EXT941.format("`|=`")])
+    # ⛔ r3 CL3-L2 — `match` cases and `finally` are walked by their own lines in `_module_stmts`;
+    # each has a case in which the second write sits ONLY there, so dropping either walk goes red.
+    case("a re-binding inside a module-level `match` case is refused",
+         _duplicate_ratchet_keys("EXEMPT = {}\nmatch 1:\n    case 1:\n        EXEMPT = {'a': 1}\n"),
+         [f"EXEMPT: written 2 times at module level (line 1 `=`, line 4 `=`); {_REPL941}"])
+    case("a re-binding inside a module-level `try`'s finally block is refused",
+         _duplicate_ratchet_keys("EXEMPT = {}\ntry:\n    pass\nfinally:\n    EXEMPT = {'a': 1}\n"),
+         [f"EXEMPT: written 2 times at module level (line 1 `=`, line 5 `=`); {_REPL941}"])
     # The repeated-KEY scan walks the same module-level statements, so a literal inside an `if`
     # is read too.
     case("a repeated key in a ratchet literal inside a module-level `if` is detected",
