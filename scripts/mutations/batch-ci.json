@@ -1685,6 +1685,32 @@
     ]
   },
   {
+    "name": "backlog #940: the refresh's renewal names PR 2, whichever member is refreshed",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    if not renew(n):                                # backlog #836",
+        "    if not renew(2):                                # backlog #836"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #940: a renewal refused before PR 15's refresh names PR 15, pushes nothing, and PR 14 stays landed"
+    ]
+  },
+  {
+    "name": "backlog #940: the refresh is bound to branch pr2, whichever member's branch was pushed",
+    "file": "scripts/batch-ci.py",
+    "edits": [
+      [
+        "    bind(v[\"headRefName\"], c)\n",
+        "    bind(\"pr2\", c)\n"
+      ]
+    ],
+    "expect": [
+      "⛔ backlog #940: T7 row 6 for PR 15: its refresh is bound to ITS branch `pr15` and the sha pushed to it"
+    ]
+  },
+  {
     "name": "backlog #836: the refresh is pushed although the renewal was refused",
     "file": "scripts/batch-ci.py",
     "edits": [
