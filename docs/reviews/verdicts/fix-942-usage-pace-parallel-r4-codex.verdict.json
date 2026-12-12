@@ -1,0 +1,32 @@
+{
+  "attempts": [
+    "  gpt-6.1-terra: ok \u2014 2132 chars"
+  ],
+  "dirty": {},
+  "ended_at": "2026-12-12T03:15:17Z",
+  "exit_code": 0,
+  "gate_ran": true,
+  "head": "72298ac0495e6b52a6dec71c652e06a8e3326b45",
+  "intrusions": [],
+  "loosening_answers": {
+    "16e141e19900": "finding",
+    "30cebe076927": "finding",
+    "49b2be93ca84": "finding",
+    "68bf8de1e1da": "finding",
+    "6b918bad981a": "not a loosening",
+    "6fc358c4daa7": "finding",
+    "8833c69a7b31": "finding",
+    "8ebb4cfdf835": "not a loosening",
+    "9dbd49a3b6e8": "finding",
+    "9ef56f71c51f": "finding"
+  },
+  "model": "gpt-6.1-terra",
+  "prompt": "/Users/kujinlee/.claude-tmp/claude-501/s/503812403465/scratchpad/prompt-fix-942-r4.txt",
+  "reason": "2132 chars",
+  "refused": false,
+  "review": "fix-942-usage-pace-parallel-r4-codex.md",
+  "schema": 3,
+  "started_at": "2026-12-12T03:13:22Z",
+  "tool": "codex-review",
+  "tree": "/Users/kujinlee/code/agentic-ai-docs/youtube-playlist-summaries-cloud/.claude/worktrees/fix-942-usage-pace-parallel"
+}

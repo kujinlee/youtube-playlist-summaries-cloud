@@ -2962,7 +2962,8 @@ def _self_test_body() -> int:
             # CLOSED and bounds the difference. Both clocks start BEFORE the spawn (r1 CL1-L3).
             # ⚠ The cost, stated (r3 CL3-L1): the hook's START-UP is no longer bounded here. A hook that sleeps 1.5 s
             # before reading stdin went red on master and passes here — no wall-clock bound can tell a slow hook from
-            # a loaded machine, and the only other bound on a hook's run in this suite is the 30 s timeout.
+            # a loaded machine. What still bounds it: the held-open run's 10 s kill below, and the closed-stdin run's
+            # 30 s timeout (r4 CX4-L1).
             #
             # ⛔ THE MARGIN IS 0.5 s, NOT master's 1.5 s (r1 CL1-M1). Master's 1.5 s also had to cover the 0.5 s start-up;
             # keeping 1.5 s over a start-up already subtracted let a hook that waits 2.2 s on its 1 s deadline pass.
