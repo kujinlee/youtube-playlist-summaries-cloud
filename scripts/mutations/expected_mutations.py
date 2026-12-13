@@ -2979,7 +2979,11 @@ EXPECTED_MUTATIONS = {
     # subject's page; a PR or concept page linked back; a link on any card taken as the subject's; an untracked
     # link not counted; no --built not saying the links back are NOT CHECKED; a backlog with no row; the fragments
     # read as pages.
-    "scripts/check-page-types.py": 81,
+    # ⟳ 2026-12-13 S3 r1 fold: 88 (81 + 7). ADDED: a card recognised whatever its tag, or whatever its class
+    # (R1-CX-H1); a page link read as inside `explained` anywhere, and every element read as `explained` (R1-CL-M1);
+    # a fragment's refused subject not reported (R1-CL-L1); a card id not read back through key_link, and a void
+    # element pushed as open (R1-CL-L2).
+    "scripts/check-page-types.py": 88,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

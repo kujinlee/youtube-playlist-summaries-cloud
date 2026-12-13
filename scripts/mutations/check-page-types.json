@@ -889,5 +889,82 @@
       ]
     ],
     "expect": "5.15 a fragment added since the fork is not a page, and is compared with its page"
+  },
+  {
+    "name": "5.17: any element with a card's id is a card (its tag not asked)",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    if tag not in tags or mark not in classes:",
+        "    if mark not in classes:"
+      ]
+    ],
+    "expect": "5.17 only the element a generator draws a card as is a card: a row's id nested in another row's card on another tag, or without the card's class, is on that card; an old id kept on a node's card is no card"
+  },
+  {
+    "name": "5.17: any element with a card's id is a card (its class not asked)",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "    tags, mark = CARD_ELEMENTS[home]\n    if tag not in tags or mark not in classes:",
+        "    tags, mark = CARD_ELEMENTS[home]\n    if tag not in tags:"
+      ]
+    ],
+    "expect": "5.17 only the element a generator draws a card as is a card: a row's id nested in another row's card on another tag, or without the card's class, is on that card; an old id kept on a node's card is no card"
+  },
+  {
+    "name": "5.16: a page link anywhere is read as inside `explained`",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "            inside = any(s[2] for s in stack)",
+        "            inside = True"
+      ]
+    ],
+    "expect": "5.16 a page link on its subject's card but outside the `explained` element is no link back; a page link outside any `explained` element is not judged"
+  },
+  {
+    "name": "5.16: every element is read as an `explained` element",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "page_markup.EXPLAINED_CLASS in classes))",
+        "True))"
+      ]
+    ],
+    "expect": "5.16 a page link on its subject's card but outside the `explained` element is no link back; a page link outside any `explained` element is not judged"
+  },
+  {
+    "name": "5.5: a fragment's refused subject is not reported",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "                out.append(f\"{frag}: {exc}\")\n                continue",
+        "                continue"
+      ]
+    ],
+    "expect": "5.5 a page and its tracked fragment that disagree fail, naming both values; no fragment is not asked; a fragment's refused subject fails, naming the fragment"
+  },
+  {
+    "name": "5.18: a card id is not read back through key_link",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "return (kind, key) if key and _card_id((kind, key)) == ident else None",
+        "return (kind, key) if key else None"
+      ]
+    ],
+    "expect": "5.18 an id `key_link` would not build is no card, and a void element is never open around a link"
+  },
+  {
+    "name": "5.18: a void element is pushed as open",
+    "file": "scripts/check-page-types.py",
+    "edits": [
+      [
+        "if t.kind == \"start\" and t.tag not in page_markup.VOID:",
+        "if t.kind == \"start\":"
+      ]
+    ],
+    "expect": "5.18 an id `key_link` would not build is no card, and a void element is never open around a link"
   }
 ]

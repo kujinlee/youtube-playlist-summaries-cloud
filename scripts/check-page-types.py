@@ -25,7 +25,8 @@ WHAT IT CHECKS (comprehensibility-suite spec §5, the DECIDED clauses, and §6.2
               exists; no other page declares one (a legacy page or a walkthrough is not asked for one); a page and
               its tracked `.fragment.html` (read apart from the pages, `fragment_texts`) declare the same subject.
   * LINKED    only with `--built DIR`: each topic page about a row or node is linked, inside an element of class
-              `explained`, from that subject's card on its home page (`page_markup.SUBJECT_HOME`); a card linking a
+              `explained`, from that subject's card on its home page (`page_markup.SUBJECT_HOME`; a card is only the
+              element its generator draws one as, `CARD_ELEMENTS`, with the card's id); a card linking a
               tracked page about anything else fails. A link to a page HEAD does not track is counted, never judged,
               and the last line says how many.
 
@@ -76,7 +77,7 @@ Usage:
         # T=$(mktemp -d); python3 scripts/gen-backlog-page.py --out "$T/backlog-table.html";
         # python3 scripts/gen-goals-page.py --out "$T/goals.html"; python3 scripts/gen-features-page.py --out
         # "$T/features.html"; python3 scripts/goal-tree.py --page --out "$T/goal-tree.html"; then --built "$T"
-    python3 scripts/check-page-types.py --self-test  # 78 cases
+    python3 scripts/check-page-types.py --self-test  # 81 cases
 """
 from __future__ import annotations
 
@@ -546,11 +547,28 @@ def _card_id(subj: "tuple[str, str]") -> "str | None":
     return None if href is None else href.partition("#")[2]
 
 
-def _card_subject(home: str, ident: "str | None") -> "tuple[str, str] | None":
-    """The subject whose card on `home` carries `ident`, or None when `ident` is no such card's id. Read back
-    through `_card_id`, so an id `key_link` would not build is no card."""
+# The element a home page's generator draws a card as: {home: (its tags, the class it always carries)}. Any other
+# element with a card's id is NO card (r1, R1-CX-H1): an element nested in row 9's card is on row 9's card.
+#   gen-backlog-page.py `card`:         <article class="item" data-sev=… id="i{r['num']}">
+#   gen-goals-page.py `render_goal`:    <article class="goal{quiet}" id="{cid}">  and, for a bare node,
+#                                       <div class="goal bare" id="{cid}">
+# The old ids `second_id_html` keeps on a node's card are `<span class="sid" id="goal-<old slug>">`: no card.
+CARD_ELEMENTS: dict[str, "tuple[frozenset[str], str]"] = {
+    "backlog-table": (frozenset({"article"}), "item"),
+    "goals": (frozenset({"article", "div"}), "goal"),
+}
+
+
+def _card_subject(home: str, tag: str, classes: "list[str]", ident: "str | None") -> "tuple[str, str] | None":
+    """The subject whose card on `home` this element is, or None when it is no card: not the element its generator
+    draws a card as (`CARD_ELEMENTS`), or an id that is no such card's. Read back through `_card_id`, so an id
+    `key_link` would not build (`i7x`, `goal-`) is no card. BOUND: a card element whose `goal-<slug>` names no node
+    is read as that node's card (no generator draws one; the message then names a node that does not exist)."""
     kind = next((k for k, h in page_markup.SUBJECT_HOME.items() if h == home), None)
     if kind is None or not ident:
+        return None
+    tags, mark = CARD_ELEMENTS[home]
+    if tag not in tags or mark not in classes:
         return None
     key = ident.removeprefix("i") if kind == "backlog" else ident.removeprefix(page_markup.NODE_ID_PREFIX)
     return (kind, key) if key and _card_id((kind, key)) == ident else None
@@ -570,7 +588,7 @@ def _drawn_links(home: str, text: str) -> "list[tuple[tuple[str, str] | None, st
         if t.kind in ("start", "startend"):
             attrs = dict(t.attrs or [])
             classes = re.split(f"[{page_markup.ASCII_WHITESPACE}]+", attrs.get("class") or "")
-            card = _card_subject(home, attrs.get("id"))
+            card = _card_subject(home, t.tag, classes, attrs.get("id"))
             inside = any(s[2] for s in stack)
             href = attrs.get("href") or ""
             if inside and t.tag == "a" and href.startswith("/") and page_markup.key_link("page", href[1:]) == href:
@@ -675,8 +693,12 @@ def main(argv: list[str] | None = None, root: pathlib.Path = ROOT) -> int:
         return 2
     for p in found:
         print(f"FAIL: {p}")
-    print(f"page types: {len(found)} problem(s) in HEAD's pages, the registry, the sections and the open-row numbers")
-    skipped = []                # ONE line, the last, whichever flags are absent
+    linked = ", the subjects and their links back" if args.built is not None else " and the subjects"
+    print(f"page types: {len(found)} problem(s) in HEAD's pages, the registry, the sections, the open-row numbers"
+          + linked)
+    # ONE NOT CHECKED line, whichever flags are absent: the last line, unless `said` lines follow it (`--built` with
+    # an untracked link back, and no `--base`).
+    skipped = []
     if args.base is None:
         skipped.append(f"no --base: pages added with {RETIRED_NAME} in the name, and lines added to {LEGACY_REL}")
     if args.built is None:
@@ -1134,19 +1156,23 @@ def _cases(shelf: str) -> int:
           found(run({X + WALK: page("walkthrough", SUBJ("concept"))}), WALK, "only a topic page declares a subject"),
           found(run({X + OLD: page(None, SUBJ("backlog #7"))}), OLD, "only a topic page declares a subject")),
          (ONE,) * 4)
-    case("5.5 a page and its tracked fragment that disagree fail, naming both values; no fragment is not asked",
+    case("5.5 a page and its tracked fragment that disagree fail, naming both values; no fragment is not asked; a "
+         "fragment's refused subject fails, naming the fragment",
          (found(run({X + NEW: page("topic", subj="backlog #7"), FRAG: SUBJ("concept")}), NEW, "backlog #7", "concept"),
           found(run({X + NEW: page("topic", subj="backlog #7"), FRAG: "<p>x</p>"}), NEW, "backlog #7", "none"),
-          run({X + NEW: page("topic", subj="backlog #7"), FRAG: SUBJ(" backlog #7 ")})[:2]),
-         (ONE, ONE, (0, [])))
+          run({X + NEW: page("topic", subj="backlog #7"), FRAG: SUBJ(" backlog #7 ")})[:2],
+          found(run({X + NEW: page("topic", subj="backlog #7"), FRAG: SUBJ("goal:x")}), FRAG, "node:<slug>")),
+         (ONE, ONE, (0, []), ONE))
     fresh = {X + "n.html": page("topic"), X + "n.fragment.html": page(None, SUBJ("concept"))}
     case("5.15 a fragment added since the fork is not a page, and is compared with its page",
          (run(fresh)[:2], found(run({**fresh, X + "n.fragment.html": SUBJ("PR #7")}), "n.html", "PR #7", "concept")),
          ((0, []), ONE))
 
     def card(at: str, *names: str, inner: str = "") -> str:
-        """A home page's card `at`, drawing its links with the generators' own drawer."""
-        return f'<article id="{at}"><p>c</p>{page_markup.explained_html(names)}{inner}</article>'
+        """A home page's card `at`, as its generator draws one (`CARD_ELEMENTS`: `<article class="item">` for a row,
+        `<article class="goal">` for a node), drawing its links with the generators' own drawer."""
+        mark = "goal" if at.startswith(page_markup.NODE_ID_PREFIX) else "item"
+        return f'<article class="{mark}" id="{at}"><p>c</p>{page_markup.explained_html(names)}{inner}</article>'
 
     def homes(backlog_cards: str = "", goal_cards: str = "") -> dict:
         return {**SITE, "backlog-table": SITE["backlog-table"] + backlog_cards, "goals": SITE["goals"] + goal_cards}
@@ -1203,6 +1229,34 @@ def _cases(shelf: str) -> int:
          (not_run(run({BACKLOG: None}), BACKLOG), not_run(run({BACKLOG: "# empty\n"}), BACKLOG),
           not_run(run({FEATURES: None}), FEATURES), not_run(run({FEATURES: "# F\n"}), "declares no node")),
          (NOT_RUN,) * 4)
+
+    prose = f'<p>see <a href="/{OLD}">o</a></p>'
+    case("5.16 a page link on its subject's card but outside the `explained` element is no link back; a page link "
+         "outside any `explained` element is not judged",
+         (found(run(on7, site=homes(f'<article class="item" id="i7"><p><a href="/{NEW}">x</a></p></article>')),
+                f"backlog #7's card on /backlog-table does not link {NEW}"),
+          run({X + OLD: page(None, "<p>o</p>")}, site=homes(f'<article class="item" id="i9">{prose}</article>',
+                                                             f'<div class="kids">{prose}</div>'))[:2]),
+         (ONE, (0, [])))
+    def nested(tag: str, attrs: str) -> tuple:
+        """Row 7's id on a `tag` element nested in row 9's card, holding the link: on row 9's card, both messages."""
+        got = run(on7, site=homes(f'<article class="item" id="i9"><{tag} {attrs}id="i7"><p class="explained">'
+                                  f'<a href="/{NEW}">x</a></p></{tag}></article>'))
+        return (found(got, f"backlog #7's card on /backlog-table does not link {NEW}"),
+                found(got, f"backlog #9's card on /backlog-table links {NEW}", "another subject"))
+
+    case("5.17 only the element a generator draws a card as is a card: a row's id nested in another row's card on "
+         "another tag, or without the card's class, is on that card; an old id kept on a node's card is no card",
+         ([nested(tag, attrs) for tag, attrs in (("div", ""), ("div", 'class="item" '), ("article", ""))],
+          run(on_two, site=homes(goal_cards=card("goal-two", inner=f'<span class="sid" id="goal-five">'
+                                                 f'{page_markup.explained_html([N2])}</span>')))[:2]),
+         ([((1, 2, True), (1, 2, True))] * 3, (0, [])))
+    case("5.18 an id `key_link` would not build is no card, and a void element is never open around a link",
+         (found(run({X + N2: page("topic")}, site=homes(card("i7x", N2))),
+                f"an element outside any card on /backlog-table links {N2}"),
+          found(run(on7, site=homes(f'<article class="item" id="i7"><br class="explained"><a href="/{NEW}">x</a>'
+                                    "</article>")), f"backlog #7's card on /backlog-table does not link {NEW}")),
+         (ONE, ONE))
 
     # ── the real shape ──
     rc, fails, text = run({}, site=SITE, numbers=True)
