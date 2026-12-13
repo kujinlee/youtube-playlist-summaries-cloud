@@ -17,8 +17,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        " and r[\"isCrossRepository\"] is False and r[\"headRefOid\"]",
-        " and r[\"headRefOid\"]"
+        "        elif r[\"state\"] == \"MERGED\" and r[\"isCrossRepository\"] is False and r[\"headRefOid\"]:",
+        "        elif r[\"state\"] == \"MERGED\" and r[\"headRefOid\"]:"
       ]
     ],
     "expect": [
@@ -30,8 +30,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "        if 0 not in reach:\n",
-        "        if False:\n"
+        "            r.append(\"HEAD moved past the merged PR\")\n",
+        "            pass\n"
       ]
     ],
     "expect": [
@@ -692,5 +692,83 @@
       ]
     ],
     "expect": "a raise whose message carries the got-delimiter still parses back to its case name (backlog #798)"
+  },
+  {
+    "name": "952: a FORK's merged batch PR counts as the batch a branch landed in",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if r[\"state\"] == \"MERGED\" and r[\"isCrossRepository\"] is False and r[\"headRefOid\"]:\n            merged[r[\"headRefOid\"]]",
+        "        if r[\"state\"] == \"MERGED\" and r[\"headRefOid\"]:\n            merged[r[\"headRefOid\"]]"
+      ]
+    ],
+    "expect": [
+      "952: KEPT bfork (no merged PR)"
+    ]
+  },
+  {
+    "name": "952: the batch clause forgets origin/master, so a fresh branch at a master commit counts as landed",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "+ \"--not\\nrefs/remotes/origin/master\\n\")",
+        ")"
+      ]
+    ],
+    "expect": [
+      "952: KEPT inmaster (no merged PR)"
+    ]
+  },
+  {
+    "name": "952: the 2 h hold asks only the branch's OWN merged PRs, never the batch it landed in",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "for t in heads.values()):",
+        "for t in e[\"merged\"].values()):"
+      ]
+    ],
+    "expect": [
+      "952: KEPT brecent (merged under 2 h ago)"
+    ]
+  },
+  {
+    "name": "952: contained_by matches a head only when it IS a merged PR head, never an ancestor of one",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        hits = {o: merged[o] for o in seen if o in merged}",
+        "        hits = {h: merged[h]} if h in merged else {}"
+      ]
+    ],
+    "expect": [
+      "952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)"
+    ]
+  },
+  {
+    "name": "952: the live-HEAD re-check (remote branch gone) asks only the branch's own merged PRs",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "\"--is-ancestor\", \"HEAD\", oid)[0] for oid in sorted(heads)]",
+        "\"--is-ancestor\", \"HEAD\", oid)[0] for oid in sorted(e[\"merged\"])]"
+      ]
+    ],
+    "expect": [
+      "952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)"
+    ]
+  },
+  {
+    "name": "952: a merged head this clone never fetched is passed to rev-list (which then fails: CANNOT RUN)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "present = [ln.split()[0] for ln in out.splitlines() if ln.split()[1:2] == [\"commit\"]]",
+        "present = [ln.split()[0] for ln in out.splitlines() if ln.split()]"
+      ]
+    ],
+    "expect": [
+      "952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)"
+    ]
   }
 ]

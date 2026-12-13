@@ -3074,16 +3074,24 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
     # backlog #815: an active checkout no LISTED item carries is its own line — UNDECLARED, or declared by an entry the
     # page lists nowhere (r1 R1-CL-B1: its thread merged, or it waits on the owner) — judged at the READER's clock like
     # every declared worktree, so it leaves Running now QUIET_MIN after its last change. r1 R1-CL-L3: only `building`
-    # is running; a future or unreadable time is NOT READ, shown and never counted as running (a declared one is Owed)
+    # is running; a future or unreadable time is NOT READ, shown and never counted as running (a declared one is Owed).
+    # backlog #953: a NOT READ checkout is never a Running-now ROW — it goes to `not_read`, said on ONE line under the
+    # section (`not_read_line`), kept and never dropped
+    not_read: list[dict] = []
     for c in snap.get("checkouts_active") or []:
         if not (isinstance(c, dict) and c.get("path")) or _wt_key(c) in listed:
             continue
         b = worktree_build(c, judge)
         if b["state"] == "quiet":
             continue
-        if b["state"] == "ahead":
-            b = {"state": "unread", "text": f"worktree NOT READ ({b['text']})"}
         ids = [str(i) for i in c.get("declared") or []]
+        if b["state"] in ("ahead", "unread"):
+            why = b["text"]
+            got = re.fullmatch(r"worktree NOT READ \((.*)\)", why, re.S)
+            not_read.append({"label": (c.get("branch") or f"detached HEAD at {os.path.basename(str(c['path']).rstrip('/'))}")
+                             + (f" [declared by {', '.join(ids)}]" if ids else ""),
+                             "why": got.group(1) if got else why})
+            continue
         stray.append({"label": c.get("branch") or "detached HEAD",
                       "goals": [f"declared by {', '.join(ids)}" if ids else "UNDECLARED"],
                       "note": (f"its ledger entry {', '.join(ids)} is listed nowhere on this page (its thread has "
@@ -3110,6 +3118,7 @@ def agenda_digest(snap: dict, ag: dict, now=None) -> dict:
     left = sum(st["state"] not in ("merged", "closed") for st in ag["steps"])
     return {"now": now, "undeclared": len(snap.get("undeclared") or []), "stray": stray, "focus": focus, "left": left, "at": at,
             "checkouts_unread": snap.get("checkouts_unread"),   # backlog #815: CANNOT RUN, said under Running now
+            "checkouts_not_read": not_read,   # backlog #953: its own line under Running now, never a row
             "mins": mins,
             "late": late, "done": bool(ag["steps"]) and all(st["state"] in ("merged", "closed") for st in ag["steps"])}
 
@@ -3141,6 +3150,19 @@ def _owed_keys(entries: list, blockers, line_waits=None) -> dict:
             | ({"until": until} if until else {}) | ({"undated_waits": undated} if until and undated else {}))
 
 
+def not_read_line(rows: list) -> "str | None":
+    """PURE (backlog #953). ONE line naming every checkout the measuring pass could not read — grouped by why, in
+    first-seen order — for the page (under Running now, never as a row) and --print alike. None when there is none."""
+    if not rows:
+        return None
+    groups: dict[str, list[str]] = {}
+    for r in rows:
+        groups.setdefault(str(r["why"]), []).append(str(r["label"]))
+    n = len(rows)
+    return (f"⚠ {n} checkout{'s' if n != 1 else ''} NOT READ (not counted as running, and not known to be idle): "
+            + "; ".join(f"{', '.join(labels)} ({why})" for why, labels in groups.items()))
+
+
 def agenda_recap(d: dict) -> str:
     """PURE (owner 11-05 14:37: "these in flight items and focus should help me to capture current thrust"). One
     sentence read off the digest: how much is in flight, across how many goals, and where the next steps lean."""
@@ -3154,6 +3176,9 @@ def agenda_recap(d: dict) -> str:
             f"goal{'s' if len(goals_now) != 1 else ''}" if items else "Nothing is running or owed")
     if d.get("checkouts_unread"):   # backlog #815: the checkouts were not read, so "nothing" is never claimed
         head = (head if items else "No declared work is running or owed") + " (⚠ CANNOT RUN: the checkouts were not read)"
+    elif d.get("checkouts_not_read"):   # backlog #953: some checkouts were not read — never "nothing" either
+        k = len(d["checkouts_not_read"])
+        head = (head if items else "No declared work is running or owed") + f" (⚠ {k} checkout{'s' if k != 1 else ''} NOT READ)"
     left = d.get("left", 0)   # every step not done, a free one too; a step under two goals counts once
     if not left:
         return head + "; no step of the plan is left."
@@ -3282,6 +3307,8 @@ def agenda_context(snap: dict, ag: dict) -> list[tuple[str, str]]:
     out.append(("now", "now: " + (" · ".join(f"⏳ {x['label']} → {x['goal']}" for x in d["now"]) if d["now"]
                                    else "nothing in flight")
                 + (f" · + {loose} open PR(s) no goal declares (UNDECLARED, below)" if loose else "")))
+    if (nrl := not_read_line(d.get("checkouts_not_read"))):   # backlog #953: the page's line, in --print too
+        out.append(("notread", nrl))
     if d["focus"]:
         out.append(("focus", "focus: " + " · ".join(
             f"{gl} (step{'s' if len(sts) > 1 else ''} {', '.join(str(st['n']) for st in sts)})"
@@ -4145,9 +4172,12 @@ def agenda_html(snap: dict, now=None) -> str:
         # backlog #815: the checkouts unread is CANNOT RUN, and then the section never says `nothing running`
         + (f'<li class="warn">⚠ CANNOT RUN — {html.escape(unread)}: a checkout no ledger entry declares cannot be '
            'seen</li>' if unread else "")
-        + ("" if run or unread else "<li>nothing running</li>")
+        + ("" if run or unread or d.get("checkouts_not_read") else "<li>nothing running</li>")
         + (f'<li class="warn">{d["undeclared"]} of these PRs no goal declares (UNDECLARED, below)</li>'
            if d["undeclared"] else "") + "</ul>"
+        # backlog #953: the checkouts NOT READ are ONE line after the rows — never a row, never dropped
+        + (f'<p class="warn not-read">{html.escape(nrl)}</p>' if (nrl := not_read_line(d.get("checkouts_not_read")))
+           else "")
         + f'<p class="lede">open PRs, and ledger work whose declared worktree changed in the last {_WD.QUIET_MIN} '
           'min, and any other checkout that did (UNDECLARED; the main checkout is the owner\'s and never counted): '
           'any other background job or agent is not visible to this page</p>'
@@ -5560,11 +5590,34 @@ def _cases_815(case) -> None:
         w_ahead, w_nogit = tree("ahead-wt", t0 + 120 * 60), root / "nogit-wt"
         w_nogit.mkdir()
         (w_nogit / "a.py").write_text("x\n")
-        run_l3, all_l3, _ = page_with([], [(w_ahead, "ahead-b"), (str(w_nogit), "nogit-b")], t0 + 5 * 60)
-        case("R1-CL-L3: an undeclared checkout whose time is in the FUTURE, or that cannot be read, is shown as NOT READ "
-             "and NOT counted as running (as a declared one in that state is Owed)",
-             ("ahead-b" in run_l3, "nogit-b" in run_l3, run_l3.count("NOT READ"), "0 running" in all_l3),
-             (True, True, 2, True))
+        w_live953 = tree("live953-wt", t0)
+        run_l3, all_l3, snap_l3 = page_with([], [(w_ahead, "ahead-b"), (str(w_nogit), "nogit-b"),
+                                                 (w_live953, "live-953")], t0 + 5 * 60)
+        _raw_l3 = agenda_html(snap_l3, minute(t0 + 5 * 60)).split("<h3>Running now</h3>", 1)[1].split("<h3>Owed", 1)[0]
+        _rows_l3 = strip(_raw_l3.split("</ul>", 1)[0])      # the Running-now ROWS, without the lines after them
+        _nr_l3 = [ln for ln in run_l3.split("\n") if "NOT READ" in ln]
+        _txt_l3 = [t for k, t in agenda_context(snap_l3, snap_l3["agenda"]) if "NOT READ" in t]
+        case("⭐ backlog #953 FALSIFIER (R1-CL-L3): an undeclared checkout whose time is in the FUTURE, or that cannot be "
+             "read, is NOT a Running-now row — it is named on ONE `N checkouts NOT READ` line under the section (kept, "
+             "never dropped), in --print too; a BUILDING undeclared checkout beside them stays a row; neither NOT READ "
+             "one is counted running or owed",
+             ("live-953" in _rows_l3, "ahead-b" in _rows_l3, "nogit-b" in _rows_l3, "NOT READ" in _rows_l3,
+              len(_nr_l3), all(b in (_nr_l3 or [""])[0] for b in ("2 checkouts NOT READ", "ahead-b", "nogit-b")),
+              len(_txt_l3), all(b in (_txt_l3 or [""])[0] for b in ("2 checkouts NOT READ", "ahead-b", "nogit-b")),
+              re.search(r"1 running and 0 owed across \d+ goals? \(⚠ 2 checkouts NOT READ\)", all_l3) is not None),
+             (True, False, False, False, 1, True, 1, True, True))
+        run_l3b, _, _ = page_with([], [(w_ahead, "ahead-b")], t0 + 5 * 60)
+        case("backlog #953: with ONLY a NOT READ checkout, Running now never says `nothing running`, and the recap never "
+             "says Nothing — it says the count",
+             ("nothing running" in run_l3b.lower(), "ahead-b" in run_l3b,
+              agenda_recap(dict(_bare, checkouts_not_read=[{"label": "x", "why": "w"}]))),
+             (False, True, "No declared work is running or owed (⚠ 1 checkout NOT READ); no step of the plan is left."))
+        _nr1 = not_read_line([{"label": "a", "why": "w1"}, {"label": "b", "why": "w2"}, {"label": "c", "why": "w1"}])
+        case("backlog #953 (fixture variation): the NOT READ line groups the checkouts by WHY, in first-seen order, and "
+             "says the count; none -> no line; ONE -> singular",
+             (_nr1, not_read_line([]), not_read_line([{"label": "x", "why": "w"}])),
+             ("⚠ 3 checkouts NOT READ (not counted as running, and not known to be idle): a, c (w1); b (w2)", None,
+              "⚠ 1 checkout NOT READ (not counted as running, and not known to be idle): x (w)"))
 
         # backlog #815 round 2 (R2-*): a path lookup that hangs, a path git prints across two lines, a checkout counted twice
         hang = threading.Event()
