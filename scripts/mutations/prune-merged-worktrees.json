@@ -39,7 +39,7 @@
     ]
   },
   {
-    "name": "the reuse rule asks the ancestry BACKWARDS: an ancestor of the merged head is kept",
+    "name": "the reuse rule asks the ancestry BACKWARDS: a branch whose HEAD moved past its merged PR is archived",
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
@@ -48,7 +48,7 @@
       ]
     ],
     "expect": [
-      "ARCHIVED older"
+      "KEPT reuse: HEAD moved past the merged PR"
     ]
   },
   {
