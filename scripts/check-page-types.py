@@ -1027,7 +1027,7 @@ def _cases(shelf: str) -> int:
     case("--built naming no directory is CANNOT RUN, naming it",
          not_run(gate(started(BASE), "--built", str(pathlib.Path(shelf) / "absent")), "absent"), NOT_RUN)
     case("--built without one of the generated pages is CANNOT RUN, naming the page",
-         not_run(run({}, site={k: v for k, v in SITE.items() if k != "goals"}), "goals.html"), NOT_RUN)
+         not_run(run({}, site={k: v for k, v in SITE.items() if k != "goals"}), "goals.html was not read"), NOT_RUN)
     case("a file in --built that is not the page it is named for (empty, or another page) is CANNOT RUN",
          (not_run(run({}, site={**SITE, "goals": ""}), "goals.html"),
           not_run(run({}, site={**SITE, "features": SITE["goals"]}), "features.html")), (NOT_RUN, NOT_RUN))

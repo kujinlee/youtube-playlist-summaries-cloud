@@ -811,7 +811,7 @@
         "            if False:"
       ]
     ],
-    "expect": "5.5 a page and its tracked fragment that disagree fail, naming both values; no fragment is not asked"
+    "expect": "5.5 a page and its tracked fragment that disagree fail, naming both values; no fragment is not asked; a fragment's refused subject fails, naming the fragment"
   },
   {
     "name": "5.6: a card that does not link its subject's page passes",
