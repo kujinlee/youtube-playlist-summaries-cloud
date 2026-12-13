@@ -1837,42 +1837,72 @@
   ]
  },
  {
-  "name": "backlog #475 S2 r1 (CL-F5): page_title reads past the head, so an inline SVG's <title> becomes the page title",
+  "name": "Phase 6 page_title (R3): the frame is not anchored — `\\A` dropped and `match` made `search` (one alone is an equivalent mutant: each anchors by itself), so a title after any text or element is read",
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "            elif kind in (\"start\", \"startend\") and tag_or_text not in _HEAD_CONTENT:\n                break\n",
-    ""
+    "    r\"\\A﻿?\\s*(?:<!doctype html>",
+    "    r\"﻿?\\s*(?:<!doctype html>"
+   ],
+   [
+    "    m = _TITLE_FRAME.match(document)\n",
+    "    m = _TITLE_FRAME.search(document)\n"
    ]
   ],
   "expect": [
-   "1.23: page_title reads the head only — an SVG <title> in the body is never the page title"
+   "1.26: page_title is anchored at the start (R3) — text or an element before the frame gives \"\"; leading white space does not"
   ]
  },
  {
-  "name": "backlog #475 S2 r2 (R2-CX-L1): page_title does not skip a head <template>'s content, so a <div> inside it ends the head and the real title after it is lost",
+  "name": "Phase 6 page_title (R4): the title text may hold markup — `[^<]*` made `.*?`",
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "        elif template:\n            continue\n",
-    ""
+    "    r\"<title>([^<]*)</title>\", re.I)",
+    "    r\"<title>(.*?)</title>\", re.I)"
    ]
   ],
   "expect": [
-   "1.24: page_title skips a head <template>'s content — a <div> inside it does not end the head, its <title> is not the page's; after it closes, or with no template, a <div> still ends the head, and a title after it is read"
+   "1.27: page_title refuses a title holding markup (R4); an escaped < in it is read"
   ]
  },
  {
-  "name": "backlog #475 S2 r2 (R2-CX-L1): page_title's template depth never falls when a <template> closes, so every element after it is skipped and a title after it is lost",
+  "name": "Phase 6 page_title (R2): the frame's <meta> alternative widened to any tag, so a <template>, <noscript> or <style> before the title is skipped",
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "            template = template + 1 if kind == \"start\" else max(template - 1, 0)\n",
-    "            template = template + 1 if kind == \"start\" else template\n"
+    "(?:<meta\\s[^<>]*>\\s*)*\"",
+    "(?:<[^<>]*>\\s*)*\""
    ]
   ],
   "expect": [
-   "1.24: page_title skips a head <template>'s content — a <div> inside it does not end the head, its <title> is not the page's; after it closes, or with no template, a <div> still ends the head, and a title after it is read"
+   "1.24: page_title refuses a title preceded by anything with content (R2) — a <template>, <noscript>, <style> or comment before it gives \"\"; a <meta> before it is read"
+  ]
+ },
+ {
+  "name": "Phase 6 page_title (R5): character references are not decoded — `html.unescape` dropped",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return \" \".join(_html.unescape(m[1]).split()) if m else \"\"\n",
+    "    return \" \".join(m[1].split()) if m else \"\"\n"
+   ]
+  ],
+  "expect": [
+   "1.28: page_title decodes character references (R5)"
+  ]
+ },
+ {
+  "name": "Phase 6 page_title (R7): a refused title is silent again — subject_pages adds no note for it",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            if not title:\n                notes.append(f\"{name}: its title is not in the shape",
+    "            if False:\n                notes.append(f\"{name}: its title is not in the shape"
+   ]
+  ],
+  "expect": [
+   "1.30: subject_pages: a listed page whose title is refused is one note naming it and is drawn with its file name (R7); a page with a frame title has no note"
   ]
  },
  {

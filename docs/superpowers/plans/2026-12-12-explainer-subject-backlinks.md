@@ -305,8 +305,10 @@ Six inputs the row implies and its FAILS IF does not name. Each has a case in th
     declarations (naming both) and on a content outside Decision 1's grammar (naming the four forms). PURE;
   - `key_link("page", name)` — a new kind: `/<name>` when `name` is a page file name (`[A-Za-z0-9]` then
     `[A-Za-z0-9._-]*`, ending `.html`, not ending `.fragment.html`), else `None`;
-  - `page_title(document: str) -> str` — the text of the first `<title>`, white space folded, `""` when none
-    (first `grep -n 'title' scripts/page_markup.py scripts/explainer-serve.py`: reuse a reader that exists);
+  - `page_title(document: str) -> str` — the title read ONLY in the frame `brief-compose.py`'s `compose`
+    writes (optional doctype, `<html …>`, `<head>`, `<meta …>` lines, then `<title>` with no `<` in its text),
+    references decoded, white space folded; `""` for any other shape, which `subject_pages` notes (⟳ Phase 6,
+    `docs/reviews/architecture-review-2026-12-12-page-title.md`; it replaced "the text of the first `<title>`");
   - `EXPLAINED_CLASS = "explained"`; `explained_html(pages: Sequence[tuple[str, str]]) -> str` — `""` for no
     page; else ONE `<div class="explained">` holding the label `Explained by` and one `<a href>` per page, the
     href from `key_link("page", name)`, the text the escaped title, or the file name when the title is empty. A

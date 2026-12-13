@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 316 cases
+    python3 scripts/page_markup.py --self-test  # 321 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -996,31 +996,29 @@ def subject(document: str) -> tuple[str, str] | None:
     raise ValueError(f"{SUBJECT_META} {value!r} is not one of {forms}")
 
 
-# The elements a document head holds. Any other element ends the head, so a `<title>` after it (an
-# inline SVG's, say) is never the page's (backlog #475 S2 r1, CL-F5).
-_HEAD_CONTENT = frozenset({"html", "head", "title", "base", "link", "meta", "style", "script", "noscript", "template"})
+# The frame `brief-compose.py`'s `compose` writes before every title (architecture-review-2026-12-12-page-title.md):
+# an optional BOM and white space, then optionally `<!doctype html>`, `<html …>`, `<head>`, any number of
+# `<meta …>`, and then `<title>TEXT</title>` with no `<` in TEXT. Anything else before the title is REFUSED.
+_TITLE_FRAME = re.compile(
+    r"\A﻿?\s*(?:<!doctype html>\s*)?(?:<html(?:\s[^<>]*)?>\s*)?(?:<head>\s*)?(?:<meta\s[^<>]*>\s*)*"
+    r"<title>([^<]*)</title>", re.I)
 
 
 def page_title(document: str) -> str:
-    """PURE. The text of the HEAD's `<title>`, white space folded; "" when the head has none. The head ends at the
-    first element that is not head content (`_HEAD_CONTENT`), an explicit `<body>` included. A `<template>`'s content
-    is inert: nothing inside it ends the head or is the title (⟳ backlog #475 S2 r2, R2-CX-L1)."""
-    inside, parts, template = False, [], 0
-    for kind, _at, tag_or_text, _attrs, _raw in _events(document):
-        if not inside and tag_or_text == "template" and kind in ("start", "end"):
-            template = template + 1 if kind == "start" else max(template - 1, 0)
-        elif template:
-            continue
-        elif not inside:
-            if kind == "start" and tag_or_text == "title":
-                inside = True
-            elif kind in ("start", "startend") and tag_or_text not in _HEAD_CONTENT:
-                break
-        elif kind == "data":
-            parts.append(tag_or_text)
-        elif kind == "end" and tag_or_text == "title":
-            break
-    return " ".join("".join(parts).split())
+    """PURE. The page's title, read ONLY in the frame `brief-compose.py`'s `compose` writes (`_TITLE_FRAME`):
+    character references decoded, white space folded. Every other shape is REFUSED and is "" — the back-link then
+    shows the file name, and `subject_pages` notes it. Only a composed page reaches here: `subject_pages` asks for a
+    title only on a `topic` page that declares a subject, and only the composer writes one.
+    ⟳ Phase 6 (architecture-review-2026-12-12-page-title.md): this no longer walks the head with `html.parser`
+    (rounds r1-r3 of backlog #475 S2 each fixed one HTML construct and the next found one more; the tokenizer also
+    differs between 3.12 and 3.14). A pattern over the text has no content model to copy and no tokenizer.
+    BOUNDS — toward a refusal (the file name, with a note): a title preceded by anything but the frame (a `<link>`,
+    `<style>`, `<script>`, `<base>`, comment, `<template>` or `<noscript>`, or attributes on `<head>` or `<title>`);
+    a title whose text holds `<` (which includes a title the composer was given with markup in it); a `<meta>`
+    whose attribute value holds `<` or `>`. Toward a different text than a browser shows (never a different
+    page): white space is folded with `str.split()`, which also folds a no-break space (`a&nbsp;b` gives `a b`)."""
+    m = _TITLE_FRAME.match(document)
+    return " ".join(_html.unescape(m[1]).split()) if m else ""
 
 
 def explained_html(pages) -> str:
@@ -1072,7 +1070,8 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[t
     as declared — unreadable, not a regular file (never opened; or, swapped after the type check, opened and
     refused), larger than `MAX_PAGE_BYTES` (not read past it), not UTF-8, a refused `subject` or `page-type`, or a
     `subject` on a page that is not a `topic` (only a topic page declares one) — and one note per listed page whose
-    file name `key_link` will not link (it is drawn as text). Reads every `*.html` directly in `directory` except a
+    file name `key_link` will not link (it is drawn as text), and one per listed page whose title `page_title` refuses
+    (it is drawn with its file name). Reads every `*.html` directly in `directory` except a
     `*.fragment.html` and a GENERATED page, which is skipped BY NAME before it is opened (`<t>.html` for each
     generated type: no explainer, and several MB). A directory that does not exist is `({}, [])`."""
     if not directory.is_dir():
@@ -1134,7 +1133,12 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[t
                          f"{typ or 'undeclared'}); only a topic page declares a subject")
             continue
         if subj[0] in SUBJECT_HOME:
-            found.setdefault(subj, []).append((name, page_title(text)))
+            title = page_title(text)
+            found.setdefault(subj, []).append((name, title))
+            # ⟳ Phase 6 (architecture-review-2026-12-12-page-title.md, R7): a refused title is announced, never silent.
+            if not title:
+                notes.append(f"{name}: its title is not in the shape the composer writes (or is empty), so its link "
+                             f"shows the file name")
             # ⟳ backlog #475 S2 r1 (CL-F2): listed, but `explained_html` draws it as text — say so.
             if not key_link("page", name):
                 notes.append(f"{name}: its file name is not one an explain-page link takes, so it is listed with "
@@ -2256,18 +2260,49 @@ def _subject_cases(case, head: str) -> None:
           _try(lambda: page_title(f"<!doctype html><html><head><title>Head T</title></head><body>{_svg}</body>")),
           _try(lambda: page_title(f"<!doctype html><meta charset=utf-8><title>Implied T</title>{_svg}"))),
          ("", "", "Head T", "Implied T"))
-    # ⟳ backlog #475 S2 r2 (R2-CX-L1): a head `<template>`'s content is inert — its elements never end the head and
-    # its `<title>` is never the page's. The adjacent negatives: once the template closes, a `<div>` still ends the
-    # head; a `<div>` with no template still ends it; a title after a closed template is read.
-    case("1.24: page_title skips a head <template>'s content — a <div> inside it does not end the head, its "
-         "<title> is not the page's; after it closes, or with no template, a <div> still ends the head, and a title "
-         "after it is read",
-         (_try(lambda: page_title("<head><template><div>x</div></template><title>Real</title></head>")),
-          _try(lambda: page_title("<head><template><title>Inner</title></template><title>Real</title></head>")),
-          _try(lambda: page_title("<head><template></template><div>x</div><title>Late</title></head>")),
-          _try(lambda: page_title("<meta charset=utf-8><div>x</div><title>Late</title>")),
-          _try(lambda: page_title("<head><template></template><title>After</title></head>"))),
-         ("Real", "Real", "", "", "After"))
+    # ⟳ Phase 6 (architecture-review-2026-12-12-page-title.md, case R2): the title is read only in the composer's
+    # frame. Nothing with content may precede it — a `<template>`, `<noscript>`, `<style>` or a comment before the
+    # title is REFUSED (""), never parsed around. The adjacent negative: a `<meta>` before it is part of the frame.
+    # Replaces S2 r2's 1.24 (a head-template skip), whose five inputs all give "" now.
+    case("1.24: page_title refuses a title preceded by anything with content (R2) — a <template>, <noscript>, <style> "
+         "or comment before it gives \"\"; a <meta> before it is read",
+         (_try(lambda: page_title("<head><template></template><title>T</title>")),
+          _try(lambda: page_title("<head><noscript></noscript><title>T</title>")),
+          _try(lambda: page_title("<head><style></style><title>T</title>")),
+          _try(lambda: page_title("<!doctype html><!-- c --><title>T</title>")),
+          _try(lambda: page_title("<head><meta charset=utf-8><title>T</title>"))),
+         ("", "", "", "", "T"))
+    # R3: the frame is anchored at the start of the document; leading white space is allowed.
+    case("1.26: page_title is anchored at the start (R3) — text or an element before the frame gives \"\"; leading "
+         "white space does not",
+         (_try(lambda: page_title("<p>x</p><title>T</title>")), _try(lambda: page_title("x<title>T</title>")),
+          _try(lambda: page_title("\n <title>T</title>"))),
+         ("", "", "T"))
+    # R4: a title holding `<` is refused — the one input today's parser answered two ways (3.14 vs 3.12, R8).
+    case("1.27: page_title refuses a title holding markup (R4); an escaped < in it is read",
+         (_try(lambda: page_title("<title>a <b>c</b></title>")), _try(lambda: page_title("<title>a &lt;b&gt;</title>"))),
+         ("", "a <b>"))
+    # R5: character references are decoded.
+    case("1.28: page_title decodes character references (R5)",
+         _try(lambda: page_title("<title>a &amp; b</title>")), "a & b")
+    # R6: every frame tag is optional and matched in any case; a near-name is not a frame tag.
+    case("1.29: page_title takes the frame tags in any case (R6); a tag that only begins like one is refused",
+         (_try(lambda: page_title("<!DOCTYPE HTML><HTML LANG=en><HEAD><META CHARSET=utf-8><TITLE>Up</TITLE>")),
+          _try(lambda: page_title("<htmlx><title>T</title>"))),
+         ("Up", ""))
+    # R7: a refused title is announced. The listed page whose title is not in the frame (a `<link>` before it) is
+    # one note naming it and is drawn with its file name; the frame-title page beside it has no note.
+    _d30 = _dir({"a.html": _page("Page A", _topic + '<meta name="subject" content="backlog #7">'),
+                 "r.html": ('<!doctype html><html><head><link rel="x"><title>Refused</title>' + _topic
+                            + '<meta name="subject" content="backlog #7"></head><body><p>x</p></body></html>')})
+    _got30 = _try(lambda: subject_pages(_d30))
+    _ok30 = isinstance(_got30, tuple) and len(_got30) == 2 and isinstance(_got30[1], list)
+    _list30 = _ok30 and _got30[0].get(("backlog", "7"))
+    case("1.30: subject_pages: a listed page whose title is refused is one note naming it and is drawn with its "
+         "file name (R7); a page with a frame title has no note",
+         (_ok30 and [(n.split(":", 1)[0], "not in the shape the composer writes" in n) for n in _got30[1]],
+          _list30, bool(_list30) and ">r.html</a>" in explained_html(_list30)),
+         ([("r.html", True)], [("a.html", "Page A"), ("r.html", "")], True))
     # ⟳ backlog #475 S2 r2 (R2-CX-L2): the CALLER reads at most the cap + 1 bytes of a page. `_open_page` is replaced
     # to keep a dup of each descriptor it returns; a dup shares the file offset, so after `subject_pages` closes its
     # own descriptor the dup's offset says how far the page was read, however the read was done. The CONTROL: the

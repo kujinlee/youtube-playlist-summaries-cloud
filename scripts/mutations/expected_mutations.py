@@ -758,7 +758,11 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-12, backlog #475 S2 review r2 fold: 149 -> 152. page_title not skipping a head <template>'s content,
     # and its template depth never falling (case 1.24); subject_pages reading up to 1 GiB before the cap, Codex r2's
     # mutant (case 1.25, which sees the bytes read through a dup of the page's descriptor) (+3).
-    "scripts/page_markup.py": 152,
+    # ⟳ 2026-12-12, page_title Phase 6 redesign (architecture-review-2026-12-12-page-title.md): 152 -> 154. Retired
+    # with the head scan they anchored in: the CL-F5 head bound and the two R2-CX-L1 template entries (-3). New: the
+    # frame not anchored (`\A` and `match` dropped together, case 1.26), markup in the title (1.27), the <meta>
+    # alternative widened to any tag (1.24), references not decoded (1.28), the refused-title note removed (1.30) (+5).
+    "scripts/page_markup.py": 154,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules
