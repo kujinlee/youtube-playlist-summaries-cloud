@@ -5213,6 +5213,19 @@ const out = {};
              "composed with with_subject_line bypassed, byte for byte",
              "subject-of" not in _text8(_pages21["concept"][1]) and _pages21["concept"][1].is_file()
              and _drawn2b5 == compose_page(_c2b5, None, good, "2026-01-01 00:00"))
+        # ⟳ CI fixture-variation (PR #745): 2b.5 alone passed with_subject_line and compose_page one value each,
+        # so no case could tell those parameters from constants. 2b.11 drives them at other values.
+        _w2b11 = (_try8(lambda: with_subject_line("<style>a{}</style><p>b</p>", '<p class="s">L</p>')),
+                  _try8(lambda: with_subject_line("<p>no style element</p>", "<p>M</p>")),
+                  _try8(lambda: compose_page(with_subject_line(_c2b5, ""), "Another title", _nested,
+                                             "2026-02-02 02:02")),
+                  _try8(lambda: compose_page(_c2b5, "Another title", _nested, "2026-02-02 02:02")))
+        case("backlog #475 2b.11: with_subject_line puts the line right after the first </style>, returns a "
+             "fragment with no </style> unchanged, and an empty line composes the same page as no line at all",
+             _w2b11[0] == '<style>a{}</style><p class="s">L</p><p>b</p>'
+             and _w2b11[1] == "<p>no style element</p>"
+             and isinstance(_w2b11[2], str) and "Another title" in _w2b11[2] and _w2b11[2] == _w2b11[3],
+             str(_w2b11)[:300])
         _copy2b6 = _text8(_r29 / f"{_today}-topic-x.fragment.html")
         case("backlog #475 2b.6: the fragment copied beside the page holds no subject-of, and a recompose from that "
              "copy holds exactly one subject-of element",
