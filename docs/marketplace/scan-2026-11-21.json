@@ -1399,6 +1399,122 @@
       ],
       "status": "scanned"
     },
+    "check-page-links": {
+      "findings": [
+        {
+          "detector": 2,
+          "file": "scripts/check-page-links.py",
+          "id": "check-page-links:2:1",
+          "kind": "install-root",
+          "line": 284,
+          "target": ".",
+          "text": "def generator_renderers(root: pathlib.Path = ROOT) -> list[tuple[str, object]]:"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/check-page-links.py",
+          "id": "check-page-links:2:2",
+          "kind": "unread",
+          "line": 291,
+          "target": null,
+          "text": "spec = importlib.util.spec_from_file_location(script[:-3].replace(\"-\", \"_\") + \"_r3\", root / \"scripts\" / script)"
+        },
+        {
+          "detector": 2,
+          "file": "scripts/check-page-links.py",
+          "id": "check-page-links:2:3",
+          "kind": "unread",
+          "line": 464,
+          "target": null,
+          "text": "r = subprocess.run([sys.executable, str(SCRIPTS / argv[0]), *argv[1:], str(out)],"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "id": "check-page-links:4:1",
+          "kind": "guard-name",
+          "line": 440,
+          "term": "check-features",
+          "text": "spec = importlib.util.spec_from_file_location(\"_cpl_check_features\", SCRIPTS / \"check-features.py\")"
+        },
+        {
+          "detector": 6,
+          "file": "scripts/check-page-links.py",
+          "id": "check-page-links:6:1",
+          "kind": "executable",
+          "line": 785,
+          "term": "node",
+          "text": "_node = shutil.which(\"node\")"
+        }
+      ],
+      "mentions": [
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "kind": "doc-path",
+          "line": 10,
+          "term": "docs/superpowers/specs/2026-11-02-comprehensibility-suite-design.md",
+          "text": "WHY (backlog #470; spec `docs/superpowers/specs/2026-11-02-comprehensibility-suite-design.md` \u00a73, \u00a77)."
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "kind": "guard-name",
+          "line": 97,
+          "term": "check-retired-references",
+          "text": "# `/dash(?:board)#` is `/dashboard#`, spelled so that K8 (`check-retired-references.py`), which refuses any"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "kind": "guard-name",
+          "line": 102,
+          "term": "check-page-links",
+          "text": "EXEMPT_SOURCES = {\"page_markup.py\", \"check-page-links.py\"}"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "kind": "doc-path",
+          "line": 428,
+          "term": "docs/features.md",
+          "text": "FEATURES_REL = \"docs/features.md\""
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "kind": "doc-path",
+          "line": 432,
+          "term": "docs/features.md",
+          "text": "\"\"\"The nodes of `root`'s `docs/features.md`, by `check-features.parse_features` \u2014 the ONE parser, loaded by"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "kind": "guard-name",
+          "line": 432,
+          "term": "check-features",
+          "text": "\"\"\"The nodes of `root`'s `docs/features.md`, by `check-features.parse_features` \u2014 the ONE parser, loaded by"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "kind": "guard-name",
+          "line": 446,
+          "term": "check-features",
+          "text": "nodes, _problems = mod.parse_features(text)     # its problems are check-features' gate, not this one's"
+        },
+        {
+          "detector": 4,
+          "file": "scripts/check-page-links.py",
+          "kind": "guard-name",
+          "line": 600,
+          "term": "check-retired-references",
+          "text": "# input. The route is joined here at run time so K8 (`check-retired-references.py`) does not read these"
+        }
+      ],
+      "status": "scanned"
+    },
     "check-plan-code": {
       "findings": [
         {
