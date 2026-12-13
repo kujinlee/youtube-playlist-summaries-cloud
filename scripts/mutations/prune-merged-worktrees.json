@@ -824,17 +824,69 @@
     ]
   },
   {
-    "name": "952 r1 CL-M1: a HEAD that IS another branch's merged PR head is admitted as landed (the fresh-branch keep dropped)",
+    "name": "952 r2 CX-M1: the own-commit test is never asked, so a fresh branch inside a merged PR's history is admitted as landed",
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "        if batch and wt[\"head\"] in batch:",
-        "        if False:"
+        "        fresh = own_commit(b, path, br, wt[\"head\"]) if batch else None\n",
+        "        fresh = None\n"
       ]
     ],
     "expect": [
-      "952: KEPT freshsq (HEAD is exactly the head of merged PR br-sq)",
-      "952: KEPT freshland (HEAD is exactly the head of merged PR land-old)"
+      "952: KEPT freshint (no commit of its own)",
+      "952: KEPT freshsq (no commit of its own)"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: made_here counts EVERY reflog entry (a creation or reset at another PR's commit reads as made here)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if msg.startswith((\"commit\", \"cherry-pick\")) or \": Merge made by\" in msg:\n",
+        "        if msg:\n"
+      ]
+    ],
+    "expect": [
+      "952: KEPT freshint (no commit of its own)"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: made_here no longer counts a merge that made a commit",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        " or \": Merge made by\" in msg:\n",
+        ":\n"
+      ]
+    ],
+    "expect": [
+      "made_here: commit, amend, merge commits and cherry-picks count; creation, reset, fast-forward, rebase do not"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: a commit the reflog records made here admits the row even when it is NOT in HEAD",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if rc == 0 and mine & set(out.split()):\n",
+        "        if rc == 0:\n"
+      ]
+    ],
+    "expect": [
+      "evaluate (952 r2 CX-M1): a commit the reflog records made here, NOT in HEAD -> KEPT"
+    ]
+  },
+  {
+    "name": "952 r2 CX-M1: an unreadable reflog fails OPEN (the row is admitted as landed)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    mine = made_here(out) if rc == 0 else set()\n",
+        "    if rc != 0:\n        return None\n    mine = made_here(out)\n"
+      ]
+    ],
+    "expect": [
+      "evaluate (952 r2 CX-M1): a commit the reflog records made here, NOT in HEAD (no readable reflog) -> KEPT"
     ]
   },
   {

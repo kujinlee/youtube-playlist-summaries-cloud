@@ -42,11 +42,16 @@ longer prevent LOSS (a move loses nothing); they prevent DISRUPTING work that is
      for ever. Rule 1's open-PR check still applies to its own name; rule 3's 2 h hold is asked of the PR(s)
      that contain it (`landed_in`), the NEWEST merge per head (r1 CX-H1). A fresh branch with no commit of its
      own is where new work starts, so it is never "landed": a HEAD at an `origin/master` commit is outside the
-     clause, and a HEAD that IS another branch's merged PR head is KEPT (r1 CL-M1: squash merges keep every PR
-     head out of `origin/master`). A merged head this clone never fetched cannot be walked: one merged under 2 h
-     ago KEEPS every row the clause admits, naming it; an older one is skipped, since it could only admit, never
-     hold (r1 CX-H2; 11 of 714 merged heads unfetched on 2026-12-12, all over 24 h old). ⚠ BOUND: a fresh branch
-     started at an INTERIOR commit of another merged PR's history (not its head) is still read as landed;
+     clause, and the clause admits a branch only when a commit its reflog records it MAKING (`commit`, amend,
+     merge, cherry-pick; never a creation, reset or fast-forward) is in HEAD (`own_commit`; r2 CX-M1, which
+     replaced r1 CL-M1's keep of a HEAD EQUAL to another merged head: squash merges keep every PR head and its
+     interior commits out of `origin/master`, and a fresh branch at an interior one was read as landed). No
+     readable reflog, or one that expired (~90 days), is KEPT. A merged head this clone never fetched cannot
+     be walked: one merged under 2 h ago KEEPS every row the clause admits, naming it; an older one is
+     skipped, since it could only admit, never hold (r1 CX-H2; 11 of 714 merged heads unfetched on 2026-12-12,
+     all over 24 h old). ⚠ BOUND: a branch that only rebased its commits is KEPT though landed (`rebase
+     (finish)` records no commit it made), and one that landed a commit and was then moved (reset,
+     fast-forward) to a later commit of a merged PR reads as landed;
   3. every merged PR on the branch merged at least `RECENT_S` (2 h) ago: a review or fold agent may
      still be working there right after the merge;
   4. no tracked change, and no commit of HEAD missing from `origin/<branch>` when that ref exists:
@@ -364,6 +369,35 @@ def landed_in(b: Budget, main: str, heads: list[str], prs: list[dict]) -> tuple[
     return contained_by(out, heads, {o: merged[o] for o in present}), unfetched
 
 
+def made_here(reflog_text: str) -> set[str]:
+    """PURE. `git reflog --format=%H%x09%gs` of a branch -> the commits this branch's reflog records it MAKING:
+    `commit`, `commit (amend)`, `commit (merge)`, `cherry-pick`, and a merge that made a commit (`...: Merge made
+    by ...`). Never `branch: Created from`, `reset`, `rebase (finish)` or a fast-forward: those move the branch to
+    a commit made elsewhere (952 r2 CX-M1)."""
+    out = set()
+    for line in reflog_text.splitlines():
+        oid, _t, msg = line.partition("\t")
+        if msg.startswith(("commit", "cherry-pick")) or ": Merge made by" in msg:
+            out.add(oid.strip())
+    return out
+
+
+def own_commit(b: Budget, path: str, br: str, head: str) -> "str | None":
+    """Rule 2's batch clause asks that the branch landed WORK, not that it merely starts inside a merged PR's history
+    (952 r2 CX-M1; r1 CL-M1 kept only a HEAD EQUAL to a merged head). -> None when a commit this branch's reflog records
+    it making is in `head` beyond `origin/master`; else the keep-reason. A fresh branch at a merged PR's head or at an
+    INTERIOR commit, or one reset there, made nothing: KEPT. No readable reflog, or one that no longer records the
+    commit (expired, ~90 days), is KEPT too: fail closed. Two git calls, only for a row the clause would admit."""
+    rc, out, _e = git(b, path, "reflog", "show", "--format=%H%x09%gs", f"refs/heads/{br}", "--")
+    mine = made_here(out) if rc == 0 else set()
+    if mine:
+        rc, out, _e = git(b, path, "rev-list", head, "--not", "refs/remotes/origin/master", "--")
+        if rc == 0 and mine & set(out.split()):
+            return None
+    return ("inside another merged PR's history, but no commit of its own: none that its reflog records it making is "
+            "in HEAD (a fresh branch started or reset there, or a reflog that no longer has it)")
+
+
 def evaluate(b: Budget, wt: dict, idx: dict, cwd: str, cwds: list, now: datetime.datetime,
              refused: "dict | None" = None, logged: "dict | None" = None,
              landed: "dict | None" = None, unfetched: "dict | None" = None) -> Row:
@@ -403,11 +437,9 @@ def evaluate(b: Budget, wt: dict, idx: dict, cwd: str, cwds: list, now: datetime
         git(b, path, "merge-base", "--is-ancestor", wt["head"], oid)[0] for oid in sorted(e["merged"])])
     if not own:
         batch = (landed or {}).get(wt["head"], {})
-        if batch and wt["head"] in batch:
-            # 952 r1 CL-M1: HEAD IS a merged PR's head, and none of this branch's own: a fresh branch started at it
-            # (squash merges keep every PR head out of origin/master), not a member landed inside it.
-            r.append(f"HEAD is exactly the head of merged PR {shape(batch[wt['head']][1], 'ref name')} on another "
-                     "branch (a fresh branch started there, no commit of its own)")
+        fresh = own_commit(b, path, br, wt["head"]) if batch else None
+        if fresh:
+            r.append(fresh)
         elif batch:   # rule 2's batch clause (backlog #952)
             heads.update({oid: t for oid, (t, _n) in batch.items()})
             oid, (_t, name) = max(batch.items(), key=lambda kv: kv[1][0])
@@ -984,20 +1016,35 @@ def _self_test_body() -> int:
     fresh = {"d" * 40: {"e" * 40: (now - datetime.timedelta(hours=1), "land-x")}}
     two = {"d" * 40: {"e" * 40: (now - datetime.timedelta(hours=3), "land-a"),
                       "f" * 40: (now - datetime.timedelta(hours=5), "land-b")}}
-    r_fresh = evaluate(Budget(30.0), live, no_pr, "/", [], now, landed=fresh)
+    mh = lambda: _MadeHere(30.0, "c" * 40, "d" * 40 + "\n" + "c" * 40)   # HEAD d.. holds c.., a commit made here
+    r_fresh = evaluate(mh(), live, no_pr, "/", [], now, landed=fresh)
     case("evaluate (952): a batch head merged 1 h ago admits the branch (no `no merged PR`) but the 2 h hold keeps it",
          (r_fresh.reasons, r_fresh.via),
          (["its PR merged under 2 h ago (an agent may still be working there)"], "landed in land-x " + "e" * 12))
-    r_two = evaluate(Budget(30.0), live, no_pr, "/", [], now, landed=two)
+    r_two = evaluate(mh(), live, no_pr, "/", [], now, landed=two)
     case("evaluate (952): under two old batch heads, the row names the NEWEST merge and goes on to the git checks",
          (r_two.reasons[0].startswith("git status exited "), r_two.via), (True, "landed in land-a " + "e" * 12))
     for ago, want in ((1, True), (3, False)):   # 952 r1 CX-H2 (fixture variation): `unfetched` decides the hold
-        r_unf = evaluate(Budget(30.0), live, no_pr, "/", [], now, landed=two,
+        r_unf = evaluate(mh(), live, no_pr, "/", [], now, landed=two,
                          unfetched={"a" * 40: (now - datetime.timedelta(hours=ago), "land-u")})
         case(f"evaluate (952 r1 CX-H2): an unfetched merged head {ago} h old "
              + ("KEEPS a batch-admitted row, naming it" if want else "is skipped: on to the git checks"),
              (r_unf.reasons[0].startswith("a merged PR not fetched here (land-u " + "a" * 12),
               r_unf.reasons[0].startswith("git status exited ")), (want, not want))
+    # 952 r2 CX-M1 (fixture variation): the same `two` map; only what the reflog records made decides admission
+    for made, beyond, want in (("c" * 40, "d" * 40 + "\n" + "c" * 40, "admitted"), ("c" * 40, "d" * 40, "KEPT"),
+                               ("", "d" * 40, "KEPT")):
+        r_mh = evaluate(_MadeHere(30.0, made or "x", beyond), live, no_pr, "/", [], now, landed=two) if made else \
+            evaluate(Budget(30.0), live, no_pr, "/", [], now, landed=two)
+        case(f"evaluate (952 r2 CX-M1): a commit the reflog records made here, {'in' if 'c' * 40 in beyond else 'NOT in'}"
+             f" HEAD{'' if made else ' (no readable reflog)'} -> {want}",
+             (r_mh.via is not None, "no commit of its own" in " ".join(r_mh.reasons)), (want == "admitted", want == "KEPT"))
+    case("made_here: commit, amend, merge commits and cherry-picks count; creation, reset, fast-forward, rebase do not",
+         sorted(made_here("1\tcommit: a\n2\tcommit (amend): b\n3\tcommit (merge): c\n4\tcherry-pick: d\n"
+                          "5\tmerge origin/master: Merge made by the 'ort' strategy.\n6\tbranch: Created from 1\n"
+                          "7\treset: moving to 9\n8\tpull --ff-only: Fast-forward\n9\trebase (finish): refs/heads/x onto 1\n"
+                          "10\tmerge x: Fast-forward\n")) + ["|"] + sorted(made_here("6\tbranch: Created from 1\n7\tcommit: e\n")),
+         ["1", "2", "3", "4", "5", "|", "7"])
     case("evaluate (952): a `landed` map for ANOTHER head does not admit this one",
          evaluate(Budget(30.0), live, no_pr, "/", [], now, landed={"9" * 40: fresh["d" * 40]}).reasons,
          ["no merged PR"])
@@ -1322,8 +1369,17 @@ def _batch_world(tmp: Path, case, now) -> None:
     g = _g
     mrepo, root, wt = _repo(tmp)
     old, fresh = now - datetime.timedelta(hours=3), now - datetime.timedelta(minutes=30)
-    heads = {n: wt(n) for n in ("in", "beyond", "brecent", "bopen", "bfork", "bgone", "bdup", "sq")}
+    heads = {n: wt(n) for n in ("in", "beyond", "brecent", "bopen", "bfork", "bgone", "bdup", "sq", "bnolog",
+                                "bsame", "two")}
     wt("inmaster", push=False, commit=False)
+    # r2 CX-M1: br-two is a two-commit PR, A -> B, squash-merged; A is an INTERIOR commit of its history.
+    p2 = heads["two"][0]
+    interior = heads["two"][1]
+    (p2 / "two-b.txt").write_text("b\n"); g(p2, "add", "."); g(p2, "commit", "-q", "-m", "two B")
+    g(p2, "push", "-q", "origin", "br-two")
+    heads["two"] = (p2, g(p2, "rev-parse", "HEAD"))
+    # ... and br-bint starts at A and makes ONE commit of its own, landed inside a batch (adjacent negative)
+    heads["bint"] = wt("bint", at=interior)
 
     def batch(name, members):
         bw = tmp / f"bw-{name}"
@@ -1335,7 +1391,7 @@ def _batch_world(tmp: Path, case, now) -> None:
         g(mrepo, "worktree", "remove", str(bw))
         return oid
 
-    land = batch("land-old", ["in", "beyond", "bopen", "bgone"])
+    land = batch("land-old", ["in", "beyond", "bopen", "bgone", "bnolog", "bint"])
     land_recent = batch("land-recent", ["brecent"])
     land_fork = batch("land-fork", ["bfork"])
     land_dup = batch("land-dup", ["bdup"])
@@ -1352,12 +1408,22 @@ def _batch_world(tmp: Path, case, now) -> None:
     g(mrepo, "worktree", "add", "-q", str(root / "freshsq"), "-b", "br-freshsq", heads["sq"][1])
     g(root / "freshsq", "push", "-q", "origin", "br-freshsq")
     g(mrepo, "worktree", "add", "-q", str(root / "freshland"), "-b", "br-freshland", land)
+    # r2 CX-M1: a fresh branch at the INTERIOR commit A of br-two (published), and one created at origin/master
+    # and then `reset --hard` to A (no commit of its own either, and HEAD is not its creation point).
+    g(mrepo, "worktree", "add", "-q", str(root / "freshint"), "-b", "br-freshint", interior)
+    g(root / "freshint", "push", "-q", "origin", "br-freshint")
+    g(mrepo, "worktree", "add", "-q", str(root / "freshreset"), "-b", "br-freshreset", "origin/master")
+    g(root / "freshreset", "reset", "-q", "--hard", interior)
+    # r2 CX-M1: bnolog made a commit and landed, but its reflog no longer records it: fail closed, KEPT.
+    g(mrepo, "reflog", "expire", "--expire=all", "refs/heads/br-bnolog")
     prs = [_merged("land-old", land, old), _merged("land-recent", land_recent, fresh),
            dict(_merged("land-fork", land_fork, old), isCrossRepository=True),
            _merged("gone-elsewhere", "e" * 40, old),   # a merged head this clone never fetched, OLD: no hold, no crash
            # r1 CX-H1: two merged PRs share bdup's batch head; the OLDER record comes LAST
            _merged("land-dup2", land_dup, fresh), _merged("land-dup", land_dup, old),
-           _merged("br-sq", heads["sq"][1], old),
+           _merged("br-sq", heads["sq"][1], old), _merged("br-two", heads["two"][1], old),
+           # r2 CX-M1: bsame's own work merged under ANOTHER branch name: HEAD IS that PR's head, and bsame made it
+           _merged("bsame-renamed", heads["bsame"][1], old),
            {"headRefName": "br-bopen", "state": "OPEN", "headRefOid": heads["bopen"][1],
             "isCrossRepository": False, "mergedAt": None}]
     bins = _bins(tmp, prs, "/nonexistent")
@@ -1371,7 +1437,14 @@ def _batch_world(tmp: Path, case, now) -> None:
         return rc_, {ln.split()[1]: ln for ln in lines_ if ln.split()[0] in ("KEPT", "WOULD-ARCHIVE", "FAILED", "DEFERRED")}
     rc, by = dry()
     case("952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)",
-         (rc, sorted(n for n, ln in by.items() if ln.startswith("WOULD-ARCHIVE") and n != "sq")), (0, ["bgone", "in"]))
+         (rc, sorted(n for n, ln in by.items() if ln.startswith("WOULD-ARCHIVE") and n in ("bgone", "in"))),
+         (0, ["bgone", "in"]))
+    case("952 r2 CX-M1: a branch that made ONE commit at another PR's interior commit, landed in a batch, is WOULD-ARCHIVE",
+         by.get("bint", "").split()[:1], ["WOULD-ARCHIVE"])
+    case("952 r2 CX-M1: a branch whose OWN commit is another branch's merged PR head is WOULD-ARCHIVE (bsame)",
+         by.get("bsame", "").split()[:1], ["WOULD-ARCHIVE"])
+    case("952 r2 CX-M1: nothing else is WOULD-ARCHIVE",
+         sorted(n for n, ln in by.items() if ln.startswith("WOULD-ARCHIVE")), ["bgone", "bint", "bsame", "in", "sq", "two"])
     case("952 r1 CL-L1: with master squash-merged, a branch at its OWN merged head is still WOULD-ARCHIVE (sq)",
          by.get("sq", "").split()[:1], ["WOULD-ARCHIVE"])
     case("952: the WOULD-ARCHIVE line names the batch PR it landed in",
@@ -1379,8 +1452,11 @@ def _batch_world(tmp: Path, case, now) -> None:
     for n, why in (("beyond", "no merged PR"), ("brecent", "merged under 2 h ago"), ("bfork", "no merged PR"),
                    ("bopen", "open PR"), ("inmaster", "no merged PR"),
                    ("bdup", "merged under 2 h ago"),                     # r1 CX-H1: the NEWEST merge time per head
-                   ("freshsq", "HEAD is exactly the head of merged PR br-sq"),     # r1 CL-M1
-                   ("freshland", "HEAD is exactly the head of merged PR land-old")):
+                   ("freshsq", "no commit of its own"),            # r1 CL-M1: at a merged PR's head
+                   ("freshland", "no commit of its own"),
+                   ("freshint", "no commit of its own"),           # r2 CX-M1: at an INTERIOR commit
+                   ("freshreset", "no commit of its own"),         # r2 CX-M1: reset there, not created there
+                   ("bnolog", "no commit of its own")):            # r2 CX-M1: reflog gone, fail closed
         case(f"952: KEPT {n} ({why})", (by.get(n, "").split()[:1], why in by.get(n, "")), (["KEPT"], True))
     # r1 CX-H2: a merged batch head this clone has NOT fetched, merged under 2 h ago, may contain HEAD: every row the
     # batch clause admits is KEPT, naming it. The adjacent negative: the same unfetched head merged 3 h ago (it could
@@ -1395,10 +1471,26 @@ def _batch_world(tmp: Path, case, now) -> None:
          unseen["KEPT"].get("sq", "").split()[:1], ["WOULD-ARCHIVE"])
     (tmp / "prs.json").write_text(json.dumps(prs))
     rc, lines = run(base, now=now)
-    case("952: the real run archives exactly those three, and leaves a placeholder at each",
+    case("952: the real run archives exactly those six, and leaves a placeholder at each",
          (rc, sorted(ln.split()[1] for ln in lines if ln.startswith("ARCHIVED")),
-          [(root / n).is_file() for n in ("bgone", "in", "sq")], (root / "beyond").is_dir()),
-         (0, ["bgone", "in", "sq"], [True, True, True], True))
+          [(root / n).is_file() for n in ("bgone", "bint", "bsame", "in", "sq", "two")], (root / "beyond").is_dir()),
+         (0, ["bgone", "bint", "bsame", "in", "sq", "two"], [True] * 6, True))
+
+
+class _MadeHere(Budget):
+    """Fixture: this branch's reflog records it making `made`, and `git rev-list <head> --not origin/master` lists
+    `beyond`; every other call runs for real (952 r2 CX-M1, for `evaluate`'s unit cases)."""
+
+    def __init__(self, seconds: float, made: str, beyond: str):
+        super().__init__(seconds)
+        self.made, self.beyond = made, beyond
+
+    def call(self, what, argv, cwd=None, stdin=None):
+        if what == "git reflog":
+            return 0, f"{self.made}\tcommit: work\n{'0' * 40}\tbranch: Created from origin/master\n", ""
+        if what == "git rev-list" and "--not" in argv:
+            return 0, self.beyond + "\n", ""
+        return super().call(what, argv, cwd, stdin)
 
 
 class _StopAfterMove(Budget):
