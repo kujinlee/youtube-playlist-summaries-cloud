@@ -521,8 +521,8 @@
     "file": "scripts/gen-goals-page.py",
     "edits": [
       [
-        "        said.append(f\"{', '.join(name for name, _ in pages)}",
-        "        str(f\"{', '.join(name for name, _ in pages)}"
+        "        said.append(f\"{', '.join(pages)}",
+        "        str(f\"{', '.join(pages)}"
       ]
     ],
     "expect": "4.5: a subject naming no node changes no card and is said, a former slug naming the current one"

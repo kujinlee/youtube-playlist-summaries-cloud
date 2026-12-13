@@ -2,7 +2,7 @@
 """Render `docs/backlog.md` as a browsable HTML page at a STABLE url.
 
     python3 scripts/gen-backlog-page.py          # → ~/explainers/backlog-table.html
-    python3 scripts/gen-backlog-page.py --self-test  # 264 cases
+    python3 scripts/gen-backlog-page.py --self-test  # 265 cases
     open http://127.0.0.1:7391/backlog-table     # after scripts/explainer-serve.py
 
 WHY THIS EXISTS
@@ -1875,7 +1875,7 @@ def drift_notes_for(rows: list[dict], unread: Sequence[str] = ()) -> list[str]:
 
 
 def attach_explainers(rows: list[dict], found: dict) -> list[str]:
-    """PURE. Set `r["explained"]` (a list of `(page name, title)`, sorted by name, possibly empty) on every row from
+    """PURE. Set `r["explained"]` (a list of page names, sorted, possibly empty) on every row from
     `found`'s `("backlog", N)` entries (`page_markup.subject_pages`' shape), and return one sentence per such entry
     whose N is no row. An entry of any other kind is neither attached nor reported: the backlog page links back only
     a `backlog #N` subject (`page_markup.SUBJECT_HOME`)."""
@@ -1888,10 +1888,10 @@ def attach_explainers(rows: list[dict], found: dict) -> list[str]:
             continue
         row = by_num.get(key)
         if row is None:
-            unplaced.append(f"{', '.join(name for name, _t in pages)}: declares subject backlog #{key}, which is no "
+            unplaced.append(f"{', '.join(pages)}: declares subject backlog #{key}, which is no "
                             f"row of docs/backlog.md, so no card links it")
             continue
-        row["explained"] = sorted(row["explained"] + list(pages), key=lambda p: p[0])
+        row["explained"] = sorted(row["explained"] + list(pages))
     return unplaced
 
 
@@ -4411,7 +4411,7 @@ def _self_test_body() -> int:
     def _hrefs(el: str) -> list[str]:
         return re.findall(r'<a href="([^"]*)"', el)
 
-    _ONE = {("backlog", "7"): [("a.html", "How backlog #7 works")]}
+    _ONE = {("backlog", "7"): ["a.html"]}
 
     def _case_3_1():
         _sample = parse(SAMPLE.splitlines())
@@ -4427,8 +4427,8 @@ def _self_test_body() -> int:
     case("3.2: a row's card links its page, and no other card holds an explained element", _case_3_2)
 
     def _case_3_3():
-        _els = _explained_elements(_subj_built({("backlog", "7"): [("a.html", "A")],
-                                                ("backlog", "9"): [("c.html", "C"), ("b.html", "B")]})[2])
+        _els = _explained_elements(_subj_built({("backlog", "7"): ["a.html"],
+                                                ("backlog", "9"): ["c.html", "b.html"]})[2])
         return [(art, _hrefs(el)) for _t, art, el in _els] == [("i7", ["/a.html"]), ("i9", ["/b.html", "/c.html"])]
     case("3.3: two rows, two pages: row 7 links A only, row 9 links B and C in name order", _case_3_3)
 
@@ -4457,7 +4457,7 @@ def _self_test_body() -> int:
     case("3.5: a closed row keeps its link", _case_3_5)
 
     def _case_3_6():
-        _rs, left, page = _subj_built({("backlog", "999"): [("z.html", "Z")]})
+        _rs, left, page = _subj_built({("backlog", "999"): ["z.html"]})
         _base = _subj_built({})[2]
         return (page == _base, len(left), bool(left) and "z.html" in left[0] and "backlog #999" in left[0]) == (
             True, 1, True)
@@ -4483,10 +4483,10 @@ def _self_test_body() -> int:
 
     def _case_3_9():
         _rows9 = _subj_rows()
-        _left = attach_explainers(_rows9, {("backlog", "7"): [("a.html", "A")], ("PR", "7"): [("d.html", "D")],
-                                        ("concept", ""): [("e.html", "E")]})
+        _left = attach_explainers(_rows9, {("backlog", "7"): ["a.html"], ("PR", "7"): ["d.html"],
+                                        ("concept", ""): ["e.html"]})
         _by = {r["num"]: r for r in _rows9}
-        return (_by[7]["explained"], _by[9]["explained"], _left) == ([("a.html", "A")], [], [])
+        return (_by[7]["explained"], _by[9]["explained"], _left) == (["a.html"], [], [])
     case("3.9: attach_explainers is kind-aware: a PR #7 and a concept entry are neither attached nor reported",
          _case_3_9)
 
@@ -4498,6 +4498,21 @@ def _self_test_body() -> int:
             ["i7"], 1, True)
     case("3.10: one subject page: exactly one explained element, in row 7's card, and EXPLAINED_RULE once in <style>",
          _case_3_10)
+
+    # ⟳ backlog #475 S2 r4 — the pre-committed retreat (architecture-review-2026-12-12-page-title.md, *Stop condition*
+    # (4)): no title is read. A page whose <title> says "Title X", written in the composer's own frame, is linked from
+    # row 7 by its FILE NAME; the title's text appears nowhere in the explained element. Read through the real reader.
+    def _case_3_11():
+        with tempfile.TemporaryDirectory() as tmp:
+            d = pathlib.Path(tmp)
+            (d / "a.html").write_text('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Title X</title>'
+                                      '<meta name="page-type" content="topic"><meta name="subject" content="backlog #7">'
+                                      '</head><body><p>x</p></body></html>', encoding="utf-8")
+            found, notes = page_markup.subject_pages(d)
+        _els = _explained_elements(_subj_built(found)[2])
+        return ([(art, _hrefs(el)) for _t, art, el in _els], [">a.html</a>" in el for *_x, el in _els],
+                ["Title X" in el for *_x, el in _els], notes) == ([("i7", ["/a.html"])], [True], [False], [])
+    case("3.11: a page whose <title> says X is linked from its row by its file name, never X", _case_3_11)
 
     failed = 0
     # ⛔ THE FAILURE LINE IS A CONTRACT, and this suite was not keeping it. `check-plan-code`'s

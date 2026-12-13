@@ -762,7 +762,11 @@ EXPECTED_MUTATIONS = {
     # with the head scan they anchored in: the CL-F5 head bound and the two R2-CX-L1 template entries (-3). New: the
     # frame not anchored (`\A` and `match` dropped together, case 1.26), markup in the title (1.27), the <meta>
     # alternative widened to any tag (1.24), references not decoded (1.28), the refused-title note removed (1.30) (+5).
-    "scripts/page_markup.py": 154,
+    # ⟳ 2026-12-13, backlog #475 S2 r4 — the pre-committed retreat (*Stop condition* (4)): 154 -> 150. `page_title`
+    # and `_TITLE_FRAME` are deleted, so the four frame entries die with them (R3, R4, R2, R5: -4). The R7 note entry
+    # is REPLACED by one that reads a `<title>` again in `subject_pages` (case 1.30, rebound: a page is drawn by its
+    # file name, never its title); the unescaped entry is rebound onto the file name (case 1.11). Net -4.
+    "scripts/page_markup.py": 150,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules

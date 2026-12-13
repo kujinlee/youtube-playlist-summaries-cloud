@@ -1590,16 +1590,16 @@
   ]
  },
  {
-  "name": "backlog #475 Task 1: the title written unescaped",
+  "name": "backlog #475 Task 1 (⟳ S2 r4, the retreat): the file name written unescaped",
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "        text = escape(title or name)\n",
-    "        text = title or name\n"
+    "        text = escape(name)\n",
+    "        text = name\n"
    ]
   ],
   "expect": [
-   "1.11: explained_html: the title escaped, the file name for an empty title"
+   "1.11: explained_html: each page drawn by its file name, escaped; a name key_link refuses is text"
   ]
  },
  {
@@ -1837,72 +1837,16 @@
   ]
  },
  {
-  "name": "Phase 6 page_title (R3): the frame is not anchored — `\\A` dropped and `match` made `search` (one alone is an equivalent mutant: each anchors by itself), so a title after any text or element is read",
+  "name": "backlog #475 S2 r4 (the retreat): subject_pages reads the page's <title> again and lists it in place of the file name, so a back-link shows a title",
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "    r\"\\A﻿?\\s*(?:<!doctype html>",
-    "    r\"﻿?\\s*(?:<!doctype html>"
-   ],
-   [
-    "    m = _TITLE_FRAME.match(document)\n",
-    "    m = _TITLE_FRAME.search(document)\n"
+    "            found.setdefault(subj, []).append(name)\n",
+    "            _t = re.search(r\"<title>([^<]*)</title>\", text)\n            found.setdefault(subj, []).append(_t[1] if _t else name)\n"
    ]
   ],
   "expect": [
-   "1.26: page_title is anchored at the start (R3) — text or an element before the frame gives \"\"; leading white space does not"
-  ]
- },
- {
-  "name": "Phase 6 page_title (R4): the title text may hold markup — `[^<]*` made `.*?`",
-  "file": "scripts/page_markup.py",
-  "edits": [
-   [
-    "    r\"<title>([^<]*)</title>\", re.I)",
-    "    r\"<title>(.*?)</title>\", re.I)"
-   ]
-  ],
-  "expect": [
-   "1.27: page_title refuses a title holding markup (R4); an escaped < in it is read"
-  ]
- },
- {
-  "name": "Phase 6 page_title (R2): the frame's <meta> alternative widened to any tag, so a <template>, <noscript> or <style> before the title is skipped",
-  "file": "scripts/page_markup.py",
-  "edits": [
-   [
-    "(?:<meta\\s[^<>]*>\\s*)*\"",
-    "(?:<[^<>]*>\\s*)*\""
-   ]
-  ],
-  "expect": [
-   "1.24: page_title refuses a title preceded by anything with content (R2) — a <template>, <noscript>, <style> or comment before it gives \"\"; a <meta> before it is read"
-  ]
- },
- {
-  "name": "Phase 6 page_title (R5): character references are not decoded — `html.unescape` dropped",
-  "file": "scripts/page_markup.py",
-  "edits": [
-   [
-    "    return \" \".join(_html.unescape(m[1]).split()) if m else \"\"\n",
-    "    return \" \".join(m[1].split()) if m else \"\"\n"
-   ]
-  ],
-  "expect": [
-   "1.28: page_title decodes character references (R5)"
-  ]
- },
- {
-  "name": "Phase 6 page_title (R7): a refused title is silent again — subject_pages adds no note for it",
-  "file": "scripts/page_markup.py",
-  "edits": [
-   [
-    "            if not title:\n                notes.append(f\"{name}: its title is not in the shape",
-    "            if False:\n                notes.append(f\"{name}: its title is not in the shape"
-   ]
-  ],
-  "expect": [
-   "1.30: subject_pages: a listed page whose title is refused is one note naming it and is drawn with its file name (R7); a page with a frame title has no note"
+   "1.30: subject_pages reads no title — a page whose <title> says X is listed and drawn by its file name, never X, and no note is made about a title"
   ]
  },
  {

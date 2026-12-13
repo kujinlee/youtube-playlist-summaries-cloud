@@ -36,7 +36,7 @@ and it would be invisible — the page looks fine.
 USAGE
 -----
     python3 scripts/brief-compose.py --content body.html --slug backlog-36 --title "Brief — #36"
-    python3 scripts/brief-compose.py --self-test  # 340 cases
+    python3 scripts/brief-compose.py --self-test  # 339 cases
 
 DECISION TAGS (backlog #603, 2026-11-11)
 ---------------------------------------
@@ -2530,13 +2530,6 @@ def _self_test_body(cases: list[tuple[str, bool, str]]) -> None:
          TRAY_BEGIN in doc and TRAY_END in doc
          and doc.index(TRAY_BEGIN) < doc.index(TRAY_END))
     case("composed doc has exactly one title", doc.count("<title>") == 1)
-    # ⟳ Phase 6 page_title (architecture-review-2026-12-12-page-title.md, case R1): the back-link reader reads a
-    # title only in the frame THIS function writes. Built by calling `compose`, never a literal, so a change to the
-    # frame goes red here first. The adjacent negative: the same head with a `<link>` before the title is refused.
-    _doc_r1 = compose(content, "T & U", css, markup, script)
-    case("R1: page_markup.page_title reads the title compose writes; a <link> inserted before it is refused",
-         (page_markup.page_title(_doc_r1),
-          page_markup.page_title(_doc_r1.replace("<title>", '<link rel="x"><title>', 1))) == ("T & U", ""))
     case("shim defines --verified", "--verified" in doc)
 
     # ── backlog #102: the HALF-LIVE toggle ──────────────────────────────────────────────────────

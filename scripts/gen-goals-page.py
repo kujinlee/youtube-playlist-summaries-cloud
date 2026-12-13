@@ -3,7 +3,7 @@
 
     python3 scripts/gen-goals-page.py              # -> ~/explainers/goals.html, served at /goals
     python3 scripts/gen-goals-page.py --fragment-only <path>
-    python3 scripts/gen-goals-page.py --self-test  # 104 cases: pure functions, and `collect` over a built world
+    python3 scripts/gen-goals-page.py --self-test  # 105 cases: pure functions, and `collect` over a built world
 
 WHY THIS EXISTS
 ---------------
@@ -719,7 +719,7 @@ EXPLAINED_RULE = "  .explained{font-size:.85rem;color:var(--ink-soft);margin:.35
 
 
 def attach_explainers(records: list[dict], found: dict) -> list[str]:
-    """PURE. Sets `a["explained"]` (a list, possibly empty) on every record from `found`'s `("node", slug)`
+    """PURE. Sets `a["explained"]` (a list of page names, possibly empty) on every record from `found`'s `("node", slug)`
     entries — `found` is `page_markup.subject_pages`' first value — and returns one sentence per such entry whose
     slug has no record. An entry of any other kind (`backlog`, `PR`, `concept`) is neither attached nor said: its
     home is another page (`page_markup.SUBJECT_HOME`). A `was:` former slug is NOT matched — the declaration names
@@ -736,7 +736,7 @@ def attach_explainers(records: list[dict], found: dict) -> list[str]:
             continue
         now = next((a["slug"] for a in records if slug in (a.get("was") or ())), None)
         hint = f"; `{slug}` is a former name of `{now}`, so declare `node:{now}`" if now else ""
-        said.append(f"{', '.join(name for name, _ in pages)}: its subject `node:{slug}` names no node of "
+        said.append(f"{', '.join(pages)}: its subject `node:{slug}` names no node of "
                     f"docs/features.md, so no card links it{hint}")
     return said
 
@@ -1815,8 +1815,8 @@ def _self_test_body() -> int:
     # 4.2 — a node's card links its page, at two inputs
     def _c42():
         recs = [_rec("alpha"), _rec("beta")]
-        attach_explainers(recs, {("node", "alpha"): [("c.html", "C")],
-                                 ("node", "beta"): [("k.html", "K 2 ways"), ("l.html", "L")]})
+        attach_explainers(recs, {("node", "alpha"): ["c.html"],
+                                 ("node", "beta"): ["k.html", "l.html"]})
         return sorted((g, h) for g, h, _ in _explained(render_cards(recs)))
     eq("4.2: a node's card links the pages that explain it, at two nodes",
        _try_(_c42), [(_nid("alpha"), ["/c.html"]), (_nid("beta"), ["/k.html", "/l.html"])])
@@ -1827,7 +1827,7 @@ def _self_test_body() -> int:
         node = next(n for n in node if n.slug == "alpha")
         recs = [_rec("alpha", bare=True)]
         bare_before = sum(1 for a in recs if a.get("bare"))
-        attach_explainers(recs, {("node", "alpha"): [("c.html", "C")]})
+        attach_explainers(recs, {("node", "alpha"): ["c.html"]})
         h_ = render_goal(recs[0])
         return ([(g, hs) for g, hs, _ in _explained(h_)], h_.startswith(f'<div class="goal bare" id="{_nid("alpha")}"'),
                 "\n" in h_, is_bare(node, {}, {}), sum(1 for a in recs if a.get("bare")) == bare_before)
@@ -1857,8 +1857,8 @@ def _self_test_body() -> int:
     # 4.5 — a subject naming no card is said; a former (`was:`) slug names the current one
     def _c45():
         recs = [_rec("alpha"), _rec("beta", was=("old-name",))]
-        said = attach_explainers(recs, {("node", "nope"): [("n.html", "N")],
-                                        ("node", "old-name"): [("o.html", "O")]})
+        said = attach_explainers(recs, {("node", "nope"): ["n.html"],
+                                        ("node", "old-name"): ["o.html"]})
         return ([r["explained"] for r in recs], len(said),
                 len(said) == 2 and "n.html" in said[0] and "node:nope" in said[0],
                 len(said) == 2 and "o.html" in said[1] and "node:old-name" in said[1] and "node:beta" in said[1])
@@ -1868,7 +1868,7 @@ def _self_test_body() -> int:
     # 4.6 — a child's link is in the child's card, not counted to the parent
     def _c46():
         recs = [_rec("alpha"), _rec("beta", parent="alpha")]
-        attach_explainers(recs, {("node", "beta"): [("k.html", "K")]})
+        attach_explainers(recs, {("node", "beta"): ["k.html"]})
         return [(g, hs) for g, hs, _ in _explained(render_cards(recs))]
     eq("4.6: a child's explain link sits in the child's card, and the parent's own card holds none",
        _try_(_c46), [(_nid("beta"), ["/k.html"])])
@@ -1876,27 +1876,27 @@ def _self_test_body() -> int:
     # 4.7 — no count is drawn
     def _c47():
         recs = [_rec("alpha"), _rec("beta")]
-        attach_explainers(recs, {("node", "alpha"): [("c.html", "C")],
-                                 ("node", "beta"): [("k.html", "K 2 ways"), ("l.html", "L")]})
+        attach_explainers(recs, {("node", "alpha"): ["c.html"],
+                                 ("node", "beta"): ["k.html", "l.html"]})
         texts = [x for _, _, x in _explained(render_cards(recs))]
-        for title in ("K 2 ways", "L", "C"):
-            texts = [x.replace(title, "") for x in texts]
         return (len(texts), [x for x in texts if re.search(r"\d", x)])
-    eq("4.7: the explained element draws no count — no digit outside a page title", _try_(_c47), (2, []))
+    # ⟳ backlog #475 S2 r4 (the retreat): a page is drawn by its file name, and these names hold no digit, so any
+    # digit in the element would be a count.
+    eq("4.7: the explained element draws no count — no digit in it", _try_(_c47), (2, []))
 
     # 4.8 — the attachment boundary is kind-aware (the direct input: the reader would drop a PR key)
     def _c48():
         recs = [_rec("alpha"), _rec("beta")]
-        said = attach_explainers(recs, {("node", "alpha"): [("c.html", "C")], ("PR", "beta"): [("d.html", "D")],
-                                        ("backlog", "alpha"): [("a.html", "A")]})
+        said = attach_explainers(recs, {("node", "alpha"): ["c.html"], ("PR", "beta"): ["d.html"],
+                                        ("backlog", "alpha"): ["a.html"]})
         return (recs[0]["explained"], recs[1]["explained"], said)
     eq("4.8: attach_explainers attaches node subjects only — a PR or backlog entry is neither attached nor said",
-       _try_(_c48), ([("c.html", "C")], [], []))
+       _try_(_c48), (["c.html"], [], []))
 
     # 4.9 — one subject page: exactly that card, and the rule once
     def _c49():
         recs = [_rec("alpha"), _rec("beta")]
-        attach_explainers(recs, {("node", "alpha"): [("c.html", "C")]})
+        attach_explainers(recs, {("node", "alpha"): ["c.html"]})
         with _docs_at(2):
             page = build(recs, "abc1234", "2026-02-02", "generated 2026-02-02 10:00")
         style = page.split("<style>", 1)[-1].split("</style>", 1)[0] if "<style>" in page else ""
@@ -1904,6 +1904,24 @@ def _self_test_body() -> int:
                 "2 more under docs/superpowers/specs" in page)
     eq("4.9: one subject page — exactly one explained element, in that node's card, and the rule once in the style",
        _try_(_c49), ([(_nid("alpha"), ["/c.html"])], 1, 1, True))
+
+    # 4.10 — ⟳ backlog #475 S2 r4, the pre-committed retreat (architecture-review-2026-12-12-page-title.md, *Stop
+    # condition* (4)): no title is read. A page whose <title> says "Title X", in the composer's own frame, is linked
+    # from its node's card by its FILE NAME; the title's text appears nowhere in the element. Through the real reader.
+    def _c410():
+        with tempfile.TemporaryDirectory() as td_:
+            d_ = pathlib.Path(td_)
+            (d_ / "c.html").write_text('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Title X'
+                                       '</title><meta name="page-type" content="topic"><meta name="subject" '
+                                       'content="node:alpha"></head><body><p>x</p></body></html>')
+            found, notes = page_markup.subject_pages(d_)
+        recs = [_rec("alpha"), _rec("beta")]
+        attach_explainers(recs, found)
+        els = _explained(render_cards(recs))
+        return ([(g, hs) for g, hs, _ in els], [x.split("Explained by", 1)[-1].strip() for _, _, x in els],
+                ["Title X" in x for _, _, x in els], notes)
+    eq("4.10: a page whose <title> says X is linked from its node's card by its file name, never X",
+       _try_(_c410), ([(_nid("alpha"), ["/c.html"])], ["c.html"], [False], []))
 
     print(f"\n{cases - failures}/{cases} self-test cases passed")
     return 1 if failures else 0
