@@ -2974,7 +2974,12 @@ EXPECTED_MUTATIONS = {
     # characters, or at its first >; one that never ends, or holds ==, taken as read; a Unicode space left to
     # html.parser; <sectionx, or a letter that folds to s, read as a section; <section/ not read. One re-anchored,
     # two given their case's new name.
-    "scripts/check-page-types.py": 70,
+    # ⟳ 2026-12-13 backlog #475 S3 Task 5: 81 (70 + 11). ADDED: a topic page with no subject; a subject naming no row;
+    # a subject on a page that is not a topic; a page and its fragment that disagree; a card not linking its
+    # subject's page; a PR or concept page linked back; a link on any card taken as the subject's; an untracked
+    # link not counted; no --built not saying the links back are NOT CHECKED; a backlog with no row; the fragments
+    # read as pages.
+    "scripts/check-page-types.py": 81,
     # The idle-stop guard (owner 2026-11-16 02:51; its backlog row is filed after PR #596): a Stop with nothing
     # running is refused. Pinned in the commit that creates it (48): each exception, each of the three signals,
     # NOT CHECKED, and the hook's exit codes. r1 fold -> 79.

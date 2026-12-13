@@ -20,6 +20,14 @@ WHAT IT CHECKS (comprehensibility-suite spec §5, the DECIDED clauses, and §6.2
               built goal tree must hold both, or a renamed element would make this rule find nothing anywhere.
   * NUMBER    the open-row number /goal-tree draws for a node is the one /features counts for it, is a link to the
               node there, and comes from /features' own function (`gen-features-page.open_rows_by_node`).
+  * SUBJECT   (backlog #475) every typed topic page declares one `<meta name="subject">` in one of
+              `page_markup.SUBJECT_FORMS`, naming a row of docs/backlog.md or a node of docs/features.md that
+              exists; no other page declares one (a legacy page or a walkthrough is not asked for one); a page and
+              its tracked `.fragment.html` (read apart from the pages, `fragment_texts`) declare the same subject.
+  * LINKED    only with `--built DIR`: each topic page about a row or node is linked, inside an element of class
+              `explained`, from that subject's card on its home page (`page_markup.SUBJECT_HOME`); a card linking a
+              tracked page about anything else fails. A link to a page HEAD does not track is counted, never judged,
+              and the last line says how many.
 
 "NEW" IS READ FROM THE FORK POINT, NOT FROM THE LIST. Seven walkthroughs typed by plan Task 10 keep their
 `-brief-` names and, being typed, may not be in the list; a rule "`-brief-` and not listed" would refuse them.
@@ -34,10 +42,12 @@ The base is `git merge-base HEAD <base>`, as check-sweep-growth.py takes it.
 EXIT: 0 clean; 1 a problem, each named; 2 CANNOT RUN (treat this as NOT RUN): git failed, the base names no
 commit or shares no history with HEAD (a shallow clone), a page or the list is not UTF-8, the registration is
 absent or refused, a `--built` page is absent or is not that page, a section tag never ends or
-holds `==`, the tree or the backlog did not read, a drawn number cannot be read, goal-tree.py has no `read_open_rows`, or anything raised.
+holds `==`, the tree or the backlog did not read or holds no node or row, a drawn number cannot be read, goal-tree.py has no `read_open_rows`, or anything raised.
 
-BOUNDS. Without `--base` the SINCE rules are not checked, nor without `--built` the SECTIONS of the generated pages;
-the last line says so. Read at the architecture review instead: two differently worded questions that overlap, a
+BOUNDS. Without `--base` the SINCE rules are not checked, nor without `--built` the SECTIONS of the generated pages
+and LINKED; the last line says so. SUBJECT reads the rows and nodes from the WORKING files, as NUMBER does, so run
+it on a clean tree. A topic page in a subdirectory of docs/explainers/ about a row or node can never be linked
+(`key_link` builds no link to a path), so LINKED fails it. Read at the architecture review instead: two differently worded questions that overlap, a
 "Must NOT show" cell of the spec with no marking element, and a second borrowed number nobody registered. That
 `read_open_rows` CALLS the owner's function is read from its source, not that it returns what the call gave; a
 difference is NUMBER's to see. The order of the list's lines, and a line repeated, are not judged.
@@ -62,8 +72,11 @@ builds no pages); on every event, `--self-test`. The `--built` form has no calle
 
 Usage:
     python3 scripts/check-page-types.py --base origin/master
-    python3 scripts/check-page-types.py --base origin/master --built DIR
-    python3 scripts/check-page-types.py --self-test  # 64 cases
+    python3 scripts/check-page-types.py --base origin/master --built DIR   # DIR built FROM HEAD, never ~/explainers:
+        # T=$(mktemp -d); python3 scripts/gen-backlog-page.py --out "$T/backlog-table.html";
+        # python3 scripts/gen-goals-page.py --out "$T/goals.html"; python3 scripts/gen-features-page.py --out
+        # "$T/features.html"; python3 scripts/goal-tree.py --page --out "$T/goal-tree.html"; then --built "$T"
+    python3 scripts/check-page-types.py --self-test  # 78 cases
 """
 from __future__ import annotations
 
@@ -427,10 +440,187 @@ def owned_number_problems(repo: pathlib.Path) -> list[str]:
     return out
 
 
-def problems(repo: pathlib.Path, base: "str | None", built: "pathlib.Path | None" = None) -> list[str]:
+FRAGMENT_SUFFIX = ".fragment.html"
+
+
+def fragment_texts(repo: pathlib.Path, rev: str) -> dict[str, str]:
+    """IO. {page name: its tracked fragment's text} for every regular `*.fragment.html` under docs/explainers/ at
+    `rev`, keyed by the page it belongs to (`x.fragment.html` -> `x.html`). RAISES CannotRun on one that is not
+    UTF-8. Kept apart from `snapshot`, whose pages the SINCE and legacy rules read: a fragment is never a page there."""
+    listing = _decoded(_git(repo, "ls-tree", "-r", "-z", rev, "--", PAGES_REL), f"a file name at {rev}")
+    out = {}
+    for rec in listing.split("\0"):
+        meta, _, path = rec.partition("\t")
+        if not rec or not meta.startswith("100") or not path.lower().endswith(FRAGMENT_SUFFIX):
+            continue
+        name = path.removeprefix(PAGES_REL)
+        raw = _git(repo, "cat-file", "blob", meta.split()[2])
+        out[name[:-len(FRAGMENT_SUFFIX)] + name[-len(".html"):]] = _decoded(raw, f"{path} at {rev}")
+    return out
+
+
+def _said(subj: "tuple[str, str] | None") -> str:
+    """A subject as a page declares it: `backlog #7`, `node:x`, `PR #7`, `concept`, or `none`."""
+    if subj is None:
+        return "none"
+    kind, key = subj
+    return {"backlog": f"backlog #{key}", "PR": f"PR #{key}", "node": f"node:{key}"}.get(kind, kind)
+
+
+def _subject_of(text: str) -> "tuple[str, str] | None":
+    """The subject of a typed TOPIC page, or None for any other page or a refused declaration (its own rule says)."""
+    kind, refused = declaration(text)
+    if kind != "topic" or refused is not None:
+        return None
+    try:
+        return page_markup.subject(text)
+    except ValueError:
+        return None
+
+
+def subject_problems(pages: dict[str, str], fragments: dict[str, str], rows: "set[int]", nodes: "set[str]") -> list[str]:
+    """PURE. 5.1-5.5 (backlog #475): a typed topic page declares one subject, in one of the forms, naming a row or
+    node that exists; no other page declares one; and a page and its tracked fragment declare the same. A page whose
+    page-type declaration is refused is skipped: `page_problems` names it."""
+    out = []
+    forms = ", ".join(f"`{f}`" for f in page_markup.SUBJECT_FORMS)
+    for name, text in sorted(pages.items()):
+        kind, refused = declaration(text)
+        if refused is not None:
+            continue
+        where = PAGES_REL + name
+        try:
+            subj = page_markup.subject(text)
+        except ValueError as exc:
+            out.append(f"{where}: {exc}")
+            continue
+        if kind != "topic" and subj is not None:
+            whose = f"its page-type is {kind!r}" if kind else "it declares no page-type"
+            out.append(f"{where} declares {_said(subj)!r} as its subject, but {whose}: only a topic page declares a "
+                       "subject" + (" (a walkthrough's subject is the document it walks)" if kind == "walkthrough" else ""))
+            continue
+        if kind == "topic" and subj is None:
+            out.append(f'{where} is a topic page with no subject: add <meta name="{page_markup.SUBJECT_META}" '
+                       f'content="…"> holding one of {forms} (`concept` when it is about no row, node or PR)')
+            continue
+        if subj is not None and subj[0] == "backlog" and int(subj[1]) not in rows:
+            out.append(f"{where} declares subject {_said(subj)!r}, and {BACKLOG_REL} has no row {subj[1]}")
+        if subj is not None and subj[0] == "node" and subj[1] not in nodes:
+            out.append(f"{where} declares subject {_said(subj)!r}, and docs/features.md has no node {subj[1]!r}")
+        if name in fragments:
+            frag = PAGES_REL + name[:-len(".html")] + FRAGMENT_SUFFIX
+            try:
+                theirs = page_markup.subject(fragments[name])
+            except ValueError as exc:
+                out.append(f"{frag}: {exc}")
+                continue
+            if theirs != subj:
+                out.append(f"{where} declares subject {_said(subj)!r} and its fragment {frag} declares "
+                           f"{_said(theirs)!r}: the page is composed from the fragment, so they must agree")
+    return out
+
+
+def subject_keys(repo: pathlib.Path) -> "tuple[set[int], set[str]]":
+    """IO. (the row numbers of docs/backlog.md, the node slugs of docs/features.md), read from the WORKING files as
+    the owned-number rule reads them, each by its owner: `gen-backlog-page.parse` and gen-goals-page's tree reader.
+    RAISES CannotRun when either cannot be read or holds none."""
+    try:
+        text = (repo / BACKLOG_REL).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CannotRun(f"{BACKLOG_REL} was not read ({type(exc).__name__}), so no subject row can be judged") from None
+    rows = {int(r["num"]) for r in _sibling("gen-backlog-page.py").parse(text.split("\n"))}
+    if not rows:
+        raise CannotRun(f"{BACKLOG_REL} holds no row gen-backlog-page reads, so no subject row can be judged")
+    anchors = _sibling("gen-goals-page.py")._check_anchors()
+    try:
+        nodes = {n.slug for n in anchors.read_tree(repo / "docs" / "features.md")}
+    except (anchors.TreeUnreadable, OSError, UnicodeDecodeError) as exc:
+        raise CannotRun(f"the node tree was not read ({exc}), so no subject node can be judged") from None
+    return rows, nodes
+
+
+def _card_id(subj: "tuple[str, str]") -> "str | None":
+    """The id of the card on its home page that a subject's link back sits on: the `#` part of `key_link`'s href."""
+    kind, key = subj
+    href = page_markup.key_link(kind, key, view=page_markup.SUBJECT_HOME[kind] if kind == "node" else None)
+    return None if href is None else href.partition("#")[2]
+
+
+def _card_subject(home: str, ident: "str | None") -> "tuple[str, str] | None":
+    """The subject whose card on `home` carries `ident`, or None when `ident` is no such card's id. Read back
+    through `_card_id`, so an id `key_link` would not build is no card."""
+    kind = next((k for k, h in page_markup.SUBJECT_HOME.items() if h == home), None)
+    if kind is None or not ident:
+        return None
+    key = ident.removeprefix("i") if kind == "backlog" else ident.removeprefix(page_markup.NODE_ID_PREFIX)
+    return (kind, key) if key and _card_id((kind, key)) == ident else None
+
+
+def _drawn_links(home: str, text: str) -> "list[tuple[tuple[str, str] | None, str]]":
+    """PURE. (the subject of the innermost card around it, or None, the page name) for each page link inside an
+    element of class `explained` on the built `home` page, read with `page_markup.page_tokens`. A link is a page
+    link when `key_link("page", …)` builds its href: any other link there (backlog #960) is not one."""
+    try:
+        toks = page_markup.page_tokens(text)[0]
+    except page_markup.OutsideSubset as exc:
+        raise CannotRun(f"--built: {home}.html could not be read ({exc})") from None
+    stack: list = []            # (tag, the card's subject or None, whether it is an `explained` element)
+    out = []
+    for t in toks:
+        if t.kind in ("start", "startend"):
+            attrs = dict(t.attrs or [])
+            classes = re.split(f"[{page_markup.ASCII_WHITESPACE}]+", attrs.get("class") or "")
+            card = _card_subject(home, attrs.get("id"))
+            inside = any(s[2] for s in stack)
+            href = attrs.get("href") or ""
+            if inside and t.tag == "a" and href.startswith("/") and page_markup.key_link("page", href[1:]) == href:
+                out.append((next((s[1] for s in reversed(stack) if s[1]), None), href[1:]))
+            if t.kind == "start" and t.tag not in page_markup.VOID:
+                stack.append((t.tag, card, page_markup.EXPLAINED_CLASS in classes))
+        elif t.kind == "end":
+            tags = [s[0] for s in stack]
+            if t.tag in tags:
+                del stack[len(tags) - 1 - tags[::-1].index(t.tag):]
+    return out
+
+
+def backlink_problems(pages: dict[str, str], built: dict[str, str]) -> "tuple[list[str], int]":
+    """PURE. 5.6-5.10 (backlog #475): every typed topic page about a row or node is linked from that subject's card
+    on its home page (`page_markup.SUBJECT_HOME`), and no card links a tracked page about anything else. Returns the
+    problems and the count of drawn links to pages `pages` does not hold (counted, never judged: an uncommitted
+    page has no declaration HEAD can read). Only top-level page names can be linked (`key_link`)."""
+    out, untracked = [], 0
+    want = {name: _subject_of(text) for name, text in pages.items()}
+    seen = set()
+    for home in sorted(set(page_markup.SUBJECT_HOME.values())):
+        if home not in built:
+            raise CannotRun(f"--built holds no {home}.html, so its links back cannot be judged")
+        for card, name in _drawn_links(home, built[home]):
+            if name not in pages:
+                untracked += 1
+                continue
+            subj = want[name]
+            if subj is not None and card == subj and page_markup.SUBJECT_HOME.get(subj[0]) == home:
+                seen.add(name)
+                continue
+            where = f"{_said(card)}'s card on /{home}" if card else f"an element outside any card on /{home}"
+            if subj is None or subj[0] not in page_markup.SUBJECT_HOME:
+                out.append(f"{where} links {name}, a page whose subject is {_said(subj)} — only a row or node "
+                           "subject is linked back")
+            else:
+                out.append(f"{where} links {name}, a page about another subject ({_said(subj)})")
+    for name, subj in sorted(want.items()):
+        if subj is not None and subj[0] in page_markup.SUBJECT_HOME and name not in seen and _card_id(subj):
+            out.append(f"{_said(subj)}'s card on /{page_markup.SUBJECT_HOME[subj[0]]} does not link {name}")
+    return out, untracked
+
+
+def problems(repo: pathlib.Path, base: "str | None", built: "pathlib.Path | None" = None,
+             said: "list[str] | None" = None) -> list[str]:
     """IO. Every problem, as one sentence each. RAISES CannotRun when something it judges could not be read.
-    `base` None skips the SINCE rules, and `built` None the sections of the generated pages; the caller says so. Each
-    rule group only appends: a further one is one more line here."""
+    `base` None skips the SINCE rules, and `built` None the sections and the links back of the generated pages; the
+    caller says so. Each rule group only appends: a further one is one more line here. A line to print that is no
+    problem goes into `said`."""
     generated = generated_types(repo)
     out = registry_problems(page_markup.PAGE_TYPES, page_markup.HAND_TYPES, generated)
     blobs, list_blob, odd = snapshot(repo, "HEAD")
@@ -439,6 +629,7 @@ def problems(repo: pathlib.Path, base: "str | None", built: "pathlib.Path | None
     if not blobs:
         raise CannotRun(f"HEAD tracks no page under {PAGES_REL}")
     pages = page_texts(blobs, "HEAD")
+    fragments = fragment_texts(repo, "HEAD")
     listed = [] if list_blob is None else list_lines(list_blob, "HEAD")
     if list_blob is None:
         out.append(f"{LEGACY_REL} is missing from HEAD: it is the inventory of untyped pages, so without it no "
@@ -451,7 +642,15 @@ def problems(repo: pathlib.Path, base: "str | None", built: "pathlib.Path | None
         allowed = untyped(page_texts(there, fork)) if list_there is None else set(list_lines(list_there, fork))
         out += since_problems(set(pages) - set(there), listed, allowed)
     hand = {PAGES_REL + name: text for name, text in pages.items()}     # the legacy pages too
-    out += section_problems({**hand, **({} if built is None else built_pages(built, generated))})
+    site = {} if built is None else built_pages(built, generated)
+    out += section_problems({**hand, **site})
+    out += subject_problems(pages, fragments, *subject_keys(repo))
+    if built is not None:
+        linked, untracked = backlink_problems(pages, site)
+        out += linked
+        if untracked and said is not None:
+            said.append(f"--built: {untracked} back-link(s) to a page HEAD does not track: counted, not judged (an "
+                        "uncommitted page's subject is not read)")
     out += owned_number_problems(repo)
     return out
 
@@ -465,8 +664,9 @@ def main(argv: list[str] | None = None, root: pathlib.Path = ROOT) -> int:
     args = ap.parse_args(argv)
     if args.self_test:
         return self_test()
+    said: list[str] = []
     try:
-        found = problems(root, args.base, args.built)
+        found = problems(root, args.base, args.built, said)
     except CannotRun as exc:
         print(f"CANNOT RUN: {exc} — treat this as NOT RUN", file=sys.stderr)
         return 2
@@ -481,9 +681,12 @@ def main(argv: list[str] | None = None, root: pathlib.Path = ROOT) -> int:
         skipped.append(f"no --base: pages added with {RETIRED_NAME} in the name, and lines added to {LEGACY_REL}")
     if args.built is None:
         pages = ", ".join(name for name in page_markup.PAGE_TYPES if name not in page_markup.HAND_TYPES)
-        skipped.append(f"no --built: whether the generated pages ({pages}) hold a section only /{GOAL_TREE} may")
+        skipped.append(f"no --built: whether the generated pages ({pages}) hold a section only /{GOAL_TREE} may, "
+                       "and whether each row or node subject is linked back")
     if skipped:
         print("NOT CHECKED, " + "; ".join(skipped))
+    for line in said:
+        print(line)
     return 1 if found else 0
 
 
@@ -514,8 +717,13 @@ def _cases(shelf: str) -> int:
             failures += 1
             print(f"  [FAIL] {name}: got {got!r} want {want!r}")
 
-    def page(kind: str | None = None, more: str = "") -> str:
+    def SUBJ(value: str) -> str:
+        return f'<meta name="subject" content="{value}">'
+
+    def page(kind: str | None = None, more: str = "", subj: "str | None" = "concept") -> str:
+        """A page; a TOPIC page declares `subj` too (backlog #475: every typed topic page declares one)."""
         meta = "" if kind is None else f'<meta name="page-type" content="{kind}">'
+        meta += SUBJ(subj) if kind == "topic" and subj is not None else ""
         return f"<!doctype html><html><head><title>t</title>{meta}{more}</head><body>b</body></html>\n"
 
     def runner(*keys: str, table: str = "REGENERABLE") -> str:
@@ -656,7 +864,7 @@ def _cases(shelf: str) -> int:
     case("11.3 an untyped page that is not in the list fails, naming it",
          found(run({X + NEW: page()}), NEW, "declares no type"), ONE)
     case("11.3 a typed new page, its fragment and a non-page file pass",
-         run({X + NEW: page("topic"), X + "2026-02-02-topic-new.fragment.html": "<p>x</p>",
+         run({X + NEW: page("topic"), X + "2026-02-02-topic-new.fragment.html": SUBJ("concept") + "<p>x</p>",
               X + "n.css": ""})[:2], (0, []))
     case("11.3 an untyped page in a subdirectory, its suffix in capitals, is a page too",
          found(run({X + "sub/P.HTML": page()}), "sub/P.HTML"), ONE)
@@ -813,7 +1021,7 @@ def _cases(shelf: str) -> int:
         """`main` over the owned-number rule alone, goal-tree.py's functions replaced by name. The rule reads two
         working files and no git, so its world is a plain directory; 12.4 and 11.11 run it inside the whole gate."""
         with tempfile.TemporaryDirectory() as td, mock.patch.dict(vars(gt), {"_sibling": cached, **goal_tree}), \
-                mock.patch.dict(globals(), {"problems": lambda repo, base, built: owned_number_problems(repo)}):
+                mock.patch.dict(globals(), {"problems": lambda repo, base, built, said: owned_number_problems(repo)}):
             (pathlib.Path(td) / "docs").mkdir()
             for rel, text in {FEATURES: TREE, BACKLOG: backlog(OPEN, CLOSED), **head}.items():
                 if text is not None:
@@ -907,6 +1115,91 @@ def _cases(shelf: str) -> int:
     case("12.8 without --built the last line names every generated page NOT CHECKED, and --base alone adds nothing else",
          (rc, fails, [name in text.splitlines()[-1] for name in ("NOT CHECKED", "--built", *GENERATED, "--base")]),
          (0, [], [True] * 6 + [False]))
+
+    # ── the subject, and its home page's link back (backlog #475) ──
+    N2 = "2026-02-02-topic-two.html"
+    FRAG = X + "2026-02-02-topic-new.fragment.html"
+    case("5.1 a typed topic page with no subject fails, naming the page and the line to add",
+         found(run({X + NEW: page("topic", subj=None)}), NEW, '<meta name="subject"', "concept"), ONE)
+    case("5.2 a legacy page and a typed walkthrough with no subject are not asked",
+         run({X + OLD: page(None, "<p>o</p>"), X + WALK: page("walkthrough", "<p>w</p>")})[:2], (0, []))
+    case("5.3 a subject naming no row or no node fails, naming page and subject; an existing row and node pass",
+         (found(run({X + NEW: page("topic", subj="backlog #99")}), NEW, "backlog #99", "no row"),
+          found(run({X + NEW: page("topic", subj="node:nope")}), NEW, "node:nope", "no node"),
+          run({X + NEW: page("topic", subj="backlog #7"), X + N2: page("topic", subj="node:two")})[:2]),
+         (ONE, ONE, (0, [])))
+    case("5.4 a refused subject fails with its reason: goal:x, two subjects, a walkthrough's, a legacy page's",
+         (found(run({X + NEW: page("topic", subj="goal:x")}), NEW, "node:<slug>"),
+          found(run({X + NEW: page("topic", SUBJ("PR #7"))}), NEW, "two subject"),
+          found(run({X + WALK: page("walkthrough", SUBJ("concept"))}), WALK, "only a topic page declares a subject"),
+          found(run({X + OLD: page(None, SUBJ("backlog #7"))}), OLD, "only a topic page declares a subject")),
+         (ONE,) * 4)
+    case("5.5 a page and its tracked fragment that disagree fail, naming both values; no fragment is not asked",
+         (found(run({X + NEW: page("topic", subj="backlog #7"), FRAG: SUBJ("concept")}), NEW, "backlog #7", "concept"),
+          found(run({X + NEW: page("topic", subj="backlog #7"), FRAG: "<p>x</p>"}), NEW, "backlog #7", "none"),
+          run({X + NEW: page("topic", subj="backlog #7"), FRAG: SUBJ(" backlog #7 ")})[:2]),
+         (ONE, ONE, (0, [])))
+    fresh = {X + "n.html": page("topic"), X + "n.fragment.html": page(None, SUBJ("concept"))}
+    case("5.15 a fragment added since the fork is not a page, and is compared with its page",
+         (run(fresh)[:2], found(run({**fresh, X + "n.fragment.html": SUBJ("PR #7")}), "n.html", "PR #7", "concept")),
+         ((0, []), ONE))
+
+    def card(at: str, *names: str, inner: str = "") -> str:
+        """A home page's card `at`, drawing its links with the generators' own drawer."""
+        return f'<article id="{at}"><p>c</p>{page_markup.explained_html(names)}{inner}</article>'
+
+    def homes(backlog_cards: str = "", goal_cards: str = "") -> dict:
+        return {**SITE, "backlog-table": SITE["backlog-table"] + backlog_cards, "goals": SITE["goals"] + goal_cards}
+
+    on7 = {X + NEW: page("topic", subj="backlog #7")}
+    case("5.6 with --built, a row's card that does not link the page about it fails; one that does passes",
+         (found(run(on7, site=homes(card("i7") + card("i9"))), f"backlog #7's card on /backlog-table does not link {NEW}"),
+          run(on7, site=homes(card("i9") + card("i7", NEW)))[:2]), (ONE, (0, [])))
+    on_two = {X + N2: page("topic", subj="node:two")}
+    case("5.7 a node's card the same: without the link it fails; with it, inside its parent's card, it passes",
+         (found(run(on_two, site=homes(goal_cards=card("goal-five", inner=card("goal-two")))),
+                f"node:two's card on /goals does not link {N2}"),
+          run(on_two, site=homes(goal_cards=card("goal-five", inner=card("goal-two", N2))))[:2]), (ONE, (0, [])))
+    case("5.8 a PR #N or concept page that a card links fails: only a row or node subject is linked back",
+         (found(run({X + NEW: page("topic", subj="PR #7")}, site=homes(card("i7", NEW))), NEW,
+                "a page whose subject is PR #7", "only a row or node subject is linked back"),
+          found(run({X + N2: page("topic")}, site=homes(goal_cards=card("goal-two", N2))), N2,
+                "a page whose subject is concept", "only a row or node subject is linked back")), (ONE, ONE))
+    wrong = run(on7, site=homes(card("i7") + card("i9", NEW)))
+    case("5.9 a link on the wrong card fails twice: its own card does not link it, and the other links another subject",
+         (found(wrong, "backlog #7's card", "does not link"), found(wrong, "backlog #9's card", NEW, "another subject")),
+         ((1, 2, True), (1, 2, True)))
+    rc, fails, text = run({}, site=homes(card("i7", "untracked.html") + card("i9", "untracked.html")))
+    case("5.10 a drawn link to a page HEAD does not track is counted, not failed, and the last line says so",
+         (rc, fails, text.splitlines()[-1].startswith("--built: 2 back-link(s) to a page HEAD does not track")),
+         (0, [], True))
+    gb, gg = _sibling("gen-backlog-page.py"), _sibling("gen-goals-page.py")
+
+    def drawn(found_: dict) -> dict:
+        """The two home pages as their generators build them, `found_` attached by the generators' own function."""
+        with mock.patch.object(page_markup, "ROWS", page_markup.ROWS):
+            rows = gb.parse(gb.SAMPLE.splitlines())
+            gb.attach_explainers(rows, found_)
+            recs = [{"slug": s, "goal": f"The {s} purpose.", "parent": None, "spine": None, "adrs": [], "backlog": [],
+                     "docs": [], "threads": [], "was": [], "done": None, "requests": [], "bare": False, "head": "abc",
+                     "fanout": {}} for s in ("alpha", "beta")]
+            gg.attach_explainers(recs, found_)
+            return {"backlog-table": page_markup.link_html(gb.build(rows, "sha", "2026-01-01 00:00", "stamp"),
+                                                           page_markup.REPO),
+                    "goals": page_markup.link_html(gg.build(recs, "abc1234", "2026-02-02", "g"), page_markup.REPO)}
+
+    real = {NEW: page("topic", subj="backlog #1"), N2: page("topic", subj="node:beta")}
+    case("5.11 the link is found where the generators draw it, on both home pages; without it, both fail",
+         (backlink_problems(real, drawn({("backlog", "1"): [NEW], ("node", "beta"): [N2]})),
+          len(backlink_problems(real, drawn({}))[0])), (([], 0), 2))
+    rc, fails, text = run({})
+    case("5.12 without --built the last line adds whether each row or node subject is linked back to NOT CHECKED",
+         (rc, fails, "NOT CHECKED" in text.splitlines()[-1],
+          "whether each row or node subject is linked back" in text.splitlines()[-1]), (0, [], True, True))
+    case("5.13 a missing or empty backlog, or a missing or empty node tree, is CANNOT RUN",
+         (not_run(run({BACKLOG: None}), BACKLOG), not_run(run({BACKLOG: "# empty\n"}), BACKLOG),
+          not_run(run({FEATURES: None}), FEATURES), not_run(run({FEATURES: "# F\n"}), "declares no node")),
+         (NOT_RUN,) * 4)
 
     # ── the real shape ──
     rc, fails, text = run({}, site=SITE, numbers=True)
