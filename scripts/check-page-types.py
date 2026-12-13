@@ -1189,9 +1189,12 @@ def _cases(shelf: str) -> int:
                     "goals": page_markup.link_html(gg.build(recs, "abc1234", "2026-02-02", "g"), page_markup.REPO)}
 
     real = {NEW: page("topic", subj="backlog #1"), N2: page("topic", subj="node:beta")}
-    case("5.11 the link is found where the generators draw it, on both home pages; without it, both fail",
+    case("5.11 the link is found where the generators draw it, on both home pages; without it, both fail; a drawn "
+         "link to a page the pages do not hold is counted",
          (backlink_problems(real, drawn({("backlog", "1"): [NEW], ("node", "beta"): [N2]})),
-          len(backlink_problems(real, drawn({}))[0])), (([], 0), 2))
+          len(backlink_problems(real, drawn({}))[0]),
+          backlink_problems({NEW: real[NEW]}, drawn({("backlog", "1"): [NEW], ("node", "beta"): [N2]}))),
+         (([], 0), 2, ([], 1)))
     rc, fails, text = run({})
     case("5.12 without --built the last line adds whether each row or node subject is linked back to NOT CHECKED",
          (rc, fails, "NOT CHECKED" in text.splitlines()[-1],
