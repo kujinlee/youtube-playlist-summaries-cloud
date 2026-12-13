@@ -293,6 +293,18 @@
       ]
     },
     {
+      "id": "check-page-links",
+      "effort": 3,
+      "roles": [
+        "library"
+      ],
+      "phase": "1",
+      "package": "comprehensibility",
+      "files": [
+        "scripts/check-page-links.py"
+      ]
+    },
+    {
       "id": "check-anchors",
       "effort": 3,
       "roles": [
