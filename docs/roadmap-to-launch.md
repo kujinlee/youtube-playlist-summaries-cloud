@@ -2735,6 +2735,7 @@ Plan `docs/superpowers/plans/2026-12-09-comprehensibility-suite.md`, spec
 - [x] **S1 — names and notes** (Tasks 1–3) and **S2 — NEEDS YOU in two groups** (Tasks 4–6, backlog #473): PR #729, `cb37d4c7`.
 - [x] **S3 — page types** (Tasks 7–10): the registry, the composer's type and default name, a walkthrough's approval state. PR #731.
 - [x] **S4 — the page-type gate** (Tasks 11–13, backlog #479): `scripts/check-page-types.py`, its CI steps, and the architecture review's *read the pages* items. Branch `comp-suite-s4-gate`, ticked in the slice's own pull request.
+- [x] **Backlog #475 — an explainer declares its subject, and its home page links back** (plan `docs/superpowers/plans/2026-12-12-explainer-subject-backlinks.md`): S1 PR #745, S2 PR #748, S3 the S3 PR (the gate in `scripts/check-page-types.py`).
 
 ## Sequence & status
 **M1 → M2 → M3**, Parking Lot after. Within M1: 1.2 + 1.3 can proceed in parallel with 1.1; 1.4 needs all
