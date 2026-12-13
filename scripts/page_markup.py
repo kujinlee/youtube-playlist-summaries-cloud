@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 314 cases
+    python3 scripts/page_markup.py --self-test  # 316 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -1003,10 +1003,15 @@ _HEAD_CONTENT = frozenset({"html", "head", "title", "base", "link", "meta", "sty
 
 def page_title(document: str) -> str:
     """PURE. The text of the HEAD's `<title>`, white space folded; "" when the head has none. The head ends at the
-    first element that is not head content (`_HEAD_CONTENT`), an explicit `<body>` included."""
-    inside, parts = False, []
+    first element that is not head content (`_HEAD_CONTENT`), an explicit `<body>` included. A `<template>`'s content
+    is inert: nothing inside it ends the head or is the title (⟳ backlog #475 S2 r2, R2-CX-L1)."""
+    inside, parts, template = False, [], 0
     for kind, _at, tag_or_text, _attrs, _raw in _events(document):
-        if not inside:
+        if not inside and tag_or_text == "template" and kind in ("start", "end"):
+            template = template + 1 if kind == "start" else max(template - 1, 0)
+        elif template:
+            continue
+        elif not inside:
             if kind == "start" and tag_or_text == "title":
                 inside = True
             elif kind in ("start", "startend") and tag_or_text not in _HEAD_CONTENT:
@@ -2251,6 +2256,42 @@ def _subject_cases(case, head: str) -> None:
           _try(lambda: page_title(f"<!doctype html><html><head><title>Head T</title></head><body>{_svg}</body>")),
           _try(lambda: page_title(f"<!doctype html><meta charset=utf-8><title>Implied T</title>{_svg}"))),
          ("", "", "Head T", "Implied T"))
+    # ⟳ backlog #475 S2 r2 (R2-CX-L1): a head `<template>`'s content is inert — its elements never end the head and
+    # its `<title>` is never the page's. The adjacent negatives: once the template closes, a `<div>` still ends the
+    # head; a `<div>` with no template still ends it; a title after a closed template is read.
+    case("1.24: page_title skips a head <template>'s content — a <div> inside it does not end the head, its "
+         "<title> is not the page's; after it closes, or with no template, a <div> still ends the head, and a title "
+         "after it is read",
+         (_try(lambda: page_title("<head><template><div>x</div></template><title>Real</title></head>")),
+          _try(lambda: page_title("<head><template><title>Inner</title></template><title>Real</title></head>")),
+          _try(lambda: page_title("<head><template></template><div>x</div><title>Late</title></head>")),
+          _try(lambda: page_title("<meta charset=utf-8><div>x</div><title>Late</title>")),
+          _try(lambda: page_title("<head><template></template><title>After</title></head>"))),
+         ("Real", "Real", "", "", "After"))
+    # ⟳ backlog #475 S2 r2 (R2-CX-L2): the CALLER reads at most the cap + 1 bytes of a page. `_open_page` is replaced
+    # to keep a dup of each descriptor it returns; a dup shares the file offset, so after `subject_pages` closes its
+    # own descriptor the dup's offset says how far the page was read, however the read was done. The CONTROL: the
+    # page of exactly the cap is read to its end (so a probe that sees no reads cannot pass). Cap: `_cap`, 1.20's
+    # independent literal.
+    _dups25: dict[str, int] = {}
+
+    def _dup_open25(path):
+        fd = _real_open(path)
+        _dups25[path.name] = os.dup(fd)
+        return fd
+    _g["_open_page"] = _dup_open25
+    try:
+        _got25 = _try(lambda: subject_pages(_d20))
+    finally:
+        _g["_open_page"] = _real_open
+    _read25 = {n: os.lseek(fd, 0, os.SEEK_CUR) for n, fd in _dups25.items()}
+    for _fd25 in _dups25.values():
+        os.close(_fd25)
+    case("1.25: subject_pages reads no more than 16 MiB + 1 bytes of a sparse 64 MiB page (seen through a dup of its "
+         "descriptor); the page of exactly 16 MiB is read to its end",
+         (_read25.get("sparse.html", -1) <= _cap + 1, _read25.get("sparse.html", -1) > 0, _read25.get("big.html"),
+          isinstance(_got25, tuple)),
+         (True, True, _cap, True))
     import shutil
     for d in _made:
         shutil.rmtree(d, ignore_errors=True)

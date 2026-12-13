@@ -1848,5 +1848,44 @@
   "expect": [
    "1.23: page_title reads the head only — an SVG <title> in the body is never the page title"
   ]
+ },
+ {
+  "name": "backlog #475 S2 r2 (R2-CX-L1): page_title does not skip a head <template>'s content, so a <div> inside it ends the head and the real title after it is lost",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "        elif template:\n            continue\n",
+    ""
+   ]
+  ],
+  "expect": [
+   "1.24: page_title skips a head <template>'s content — a <div> inside it does not end the head, its <title> is not the page's; after it closes, or with no template, a <div> still ends the head, and a title after it is read"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r2 (R2-CX-L1): page_title's template depth never falls when a <template> closes, so every element after it is skipped and a title after it is lost",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            template = template + 1 if kind == \"start\" else max(template - 1, 0)\n",
+    "            template = template + 1 if kind == \"start\" else template\n"
+   ]
+  ],
+  "expect": [
+   "1.24: page_title skips a head <template>'s content — a <div> inside it does not end the head, its <title> is not the page's; after it closes, or with no template, a <div> still ends the head, and a title after it is read"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r2 (R2-CX-L2): subject_pages reads up to 1 GiB of a page and only then applies the cap, so a huge or sparse page is read whole before it is refused (Codex r2's mutant)",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "                data = _read_bounded(fd, MAX_PAGE_BYTES)\n",
+    "                data = _read_bounded(fd, 1 << 30)\n                if data is not None and len(data) > MAX_PAGE_BYTES:\n                    data = None\n"
+   ]
+  ],
+  "expect": [
+   "1.25: subject_pages reads no more than 16 MiB + 1 bytes of a sparse 64 MiB page (seen through a dup of its descriptor); the page of exactly 16 MiB is read to its end"
+  ]
  }
 ]

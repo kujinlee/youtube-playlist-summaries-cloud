@@ -755,7 +755,10 @@ EXPECTED_MUTATIONS = {
     # reading unbounded (1.21); no note for a page name key_link will not link (1.22); page_title reading past the
     # head (1.23) (+11). The r2 regular-file entry renamed (it no longer blocks; 1.17 records the open), and the
     # #950 / CL-F4 entries re-pointed at case 1.18's new label, same intent.
-    "scripts/page_markup.py": 149,
+    # ⟳ 2026-12-12, backlog #475 S2 review r2 fold: 149 -> 152. page_title not skipping a head <template>'s content,
+    # and its template depth never falling (case 1.24); subject_pages reading up to 1 GiB before the cap, Codex r2's
+    # mutant (case 1.25, which sees the bytes read through a dup of the page's descriptor) (+3).
+    "scripts/page_markup.py": 152,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules
