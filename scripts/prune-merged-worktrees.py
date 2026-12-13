@@ -40,9 +40,13 @@ longer prevent LOSS (a move loses nothing); they prevent DISRUPTING work that is
      contained in (an ancestor of) the head of ANOTHER merged same-repo PR: a fix branch landed inside a batch
      PR (`batch-ci.py`, the `land-*` branches) never gets a merged PR of its own, so without this it was kept
      for ever. Rule 1's open-PR check still applies to its own name; rule 3's 2 h hold is asked of the PR(s)
-     that contain it (`landed_in`). A HEAD at an `origin/master` commit is never "landed" by this clause: a
-     fresh branch with no commit of its own is where new work starts. A merged head this clone never fetched
-     is skipped (fewer archived, never more);
+     that contain it (`landed_in`), the NEWEST merge per head (r1 CX-H1). A fresh branch with no commit of its
+     own is where new work starts, so it is never "landed": a HEAD at an `origin/master` commit is outside the
+     clause, and a HEAD that IS another branch's merged PR head is KEPT (r1 CL-M1: squash merges keep every PR
+     head out of `origin/master`). A merged head this clone never fetched cannot be walked: one merged under 2 h
+     ago KEEPS every row the clause admits, naming it; an older one is skipped, since it could only admit, never
+     hold (r1 CX-H2; 11 of 714 merged heads unfetched on 2026-12-12, all over 24 h old). ⚠ BOUND: a fresh branch
+     started at an INTERIOR commit of another merged PR's history (not its head) is still read as landed;
   3. every merged PR on the branch merged at least `RECENT_S` (2 h) ago: a review or fold agent may
      still be working there right after the merge;
   4. no tracked change, and no commit of HEAD missing from `origin/<branch>` when that ref exists:
@@ -50,7 +54,9 @@ longer prevent LOSS (a move loses nothing); they prevent DISRUPTING work that is
      GONE is not a reason to keep (r2 F2): rule 2 already established that HEAD is a merged PR's head or
      an ancestor of it, so every commit of HEAD is on GitHub, and under squash merges (the house method)
      HEAD is never in `origin/master`. But then the LIVE `HEAD`, read after `git status`, must still be
-     at or under a merged PR's head (r3 F2): a commit made after the listing is on no remote;
+     at or under a merged PR's head (r3 F2): a commit made after the listing is on no remote. And just
+     before EVERY move the live HEAD must still be the listed one (r1 CL-L2): a commit made AND pushed after
+     the listing leaves `origin/<branch>..HEAD` empty, and HEAD is no longer the one these rules were asked of;
   5. not locked, not (an ancestor of) this process's cwd, and no running process has its cwd inside
      it (ONE `lsof -d cwd -Fn`; if `lsof` fails, NOTHING is archived). ⚠ `lsof` sees only a CWD. Agents
      in this harness have their Bash cwd reset between calls and address worktrees by ABSOLUTE path,
@@ -216,7 +222,9 @@ def pr_index(rows: list[dict]) -> dict[str, dict]:
         if r["state"] == "OPEN":
             e["open"] = True
         elif r["state"] == "MERGED" and r["isCrossRepository"] is False and r["headRefOid"]:
-            e["merged"][r["headRefOid"]] = parse_time(r["mergedAt"])
+            t, o = parse_time(r["mergedAt"]), r["headRefOid"]
+            if o not in e["merged"] or t > e["merged"][o]:   # 952 r1 CX-H1: the NEWEST merge at a head, in any order
+                e["merged"][o] = t
     return idx
 
 
@@ -317,40 +325,51 @@ def contained_by(parents_text: str, heads: list[str], merged: dict[str, tuple]) 
     return found
 
 
-def landed_in(b: Budget, main: str, heads: list[str], prs: list[dict]) -> dict[str, dict[str, tuple]]:
-    """Rule 2's batch clause (backlog #952). -> head -> {oid: (mergedAt, headRefName)}: EVERY merged same-repo PR
-    head that contains `head`, for each head NOT in `origin/master` (rule 3 asks all of them). Two git calls,
-    whatever the number of PRs: one `cat-file` (a merged head this clone never fetched is dropped: fewer archived,
-    never more) and one `rev-list --parents` of what the rest reach beyond `origin/master`; `contained_by` walks
-    it. (A `merge-base --is-ancestor` per head and PR was 3043 calls and 53 s on the real repo, 2026-12-12.)
-    A git failure is CannotRun."""
+def merged_heads(prs: list[dict]) -> dict[str, tuple]:
+    """PURE. -> merged same-repo PR head -> (mergedAt, headRefName) of the NEWEST merge at that head (952 r1 CX-H1:
+    two PRs can share a head, and an older record listed last must not hide a merge inside the 2 h hold)."""
     merged: dict[str, tuple] = {}
     for r in prs:
         if r["state"] == "MERGED" and r["isCrossRepository"] is False and r["headRefOid"]:
-            merged[r["headRefOid"]] = (parse_time(r["mergedAt"]), r["headRefName"])
+            t, o = parse_time(r["mergedAt"]), r["headRefOid"]
+            if o not in merged or t > merged[o][0]:
+                merged[o] = (t, r["headRefName"])
+    return merged
+
+
+def landed_in(b: Budget, main: str, heads: list[str], prs: list[dict]) -> tuple[dict[str, dict[str, tuple]], dict[str, tuple]]:
+    """Rule 2's batch clause (backlog #952). -> (head -> {oid: (mergedAt, headRefName)}, unfetched): EVERY merged
+    same-repo PR head that contains `head`, for each head NOT in `origin/master` (rule 3 asks all of them), and the
+    merged heads this clone has NOT fetched (oid -> (mergedAt, headRefName)), which cannot be walked: `evaluate`
+    keeps a batch-admitted row while one of them merged under 2 h ago (952 r1 CX-H2; an older one could only admit,
+    never hold). Two git calls, whatever the number of PRs: one `cat-file` and one `rev-list --parents` of what the
+    fetched heads reach beyond `origin/master`; `contained_by` walks it. (A `merge-base --is-ancestor` per head and
+    PR was 3043 calls and 53 s on the real repo, 2026-12-12.) A git failure is CannotRun."""
+    merged = merged_heads(prs)
     heads = sorted({h for h in heads if h})
     if not merged or not heads:
-        return {}
+        return {}, {}
     rc, out, err = b.call("git cat-file", ["git", "-C", main, "cat-file", "--batch-check=%(objectname) %(objecttype)"],
                           stdin="".join(o + "\n" for o in sorted(merged)))
     if rc != 0:
         raise CannotRun(f"git cat-file exited {rc}: {shape(err, 'error', 160, free=True)}")
     present = [ln.split()[0] for ln in out.splitlines() if ln.split()[1:2] == ["commit"]]
+    unfetched = {o: v for o, v in merged.items() if o not in set(present)}
     if not present:
-        return {}
+        return {}, unfetched
     rc, out, err = b.call("git rev-list", ["git", "-C", main, "rev-list", "--parents", "--stdin"],
                           stdin="".join(o + "\n" for o in present) + "--not\nrefs/remotes/origin/master\n")
     if rc != 0:
         raise CannotRun(f"git rev-list exited {rc}: {shape(err, 'error', 160, free=True)}")
-    return contained_by(out, heads, {o: merged[o] for o in present})
+    return contained_by(out, heads, {o: merged[o] for o in present}), unfetched
 
 
 def evaluate(b: Budget, wt: dict, idx: dict, cwd: str, cwds: list, now: datetime.datetime,
              refused: "dict | None" = None, logged: "dict | None" = None,
-             landed: "dict | None" = None) -> Row:
+             landed: "dict | None" = None, unfetched: "dict | None" = None) -> Row:
     """-> the row with its keep-reasons. Reads git only. `refused`: path -> HEAD git refused to move
     (rule 7). `logged`: old path -> the archive path its last 'archiving' log line names (r2 F4).
-    `landed`: `landed_in`'s map, rule 2's batch clause (backlog #952)."""
+    `landed`, `unfetched`: `landed_in`'s two maps, rule 2's batch clause (backlog #952)."""
     path = wt["path"]
     row = Row(Path(path).name, wt["branch"], wt["head"], path)
     r = row.reasons
@@ -384,10 +403,21 @@ def evaluate(b: Budget, wt: dict, idx: dict, cwd: str, cwds: list, now: datetime
         git(b, path, "merge-base", "--is-ancestor", wt["head"], oid)[0] for oid in sorted(e["merged"])])
     if not own:
         batch = (landed or {}).get(wt["head"], {})
-        if batch:   # rule 2's batch clause (backlog #952)
+        if batch and wt["head"] in batch:
+            # 952 r1 CL-M1: HEAD IS a merged PR's head, and none of this branch's own: a fresh branch started at it
+            # (squash merges keep every PR head out of origin/master), not a member landed inside it.
+            r.append(f"HEAD is exactly the head of merged PR {shape(batch[wt['head']][1], 'ref name')} on another "
+                     "branch (a fresh branch started there, no commit of its own)")
+        elif batch:   # rule 2's batch clause (backlog #952)
             heads.update({oid: t for oid, (t, _n) in batch.items()})
             oid, (_t, name) = max(batch.items(), key=lambda kv: kv[1][0])
             row.via = f"landed in {shape(name, 'ref name')} {oid[:12]}"
+            late = sorted((o, n) for o, (t, n) in (unfetched or {}).items()
+                          if now - t < datetime.timedelta(seconds=RECENT_S))
+            if late:   # 952 r1 CX-H2: it cannot be walked, so it may contain HEAD; fail closed
+                r.append(f"a merged PR not fetched here ({shape(late[0][1], 'ref name')} {late[0][0][:12]}"
+                         f"{f' and {len(late) - 1} more' if len(late) > 1 else ''}) merged under 2 h ago and may "
+                         "contain HEAD: `git fetch`, or wait")
         elif not e["merged"]:
             r.append("no merged PR")
         else:
@@ -572,6 +602,12 @@ def archive_one(b: Budget, main: Path, row: Row, archive: Path, log: Path, now: 
     if dry_run:
         row.verdict = "WOULD-ARCHIVE"
         return
+    # 952 r1 CL-L2: the LIVE HEAD must still be the one every rule was asked of. Rule 4 compares to
+    # `origin/<branch>`, so a commit made AND pushed since the listing passes it; this does not.
+    rc, live, _err = git(b, row.path, "rev-parse", "--verify", "-q", "HEAD")
+    if rc != 0 or live.strip() != row.head:
+        row.dest, row.reasons = None, ["HEAD moved after it was evaluated (a new commit?): the next run decides"]
+        return
     stamp = now.astimezone().isoformat(timespec="seconds")
     try:
         archive.mkdir(parents=True, exist_ok=True)
@@ -635,7 +671,7 @@ def prune(start: str, prs: list[dict], b: Budget, *, cwd: str, dry_run: bool, ls
     known = load_refused(refused_path)
     refused = {k: v for k, v in known.items() if k in live}
     logged = logged_moves(log)
-    landed = landed_in(b, str(main), [wt["head"] for wt in trees if os.path.realpath(
+    landed, unfetched = landed_in(b, str(main), [wt["head"] for wt in trees if os.path.realpath(
         os.path.dirname(wt["path"].rstrip("/"))) == os.path.realpath(root)], prs)
     rows: list[Row] = []
     stopped = None
@@ -648,7 +684,7 @@ def prune(start: str, prs: list[dict], b: Budget, *, cwd: str, dry_run: bool, ls
             continue
         row = Row(Path(wt["path"]).name, wt["branch"], wt["head"], wt["path"])
         try:
-            row = evaluate(b, wt, idx, cwd, cwds, now, refused, logged, landed)
+            row = evaluate(b, wt, idx, cwd, cwds, now, refused, logged, landed, unfetched)
             if not row.reasons:
                 archive_one(b, main, row, archive, log, now, dry_run, devf, refused)
         except CannotRun as exc:
@@ -888,6 +924,14 @@ def _self_test_body() -> int:
     case("pr_index: this repository's MERGED PR is recorded at its head, with its merge time",
          pr_index([ok_row]),
          {"x": {"open": False, "merged": {"a" * 40: datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)}}})
+    later_row = dict(ok_row, mergedAt="2026-01-02T00:00:00Z")
+    other_row = dict(ok_row, headRefOid="b" * 40)
+    case("pr_index (952 r1 CX-H1): two merged PRs of one branch at ONE head keep the NEWEST merge time, whichever "
+         "comes last; a second head on the branch is its own entry",
+         (pr_index([later_row, ok_row])["x"]["merged"], pr_index([ok_row, later_row])["x"]["merged"],
+          sorted(pr_index([ok_row, other_row])["x"]["merged"])),
+         ({"a" * 40: datetime.datetime(2026, 1, 2, tzinfo=datetime.timezone.utc)},
+          {"a" * 40: datetime.datetime(2026, 1, 2, tzinfo=datetime.timezone.utc)}, ["a" * 40, "b" * 40]))
     # backlog #952: graph f1 <- f2 <- B1 (a batch head, merge of f2 and x1) <- B2 (another batch on top); g1 off f1.
     graph = "B2 B1\nB1 f2 x1\nf2 f1\nf1 M\nx1 M\ng1 f1\n"
     pr_at = {"B1": ("t1", "land-1"), "B2": ("t2", "land-2")}
@@ -947,6 +991,13 @@ def _self_test_body() -> int:
     r_two = evaluate(Budget(30.0), live, no_pr, "/", [], now, landed=two)
     case("evaluate (952): under two old batch heads, the row names the NEWEST merge and goes on to the git checks",
          (r_two.reasons[0].startswith("git status exited "), r_two.via), (True, "landed in land-a " + "e" * 12))
+    for ago, want in ((1, True), (3, False)):   # 952 r1 CX-H2 (fixture variation): `unfetched` decides the hold
+        r_unf = evaluate(Budget(30.0), live, no_pr, "/", [], now, landed=two,
+                         unfetched={"a" * 40: (now - datetime.timedelta(hours=ago), "land-u")})
+        case(f"evaluate (952 r1 CX-H2): an unfetched merged head {ago} h old "
+             + ("KEEPS a batch-admitted row, naming it" if want else "is skipped: on to the git checks"),
+             (r_unf.reasons[0].startswith("a merged PR not fetched here (land-u " + "a" * 12),
+              r_unf.reasons[0].startswith("git status exited ")), (want, not want))
     case("evaluate (952): a `landed` map for ANOTHER head does not admit this one",
          evaluate(Budget(30.0), live, no_pr, "/", [], now, landed={"9" * 40: fresh["d" * 40]}).reasons,
          ["no merged PR"])
@@ -1271,7 +1322,7 @@ def _batch_world(tmp: Path, case, now) -> None:
     g = _g
     mrepo, root, wt = _repo(tmp)
     old, fresh = now - datetime.timedelta(hours=3), now - datetime.timedelta(minutes=30)
-    heads = {n: wt(n) for n in ("in", "beyond", "brecent", "bopen", "bfork", "bgone")}
+    heads = {n: wt(n) for n in ("in", "beyond", "brecent", "bopen", "bfork", "bgone", "bdup", "sq")}
     wt("inmaster", push=False, commit=False)
 
     def batch(name, members):
@@ -1287,33 +1338,67 @@ def _batch_world(tmp: Path, case, now) -> None:
     land = batch("land-old", ["in", "beyond", "bopen", "bgone"])
     land_recent = batch("land-recent", ["brecent"])
     land_fork = batch("land-fork", ["bfork"])
+    land_dup = batch("land-dup", ["bdup"])
     p = heads["beyond"][0]
     (p / "next.txt").write_text("one more\n"); g(p, "add", "."); g(p, "commit", "-q", "-m", "beyond the batch")
     g(p, "push", "-q", "origin", "br-beyond")
     g(mrepo, "push", "-q", "origin", "--delete", "br-bgone")
+    # r1 CL-L1: master is SQUASH-merged, as in the real repo, so no merged PR's history is in origin/master.
+    g(mrepo, "merge", "-q", "--squash", land); g(mrepo, "commit", "-q", "-m", "squash land-old (#1)")
+    g(mrepo, "merge", "-q", "--squash", "origin/br-sq"); g(mrepo, "commit", "-q", "-m", "squash br-sq (#2)")
+    g(mrepo, "push", "-q", "origin", "HEAD:master"); g(mrepo, "fetch", "-q")
+    # r1 CL-M1: FRESH branches started at a squash-merged PR's head, no commit of their own: one at br-sq's tip
+    # (published), one at the batch head land-old (never published).
+    g(mrepo, "worktree", "add", "-q", str(root / "freshsq"), "-b", "br-freshsq", heads["sq"][1])
+    g(root / "freshsq", "push", "-q", "origin", "br-freshsq")
+    g(mrepo, "worktree", "add", "-q", str(root / "freshland"), "-b", "br-freshland", land)
     prs = [_merged("land-old", land, old), _merged("land-recent", land_recent, fresh),
            dict(_merged("land-fork", land_fork, old), isCrossRepository=True),
-           _merged("gone-elsewhere", "e" * 40, old),   # a merged head this clone never fetched: skipped, no crash
+           _merged("gone-elsewhere", "e" * 40, old),   # a merged head this clone never fetched, OLD: no hold, no crash
+           # r1 CX-H1: two merged PRs share bdup's batch head; the OLDER record comes LAST
+           _merged("land-dup2", land_dup, fresh), _merged("land-dup", land_dup, old),
+           _merged("br-sq", heads["sq"][1], old),
            {"headRefName": "br-bopen", "state": "OPEN", "headRefOid": heads["bopen"][1],
             "isCrossRepository": False, "mergedAt": None}]
     bins = _bins(tmp, prs, "/nonexistent")
     archive = tmp / "archive"
     base = ["--repo", str(mrepo), "--archive-dir", str(archive), "--lsof", bins["lsof-good"],
             "--gh", bins["gh-good"], "--log-dir", str(tmp / "logs")]
-    rc, lines = run(base + ["--dry-run"], now=now)
-    by = {ln.split()[1]: ln for ln in lines if ln.split()[0] in ("KEPT", "WOULD-ARCHIVE", "FAILED", "DEFERRED")}
+
+    def dry(extra=()):
+        (tmp / "prs.json").write_text(json.dumps(prs + list(extra)))
+        rc_, lines_ = run(base + ["--dry-run"], now=now)
+        return rc_, {ln.split()[1]: ln for ln in lines_ if ln.split()[0] in ("KEPT", "WOULD-ARCHIVE", "FAILED", "DEFERRED")}
+    rc, by = dry()
     case("952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)",
-         (rc, sorted(n for n, ln in by.items() if ln.startswith("WOULD-ARCHIVE"))), (0, ["bgone", "in"]))
+         (rc, sorted(n for n, ln in by.items() if ln.startswith("WOULD-ARCHIVE") and n != "sq")), (0, ["bgone", "in"]))
+    case("952 r1 CL-L1: with master squash-merged, a branch at its OWN merged head is still WOULD-ARCHIVE (sq)",
+         by.get("sq", "").split()[:1], ["WOULD-ARCHIVE"])
     case("952: the WOULD-ARCHIVE line names the batch PR it landed in",
          "landed in land-old " + land[:12] in by.get("in", ""), True)
     for n, why in (("beyond", "no merged PR"), ("brecent", "merged under 2 h ago"), ("bfork", "no merged PR"),
-                   ("bopen", "open PR"), ("inmaster", "no merged PR")):
+                   ("bopen", "open PR"), ("inmaster", "no merged PR"),
+                   ("bdup", "merged under 2 h ago"),                     # r1 CX-H1: the NEWEST merge time per head
+                   ("freshsq", "HEAD is exactly the head of merged PR br-sq"),     # r1 CL-M1
+                   ("freshland", "HEAD is exactly the head of merged PR land-old")):
         case(f"952: KEPT {n} ({why})", (by.get(n, "").split()[:1], why in by.get(n, "")), (["KEPT"], True))
+    # r1 CX-H2: a merged batch head this clone has NOT fetched, merged under 2 h ago, may contain HEAD: every row the
+    # batch clause admits is KEPT, naming it. The adjacent negative: the same unfetched head merged 3 h ago (it could
+    # only admit, never hold) leaves `in` archived.
+    unseen = {}
+    for when, want in ((fresh, "KEPT"), (old, "WOULD-ARCHIVE")):
+        rc, unseen[want] = dry([_merged("land-unseen", "f" * 40, when)])
+        got = unseen[want].get("in", "")
+        case(f"952 r1 CX-H2: an UNFETCHED batch head merged {'30 min' if when == fresh else '3 h'} ago -> `in` is {want}",
+             (got.split()[:1], ("land-unseen " + "f" * 12 in got) == (want == "KEPT")), ([want], True))
+    case("952 r1 CX-H2: ... and the unfetched recent head does not hold a branch with its OWN merged PR (sq)",
+         unseen["KEPT"].get("sq", "").split()[:1], ["WOULD-ARCHIVE"])
+    (tmp / "prs.json").write_text(json.dumps(prs))
     rc, lines = run(base, now=now)
-    case("952: the real run archives exactly those two, and leaves a placeholder at each",
+    case("952: the real run archives exactly those three, and leaves a placeholder at each",
          (rc, sorted(ln.split()[1] for ln in lines if ln.startswith("ARCHIVED")),
-          [(root / n).is_file() for n in ("bgone", "in")], (root / "beyond").is_dir()),
-         (0, ["bgone", "in"], [True, True], True))
+          [(root / n).is_file() for n in ("bgone", "in", "sq")], (root / "beyond").is_dir()),
+         (0, ["bgone", "in", "sq"], [True, True, True], True))
 
 
 class _StopAfterMove(Budget):
@@ -1488,6 +1573,20 @@ class _CommitBeforeStatus(Budget):
         return super().call(what, argv, cwd, stdin)
 
 
+class _CommitPushBeforeStatus(Budget):
+    """Fault injection (952 r1 CL-L2): like `_CommitBeforeStatus`, and the commit is also PUSHED, so the remote
+    branch holds it and rule 4 counts nothing missing from it."""
+
+    def call(self, what, argv, cwd=None, stdin=None):
+        if "status" in argv:
+            wt = Path(argv[2])
+            (wt / "after-listing.txt").write_text("new work\n")
+            _g(wt, "add", ".")
+            _g(wt, "commit", "-q", "-m", "after the listing")
+            _g(wt, "push", "-q", "origin", "HEAD")
+        return super().call(what, argv, cwd, stdin)
+
+
 class _HalfPeer(Budget):
     """Fault injection (r3 F3): a concurrent run renamed the directory into the archive and was killed
     before git's admin update: git still registers the OLD path (prunable). This run's move then fails."""
@@ -1596,6 +1695,16 @@ def _r3_world(tmp: Path, case, now) -> None:
          (rc, verdicts(lines, "ontop"), any("HEAD is not at or under a merged PR's head" in ln for ln in lines),
           p.is_dir()),
          (0, ["KEPT"], True, True))
+
+    # 952 r1 CL-L2: the remote branch EXISTS, and a commit is made AND pushed after the listing (so rule 4's
+    # `origin/<br>..HEAD` is 0): KEPT by the re-check of HEAD before the move. The adjacent negative is the same
+    # world with nothing committed: ARCHIVED.
+    for sub, name, budget, want in (("l2", "pushed", _CommitPushBeforeStatus(120), (0, ["KEPT"], True, True)),
+                                    ("l2n", "still", Budget(120), (0, ["ARCHIVED"], False, False))):
+        mrepo, root, p, archive, args = one(sub, name)
+        rc, lines = run(args, now=now, budget=budget)
+        case(f"952 r1 CL-L2: remote branch present, {'a commit pushed after the listing: KEPT' if want[2] else 'nothing new: ARCHIVED'}",
+             (rc, verdicts(lines, name), any("HEAD moved after it was evaluated" in ln for ln in lines), p.is_dir()), want)
 
     # F3: a half-finished peer move (directory renamed, git not updated) is FAILED, never BY-PEER
     mrepo, root, p, archive, args = one("f3", "half")

@@ -698,8 +698,8 @@
     "file": "scripts/prune-merged-worktrees.py",
     "edits": [
       [
-        "        if r[\"state\"] == \"MERGED\" and r[\"isCrossRepository\"] is False and r[\"headRefOid\"]:\n            merged[r[\"headRefOid\"]]",
-        "        if r[\"state\"] == \"MERGED\" and r[\"headRefOid\"]:\n            merged[r[\"headRefOid\"]]"
+        "        if r[\"state\"] == \"MERGED\" and r[\"isCrossRepository\"] is False and r[\"headRefOid\"]:\n            t, o = parse_time(r[\"mergedAt\"]), r[\"headRefOid\"]\n            if o not in merged",
+        "        if r[\"state\"] == \"MERGED\" and r[\"headRefOid\"]:\n            t, o = parse_time(r[\"mergedAt\"]), r[\"headRefOid\"]\n            if o not in merged"
       ]
     ],
     "expect": [
@@ -769,6 +769,85 @@
     ],
     "expect": [
       "952: a branch contained in a MERGED batch PR's head is WOULD-ARCHIVE (one whose remote branch is gone too)"
+    ]
+  },
+  {
+    "name": "952 r1 CX-H1: merged_heads keeps the LAST record at a shared head, not the newest merge",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "            if o not in merged or t > merged[o][0]:",
+        "            if True:"
+      ]
+    ],
+    "expect": [
+      "952: KEPT bdup (merged under 2 h ago)"
+    ]
+  },
+  {
+    "name": "952 r1 CX-H1: pr_index keeps the LAST record at a shared head of one branch, not the newest merge",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "            if o not in e[\"merged\"] or t > e[\"merged\"][o]:",
+        "            if True:"
+      ]
+    ],
+    "expect": [
+      "pr_index (952 r1 CX-H1): two merged PRs of one branch at ONE head keep the NEWEST merge time, whichever comes last; a second head on the branch is its own entry"
+    ]
+  },
+  {
+    "name": "952 r1 CX-H2: an unfetched merged head merged under 2 h ago no longer holds a batch-admitted row",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "            if late:   # 952 r1 CX-H2",
+        "            if False:   # 952 r1 CX-H2"
+      ]
+    ],
+    "expect": [
+      "952 r1 CX-H2: an UNFETCHED batch head merged 30 min ago -> `in` is KEPT"
+    ]
+  },
+  {
+    "name": "952 r1 CX-H2: EVERY unfetched merged head holds a batch-admitted row, however old (the 2 h window dropped)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "                          if now - t < datetime.timedelta(seconds=RECENT_S))",
+        "                          if True)"
+      ]
+    ],
+    "expect": [
+      "952 r1 CX-H2: an UNFETCHED batch head merged 3 h ago -> `in` is WOULD-ARCHIVE"
+    ]
+  },
+  {
+    "name": "952 r1 CL-M1: a HEAD that IS another branch's merged PR head is admitted as landed (the fresh-branch keep dropped)",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "        if batch and wt[\"head\"] in batch:",
+        "        if False:"
+      ]
+    ],
+    "expect": [
+      "952: KEPT freshsq (HEAD is exactly the head of merged PR br-sq)",
+      "952: KEPT freshland (HEAD is exactly the head of merged PR land-old)"
+    ]
+  },
+  {
+    "name": "952 r1 CL-L2: the re-check before the move asks only that HEAD resolves, not that it is the evaluated one",
+    "file": "scripts/prune-merged-worktrees.py",
+    "edits": [
+      [
+        "    if rc != 0 or live.strip() != row.head:",
+        "    if rc != 0:"
+      ]
+    ],
+    "expect": [
+      "952 r1 CL-L2: remote branch present, a commit pushed after the listing: KEPT"
     ]
   }
 ]
