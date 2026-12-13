@@ -1776,8 +1776,8 @@
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "MAX_PAGE_BYTES = 16 << 20\n",
-    "MAX_PAGE_BYTES = 8 << 20\n"
+    "MAX_PAGE_BYTES = 16 <<",
+    "MAX_PAGE_BYTES = 8 <<"
    ]
   ],
   "expect": [
@@ -1802,8 +1802,8 @@
   "file": "scripts/page_markup.py",
   "edits": [
    [
-    "    return None if size > limit else b\"\".join(chunks)\n",
-    "    return None if size >= limit else b\"\".join(chunks)\n"
+    "None if size > limit",
+    "None if size >= limit"
    ]
   ],
   "expect": [
