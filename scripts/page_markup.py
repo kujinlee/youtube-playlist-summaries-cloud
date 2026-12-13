@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 309 cases
+    python3 scripts/page_markup.py --self-test  # 314 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -996,13 +996,21 @@ def subject(document: str) -> tuple[str, str] | None:
     raise ValueError(f"{SUBJECT_META} {value!r} is not one of {forms}")
 
 
+# The elements a document head holds. Any other element ends the head, so a `<title>` after it (an
+# inline SVG's, say) is never the page's (backlog #475 S2 r1, CL-F5).
+_HEAD_CONTENT = frozenset({"html", "head", "title", "base", "link", "meta", "style", "script", "noscript", "template"})
+
+
 def page_title(document: str) -> str:
-    """PURE. The text of the first `<title>`, white space folded; "" when there is none."""
+    """PURE. The text of the HEAD's `<title>`, white space folded; "" when the head has none. The head ends at the
+    first element that is not head content (`_HEAD_CONTENT`), an explicit `<body>` included."""
     inside, parts = False, []
     for kind, _at, tag_or_text, _attrs, _raw in _events(document):
         if not inside:
             if kind == "start" and tag_or_text == "title":
                 inside = True
+            elif kind in ("start", "startend") and tag_or_text not in _HEAD_CONTENT:
+                break
         elif kind == "data":
             parts.append(tag_or_text)
         elif kind == "end" and tag_or_text == "title":
@@ -1036,11 +1044,30 @@ def _open_page(path: pathlib.Path) -> int:
     return os.open(path, os.O_RDONLY | os.O_NONBLOCK)
 
 
+# ⟳ backlog #475 S2 r1 (CX-M1): the most of one page `subject_pages` reads. The largest page it reads today is
+# `dashboard.html`, 2,094,462 bytes (2026-12-12; the generated pages, up to 32 MB, are skipped by name before any
+# open), so 16 MiB is about 8x that. A page past it is a note, never read whole into memory.
+MAX_PAGE_BYTES = 16 << 20
+
+
+def _read_bounded(fd: int, limit: int) -> bytes | None:
+    """IO. All of `fd` when it holds at most `limit` bytes; else None, having read no more than `limit + 1` (so a
+    huge or sparse file is never read whole)."""
+    chunks: list[bytes] = []
+    size = 0
+    while size <= limit and (chunk := os.read(fd, min(1 << 20, limit + 1 - size))):
+        chunks.append(chunk)
+        size += len(chunk)
+    return None if size > limit else b"".join(chunks)
+
+
 def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[tuple[str, str]]], list[str]]:
     """IO. Which explain pages in `directory` declare which subject: `{(kind, key): [(page name, title), …]}` for
     the kinds in `SUBJECT_HOME` only, each list sorted by page name, and one NOTE per page that could not be read
-    as declared — unreadable, not a regular file (never opened), not UTF-8, a refused `subject` or `page-type`, or a `subject` on a page that is not a
-    `topic` (only a topic page declares one). Reads every `*.html` directly in `directory` except a
+    as declared — unreadable, not a regular file (never opened; or, swapped after the type check, opened and
+    refused), larger than `MAX_PAGE_BYTES` (not read past it), not UTF-8, a refused `subject` or `page-type`, or a
+    `subject` on a page that is not a `topic` (only a topic page declares one) — and one note per listed page whose
+    file name `key_link` will not link (it is drawn as text). Reads every `*.html` directly in `directory` except a
     `*.fragment.html` and a GENERATED page, which is skipped BY NAME before it is opened (`<t>.html` for each
     generated type: no explainer, and several MB). A directory that does not exist is `({}, [])`."""
     if not directory.is_dir():
@@ -1058,9 +1085,12 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[t
         # device) is a note naming it and is NEVER opened; only a regular file is read.
         # ⟳ backlog #950: a check-then-open leaves a window — a page swapped for a FIFO after the check blocked the
         # read. So the open itself cannot block (`O_NONBLOCK`), the OPEN DESCRIPTOR is `fstat`ed, and a non-regular
-        # one is the same note; the descriptor is closed on every path.
+        # one is a note (its own: that file was opened); the descriptor is closed on every path.
+        # ⟳ backlog #475 S2 r1 (CX-L1, CL-F1): the fstat path has its OWN note — that file WAS opened.
         not_regular = (f"{name}: is not a regular file (a FIFO, socket or device), so it is not opened and "
                        f"its subject is unknown")
+        swapped = (f"{name}: was opened but is not a regular file (it changed after the type check), so it is not "
+                   f"read and its subject is unknown")
         try:
             mode = _pre_open_mode(path)
             if stat.S_ISDIR(mode):
@@ -1071,14 +1101,16 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[t
             fd = _open_page(path)
             try:
                 if not stat.S_ISREG(os.fstat(fd).st_mode):
-                    notes.append(not_regular)
+                    notes.append(swapped)
                     continue
-                chunks: list[bytes] = []
-                while chunk := os.read(fd, 1 << 20):
-                    chunks.append(chunk)
+                data = _read_bounded(fd, MAX_PAGE_BYTES)
             finally:
                 os.close(fd)
-            text = b"".join(chunks).decode("utf-8")
+            if data is None:
+                notes.append(f"{name}: is larger than {MAX_PAGE_BYTES} bytes, so it is not read and its subject "
+                             f"is unknown")
+                continue
+            text = data.decode("utf-8")
         except OSError as exc:
             notes.append(f"{name}: could not be read ({exc}), so its subject is unknown")
             continue
@@ -1098,6 +1130,10 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[t
             continue
         if subj[0] in SUBJECT_HOME:
             found.setdefault(subj, []).append((name, page_title(text)))
+            # ⟳ backlog #475 S2 r1 (CL-F2): listed, but `explained_html` draws it as text — say so.
+            if not key_link("page", name):
+                notes.append(f"{name}: its file name is not one an explain-page link takes, so it is listed with "
+                             f"no link")
     return {k: sorted(v, key=lambda p: p[0]) for k, v in found.items()}, notes
 
 
@@ -2093,9 +2129,10 @@ def _subject_cases(case, head: str) -> None:
     _shape17 = isinstance(_got17, tuple) and len(_got17) == 2 and isinstance(_got17[1], list)
     case("1.17: subject_pages: a FIFO named *.html returns promptly (bounded, never a hang) with one note naming it "
          "as not a regular file; it is never opened; the readable pages still listed",
-         (_made17, _hung17, _shape17 and [(n.split(":", 1)[0], "not a regular file" in n) for n in _got17[1]],
+         (_made17, _hung17, _shape17 and [(n.split(":", 1)[0], "not a regular file" in n, "not opened" in n,
+                                            "was opened" in n) for n in _got17[1]],
           _shape17 and _got17[0] == _want12[0], "p.html" in _opened17, "a.html" in _opened17),
-         (None, False, [("p.html", True)], True, False, True))
+         (None, False, [("p.html", True, True, False)], True, False, True))
     # backlog #950: a page swapped for a FIFO AFTER the type check. `_pre_open_mode` is replaced to report a regular
     # file for `p.html` (the FIFO), so only the open and the `fstat` stand between the read and a hang. Bounded as
     # 1.17 is: a daemon thread, a timed join, and a non-blocking writer to release a reader left blocked.
@@ -2104,6 +2141,13 @@ def _subject_cases(case, head: str) -> None:
     _box18: list = []
     _real_mode = _g["_pre_open_mode"]
     _g["_pre_open_mode"] = lambda path: (stat.S_IFREG | 0o644) if path.name == "p.html" else _real_mode(path)
+    _fds18: list[tuple[str, int]] = []
+
+    def _recording_open18(path):
+        fd = _real_open(path)
+        _fds18.append((path.name, fd))
+        return fd
+    _g["_open_page"] = _recording_open18
     try:
         _t18 = threading.Thread(target=lambda: _box18.append(_try(lambda: subject_pages(_d18))), daemon=True)
         _t18.start()
@@ -2117,15 +2161,96 @@ def _subject_cases(case, head: str) -> None:
             _t18.join(5)
     finally:
         _g["_pre_open_mode"] = _real_mode
+        _g["_open_page"] = _real_open
     _got18 = _box18[0] if _box18 and not _hung18 else None
     _shape18 = isinstance(_got18, tuple) and len(_got18) == 2 and isinstance(_got18[1], list)
     case("1.18: subject_pages: a page swapped for a FIFO after the type check cannot block — the open does not wait "
-         "and the open descriptor's fstat refuses it with the same note; the readable pages still listed",
-         (_made18, _hung18, _shape18 and [(n.split(":", 1)[0], "not a regular file" in n) for n in _got18[1]],
+         "and the open descriptor's fstat refuses it with a note saying it WAS opened; the readable pages still listed",
+         (_made18, _hung18, _shape18 and [(n.split(":", 1)[0], "not a regular file" in n, "was opened" in n,
+                                           "not opened" in n) for n in _got18[1]],
           _shape18 and _got18[0] == _want12[0]),
-         (None, False, [("p.html", True)], True))
+         (None, False, [("p.html", True, True, False)], True))
+
+    # ⟳ backlog #475 S2 r1 (CL-F4 ii): every descriptor `_open_page` returned is closed when `subject_pages`
+    # returns — the refused FIFO's included. `os.fstat` on a closed descriptor raises; the CONTROL is one this case
+    # opens and leaves open, which the same probe must see as open (so a probe that sees nothing cannot pass).
+    def _is_open(fd: int) -> bool:
+        try:
+            os.fstat(fd)
+            return True
+        except OSError:
+            return False
+    # The probe runs BEFORE the control is opened: a fresh descriptor reuses the lowest free number, which is the one
+    # `subject_pages` just closed, and would read as "still open".
+    _left19 = [n for n, fd in _fds18 if _is_open(fd)]
+    _ctl19 = os.open(_d18 / "a.html", os.O_RDONLY)
+    try:
+        case("1.19: subject_pages closes every descriptor it opened, the refused one included (an open control is "
+             "seen as open)",
+             (sorted(n for n, _fd in _fds18), _left19, _is_open(_ctl19)),
+             (["a.html", "b.html", "c.html", "d.html", "e.html", "f.html", "p.html"], [], True))
+    finally:
+        os.close(_ctl19)
+
+    # ⟳ backlog #475 S2 r1 (CX-M1): a page is read only up to a cap, so a huge or sparse `*.html` cannot exhaust a
+    # home-page build. The cap is written here as an INDEPENDENT literal (16 MiB), never read from the code: a page of
+    # exactly the cap is read and listed (the adjacent negative), one byte over is a note naming it, and a sparse
+    # 64 MiB page is a note too. No page is ever left unread in silence.
+    _cap = 16 << 20
+
+    def _sized(title: str, size: int) -> bytes:
+        body = _page(title, _topic + '<meta name="subject" content="backlog #7">').encode()
+        return body.replace(b"<p>x</p>", b"<p>x</p>" + b" " * (size - len(body)))
+    _d20 = _dir({**_base, "big.html": _sized("Big", _cap), "over.html": _sized("Over", _cap + 1)})
+    _made20 = _try(lambda: os.truncate(_d20 / "sparse.html", 64 << 20) if (_d20 / "sparse.html").touch() is None
+                   else None)
+    _got20 = _try(lambda: subject_pages(_d20))
+    _shape20 = isinstance(_got20, tuple) and len(_got20) == 2 and isinstance(_got20[1], list)
+    case("1.20: subject_pages reads a page up to 16 MiB: one of exactly 16 MiB is listed; one byte over and a sparse "
+         "64 MiB page are each a note naming it as too large; the readable pages still listed",
+         (_made20, _shape20 and sorted((n.split(":", 1)[0], "larger than" in n) for n in _got20[1]),
+          _shape20 and _got20[0].get(("backlog", "7"))),
+         (None, [("over.html", True), ("sparse.html", True)],
+          [("a.html", "Page A"), ("b.html", "Page B"), ("big.html", "Big")]))
+
+    # The read bound itself: `_read_bounded` reads no more than `limit + 1` bytes of a larger file (the descriptor's
+    # offset says how far it read), and returns a file of exactly `limit` bytes whole.
+    def _bounded(size: int, limit: int):
+        f = _d20 / f"bounded-{size}.bin"
+        f.write_bytes(b"")
+        os.truncate(f, size)
+        fd = os.open(f, os.O_RDONLY)
+        try:
+            got = _read_bounded(fd, limit)
+            return (got if got is None else len(got)), os.lseek(fd, 0, os.SEEK_CUR)
+        finally:
+            os.close(fd)
+    case("1.21: _read_bounded stops after limit + 1 bytes of a larger file and returns None; a file of exactly the "
+         "limit is returned whole",
+         (_try(_bounded, 8 << 20, 1000), _try(_bounded, 1000, 1000)), ((None, 1001), (1000, 1000)))
+
+    # ⟳ backlog #475 S2 r1 (CL-F2): a subject page whose file name `key_link` will not link is still listed (drawn as
+    # text), and is a note naming it, so the Refresh channel says why it has no link. The readable pages: no note.
+    _d22 = _dir({**_base, "Upper Case.html": _page("Upper", _topic + '<meta name="subject" content="backlog #7">')})
+    _got22 = _try(lambda: subject_pages(_d22))
+    _shape22 = isinstance(_got22, tuple) and len(_got22) == 2 and isinstance(_got22[1], list)
+    case("1.22: subject_pages: a subject page whose file name key_link will not link is listed and is one note "
+         "naming it; the linkable pages have no note",
+         (_shape22 and [(n.split(":", 1)[0], "no link" in n) for n in _got22[1]],
+          _shape22 and _got22[0].get(("backlog", "7"))),
+         ([("Upper Case.html", True)], [("Upper Case.html", "Upper"), ("a.html", "Page A"), ("b.html", "Page B")]))
     case("1.12: page_title folds white space and is empty with no title",
          (_try(lambda: page_title(_page("  a \n b ", ""))), _try(lambda: page_title("<p>no title</p>"))), ("a b", ""))
+    # ⟳ backlog #475 S2 r1 (CL-F5): the title is the HEAD's. An inline SVG's `<title>` in the body is never taken —
+    # behind an explicit `<body>`, or behind the first element that is not head content when the tags are implied;
+    # a head title is still read with or without an explicit `<head>` (the adjacent negatives).
+    _svg = "<svg><title>SVG T</title></svg>"
+    case("1.23: page_title reads the head only — an SVG <title> in the body is never the page title",
+         (_try(lambda: page_title(f"<!doctype html><html><head></head><body>{_svg}</body></html>")),
+          _try(lambda: page_title(f"<!doctype html><meta charset=utf-8><p>x</p>{_svg}")),
+          _try(lambda: page_title(f"<!doctype html><html><head><title>Head T</title></head><body>{_svg}</body>")),
+          _try(lambda: page_title(f"<!doctype html><meta charset=utf-8><title>Implied T</title>{_svg}"))),
+         ("", "", "Head T", "Implied T"))
     import shutil
     for d in _made:
         shutil.rmtree(d, ignore_errors=True)

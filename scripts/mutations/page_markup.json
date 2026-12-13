@@ -1655,7 +1655,7 @@
   ]
  },
  {
-  "name": "backlog #475 r2 (R2-CX-M1): the regular-file check dropped, so a FIFO is opened (and blocks)",
+  "name": "backlog #475 r2 (R2-CX-M1): the regular-file check dropped, so a FIFO is opened (case 1.17 records the open)",
   "file": "scripts/page_markup.py",
   "edits": [
    [
@@ -1690,7 +1690,7 @@
    ]
   ],
   "expect": [
-   "1.18: subject_pages: a page swapped for a FIFO after the type check cannot block — the open does not wait and the open descriptor's fstat refuses it with the same note; the readable pages still listed"
+   "1.18: subject_pages: a page swapped for a FIFO after the type check cannot block — the open does not wait and the open descriptor's fstat refuses it with a note saying it WAS opened; the readable pages still listed"
   ]
  },
  {
@@ -1704,6 +1704,149 @@
   ],
   "expect": [
    "1.16: subject_pages: a page that cannot be read (a dangling symlink) is one note naming it and saying it could not be read; a directory is skipped; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CL-F4 i): O_NONBLOCK dropped from the open, so a page swapped for a FIFO after the type check blocks the open",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return os.open(path, os.O_RDONLY | os.O_NONBLOCK)\n",
+    "    return os.open(path, os.O_RDONLY)\n"
+   ]
+  ],
+  "expect": [
+   "1.18: subject_pages: a page swapped for a FIFO after the type check cannot block — the open does not wait and the open descriptor's fstat refuses it with a note saying it WAS opened; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CL-F4 ii): the descriptor is not closed, so every opened page (the refused one included) leaks it",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            finally:\n                os.close(fd)\n",
+    "            finally:\n                pass\n"
+   ]
+  ],
+  "expect": [
+   "1.19: subject_pages closes every descriptor it opened, the refused one included (an open control is seen as open)"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CX-L1, CL-F1): the fstat refusal reuses the never-opened note, so it says a file it opened was not opened",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "                    notes.append(swapped)\n",
+    "                    notes.append(not_regular)\n"
+   ]
+  ],
+  "expect": [
+   "1.18: subject_pages: a page swapped for a FIFO after the type check cannot block — the open does not wait and the open descriptor's fstat refuses it with a note saying it WAS opened; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CX-M1): the over-cap note dropped at the call site, so a page past the cap is skipped in silence",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            if data is None:\n                notes.append(f\"{name}: is larger than {MAX_PAGE_BYTES} bytes, so it is not read and its subject \"\n                             f\"is unknown\")\n                continue\n",
+    "            if data is None:\n                continue\n"
+   ]
+  ],
+  "expect": [
+   "1.20: subject_pages reads a page up to 16 MiB: one of exactly 16 MiB is listed; one byte over and a sparse 64 MiB page are each a note naming it as too large; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CX-M1): the cap raised to 32 MiB, so a page one byte past 16 MiB is read",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "MAX_PAGE_BYTES = 16 << 20\n",
+    "MAX_PAGE_BYTES = 32 << 20\n"
+   ]
+  ],
+  "expect": [
+   "1.20: subject_pages reads a page up to 16 MiB: one of exactly 16 MiB is listed; one byte over and a sparse 64 MiB page are each a note naming it as too large; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CX-M1): the cap lowered to 8 MiB, so a page of exactly 16 MiB is refused",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "MAX_PAGE_BYTES = 16 << 20\n",
+    "MAX_PAGE_BYTES = 8 << 20\n"
+   ]
+  ],
+  "expect": [
+   "1.20: subject_pages reads a page up to 16 MiB: one of exactly 16 MiB is listed; one byte over and a sparse 64 MiB page are each a note naming it as too large; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CX-M1): _read_bounded never refuses, so an over-limit file comes back truncated as if whole",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return None if size > limit else b\"\".join(chunks)\n",
+    "    return b\"\".join(chunks)\n"
+   ]
+  ],
+  "expect": [
+   "1.21: _read_bounded stops after limit + 1 bytes of a larger file and returns None; a file of exactly the limit is returned whole"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CX-M1): _read_bounded refuses at the limit, so a file of exactly the limit is refused",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    return None if size > limit else b\"\".join(chunks)\n",
+    "    return None if size >= limit else b\"\".join(chunks)\n"
+   ]
+  ],
+  "expect": [
+   "1.21: _read_bounded stops after limit + 1 bytes of a larger file and returns None; a file of exactly the limit is returned whole"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CX-M1): _read_bounded's loop unbounded, so a huge or sparse file is read whole before it is refused",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "    while size <= limit and (chunk := os.read(fd, min(1 << 20, limit + 1 - size))):\n",
+    "    while chunk := os.read(fd, 1 << 20):\n"
+   ]
+  ],
+  "expect": [
+   "1.21: _read_bounded stops after limit + 1 bytes of a larger file and returns None; a file of exactly the limit is returned whole"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CL-F2): no note for a subject page whose file name key_link will not link, so it is drawn as text in silence",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            if not key_link(\"page\", name):\n",
+    "            if False:\n"
+   ]
+  ],
+  "expect": [
+   "1.22: subject_pages: a subject page whose file name key_link will not link is listed and is one note naming it; the linkable pages have no note"
+  ]
+ },
+ {
+  "name": "backlog #475 S2 r1 (CL-F5): page_title reads past the head, so an inline SVG's <title> becomes the page title",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            elif kind in (\"start\", \"startend\") and tag_or_text not in _HEAD_CONTENT:\n                break\n",
+    ""
+   ]
+  ],
+  "expect": [
+   "1.23: page_title reads the head only — an SVG <title> in the body is never the page title"
   ]
  }
 ]

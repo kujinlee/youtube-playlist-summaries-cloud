@@ -749,7 +749,13 @@ EXPECTED_MUTATIONS = {
     # dropped, so a page swapped for a FIFO after the type check is read (case 1.18); the directory skip dropped (case
     # 1.16). The r2 regular-file entry now dies by case 1.17's recorded `_open_page` calls (the FIFO is opened), not
     # by a hang: the fstat refusal would otherwise mask it.
-    "scripts/page_markup.py": 138,
+    # ⟳ 2026-12-12, backlog #475 S2 review r1 fold: 138 -> 149. O_NONBLOCK dropped (case 1.18, hangs then released);
+    # the descriptor not closed (case 1.19); the fstat refusal reusing the never-opened note (1.18); the page-size cap:
+    # its call-site note dropped, raised, lowered (1.20), and `_read_bounded` never refusing, refusing at the limit, or
+    # reading unbounded (1.21); no note for a page name key_link will not link (1.22); page_title reading past the
+    # head (1.23) (+11). The r2 regular-file entry renamed (it no longer blocks; 1.17 records the open), and the
+    # #950 / CL-F4 entries re-pointed at case 1.18's new label, same intent.
+    "scripts/page_markup.py": 149,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules
