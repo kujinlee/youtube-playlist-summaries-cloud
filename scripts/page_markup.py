@@ -2,7 +2,7 @@
 """Two jobs, ONE implementation of each: inline markdown → HTML (and links) for every page this repo
 generates, and the document-Status grammar (`parse_status`, `approval`).
 
-    python3 scripts/page_markup.py --self-test  # 308 cases
+    python3 scripts/page_markup.py --self-test  # 309 cases
 
 WHY THIS FILE EXISTS. Four generators — the dashboard page's (retired by dashboard-retire S3),
 `gen-backlog-page.py`, `gen-goals-page.py`, `explainer-serve.py` — each rendered inline markdown
@@ -73,6 +73,7 @@ import bisect
 import datetime
 import functools
 import html as _html
+import os
 import pathlib
 import re
 import stat
@@ -1023,6 +1024,18 @@ def explained_html(pages) -> str:
     return f'<div class="{EXPLAINED_CLASS}"><span>Explained by</span> ' + " · ".join(drawn) + "</div>"
 
 
+def _pre_open_mode(path: pathlib.Path) -> int:
+    """IO. The type check BEFORE any open (following links). A seam: case 1.18 replaces it to stage a page swapped
+    for a FIFO after this check."""
+    return path.stat().st_mode
+
+
+def _open_page(path: pathlib.Path) -> int:
+    """IO. Open for reading WITHOUT blocking (backlog #950): a FIFO swapped in after `_pre_open_mode` opens at once
+    instead of waiting for a writer, and the caller's `fstat` then refuses it. A seam: case 1.17 records its calls."""
+    return os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+
+
 def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[tuple[str, str]]], list[str]]:
     """IO. Which explain pages in `directory` declare which subject: `{(kind, key): [(page name, title), …]}` for
     the kinds in `SUBJECT_HOME` only, each list sorted by page name, and one NOTE per page that could not be read
@@ -1043,15 +1056,29 @@ def subject_pages(directory: pathlib.Path) -> tuple[dict[tuple[str, str], list[t
         # `*.html` was opened and `read_bytes()` blocked forever. A dangling link or a stat error raises OSError and
         # becomes the "could not be read" note; a directory is skipped; any other non-regular file (FIFO, socket,
         # device) is a note naming it and is NEVER opened; only a regular file is read.
+        # ⟳ backlog #950: a check-then-open leaves a window — a page swapped for a FIFO after the check blocked the
+        # read. So the open itself cannot block (`O_NONBLOCK`), the OPEN DESCRIPTOR is `fstat`ed, and a non-regular
+        # one is the same note; the descriptor is closed on every path.
+        not_regular = (f"{name}: is not a regular file (a FIFO, socket or device), so it is not opened and "
+                       f"its subject is unknown")
         try:
-            mode = path.stat().st_mode
+            mode = _pre_open_mode(path)
             if stat.S_ISDIR(mode):
                 continue
             if not stat.S_ISREG(mode):
-                notes.append(f"{name}: is not a regular file (a FIFO, socket or device), so it is not opened and "
-                             f"its subject is unknown")
+                notes.append(not_regular)
                 continue
-            text = path.read_bytes().decode("utf-8")
+            fd = _open_page(path)
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    notes.append(not_regular)
+                    continue
+                chunks: list[bytes] = []
+                while chunk := os.read(fd, 1 << 20):
+                    chunks.append(chunk)
+            finally:
+                os.close(fd)
+            text = b"".join(chunks).decode("utf-8")
         except OSError as exc:
             notes.append(f"{name}: could not be read ({exc}), so its subject is unknown")
             continue
@@ -2036,13 +2063,26 @@ def _subject_cases(case, head: str) -> None:
     # RED instead of hanging the suite; a reader left blocked is released by a non-blocking writer open + close.
     import os
     import threading
+    # ⟳ backlog #950: the FIFO is now refused twice (before the open, and by `fstat` after it), so "never opened" is
+    # asserted directly: every `_open_page` call is recorded, and `p.html` must not be among them.
     _d17 = _dir(_base)
     _made17 = _try(lambda: os.mkfifo(_d17 / "p.html"))
     _box17: list = []
-    _t17 = threading.Thread(target=lambda: _box17.append(_try(lambda: subject_pages(_d17))), daemon=True)
-    _t17.start()
-    _t17.join(5)
-    _hung17 = _t17.is_alive()
+    _opened17: list[str] = []
+    _g = globals()
+    _real_open = _g["_open_page"]
+
+    def _recording_open(path):
+        _opened17.append(path.name)
+        return _real_open(path)
+    _g["_open_page"] = _recording_open
+    try:
+        _t17 = threading.Thread(target=lambda: _box17.append(_try(lambda: subject_pages(_d17))), daemon=True)
+        _t17.start()
+        _t17.join(5)
+        _hung17 = _t17.is_alive()
+    finally:
+        _g["_open_page"] = _real_open
     if _hung17:
         try:
             os.close(os.open(_d17 / "p.html", os.O_WRONLY | os.O_NONBLOCK))
@@ -2054,7 +2094,35 @@ def _subject_cases(case, head: str) -> None:
     case("1.17: subject_pages: a FIFO named *.html returns promptly (bounded, never a hang) with one note naming it "
          "as not a regular file; it is never opened; the readable pages still listed",
          (_made17, _hung17, _shape17 and [(n.split(":", 1)[0], "not a regular file" in n) for n in _got17[1]],
-          _shape17 and _got17[0] == _want12[0]),
+          _shape17 and _got17[0] == _want12[0], "p.html" in _opened17, "a.html" in _opened17),
+         (None, False, [("p.html", True)], True, False, True))
+    # backlog #950: a page swapped for a FIFO AFTER the type check. `_pre_open_mode` is replaced to report a regular
+    # file for `p.html` (the FIFO), so only the open and the `fstat` stand between the read and a hang. Bounded as
+    # 1.17 is: a daemon thread, a timed join, and a non-blocking writer to release a reader left blocked.
+    _d18 = _dir(_base)
+    _made18 = _try(lambda: os.mkfifo(_d18 / "p.html"))
+    _box18: list = []
+    _real_mode = _g["_pre_open_mode"]
+    _g["_pre_open_mode"] = lambda path: (stat.S_IFREG | 0o644) if path.name == "p.html" else _real_mode(path)
+    try:
+        _t18 = threading.Thread(target=lambda: _box18.append(_try(lambda: subject_pages(_d18))), daemon=True)
+        _t18.start()
+        _t18.join(5)
+        _hung18 = _t18.is_alive()
+        if _hung18:
+            try:
+                os.close(os.open(_d18 / "p.html", os.O_WRONLY | os.O_NONBLOCK))
+            except OSError:
+                pass
+            _t18.join(5)
+    finally:
+        _g["_pre_open_mode"] = _real_mode
+    _got18 = _box18[0] if _box18 and not _hung18 else None
+    _shape18 = isinstance(_got18, tuple) and len(_got18) == 2 and isinstance(_got18[1], list)
+    case("1.18: subject_pages: a page swapped for a FIFO after the type check cannot block — the open does not wait "
+         "and the open descriptor's fstat refuses it with the same note; the readable pages still listed",
+         (_made18, _hung18, _shape18 and [(n.split(":", 1)[0], "not a regular file" in n) for n in _got18[1]],
+          _shape18 and _got18[0] == _want12[0]),
          (None, False, [("p.html", True)], True))
     case("1.12: page_title folds white space and is empty with no title",
          (_try(lambda: page_title(_page("  a \n b ", ""))), _try(lambda: page_title("<p>no title</p>"))), ("a b", ""))

@@ -745,7 +745,11 @@ EXPECTED_MUTATIONS = {
     # ⟳ 2026-12-12, backlog #475 S1 review r2 fold (R2-CX-M1): 135 -> 136. The regular-file check dropped, so a FIFO
     # is opened (case 1.17 bounds the read). The generated-name and is_file() entries re-anchored onto the skip line,
     # which no longer carries `path.is_dir()` (the directory test moved after `stat()`), same intent.
-    "scripts/page_markup.py": 136,
+    # ⟳ 2026-12-12, backlog #950 + backlog #951 (S2 Task 3 builder): 136 -> 138. The open descriptor's fstat refusal
+    # dropped, so a page swapped for a FIFO after the type check is read (case 1.18); the directory skip dropped (case
+    # 1.16). The r2 regular-file entry now dies by case 1.17's recorded `_open_page` calls (the FIFO is opened), not
+    # by a hang: the fstat refusal would otherwise mask it.
+    "scripts/page_markup.py": 138,
     # ⟳ 2026-11-03, backlog #470: the key-link guard gets its manifest in the commit that creates it.
     # ⟳ 2026-11-03, backlog #470 review round 1: 16 -> 30. rule 2 read from the syntax tree (self-test
     # BODIES only, docstrings, `+` chains, unparseable files); rule 1 through the shared tokenizer; rules

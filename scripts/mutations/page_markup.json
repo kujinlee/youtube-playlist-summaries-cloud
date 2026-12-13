@@ -1679,5 +1679,31 @@
   "expect": [
    "1.2: subject trims only ASCII white space — a non-ASCII space at an end is kept, so refused"
   ]
+ },
+ {
+  "name": "backlog #950: the open descriptor's fstat refusal dropped, so a page swapped for a FIFO after the type check is read",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "                if not stat.S_ISREG(os.fstat(fd).st_mode):\n",
+    "                if False:\n"
+   ]
+  ],
+  "expect": [
+   "1.18: subject_pages: a page swapped for a FIFO after the type check cannot block — the open does not wait and the open descriptor's fstat refuses it with the same note; the readable pages still listed"
+  ]
+ },
+ {
+  "name": "backlog #951: the directory skip dropped, so a directory named *.html becomes a note",
+  "file": "scripts/page_markup.py",
+  "edits": [
+   [
+    "            if stat.S_ISDIR(mode):\n                continue\n",
+    ""
+   ]
+  ],
+  "expect": [
+   "1.16: subject_pages: a page that cannot be read (a dangling symlink) is one note naming it and saying it could not be read; a directory is skipped; the readable pages still listed"
+  ]
  }
 ]
